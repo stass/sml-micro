@@ -5,7 +5,9 @@
  */
 
 /*
- * The interpreter's process.  A process is what it started with and its saved state.  It starts from
+ * The interpreter and its process.  A process is what it started with and
+ * its saved state, and the interpreter runs it one call at a time, each on
+ * a quantum of fuel (smlm_interpret).  It starts from
  * admitted code and one of its functions, and nothing it started with
  * changes while it lives.  Its type is complete in interp.c alone, so no
  * other code can declare a process, fill one in or name a field of one;
@@ -113,6 +115,28 @@ struct smlm_region_state {
 };
 
 /*
+ * What a call of the interpreter returns: one of the four results, its
+ * payload, and the fuel the call left of its quantum, from 0 to the
+ * quantum.  The result's payload is the fuel the pending step needs, more
+ * than the fuel left, for out of fuel; the value of the HALT's slot for
+ * halted; the fault for faulted; and nothing for yielded.
+ */
+typedef struct smlm_call smlm_call_t;
+
+struct smlm_call {
+	smlm_isa_result_t	 result;
+	union {
+		/* result SMLM_ISA_RESULT_OUT_OF_FUEL */
+		smlm_fuel_t		 needed;
+		/* result SMLM_ISA_RESULT_HALTED */
+		uint32_t		 value;
+		/* result SMLM_ISA_RESULT_FAULTED */
+		smlm_isa_fault_t	 fault;
+	};
+	smlm_fuel_t		 left;
+};
+
+/*
  * Starts a process.  Returns SMLM_STARTED with *process set to a ready
  * process written into *storage: the PC at the entry of the entry
  * function, every word of the stack zero, no region open, a bump offset of
@@ -122,6 +146,20 @@ struct smlm_region_state {
  */
 smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);
+
+/*
+ * Runs a process on a quantum of fuel (design section 9 "Execution
+ * contract").  Each step is charged its cost before it has any effect, and
+ * runs only if the cost fits the fuel left.  The call returns when the
+ * pending step does not fit (out of fuel; the process is as the last
+ * committed step left it), after a YIELD (yielded; the PC past it), at a
+ * HALT (halted; the process ends with the PC at the HALT) or at a step that
+ * cannot commit (faulted; the step is paid for, the process ends with the
+ * PC at the step and its slots and region state as before it).  A call on
+ * a process that has ended returns that end again and spends nothing.
+ * Nothing but the saved state of the process and its stack is written.
+ */
+smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum);
 
 /* The saved state of a process. */
 smlm_isa_status_t smlm_process_status(const smlm_process_t *process);

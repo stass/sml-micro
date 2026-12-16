@@ -176,6 +176,13 @@ const smlm_code_t *smlm_code_copy(const smlm_code_t *code,
 
 smlm_role_t	smlm_code_role(const smlm_code_t *code);
 smlm_code_units_t smlm_code_length(const smlm_code_t *code);
+
+/*
+ * The bytes of the code section, for the interpreter, which reads a code
+ * unit from them with smlm_code_unit_at (load.h) only where admission
+ * found an instruction, and the trailing unit within it.
+ */
+const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
 /*

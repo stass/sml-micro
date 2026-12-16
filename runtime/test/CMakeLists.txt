@@ -77,7 +77,8 @@ endforeach()
 list(JOIN SMLM_WARNINGS "|" warning_flags)
 foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
     "start_words_as_bytes|incompatible type"
-    "function_id_as_pc|incompatible type")
+    "function_id_as_pc|incompatible type"
+    "fuel_as_code_units|incompatible type" "bytes_as_fuel|incompatible type")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)

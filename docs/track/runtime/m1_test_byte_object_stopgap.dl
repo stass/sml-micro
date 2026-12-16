@@ -8,8 +8,9 @@ item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object
     runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.
     The start stores the object as given, so an object under owner 0 keeps its bytes: the
-    lookup GET8 uses (M1.2c) must give nothing for the word 0 before it compares owners, with a
-    test of an object given under owner 0.
+    lookup GET8 uses (readable() in runtime/src/interp.c) gives nothing for the word 0 before
+    it compares owners, and test_get8_bounds in runtime/test/test_process.c gives an object
+    under owner 0. The replacement keeps that order.
     G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no
     writable storage.
     """).

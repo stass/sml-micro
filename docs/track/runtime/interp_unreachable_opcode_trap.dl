@@ -1,0 +1,17 @@
+item(id: :interp_unreachable_opcode_trap, title: "The interpreter traps on an opcode outside the enumeration; route it to the engine's invariant-failure path", severity: :low) {
+  needs(on: :g8b_firmware_integration).
+  tag(name: :design).
+  body(text: """
+    smlm_interpret (runtime/src/interp.c) switches over the generated opcode enumeration with
+    no default case. Admission admits no other opcode and only the interpreter writes a
+    process's PC, so control leaves the switch only when the host broke a loan (wrote the code
+    bytes or the process storage). The loop then calls __builtin_trap(): it stops rather than
+    run a step it has no rule for, and the range test before the jump table stays. The
+    production handling of an engine invariant failure is G8b's (plan item M9c.5); when it
+    exists, this path goes through it, like every other violated runtime invariant
+    (docs/c-style.md, the invariant-failure funnel).
+    The trap is no defense against a broken loan: it catches one symptom, an opcode outside the
+    table. A changed operand nibble or an SHR amount of 32 or more is as unchecked and becomes a
+    write outside the frame or undefined behavior.
+    """).
+}

@@ -6,8 +6,9 @@
 # refused samples, and every image of spec/image's form samples, with the
 # verdict each specification's model derives for it, as a C header of test
 # data for the runtime's admission test. The process vectors: every process
-# of spec/isa's program cases that starts, with the state the model derives
-# for its start, as a C header for the runtime's process test.
+# of spec/isa's program cases that starts, with every point of its run, the
+# payload of its end and its calls under every schedule the specification
+# states, as a C header for the runtime's process and interpreter tests.
 #
 #   ruby tools/gen/vectors.rb DIR   smlm_admission_vectors.h
 #                                   smlm_process_vectors.h
@@ -33,12 +34,23 @@ module Gen
 
     # One process: name, the name of its program's vector, its entry
     # function and scratch size, its test byte object (owner 0 and no bytes
-    # when it has none), and its state at its start.
-    Process = Data.define(:name, :program, :entry, :scratch, :owner, :bytes, :start)
+    # when it has none), every point of its run in order of fuel spent (the
+    # first is its start), the payload of its end (the halt value, or the
+    # fault as a C name; nil when it does not end that way) and its runs.
+    Process = Data.define(:name, :program, :entry, :scratch, :owner, :bytes, :points,
+                          :value, :fault, :runs)
 
-    # The state of a process at a point: the PC, the status (a C name), the
-    # value of every slot of its frame by index, the depth and the ceiling.
-    Point = Data.define(:pc, :status, :slots, :depth, :ceiling)
+    # The state of a process at a point, the fuel it has spent: the PC, the
+    # status (a C name), the value of every slot of its frame by index, the
+    # depth, the ceiling and the ceiling each live mark saved, the outermost
+    # first.
+    Point = Data.define(:spent, :pc, :status, :slots, :depth, :ceiling, :marks)
+
+    # A process under a schedule: the schedule's name, each call in order
+    # (result as a C name, fuel left, fuel needed, fuel spent after it), and
+    # the count of calls and the fuel spent after the last.
+    Run = Data.define(:sched, :calls, :final_calls, :final_spent)
+    Call = Data.define(:result, :left, :needed, :spent)
 
     def vectors = isa_cases + isa_samples + image_forms
 
@@ -55,17 +67,48 @@ module Gen
       row = model.fetch(:process, id: proc)
       object = model.rows(:object, proc:).first
       bytes = model.rows(:object_byte, proc:).sort_by(&:index).map(&:value)
+      points = model.rows(:point, proc:).map(&:spent).sort.map { point(model, proc, _1) }
+      halt = model.rows(:halt_value, proc:).first
+      fault = model.rows(:fault_name, proc:).first
       Process.new(name: "isa/#{file}/#{proc}", program: "isa/#{file}/#{row.prog}",
                   entry: row.entry, scratch: row.scratch, owner: object ? object.owner : 0,
-                  bytes:, start: point(model, proc, 0))
+                  bytes:, points:, value: halt&.value,
+                  fault: fault && c_name("smlm_isa_fault", fault.fault),
+                  runs: runs(model, proc))
     end
 
     def point(model, proc, spent)
       at = model.fetch(:point, proc:, spent:)
       region = model.fetch(:region, proc:, spent:)
       slots = model.rows(:slot, proc:, spent:).sort_by(&:slot).map(&:value)
-      Point.new(pc: at.pc, status: c_name("smlm_isa_status", at.status), slots:,
-                depth: region.depth, ceiling: region.ceiling)
+      marks = model.rows(:mark, proc:, spent:).sort_by(&:level).map(&:ceiling)
+      Point.new(spent:, pc: at.pc, status: c_name("smlm_isa_status", at.status), slots:,
+                depth: region.depth, ceiling: region.ceiling, marks:)
+    end
+
+    def runs(model, proc)
+      model.rows(:final, proc:).sort_by(&:sched).map do |final|
+        calls = model.rows(:call, proc:, sched: final.sched).sort_by(&:index).map do
+          Call.new(result: c_name("smlm_isa_result", _1.result), left: _1.left,
+                   needed: _1.needed, spent: _1.spent)
+        end
+        Run.new(sched: final.sched, calls:, final_calls: final.calls, final_spent: final.spent)
+      end
+    end
+
+    # Every schedule by name, with its quanta in order. Each case's model
+    # derives the schedules from the same rules; they must agree.
+    def schedules
+      IsaSamples::PROGRAM_CASES.map do |file|
+        model = case_model(file)
+        model.rows(:sched).sort_by(&:name).to_h do |sched|
+          [sched.name, model.rows(:quantum, sched: sched.name).sort_by(&:index).map(&:size)]
+        end
+      end.uniq.then do |found|
+        raise Error, "the program cases derive different schedules" unless found.size == 1
+
+        found.first
+      end
     end
 
     def isa_cases
@@ -149,9 +192,9 @@ module Gen
 
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
-    def render(vectors, processes)
+    def render(vectors, processes, schedules)
       { "smlm_admission_vectors.h" => render_admission(vectors),
-        "smlm_process_vectors.h" => render_processes(vectors, processes) }
+        "smlm_process_vectors.h" => render_processes(vectors, processes, schedules) }
     end
 
     def render_admission(vectors)
@@ -212,9 +255,17 @@ module Gen
       C
     end
 
-    def render_processes(vectors, processes)
+    def render_processes(vectors, processes, schedules)
       program = vectors.each_with_index.to_h { |v, i| [v.name, i] }
-      arrays = processes.each_with_index.flat_map { |p, i| process_arrays(p, i) }
+      schedule = schedules.keys.each_with_index.to_h
+      quanta_arrays = schedules.values.each_with_index.filter_map do |quanta, i|
+        words_array("smlm_schedule_#{i}_quanta", quanta) unless quanta.empty?
+      end
+      arrays = processes.each_with_index.flat_map { |p, i| process_arrays(p, i, schedule) }
+      schedule_rows = schedules.each_with_index.map do |(name, quanta), i|
+        list = quanta.empty? ? "NULL" : "smlm_schedule_#{i}_quanta"
+        "\t{ \"#{Gen.plain(name, origin: 'schedule name')}\", #{list}, #{quanta.size} },\n"
+      end
       rows = processes.each_with_index.map { |p, i| process_row(p, i, program.fetch(p.program)) }
       <<~C
         /*
@@ -235,39 +286,92 @@ module Gen
         #include "smlm_isa.h"
 
         /*
-         * The state of a process at a point: the value of every slot of
-         * the frame of its entry function, the PC, the count of region
-         * marks in use, the ceiling and the status. The bump offset is zero
-         * at every point of the slice.
+         * The state of a process at a point, the fuel it has spent: the
+         * value of every slot of the frame of its entry function, the
+         * ceiling each live region mark saved (depth of them, the outermost
+         * first; the bump offset each saved is zero), the PC, the count of
+         * region marks in use, the ceiling and the status. The bump offset
+         * is zero at every point of the slice.
          */
         typedef struct smlm_vector_point smlm_vector_point_t;
 
         struct smlm_vector_point {
         \tconst uint32_t\t\t*slots;
+        \tconst uint32_t\t\t*marks;
         \tsize_t\t\t\t slot_count;
+        \tuint32_t\t\t spent;
         \tuint32_t\t\t pc;
         \tuint32_t\t\t depth;
         \tuint32_t\t\t ceiling;
         \tsmlm_isa_status_t\t status;
         };
 
+        /* A schedule of spec/isa: its quanta, in order. */
+        typedef struct smlm_vector_schedule smlm_vector_schedule_t;
+
+        struct smlm_vector_schedule {
+        \tconst char\t\t*name;
+        \tconst uint32_t\t\t*quanta;
+        \tsize_t\t\t\t count;
+        };
+
+        /*
+         * One call of a run: its result, the fuel it left, the fuel needed
+         * (0 unless out of fuel) and the fuel the process has spent after
+         * it, which names the point of the saved state after the call.
+         */
+        typedef struct smlm_vector_call smlm_vector_call_t;
+
+        struct smlm_vector_call {
+        \tuint32_t\t\t left;
+        \tuint32_t\t\t needed;
+        \tuint32_t\t\t spent;
+        \tsmlm_isa_result_t\t result;
+        };
+
+        /*
+         * A process under a schedule: a call for each quantum, and the
+         * count of calls and the fuel spent after the last.
+         */
+        typedef struct smlm_vector_run smlm_vector_run_t;
+
+        struct smlm_vector_run {
+        \tconst smlm_vector_schedule_t\t*schedule;
+        \tconst smlm_vector_call_t\t*calls;
+        \tsize_t\t\t\t\t call_count;
+        \tuint32_t\t\t\t final_calls;
+        \tuint32_t\t\t\t final_spent;
+        };
+
         /*
          * A process of spec/isa: its program, its test byte object (owner 0
-         * and no bytes when it has none), its state at its start, its entry
-         * function and its scratch size.
+         * and no bytes when it has none), every point of its run in order of
+         * fuel spent (the first is its start), its runs under every
+         * schedule, its entry function and its scratch size, and the payload
+         * of its end: the value of its HALT, or its fault (0 when it does
+         * not end that way).
          */
         typedef struct smlm_process_vector smlm_process_vector_t;
 
         struct smlm_process_vector {
-        \tconst char\t\t*name;
-        \tconst smlm_vector_t\t*program;
-        \tconst uint8_t\t\t*bytes;
-        \tsize_t\t\t\t byte_count;
-        \tsmlm_vector_point_t\t start;
-        \tuint32_t\t\t owner;
-        \tuint32_t\t\t entry;
-        \tuint32_t\t\t scratch;
+        \tconst char\t\t\t*name;
+        \tconst smlm_vector_t\t\t*program;
+        \tconst uint8_t\t\t\t*bytes;
+        \tconst smlm_vector_point_t\t*points;
+        \tconst smlm_vector_run_t\t\t*runs;
+        \tsize_t\t\t\t\t byte_count;
+        \tsize_t\t\t\t\t point_count;
+        \tsize_t\t\t\t\t run_count;
+        \tuint32_t\t\t\t owner;
+        \tuint32_t\t\t\t entry;
+        \tuint32_t\t\t\t scratch;
+        \tuint32_t\t\t\t value;
+        \tsmlm_isa_fault_t\t\t fault;
         };
+
+        #{quanta_arrays.join("\n")}
+        static const smlm_vector_schedule_t smlm_vector_schedules[] = {
+        #{schedule_rows.join}};
 
         #{arrays.join("\n")}
         static const smlm_process_vector_t smlm_process_vectors[] = {
@@ -277,24 +381,44 @@ module Gen
       C
     end
 
-    def process_arrays(process, index)
-      out = [words_array("smlm_process_#{index}_start_slots", process.start.slots)]
+    # A process's arrays: its bytes, the slots and marks of every point, the
+    # points, the calls of every run, and the runs.
+    def process_arrays(process, index, schedule)
+      name = "smlm_process_#{index}"
+      out = []
       out << bytes_array("bytes", "process_#{index}", process.bytes) unless process.bytes.empty?
+      points = process.points.each_with_index.map do |point, j|
+        out << words_array("#{name}_point_#{j}_slots", point.slots)
+        out << words_array("#{name}_point_#{j}_marks", point.marks) unless point.marks.empty?
+        marks = point.marks.empty? ? "NULL" : "#{name}_point_#{j}_marks"
+        "\t{ #{name}_point_#{j}_slots, #{marks}, #{point.slots.size}, #{point.spent}, " \
+          "#{point.pc}, #{point.depth}, #{point.ceiling}, #{point.status} },\n"
+      end
+      out << "static const smlm_vector_point_t #{name}_points[] = {\n#{points.join}};\n"
+      runs = process.runs.each_with_index.map do |run, j|
+        unless run.calls.empty?
+          calls = run.calls.map { "\t{ #{_1.left}, #{_1.needed}, #{_1.spent}, #{_1.result} },\n" }
+          out << "static const smlm_vector_call_t #{name}_run_#{j}_calls[] = {\n#{calls.join}};\n"
+        end
+        list = run.calls.empty? ? "NULL" : "#{name}_run_#{j}_calls"
+        "\t{ &smlm_vector_schedules[#{schedule.fetch(run.sched)}], #{list}, #{run.calls.size}, " \
+          "#{run.final_calls}, #{run.final_spent} },\n"
+      end
+      out << "static const smlm_vector_run_t #{name}_runs[] = {\n#{runs.join}};\n"
       out
     end
 
     def process_row(process, index, program)
+      name = "smlm_process_#{index}"
       bytes = process.bytes.empty? ? "NULL" : "smlm_vector_process_#{index}_bytes"
-      start = process.start
       "\t{\n\t\t.name = \"#{Gen.plain(process.name, origin: 'process name')}\",\n" \
         "\t\t.program = &smlm_vectors[#{program}],\n" \
         "\t\t.bytes = #{bytes}, .byte_count = #{process.bytes.size},\n" \
-        "\t\t.start = {\n\t\t\t.slots = smlm_process_#{index}_start_slots,\n" \
-        "\t\t\t.slot_count = #{start.slots.size},\n" \
-        "\t\t\t.pc = #{start.pc}, .depth = #{start.depth},\n" \
-        "\t\t\t.ceiling = #{start.ceiling}, .status = #{start.status},\n\t\t},\n" \
+        "\t\t.points = #{name}_points, .point_count = #{process.points.size},\n" \
+        "\t\t.runs = #{name}_runs, .run_count = #{process.runs.size},\n" \
         "\t\t.owner = #{process.owner},\n" \
-        "\t\t.entry = #{process.entry}, .scratch = #{process.scratch},\n\t},\n"
+        "\t\t.entry = #{process.entry}, .scratch = #{process.scratch},\n" \
+        "\t\t.value = #{process.value || 0}, .fault = #{process.fault || 0},\n\t},\n"
     end
 
     def words_array(name, words)
@@ -342,7 +466,7 @@ module Gen
         return 2
       end
 
-      Gen.write(argv.first, render(vectors, processes))
+      Gen.write(argv.first, render(vectors, processes, schedules))
       0
     rescue Strata::Rejected => e
       e.findings.each { err.puts(_1) }

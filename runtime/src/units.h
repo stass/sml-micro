@@ -26,8 +26,7 @@
  * no interface passes beside a value they could be mistaken for, and the
  * operands of an instruction, whose unit depends on its form.  Offsets
  * into distinct spaces of bytes (heap, scratch, image) get a type for each
- * space when an interface first carries one; fuel gets its type with the
- * first interface that charges it.
+ * space when an interface first carries one.
  */
 
 #ifndef SMLM_UNITS_H
@@ -62,6 +61,17 @@ struct smlm_function_id {
 	uint32_t	raw;
 };
 
+/*
+ * Fuel: a quantum given to the interpreter, the fuel a call leaves and the
+ * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1 (G1 note,
+ * "Fuel: grant, credit, quantum").
+ */
+typedef struct smlm_fuel smlm_fuel_t;
+
+struct smlm_fuel {
+	uint32_t	raw;
+};
+
 static inline smlm_code_units_t
 smlm_code_units(uint32_t raw)
 {
@@ -78,6 +88,12 @@ static inline smlm_function_id_t
 smlm_function_id(uint32_t raw)
 {
 	return ((smlm_function_id_t){ .raw = raw });
+}
+
+static inline smlm_fuel_t
+smlm_fuel(uint32_t raw)
+{
+	return ((smlm_fuel_t){ .raw = raw });
 }
 
 #endif

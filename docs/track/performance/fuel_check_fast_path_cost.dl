@@ -4,12 +4,28 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
        verdict: :untested, evidence: "").
   idea(name: :unit_load_is_one_instruction, claim: "G1's byte-wise load of a 16-bit code unit compiles to one 16-bit load on the M55; the dispatch loop's disassembly and bench/fuel_overhead settle it",
        verdict: :untested, evidence: "").
+  idea(name: :generated_cost_constants, claim: "With each opcode's cost and length generated as integer constant expressions, every step's charge is a literal under gcc and clang at -O2 and -Os; the -Os disassembly of smlm_interpret under arm-none-eabi-gcc shows no call per step",
+       verdict: :untested, evidence: "").
   body(text: """
     records:studies/2026-12-16-fuel-accounting.md@e6a4038: Chez Scheme and BEAM keep the count in a register and check it with one subtract
     and one branch (Chez s/arm32.ss, BEAM jit/arm/instr_common.cpp). Reading a step's cost from
     the opcode table costs about four instructions per step (an estimate). G1's contract is
-    unchanged: the cost stays the table's value, compiled into the generated step. Design section
-    9 A slot machine states it when M1.2c lands.
+    unchanged: the cost stays the table's value. Design section 9 "A slot machine" states it:
+    each case of smlm_interpret (runtime/src/interp.c) takes the cost of its own opcode from
+    the generated table, and relies on the compiler to fold the table's lookup to a constant.
+    Apple clang folds it at -O2 and -Os (x86-64: no opcode row left in the object, a cost-1
+    step is a test and a decrement), and so does gcc 16 at -O2; gcc 16 at -Os (host, and
+    aarch64-elf-gcc 16.2.0) keeps cost(), length() and the opcode lookup out of line, a call
+    per step. The firmware build's gcc -Os likely does the same
+    (unconfirmed: arm-none-eabi-gcc not installed).
+    Fix by construction, not by the optimizer: the C generator (tools/gen/c.rb) emits each
+    opcode's cost and length, and the code-unit fields' shift and width, as integer
+    constant expressions; each step function (step_<mnemonic>) takes its opcode once through
+    one helper over them, so a step cannot charge another opcode's cost, and a static
+    assertion pins each cost to 1..MAXSTEP.
+    That is a new form of generated output, so it waits for the owner's or the consult's OK.
+    Until it lands, the G1 note's "Costs" (the generator emits each step with its cost
+    compiled in) states the target, which the code reaches only where the compiler folds.
     Section 16 optimization item 4 now states block charging (block_fuel_charging); this item's
     immediate-cost idea applies to the per-step loop, which is block charging's fallback path and
     its off switch.

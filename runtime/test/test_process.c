@@ -5,12 +5,16 @@
  */
 
 /*
- * The start of a process against its oracle: every process of
- * smlm_process_vectors.h, which tools/gen/vectors.rb writes from the
- * processes of spec/isa with the state the model derives for their start,
- * starts in that state here.  The start's two rules, which no
- * specification states (G1 note, "The start of a process in M1"), are
- * tested on the vectors' programs directly.
+ * The start of a process and the interpreter against their oracle: every
+ * process of smlm_process_vectors.h, which tools/gen/vectors.rb writes from
+ * the processes of spec/isa with every point the model derives for their
+ * run and their calls under every schedule it states, starts in the state
+ * of its first point here, and under each schedule returns the calls the
+ * model derives, each leaving the saved state of the point at the fuel
+ * spent (G1 note, "Tests M1 derives": specification runs).  The start's two
+ * rules, which no specification states (G1 note, "The start of a process
+ * in M1"), and GET8's bounds are tested on the vectors' programs, edited;
+ * so is a seeded failure of the specification runs.
  *
  * Every stack is an allocation of exactly its words, so a write past it is
  * a sanitizer report, and is filled with a pattern before the start, so a
@@ -161,9 +165,11 @@ untouched(const lent_t *l)
 
 /*
  * Whether a started process is in the state of a point: the PC, the status,
- * the frame's slots, the depth, the region state (a bump offset of zero)
- * and no mark beyond the depth.  Every stack word above the frame is zero
- * too: the start clears the whole stack.
+ * the frame's slots, the depth, the region state (a bump offset of zero),
+ * what each live mark saved (a bump offset of zero and the point's
+ * ceiling) and no mark beyond the depth.  Every stack word above the frame
+ * is zero too: the start clears the whole stack, and no step of the slice
+ * writes outside the frame.
  */
 static bool
 state_is(const lent_t *l, const smlm_vector_point_t *want)
@@ -178,6 +184,10 @@ state_is(const lent_t *l, const smlm_vector_point_t *want)
 	region = smlm_process_region(l->process);
 	if (region.bump != 0 || region.ceiling != want->ceiling)
 		return (false);
+	for (i = 0; i < want->depth; i++)
+		if (!smlm_process_mark(l->process, (uint32_t)i + 1, &saved) ||
+		    saved.bump != 0 || saved.ceiling != want->marks[i])
+			return (false);
 	if (smlm_process_mark(l->process, want->depth + 1, &saved))
 		return (false);
 	for (i = 0; i < l->stack_words; i++)
@@ -187,7 +197,7 @@ state_is(const lent_t *l, const smlm_vector_point_t *want)
 }
 
 /*
- * Every process of spec/isa starts in the state its model derives, on a
+ * Every process of spec/isa starts in the state of its first point, on a
  * stack of exactly its frame and on one with words to spare.
  */
 static void
@@ -207,10 +217,10 @@ test_vectors(smlm_unit_t *unit)
 			.owner = p->owner,
 		};
 		for (spare = 0; spare <= 3; spare += 3) {
-			words = (uint32_t)p->start.slot_count + spare;
+			words = (uint32_t)p->points[0].slot_count + spare;
 			lend(p->program, words, &l);
 			if (start(&l, p->entry, p->scratch, &object) !=
-			    SMLM_STARTED || !state_is(&l, &p->start)) {
+			    SMLM_STARTED || !state_is(&l, &p->points[0])) {
 				fprintf(stderr, "test_process: %s, stack of "
 				    "%u words\n", p->name, words);
 				SMLM_CHECK(unit, false);
@@ -332,8 +342,253 @@ test_start_again(smlm_unit_t *unit)
 	release(&l);
 }
 
+/* The point of a process at a fuel count, or NULL if its run has none. */
+static const smlm_vector_point_t *
+point_at(const smlm_process_vector_t *p, uint32_t spent)
+{
+	size_t i;
+
+	for (i = 0; i < p->point_count; i++)
+		if (p->points[i].spent == spent)
+			return (&p->points[i]);
+	return (NULL);
+}
+
+/*
+ * Whether a call returned what the model's row says: its result, the fuel
+ * it left, and the result's payload: the fuel needed, or the payload of the
+ * process's end.
+ */
+static bool
+call_is(const smlm_call_t *got, const smlm_vector_call_t *want,
+    const smlm_process_vector_t *p)
+{
+	if (got->result != want->result || got->left.raw != want->left)
+		return (false);
+	switch (want->result) {
+	case SMLM_ISA_RESULT_OUT_OF_FUEL:
+		return (got->needed.raw == want->needed);
+	case SMLM_ISA_RESULT_HALTED:
+		return (got->value == p->value);
+	case SMLM_ISA_RESULT_FAULTED:
+		return (got->fault == p->fault);
+	case SMLM_ISA_RESULT_YIELDED:
+		return (true);
+	}
+	return (false);
+}
+
+/*
+ * Runs process p under the schedule of run r, one call for each quantum,
+ * and returns whether every call and the state after it are the model's,
+ * and the count of calls and the fuel spent after the last are the run's
+ * final ones.  *calls is the count of calls that matched.  The fuel spent
+ * is what the calls were given and did not leave.  The caller's storage of
+ * the admitted code is overwritten after the start, so the calls run on
+ * the process's own copy of it.
+ */
+static bool
+run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
+    size_t *calls)
+{
+	const smlm_vector_point_t *after;
+	const smlm_vector_schedule_t *schedule;
+	smlm_call_t got;
+	smlm_test_object_t object;
+	lent_t l;
+	uint32_t quantum, spent;
+	size_t i;
+
+	object = (smlm_test_object_t){
+		.bytes = p->bytes,
+		.count = (uint32_t)p->byte_count,
+		.owner = p->owner,
+	};
+	schedule = r->schedule;
+	*calls = 0;
+	lend(p->program, (uint32_t)p->points[0].slot_count, &l);
+	if (start(&l, p->entry, p->scratch, &object) != SMLM_STARTED) {
+		release(&l);
+		return (false);
+	}
+	memset(&l.code_storage, PATTERN, sizeof(l.code_storage));
+
+	spent = 0;
+	for (i = 0; i < schedule->count && i < r->call_count; i++) {
+		quantum = schedule->quanta[i];
+		got = smlm_interpret(l.process, smlm_fuel(quantum));
+		if (got.left.raw > quantum)
+			break;
+		spent += quantum - got.left.raw;
+		after = point_at(p, r->calls[i].spent);
+		if (!call_is(&got, &r->calls[i], p) ||
+		    spent != r->calls[i].spent || after == NULL ||
+		    !state_is(&l, after))
+			break;
+	}
+	release(&l);
+	*calls = i;
+	return (i == schedule->count && i == r->call_count &&
+	    i == r->final_calls && spent == r->final_spent);
+}
+
+/*
+ * Specification runs: every process of spec/isa under every schedule the
+ * specification states returns the model's call for each quantum, and the
+ * saved state after each call is the model's point at the fuel spent.
+ */
+static void
+test_runs(smlm_unit_t *unit)
+{
+	const smlm_process_vector_t *p;
+	const smlm_vector_run_t *r;
+	size_t calls, i, j;
+
+	for (i = 0; i < PROCESS_COUNT; i++) {
+		p = &smlm_process_vectors[i];
+		for (j = 0; j < p->run_count; j++) {
+			r = &p->runs[j];
+			if (!run_matches(p, r, &calls)) {
+				fprintf(stderr, "test_process: %s under %s, "
+				    "after %zu matching calls\n", p->name,
+				    r->schedule->name, calls);
+				SMLM_CHECK(unit, false);
+			}
+		}
+	}
+}
+
+/*
+ * The program of a vector with the low byte of one code unit changed, in
+ * code, which must hold the vector's code; *edited is the vector with that
+ * code.  The byte edited must hold was before the edit.
+ */
+static void
+edit_unit(smlm_unit_t *unit, const smlm_vector_t *v, uint32_t at,
+    uint8_t was, uint8_t now, uint8_t *code, size_t code_bytes,
+    smlm_vector_t *edited)
+{
+	SMLM_CHECK(unit, v->code_bytes <= code_bytes && 2 * at < v->code_bytes);
+	if (v->code_bytes > code_bytes || 2 * at >= v->code_bytes)
+		exit(1);
+	memcpy(code, v->code, v->code_bytes);
+	/* Code units are little-endian: the low byte comes first. */
+	SMLM_CHECK_EQ(unit, code[2 * at], was);
+	code[2 * at] = now;
+	*edited = *v;
+	edited->code = code;
+}
+
+/*
+ * A seeded failure of the specification runs: the regions process with
+ * its second ENTER opening 17 bytes in place of 16, run under the
+ * schedule u2, matches the model's first call (ENTER 64) and differs at
+ * the second, the edited ENTER, so the comparison can fail.
+ */
+static void
+test_runs_seed(smlm_unit_t *unit)
+{
+	const smlm_process_vector_t *p;
+	smlm_process_vector_t seeded;
+	smlm_vector_t edited;
+	uint8_t code[64];
+	size_t calls, i;
+
+	p = NULL;
+	for (i = 0; i < PROCESS_COUNT; i++)
+		if (strcmp(smlm_process_vectors[i].name,
+		    "isa/regions/regions") == 0)
+			p = &smlm_process_vectors[i];
+	SMLM_CHECK(unit, p != NULL);
+	if (p == NULL)
+		return;
+	/* The trailing unit of ENTER 16 at PC 2. */
+	edit_unit(unit, p->program, 3, 0x10, 0x11, code, sizeof(code),
+	    &edited);
+	seeded = *p;
+	seeded.program = &edited;
+	for (i = 0; i < seeded.run_count; i++) {
+		if (strcmp(seeded.runs[i].schedule->name, "u2") != 0)
+			continue;
+		SMLM_CHECK(unit, !run_matches(&seeded, &seeded.runs[i],
+		    &calls));
+		SMLM_CHECK(unit, calls == 1);
+		return;
+	}
+	SMLM_CHECK(unit, false);
+}
+
+/*
+ * GET8's bounds: each of its three tests and its owner lookup, on the get8
+ * program, with one edit each.  The program is LI r1,7 (owner); LI r2,0
+ * (bit offset); LI r3,32 (bit length); GET8 r0,r1,0 at PC 6; GET8 r4,r1,3
+ * at PC 8; ADD r0,r4; HALT r0 at PC 11.  Each of these faults with Bounds
+ * at its GET8, paid for: a bit offset of 4, not a multiple of eight; byte 3
+ * of an object of three bytes, inside the view's 32 bits; and the owner
+ * word 0, null even for an object given under it.  Unedited, over four
+ * bytes, the program reads bytes 0 and 3 and halts with 0x55, so the
+ * object is read.
+ */
+static void
+test_get8_bounds(smlm_unit_t *unit)
+{
+	static const uint8_t bytes[] = { 0x11, 0x22, 0x33, 0x44 };
+	static const struct {
+		const char		*what;
+		uint32_t		 at;	/* the code unit edited */
+		uint8_t			 was;
+		uint8_t			 now;
+		uint32_t		 owner;
+		uint32_t		 count;	/* of the object's bytes */
+		uint32_t		 pc;	/* after the call */
+		uint32_t		 left;	/* of a quantum of 64 */
+		smlm_isa_result_t	 result;
+	} edits[] = {
+		{ "unedited", 1, 0x07, 0x07, 7, 4, 11, 55,
+		    SMLM_ISA_RESULT_HALTED },
+		{ "offset 4", 3, 0x00, 0x04, 7, 4, 6, 59,
+		    SMLM_ISA_RESULT_FAULTED },
+		{ "byte 3 of 3", 1, 0x07, 0x07, 7, 3, 8, 57,
+		    SMLM_ISA_RESULT_FAULTED },
+		{ "owner word 0", 1, 0x07, 0x00, 0, 4, 6, 59,
+		    SMLM_ISA_RESULT_FAULTED },
+	};
+	smlm_call_t got;
+	smlm_test_object_t object;
+	smlm_vector_t edited;
+	lent_t l;
+	uint8_t code[64];
+	size_t i;
+
+	for (i = 0; i < sizeof(edits) / sizeof(edits[0]); i++) {
+		edit_unit(unit, vector_named("isa/get8/get8"), edits[i].at,
+		    edits[i].was, edits[i].now, code, sizeof(code), &edited);
+		object = (smlm_test_object_t){
+			.bytes = bytes,
+			.count = edits[i].count,
+			.owner = edits[i].owner,
+		};
+		/* A stack of the frame's five slots, r0 to r4. */
+		lend(&edited, 5, &l);
+		SMLM_CHECK_EQ(unit, start(&l, 0, 0, &object), SMLM_STARTED);
+		got = smlm_interpret(l.process, smlm_fuel(64));
+		if (got.result != edits[i].result || got.left.raw !=
+		    edits[i].left || smlm_process_pc(l.process).raw !=
+		    edits[i].pc || (got.result == SMLM_ISA_RESULT_HALTED ?
+		    got.value != 0x55 : got.fault != SMLM_ISA_FAULT_BOUNDS)) {
+			fprintf(stderr, "test_process: get8, %s\n",
+			    edits[i].what);
+			SMLM_CHECK(unit, false);
+		}
+		release(&l);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
+	SMLM_UNIT_CASE(test_runs),
+	SMLM_UNIT_CASE(test_runs_seed),
+	SMLM_UNIT_CASE(test_get8_bounds),
 	SMLM_UNIT_CASE(test_entry_function_missing),
 	SMLM_UNIT_CASE(test_entry_frame_exceeds_stack),
 	SMLM_UNIT_CASE(test_region_state),

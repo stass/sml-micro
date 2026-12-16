@@ -1,0 +1,20 @@
+item(id: :dispatch_strategies_share_steps, title: "Computed-goto and musttail dispatch: one opcode-to-step list, forced inlining of the steps", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The interpreter (runtime/src/interp.c) holds each instruction's meaning in one
+    step_<mnemonic>() function; step() is the switch dispatch over them. The computed-goto and
+    musttail dispatches the owner chose reuse those functions, and two obligations come with
+    them.
+    (1) The map from opcode to step is written out by hand in each dispatch. The switch is
+    checked by -Wswitch-enum; a label table or a handler table is not, and a missing entry is
+    a jump through a null or stale entry. One list generated from spec/isa (opcode and step
+    name), from which every dispatch is built, removes the hand copies; a table indexed by the
+    opcode byte also needs a trap entry for every byte that is no opcode, as the switch's trap
+    after its cases.
+    (2) The steps take the hot state as pointers (smlm_hot_t, smlm_operands_t) and are static
+    inline, a hint. Computed goto keeps the hot state in registers only if every step is
+    inlined; a musttail handler cannot pass a pointer to its own frame, so it takes PC, fuel,
+    slot base and code base as arguments and rebuilds the hot state, which inlining removes.
+    Both need the steps forced inline ([[gnu::always_inline]]), checked in the disassembly.
+    """).
+}

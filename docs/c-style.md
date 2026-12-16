@@ -109,10 +109,10 @@ struct smlm_ring {
   index vs id w/ generation, fuel vs byte counts.
   * Units (`runtime/src/units.h`): one type per unit, for its positions +
     counts alike (PC + instruction length = code units; frame slot +
-    stack length = words); function IDs. Plain: byte sizes + counts;
-    counts named for what they count (function count, mark depth);
-    instruction operands (unit depends on form). Byte offsets into
-    distinct spaces (heap, scratch, img) + fuel: a type each w/ the first
+    stack length = words); function IDs; fuel. Plain: byte sizes +
+    counts; counts named for what they count (function count, mark
+    depth); instruction operands (unit depends on form). Byte offsets
+    into distinct spaces (heap, scratch, img): a type each w/ the first
     interface carrying one. Width of the integer kept. No struct holds a
     unit type as its only member (clang's `-Wmissing-braces` skips it).
   * Wrap at interfaces between RT modules; arithmetic inside a function

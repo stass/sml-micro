@@ -43,7 +43,7 @@ M0 in progress (repo + skeletons). Today:
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT
   interfaces (`smlm_code_units_t` code units: PCs + lengths, `smlm_words_t`,
-  `smlm_function_id_t`; bytes plain; wrap w/ `smlm_code_units()` etc., read
+  `smlm_function_id_t`, `smlm_fuel_t`; bytes plain; wrap w/ `smlm_code_units()` etc., read
   `.raw`; c-style "Values that must not be mixed"); calls w/ `smlm_err` return
   `SMLM_ERR_UNSUPPORTED`, the rest undefined; `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
@@ -51,11 +51,20 @@ M0 in progress (repo + skeletons). Today:
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
   of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
   function + PC); queries `smlm_code_*`, `smlm_code_copy` (copy of
-  admitted code, for a process); `interp.{h,c}` = process (`smlm_process_t`,
+  admitted code, for a process), `smlm_code_bytes` (code section, for the
+  interpreter); `load.h` = the one load function `smlm_load_le` (every
+  code unit + function word, admission + interpreter) + unit fields from
+  `smlm_isa.h`; `interp.{h,c}` = process (`smlm_process_t`,
   complete only in `interp.c`, in caller's `smlm_process_storage_t` + a
   stack of `uint32_t` words) + M1 start `smlm_process_start` (refusals
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
-  `smlm_test_object_t`, GET8's stopgap) + readers `smlm_process_*`; tests
+  `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
+  + per-step loop `smlm_interpret` (process + `smlm_fuel_t` quantum ->
+  `smlm_call_t`: result, its payload, fuel left; one `step_<mnemonic>()`
+  per instruction = all its meaning (charge, check, commit), reused by
+  every dispatch strategy; `step()` = the switch dispatch, a case per
+  opcode, no default, cost of each = constant folded from `smlm_isa.h`)
+  + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
   flags, for negative compile tests); `CMakeLists.txt` runs
@@ -66,7 +75,8 @@ M0 in progress (repo + skeletons). Today:
   opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
   generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
   `test_process.c` = start of every process of generated
-  `smlm_process_vectors.h` + the two start rules),
+  `smlm_process_vectors.h`, its calls + saved state under every schedule
+  of `spec/isa`, the two start rules, GET8's null owner),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format in header) + `test_fuzz_admission.c` (vectors as corpus,
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
@@ -78,7 +88,7 @@ M0 in progress (repo + skeletons). Today:
   `compile_seeds/` (negative compile tests: a compile command run on a
   seed must fail w/ a substring; `code_*.c` = admitted code made or
   written outside admission, `process_*.c` = a process made or written
-  outside `interp.c`, `start_*_as_*.c` + `function_id_as_pc.c` = units
+  outside `interp.c`, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` = units
   mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
   integer in an initializer)).
 
@@ -118,7 +128,8 @@ M0 in progress (repo + skeletons). Today:
   runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`
   (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
   each w/ the verdict its model derives) + `smlm_process_vectors.h`
-  (processes of `spec/isa` cases that start, w/ the model's start point);
+  (processes of `spec/isa` cases that start, w/ every point of the run,
+  the end's payload, the schedules + the `call`/`final` rows of each run);
   RT test build runs it. Outputs
   only in build trees (RT + compiler builds run it themselves), never
   committed.

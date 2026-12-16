@@ -23,8 +23,9 @@
  * the set of those broken, so the order at a PC is the generated one.
  *
  * Every field position, width, opcode, form, flow and bound comes from the
- * generated tables; a code unit and a function word are read by one load
- * function each, byte by byte, so the sections may lie at any address.
+ * generated tables; a code unit and a function word are read through the
+ * one load function (load.h), byte by byte, so the sections may lie at any
+ * address.
  */
 
 #include <stdbool.h>
@@ -32,6 +33,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "load.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
 #include "units.h"
@@ -78,7 +80,6 @@ struct smlm_decoded {
 	uint32_t		 prefix_b;
 };
 
-static uint32_t	bits(uint32_t value, uint32_t shift, uint32_t width);
 static bool	branch_lands(const smlm_function_t *function,
     const uint8_t *map, uint32_t pc, const smlm_decoded_t *decoded);
 static uint32_t	breach(smlm_isa_reason_t rule);
@@ -87,7 +88,6 @@ static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
     uint32_t units);
 static bool	falls_through(const smlm_decoded_t *decoded);
-static uint32_t	field_width(smlm_isa_word_field_t field);
 static smlm_isa_reason_t first_breach(uint32_t breaches);
 static bool	first_pass(const smlm_code_t *code,
     const smlm_function_t *function, uint8_t *map, uint32_t *pc,
@@ -100,7 +100,6 @@ static uint32_t	function_field(const smlm_code_t *code, uint32_t id,
 static void	function_of(const smlm_code_t *code, uint32_t id,
     smlm_function_t *function);
 static uint32_t	function_word_bytes(void);
-static uint32_t	load_le(const uint8_t *bytes, uint32_t count);
 static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
@@ -117,8 +116,6 @@ static bool	second_pass(const smlm_code_t *code,
     smlm_isa_reason_t *rule);
 static const smlm_code_t *store(smlm_code_storage_t *storage,
     const smlm_code_t *code);
-static uint32_t	unit_at(const smlm_code_t *code, uint32_t pc);
-static uint32_t	unit_field(uint32_t unit, smlm_isa_word_field_t field);
 
 size_t
 smlm_admission_scratch_bytes(size_t code_bytes)
@@ -196,6 +193,12 @@ smlm_code_units_t
 smlm_code_length(const smlm_code_t *code)
 {
 	return (smlm_code_units(code->units));
+}
+
+const uint8_t *
+smlm_code_bytes(const smlm_code_t *code)
+{
+	return (code->code);
 }
 
 uint32_t
@@ -420,20 +423,23 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	 * second prefix there is an undefined opcode.
 	 */
 	at = pc;
-	first = unit_at(code, pc);
-	if (unit_field(first, SMLM_ISA_WORD_FIELD_OP) == SMLM_ISA_WIDE_PREFIX) {
+	first = smlm_code_unit_at(code->code, pc);
+	if (smlm_unit_field(first, SMLM_ISA_WORD_FIELD_OP) ==
+	    SMLM_ISA_WIDE_PREFIX) {
 		if (end - pc < 2) {
 			*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
 			return (false);
 		}
 		decoded->prefixed = true;
-		decoded->prefix_a = unit_field(first, SMLM_ISA_WORD_FIELD_A);
-		decoded->prefix_b = unit_field(first, SMLM_ISA_WORD_FIELD_B);
+		decoded->prefix_a = smlm_unit_field(first,
+		    SMLM_ISA_WORD_FIELD_A);
+		decoded->prefix_b = smlm_unit_field(first,
+		    SMLM_ISA_WORD_FIELD_B);
 		at = pc + 1;
 	}
 
-	word = unit_at(code, at);
-	op = unit_field(word, SMLM_ISA_WORD_FIELD_OP);
+	word = smlm_code_unit_at(code->code, at);
+	op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
 	if (op > UINT8_MAX ||
 	    !smlm_isa_opcode_lookup((uint8_t)op, &decoded->opcode) ||
 	    !smlm_isa_form_lookup(decoded->opcode.form, &decoded->form)) {
@@ -448,11 +454,11 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 
 	decoded->instr.op = (smlm_isa_opcode_t)decoded->opcode.number;
 	decoded->instr.a = decoded->prefix_a <<
-	    field_width(SMLM_ISA_WORD_FIELD_A) |
-	    unit_field(word, SMLM_ISA_WORD_FIELD_A);
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
+	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
 	decoded->instr.b = decoded->prefix_b <<
-	    field_width(SMLM_ISA_WORD_FIELD_B) |
-	    unit_field(word, SMLM_ISA_WORD_FIELD_B);
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
+	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
 	decoded->instr.units = smlm_code_units(decoded->form.units +
 	    (decoded->prefixed ? 1u : 0u));
 
@@ -462,11 +468,12 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		decoded->instr.imm = 0;
 		break;
 	case SMLM_ISA_TRAILING_K:
-		decoded->instr.imm = (int32_t)unit_at(code, at + 1);
+		decoded->instr.imm = (int32_t)smlm_code_unit_at(code->code,
+		    at + 1);
 		break;
 	case SMLM_ISA_TRAILING_S:
 		/* The two's complement reading of the unit. */
-		trailing = unit_at(code, at + 1);
+		trailing = smlm_code_unit_at(code->code, at + 1);
 		decoded->instr.imm = (int32_t)((int64_t)trailing -
 		    (trailing >> (unit_bits - 1) != 0 ?
 		    (int64_t)1 << unit_bits : 0));
@@ -623,9 +630,9 @@ function_field(const smlm_code_t *code, uint32_t id,
 	uint32_t bytes, word;
 
 	bytes = function_word_bytes();
-	word = load_le(code->table + (size_t)id * bytes, bytes);
+	word = smlm_load_le(code->table + (size_t)id * bytes, bytes);
 	(void)smlm_image_word_field_lookup(field, &info);
-	return (bits(word, info.shift, info.width));
+	return (smlm_bits(word, info.shift, info.width));
 }
 
 static uint32_t
@@ -635,61 +642,6 @@ function_word_bytes(void)
 
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
 	return (word.bytes);
-}
-
-/* The code unit at pc, which the caller has checked is below the count. */
-static uint32_t
-unit_at(const smlm_code_t *code, uint32_t pc)
-{
-	return (load_le(code->code + (size_t)pc * SMLM_ISA_CODE_UNIT_BYTES,
-	    SMLM_ISA_CODE_UNIT_BYTES));
-}
-
-static uint32_t
-unit_field(uint32_t unit, smlm_isa_word_field_t field)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(field, &info);
-	return (bits(unit, info.shift, info.width));
-}
-
-static uint32_t
-field_width(smlm_isa_word_field_t field)
-{
-	smlm_isa_word_field_info_t info = { .width = 0 };
-
-	(void)smlm_isa_word_field_lookup(field, &info);
-	return (info.width);
-}
-
-/*
- * The unsigned little-endian integer in count bytes, at most four, read one
- * byte at a time: the bytes need no alignment and the host's byte order
- * does not matter.
- */
-static uint32_t
-load_le(const uint8_t *bytes, uint32_t count)
-{
-	uint32_t i, value;
-
-	value = 0;
-	for (i = count; i > 0; i--)
-		value = value << 8 | bytes[i - 1];
-	return (value);
-}
-
-/*
- * The width bits of value from bit shift up; a field may be as wide as the
- * word, where a mask of (1 << width) - 1 would shift by 32.
- */
-static uint32_t
-bits(uint32_t value, uint32_t shift, uint32_t width)
-{
-	uint32_t mask;
-
-	mask = width >= 32 ? UINT32_MAX : (UINT32_C(1) << width) - 1;
-	return (value >> shift & mask);
 }
 
 /* The instruction-start map: one bit for each code unit of the section. */

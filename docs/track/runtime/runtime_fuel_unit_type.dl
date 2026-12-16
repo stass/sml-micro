@@ -1,5 +1,6 @@
 item(id: :runtime_fuel_unit_type, title: "Fuel has no unit type yet; the first interface that charges it must add one", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "M1.2c adds smlm_fuel_t (32 bits, the width of a quantum) to units.h for smlm_interpret's quantum, fuel left and fuel needed, with the compile seeds fuel_as_code_units.c and bytes_as_fuel.c. No interface forms fuel from a cost and a count yet, so no checked conversion is needed; block charging (M1.6) adds one where it sums a run's costs.").
   body(text: """
     runtime/src/units.h types code units, words and function IDs; docs/c-style.md ("Values that
     must not be mixed") says fuel gets its type with the first interface that charges it. No
