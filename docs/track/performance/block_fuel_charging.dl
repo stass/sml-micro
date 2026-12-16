@@ -21,5 +21,12 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
     the fallback test expects a paid fault before out of fuel; an entry's width must hold POLL,
     checked at build; the counting test counts the fuel checks of single steps, and speed is
     B1.3's measurement; one meaning of a run.
+    Simplicity review at the M1 exit: Opus (H1) judges the gain possibly small (runs end at every
+    branch, call and collection point; POLL caps amortization) and proposes removal until measured
+    or a deletion criterion at B1.3; Astra keeps it through B1.3 and reconsiders with the owner if
+    the benefit is small. Converged: keep through B1.3 with the criterion that it is deleted if
+    block_charge_saves_10_percent is refuted on the E8. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

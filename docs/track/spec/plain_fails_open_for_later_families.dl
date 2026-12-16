@@ -1,0 +1,12 @@
+item(id: :plain_fails_open_for_later_families, title: "Plainness is derived from two of the four facts design 9 requires", severity: :medium) {
+  body(text: """
+    Opus M4: smlm_plain() (runtime/src/admission.h) checks flow seq and not a collection point;
+    design 9 also requires a fixed price and no intake. A later instruction family with a seq step
+    whose price depends on state, or that takes an intake, would be summed into an advance and
+    paid ahead, and replay's fuel counts would diverge silently. Fix: state plainness (or fixed
+    price and intake) as a fact of every spec/isa opcode row so a missing fact fails generation,
+    and derive smlm_plain from the generated column. Pairs with isa_sem_into_opcode. Simplicity
+    review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

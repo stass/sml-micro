@@ -1,0 +1,12 @@
+item(id: :advance_reverse_sum, title: "Advances are derived by decoding each instruction and loading its successor's advance", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Astra M2: derive_advances decodes a complete instruction, computes and loads the successor's
+    advance, and looks up plainness again. Walk the start bitmap backward with one running sum: a
+    non-plain instruction starts a new sum, a plain one adds its price, store the sum when
+    representable, else zero. The section's largest price, 2^24 x 16 = 2^28, fits uint32_t.
+    Removes the successor calculation, zero propagation rule and the decode_admitted wrapper.
+    Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :fuzz_reference_once_per_input, title: "The fuzz target runs the same reference once per strategy", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Both reviews (Opus L9, Astra M8): fuzz_admission recreates its no-advances reference for each
+    strategy, checks only the final comparison, and keeps its own list of strategies. Run the
+    scheduled strategies against one reference per input, compare their spending and answers
+    directly, share the strategy list and the saved-state comparison with the schedule suite. Keep
+    exact-size allocations, both admission verdicts and the bounded replay across yields.
+    Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

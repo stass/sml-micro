@@ -1,0 +1,15 @@
+item(id: :m1_duplicate_tests, title: "M1 tests overtaken by stronger ones", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Both reviews: test_golden_every_quantum's unedited golden runs repeat test_process's spec
+    comparison (keep the edited program); test_admission's hand-built late-function refusal
+    repeats spec/isa samples and the untouched-storage check; test_admission's rule-coverage loop
+    repeats the fuzz replay; two GET8 edit harnesses (test_process.c, test_schedules.c) should
+    merge, keeping the short-owner and owner-zero cases; compiler/test/test_isa.ml is a wiring
+    smoke test superseded by test_code.ml and test_gen.rb (runtime/test/test_isa.c keeps one
+    distinct assertion); test_the_header_lists_opcodes is redundant with the opcode-name source
+    seed. Delete only where the stronger check stays in the gate. Simplicity review at the M1
+    exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

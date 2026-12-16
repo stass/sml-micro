@@ -6,5 +6,9 @@ item(id: :admission_test_only_queries, title: "Admission query functions only te
     values at a PC that is not an instruction start. Move them behind a test-only header, or drop
     smlm_code_instr once operand_decode_one_reader gives tests the shared reader. Drift review of
     ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    Opus (L4) at the M1 exit: smlm_instr_t is a third decoded-instruction shape beside
+    smlm_operands_t and smlm_decoded_t; tests can use smlm_operands_at and the generated tables.
+    Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

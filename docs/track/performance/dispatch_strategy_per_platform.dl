@@ -17,5 +17,10 @@ item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispat
     calls measured slower than switch and computed goto. Each idea closes with its numbers and
     the record path; a platform whose fastest strategy changes with the workload states the
     choice and the trade in its record.
+    Simplicity review at the M1 exit: Opus (M3) would defer the tail strategy until B1.6 shows it
+    winning somewhere; Astra keeps all three through B1.6 and defers tail-specific state
+    representations (L4). Kept: the owner asked for all three to be measured. Simplicity review at
+    the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

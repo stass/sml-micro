@@ -1,0 +1,11 @@
+item(id: :asm_operand_construction_once, title: "smlmc asm validates and builds each instruction's operands twice", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Astra L9: compiler/lib/code/asm.ml builds a parallel instruction-shaped record, checks ranges,
+    then Instruction.make checks and builds again; form.syntax in spec/isa spells what
+    Instruction.operands derives. Let the constructor consume and validate operands in order,
+    stopping at the first error, and drop the syntax column. Keep leftmost diagnostics (MOV
+    r999,x). Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md
+    and records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

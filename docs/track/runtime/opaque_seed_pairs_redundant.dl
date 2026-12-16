@@ -4,5 +4,10 @@ item(id: :opaque_seed_pairs_redundant, title: "Two negative compile seeds duplic
     compile_seeds/code_field_written.c and process_field_written.c test the same incompleteness as
     code_declared.c and process_declared.c; both pairs stop biting together. Keep one seed per
     type. Drift review of ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    Both simplicity reviews agree. Astra (L6): keep one opacity seed per opaque type, the steps.h
+    inclusion seed, the unit-conversion seeds and the source seed; the process-field seed, if
+    kept, should use a correctly typed PC. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

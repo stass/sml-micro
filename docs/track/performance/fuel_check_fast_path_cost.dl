@@ -29,5 +29,10 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     Section 16 optimization item 4 now states block charging (block_fuel_charging); this item's
     immediate-cost idea applies to the per-step loop, which is block charging's fallback path and
     its off switch.
+    Astra (L3) at the M1 exit: the operand reader loads the first unit and smlm_word_at loads it
+    again; decide prefix presence from the unit already read. Verify in the assembly before
+    claiming a saving. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

@@ -1,0 +1,10 @@
+item(id: :admission_bounds_test_slow_under_asan, title: "The admission size-bound test takes 43 s under ASan", severity: :medium) {
+  body(text: """
+    Opus M5: test_admission test_bounds admits 2^24 NOPs (admit_entries(1, 0,
+    SMLM_IMAGE_MAX_CODE_UNITS, ...)); 43.11 s of the sanitizer gate, 1 s plain. No value it
+    handles nears a 32-bit overflow, and ASan catches a read past a section of any length. Run the
+    largest case in the plain build only (or in make soak); keep the instant refusal of 2^24 + 1
+    units. Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

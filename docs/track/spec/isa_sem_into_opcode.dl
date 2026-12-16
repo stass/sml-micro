@@ -1,0 +1,12 @@
+item(id: :isa_sem_into_opcode, title: "spec/isa's sem relation is a mandatory extension of the opcode row", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Astra M7: every opcode must have exactly one sem row, and tools/gen/tables.rb carries a
+    general detail-join facility with that one consumer. Move flow and writes onto opcode; delete
+    the generator's detail machinery, its tests and the missing-detail variant (also
+    spec/isa/README.md's open simplification). Keep the independent executable semantics and their
+    broken variants. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

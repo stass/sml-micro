@@ -1,0 +1,15 @@
+item(id: :dispatch_test_reference_fixed, title: "The randomized suites compare against a reference that moves with the code under test", severity: :medium) {
+  body(text: """
+    Both reviews (Opus M2, Astra M5): the single-step reference in run_against_reference goes
+    through the strategy and charging setting under test, so test_strategies_agree exists and
+    skips itself in five of six modes, and nothing compares charging off with on directly. Agreed
+    cut: one fixed reference (per-step, no advances) per random program, and all six executions
+    (three strategies, charging off and on) run under the same schedule and compared with it after
+    every call; work counts compared within a charging setting. The reviews differ on the host
+    every-dispatch build: Opus would build the library once per strategy as shipped and delete
+    smlm_interpret_by, smlm_dispatch_t and SMLM_EVERY_DISPATCH; Astra keeps it for direct
+    call-by-call comparison without trace serialization. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

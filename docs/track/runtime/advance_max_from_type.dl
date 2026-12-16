@@ -1,0 +1,9 @@
+item(id: :advance_max_from_type, title: "The advance entry's maximum is written apart from its type", severity: :low) {
+  body(text: """
+    Astra L1: SMLM_ADVANCE_MAX is a separate macro from smlm_advance_t, and
+    compile_seeds/advance_below_poll.c assumes an eight-bit entry. Derive the maximum from the
+    type and keep the negative build test against it. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

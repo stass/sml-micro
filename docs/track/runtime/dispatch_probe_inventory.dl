@@ -1,0 +1,13 @@
+item(id: :dispatch_probe_inventory, title: "Dispatch strategies are listed in several places and the refusal test claims more than it shows", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Astra L7, Opus L8: use SMLM_DISPATCH_STRATEGIES for the per-strategy production compilations
+    instead of spelling them again; the refusal test configuring threaded proves an unknown name
+    is refused, not that an unavailable known strategy is. Opus notes the goto probe cannot fail
+    under clang and the tail probe matters only for Xtensa; Astra keeps the probes as early
+    diagnostics on cross builds. Keep the probes; remove the duplicate inventories and the
+    inflated claim. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

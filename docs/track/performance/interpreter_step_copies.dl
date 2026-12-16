@@ -1,4 +1,4 @@
-item(id: :interpreter_step_copies, title: "Block charging compiles every step three times into smlm_interpret", severity: :low) {
+item(id: :interpreter_step_copies, title: "Block charging compiles every step three times into smlm_interpret", severity: :medium) {
   needs(on: :block_fuel_charging).
   tag(name: :hypothesis).
   idea(name: :share_listing_loops, claim: "One instantiation of the listing loop serves both the off switch and the fallback of a run that does not fit, at the cost of one test per check point in the off mode, and cuts the interpreter's text by about a third with no change in cycles per step on the sum-down loop; the E8 size report and B1.3's on/off measurement settle it", verdict: :untested, evidence: "").
@@ -20,5 +20,11 @@ item(id: :interpreter_step_copies, title: "Block charging compiles every step th
     switch 2,234, computed goto 2,682, tail calls 7,228, and 3,072 bytes of read-only tables
     for each of computed goto and tail calls (three tables of 256 four-byte entries), none
     for the switch. The tail-call text is 49 step functions, each with its own entry and exit.
+    Both simplicity reviews at the M1 exit (Opus M1, Astra M1): merge OFF into the per-step path,
+    leaving two compiled paths (paid and per-step) per strategy; enter the per-step path when
+    advances are absent or a run cannot be paid. Removes one specialization of every step and one
+    256-entry table per indirect strategy (1,024 bytes on the M55). Simplicity review at the M1
+    exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

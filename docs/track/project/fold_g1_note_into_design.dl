@@ -1,4 +1,4 @@
-item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 and re-point its citations", severity: :low) {
+item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 and re-point its citations", severity: :medium) {
   body(text: """
     Mechanisms named only in docs/gates/g1-execution-contract.md: the start's two refusals (no
     spec lists them; spec/isa's started is just admitted), the process's own copy of admitted
@@ -7,5 +7,9 @@ item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 
     class rules), put the refusal list in the spec that owns class admission, and re-point the
     citations to design sections. Drift review of ccae9a0^..master,
     records:reviews/2026-12-16-opus-drift-review-1.md.
+    Opus (M6) at the M1 exit: the 855-line note is a second normative home beside design 9 and
+    tests cite it directly; fold it before M2 code cites it. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

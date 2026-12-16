@@ -1,0 +1,13 @@
+item(id: :step_opcode_once, title: "Each step names its own opcode several times", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Astra M3: a maintainer adding an instruction keeps its function name, charge opcode, length
+    opcode and continuation opcode consistent by hand (JNZ names itself three times in its body).
+    Let the generated opcode-to-step expansion supply the opcode once, and put the fixed-price
+    charge and the common continuation in one shared definition around the body. Keep constant
+    specialization, charge before effect, and state-dependent prices out of the fixed path;
+    inspect the generated assembly. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

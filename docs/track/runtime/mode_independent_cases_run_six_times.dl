@@ -1,0 +1,11 @@
+item(id: :mode_independent_cases_run_six_times, title: "Tests that do not interpret code run under all six modes", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Opus L2, Astra (what I would keep): smlm_modes_main runs every case six times, including
+    test_hostile_owner (7.00 s under ASan, the same view_byte C in every mode), the harness's
+    seeded-failure adapters and test_process's start-rule cases, which never dispatch. Give the
+    modes runner a second list of cases run once; keep six runs for tests that interpret code.
+    Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

@@ -1,0 +1,13 @@
+item(id: :fuel_work_counts_exact, title: "The fuel-work counters are weak in random tests, wrap, and ship in every call", severity: :medium) {
+  body(text: """
+    Astra M6: with charging on, check_work accepts any counts on calls ending out of fuel or at a
+    fault, the interesting cases; step_checks wraps to zero for a self-loop under a quantum of
+    UINT32_MAX; and every build carries and returns eight bytes of counters. Keep the exact golden
+    counting test; count against the running reference where random counts must be exact; keep
+    counters in the host test build only, wide enough. Opus keeps the fields as the counting
+    test's means; M1.6 found that a field present only under a macro broke the separately built
+    fuzz library's layout, so the build must define the result once for every consumer. Simplicity
+    review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

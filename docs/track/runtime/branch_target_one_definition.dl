@@ -9,5 +9,10 @@ item(id: :branch_target_one_definition, title: "Admission and the interpreter co
     the instruction end and the trailing unit, which admission bounds to the function and the
     interpreter's branch steps call (design 9, one definition of each step). Review of the
     operand_decode_one_reader change.
+    Astra (M4) at the M1 exit: one branch-target calculation in load.h, admission checking its
+    result against the function and execution consuming the proven target; check the M55 assembly
+    and keep negative-delta, prefix and cross-function samples. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

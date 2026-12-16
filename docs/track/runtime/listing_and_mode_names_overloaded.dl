@@ -1,0 +1,9 @@
+item(id: :listing_and_mode_names_overloaded, title: "The per-step path has three names and mode means two things", severity: :low) {
+  body(text: """
+    Opus L6: listing (steps.h, design 9), per-step loop (plan M1.2, M1.6) and off switch name one
+    path; pick one (per-step). Mode names both smlm_mode_t and the strategy-by-charging
+    combination in runtime/test/modes.h; rename one. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}

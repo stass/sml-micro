@@ -1,0 +1,10 @@
+item(id: :admission_least_breach, title: "Admission collects a set of refusals to return one", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Astra L2: replace the refusal bitset in admission.c with the least generated rank seen so far;
+    keep spec/isa's complete breach relation and the overlapping-refusal tests. Removes bit
+    positions, the 31-rule ceiling and the scan for a set bit. Simplicity review at the M1 exit:
+    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    """).
+}
