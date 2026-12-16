@@ -592,6 +592,12 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Gate note before its subsystem;** its decisions written into
   `docs/design.md`. Slice already described by plan + design -> straight
   to impl; gap found -> fill in design, same commit.
+* **Gate note = short decision record** (~100-300 lines): qs the gate
+  settles; options + choice w/ reasons; cases that test the choice
+  (counterexamples separating right from plausible-wrong impls); owner
+  qs; links to design sections. Rules live only in the design, never
+  restated in the note. Review answers -> commit msg + records repo, not
+  the note. Accepted -> note frozen as the record of why.
 * **Design states the target, present tense.** Edit on design change,
   never to record shipped/pending (-> tracker; scheduling -> plan). Never
   trimmed to match partial impl; stopgap = current impl behind an
