@@ -236,7 +236,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   design subagent (`high`; `xhigh` complicated/critical; `max`
   exceptional; Fable only for very critical + complex designs, Astra
   (`codex exec -s workspace-write`) while Fable unavailable), then
-  Astra review (read-only, explicit security pass); CRITICAL + HIGH fixed
+  Astra review (read-only, explicit security pass; Astra-written design ->
+  Opus-max reviews instead, so reviewer != writer); CRITICAL + HIGH fixed
   before impl.
 * **Design level, not impl detail.** Design + gate notes state contracts,
   invariants, ownership, failure paths, interfaces between gates, stated
