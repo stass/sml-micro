@@ -1,0 +1,15 @@
+item(id: :cbmc_beyond_pure_arithmetic, title: "Whether CBMC earns a place beyond pure arithmetic", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :cbmc_finds_what_tests_miss, claim: "The bounded checks of M2.9 find a defect in the checked arithmetic, the fuel arithmetic or the ring indices that unit tests, fuzzing and the sanitizers had passed; one such defect is the evidence for extending CBMC to another pure function, none is the evidence for leaving it where it is",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The owner narrowed CBMC on 15 December 2026. It proves small, pure, loop-free C for every
+    input, which sampling cannot; that is what M2.9 uses it for. It was dropped from frame
+    movement and the construction frontier (heap-shaped state: the proof covers only the
+    harness's bounds and stubs) and from the ring handoff, transfer records and the inbound
+    queue (interleavings: covered by the TLA+ models of G2 and G7b, the tests that replay their
+    traces, the pause-at-every-step stress mode and ThreadSanitizer on the two-thread host
+    test). The statement about CBMC's weakness on interleavings was made from memory and not
+    checked against its manual; check it before any proposal to extend CBMC to concurrent code.
+    """).
+}

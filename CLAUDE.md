@@ -497,7 +497,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   tracker `performance` area, `idea` naming the settling measurement;
   close w/ recorded number.
 * **Host builds of RT** (interp, GC, scheduler policy, loader, verifier):
-  unit tests, fuzz, sanitizers, CBMC bounded checks run there. Sim = fast
+  unit tests, fuzz, sanitizers run there; CBMC only for pure arithmetic
+  (checked wrappers, fuel, ring indices), never interleavings or heap code. Sim = fast
   iteration; QEMU suite + `make board` authoritative for target.
 * **Sanitizers** in gate: host tests under ASan (strict `ASAN_OPTIONS`;
   leaks, use-after-return, init order fail; LSan Linux-only) + UBSan

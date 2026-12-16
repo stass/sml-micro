@@ -47,7 +47,7 @@ smlmicro/
 | Compiler | OCaml 5, dune, Menhir, Alcotest, QCheck | Compiler contributors |
 | Specifications and tracker | Ruby 3.2 or later. Strata and strata-track are carried in `tools/strata/` and `tools/strata-track/`, each with an `ORIGIN.md` | Every build from a checkout, and every work session |
 | Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
-| Runtime | C11, CMake and Ninja, clang or gcc on the host with ASan and UBSan, CBMC for bounded checks of protocol code | Everyone |
+| Runtime | C11, CMake and Ninja, clang or gcc on the host with ASan and UBSan, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
 | Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 
@@ -158,7 +158,7 @@ The scheduler is written against a small process abstraction, so that it can be 
 | M2.6 | Bare-metal AN547 port: startup code, vector table, linker script, UART, the clock and the one alarm of G2, a stop flag set from the alarm armed before the slice it limits, `smlm_post_isr` over a per-producer ring, quiescence at reset. A scripted logical-time mode, in which occurrences come from a schedule. A script runs an ELF under QEMU and captures its output. | L |
 | M2.7 | Two hand-assembled apps, a busy loop and a counter, and the starvation test on both hosts in scripted logical time. The dispatch traces must be identical. | S |
 | M2.8 | Size report from the linker map, tracked against the 64 KiB flash target from now on. | S |
-| M2.9 | Bounded checks with CBMC of the scheduler's arithmetic and of the interrupt ring. | M |
+| M2.9 | Bounded checks with CBMC of pure arithmetic only: the checked-arithmetic wrappers, the scheduler's fuel and debt arithmetic, and the index arithmetic of the interrupt ring taken single-threaded (wrap, full against empty). Interleavings are checked by the G2 model and the tests that replay its traces. | S |
 
 ### B1 · First board contact
 
@@ -213,7 +213,6 @@ Runs in parallel with M1, M2 and B1.
 | M5.7 | Collector slicing: the state kept between steps, fuel charging, a collecting process spending its turns on the collector. Tests stop it after every sub-step, including a `CALL` followed directly by a `RESERVE`. | runtime | M |
 | M5.8 | Generator extended with datatypes, closures, lists and arrays. Churn and retained-graph stress suites. | compiler | M |
 | M5.9 | Basis, part 2: `Array`, heap `Bytes` with the checked copy variants, the rest of `List`, deep equality and ordering routines that charge fuel. | compiler | S |
-| M5.10 | Bounded checks with CBMC of frame movement and of the construction frontier. | runtime | M |
 
 ### B2 · Collector on the board
 
@@ -294,14 +293,13 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 | M9b.6 | Output path: `Tx.send` with a writer whose length the VM owns, and `Buffer.buildInto`. Native `CRC`. | both | M |
 | M9b.7 | The reference driver on the simulator and AN547: UART with the three tiers, copying receive from a stable source, a stream adapter, backpressure and loss counting. | runtime | M |
 | M9b.8 | The reference driver on the E8 with DMA: continuous receive and transmit, DMA wrap during a copy, forced timeout, late completion, DMA error, device reset, exhausted pool class, repeated restarts with reuse of the same record (design §13). Added to `make board`. | runtime | L |
-| M9b.9 | Bounded checks with CBMC of the ring, the transfer record handoff, record reclamation and checked arithmetic in the C. | runtime | L |
 
 ### M9c · Routes, C endpoints, health, sleep, boot
 
 | ID | Item | Track | Size |
 |---|---|---|---|
 | M9c.1 | Routes between apps and to host endpoints: binding on schema and size, sender identity. | both | M |
-| M9c.2 | Generated C endpoints: `post` on the engine thread, `enqueue` from any task through the inbound queue, `take`. A test host with a second thread, and a bounded check of the queue with CBMC. | both | L |
+| M9c.2 | Generated C endpoints: `post` on the engine thread, `enqueue` from any task through the inbound queue, `take`. A test host with a second thread, run under ThreadSanitizer, with the interleavings of the inbound queue taken from the G8b note. | both | L |
 | M9c.3 | Health interface: mailbox ages, heartbeat bounds, progress counters, service ages, restart counters. A simulator scenario for each row of the situation table of design §14, including a busy sibling that hides a stalled process, and the stalled-process scenario on the board. | runtime | L |
 | M9c.4 | Sleep: the wake sources, driver sleep constraints, the rules for time across sleep. One retained low-power mode demonstrated on the E8. | runtime | L |
 | M9c.5 | Boot: recovery start with a subset of the catalog that satisfies the dependency rule, the boot report, production handling of an engine invariant failure. Host lifecycle calls for stopping an app and reading its drain status. Tests replace the firmware under an older catalog. | runtime | L |
@@ -376,7 +374,7 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 ## 6 Decisions and remaining inputs
 
-Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree.
+Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree; CBMC used for pure arithmetic only (M2.9), with interleavings and heap-shaped code left to the models, the tests derived from them, differential tests and fuzzing under sanitizers.
 
 | Input still needed | By |
 |---|---|
