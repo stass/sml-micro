@@ -1,6 +1,4 @@
 item(id: :float_division_default, title: "What type does an otherwise unconstrained / take?", severity: :medium) {
-  tag(name: :question).
-  asks(question: "Arithmetic operators default to int, but / divides floats only, so fun ratio (x, y) = x / y has no int instance. Should an otherwise unconstrained / (a) default to real * real -> real, as the SML Basis does, or (b) need an annotation, with a diagnostic naming real and f32? Recommended: (a).").
   body(text: """
     Design section 4, "Static and dynamic rules": arithmetic and ordering operators are
     overloaded over the integer and float types and default to int, and / divides floats only,
@@ -18,5 +16,9 @@ item(id: :float_division_default, title: "What type does an otherwise unconstrai
     owner's. It parks only the defaulting of / in M4.11 (float typing); the rest of M4.11
     proceeds. Whichever is chosen lands with a test: (a) the declaration above typed
     real * real -> real; (b) the refusal as a negative test.
+    Owner's answer (16 December 2026): "Yeah" to (a): an otherwise unconstrained / is
+    real * real -> real; an f32 operand or annotation selects f32. Recorded in design sections 4
+    and 20. M4.11 lands it with the test typing fun ratio (x, y) = x / y as real * real -> real.
     """).
+  closed(as: :done, note: "Owner chose (a): unconstrained / defaults to real (design sections 4 and 20).").
 }

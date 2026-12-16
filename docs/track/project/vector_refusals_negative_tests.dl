@@ -11,5 +11,9 @@ item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors ne
     If the owner refuses the literal or the monomorphic structures
     (vector_literal_and_mono_vectors): #[ naming vector [...], and Word8Vector, IntVector and the
     others naming bytes and t vector.
+    Owner's answers add two refusals (M5, parser and Basis): a #[ as an expression or pattern,
+    diagnostic naming vector [e1, ..., en]; Word8Vector, IntVector, RealVector and the other
+    monomorphic vector structures, diagnostic naming bytes for Word8Vector and t vector for the
+    others. Each with a negative test.
     """).
 }

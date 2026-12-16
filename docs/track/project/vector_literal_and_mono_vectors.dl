@@ -1,6 +1,4 @@
 item(id: :vector_literal_and_mono_vectors, title: "Vector literal #[...] and SML's monomorphic vector structures in 0.1?", severity: :low) {
-  tag(name: :question).
-  asks(question: "Should 0.1 add (a) the vector literal #[e1, ..., en] as an expression and as a pattern, and (b) SML's monomorphic vector structures (Word8Vector, IntVector, RealVector and the rest)? Recommended: neither; a #[ is refused with a diagnostic naming vector [e1, ..., en], and Word8Vector and the others with one naming bytes and t vector.").
   body(text: """
     Design section 20, open question 2; section 4, Basis, Vectors.
     (a) #[...] is not SML '97. It is an SML/NJ extension (compiler/Parse/parse/ml.grm, VECTORSTART,
@@ -18,5 +16,9 @@ item(id: :vector_literal_and_mono_vectors, title: "Vector literal #[...] and SML
     not u8 vector; CharVector's is text's.
     The answer parks only these two slices: Vector, its layout and the freeze land in M5 without
     them. Each refusal chosen lands with a negative compile test (vector_refusals_negative_tests).
+    Owner's answer (16 December 2026): "Yeah" to the recommendation: neither in 0.1. Recorded in
+    design sections 4 and 20; the two refusals' negative tests are listed in
+    vector_refusals_negative_tests.
     """).
+  closed(as: :done, note: "Owner: no #[...] literal and no monomorphic vector structures in 0.1 (design sections 4 and 20).").
 }
