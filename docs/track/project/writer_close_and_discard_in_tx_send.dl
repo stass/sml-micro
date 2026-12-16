@@ -1,0 +1,9 @@
+item(id: :writer_close_and_discard_in_tx_send, title: "The row of Tx.send and a discarded writer's transition", severity: :medium) {
+  needs(on: :g7b_asynchronous_ownership).
+  tag(name: :design).
+  body(text: """
+    From docs/gates/g9-binary-data-writers.md: the import row of Tx.send (c = 1, the disposition word); a discard is the abandon
+    teardown performs, so G7b states the reserved-to-released transition and a one-request-quota
+    test.
+    """).
+}

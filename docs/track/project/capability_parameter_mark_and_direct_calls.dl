@@ -1,0 +1,8 @@
+item(id: :capability_parameter_mark_and_direct_calls, title: "Section 5's capability-parameter sentence against inferred summaries", severity: :low) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    From G9's round-3 review L4: a section 5 sentence on a capability parameter's mark does not fit
+    direct calls checked with inferred summaries (emit is called directly). Sent to the G5 revision.
+    """).
+}

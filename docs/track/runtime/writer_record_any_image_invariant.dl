@@ -15,5 +15,8 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     Third G9 revision: four statements, adding authority (a writer value resolves, for the executing
     process, only to the record of a scope it holds open), the unreadable value under construction
     and the commit step; negative cases named; for G4, G7b and M7.5.
+    Fourth G9 revision: the close reads one word (0 or 1, else Bounds); an append's position and
+    reservation are in the record; new negative cases: two writers open in one process, a
+    disposition of 2, a process ended after the close.
     """).
 }

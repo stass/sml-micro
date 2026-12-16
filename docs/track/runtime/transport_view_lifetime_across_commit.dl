@@ -8,5 +8,7 @@ item(id: :transport_view_lifetime_across_commit, title: "Views of a transport's 
     Third G9 revision: pattern input is one contiguous bytes view lent for a scope; G7b owes no write
     or refill while lent, the consumed count at the closing commit, and the bounded copy with its
     charge.
+    Fourth G9 revision: one run per input; a loss ends it and the program is told; the transport
+    learns of a loss from a value a decision may read (no decision reads the ring's loss count).
     """).
 }

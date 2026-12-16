@@ -7,5 +7,7 @@ item(id: :view_invariants_unstated_in_section_6, title: "Section 6 does not stat
     Third G9 revision: section 7 states both view invariants itself; G4 keeps the owner function for
     real objects and the limit on section 6's sentence that a builder's object is complete from the
     start; M7.3 carries the cases.
+    Fourth G9 revision: the extent in bits against whole bytes; one owner word in two processes; the
+    range test of a whole view, empty included.
     """).
 }
