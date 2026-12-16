@@ -86,9 +86,9 @@ A case is written the way the program is: each `fn` is a block that holds its `v
 | D5 "A loan is a region" | `loan` | `loan_result_not_global`, `loan_view_not_local` |
 | D5 "Tail calls and loops", build error | `reaches`, `last_block` | `region_never_left` |
 
-The summaries are the least fixpoint of mutually recursive rules, which is the "fixpoint over the whole program" of rule 3. The verdict table of D5 maps to cases as follows.
+The summaries are the least fixpoint of mutually recursive rules, which is the "fixpoint over the whole program" of rule 3. The accept/reject matrix is owned here; its programs map to cases as follows, and a case's name gives its verdict.
 
-| Verdict table row | Case |
+| Program | Case |
 |---|---|
 | Region object points at a heap object | `accept_region_points_at_heap` |
 | Heap ref or heap closure retains a region object, also through arrays and abstract functions | `reject_heap_ref_holds_region_value`, `reject_heap_closure_captures_region_value`, `reject_local_stored_in_array`, `reject_region_value_to_abstract_function`, `reject_region_value_through_function_value` |

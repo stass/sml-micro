@@ -38,7 +38,7 @@ class TestLocality < Minitest::Test
     "accept_mutual_recursion" => [],
     "accept_call_after_block" => [],
 
-    # --- rejected: the verdict table of design section 5 -----------------------
+    # --- rejected: the matrix programs of README.md ----------------------------
     "reject_heap_object_holds_region_value" => [
       v(:local_in_heap_object, w: :boxed, p: :tmp, o: :r)
     ],

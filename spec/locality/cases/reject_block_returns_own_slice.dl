@@ -1,4 +1,4 @@
-# D5 rule 5 and verdict table: "A region block returns a slice of its own
+# D5 rule 5 and the matrix: "A region block returns a slice of its own
 # allocation. Rejected. Copy first."
 #
 #   val slice : local bytes * int * int -> local bytes

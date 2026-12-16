@@ -122,7 +122,7 @@ relation capture_region(closure: closure, region: region).
 # environment of the closure being executed.
 relation env_read(value: value).
 
-# D5 "Provenance belongs to a value": `to` is `from`, a projection of it, a
+# D5 "What a value may borrow from": `to` is `from`, a projection of it, a
 # pattern binding of it, or a join that `from` reaches. A read of a mutable
 # field is not a flow: by rule 6 what it reads is global.
 relation flow(from: value, to: value) in value(to).

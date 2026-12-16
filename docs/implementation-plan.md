@@ -224,7 +224,7 @@ Runs in parallel with M1, M2 and B1.
 
 | ID | Item | Track | Size |
 |---|---|---|---|
-| M6.1 | Language reference note for locality, written from `spec/locality` and the G5 note. | docs | S |
+| M6.1 | Language reference note for locality, written from `spec/locality` and design section 5. | docs | S |
 | M6.2 | Parsing and typing of `region` blocks, `at`, the `region` type and the `local` mark. The innermost rule. The bans on capturing a region and on instantiating a type variable with one. | compiler | M |
 | M6.3 | Region semantics in the evaluator. Every allocation gets a fresh identity, every local value is tagged with its origins, and a use after an origin has ended is an evaluator error. This is the dynamic check of the static rules on the executions it sees, and generated programs are run through it. | compiler | M |
 | M6.4 | Minimal signatures: opaque ascription and abstract types, with marks checked at ascription. | compiler | L |

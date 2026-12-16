@@ -1,4 +1,4 @@
-# D5 rule 7 and verdict table: "A local value is sent in a message. Allowed.
+# D5 rule 7 and the matrix: "A local value is sent in a message. Allowed.
 # The message is a copy."
 #
 #   fun report (peer, input : local bytes) =

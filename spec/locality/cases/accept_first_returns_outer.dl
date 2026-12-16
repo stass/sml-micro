@@ -1,4 +1,4 @@
-# D5 verdict table: "`first (outer, tmp)` returns its first argument, and
+# The matrix: "`first (outer, tmp)` returns its first argument, and
 # `tmp` is in the current region. Allowed to leave the region: the borrow set
 # of `first` is its first parameter only."
 #

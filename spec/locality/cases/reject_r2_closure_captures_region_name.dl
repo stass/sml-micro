@@ -1,4 +1,4 @@
-# Review counterexample R2, and D5 verdict table: "A closure captures the
+# Review counterexample R2, and the matrix: "A closure captures the
 # name of a region. Rejected." The closure is created under `outer` and
 # called while `inner` is open, where its allocation would land above the
 # mark of `inner`. D5 "A region is not a value" stops it at the capture.

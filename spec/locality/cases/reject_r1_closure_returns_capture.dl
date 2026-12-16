@@ -1,4 +1,4 @@
-# Review counterexample R1, and D5 verdict table: "A closure built in a
+# Review counterexample R1, and the matrix: "A closure built in a
 # region captures a region value and returns it when called with an older
 # argument. Rejected: the result borrows from what the closure captured,
 # which belongs to the region."

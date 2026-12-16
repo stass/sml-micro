@@ -1,4 +1,4 @@
-# D5 rule 6 and verdict table: "A local value is stored into an array, in
+# D5 rule 6 and the matrix: "A local value is stored into an array, in
 # any region. Rejected." One store is into an array in the same region as
 # the value, the other into a heap array ("including through arrays").
 #

@@ -1,4 +1,4 @@
-# D5 verdict table: "A heap ref ... retains a region object. Rejected." The
+# The matrix: "A heap ref ... retains a region object. Rejected." The
 # write is a store into a mutable field, so the rule that fires is rule 6.
 #
 #   fun f (cell : bytes ref, input : local bytes) =

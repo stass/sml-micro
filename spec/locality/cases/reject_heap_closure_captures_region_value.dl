@@ -1,4 +1,4 @@
-# D5 rule 2 and verdict table: "A ... heap closure retains a region object.
+# D5 rule 2 and the matrix: "A ... heap closure retains a region object.
 # Rejected."
 #
 #   fun f (input : local bytes) =

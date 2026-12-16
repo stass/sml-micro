@@ -1,6 +1,6 @@
 # D5 "Placing an allocation", the innermost rule: "an object placed in an
 # outer region while an inner region is open would sit above the inner mark
-# and be freed with it." This is also how the verdict table's "the reverse
+# and be freed with it." This is also how the matrix row's "the reverse
 # cannot be constructed" is enforced.
 #
 #   fun f () =

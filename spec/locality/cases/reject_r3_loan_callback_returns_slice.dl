@@ -1,4 +1,4 @@
-# Review counterexample R3, and D5 verdict table: "A loan callback returns a
+# Review counterexample R3, and the matrix: "A loan callback returns a
 # slice of the loaned frame. Rejected: every loan interface gives its
 # callback a global result." (D5 "A loan is a region"; section 13 "Scoped
 # resources".)

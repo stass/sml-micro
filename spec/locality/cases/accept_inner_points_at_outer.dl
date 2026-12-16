@@ -1,4 +1,4 @@
-# D5 verdict table: "An inner object points at an object of an enclosing
+# The matrix: "An inner object points at an object of an enclosing
 # region. Allowed." `b` borrows from both regions and leaves neither.
 #
 #   fun f (input : local bytes) =
