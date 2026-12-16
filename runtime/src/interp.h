@@ -75,9 +75,10 @@ struct smlm_test_object {
 /*
  * What a process starts with: admitted code and the ID of its entry
  * function; a stack of stack_words words, which the start clears; the size
- * of its scratch reservation in bytes, which in M1 is a number with no
- * memory behind it; and at most one test byte object, or NULL.  None of
- * what the request names lies in the storage or the stack it lends.
+ * of its scratch reservation in bytes, a number with no memory behind it
+ * while no instruction allocates; and at most one test byte object, or
+ * NULL.  None of what the request names lies in the storage or the stack
+ * it lends.
  */
 typedef struct smlm_start smlm_start_t;
 

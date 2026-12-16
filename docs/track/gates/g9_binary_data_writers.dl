@@ -14,7 +14,7 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md) answers these and how Need is counted (per known extent);
     the owner answered its three questions as it recommended (design section 20, Decisions
     recorded); the note waits for the owner's review and the external review.
-    From the G1 note: GET8 on a view with an unaligned offset faults Bounds; if G9 makes
+    From the retired G1 note (22d9468:docs/gates/g1-execution-contract.md): GET8 on a view with an unaligned offset faults Bounds; if G9 makes
     alignment statically known, that run-time test can go.
     Revised after the external review; GET8's unaligned case is answered: byte alignment is an
     invariant of bytes values, and the run-time test stays.

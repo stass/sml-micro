@@ -15,5 +15,9 @@ item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and cod
     Remains: from G3's round-2 fixes, the admission order of process classes and the rule on a
     class's entry function (function_id_out_of_range for a class; the entry-frame rules are
     G8a's); with the root-map section, the key and bound of each kind of map.
+    The start's two refusals, entry_function_missing and entry_frame_exceeds_stack (design 9,
+    "A slot machine"), are a C enumeration with no spec row while only the test start reads
+    them; they become rows here with class admission, under the name G8a gives the missing
+    entry rule (design 9 names it function_id_out_of_range for a class).
     """).
 }

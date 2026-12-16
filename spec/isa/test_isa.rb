@@ -321,7 +321,7 @@ class TestIsa < Minitest::Test
 
   # ---- admission: refusals are rows -------------------------------------------
 
-  # The G1 note's end-to-end row: the golden program cut after unit 8 is a
+  # End to end: the golden program cut after unit 8 is a
   # database with no finding, whose model gives the refusal rows and no run.
   def test_golden_cut_after_unit_8
     m = assert_refused(sample(:golden_cut_8), :golden,
@@ -448,7 +448,7 @@ class TestIsa < Minitest::Test
                    [[0, 2, 8, :branch_target_not_start], [0, 2, 8, :runs_off_end]], [0, 8, :branch_target_not_start])
   end
 
-  # The G1 note's table "Refusals that overlap": every rule broken at every
+  # Inputs that break several rules: every rule broken at every
   # instruction that can be decoded, and the first by the order.
   OVERLAPS = {
     add_halt: [[], nil],
@@ -539,7 +539,7 @@ class TestIsa < Minitest::Test
     assert_equal 7, m.fetch(:halt_value, proc: :alu).value
   end
 
-  # G1 note, "A finite run": ENTER 64, LEAVE, HALT r0.
+  # ENTER 64, LEAVE, HALT r0 under finite schedules.
   def test_enter_first
     m = model("enter_first")
     assert_equal [[:out_of_fuel, 1, 2, 0]] * 64, calls(m, :enter_first, "u1")
@@ -550,7 +550,7 @@ class TestIsa < Minitest::Test
     assert_equal 0, m.fetch(:halt_value, proc: :enter_first).value
   end
 
-  # G1 note, "A finite run": LI r0,7, YIELD, HALT r0.
+  # LI r0,7, YIELD, HALT r0 under finite schedules.
   def test_yield
     m = model("yield")
     assert_equal [], calls(m, :yield, "none")
@@ -618,7 +618,7 @@ class TestIsa < Minitest::Test
     assert_equal :bounds, m.fetch(:fault_name, proc: :get8_none).fault
   end
 
-  # G1 note, "Cases": edits of get8, each asserting its end. A read's value
+  # Edits of get8, each asserting its end. A read's value
   # is slot 0 at the fuel after the first GET8.
   def test_get8_edits
     edit = ->(*pairs) { pairs.each_slice(2).reduce(db("get8")) { |d, (at, v)| recode(d, :get8, at, v) }.check! }

@@ -4,4 +4,5 @@ item(id: :splitmix64_prior_art, title: "SplitMix64 has no prior-art entry", seve
     appendix B or C has no entry (Keep prior art current). Drift review of ccae9a0^..master,
     records:reviews/2026-12-16-opus-drift-review-1.md.
     """).
+  closed(as: :done, note: "Appendix B has a SplitMix64 entry; its citation of Steele, Lea and Flood (OOPSLA 2014) is marked unverified.").
 }

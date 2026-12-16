@@ -1,14 +1,14 @@
 item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind GET8's owner function", severity: :low) {
   tag(name: :stopgap).
   body(text: """
-    M1 reads bytes through one test byte object that GET8's owner function returns
-    (docs/gates/g1-execution-contract.md). Replace it with real byte objects when G4 and M5 define
+    GET8 reads bytes through one test byte object that its owner function returns (design 9,
+    "Bring-up instruction slice"). Replace it with real byte objects when G4 and M5 define
     their layout.
     Bound to one process at its start (smlm_test_object_t, given to smlm_process_start in
     runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.
     The start stores the object as given, so an object under owner 0 keeps its bytes: the
-    lookup GET8 uses (readable() in runtime/src/interp.c) gives nothing for the word 0 before
+    lookup GET8 uses (readable() in runtime/src/steps.h) gives nothing for the word 0 before
     it compares owners, and test_get8_bounds in runtime/test/test_process.c gives an object
     under owner 0. The replacement keeps that order.
     G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no

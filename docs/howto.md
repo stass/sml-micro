@@ -31,7 +31,7 @@ M0 in progress (repo + skeletons). Today:
   created w/ `O_EXCL`, renamed when closed; a failed write = exit 1).
   `test/test_cli.ml` =
   Alcotest + QCheck (fixed seed, fake reader); `test/test_isa.ml` = opcode
-  lookup via `Isa`; `test/test_code.ml` = programs of design 9 + G1, one
+  lookup via `Isa`; `test/test_code.ml` = programs of design 9 + spec/isa, one
   encoding, every first unit vs encoder-built oracle, refusals, asm
   errors, round-trip property; `test/fuzz_code.ml` = asm + dis fuzz
   targets (QCheck, fixed seeds); `test/negative/` = negative compile
@@ -116,8 +116,8 @@ M0 in progress (repo + skeletons). Today:
   `smlm_process_vectors.h`, its calls + saved state under every schedule
   of `spec/isa`, the two start rules, GET8's null owner; `main()` runs
   every case in the six modes (`modes.h`; `lend()`);
-  `test_schedules.c` = M1.4: the fuel contract under quanta, G1 note's
-  interpreter rows (single step + table costs, below-cost calls,
+  `test_schedules.c` = M1.4: design 9's fuel contract under quanta
+  (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
   process, GET8 edits, hostile owner; expected-call tables =
   `case_run_t`); seeded failures = edited programs or adapters

@@ -601,7 +601,7 @@ view_byte(const smlm_process_t *process, const uint32_t *view, uint32_t k,
 
 /*
  * The owner lookup: the bytes this process may read through the word
- * owner, with their count in *count, or NULL for none.  In M1 that is the
+ * owner, with their count in *count, or NULL for none.  That is the
  * process's one test byte object under its owner word, and nothing for any
  * other word.  The word 0 is null and denotes no bytes, even for an object
  * given under it, so it is tested before the owners are compared.

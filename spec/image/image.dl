@@ -4,8 +4,8 @@
 # image as a list of directory records and checks the rules of the text;
 # part 3 is the form of the code section and the function table (the
 # function word, their bounds, and the three rules on their form). Gate
-# notes: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
-# docs/gates/g1-execution-contract.md, "What a refusal names".
+# note: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
+# design 9, "Execution contract", for the place a refusal names.
 # The program is spec/isa/code_unit.dl, then this file.
 
 # ---------------------------------------------------------------------------
@@ -170,8 +170,8 @@ forbid trailing_data if
 
 # ---------------------------------------------------------------------------
 # Part 3: the code section and the function table (design 10 "Container
-# version 1"; G3 "Functions and the code section"; G1 "What a refusal
-# names"). Both sections are runs of bytes. Neither has a count field: the
+# version 1"; G3 "Functions and the code section"; design 9 "Execution
+# contract"). Both sections are runs of bytes. Neither has a count field: the
 # count is the size of the section divided by the size of an entry.
 # ---------------------------------------------------------------------------
 
@@ -214,7 +214,7 @@ constant(name: :max_code_units, value: shl(1, n)) if
   word_field(word: :function, name: :entry, width: n).
 constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
 
-# G1 "What a refusal names": the place a refusal names is fixed by its rule.
+# Design 9 "Execution contract": the place a refusal names is fixed by its rule.
 # :section is the section the rule itself names; :function is a function,
 # or none where there is none (code and no function).
 relation place(name: symbol).

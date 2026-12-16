@@ -1,5 +1,5 @@
 # GET8 r0,r1,0 over three zero slots: a view of length zero has no byte, so
-# Bounds (G1 note, "A finite run").
+# Bounds.
 program(id: :zero_view, role: :test) {
   function(id: 0, last_slot: 3) {
     code(at: 0, value: 0x0B01).  # GET8 r0,r1,0

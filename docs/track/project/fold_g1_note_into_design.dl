@@ -1,6 +1,6 @@
 item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 and re-point its citations", severity: :medium) {
   body(text: """
-    Mechanisms named only in docs/gates/g1-execution-contract.md: the start's two refusals (no
+    Mechanisms named only in 22d9468:docs/gates/g1-execution-contract.md: the start's two refusals (no
     spec lists them; spec/isa's started is just admitted), the process's own copy of admitted
     code, the fixed-size caller-lent storage types, the stopgap test byte object. Code cites the
     G1 note 15 times. When G1 is folded (planned after M1), state these in design 9 (or 12 for
@@ -12,4 +12,5 @@ item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "Design 9 states the start's two refusals (A slot machine), the process's copy of admitted code, its two caller-lent loans of fixed type, failure, concurrency, costs and G1's rejected options (Execution contract), and the stopgap test byte object (Bring-up instruction slice); design 10 says what a refusal names. The refusals stay a C enumeration until class admission enters spec/image (image_spec_lags_g3). Citations point at design sections; the note is deleted.").
 }

@@ -4,7 +4,7 @@
 # the interpreter under a schedule of quanta.
 # Design sections: 9 "Execution contract", "Bring-up instruction slice",
 # "Golden test", "Instruction families"; 11 "Engine loop", "Cost profile 1",
-# "Scheduling across apps". Gate note: docs/gates/g1-execution-contract.md.
+# "Scheduling across apps".
 # The program is code_unit.dl, then this file.
 # The ASCII-only rule of spec/README.md applies to this file.
 
@@ -202,7 +202,7 @@ forbid test_only_outside_70_7f if
 # 9 "Admission": the nine instruction rules, each with its pass and its
 # place in the order at one PC (`rank`). A refusal is reported for the least
 # by function, then pass, then PC, then rank. The call family adds two rules
-# at their places with M4.2 (G1 note, "What waits for M4.2").
+# at their places, in the change that makes its instructions executable.
 relation reason(name: symbol, pass: 1..2, rank: 1..9) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
@@ -456,10 +456,10 @@ forbid byte_gap if
   object_byte(proc: x, index: i), i > 0, j = i - 1, not object_byte(proc: x, index: j).
 
 # ---------------------------------------------------------------------------
-# Schedules (G1 note, "A finite run"). A schedule is a finite sequence of
+# Schedules (design 9 "Execution contract"). A schedule is a finite sequence of
 # quanta numbered from 1 with no gap, of at most `calls` quanta whose sum is
 # at most `fuel`, so no run passes either bound. The stated ones are those
-# of the note's table; "whole" is one quantum of the fuel bound; "u<g>" is
+# of the cases; "whole" is one quantum of the fuel bound; "u<g>" is
 # as many quanta of g as fit both bounds, for g from 1 to MAXSTEP.
 # ---------------------------------------------------------------------------
 

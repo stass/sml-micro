@@ -63,8 +63,8 @@ struct smlm_function_id {
 
 /*
  * Fuel: a quantum given to the interpreter, the fuel a call leaves and the
- * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1 (G1 note,
- * "Fuel: grant, credit, quantum").
+ * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1 (design
+ * section 9, "Execution contract").
  */
 typedef struct smlm_fuel smlm_fuel_t;
 

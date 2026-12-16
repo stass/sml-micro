@@ -1,12 +1,12 @@
 (* Tests of the encoder, the decoder, the assembler and the disassembler.
 
    Code is written here as lists of code units in hex, as the design and
-   the G1 note write it, and packed into little-endian bytes with
+   spec/isa write it, and packed into little-endian bytes with
    Buffer.add_uint16_le, independently of Code_units.
 
-   - Programs of the design and the G1 note: their text assembles to their
+   - Programs of the design and spec/isa: their text assembles to their
      units and their units disassemble to their text.
-   - One encoding (G1 "Admission, start, assembler and disassembler"):
+   - One encoding (design section 9, "Bring-up instruction slice"):
      for every opcode, with operands 0, 15, 16 and 255, view bases 15, 253
      and 254, and the ends of each immediate's range, make, encode and
      decode agree, and so do the text and the bytes.
@@ -210,7 +210,7 @@ let refused ~units ~reason ~pc =
     (Dis.disassemble (units_bytes units))
 
 let decoder_refusals () =
-  (* The G1 note's seeded case, and the same code without the prefix. *)
+  (* A redundant prefix, and the same code without it. *)
   refused ~units:[ 0xFF00; 0x0310; 0x0700 ] ~reason:Redundant_prefix ~pc:0;
   check_program
     ~name:"ADD, HALT"
@@ -374,7 +374,7 @@ let () =
     "code"
     [ ( "programs",
         [ Alcotest.test_case "the golden program" `Quick golden_program;
-          Alcotest.test_case "the G1 note's programs" `Quick wide_programs ] );
+          Alcotest.test_case "the wide programs" `Quick wide_programs ] );
       ( "encoding",
         [ Alcotest.test_case "one encoding" `Quick one_encoding;
           Alcotest.test_case "every first unit" `Quick every_first_unit;

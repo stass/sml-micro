@@ -22,15 +22,15 @@ module ImageSamples
     last_slot_255: { code_bytes: 2, words: [[0, 255]] },
     no_function_no_code: { code_bytes: 0 },
     code_section_odd: { code_bytes: 3, words: [[0, 0]] },
-    # G1 "What a refusal names": a function table of five bytes.
+    # Design 9 "Execution contract": a function table of five bytes.
     table_partial_word: { code_bytes: 2, words: [[0, 0]], table_bytes: 5 },
     first_entry_not_zero: { code_bytes: 4, words: [[1, 0]] },
-    # G1: two equal entries name function 1.
+    # README finding 1: two equal entries name function 1.
     equal_entries: { code_bytes: 4, words: [[0, 0], [0, 0]] },
-    # G1: entries 0, 5 and 3 over four units name function 1, whose entry
+    # README finding 1: entries 0, 5 and 3 over four units name function 1, whose entry
     # is not below the count; function 2 is not above the one before it.
     entries_in_table_order: { code_bytes: 8, words: [[0, 0], [5, 0], [3, 0]] },
-    # G1: one word over no code names function 0, which has no code unit.
+    # README finding 1: one word over no code names function 0, which has no code unit.
     function_over_no_code: { code_bytes: 0, words: [[0, 0]] },
     # Code and no function: the refusal names no function.
     code_without_function: { code_bytes: 2 },

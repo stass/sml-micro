@@ -1,4 +1,4 @@
-# The rows of "Refusals that overlap" in the G1 note, one program each, all
+# Inputs that break several rules, one program each, all
 # of one function and role :test, and G3's vector of two functions. A
 # refused program is no finding: its refusal rows are data. The test asserts
 # each program's complete refusal rows and its first refusal.

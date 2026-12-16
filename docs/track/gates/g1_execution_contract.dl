@@ -13,7 +13,7 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     Left for this gate by the refactoring of spec/isa: terminators and the SHR check name
     opcodes by number, not by mnemonic; the constants u32_modulus and code_unit_bytes are stated
     but the rules use literals; the broken-resume test does not assert its complete findings.
-    The note (docs/gates/g1-execution-contract.md) settles these; spec/isa is aligned by
+    The note (22d9468:docs/gates/g1-execution-contract.md, retired into design 9) settles these; spec/isa is aligned by
     isa_spec_lags_g1 once the owner accepts it. The owner accepted its two working-rule decisions
     (design section 20, Decisions recorded); the note waits for the external review and the
     owner's review.

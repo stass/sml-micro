@@ -5,15 +5,14 @@
  */
 
 /*
- * The interpreter under schedules of quanta (G1 note, "Tests M1 derives",
- * interpreter).  What is tested is the third statement of the note's
- * construction: the state of a process is a function of what it started
- * with and of the fuel it has spent.  Under any sequence of quanta a
- * process runs a prefix of its one uninterrupted run, a call never commits
- * a step it has not paid for, a call that can pay for the pending step
- * makes progress, and the fuel a call reports as needed is the cost of that
- * step.  test_process.c holds the other half: every process of spec/isa
- * under the schedules the specification states, against its model.
+ * The interpreter under schedules of quanta (design section 9, "Execution
+ * contract").  What is tested is that the state of a process is a function
+ * of what it started with and of the fuel it has spent.  Under any sequence
+ * of quanta a process runs a prefix of its one uninterrupted run, a call
+ * never commits a step it has not paid for, a call that can pay for the
+ * pending step makes progress, and the fuel a call reports as needed is the
+ * cost of that step.  test_process.c holds the other half: every process of
+ * spec/isa under the schedules the specification states, against its model.
  *
  * The oracle of the random programs is the single-step run of the same
  * program in a second process (design section 9, "Execution contract", its
@@ -28,14 +27,13 @@
  * the model of spec/isa, and a second model of the instructions here would
  * be a second copy of their meaning to keep in step with the first.
  *
- * A seeded failure of a check is an edited program, or an adapter put
- * around smlm_interpret that breaks the contract (G1 note, "Tests M1
- * derives"); none needs an option in the runtime.  The interpreter is
- * called only through an interp_t, and the saved state is read through the
- * readers of interp.h; the bytes of a process's storage are compared, never
- * written, where the note asks that a call leave them byte-identical.  So a
- * build of the runtime that dispatches steps another way runs these tests
- * unchanged.
+ * A seeded failure of a check is an edited program, or an adapter put around
+ * smlm_interpret that breaks the contract; none needs an option in the
+ * runtime.  The interpreter is called only through an interp_t, and the
+ * saved state is read through the readers of interp.h; the bytes of a
+ * process's storage are compared, never written, where the contract asks
+ * that a call leave them byte-identical.  So a build of the runtime that
+ * dispatches steps another way runs these tests unchanged.
  *
  * Every test runs under each dispatch strategy, with block fuel charging
  * off and on (modes.h; design section 9, "Block fuel charging", "The off
@@ -71,7 +69,7 @@
 	(sizeof(smlm_process_vectors) / sizeof(smlm_process_vectors[0]))
 
 /*
- * The bounds of the random tests (G1 note, "Bounds of the harnesses"): the
+ * The bounds of the random tests, each independent of the others: the
  * code units of a random program, the size of a quantum, the count of
  * calls, and the fuel of a run.  Fuel spent does not bound the calls, since
  * a call can spend nothing.  SEEDS is the count of seeds each random test
@@ -846,11 +844,11 @@ steps_through_points(const smlm_process_vector_t *v, interp_t *in,
 }
 
 /*
- * The single-step schedule over every process of spec/isa (G1 note,
- * "Single step"): every call that is given fuel runs exactly one step and
- * spends that step's cost, and the need each call reports is the cost of
- * the pending step in the generated table.  This is the counting test for
- * the fuel column of the instruction table.
+ * The single-step schedule over every process of spec/isa: every call that
+ * is given fuel runs exactly one step and spends that step's cost, and the
+ * need each call reports is the cost of the pending step in the generated
+ * table.  This is the counting test for the fuel column of the instruction
+ * table.
  */
 static void
 test_single_step(smlm_unit_t *unit)
@@ -978,15 +976,14 @@ enter_first_unfunded(interp_t in, uint32_t calls)
 }
 
 /*
- * A quantum smaller than the pending step (G1 note, "Nothing happens
- * without fuel"): at every point of every process of spec/isa, every
- * quantum below the pending step's cost returns out of fuel with that cost
- * as the need, leaves its whole quantum and changes no byte of the
- * process; the faulting steps of get8_none, full and leave_unopened
- * included.  enter_first keeps doing so for sixty-four calls each of 0 and
- * of 1, and under the banking adapter, which adds the fuel one call leaves
- * to the next quantum, its ENTER commits on the second call of 1, the
- * fourth call.
+ * A quantum smaller than the pending step: at every point of every process
+ * of spec/isa, every quantum below the pending step's cost returns out of
+ * fuel with that cost as the need, leaves its whole quantum and changes no
+ * byte of the process; the faulting steps of get8_none, full and
+ * leave_unopened included.  enter_first keeps doing so for sixty-four calls
+ * each of 0 and of 1, and under the banking adapter, which adds the fuel one
+ * call leaves to the next quantum, its ENTER commits on the second call of
+ * 1, the fourth call.
  */
 static void
 test_below_cost(smlm_unit_t *unit)
@@ -1035,12 +1032,12 @@ run_uniform(interp_t *in, const process_t *p, uint32_t q, uint32_t *spent)
 }
 
 /*
- * The golden program at every quantum from 1 to 16 (G1 note, "Golden
- * trace") halts with 6 after 13 fuel, and with LI r2,1 changed to LI r2,3
- * it halts with 3 after 7 at every quantum.  test_process.c compares every
- * call of the unedited runs with the specification (schedules u1 to u16);
- * the figures are stated here as well so that the seeded failure has the
- * row's check to break.
+ * The golden program at every quantum from 1 to 16 (design section 9,
+ * "Golden test") halts with 6 after 13 fuel, and with LI r2,1 changed to LI
+ * r2,3 it halts with 3 after 7 at every quantum.  test_process.c compares
+ * every call of the unedited runs with the specification (schedules u1 to
+ * u16); the figures are stated here as well so that the seeded failure has
+ * the row's check to break.
  */
 static void
 test_golden_every_quantum(smlm_unit_t *unit)
@@ -1116,7 +1113,7 @@ jumps_in_place(uint32_t q, uint32_t *pc)
 }
 
 /*
- * A step that changes nothing (G1 note): under quanta of 1 every call runs
+ * A step that changes nothing: under quanta of 1 every call runs
  * one JMP and spends 1, and from the second call on, the JMP to itself,
  * the process is byte-identical before and after each call: progress is
  * fuel spent, not a change of the saved state.  Under quanta of 0 the same
@@ -1472,7 +1469,7 @@ object_bytes(uint8_t *bytes)
 }
 
 /*
- * Equal prefixes (G1 note): random straight-line and loop programs under
+ * Equal prefixes: random straight-line and loop programs under
  * random schedules, compared with the reference after every call by the
  * fuel spent and the saved state, never by waiting for an end.  Even seeds
  * draw a straight-line program and odd ones a loop program.  A
@@ -1541,7 +1538,7 @@ test_equal_prefixes(smlm_unit_t *unit)
 }
 
 /*
- * The seeded failure of equal prefixes (G1 note): around the golden
+ * The seeded failure of equal prefixes: around the golden
  * program, whose state differs at every two neighboring fuel counts, an
  * adapter that reports one more fuel left than a call returned claims a
  * fuel at which the reference is in another state: the call of 16 halts
@@ -1836,7 +1833,7 @@ cases_hold(const case_run_t *cases, size_t count)
 }
 
 /*
- * Large quanta (G1 note): one call of 2^32 - 1 or of 2^31 runs the golden
+ * Large quanta: one call of 2^32 - 1 or of 2^31 runs the golden
  * program and enter_first to their HALT and leaves the rest; a quantum of
  * 12 leaves the golden program ready at PC 10, its HALT.
  */
@@ -1877,15 +1874,14 @@ test_large_quanta(smlm_unit_t *unit)
 }
 
 /*
- * The boundaries of YIELD and of a fault, with their seeded failures (G1
- * note, "YIELD", "Faults" and "After the end").  The yield program (LI
- * r0,7; YIELD; HALT r0) under 16 yields with 14 left at PC 3; it is ready
- * there, and the next call spends 1 and halts.  Under 1 and then 0 the
- * YIELD is pending, out of fuel needing 1, not yielded.  With the YIELD
- * changed to a NOP the first call halts.  The full program's seventeenth
- * ENTER, at PC 32 after 32 fuel, is out of fuel needing 2 under 33, and a
- * call of 2 pays for it and faults with RegionLimit, leaving the saved
- * state but the status as it was.  With HALT r0 in place of that ENTER
+ * The boundaries of YIELD and of a fault, with their seeded failures.  The
+ * yield program (LI r0,7; YIELD; HALT r0) under 16 yields with 14 left at PC
+ * 3; it is ready there, and the next call spends 1 and halts.  Under 1 and
+ * then 0 the YIELD is pending, out of fuel needing 1, not yielded.  With the
+ * YIELD changed to a NOP the first call halts.  The full program's
+ * seventeenth ENTER, at PC 32 after 32 fuel, is out of fuel needing 2 under
+ * 33, and a call of 2 pays for it and faults with RegionLimit, leaving the
+ * saved state but the status as it was.  With HALT r0 in place of that ENTER
  * (and a NOP in place of its k, never reached) the program halts with 0
  * after 33.
  */
@@ -1929,14 +1925,14 @@ test_yield_and_fault(smlm_unit_t *unit)
 }
 
 /*
- * GET8 (G1 note, "GET8" and "Faults"): the edits of get8 that the note's
- * Cases list, over the bytes 11 22 33 44 under the owner word 7.  The
- * program is LI r1,7; LI r2,0; LI r3,32; GET8 r0,r1,0 at PC 6; GET8 r4,r1,3
- * at PC 8; ADD r0,r4; HALT r0 at PC 11.  Where a GET8 faults, a first call
- * stops before it, showing what the reads before it gave in r0, and a call
- * of 2 pays for the fault alone.  Unedited, the program reads byte 3 and
- * halts with 55 hex, so k one lower than in the first edit reads; the view
- * of one byte reads its byte.
+ * GET8 (design section 9, "Bring-up instruction slice"): edits of the get8
+ * program of spec/isa, over the bytes 11 22 33 44 under the owner word 7.
+ * The program is LI r1,7; LI r2,0; LI r3,32; GET8 r0,r1,0 at PC 6; GET8
+ * r4,r1,3 at PC 8; ADD r0,r4; HALT r0 at PC 11.  Where a GET8 faults, a
+ * first call stops before it, showing what the reads before it gave in r0,
+ * and a call of 2 pays for the fault alone.  Unedited, the program reads
+ * byte 3 and halts with 55 hex, so k one lower than in the first edit reads;
+ * the view of one byte reads its byte.
  */
 static void
 test_get8_edits(smlm_unit_t *unit)
@@ -2068,7 +2064,7 @@ get8_as_expected(const view_t *view, const smlm_test_object_t *object,
 }
 
 /*
- * A hostile owner (G1 note): random words, edge values half the time, in
+ * A hostile owner: random words, edge values half the time, in
  * the three slots of a view, built with LI, ADD and OR, then GET8 through
  * it.  The object is an allocation of exactly its bytes, so a read past it
  * is a sanitizer report.  The listed owner with offset 0, length 8 and k

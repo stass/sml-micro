@@ -29,7 +29,7 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     section 2d: a period allowance of 32 supplied as two grants of 16 while ordinary service takes
     one fuel of each (the app never runs); a deadline observed at the end of an exhausted grant; one
     hardware alarm shared by a host cutoff and a later scope expiry.
-    From the G1 note: a turn that ends at YIELD with MAXSTEP or more credit left is missing from
+    From the retired G1 note (22d9468:docs/gates/g1-execution-contract.md): a turn that ends at YIELD with MAXSTEP or more credit left is missing from
     spec/sched and belongs in the scheduler model; G2 also says how the engine loop chooses quanta
     in the debug profile's pause-at-every-step mode, and confirms the G1 edit of the section 11
     engine loop (a turn ends at YIELD; POLL >= MAXSTEP).

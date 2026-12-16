@@ -1,5 +1,4 @@
-# ENTER 64, LEAVE, HALT r0: a first step that costs two (G1 note, "A finite
-# run").
+# ENTER 64, LEAVE, HALT r0: a first step that costs two.
 program(id: :enter_first, role: :test) {
   function(id: 0, last_slot: 0) {
     code(at: 0, value: 0x0900).  # ENTER 64

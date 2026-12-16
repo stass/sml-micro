@@ -383,7 +383,7 @@ class TestImage < Minitest::Test
                  form(code_bytes: 2 * 0x1000000 + 2, words: [[0, 0]])
   end
 
-  # G1 "What a refusal names": a function table of five bytes.
+  # Design 9 "Execution contract": a function table of five bytes.
   def test_function_table_partial_word
     assert_equal [[:function_table_size], [:function_table_size], []],
                  form(**sample(:table_partial_word))
@@ -403,13 +403,13 @@ class TestImage < Minitest::Test
                  form(**sample(:first_entry_not_zero))
   end
 
-  # G1: two equal entries name function 1.
+  # README finding 1: two equal entries name function 1.
   def test_equal_entries
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile], [[:functions_do_not_tile, 1]]],
                  form(**sample(:equal_entries))
   end
 
-  # G1: entries 0, 5 and 3 over four units name function 1, whose entry is
+  # README finding 1: entries 0, 5 and 3 over four units name function 1, whose entry is
   # not below the count; function 2 is not above the one before it.
   def test_entries_tested_in_table_order
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile],
@@ -417,7 +417,7 @@ class TestImage < Minitest::Test
                  form(**sample(:entries_in_table_order))
   end
 
-  # G1: one word over no code names function 0, which has no code unit.
+  # README finding 1: one word over no code names function 0, which has no code unit.
   def test_function_over_no_code
     assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
                  form(**sample(:function_over_no_code))

@@ -2,13 +2,13 @@ item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", se
   needs(on: :g1_execution_contract).
   serves(criterion: "gates before M1").
   idea(name: :refusals_as_rows, claim: "Admission refusals derived as ordinary rows (no constraint) leave the database clean, so check! returns the model and the first refusal and its C vector can be read for a refused program; a scratch rewrite of isa.dl on tools/strata settles it",
-       verdict: :confirmed, evidence: "docs/gates/g1-execution-contract.md, H4: on the golden program cut after unit 8 check! returns the model with refusal rows truncated_instruction and runs_off_end at PC 8 and first_refusal truncated_instruction; prototype and logs records:evidence/2026-12-16-g1-isa-prototype@78b5617 (round2)").
+       verdict: :confirmed, evidence: "22d9468:docs/gates/g1-execution-contract.md, H4: on the golden program cut after unit 8 check! returns the model with refusal rows truncated_instruction and runs_off_end at PC 8 and first_refusal truncated_instruction; prototype and logs records:evidence/2026-12-16-g1-isa-prototype@78b5617 (round2)").
   tag(name: :spec).
   idea(name: :run_derived_once, claim: "Deriving a process's run once with no schedule and applying a schedule to it as section 9's listing over fuel counts makes a schedule-dependent state underivable, so no state-by-fuel declaration is needed; a Strata prototype of the run with processes and schedules settles it",
        verdict: :confirmed, evidence: "records:evidence/2026-12-16-g1-isa-prototype@78b5617 (round3): 30 tests pass; one check of 15 processes under 27 schedules takes about 1.0 s").
   body(text: """
     Align spec/isa (isa.dl, cases, test_isa.rb, README) with the section Changes to spec/isa of
-    docs/gates/g1-execution-contract.md: refusal as a derived relation over a closed reason domain
+    22d9468:docs/gates/g1-execution-contract.md: refusal as a derived relation over a closed reason domain
     reported by one constraint, admitted by negation, one result per program and schedule, first
     refusal by a min fold, a negative PC as a Misfit, operand slot counts as columns of form, a
     whole schedule that repeats its quantum. Closes the refactoring leftovers listed on

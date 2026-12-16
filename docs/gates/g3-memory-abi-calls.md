@@ -2,7 +2,7 @@
 
 This note settles gate G3 of the [implementation plan](../implementation-plan.md) (section 4), which comes before items M4.2 and M4.5. It fixes what a frame is, what a call, a return and a tail call do to the frame stack, how a process gets its first frame, how the collector finds and reads the frames, where the cleanup of a scoped call lives and what each step of a scoped call can do, and how the code section divides into functions, so that M4 can be built from [design](../design/README.md) sections 6, 9 and 10 and this note. The rules are stated in the design. This note gives the reasons and the alternatives that were rejected, and lists what the specifications and the M4 tests take from them.
 
-It builds on the [G1 note](g1-execution-contract.md). Where it changes something G1 states, [Changes to what G1 states](#changes-to-what-g1-states) says so.
+It builds on G1's execution contract ([design section 9](../design/09-virtual-machine.md), "Execution contract"). Where it changes something G1 states, [Changes to what G1 states](#changes-to-what-g1-states) says so.
 
 ## Questions and evidence
 
@@ -15,10 +15,10 @@ Design section 20 and the tracker item `g3_memory_abi_calls` list the questions.
 | The environment slot | R2 finding N06, second part ("the authoritative copy must be specified and restored after collection, return and tail-call replacement") | [Closures](#closures) |
 | Tail-call replacement | R2 finding N25; R3 section 3.1, row G3 | [Call, tail call, return](#call-tail-call-return) |
 | Where the cleanup of a scoped call lives. The reviews ask for the activation that carries cleanup records and the boundary that protects it; the answer is that no activation carries one. | R2 finding N25; R3 findings B4 and E7 | [Scoped calls](#scoped-calls) |
-| What a frame made by a call holds outside its arguments, and the charge for the entry frame | G1 note, tracker item 2 | [What a new frame holds](#what-a-new-frame-holds) |
+| What a frame made by a call holds outside its arguments, and the charge for the entry frame | G1's hand-off to G3 | [What a new frame holds](#what-a-new-frame-holds) |
 | The argument slots of the entry frame, and the width of a message in slots | G6 note, "What other gates own" | [The start of a process](#the-start-of-a-process) |
-| Function code ranges | G1 note, tracker item 3 | [Functions and the code section](#functions-and-the-code-section) |
-| Region depth across calls | G1 note, "What other gates own" | [Regions belong to the process](#regions-belong-to-the-process) |
+| Function code ranges | G1's hand-off to G3 | [Functions and the code section](#functions-and-the-code-section) |
+| Region depth across calls | The retired G1 note (`22d9468:docs/gates/g1-execution-contract.md`), "What other gates own" | [Regions belong to the process](#regions-belong-to-the-process) |
 | A function table that cannot state a bad slot count | Tracker item `function_table_slot_count_encoding` | [Functions and the code section](#functions-and-the-code-section) |
 | The edges of the construction for an image that no compiler produced: the entry frame, the closure call, one layout for one function, every outcome of a scoped call | The first review of this note | [For every admitted image](#for-every-admitted-image), [Answers to the external review](#answers-to-the-external-review) |
 | How other instructions use a frame, what the compiler must establish about root maps, and what makes a scope the one holder of its resource: the start of a process as an edge, what merging compares, the slots of a scoped call, its outcome and its close | The second review of this note | [The start of a process](#the-start-of-a-process), [What a map does not establish](#what-a-map-does-not-establish), [Scoped calls](#scoped-calls), [Answers to the external review, round 2](#answers-to-the-external-review-round-2) |
@@ -27,7 +27,7 @@ Design section 20 also lists R2 finding N08 against this gate. Its two points, n
 
 ## What exists
 
-`spec/isa` holds the sixteen instructions of the bring-up slice, none of which creates a frame, and its model runs one function in one frame. `spec/image` names the Functions section and gives it no layout. No specification states a frame record, and the G1 note fixes one frame per process, zero outside its arguments.
+`spec/isa` holds the sixteen instructions of the bring-up slice, none of which creates a frame, and its model runs one function in one frame. `spec/image` names the Functions section and gives it no layout. No specification states a frame record, and G1 fixes one frame per process, zero outside its arguments.
 
 ## The construction
 
@@ -122,11 +122,11 @@ The width of the argument needs no rule here. The argument of a class is of a se
 
 **The frame stack of a process is all zero when the process starts**, outside its argument words. From then on, a slot holds the last value the process wrote to that word. A callee's frame therefore holds its arguments where the caller put them and, in every other slot, whatever the stack holds there: zero if the process has not used the word, and otherwise the remains of an earlier frame of the same process.
 
-This keeps what G1 requires. The entry frame holds its arguments and zero in every other slot, as the G1 note states, and that is a consequence here and not an action. A word holds only what the start or a step of the same process wrote there, so the stack adds no input to a run: whatever determines the steps of a process determines every word of its stack, dead words included. For the instruction slice of G1, which takes nothing from outside the process, that is the fuel spent, and the third statement of the G1 note (the state is a function of the fuel spent) holds for the whole stack. For a process that receives messages and calls imports it is the schedule of design section 11. A process never sees a word that another process wrote, or that an earlier process in the same block wrote.
+This keeps what G1 requires. The entry frame holds its arguments and zero in every other slot, as design section 9 states, and that is a consequence here and not an action. A word holds only what the start or a step of the same process wrote there, so the stack adds no input to a run: whatever determines the steps of a process determines every word of its stack, dead words included. For the instruction slice of G1, which takes nothing from outside the process, that is the fuel spent, and G1's statement that the state is a function of the fuel spent (design section 9, "Execution contract") holds for the whole stack. For a process that receives messages and calls imports it is the schedule of design section 11. A process never sees a word that another process wrote, or that an earlier process in the same block wrote.
 
 The compiler never emits a read of a slot that it has not written on every path, so a compiled program cannot observe what a slot held before. A slot that has not been written is dead, and no root map lists a dead slot, so the collector never reads it as a reference.
 
-*Rejected:* zero-filling the callee's slots at the call. A frame has up to 256 slots and a step costs at most `MAXSTEP` = 16, so the fill would have to run in charged chunks, and a call would stop being one atomic step with two observable states (design section 9, "Stop invariant"). It is also work that no compiled program needs. *Rejected:* a verifier proof that every slot is written before it is read. The G1 note rejected it for the entry frame, and the reason stands: it is the dataflow analysis of the typed verifier, which is later work (design section 18).
+*Rejected:* zero-filling the callee's slots at the call. A frame has up to 256 slots and a step costs at most `MAXSTEP` = 16, so the fill would have to run in charged chunks, and a call would stop being one atomic step with two observable states (design section 9, "Stop invariant"). It is also work that no compiled program needs. *Rejected:* a verifier proof that every slot is written before it is read. G1 rejected it for the entry frame (design section 9, "Execution contract"), and the reason stands: it is the dataflow analysis of the typed verifier, which is later work (design section 18).
 
 **The work before the first instruction.** Making the entry frame is no work: it has no record, and nothing is filled. Two pieces of work come before the first instruction, and each is charged where its owner says. Writing the argument words is the row of the table above. Making the stack zero is *W* word stores, 384 in the envelope of design section 16. This note fixes the requirement: **every word of the stack is zero, outside the argument words, when the first instruction of the entry function runs.** No process runs an instruction on a stack that is not yet clear.
 
@@ -682,7 +682,7 @@ No rule compares the B of a `TAILCALL` with the callee, or the B of a `RET` with
 | The saved state is the PC, the slots, the region state and the status | Also the frame base and the whole frame stack |
 | The entry frame holds its arguments and zero in every other slot | Unchanged. It follows from a stack that is zero at the start, and class admission keeps the arguments inside the frame. |
 
-Everything else in the G1 note stands, and the call family is built on it: each of the three instructions is one step with one cost, charged before it has any effect, and a fault is paid for and changes nothing.
+Everything else that G1 states stands, and the call family is built on it: each of the three instructions is one step with one cost, charged before it has any effect, and a fault is paid for and changes nothing.
 
 ## Concurrency and failure
 
@@ -766,7 +766,7 @@ No TLA+ model is needed for the call family. It has no ordering in time to explo
 
 ## Tests M4 derives
 
-Each test has a passing case and a seeded failure that shows the check ran. As in the G1 note, a seed is an edited input or a deliberately wrong adapter around `interpret`. The counts of reads and writes are the one thing these tests ask of the host test build of the runtime. Every interpreter suite also runs under the single-step schedule.
+Each test has a passing case and a seeded failure that shows the check ran. As in G1's tests, a seed is an edited input or a deliberately wrong adapter around `interpret`. The counts of reads and writes are the one thing these tests ask of the host test build of the runtime. Every interpreter suite also runs under the single-step schedule.
 
 ### Interpreter and verifier (M4.2, M4.7)
 

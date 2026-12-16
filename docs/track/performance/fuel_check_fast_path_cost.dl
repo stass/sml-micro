@@ -24,8 +24,8 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     one helper over them, so a step cannot charge another opcode's cost, and a static
     assertion pins each cost to 1..MAXSTEP.
     That is a new form of generated output, so it waits for the owner's or the consult's OK.
-    Until it lands, the G1 note's "Costs" (the generator emits each step with its cost
-    compiled in) states the target, which the code reaches only where the compiler folds.
+    Until it lands, design 9 "A slot machine" (the cost of a step is a constant of that step,
+    taken from the generated table at build time) states the target, which the code reaches only where the compiler folds.
     Section 16 optimization item 4 now states block charging (block_fuel_charging); this item's
     immediate-cost idea applies to the per-step loop, which is block charging's fallback path and
     its off switch.

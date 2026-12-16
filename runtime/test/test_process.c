@@ -7,14 +7,14 @@
 /*
  * The start of a process and the interpreter against their oracle: every
  * process of smlm_process_vectors.h, which tools/gen/vectors.rb writes from
- * the processes of spec/isa with every point the model derives for their
- * run and their calls under every schedule it states, starts in the state
- * of its first point here, and under each schedule returns the calls the
- * model derives, each leaving the saved state of the point at the fuel
- * spent (G1 note, "Tests M1 derives": specification runs).  The start's two
- * rules, which no specification states (G1 note, "The start of a process
- * in M1"), and GET8's bounds are tested on the vectors' programs, edited;
- * so is a seeded failure of the specification runs.
+ * the processes of spec/isa with every point the model derives for their run
+ * and their calls under every schedule it states, starts in the state of its
+ * first point here, and under each schedule returns the calls the model
+ * derives, each leaving the saved state of the point at the fuel spent
+ * (design section 9, "Execution contract").  The start's two rules, which no
+ * specification states (design section 9, "A slot machine"), and GET8's
+ * bounds are tested on the vectors' programs, edited; so is a seeded failure
+ * of the specification runs.
  *
  * Every stack is an allocation of exactly its words, so a write past it is
  * a sanitizer report, and is filled with a pattern before the start, so a

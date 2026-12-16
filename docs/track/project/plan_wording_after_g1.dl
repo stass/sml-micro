@@ -2,7 +2,7 @@ item(id: :plan_wording_after_g1, title: "Plan wording M1 needs after G1's second
   needs(on: :g1_execution_contract).
   tag(name: :design).
   body(text: """
-    Once the owner accepts docs/gates/g1-execution-contract.md: G1 row (every program and every finite sequence of quanta; M1
+    Once the owner accepts 22d9468:docs/gates/g1-execution-contract.md: G1 row (every program and every finite sequence of quanta; M1
     waits for the gate and isa_spec_lags_g1); M0.5 generators also emit refusal reasons with pass
     and order, fault names, call results, slots per operand, falls-through; M1.1 takes a role, a
     function table and a code section and admits each function in table order; M1.2 includes the
@@ -12,11 +12,13 @@ item(id: :plan_wording_after_g1, title: "Plan wording M1 needs after G1's second
     process"; A slot machine's missing-default sentence and the cost-constant sentence with M1.2;
     the spec/isa row of section 18 with the alignment commit.
     Round-2 fixes: the note's Plan wording (M1.1 bytes and place; M1.2 start rules and an opaque
-    process; M1.4; M1.5; M2.4; M4.2; M4.7).
+    process; M1.4; M1.5; M2.4; M4.2; M4.7), kept at
+    22d9468:docs/gates/g1-execution-contract.md, "Plan wording".
     The M1.1 and M1.5 rows take the note's wording with the commit that builds them, and the
     M1.2 rows took it when M1.2 was split (start rules, sixteen marks, an opaque process, the
     object bound at the start); design section 9 "A slot machine" states the cost-constant
-    sentence with M1.2c; the M1.4 row took it with the commit that built M1.4; the rest
-    remains.
+    sentence with M1.2c; the M1.4 row took it with the commit that built M1.4; the G1 row took
+    "every finite sequence of quanta" when the note was folded into design 9. The rest remains:
+    M0.5, M2.4, M4.2 and M4.7.
     """).
 }

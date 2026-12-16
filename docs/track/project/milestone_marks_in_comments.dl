@@ -5,4 +5,5 @@ item(id: :milestone_marks_in_comments, title: "Milestone marks in runtime commen
     the current state. Drift review of ccae9a0^..master,
     records:reviews/2026-12-16-opus-drift-review-1.md.
     """).
+  closed(as: :done, note: "The marks (in runtime/src/steps.h and interp.h, and spec/image/README.md) describe the current state.").
 }
