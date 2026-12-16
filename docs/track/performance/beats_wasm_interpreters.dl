@@ -1,0 +1,10 @@
+item(id: :beats_wasm_interpreters, title: "Measure the interpreter against wasm3 and WAMR on the E8", severity: :high) {
+  tag(name: :hypothesis).
+  idea(name: :beats_wasm_interpreters, claim: "The hand-assembled sum-down and byte-scan loops take fewer cycles per iteration on the E8 than the same C compiled to wasm and run by wasm3 and by WAMR's fast interpreter; B1.6 settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The owner's speed goal (design README goal 6; section 16, baselines): 0.1 beats C compiled to
+    wasm under the wasm interpreters; WAMR's ahead-of-time mode is reported as a reference, not a
+    target. Approaching it needs the native back end that is later work (section 20).
+    """).
+}

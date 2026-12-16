@@ -1,13 +1,17 @@
-item(id: :block_fuel_charging, title: "Charging fuel per basic block, exactly", severity: :low) {
-  needs(on: :fuel_check_fast_path_cost).
+item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exactly", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :block_charge_saves_10_percent, claim: "Charging a verified per-block cost at branch, call and return steps, running a block unchecked only when its whole cost fits and step by step otherwise, with refunds after a fault, saves at least 10% cycles per iteration for at most 15% more code units and passes G1's schedules (every quantum 1 to 16, pause at every step); a prototype on bench/fuel_overhead settles it",
+  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step loop otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; B1.3's on/off measurement settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on the E8; B1.3 settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :listing_share_per_call, claim: "With quanta of POLL, the share of fuel run step by step (the last run of each call) stays under a stated percentage on the sum-down and byte-scan loops; B1.3 settles it, tied to poll_boundary_overhead",
        verdict: :untested, evidence: "").
   body(text: """
-    records:studies/2026-12-16-fuel-accounting.md@e6a4038: Wasmtime charges per block but can overshoot by one straight-line stretch; the
-    study's rule keeps exact per-step semantics. Design section 16 lists per-block charging as
-    later work (optimization item 4). Start only if fuel_check_fast_path_cost measures the
-    per-step check above about 10%. Rejected in the study: counting only calls and back-edges,
-    charging after the block, epoch-only preemption, a per-instruction flag test.
+    In 0.1 by the owner's decision (design section 20, Decisions recorded): design section 9,
+    "Block fuel charging", plan items M1.6 and B1.3. Admission derives one byte per code unit, the
+    advance to the next check point; a run that fits is paid at once, otherwise the per-step loop
+    runs; a fault gives back the unrun part. No instruction-set change and no code growth. The
+    fuel study (records:studies/2026-12-16-fuel-accounting.md@e6a4038) ruled a side table out on
+    RAM alone and started blocks at every branch target; the design shows neither is needed.
     """).
 }
