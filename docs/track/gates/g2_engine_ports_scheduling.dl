@@ -55,5 +55,9 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     From G1's second revision: a single-step hand-out after a yield is zero (section 11's sentence
     to align); on a device no arena overlaps an image, and an image is not written or replaced while
     a process of it exists.
+    Round-2 review records:reviews/2026-12-16-gpt-6.3-astra-g2-round2.md@4a0894a: another draft,
+    no critical; the main ask is scheduling decisions independent of worker-call boundaries. It
+    holds M2.1 to M2.3 on the scheduling fixes and M2.5 to M2.6 on the replay and ring fixes. A
+    third revision is under way; the owner's questions stand unless it changes one.
     """).
 }
