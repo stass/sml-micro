@@ -1,0 +1,8 @@
+item(id: :isa_role_generated, title: "The role set is written in spec/isa and again by hand in admission.h", severity: :low) {
+  body(text: """
+    spec/isa declares role(:test) and role(:app); smlm_role_t is hand-written in
+    runtime/src/admission.h and tools/gen/vectors.rb links them by name. Export role through
+    tools/gen/c.rb and use the generated type (one source for every fact). Drift review of
+    ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

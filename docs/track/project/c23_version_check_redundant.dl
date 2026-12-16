@@ -1,0 +1,10 @@
+item(id: :c23_version_check_redundant, title: "The clang version check duplicates the C23 probe", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/CMakeLists.txt refuses upstream clang older than 20 and also compiles
+    cmake/c23_probe.c, which already refuses clang 19 with a message naming clang 20. Keep the
+    compiler-ID check and the probe; drop the version check and its sentence in docs/c-style.md,
+    unless the friendlier message is wanted. Drift review of ccae9a0^..master,
+    records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

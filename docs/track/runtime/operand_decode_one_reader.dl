@@ -1,0 +1,11 @@
+item(id: :operand_decode_one_reader, title: "Admission and the interpreter decode WIDE operands separately", severity: :medium) {
+  body(text: """
+    runtime/src/admission.c decode() and runtime/src/interp.c decode() each compute A/B from the
+    prefix and the instruction word. Admission's frame check bounds its own A/B; the interpreter
+    indexes slots with its own. A prefix-layout change made in one place gives an out-of-frame
+    stack access on admitted code while the admission vectors still pass. Fix: one operand reader
+    in load.h that admission builds its rule checks on and the interpreter's decode calls (design
+    9, one definition of each step). After M1.6; before or with M1.7. Drift review of
+    ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

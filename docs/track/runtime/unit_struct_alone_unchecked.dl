@@ -1,0 +1,9 @@
+item(id: :unit_struct_alone_unchecked, title: "The rule that no struct holds a unit type alone has no check", severity: :low) {
+  body(text: """
+    runtime/src/units.h says no struct holds a unit type alone, because clang skips
+    -Wmissing-braces there. A future struct { smlm_fuel_t f; } initialized from a bare integer
+    compiles silently. Add a negative seed if clang can be made to refuse it, or state the gap in
+    docs/c-style.md. Drift review of ccae9a0^..master,
+    records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

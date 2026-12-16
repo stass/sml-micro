@@ -1,0 +1,11 @@
+item(id: :fold_g1_note_into_design, title: "Fold the G1 gate note into design 9 and re-point its citations", severity: :low) {
+  body(text: """
+    Mechanisms named only in docs/gates/g1-execution-contract.md: the start's two refusals (no
+    spec lists them; spec/isa's started is just admitted), the process's own copy of admitted
+    code, the fixed-size caller-lent storage types, the stopgap test byte object. Code cites the
+    G1 note 15 times. When G1 is folded (planned after M1), state these in design 9 (or 12 for
+    class rules), put the refusal list in the spec that owns class admission, and re-point the
+    citations to design sections. Drift review of ccae9a0^..master,
+    records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

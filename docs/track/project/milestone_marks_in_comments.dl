@@ -1,0 +1,8 @@
+item(id: :milestone_marks_in_comments, title: "Milestone marks in runtime comments and a spec README", severity: :low) {
+  body(text: """
+    runtime/src/interp.c ('In M1 that is'), runtime/src/interp.h ('which in M1 is a number'),
+    spec/image/README.md ('entry 0 (M1's)'). CLAUDE.md: no temporal or campaign marks; describe
+    the current state. Drift review of ccae9a0^..master,
+    records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

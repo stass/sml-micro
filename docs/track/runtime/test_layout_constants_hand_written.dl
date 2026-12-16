@@ -1,0 +1,10 @@
+item(id: :test_layout_constants_hand_written, title: "Tests and image samples hard-code layout sizes", severity: :low) {
+  body(text: """
+    runtime/test/test_schedules.c and test_process.c hard-code the 4-byte function word and 2-byte
+    code unit; spec/image/samples.rb hard-codes the 32-byte header, 12-byte directory records,
+    record kinds and 4 * words. Generated constants and lookups exist (SMLM_ISA_CODE_UNIT_BYTES,
+    smlm_image_word_lookup) and vectors.rb already derives the function word. A layout change
+    would silently turn samples into tests of something else. Use the generated facts. Drift
+    review of ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :runtime_test_support_module, title: "Runtime test helpers are copied across files", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    vector_named (3 copies), out_of_memory and edit_unit (2 each), observe/same_state/same_end
+    (test_schedules.c and fuzz_admission.c), and two single-step reference runners. Move them into
+    one test-support source linked like smlm_unit. Drift review of ccae9a0^..master,
+    records:reviews/2026-12-16-opus-drift-review-1.md.
+    """).
+}
