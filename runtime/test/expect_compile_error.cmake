@@ -5,9 +5,9 @@
 # containing EXPECT.  COMMAND and ARGS separate their arguments by "|", so
 # an argument may contain spaces; ARGS may be empty.
 #
-#   cmake "-DCOMMAND=cc|-std=c11|-fsyntax-only" -DSOURCE=x.c \
+#   cmake "-DCOMMAND=cc|-std=c23|-fsyntax-only" -DSOURCE=x.c \
 #       -DEXPECT=text -P <this file>
-#   cmake -DCOMMAND=checker -DSOURCE=x.c "-DARGS=--|-std=c11" \
+#   cmake -DCOMMAND=checker -DSOURCE=x.c "-DARGS=--|-std=c23" \
 #       -DEXPECT=text -P <this file>
 
 string(REPLACE "|" ";" command "${COMMAND}")

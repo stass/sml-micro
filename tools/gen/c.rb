@@ -4,7 +4,7 @@
 require_relative "tables"
 
 module Gen
-  # Renders the Tables of one specification as a C11 header, smlm_<spec>.h:
+  # Renders the Tables of one specification as a C header, smlm_<spec>.h:
   # each constant a macro; each enumeration an enum type, a member count,
   # an info struct with one member per column and a lookup function; each
   # layout its size and the offset and size of every field. A lookup is a

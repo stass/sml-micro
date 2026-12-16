@@ -13,7 +13,7 @@
 # Vocabulary. Stated here, so a facts file cannot add to it.
 # ---------------------------------------------------------------------------
 
-# Section 14 "C11 interface", Memory classes: one arena per class.
+# Section 14 "C interface", Memory classes: one arena per class.
 relation memory_class(id: symbol).
 memory_class(id: :fast).
 memory_class(id: :normal).

@@ -4,9 +4,40 @@ Extends [code style](style.md); binds SM C + Arm assembly. Abbrevs: as
 [CLAUDE.md](../CLAUDE.md).
 
 Scope: `runtime/` (RT, ports, sim), C tools under `tools/`, generated C,
-C tests. C11. Two kinds: **RT** = freestanding (below); **hosted** = sim
-host layer, tools, test harnesses (libc allowed). Imported code keeps
-upstream style. No formatter.
+C tests. C23 (below). Two kinds: **RT** = freestanding (below);
+**hosted** = sim host layer, tools, test harnesses (libc allowed).
+Imported code keeps upstream style. No formatter.
+
+## Language and compiler
+
+* **C23** (`-std=c23`, no GNU dialect) for every C file of ours, except
+  what a firmware host compiles w/ its own toolchain: `include/smlmicro.h`
+  + port glue the host builds (Zephyr module sources) = plain C compiling
+  as C99 + C11 under GCC 12 + clang, `-Wpedantic`. Oldest such host:
+  Zephyr 4.1 w/ Alif's SDK (GCC 12.2, C99 default); design 14 "Building
+  the runtime". Header checked by tests `header_c99_*`, `header_c11_*`
+  (clang; the oldest gcc installed, if any).
+* **clang >= 20, only**, for every C build of ours: RT library, host
+  tests, sanitizer + fuzz builds, sim, device builds, C tools. Never gcc:
+  project chose clang for the code it generates for the interp. Floor 20
+  = first clang w/ every C23 feature below (fixed-type enums, N3030:
+  "Clang 20" in `clang/www/c_status.html` at `llvmorg-23.1.7`, SHA-256
+  `0ecc069e...7c325abb`). Configure refuses another compiler + upstream
+  clang < 20, then compiles `runtime/cmake/c23_probe.c` w/ the RT flags:
+  the check that also holds for Apple's clang, whose version numbers
+  aren't LLVM's.
+* C23 used: `constexpr` objects; enums w/ fixed underlying type;
+  `typeof`; `nullptr`; `bool`/`true`/`false` + `static_assert` as
+  keywords; `[[nodiscard]]`, `[[maybe_unused]]`; checked arithmetic via
+  `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`); `unreachable()` from
+  `<stddef.h>`. `<stdckdint.h>` + `unreachable()` come w/ the compiler, so
+  `-nostdlibinc` leaves them visible.
+* C23 avoided: `<stdbit.h>` (a C library header; no library checked ships
+  it, RT sees compiler headers only); `_BitInt` (GCC 14 lacks it on Arm32,
+  Xtensa, RISC-V, so never in host-compiled code; no RT consumer);
+  anything newer than C99 in the interface header + host-compiled glue.
+  `#embed` (clang 19+) only in clang-built sources, never in the header or
+  glue (GCC 15+).
 
 ## Layout and whitespace
 
@@ -61,15 +92,17 @@ struct smlm_ring {
 * One struct member per line; order: logical use, then size (largest
   first), then name; names aligned w/ one or two tabs (one space after an
   unusually long type). Layout fixed by hardware, img format or ABI: keeps
-  it, says so in a comment, pinned by `_Static_assert()` on size +
+  it, says so in a comment, pinned by `static_assert()` on size +
   offsets.
 * Local declarations at start of their block, by size then name. Simple
   initializers OK; complicated calls in the statement block. `for` may
   declare its counter.
 * Fixed-width types (`uint32_t`; see
   [types](style.md#types-and-representations)); `bool`, `true`, `false`
-  from `<stdbool.h>`. Designated initializers where they identify fields;
-  `_Static_assert()` for compile-time assertions.
+  (keywords; the interface header includes `<stdbool.h>` for C99 hosts).
+  Designated initializers where they identify fields; `static_assert()`
+  for compile-time assertions (C11 spelling `_Static_assert()` only where
+  C99/C11 hosts compile it, guarded: C99 lacks both).
 * **Values that must not be mixed get distinct types** (one-member
   structs, not bare integers/pointers; conversion = named function):
   heap vs scratch vs img offsets, byte vs word vs code-unit offsets, slot
@@ -163,7 +196,8 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   alphabetical.
 * `<>` for system + installed lib headers, `""` for local. Headers
   defining an interface between two components (`include/smlmicro.h`,
-  the port interface) = strict C11, include no build-configuration header.
+  the port interface) = strict C99 + C11 ("Language and compiler"),
+  include no build-configuration header.
 * No function declarations inside functions. A header includes what it
   needs; users don't depend on include order.
 
@@ -195,9 +229,8 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   by toolchain or port). No stdio; output crosses the port interface.
 * Text labeled w/ its source reaches console/log/host terminal only as
   the escaping funnel's output (CLAUDE.md "Text from untrusted sources").
-* Checked arithmetic (project wrappers around `__builtin_add_overflow`,
-  `__builtin_mul_overflow`) for every size, offset, count from outside
-  the component.
+* Checked arithmetic (`<stdckdint.h>`: `ckd_add`, `ckd_sub`,
+  `ckd_mul`) for every size, offset, count from outside the component.
 
 ## Runtime and other freestanding code
 
@@ -244,20 +277,19 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
 ## Compiler warnings
 
 Warnings = errors, RT + hosted + generated C: one set, applied by
-`runtime/cmake/warnings.cmake` (build refuses compilers other than clang +
-gcc).
+`runtime/cmake/warnings.cmake` (clang's set: the build refuses other
+compilers).
 
-* Both: `-Werror -Wall -Wextra -Wpedantic -Walloca -Wcast-qual
+* `-Werror -Wall -Wextra -Wpedantic -Walloca -Wcast-align -Wcast-qual
   -Wconversion -Wdeclaration-after-statement -Wformat=2
   -Wmissing-prototypes -Wmissing-variable-declarations -Wnested-externs
   -Wold-style-definition -Wpointer-arith -Wredundant-decls -Wshadow
   -Wstrict-prototypes -Wswitch-enum -Wundef -Wvla -Wwrite-strings`.
-* clang: `-Wcast-align`. gcc: `-Wcast-align=strict -Wduplicated-branches
-  -Wduplicated-cond -Wlogical-op -Wshift-overflow=2` (clang has none of
-  them; `-Wcast-align=strict` = gcc's spelling of clang's check).
 * Why the less obvious: `-Wconversion` (sign conversions too) = 32-bit
   target vs 64-bit hosts; `-Wswitch-enum` = new enumerator revisits every
   switch, `default` or not; `-Walloca`, `-Wvla` = static stack bound;
+  `-Wcast-align` = clang's warns on any cast raising the required
+  alignment, whatever the host allows;
   `-Wdeclaration-after-statement`, `-Wnested-externs` = rules above;
   `-Wmissing-braces` (in `-Wall`) = a bare integer initializing a
   one-member struct (C elides its braces) is refused, so a distinct type
@@ -268,7 +300,7 @@ Not enabled:
 * clang `-Weverything`: mixes contradictory + purely stylistic warnings;
   set stays explicit.
 * clang `-Wimplicit-fallthrough`: rejects the `/* FALLTHROUGH */` comment
-  this guide requires; gcc's (in `-Wextra`) accepts it.
+  this guide requires.
 * clang `-Wcovered-switch-default`: a `default` in a covered switch
   catches out-of-range values from untrusted input.
 * `-Wpadded`: padding is normal; layouts that matter are pinned by

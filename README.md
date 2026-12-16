@@ -3,7 +3,7 @@
 SMLMicro is a statically typed language in the Standard ML family for
 microcontrollers, with a runtime for the Arm Cortex-M55. Programs are
 compiled on a workstation to a compact bytecode image, checked by a
-verifier, and run by a C11 interpreter. One runtime runs many applications
+verifier, and run by a C23 interpreter. One runtime runs many applications
 side by side. Each application consists of isolated processes in the style
 of Erlang: every process has its own heap, and processes exchange copied
 messages through typed mailboxes. Regions with locality rules checked at

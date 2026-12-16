@@ -1,0 +1,10 @@
+item(id: :test_gen_compiler_unchecked, title: "The generator test compiles C23 with $CC or cc and checks no compiler", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    tools/gen/test_gen.rb compiles the generated C headers with -std=c23 using $CC, else cc.
+    The runtime's CMake refuses any compiler but clang 20 or later, but this test does not: on a
+    host whose cc is an older GCC it fails with an unrecognized -std=c23 instead of naming the
+    floor. Review finding (low). Fix: take the compiler the runtime build configured, or refuse
+    with the floor's message.
+    """).
+}

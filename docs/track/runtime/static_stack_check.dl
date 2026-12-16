@@ -4,16 +4,19 @@ item(id: :static_stack_check, title: "The runtime's stack bound and recursion ru
     docs/c-style.md allows recursion in the runtime only through musttail tail calls, so its stack
     has a static bound, and defers the -Wstack-usage limit to that bound. Code review holds the
     rule until the check exists. The check belongs to the first Arm build, the bare-metal AN547
-    port of M2.6, where the bound is defined: arm-none-eabi-gcc with -fcallgraph-info=su writes
-    each function's stack use and its call graph (GCC 10 or later, unverified here); a Ruby check
+    port of M2.6, where the bound is defined. The runtime is built with clang alone, so the check
+    takes clang's outputs: per-function stack sizes from -fstack-usage (.su files) or
+    -fstack-size-section (both listed by clang 23.1.7's --help; their output on the Arm target
+    unverified), and a call graph from the objects or the IR (clang 23.1.7 lists
+    -fexperimental-call-graph-section; whether it serves, or the check reads call edges from
+    the disassembly or the IR, is unverified); a Ruby check
     over the linked program sums the deepest path from each entry point (the port's reset and
     exception entries, the calls of include/smlmicro.h), refuses any cycle not made of musttail
     calls, requires every indirect call's targets to be named (the port callbacks of
     smlm_port_t, and any table of state functions), and fails when a path exceeds the port's
     stated stack bound. Open for the check's author, unverified here: whether the call-graph
     output tells a musttail call (compiled as a jump) from an ordinary call, or the check needs
-    the musttail edges from another source; and the GCC release that accepts musttail (15 or
-    later is the reviewer's recollection), which then sets the port's minimum arm-none-eabi-gcc. It is an output check CLAUDE.md allows: whole-program stack depth is a
+    the musttail edges from another source. It is an output check CLAUDE.md allows: whole-program stack depth is a
     property no single input determines. Tests: a seeded recursive function and a seeded path
     deeper than the bound, each refused naming its rule. It replaces clang-tidy's
     misc-no-recursion, removed because it sees no call through a function pointer and no cycle

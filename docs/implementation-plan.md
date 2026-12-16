@@ -18,7 +18,7 @@ Plan 0.5 follows the third external review, which approved starting M0, and M1 o
 1. **Highest risk first.** The interpreter, fuel accounting and preemption are proven with hand-assembled images before the compiler can emit anything.
 2. **A gate before its subsystem.** A subsystem whose interface is still open has a design gate: the decisions its design file makes, with the model and cases they need, are reviewed before the first line of that subsystem is written.
 3. **Specification before code.** A rule or protocol that has a specification is specified and reviewed before its implementation starts, and the implementation's tests are derived from it.
-4. **Two tracks that meet at the image format.** The runtime (C11) and the compiler (OCaml) are developed in parallel. Until milestone M4 they share only the specifications.
+4. **Two tracks that meet at the image format.** The runtime (C23) and the compiler (OCaml) are developed in parallel. Until milestone M4 they share only the specifications.
 5. **One source of truth.** The instruction table, the image layout and every other exact table are Strata facts. Generators and tests read them. Nothing is typed twice.
 6. **The oracle comes before the optimizer.** The reference evaluator gains each language feature before the compiler does, so every compiled feature arrives with a differential test.
 7. **Vertical slices.** Each language feature lands as parser, typing, evaluator, lowering, VM support and tests, in that order, inside one milestone.
@@ -34,7 +34,7 @@ smlmicro/
   spec/            Strata specifications, tla/ (TLA+ models and their runner),
                    and data files for byte-level examples
   compiler/        OCaml, dune: bin/smlmc, lib/{syntax,typing,eval,core,ssa,emit}, test/
-  runtime/         C11, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr}, test/
+  runtime/         C23, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr}, test/
   basis/           the Basis library in SMLMicro
   examples/        telemetry, the four demo apps, board manifests, the reference driver
   tools/           smlm-sim, smlm-verify, smlm-inspect, generators, reports,
@@ -47,12 +47,13 @@ smlmicro/
 | Compiler | OCaml 5, dune, Menhir, Alcotest, QCheck | Compiler contributors |
 | Specifications and tracker | Ruby 3.2 or later. Strata and strata-track are carried in `tools/strata/` and `tools/strata-track/`, each with an `ORIGIN.md` | Every build from a checkout, and every work session |
 | Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
-| Runtime | C11, CMake 3.20 or later (for `ctest --test-dir`) and Ninja, clang or gcc on the host with ASan and UBSan, the toolchain's `objdump` for the runtime's link check, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
-| Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
+| Runtime | C23, built with clang 20 or later and no other compiler: clang 20 is the first release with every C23 feature the runtime uses (enumerations with a fixed underlying type), and the configuration refuses gcc, an older clang and any clang that fails its C23 probe ([C style](c-style.md#language-and-compiler)). CMake 3.20 or later (for `ctest --test-dir`) and Ninja, the host's clang with ASan and UBSan, the toolchain's `objdump` for the runtime's link check, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
+| Device | clang 20 or later targeting `thumbv8.1m.main-none-eabi` (`-mcpu=cortex-m55`) for the runtime and the bare-metal ports; a linker for bare-metal firmware (lld, or the GNU linker of another toolchain; unverified which); the Arm run-time ABI helper routines (`__aeabi_`) at the final link, from compiler-rt's builtins for the target or the linking toolchain's libgcc (unverified per port); QEMU with the `mps3-an547` machine; the Alif E8 board. Later targets: Espressif's esp-clang for Xtensa (ESP32-S3) and upstream clang for RISC-V (ESP32-P4), unverified | Everyone |
+| Zephyr port | Alif's Zephyr SDK (v2.4.0: Zephyr 4.1 with Zephyr SDK 0.17.0, GCC 12.2; the release to pin is an input below) builds Zephyr, the port's glue and the firmware, and links the runtime as a static library that the runtime's clang builds outside Zephyr's toolchain, for the same CPU and ABI (design §14 "Building the runtime") | Z1, and `make board` for the Zephyr build |
 | Speed baselines | A C compiler with the `wasm32` target; wasm3 and WAMR, built for the E8 from pinned sources | Board measurements, from B1 |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 
-Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs the C toolchain and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
+Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs clang 20 or later for the runtime, the C toolchain of their firmware for the rest, and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
 
 | Target | Runs | When |
 |---|---|---|
@@ -318,7 +319,7 @@ Runs beside M9d. The engine, the generated code and the images are the ones of t
 
 | ID | Item | Size |
 |---|---|---|
-| Z1.1 | The port as a Zephyr module: build integration, the engine thread, arenas placed through Zephyr's linker sections, the clock and alarm from kernel timers, idle by blocking the engine thread (design §14). | M |
+| Z1.1 | The port as a Zephyr module: build integration (Zephyr's toolchain builds the module's glue and links the runtime as the static library that the runtime's clang builds, design §14 "Building the runtime"), the engine thread, arenas placed through Zephyr's linker sections, the clock and alarm from kernel timers, idle by blocking the engine thread (design §14). | M |
 | Z1.2 | Interrupt posting from permitted ISRs and `enqueue` from other threads. Health wired to Zephyr's watchdog interface, and the retained sleep mode through Zephyr's power management. | M |
 | Z1.3 | The reference driver over Zephyr's asynchronous UART interface on the E8, as the adapter for an asynchronous vendor HAL. It passes the failure tests of M9b.8. | L |
 | Z1.4 | `make board` builds, flashes and runs the board suite on the Zephyr build. Dispatch cost, stop interval and the driver latencies are recorded beside the bare-metal figures. | M |
@@ -381,7 +382,7 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 ## 6 Decisions and remaining inputs
 
-Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree; CBMC used for pure arithmetic only (M2.9), with interleavings and heap-shaped code left to the models, the tests derived from them, differential tests and fuzzing under sanitizers. On 16 December 2026: the Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V) are in scope as later targets, while the Cortex-M55 stays the first; the design keeps the runtime, image format, instruction set and compiler portable to them (design §3), and no milestone of this plan builds their ports. What a port to them still needs decided is in the tracker under the tag `portability`.
+Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree; CBMC used for pure arithmetic only (M2.9), with interleavings and heap-shaped code left to the models, the tests derived from them, differential tests and fuzzing under sanitizers. On 16 December 2026: the Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V) are in scope as later targets, while the Cortex-M55 stays the first; the design keeps the runtime, image format, instruction set and compiler portable to them (design §3), and no milestone of this plan builds their ports. What a port to them still needs decided is in the tracker under the tag `portability`. Also on 16 December 2026: the runtime is C23 and is built with clang 20 or later and no other compiler, since GCC 12 is too old and the owner judges GCC too slow for the virtual machine (unmeasured: tracker `beats_wasm_interpreters`); Zephyr keeps its own GCC and links the runtime as a static library, so the interface header and the port's glue stay plain C that compiles as C99 and C11 (design §14 "Building the runtime").
 
 | Input still needed | By |
 |---|---|

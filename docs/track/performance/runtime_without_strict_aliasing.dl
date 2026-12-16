@@ -9,8 +9,8 @@ item(id: :runtime_without_strict_aliasing, title: "The runtime built without str
     -fno-strict-aliasing (owner's decision, code_storage_effective_type). Two claims it rests on
     are unmeasured: that the interpreter loses no load per step for it, and that clang keeps
     the setting for runtime code through a link-time-optimized link with a host unit built
-    with strict aliasing. GCC's side is stated by its manual (-flto: merged conservatively,
-    overridable at link time); clang's is not.
+    with strict aliasing. The runtime is built with clang alone, and a host on another
+    toolchain links it as native code, outside its link-time optimization (design 14).
     Review finding (medium): nothing fails when a build of runtime sources lacks the flag, and
     the failure would be a silent miscompile of store() or cleared(). Today the one CMake
     target that compiles runtime sources takes it from SMLM_FREESTANDING, so a check would

@@ -1,0 +1,22 @@
+item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Cortex-M55 are named but unverified", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The plan's toolchain table (section 2, "Device") builds the runtime and the bare-metal ports
+    with clang 20 or later for thumbv8.1m.main-none-eabi. Unverified: which linker links the
+    bare-metal firmware (lld, or another toolchain's GNU linker); where the Arm run-time ABI
+    helpers (the __aeabi_ functions) come from at the final link (compiler-rt's builtins built
+    for the target, or the linking toolchain's libgcc); where a bare-metal port gets memcpy,
+    memmove, memset and memcmp; the flag that keeps floating-point and MVE state out of the
+    runtime (docs/c-style.md); and, for later targets, esp-clang for Xtensa and upstream clang
+    for RISC-V. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from
+    Alif's SDK: the ABI conditions of design 14 "Building the runtime" hold only if the
+    runtime's clang is given the same CPU and float ABI flags as Zephyr's build. Settled by the
+    first Arm build (M2.6), and for Zephyr by Z1.1. Review finding: the port glue a host
+    compiles must be C99 and C11 like the header, and no test compiles it so; Z1.1 adds the
+    glue's compile under -std=c99 and -std=c11 -Wpedantic with the host's GCC. Also open: a
+    Zephyr user now needs clang for the Arm target besides Alif's GCC SDK, unless the release
+    carries the runtime prebuilt per core and ABI; M10.4 (packaging) decides which.
+    """).
+  idea(name: :zephyr_links_clang_runtime, claim: "a runtime static library built by clang 20 or later for -mcpu=cortex-m55 with Zephyr's float ABI links into a Zephyr 4.1 firmware built by GCC 12.2 and passes the board suite; settled by Z1.1 and Z1.4",
+       verdict: :untested, evidence: "").
+}

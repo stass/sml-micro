@@ -3,8 +3,8 @@
 
 # Run from the repository root:
 #   ruby -I tools/strata/lib tools/gen/test_gen.rb
-# Needs cc and ocamlopt. Scratch directories go under TMPDIR, which
-# `make check C=gen` points into the build directory.
+# Needs a C compiler ($CC, else cc) and ocamlopt. Scratch directories go
+# under TMPDIR, which `make check C=gen` points into the build directory.
 #
 # The generated C and OCaml are compiled and run: each prints its tables,
 # and the lines must be the rows of the checked Strata model, read here
@@ -19,7 +19,8 @@ require_relative "gen"
 class TestGen < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   GEN = File.join(__dir__, "gen.rb")
-  C_FLAGS = %w[-std=c11 -pedantic -Werror -Wall -Wextra -Wconversion
+  CC = ENV.fetch("CC", "cc")
+  C_FLAGS = %w[-std=c23 -pedantic -Werror -Wall -Wextra -Wconversion
                -Wsign-conversion -Wshadow].freeze
   # The flag set of docs/ocaml-style.md, "Compiler flags".
   OCAML_FLAGS = %w[-w @a-40-42-58 -strict-sequence -strict-formats
@@ -145,10 +146,10 @@ class TestGen < Minitest::Test
       generate("c", "#{tmp}/gen")
       includes = specs.map { "#include \"smlm_#{_1.source.spec}.h\"\n" }.join
       File.write("#{tmp}/freestanding.c", includes)
-      run!("cc", *C_FLAGS, "-ffreestanding", "-I", "gen", "-fsyntax-only",
+      run!(CC, *C_FLAGS, "-ffreestanding", "-I", "gen", "-fsyntax-only",
            "freestanding.c", chdir: tmp)
       File.write("#{tmp}/driver.c", c_driver(includes))
-      run!("cc", *C_FLAGS, "-I", "gen", "-o", "driver", "driver.c",
+      run!(CC, *C_FLAGS, "-I", "gen", "-o", "driver", "driver.c",
            chdir: tmp)
       lines = run!("./driver", chdir: tmp).lines(chomp: true).sort
       assert_equal expected, lines

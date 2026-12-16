@@ -70,7 +70,9 @@ M0 in progress (repo + skeletons). Today:
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format in header) + `test_fuzz_admission.c` (vectors as corpus,
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
-  alone, RT flags),
+  alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +
+  C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
+  toolchains),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests: a compile command run on a
@@ -145,7 +147,10 @@ Run from repo root.
   + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make
   check-runtime-plain`; one case: `DIR/runtime/plain/test/test_interface
-  CASE`; other compiler: `CC=gcc-16` on a fresh build dir; generated
+  CASE`; other compiler: `CC=` a clang >= 20 on a fresh build dir (C23,
+  clang only: configure refuses gcc, upstream clang < 20 + any clang
+  failing `runtime/cmake/c23_probe.c`; c-style.md "Language and
+  compiler"); generated
   headers `DIR/runtime/<build>/gen/c/`.
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR
@@ -195,10 +200,11 @@ Run from repo root.
   differs -> `link_check.rb` refuses it. ELF thread-locals have no `O`
   kind. Sanitizer builds add writable data: link check runs on `plain`
   only. macOS ASan has no LeakSanitizer.
-* RT flags (`SMLM_FREESTANDING`) hide libc headers (`-nostdlibinc`; gcc
-  `-nostdinc` + its own include dir): `-ffreestanding` alone does not.
-  They also hold `-fno-strict-aliasing` (c-style.md): a new build of RT
-  sources (a port's) takes the whole set; nothing fails w/o it.
+* RT flags (`SMLM_FREESTANDING`) hide libc headers (`-nostdlibinc`):
+  `-ffreestanding` alone does not. Compiler headers stay visible
+  (`<stdckdint.h>`, `unreachable()` in `<stddef.h>`). They also hold
+  `-fno-strict-aliasing` (c-style.md): a new build of RT sources (a
+  port's) takes the whole set; nothing fails w/o it.
 * `runtime/` CMake builds tests only w/ `SMLM_HOST_TESTS=ON` (Makefile
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).

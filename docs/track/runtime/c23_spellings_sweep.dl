@@ -1,0 +1,13 @@
+item(id: :c23_spellings_sweep, title: "Move runtime sources to the C23 spellings the C guide names", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    docs/c-style.md "Language and compiler" makes the runtime C23. Sources written for C11 keep
+    _Static_assert (in runtime/src/admission.c and interp.c) where the guide now names
+    static_assert, and the /* FALLTHROUGH */ comment rule predates C23's [[fallthrough]]: with
+    the attribute, clang's -Wimplicit-fallthrough (left out because it refuses the comment)
+    could check every fall-through. One sweep, outside the interface header and host-compiled
+    glue, which stay C99 and C11; behavior unchanged.
+    """).
+  idea(name: :fallthrough_attribute_checked, claim: "replacing /* FALLTHROUGH */ by [[fallthrough]] lets -Wimplicit-fallthrough join the warning set with no other source change; settled by the sweep's build",
+       verdict: :untested, evidence: "").
+}

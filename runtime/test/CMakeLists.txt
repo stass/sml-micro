@@ -8,20 +8,48 @@ add_library(header_alone OBJECT header_alone.c)
 target_link_libraries(header_alone PRIVATE smlmicro)
 target_compile_options(header_alone PRIVATE ${SMLM_FREESTANDING})
 
+# The header is also compiled by firmware hosts whose own toolchain is older
+# than the runtime's (design section 14 "Building the runtime"): it compiles
+# as C99 and as C11, with clang and, where one is installed, with gcc, the
+# compiler of such hosts.  A gcc is taken by a versioned name first, oldest
+# first since the oldest hosts matter most, and a plain "gcc" last, since it
+# may be clang under another name, which the check below refuses.
+find_program(SMLM_HEADER_GCC NAMES gcc-12 gcc-13 gcc-14 gcc-15 gcc-16
+    gcc12 gcc13 gcc14 gcc15 gcc16 gcc)
+set(header_compilers "clang|${CMAKE_C_COMPILER}")
+if(SMLM_HEADER_GCC)
+	execute_process(COMMAND ${SMLM_HEADER_GCC} -dM -E -x c /dev/null
+	    OUTPUT_VARIABLE gcc_macros RESULT_VARIABLE gcc_result)
+	if(gcc_result EQUAL 0 AND NOT gcc_macros MATCHES "__clang__")
+		list(APPEND header_compilers "gcc|${SMLM_HEADER_GCC}")
+	endif()
+endif()
+foreach(compiler IN LISTS header_compilers)
+	string(REPLACE "|" ";" compiler "${compiler}")
+	list(GET compiler 0 kind)
+	list(GET compiler 1 program)
+	foreach(standard IN ITEMS c99 c11)
+		add_test(NAME header_${standard}_${kind} COMMAND ${program}
+		    -std=${standard} -Werror -Wall -Wextra -Wpedantic
+		    -ffreestanding -fsyntax-only -I${PROJECT_SOURCE_DIR}/include
+		    ${CMAKE_CURRENT_SOURCE_DIR}/header_alone.c)
+	endforeach()
+endforeach()
+
 # With the runtime's flags a C library header does not compile; without them
 # it does, so the refusal comes from the flags.
 set(libc_header ${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/libc_header.c)
 list(JOIN SMLM_FREESTANDING "|" freestanding_flags)
 # The compiler as the negative compile tests run it, in the form
 # expect_compile_error.cmake takes.
-set(syntax_check "${CMAKE_C_COMPILER}|-std=c11|-fsyntax-only")
+set(syntax_check "${CMAKE_C_COMPILER}|${SMLM_C_STANDARD}|-fsyntax-only")
 add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
     "-DCOMMAND=${syntax_check}|${freestanding_flags}"
     -DSOURCE=${libc_header}
     -DEXPECT=stdio.h
     -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
-    -std=c11 -fsyntax-only ${libc_header})
+    ${SMLM_C_STANDARD} -fsyntax-only ${libc_header})
 
 # Admitted code is made by admission alone, and a process by the
 # interpreter alone: outside admission.c and interp.c neither can be

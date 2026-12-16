@@ -1,6 +1,5 @@
 item(id: :c_standard_floor, title: "Choose the runtime's C standard: C17, or C23 with a GCC 14.3 / clang 20 floor", severity: :low) {
   tag(name: :tooling).
-  asks(question: "Which C standard does the runtime use? (A) C17 (-std=c17) everywhere now: builds with every toolchain in scope, including Alif's tested Zephyr SDK 0.17.0 (GCC 12.2); checked arithmetic through our own wrapper over __builtin_*_overflow; revisit C23 when Alif's SDK moves to Zephyr 4.4 or later (Zephyr SDK 1.0.x, GCC 14.3) (recommended). (B) C23 now with a GCC 14.3 / clang 20 floor: gains enums with a fixed underlying type, constexpr, typeof, nullptr, <stdckdint.h>, unreachable(), [[nodiscard]]; needs an untested toolchain for Alif's Zephyr 4.1 port (Arm GNU via gnuarmemb, or Zephyr SDK 1.0.x on Zephyr 4.1, which the SDK compatibility table does not cover). (C) the C23 subset GCC 12 accepts under -std=c2x (C17 plus [[nodiscard]], [[fallthrough]], [[maybe_unused]], static_assert without message): small gain, spelled -std=c2x, deprecated by GCC 14.").
   body(text: """
     Toolchain facts, from sources pinned with SHA-256 in
     /Volumes/Optaine/smlmicro-refs/c23-toolchains/NOTES.md (checked 2026-12-16):
@@ -21,5 +20,9 @@ item(id: :c_standard_floor, title: "Choose the runtime's C standard: C17, or C23
     to match Homebrew 23).
     Whatever the answer, the plan's toolchain table records the minimum C compiler versions and
     their reasons.
+    Owner's answer (16 December 2026): B, C23; GCC 12 is too old, Zephyr keeps its own GCC and
+    links the runtime as a static library; then: the runtime is built with clang alone, since
+    GCC is too slow for the virtual machine. The floor is clang 20.
     """).
+  closed(as: :done, note: "Owner chose C23 built with clang 20 or later only; the runtime's CMake refuses another compiler and probes the C23 it uses; the interface header and port glue stay C99 and C11 for hosts such as Zephyr with GCC 12.2 (design 14 'Building the runtime', docs/c-style.md 'Language and compiler', plan section 2).").
 }

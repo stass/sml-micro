@@ -8,4 +8,5 @@ item(id: :process_declared_seed_fails_under_gcc, title: "The negative compile te
     ("has initializer but incomplete type") matches. Giving process_declared.c's object an
     initializer makes both compilers name an incomplete type.
     """).
+  closed(as: :dropped, note: "The runtime is built with clang alone (c_standard_floor); configure refuses gcc, so the seed never runs under it.").
 }

@@ -1,0 +1,17 @@
+item(id: :clang_warning_equivalents, title: "Five gcc-only warnings left the set with gcc; clang covers two", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    With the runtime built by clang alone, runtime/cmake/warnings.cmake dropped gcc's
+    -Wcast-align=strict, -Wduplicated-branches, -Wduplicated-cond, -Wlogical-op and
+    -Wshift-overflow=2. Checked with clang 23.1.7: clang's -Wcast-align, in the set, warns on a
+    cast that raises the required alignment on any target, as gcc's strict form does;
+    -Wshift-sign-overflow warns on shifting a one into the sign bit, as -Wshift-overflow=2 does,
+    and is not in the set; clang has no flag for duplicated branches, duplicated conditions or
+    redundant logical operands (clang 23.1.7 reports all three gcc flags as unknown warning
+    options).
+    clang-tidy's bugprone-branch-clone and misc-redundant-expression cover those classes
+    (unverified, and clang-tidy is not part of the build).
+    """).
+  idea(name: :add_shift_sign_overflow, claim: "adding -Wshift-sign-overflow to the set costs no change to current sources; settled by a build of make check C=runtime with it",
+       verdict: :untested, evidence: "").
+}

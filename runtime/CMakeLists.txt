@@ -11,9 +11,28 @@ project(smlmicro LANGUAGES C)
 option(SMLM_HOST_TESTS "Build the host tests (needs a hosted C library and objdump)" OFF)
 option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
 
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
+# The runtime is C23, built with clang 20 or later and with no other compiler
+# (docs/c-style.md "Language and compiler"): the owner chose clang for the
+# code it generates for the interpreter, and clang 20 is the first release
+# with every C23 feature the runtime uses (enumerations with a fixed
+# underlying type arrived last).  A firmware host with an older or other
+# toolchain links the library this project builds (design section 14
+# "Building the runtime").  The standard is a flag, not CMAKE_C_STANDARD,
+# which knows C23 only from CMake 3.21.
+if(NOT CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang)$")
+	message(FATAL_ERROR "The runtime is built with clang 20 or later and "
+	    "no other compiler: the project chose clang for the code it "
+	    "generates for the interpreter (docs/c-style.md \"Language and "
+	    "compiler\").  ${CMAKE_C_COMPILER} is ${CMAKE_C_COMPILER_ID} "
+	    "${CMAKE_C_COMPILER_VERSION}; set CC to a clang.")
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang"
+    AND CMAKE_C_COMPILER_VERSION VERSION_LESS 20)
+	message(FATAL_ERROR "The runtime needs clang 20 or later for C23; "
+	    "${CMAKE_C_COMPILER} is clang ${CMAKE_C_COMPILER_VERSION}")
+endif()
+set(SMLM_C_STANDARD -std=c23)
+add_compile_options(${SMLM_C_STANDARD})
 
 include(cmake/warnings.cmake)
 
@@ -25,22 +44,31 @@ endif()
 
 # The runtime is freestanding, in host builds too: the compiler's own headers
 # are the only ones it can include, so a C library header fails to compile.
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-	execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=include
-	    OUTPUT_VARIABLE gcc_include OUTPUT_STRIP_TRAILING_WHITESPACE
-	    COMMAND_ERROR_IS_FATAL ANY)
-	if(NOT IS_ABSOLUTE "${gcc_include}")
-		message(FATAL_ERROR "${CMAKE_C_COMPILER} names no include "
-		    "directory of its own (got '${gcc_include}')")
-	endif()
-	set(SMLM_FREESTANDING -ffreestanding -nostdinc -isystem ${gcc_include})
-else()
-	set(SMLM_FREESTANDING -ffreestanding -nostdlibinc)
-endif()
 # Storage the host lends is untyped bytes to the runtime, which places its
 # own structures in it, so the runtime is built without type-based alias
 # analysis (design section 14 "Lent storage is untyped bytes").
-list(APPEND SMLM_FREESTANDING -fno-strict-aliasing)
+set(SMLM_FREESTANDING -ffreestanding -nostdlibinc -fno-strict-aliasing)
+
+# The compiler must accept the C23 the runtime uses, with the runtime's own
+# flags.  This, not the version number, is the check that holds for every
+# clang: Apple's numbers its releases apart from LLVM's, and a broken
+# installation can lack the compiler's own headers.  A function, so that the
+# probe's target type does not replace a toolchain file's.
+function(smlm_check_c23)
+	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+	try_compile(smlm_has_c23 ${CMAKE_CURRENT_BINARY_DIR}/c23_probe
+	    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/c23_probe.c
+	    COMPILE_DEFINITIONS ${SMLM_C_STANDARD} ${SMLM_FREESTANDING}
+	    ${SMLM_WARNINGS}
+	    OUTPUT_VARIABLE output)
+	if(NOT smlm_has_c23)
+		message(FATAL_ERROR "${CMAKE_C_COMPILER} does not compile the "
+		    "C23 the runtime uses (runtime/cmake/c23_probe.c, with the "
+		    "runtime's flags and warnings); the runtime needs clang 20 "
+		    "or later.  The compiler said:\n${output}")
+	endif()
+endfunction()
+smlm_check_c23()
 
 # The instruction and image tables (smlm_isa.h, smlm_image.h), generated from
 # spec/isa and spec/image by tools/gen/gen.rb into a directory it owns in the
