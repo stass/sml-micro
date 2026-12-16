@@ -1,0 +1,9 @@
+item(id: :region_marks_configuration, title: "Whether the count of region marks is a configuration value is stated nowhere", severity: :low) {
+  body(text: """
+    The retired G1 note (22d9468:docs/gates/g1-execution-contract.md) handed G2 "the count of
+    region marks is a configuration value", but neither design 11 nor 14 says so; design 9 states
+    only that every process has region_marks marks from spec/isa. Decide in design 6 or 14 (with
+    the region design of section 5) whether the count is fixed by spec/isa or set per class, and
+    state it there. Found while folding the G1 note.
+    """).
+}
