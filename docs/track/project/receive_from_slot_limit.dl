@@ -1,0 +1,11 @@
+item(id: :receive_from_slot_limit, title: "receiveFrom results cap a message at nine slots while sendable types allow ten", severity: :medium) {
+  body(text: """
+    With the owner's answer to G6 question 1 (design section 12), receiveFrom, receiveFromIn,
+    receiveFromBy and serveFrom return {message, origin, missed}; a result has twelve words, so a
+    message type used with them has at most nine slots, while a sendable type may have ten. A
+    ten-slot message can be received only by the plain forms, which no longer give the origin.
+    Settle before M8.7: lower the sendable limit to nine, box the result for wide messages, or
+    accept the gap with a diagnostic naming it. Not a new decision yet: written into section 12 as
+    a consequence of the answer.
+    """).
+}

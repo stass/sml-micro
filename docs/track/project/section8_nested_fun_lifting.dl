@@ -1,0 +1,9 @@
+item(id: :section8_nested_fun_lifting, title: "Section 8 does not say nested funs are lifted before the core program", severity: :low) {
+  body(text: """
+    The owner's answer to G5 question 1 (design sections 4 and 5) lifts a nested fun that uses
+    enclosing variables, with those variables as arguments, before the locality check. Section 8
+    step 3 still says "lift closed functions and closure-convert the rest", after the verdict.
+    State in section 8 where the nested-fun lifting happens (before the core program is
+    validated) so the pipeline matches the rule.
+    """).
+}
