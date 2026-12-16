@@ -10,7 +10,8 @@ item(id: :dispatch_strategies_share_steps, title: "Computed-goto and musttail di
     a jump through a null or stale entry. One list generated from spec/isa (opcode and step
     name), from which every dispatch is built, removes the hand copies; a table indexed by the
     opcode byte also needs a trap entry for every byte that is no opcode, as the switch's trap
-    after its cases.
+    after its cases. Generating the opcode-to-step list and the per-opcode constants from spec/isa
+    (tools/gen/c.rb) is the way to close the hand-kept opcode naming; it lands with M1.7.
     (2) The steps take the hot state as pointers (smlm_hot_t, smlm_operands_t) and are static
     inline, a hint. Computed goto keeps the hot state in registers only if every step is
     inlined; a musttail handler cannot pass a pointer to its own frame, so it takes PC, fuel,

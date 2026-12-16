@@ -251,8 +251,9 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   enforces it is chosen per toolchain w/ the first port (unverified here).
 * **Recursion only via a tail call marked `__attribute__((musttail))`**,
   which the compiler turns into a jump or rejects (state machine / dispatch
-  as state functions tail-calling one another; plain `switch` fallback per
-  CLAUDE.md). A tail call the optimizer happens to make doesn't count.
+  as state functions tail-calling one another is one of three dispatch
+  strategies, off on a platform whose compiler cannot build it; design
+  section 9 "Dispatch strategies"). A tail call the optimizer happens to make doesn't count.
   Checked, w/ stack depth, by the first port's static stack check:
   whole-program call graph of per-function stack use, rejects any cycle
   not made of `musttail` calls; code review while it is absent.

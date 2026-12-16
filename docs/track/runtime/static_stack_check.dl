@@ -11,7 +11,7 @@ item(id: :static_stack_check, title: "The runtime's stack bound and recursion ru
     -fexperimental-call-graph-section; whether it serves, or the check reads call edges from
     the disassembly or the IR, is unverified); a Ruby check
     over the linked program sums the deepest path from each entry point (the port's reset and
-    exception entries, the calls of include/smlmicro.h), refuses any cycle not made of musttail
+    exception entries, the calls of include/smlmicro.h; the build with the tail-call dispatch strategy of M1.7 is a case the check must bound), refuses any cycle not made of musttail
     calls, requires every indirect call's targets to be named (the port callbacks of
     smlm_port_t, and any table of state functions), and fails when a path exceeds the port's
     stated stack bound. Open for the check's author, unverified here: whether the call-graph
