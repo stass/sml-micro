@@ -29,5 +29,9 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     among the binders it reads; owner alignment removed by the bytes-subject rule (question 3); the
     one-chunk waiting claim deleted (section 11 owns waiting); storage tested per load; four writer
     statements, authority first; an append commits in one step. G1's handoffs are answered.
+    Round-3 review records:reviews/2026-12-16-gpt-6.3-astra-g9-round3.md@2364d15: another draft; the
+    parsing schedule and the bytes-subject rule hold (it calls the restriction sound); four high at
+    the interfaces (writer callback convention, largest region object, empty views, transport loss).
+    A fourth revision is under way.
     """).
 }
