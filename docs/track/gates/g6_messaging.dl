@@ -1,8 +1,6 @@
 item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for the marker ring", severity: :critical) {
   serves(criterion: "gates before M8").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "The G6 note (docs/gates/g6-messaging.md) is ready for your review; the external review follows. One fork in its last section, the receive that returns its origin: (A) add receiveFrom, receiveFromIn and receiveFromBy returning {message, origin, missed} and delete the origin and missed accessors (recommended: removes the last-message state, the Peer 0 rule and review finding N19's hazard); (B) add the forms and keep both accessors; (C) keep only origin and missed. Four user-visible decisions the note also asks you to look at: room for the largest decoded message reserved at every receive, so HeapLimit and RegionLimit no longer depend on which message arrived; 12-byte message framing with padding (a 512-byte mailbox with four registrations holds 24 summaries, not 33); at most 256 registrations per class, with Quota faults; restart waits derived from limit and window, with no new manifest key").
   idea(name: :destructive_skip, claim: "A dead marker at the head is removed physically, and its slot loses the marker, before the next item is selected; then no arrival changes a selected head. The reviewer reports this from a 1,292-state exploration; the rewritten spec/mailbox reproduces or refutes it",
        verdict: :untested, evidence: "").
   idea(name: :private_decode, claim: "A decoded result above twelve words is built privately in bounded steps while the head stays selected, and is published with the dequeue in one step; a 256-byte message decoded with a pause at every step settles it",
@@ -23,5 +21,10 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     0.1 (atomic send does the same work, so splitting decode shortens no step); the spec/mailbox
     rewrite (mailbox_spec_lags_g6) sets both verdicts. No TLA+ model: every step is atomic on one
     thread.
+    External review records:reviews/2026-12-16-gpt-6.3-astra-g6.md@69970dc: another draft (C1 the
+    decoder's eight-object array has no independent bound; C2 valid wire actions do not make a
+    well-formed object; eight high on spawn preflight, receiveFromBy reservation, restart
+    escalation, teardown and its costs). H2 bears on the owner's fork, so the revision reworks
+    it before the owner answers.
     """).
 }
