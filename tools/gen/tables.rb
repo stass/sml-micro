@@ -80,12 +80,8 @@ module Gen
   # relations whose rows become an enumeration, named by the `name` column
   # and encoded by the `key` column; layouts: whether the spec has `layout`
   # and `field` relations of fixed-size records.
-  #
-  # An enumeration's details are relations with one row per member, whose
-  # first column is typed by the enumeration's relation: their other
-  # columns join the member's info, as `sem` gives each opcode its flow.
-  EnumSource = Data.define(:relation, :name, :key, :details) do
-    def initialize(relation:, name:, key: nil, details: [])
+  EnumSource = Data.define(:relation, :name, :key) do
+    def initialize(relation:, name:, key: nil)
       super
     end
   end
@@ -108,12 +104,13 @@ module Gen
               EnumSource.new(relation: :trailing, name: :name),
               EnumSource.new(relation: :form, name: :name),
               EnumSource.new(relation: :flow, name: :name),
-              EnumSource.new(relation: :opcode, name: :mnemonic, key: :number,
-                             details: [:sem]),
+              EnumSource.new(relation: :pricing, name: :name),
+              EnumSource.new(relation: :opcode, name: :mnemonic, key: :number),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
               EnumSource.new(relation: :fault, name: :name),
               EnumSource.new(relation: :result, name: :name),
-              EnumSource.new(relation: :status, name: :name)],
+              EnumSource.new(relation: :status, name: :name),
+              EnumSource.new(relation: :role, name: :name)],
       layouts: false
     ),
     Source.new(
@@ -152,7 +149,7 @@ module Gen
     end
 
     def enum(source, program, model, enum_relations)
-      declared = declared_columns(source, program)
+      declared = program[source.relation].columns
       names = declared.map(&:name)
       columns = declared.map do |column|
         Column.new(name: Name.of(column.name),
@@ -160,9 +157,7 @@ module Gen
       end
       rows = model.rows(source.relation).map(&:to_h)
       rows = rows.sort_by { _1.fetch(source.key) } if source.key
-      members = rows.map do |own|
-        row = own
-        source.details.each { |detail| row = join_detail(model, detail, row) }
+      members = rows.map do |row|
         origin = "#{source.relation} #{row}"
         Member.new(name: Name.of(row.fetch(source.name)),
                    key: source.key && row.fetch(source.key),
@@ -170,49 +165,6 @@ module Gen
       end
       key = source.key && columns[names.index(source.key)]
       Enum.new(name: Name.of(source.relation), key:, columns:, members:)
-    end
-
-    # The enumeration's columns, then the columns each detail adds; refused
-    # when two share a name, which would let one overwrite the other.
-    def declared_columns(source, program)
-      declared = program[source.relation].columns +
-                 source.details.flat_map { detail_columns(source, program[_1]) }
-      names = declared.map(&:name)
-      if names.uniq.size != names.size
-        raise Error, "#{source.relation} and its details " \
-                     "#{source.details.join(', ')} share a column name"
-      end
-
-      declared
-    end
-
-    # The columns a detail adds: all but its first, which must be typed by
-    # the enumeration's relation.
-    def detail_columns(source, detail)
-      first, *rest = detail.columns
-      unless first.type in Strata::Domain[relation: ^(source.relation)]
-        raise Error, "#{detail.name} is no detail of #{source.relation}: " \
-                     "its first column #{first.name} is not typed " \
-                     "#{source.relation}"
-      end
-
-      rest
-    end
-
-    # Returns row extended by the columns, after the first, of the one row of
-    # the detail relation whose first column holds row's first value. A
-    # `one per` detail has exactly that row; any other count is refused.
-    def join_detail(model, relation, row)
-      first = row.values.first
-      matches = model.rows(relation).map(&:to_h).select do
-        _1.values.first == first
-      end
-      unless matches.size == 1
-        raise Error, "#{relation} has #{matches.size} rows for " \
-                     "#{first.inspect}; a detail needs one"
-      end
-
-      row.merge(matches.first.drop(1).to_h)
     end
 
     def type(column, enum_relations)

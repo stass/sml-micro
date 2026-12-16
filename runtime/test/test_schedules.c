@@ -336,7 +336,7 @@ close_process(process_t *p)
  * outlive the process.  This is the one place this file admits code.
  */
 static bool
-open_process(smlm_role_t role, const smlm_sections_t *sections,
+open_process(smlm_isa_role_t role, const smlm_sections_t *sections,
     uint32_t entry, uint32_t scratch, const smlm_test_object_t *object,
     process_t *p)
 {
@@ -1410,9 +1410,9 @@ run_against_reference(interp_t *in, const smlm_sections_t *sections,
 
 	costs = table_costs();
 	v.broken = "the program was not admitted and started";
-	if (!open_process(SMLM_ROLE_TEST, sections, 0, scratch, object, &p))
+	if (!open_process(SMLM_ISA_ROLE_TEST, sections, 0, scratch, object, &p))
 		return (v);
-	if (!open_process(SMLM_ROLE_TEST, sections, 0, scratch, object,
+	if (!open_process(SMLM_ISA_ROLE_TEST, sections, 0, scratch, object,
 	    &ref)) {
 		close_process(&p);
 		return (v);
@@ -1626,8 +1626,8 @@ test_strategies_agree(smlm_unit_t *unit)
 		count = random_schedule(&r, quanta);
 		sections = sections_of(&program);
 		for (opened = 0; opened < strategies; opened++)
-			if (!open_process(SMLM_ROLE_TEST, &sections, 0, SCRATCH,
-			    &object, &p[opened]))
+			if (!open_process(SMLM_ISA_ROLE_TEST, &sections, 0,
+			    SCRATCH, &object, &p[opened]))
 				break;
 		broken = opened == strategies ? NULL :
 		    "the program was not admitted and started";
@@ -2046,7 +2046,7 @@ get8_as_expected(const view_t *view, const smlm_test_object_t *object,
 	sections = sections_of(&program);
 	/* More than the program can spend. */
 	quantum = 2 * SMLM_ISA_MAXSTEP * (uint32_t)program.units;
-	if (!open_process(SMLM_ROLE_TEST, &sections, 0, 0, object, &p))
+	if (!open_process(SMLM_ISA_ROLE_TEST, &sections, 0, 0, object, &p))
 		return ("the program was not admitted and started");
 	got = call(&in, &p, quantum);
 	if (*reads)
@@ -2178,7 +2178,7 @@ one_call(const program_t *program, uint32_t q, smlm_call_t *got)
 	process_t p;
 
 	sections = sections_of(program);
-	if (!open_process(SMLM_ROLE_TEST, &sections, 0, 0, NULL, &p))
+	if (!open_process(SMLM_ISA_ROLE_TEST, &sections, 0, 0, NULL, &p))
 		return (false);
 	*got = smlm_modes_interpret(p.process, smlm_fuel(q));
 	close_process(&p);
@@ -2318,8 +2318,8 @@ test_advance_beyond_entry(smlm_unit_t *unit)
 
 	sections = sections_of(&program);
 	for (q = 254; q <= 255; q++) {
-		SMLM_CHECK(unit, open_process(SMLM_ROLE_TEST, &sections, 0, 0,
-		    NULL, &p));
+		SMLM_CHECK(unit, open_process(SMLM_ISA_ROLE_TEST, &sections, 0,
+		    0, NULL, &p));
 		got = smlm_modes_interpret(p.process, smlm_fuel(46));
 		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.needed.raw == 2 && got.left.raw == 0);

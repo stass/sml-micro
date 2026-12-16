@@ -128,7 +128,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	fuzz_schedule_t schedule;
 	smlm_sections_t sections;
 	smlm_refusal_t charged_refusal;
-	smlm_role_t role;
+	smlm_isa_role_t role;
 	const smlm_code_t *charged, *code;
 	const uint8_t *code_at, *schedule_at, *table_at;
 	smlm_advance_t *advances;
@@ -140,8 +140,8 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	bzero(report, sizeof(*report));
 	if (size > SMLM_FUZZ_MAX_INPUT)
 		size = SMLM_FUZZ_MAX_INPUT;
-	role = size > 0 && (data[0] & 1) != 0 ? SMLM_ROLE_TEST :
-	    SMLM_ROLE_APP;
+	role = size > 0 && (data[0] & 1) != 0 ? SMLM_ISA_ROLE_TEST :
+	    SMLM_ISA_ROLE_APP;
 	table_bytes = size > 1 ? data[1] : 0;
 	if (table_bytes > SMLM_FUZZ_MAX_TABLE)
 		table_bytes = SMLM_FUZZ_MAX_TABLE;
@@ -313,7 +313,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		    instr.b + form.slots_b - 1 > function->last_slot.raw))
 			return (false);
 		if (opcode.test_only &&
-		    smlm_code_role(code) != SMLM_ROLE_TEST)
+		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)
 			return (false);
 		if (pc + instr.units.raw == function->end.raw &&
 		    flow.falls_through)

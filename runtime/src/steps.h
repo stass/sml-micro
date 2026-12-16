@@ -37,13 +37,14 @@
  * runs on the per-step path (SMLM_PER_STEP), which meets no check point.  A
  * run whose advance is kept but does not fit never reaches its end there:
  * the call ends first, out of fuel or at a fault.  A run whose advance is
- * not kept costs more than SMLM_ADVANCE_MAX, so under quanta no larger it
- * ends the call in the same way; a larger quantum charges every later step
- * by itself, which gives the same answers.  Code admitted without advances
- * runs every call on the per-step path, the off switch.  Every strategy
- * runs the steps of each payment in a dispatch of its own with the payment
- * a constant, so a step of a paid run tests neither the payment nor the
- * fuel.  Inside a paid run the fuel left is lower than under per-step
+ * not kept for its size costs more than SMLM_ADVANCE_MAX, so under quanta
+ * no larger it ends the call in the same way.  A larger quantum, or an
+ * advance not kept because the run would reach a step whose price the table
+ * does not fix, charges every later step of the call by itself, which gives
+ * the same answers.  Code admitted without advances runs every call on the
+ * per-step path, the off switch.  Every strategy runs the steps of each
+ * payment in a dispatch of its own with the payment a constant, so a step
+ * of a paid run tests neither the payment nor the fuel.  Inside a paid run the fuel left is lower than under per-step
  * charging by the prices of the run's steps not yet run; a fault, the one
  * way out of a run before its end, gives them back (after()), so every call
  * returns the figure of per-step charging.

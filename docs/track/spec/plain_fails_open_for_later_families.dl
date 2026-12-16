@@ -1,4 +1,5 @@
 item(id: :plain_fails_open_for_later_families, title: "Plainness is derived from two of the four facts design 9 requires", severity: :medium) {
+  closed(as: :done, note: "Every opcode row states pricing (a closed set, :table its one member) and intake beside flow and collection_point (design 9 Specifications revised first); a row that leaves one out does not build (test_a_row_must_state_every_fact_of_its_step). smlm_plain reads all four from the generated table and counts only :table as fixed, so a kind of price added later is not plain until the runtime learns it; admission keeps no advance at a step priced otherwise. Plainness stays a runtime derivation, as design 9 says, not a generated column: its only consumer is the runtime. Left for the first family that needs it: run_at_unfixed_price_step.").
   body(text: """
     Opus M4: smlm_plain() (runtime/src/admission.h) checks flow seq and not a collection point;
     design 9 also requires a fixed price and no intake. A later instruction family with a seq step

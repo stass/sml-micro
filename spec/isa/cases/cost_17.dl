@@ -1,3 +1,2 @@
 # Negative: a cost of 17 is above MAXSTEP = 16.
-opcode(number: 0x10, mnemonic: "MULX", form: :ab, cost: 17, collection_point: 0, test_only: 0).
-sem(mnemonic: "MULX", flow: :seq, writes: 1).
+opcode(number: 0x10, mnemonic: "MULX", form: :ab, flow: :seq, writes: 1, cost: 17, pricing: :table, intake: 0, collection_point: 0, test_only: 0).

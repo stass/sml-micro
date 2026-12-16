@@ -68,52 +68,86 @@ forbid word_fields_overlap if
 relation trailing(name: symbol).
 trailing(name: :none). trailing(name: :k). trailing(name: :s).
 
-relation form(name: symbol, syntax: string, units: 1..2, slots_a: 0..3,
-              slots_b: 0..3, trailing: trailing) lone per name.
+relation form(name: symbol, units: 1..2, slots_a: 0..3, slots_b: 0..3,
+              trailing: trailing) lone per name.
 
-form(name: :none, syntax: "",      units: 1, slots_a: 0, slots_b: 0, trailing: :none).
-form(name: :ab,   syntax: "A,B",   units: 1, slots_a: 1, slots_b: 1, trailing: :none).
-form(name: :a,    syntax: "A",     units: 1, slots_a: 1, slots_b: 0, trailing: :none).
-form(name: :ak,   syntax: "A,k",   units: 2, slots_a: 1, slots_b: 0, trailing: :k).
-form(name: :as,   syntax: "A,s",   units: 2, slots_a: 1, slots_b: 0, trailing: :s).
-form(name: :s,    syntax: "s",     units: 2, slots_a: 0, slots_b: 0, trailing: :s).
-form(name: :k,    syntax: "k",     units: 2, slots_a: 0, slots_b: 0, trailing: :k).
-form(name: :avk,  syntax: "A,B,k", units: 2, slots_a: 1, slots_b: 3, trailing: :k).
+form(name: :none, units: 1, slots_a: 0, slots_b: 0, trailing: :none).
+form(name: :ab,   units: 1, slots_a: 1, slots_b: 1, trailing: :none).
+form(name: :a,    units: 1, slots_a: 1, slots_b: 0, trailing: :none).
+form(name: :ak,   units: 2, slots_a: 1, slots_b: 0, trailing: :k).
+form(name: :as,   units: 2, slots_a: 1, slots_b: 0, trailing: :s).
+form(name: :s,    units: 2, slots_a: 0, slots_b: 0, trailing: :s).
+form(name: :k,    units: 2, slots_a: 0, slots_b: 0, trailing: :k).
+form(name: :avk,  units: 2, slots_a: 1, slots_b: 3, trailing: :k).
 
 # A form with a trailing unit occupies two units, otherwise one.
 forbid form_units_mismatch if form(name: f, units: u, trailing: t), t = :none, u != 1.
 forbid form_units_mismatch if form(name: f, units: u, trailing: t), t != :none, u != 2.
 
 # ---------------------------------------------------------------------------
-# Opcode table (design 9 "Bring-up instruction slice").
-# collection_point: 1 for a RESERVE-like instruction (11 "Four kinds of
-# point"). test_only: 1 if code admitted for an app may not hold it.
+# What each instruction does to control (design 9 "Execution contract").
+# A flow's falls_through: the next instruction in the code can follow it, so
+# it cannot be the last of a function. continues: the call of the
+# interpreter goes on after it commits. :seq advances, :cond is JNZ, :jump is
+# JMP, :end ends the process (HALT), :pause advances and ends the call
+# (YIELD).
+# ---------------------------------------------------------------------------
+
+relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
+flow(name: :seq,   falls_through: 1, continues: 1).
+flow(name: :cond,  falls_through: 1, continues: 1).
+flow(name: :jump,  falls_through: 0, continues: 1).
+flow(name: :end,   falls_through: 0, continues: 0).
+flow(name: :pause, falls_through: 1, continues: 0).
+
+# ---------------------------------------------------------------------------
+# How the price of a step is set (design 9 "Runs and advances"). :table: the
+# opcode's cost is the price of every step of it. A family whose price the
+# operands or the state of the process set adds its kind here; the runtime
+# counts only :table as a fixed price, so a step of another kind belongs to no
+# run until the runtime learns to price it ahead.
+# ---------------------------------------------------------------------------
+
+relation pricing(name: symbol).
+pricing(name: :table).
+
+# ---------------------------------------------------------------------------
+# Opcode table (design 9 "Bring-up instruction slice", "Runs and advances").
+# flow: what a step does to control. writes: 1 if a step writes slot A.
+# cost: the price of a step, as pricing says. intake: 1 if any step of the
+# opcode can take an intake (11 "One intake"), as the crossing of a native
+# import does. collection_point: 1 for a RESERVE-like instruction (11 "Four
+# kinds of point"). test_only: 1 if code admitted for an app may not hold it.
+# The runtime derives plainness and the end of a run (design 9) from flow,
+# pricing, intake and collection_point; every row states each column, so a
+# row that leaves one out does not build.
 # mnemonic is the first column, so `opcode` is the closed domain of the
 # mnemonics stated here: a column typed `opcode` holds a mnemonic, and a rule
 # naming a mnemonic this table lacks does not build. The facts keep the
-# design table's column order.
+# design table's column order: number, mnemonic, contract, fuel.
 # ---------------------------------------------------------------------------
 
-relation opcode(mnemonic: string, number: 0x00..0xFF, form: form, cost: integer,
+relation opcode(mnemonic: string, number: 0x00..0xFF, form: form, flow: flow,
+                writes: 0..1, cost: integer, pricing: pricing, intake: 0..1,
                 collection_point: 0..1, test_only: 0..1)
   lone per number, lone per mnemonic.
 
-opcode(number: 0x00, mnemonic: "NOP",   form: :none, cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x01, mnemonic: "LI",    form: :ak,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x02, mnemonic: "MOV",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x03, mnemonic: "ADD",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x04, mnemonic: "SUB",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x05, mnemonic: "JNZ",   form: :as,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x06, mnemonic: "JMP",   form: :s,    cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x07, mnemonic: "HALT",  form: :a,    cost: 1, collection_point: 0, test_only: 1).
-opcode(number: 0x08, mnemonic: "YIELD", form: :none, cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x09, mnemonic: "ENTER", form: :k,    cost: 2, collection_point: 0, test_only: 0).
-opcode(number: 0x0A, mnemonic: "LEAVE", form: :none, cost: 2, collection_point: 0, test_only: 0).
-opcode(number: 0x0B, mnemonic: "GET8",  form: :avk,  cost: 2, collection_point: 0, test_only: 0).
-opcode(number: 0x0C, mnemonic: "EQ",    form: :ab,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x0D, mnemonic: "AND",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x0E, mnemonic: "SHR",   form: :ak,   cost: 1, collection_point: 0, test_only: 0).
-opcode(number: 0x0F, mnemonic: "OR",    form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x00, mnemonic: "NOP",   form: :none, flow: :seq,   writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x01, mnemonic: "LI",    form: :ak,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x02, mnemonic: "MOV",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x03, mnemonic: "ADD",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x04, mnemonic: "SUB",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x05, mnemonic: "JNZ",   form: :as,   flow: :cond,  writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x06, mnemonic: "JMP",   form: :s,    flow: :jump,  writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x07, mnemonic: "HALT",  form: :a,    flow: :end,   writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
+opcode(number: 0x08, mnemonic: "YIELD", form: :none, flow: :pause, writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x09, mnemonic: "ENTER", form: :k,    flow: :seq,   writes: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0A, mnemonic: "LEAVE", form: :none, flow: :seq,   writes: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0B, mnemonic: "GET8",  form: :avk,  flow: :seq,   writes: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0C, mnemonic: "EQ",    form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0D, mnemonic: "AND",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0E, mnemonic: "SHR",   form: :ak,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0F, mnemonic: "OR",    form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
@@ -126,42 +160,6 @@ forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
 # 9: the byte of the WIDE prefix is a prefix, not an opcode.
 forbid wide_prefix_is_opcode if
   opcode(number: n), constant(name: :wide_prefix, value: n).
-
-# ---------------------------------------------------------------------------
-# What each instruction does to control (design 9 "Execution contract").
-# A flow's falls_through: the next instruction in the code can follow it, so
-# it cannot be the last of a function. continues: the call of the
-# interpreter goes on after it commits. :seq advances, :cond is JNZ, :jump is
-# JMP, :end ends the process (HALT), :pause advances and ends the call
-# (YIELD). sem gives every opcode its flow and whether it writes slot A; an
-# opcode row without one is a Missing finding, the specification's form of
-# the interpreter having a step for every row.
-# ---------------------------------------------------------------------------
-
-relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
-flow(name: :seq,   falls_through: 1, continues: 1).
-flow(name: :cond,  falls_through: 1, continues: 1).
-flow(name: :jump,  falls_through: 0, continues: 1).
-flow(name: :end,   falls_through: 0, continues: 0).
-flow(name: :pause, falls_through: 1, continues: 0).
-
-relation sem(mnemonic: opcode, flow: flow, writes: 0..1) one per mnemonic.
-sem(mnemonic: "NOP",   flow: :seq,   writes: 0).
-sem(mnemonic: "LI",    flow: :seq,   writes: 1).
-sem(mnemonic: "MOV",   flow: :seq,   writes: 1).
-sem(mnemonic: "ADD",   flow: :seq,   writes: 1).
-sem(mnemonic: "SUB",   flow: :seq,   writes: 1).
-sem(mnemonic: "JNZ",   flow: :cond,  writes: 0).
-sem(mnemonic: "JMP",   flow: :jump,  writes: 0).
-sem(mnemonic: "HALT",  flow: :end,   writes: 0).
-sem(mnemonic: "YIELD", flow: :pause, writes: 0).
-sem(mnemonic: "ENTER", flow: :seq,   writes: 0).
-sem(mnemonic: "LEAVE", flow: :seq,   writes: 0).
-sem(mnemonic: "GET8",  flow: :seq,   writes: 1).
-sem(mnemonic: "EQ",    flow: :seq,   writes: 1).
-sem(mnemonic: "AND",   flow: :seq,   writes: 1).
-sem(mnemonic: "SHR",   flow: :seq,   writes: 1).
-sem(mnemonic: "OR",    flow: :seq,   writes: 1).
 
 # ---------------------------------------------------------------------------
 # Instruction families (design 9 "Instruction families"; the bring-up range
@@ -418,7 +416,7 @@ breach(prog: p, fn: f, pc: pc, reason: :branch_target_not_start) if
 # The last instruction of the function can fall through.
 breach(prog: p, fn: f, pc: pc, reason: :runs_off_end) if
   head(prog: p, fn: f, pc: pc, mnemonic: name, units: n),
-  sem(mnemonic: name, flow: fl), flow(name: fl, falls_through: 1),
+  opcode(mnemonic: name, flow: fl), flow(name: fl, falls_through: 1),
   span(prog: p, fn: f, hi: hi), pc + n >= hi.
 
 relation refusal(prog: program, fn: integer, pass: integer, pc: integer,
@@ -613,7 +611,7 @@ fault_of(proc: x, spent: sp, fault: :bounds) if
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
 outcome(proc: x, spent: sp, effect: :commit) if
-  ex(proc: x, spent: sp, mnemonic: name), sem(mnemonic: name),
+  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name),
   name != "ENTER", name != "LEAVE", name != "GET8".
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: "ENTER"),
@@ -628,21 +626,21 @@ outcome(proc: x, spent: sp, effect: :commit) if
 # The next PC of a committed step that leaves the process ready.
 ex_next(proc: x, spent: sp, pc: pc + n) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, units: n),
-  sem(mnemonic: name, flow: :seq).
+  opcode(mnemonic: name, flow: :seq).
 ex_next(proc: x, spent: sp, pc: pc + n) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, units: n),
-  sem(mnemonic: name, flow: :pause).
+  opcode(mnemonic: name, flow: :pause).
 ex_next(proc: x, spent: sp, pc: pc + n + imm) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, imm: imm, units: n),
-  sem(mnemonic: name, flow: :jump).
+  opcode(mnemonic: name, flow: :jump).
 # 9: JNZ jumps if u32 A is not zero.
 ex_next(proc: x, spent: sp, pc: pc + n + imm) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n),
-  sem(mnemonic: name, flow: :cond),
+  opcode(mnemonic: name, flow: :cond),
   slot(proc: x, spent: sp, slot: a, value: v), v != 0.
 ex_next(proc: x, spent: sp, pc: pc + n) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
-  sem(mnemonic: name, flow: :cond),
+  opcode(mnemonic: name, flow: :cond),
   slot(proc: x, spent: sp, slot: a, value: v), v = 0.
 
 # The point after a paid step. A step that commits and does not end the
@@ -653,7 +651,7 @@ point(proc: x, spent: sp + k, pc: npc, status: :ready) if
 # HALT commits and ends the process; the PC stays at the HALT.
 point(proc: x, spent: sp + k, pc: pc, status: :halted) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
-  outcome(proc: x, spent: sp, effect: :commit), sem(mnemonic: name, flow: :end).
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end).
 # A fault is paid for and ends the process at the instruction.
 point(proc: x, spent: sp + k, pc: pc, status: :faulted) if
   ex(proc: x, spent: sp, pc: pc, cost: k), outcome(proc: x, spent: sp, effect: :fault).
@@ -666,7 +664,7 @@ faults(proc: x) if point(proc: x, status: :faulted).
 relation halt_value(proc: process, value: 0..4294967295) one per proc, in halts(proc).
 halt_value(proc: x, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a),
-  outcome(proc: x, spent: sp, effect: :commit), sem(mnemonic: name, flow: :end),
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end),
   slot(proc: x, spent: sp, slot: a, value: v).
 relation fault_name(proc: process, fault: fault) one per proc, in faults(proc).
 fault_name(proc: x, fault: f) if
@@ -733,12 +731,12 @@ slot(proc: x, spent: sp + k, slot: i, value: w) if
 slot(proc: x, spent: sp + k, slot: i, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
-  sem(mnemonic: name, writes: 0),
+  opcode(mnemonic: name, writes: 0),
   slot(proc: x, spent: sp, slot: i, value: v).
 slot(proc: x, spent: sp + k, slot: i, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
-  sem(mnemonic: name, writes: 1),
+  opcode(mnemonic: name, writes: 1),
   slot(proc: x, spent: sp, slot: i, value: v), i != a.
 # A faulting step writes no slot.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
@@ -843,16 +841,16 @@ paid(proc: x, sched: s, index: c, spent: sp, left: l - k, after: sp + k) if
 at(proc: x, sched: s, index: c, spent: q, left: l) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :commit),
-  step(proc: x, spent: sp, mnemonic: name), sem(mnemonic: name, flow: fl),
+  step(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: fl),
   flow(name: fl, continues: 1).
 call(proc: x, sched: s, index: c, result: :yielded, left: l, needed: 0, spent: q) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :commit),
-  step(proc: x, spent: sp, mnemonic: name), sem(mnemonic: name, flow: :pause).
+  step(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :pause).
 call(proc: x, sched: s, index: c, result: :halted, left: l, needed: 0, spent: q) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :commit),
-  step(proc: x, spent: sp, mnemonic: name), sem(mnemonic: name, flow: :end).
+  step(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :end).
 call(proc: x, sched: s, index: c, result: :faulted, left: l, needed: 0, spent: q) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :fault).

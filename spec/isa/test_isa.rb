@@ -119,6 +119,8 @@ class TestIsa < Minitest::Test
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
+    assert_equal [:table], m.rows(:opcode).map(&:pricing).uniq
+    assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal 8, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -141,10 +143,24 @@ class TestIsa < Minitest::Test
   # Only JMP and HALT cannot fall through; only HALT and YIELD end a call.
   def test_flows
     m = model
-    flow = ->(name) { m.fetch(:flow, name: m.fetch(:sem, mnemonic: name).flow) }
-    assert_equal 16, m.rows(:sem).count
-    assert_equal %w[HALT JMP], m.rows(:opcode).reject { flow.(_1.mnemonic).falls_through == 1 }.map(&:mnemonic).sort
-    assert_equal %w[HALT YIELD], m.rows(:opcode).reject { flow.(_1.mnemonic).continues == 1 }.map(&:mnemonic).sort
+    flow = ->(op) { m.fetch(:flow, name: op.flow) }
+    assert_equal %w[HALT JMP], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
+    assert_equal %w[HALT YIELD], m.rows(:opcode).reject { flow.(_1).continues == 1 }.map(&:mnemonic).sort
+  end
+
+  # Broken variants: a row that leaves out a fact the runtime derives
+  # plainness, the end of a run or an advance from (design 9 "Runs and
+  # advances") does not build, so no later row can be summed into an advance
+  # for want of one.
+  def test_a_row_must_state_every_fact_of_its_step
+    %w[flow: cost: pricing: intake: collection_point:].each do |column|
+      row = 'opcode(number: 0x00, mnemonic: "NOP",   form: :none, flow: :seq,   writes: 0, ' \
+            "cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0)."
+      cut = row.sub(/ #{column} [^,]+,/, "")
+      refute_equal row, cut
+      error = assert_raises(Strata::ProgramError) { patched(row => cut) }
+      assert_match(/a fact of opcode lacks column #{column.delete_suffix(':')}\z/, error.message)
+    end
   end
 
   def test_closed_sets
@@ -163,7 +179,7 @@ class TestIsa < Minitest::Test
   # (Strata R62).
   def test_misspelt_names_do_not_build
     { 'mnemonic: "LI", a: a, imm: imm)' => 'mnemonic: "LII", a: a, imm: imm)',
-      "sem(mnemonic: name, flow: :jump)" => "sem(mnemonic: name, flow: :jmp)",
+      "opcode(mnemonic: name, flow: :jump)" => "opcode(mnemonic: name, flow: :jmp)",
       "t = :none, u != 1." => "t = :nil, u != 1.",
       "program(id: p, role: :app)" => "program(id: p, role: :application)",
       "family: :poll_profile)" => "family: :poll)",
@@ -174,20 +190,6 @@ class TestIsa < Minitest::Test
       "pc: at, field: :op, value: op),\n  not opcode" => "pc: at, field: :opcode, value: op),\n  not opcode" }.each do |old, new|
       assert_raises(Strata::ProgramError, new) { patched(old => new) }
     end
-  end
-
-  # A `sem` row for a mnemonic the table lacks is a reference to no opcode,
-  # and the opcode it was meant for has none.
-  def test_semantics_of_an_unknown_mnemonic
-    rules = patched('sem(mnemonic: "NOP",   flow' => 'sem(mnemonic: "NOPE",  flow')
-    assert_equal [[:dangling, { mnemonic: "NOPE", flow: :seq, writes: 0 }, :mnemonic], [:missing, :sem, { mnemonic: "NOP" }]],
-                 findings(db(rules: rules)).sort_by(&:first)
-  end
-
-  # Broken variant: an opcode row without its semantics.
-  def test_sem_row_removed
-    rules = patched(%(sem(mnemonic: "LEAVE", flow: :seq,   writes: 0).\n) => "")
-    assert_equal [[:missing, :sem, { mnemonic: "LEAVE" }]], findings(db(rules: rules))
   end
 
   def test_duplicate_opcode_number
@@ -213,8 +215,8 @@ class TestIsa < Minitest::Test
   end
 
   def test_halt_must_be_test_only
-    rules = patched('mnemonic: "HALT",  form: :a,    cost: 1, collection_point: 0, test_only: 1' =>
-                    'mnemonic: "HALT",  form: :a,    cost: 1, collection_point: 0, test_only: 0')
+    rules = patched('intake: 0, collection_point: 0, test_only: 1' =>
+                    'intake: 0, collection_point: 0, test_only: 0')
     assert_equal [[:violation, :halt_not_test_only, { n: 7 }]], findings(db(rules: rules))
   end
 
@@ -236,9 +238,9 @@ class TestIsa < Minitest::Test
   # One label, two constraints: a form without a trailing unit has one unit,
   # a form with one has two.
   def test_form_units_mismatch
-    rules = patched('form(name: :none, syntax: "",      units: 1' => 'form(name: :none, syntax: "",      units: 2')
+    rules = patched('form(name: :none, units: 1' => 'form(name: :none, units: 2')
     assert_equal [[:violation, :form_units_mismatch, { f: :none, u: 2, t: :none }]], findings(db(rules: rules))
-    rules = patched('form(name: :k,    syntax: "k",     units: 2' => 'form(name: :k,    syntax: "k",     units: 1')
+    rules = patched('form(name: :k,    units: 2' => 'form(name: :k,    units: 1')
     assert_equal [[:violation, :form_units_mismatch, { f: :k, u: 1, t: :k }]], findings(db(rules: rules))
   end
 

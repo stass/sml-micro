@@ -243,7 +243,7 @@ module Gen
         \tsize_t\t\t\t\t code_bytes;
         \tsize_t\t\t\t\t instr_count;
         \tsmlm_refusal_t\t\t\t refusal;
-        \tsmlm_role_t\t\t\t role;
+        \tsmlm_isa_role_t\t\t\t role;
         \tsmlm_vector_verdict_t\t\t verdict;
         };
 
@@ -456,7 +456,7 @@ module Gen
         "\t\t.code = #{code}, .code_bytes = #{vector.code.size},\n" \
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \
-        "\t\t.role = #{c_name('smlm_role', vector.role)},\n" \
+        "\t\t.role = #{c_name('smlm_isa_role', vector.role)},\n" \
         "\t\t.verdict = #{c_name('smlm_vector', kind)},\n\t},\n"
     end
 

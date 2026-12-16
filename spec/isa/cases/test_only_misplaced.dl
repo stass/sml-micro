@@ -1,6 +1,4 @@
 # Negative: a test-only opcode other than HALT outside 70-7F (0x10 is in the
 # arithmetic range). The row at 0x70 is allowed.
-opcode(number: 0x10, mnemonic: "X10", form: :none, cost: 1, collection_point: 0, test_only: 1).
-opcode(number: 0x70, mnemonic: "X70", form: :none, cost: 1, collection_point: 0, test_only: 1).
-sem(mnemonic: "X10", flow: :seq, writes: 0).
-sem(mnemonic: "X70", flow: :seq, writes: 0).
+opcode(number: 0x10, mnemonic: "X10", form: :none, flow: :seq, writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
+opcode(number: 0x70, mnemonic: "X70", form: :none, flow: :seq, writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).

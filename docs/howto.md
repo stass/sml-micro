@@ -196,8 +196,8 @@ M0 in progress (repo + skeletons). Today:
 * `tools/gen/`: table generator. `tables.rb` reads `spec/isa` +
   `spec/image` models (`SOURCES`: which relations are constants,
   enumerations, layouts; columns + types from declarations; an
-  enumeration's `details` = `one per` member relations whose columns join
-  its info, `sem` -> `opcode`); `c.rb` ->
+  enumeration's info = its relation's own columns, so a fact every member
+  needs is a column, never a side relation); `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
   runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`

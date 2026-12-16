@@ -54,7 +54,7 @@ encode(const smlm_vector_t *v, uint8_t input[SMLM_FUZZ_MAX_INPUT],
 	    v->code_bytes > SMLM_FUZZ_MAX_INPUT - 3 - v->table_bytes -
 	    sizeof(schedule))
 		return (false);
-	input[0] = v->role == SMLM_ROLE_TEST ? 1 : 0;
+	input[0] = v->role == SMLM_ISA_ROLE_TEST ? 1 : 0;
 	input[1] = (uint8_t)v->table_bytes;
 	input[2] = sizeof(schedule);
 	at = 3;

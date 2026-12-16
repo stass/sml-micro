@@ -40,17 +40,12 @@
 #include "units.h"
 
 /*
- * How the caller will use the code.  Test-only instructions (HALT) are
- * admitted in the test role alone; nothing in the code states the role.
- */
-typedef enum smlm_role {
-	SMLM_ROLE_TEST = 1,
-	SMLM_ROLE_APP,
-} smlm_role_t;
-
-/*
  * Admitted code: a role, a function table, a code section and, when block
  * charging is on, the advances derived from them.
+ *
+ * The role (smlm_isa_role_t, generated from spec/isa) says how the caller
+ * will use the code.  Test-only instructions such as HALT are admitted in
+ * the test role alone; nothing in the code states the role.
  */
 typedef struct smlm_code smlm_code_t;
 
@@ -74,10 +69,12 @@ typedef struct smlm_sections smlm_sections_t;
 
 /*
  * An entry of the advances: the fuel of a run, from 1 to SMLM_ADVANCE_MAX,
- * or zero where no advance is kept.  An entry must hold every advance up to
+ * or zero where no advance is kept: where the sum is too large for an
+ * entry, and where the run would reach a step whose price the table does
+ * not fix, which belongs to no run.  An entry must hold every advance up to
  * POLL, the most fuel the engine hands out in one call, so that an advance
- * that is not kept could not be paid under the engine either; a build whose
- * POLL an entry cannot hold fails here instead of breaking that bound.
+ * too large for an entry could not be paid under the engine either; a build
+ * whose POLL an entry cannot hold fails here instead of breaking that bound.
  */
 typedef uint8_t smlm_advance_t;
 
@@ -199,7 +196,7 @@ size_t		smlm_admission_advance_count(size_t code_bytes);
  * advances, exactly when advances is not NULL.  Nothing else is written,
  * and a refusal leaves nothing behind: neither *storage nor the advances.
  */
-smlm_admission_outcome_t smlm_admit(smlm_role_t role,
+smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
     smlm_advance_t *advances, size_t advance_count,
     smlm_code_storage_t *storage, const smlm_code_t **code,
@@ -215,7 +212,7 @@ smlm_admission_outcome_t smlm_admit(smlm_role_t role,
 const smlm_code_t *smlm_code_copy(const smlm_code_t *code,
     smlm_code_storage_t *storage);
 
-smlm_role_t	smlm_code_role(const smlm_code_t *code);
+smlm_isa_role_t smlm_code_role(const smlm_code_t *code);
 smlm_code_units_t smlm_code_length(const smlm_code_t *code);
 
 /*
@@ -251,14 +248,16 @@ bool		smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
 
 /*
  * Whether a step of op is plain (design section 9, "Runs and advances"):
- * it goes on to the next instruction unless it faults, and it is no
- * collection point.  The design adds two conditions, a fixed price and no
- * intake; the generated table states neither fact, because every price in
- * it is fixed and none of its steps takes an intake.  A
- * run is the plain steps from an instruction start up to and including the
- * first step that is not plain.  Admission derives the advances from this
- * and the interpreter ends a paid run by it, so the two cannot disagree on
- * where a run ends.  Called with a constant op, it folds to a constant.
+ * its price is fixed, it goes on to the next instruction unless it faults,
+ * it takes no intake and it is no collection point.  Every row of the
+ * generated table states each of these facts, and only a price the table
+ * states (SMLM_ISA_PRICING_TABLE) counts as fixed, so a kind of price added
+ * later is not plain until this function learns it.  A run is the plain
+ * steps from an instruction start up to and including the first step that
+ * is not plain, when that step's price is fixed.  Admission derives the
+ * advances from this and the interpreter ends a paid run by it, so the two
+ * cannot disagree on where a run ends.  Called with a constant op, it
+ * folds to a constant.
  */
 static inline bool
 smlm_plain(smlm_isa_opcode_t op)
@@ -266,7 +265,9 @@ smlm_plain(smlm_isa_opcode_t op)
 	smlm_isa_opcode_info_t info = { .flow = SMLM_ISA_FLOW_END };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.collection_point);
+	return (info.pricing == SMLM_ISA_PRICING_TABLE &&
+	    info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
+	    !info.collection_point);
 }
 
 #endif

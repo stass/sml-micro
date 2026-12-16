@@ -1,5 +1,6 @@
 item(id: :isa_sem_into_opcode, title: "spec/isa's sem relation is a mandatory extension of the opcode row", severity: :medium) {
   tag(name: :simplify).
+  closed(as: :done, note: "flow and writes are columns of opcode; sem, the generator's detail join (EnumSource details, declared_columns, detail_columns, join_detail), its test-side join and the missing-detail seeded fault are gone. Strata refuses a row without either column (test_a_row_must_state_every_fact_of_its_step shows it for flow).").
   body(text: """
     Astra M7: every opcode must have exactly one sem row, and tools/gen/tables.rb carries a
     general detail-join facility with that one consumer. Move flow and writes onto opcode; delete

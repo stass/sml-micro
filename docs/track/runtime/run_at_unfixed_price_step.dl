@@ -1,0 +1,17 @@
+item(id: :run_at_unfixed_price_step, title: "A check point at a step whose price the table does not fix", severity: :medium) {
+  body(text: """
+    Design 9 says a step whose price is not fixed belongs to no run and pays for itself, as under
+    per-step charging. Admission keeps no advance at such a step (spec/isa pricing other than
+    :table), nor at the plain steps before it, and a check point that finds no advance sends the
+    rest of the call to the per-step path, up to POLL steps, not only that step. The answers are
+    the same; the speed is not. Design 9 does not say what a check point does at a start with no
+    run: pay that step alone and check again after it, or go per-step for the call. Nor does it
+    say how a step whose operands set its price, which its "Runs and advances" calls fixed,
+    joins a run once the runtime prices it ahead. Settle both in
+    design 9 with the first family that has such a price or a step that takes an intake. That
+    family's change also brings what the slice cannot exercise: a test of the zero entries at and
+    before such a step, the rule in test_admission.c's forward oracle (advances_are), and seeded
+    faults that delete each term of smlm_plain. Deep review of the spec/isa simplification (M2,
+    M3).
+    """).
+}

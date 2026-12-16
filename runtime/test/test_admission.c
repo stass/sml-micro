@@ -100,7 +100,7 @@ untouched(const smlm_advance_t *advances, size_t count)
  * out->advances for the caller to free, or freed when the code is refused.
  */
 static void
-admit_at(smlm_role_t role, const uint8_t *table, size_t table_bytes,
+admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
     const uint8_t *code, size_t code_bytes, size_t offset,
     admission_t *out)
 {
@@ -169,14 +169,17 @@ release(admission_t *a)
 	free(a->table);
 }
 
-/* The price of op and whether it is plain, from the generated tables. */
+/*
+ * The price of op from the generated tables, and whether it is plain.  The
+ * slice prices every step by its table cost, so every step can end a run.
+ */
 static uint32_t
 price(smlm_isa_opcode_t op, bool *plain)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	*plain = info.flow == SMLM_ISA_FLOW_SEQ && !info.collection_point;
+	*plain = smlm_plain(op);
 	return ((uint32_t)info.cost);
 }
 
@@ -402,12 +405,12 @@ test_scratch_too_small(smlm_unit_t *unit)
 		.table = golden->table, .table_bytes = golden->table_bytes,
 		.code = golden->code, .code_bytes = golden->code_bytes,
 	};
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    need - 1, NULL, 0, &storage, &code, &untouched),
 	    SMLM_SCRATCH_TOO_SMALL);
 	SMLM_CHECK(unit, code == NULL);
 	SMLM_CHECK_EQ(unit, untouched.kind, SMLM_REFUSAL_FORM);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    need, NULL, 0, &storage, &code, &untouched), SMLM_ADMITTED);
 
 	/* 0310 alone, with no scratch: the error, not runs_off_end. */
@@ -415,10 +418,10 @@ test_scratch_too_small(smlm_unit_t *unit)
 		.table = alone->table, .table_bytes = alone->table_bytes,
 		.code = alone->code, .code_bytes = alone->code_bytes,
 	};
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, NULL, 0,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, NULL, 0,
 	    NULL, 0, &storage, &code, &untouched), SMLM_SCRATCH_TOO_SMALL);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch, 1,
-	    NULL, 0, &storage, &code, &untouched), SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
+	    1, NULL, 0, &storage, &code, &untouched), SMLM_REFUSED);
 	SMLM_CHECK(unit, refusal_is(&untouched, &alone->refusal));
 }
 
@@ -448,15 +451,15 @@ test_advances_too_small(smlm_unit_t *unit)
 		.code = golden->code, .code_bytes = golden->code_bytes,
 	};
 	memset(advances, PATTERN, sizeof(advances));
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), advances, need - 1, &storage, &code, &refusal),
 	    SMLM_ADVANCES_TOO_SMALL);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch, 1,
-	    advances, need - 1, &storage, &code, &refusal),
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
+	    1, advances, need - 1, &storage, &code, &refusal),
 	    SMLM_SCRATCH_TOO_SMALL);
 	SMLM_CHECK(unit, code == NULL && refusal.kind == SMLM_REFUSAL_FORM &&
 	    untouched(advances, need));
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), advances, need, &storage, &code, &refusal),
 	    SMLM_ADMITTED);
 
@@ -464,10 +467,10 @@ test_advances_too_small(smlm_unit_t *unit)
 		.table = alone->table, .table_bytes = alone->table_bytes,
 		.code = alone->code, .code_bytes = alone->code_bytes,
 	};
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), NULL, 0, &storage, &code, &refusal),
 	    SMLM_REFUSED);
-	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ISA_ROLE_TEST, &sections, scratch,
 	    sizeof(scratch), advances, 0, &storage, &code, &refusal),
 	    SMLM_ADVANCES_TOO_SMALL);
 }
@@ -525,8 +528,8 @@ test_refusal_writes_no_advances(smlm_unit_t *unit)
 		table[4 * i + 2] = (uint8_t)(word >> 16);
 		table[4 * i + 3] = (uint8_t)(word >> 24);
 	}
-	admit_at(SMLM_ROLE_TEST, table, sizeof(table), code, sizeof(code), 0,
-	    &a);
+	admit_at(SMLM_ISA_ROLE_TEST, table, sizeof(table), code, sizeof(code),
+	    0, &a);
 	SMLM_CHECK(unit, a.outcome == SMLM_REFUSED &&
 	    a.refusal.kind == SMLM_REFUSAL_INSTRUCTION &&
 	    a.refusal.instruction.rule == SMLM_ISA_REASON_RUNS_OFF_END &&
@@ -556,7 +559,7 @@ test_branch_below_zero(smlm_unit_t *unit)
 	memcpy(code, golden->code, golden->code_bytes);
 	code[18] = 0xF5;
 	code[19] = 0xFF;
-	admit_at(SMLM_ROLE_TEST, golden->table, golden->table_bytes, code,
+	admit_at(SMLM_ISA_ROLE_TEST, golden->table, golden->table_bytes, code,
 	    golden->code_bytes, 0, &a);
 	release(&a);
 	SMLM_CHECK(unit, a.outcome == SMLM_REFUSED &&
@@ -597,8 +600,8 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 			table[(size_t)f * word.bytes + i] =
 			    (uint8_t)(value >> 8 * i);
 	}
-	admit_at(SMLM_ROLE_TEST, table, (size_t)functions * word.bytes, code,
-	    units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
+	admit_at(SMLM_ISA_ROLE_TEST, table, (size_t)functions * word.bytes,
+	    code, units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
 	release(out);
 	free(code);
 	free(table);
@@ -660,10 +663,10 @@ test_role_fails_closed(smlm_unit_t *unit)
 {
 	const smlm_vector_t *halt = vector_named("isa/refusals/add_halt");
 	const smlm_vector_t *jumps = vector_named("isa/sample/jmps_app");
-	smlm_role_t role;
+	smlm_isa_role_t role;
 	admission_t a;
 
-	admit_at((smlm_role_t)0, halt->table, halt->table_bytes, halt->code,
+	admit_at((smlm_isa_role_t)0, halt->table, halt->table_bytes, halt->code,
 	    halt->code_bytes, 0, &a);
 	release(&a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
@@ -671,13 +674,13 @@ test_role_fails_closed(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
 	    SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
-	admit_at((smlm_role_t)0, jumps->table, jumps->table_bytes,
+	admit_at((smlm_isa_role_t)0, jumps->table, jumps->table_bytes,
 	    jumps->code, jumps->code_bytes, 0, &a);
 	role = a.outcome == SMLM_ADMITTED ? smlm_code_role(a.code) :
-	    SMLM_ROLE_TEST;
+	    SMLM_ISA_ROLE_TEST;
 	release(&a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
-	SMLM_CHECK_EQ(unit, role, SMLM_ROLE_APP);
+	SMLM_CHECK_EQ(unit, role, SMLM_ISA_ROLE_APP);
 }
 
 /* What admitted code answers about itself, and where it says no. */
@@ -691,7 +694,7 @@ test_code_queries(smlm_unit_t *unit)
 
 	admit_vector(v, 0, &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
-	SMLM_CHECK_EQ(unit, smlm_code_role(a.code), SMLM_ROLE_TEST);
+	SMLM_CHECK_EQ(unit, smlm_code_role(a.code), SMLM_ISA_ROLE_TEST);
 	SMLM_CHECK_EQ(unit, smlm_code_length(a.code).raw, 6);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(a.code), 2);
 	SMLM_CHECK(unit, smlm_code_function(a.code, smlm_function_id(1),
@@ -731,7 +734,7 @@ test_code_copy(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
 	copy = smlm_code_copy(a.code, &storage);
 	memset(&a.storage, 0, sizeof(a.storage));
-	SMLM_CHECK_EQ(unit, smlm_code_role(copy), SMLM_ROLE_TEST);
+	SMLM_CHECK_EQ(unit, smlm_code_role(copy), SMLM_ISA_ROLE_TEST);
 	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 6);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
 	SMLM_CHECK(unit, smlm_code_function(copy, smlm_function_id(1),

@@ -52,9 +52,9 @@ struct smlm_code {
 	const uint8_t		*table;
 	const uint8_t		*code;
 	const smlm_advance_t	*advances;	/* NULL: none */
-	uint32_t	 functions;
-	uint32_t	 units;
-	smlm_role_t	 role;
+	uint32_t		 functions;
+	uint32_t		 units;
+	smlm_isa_role_t		 role;
 };
 
 _Static_assert(sizeof(smlm_code_t) <= sizeof(smlm_code_storage_t),
@@ -102,7 +102,7 @@ static smlm_isa_reason_t first_breach(uint32_t breaches);
 static bool	first_pass(const smlm_code_t *code,
     const smlm_function_t *function, uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
-static bool	form_admitted(smlm_role_t role,
+static bool	form_admitted(smlm_isa_role_t role,
     const smlm_sections_t *sections, smlm_code_t *code,
     smlm_refusal_t *refusal);
 static uint32_t	function_field(const smlm_code_t *code, uint32_t id,
@@ -114,7 +114,7 @@ static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
 static uint32_t	operand_breaches(const smlm_decoded_t *decoded,
-    uint32_t last_slot, smlm_role_t role);
+    uint32_t last_slot, smlm_isa_role_t role);
 static void	refuse_form(smlm_refusal_t *refusal,
     smlm_image_form_rule_t rule, bool names_function,
     smlm_function_id_t function);
@@ -156,7 +156,7 @@ smlm_admission_advance_count(size_t code_bytes)
 }
 
 smlm_admission_outcome_t
-smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
+smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
     size_t scratch_bytes, smlm_advance_t *advances, size_t advance_count,
     smlm_code_storage_t *storage, const smlm_code_t **code,
     smlm_refusal_t *refusal)
@@ -214,7 +214,7 @@ smlm_code_copy(const smlm_code_t *code, smlm_code_storage_t *storage)
 	return (store(storage, &value));
 }
 
-smlm_role_t
+smlm_isa_role_t
 smlm_code_role(const smlm_code_t *code)
 {
 	return (code->role);
@@ -275,7 +275,7 @@ smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
  * role, so test-only code is refused it.
  */
 static bool
-form_admitted(smlm_role_t role, const smlm_sections_t *sections,
+form_admitted(smlm_isa_role_t role, const smlm_sections_t *sections,
     smlm_code_t *code, smlm_refusal_t *refusal)
 {
 	uint32_t entry, id, previous, word_bytes;
@@ -305,7 +305,8 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 		.advances = NULL,
 		.functions = (uint32_t)functions,
 		.units = (uint32_t)units,
-		.role = role == SMLM_ROLE_TEST ? SMLM_ROLE_TEST : SMLM_ROLE_APP,
+		.role = role == SMLM_ISA_ROLE_TEST ? SMLM_ISA_ROLE_TEST :
+		    SMLM_ISA_ROLE_APP,
 	};
 
 	/* Code with no function names no function. */
@@ -440,11 +441,15 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
  * start is the price of its step plus, when that step is plain, the advance
  * at the next start, which the pass has already found: a plain step is
  * never the last of its function (runs_off_end), so its run goes on in the
- * same function.  A sum that an entry cannot hold is not kept, and neither
- * is any advance that contains it, since zero, never a real advance (every
- * price is at least 1), stops the sum: an entry is never cut down to a
- * figure that would charge a run less than its price.  No sum wraps: each
- * is at most SMLM_ADVANCE_MAX plus a price.
+ * same function.
+ *
+ * An entry is zero, no advance kept, for two reasons.  A step whose price
+ * the table does not fix belongs to no run and prices itself.  A sum that
+ * an entry cannot hold is not kept, so that an entry is never cut down to a
+ * figure that would charge a run less than its price.  Zero is never a real
+ * advance (every price is at least 1), so it stops the sum: neither is any
+ * advance kept at the plain steps before such a step, whose run would reach
+ * it.  No sum wraps: each is at most SMLM_ADVANCE_MAX plus a price.
  */
 static void
 derive_advances(const smlm_code_t *code, const uint8_t *map,
@@ -460,7 +465,9 @@ derive_advances(const smlm_code_t *code, const uint8_t *map,
 		decode_admitted(code, at - 1, &decoded);
 		price = (uint32_t)decoded.opcode.cost;
 		next = at - 1 + decoded.instr.units.raw;
-		if (!smlm_plain(decoded.instr.op))
+		if (decoded.opcode.pricing != SMLM_ISA_PRICING_TABLE)
+			sum = 0;
+		else if (!smlm_plain(decoded.instr.op))
 			sum = price;
 		else {
 			rest = next < code->units ? advances[next] : 0;
@@ -571,7 +578,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
  */
 static uint32_t
 operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
-    smlm_role_t role)
+    smlm_isa_role_t role)
 {
 	const smlm_isa_form_info_t *form = &decoded->form;
 	const smlm_instr_t *instr = &decoded->instr;
@@ -604,7 +611,7 @@ operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
 	    instr->imm >= SMLM_ISA_SLOT_BITS)
 		breaches |= breach(SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
 
-	if (decoded->opcode.test_only && role != SMLM_ROLE_TEST)
+	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
 		breaches |= breach(SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
 	return (breaches);

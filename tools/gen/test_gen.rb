@@ -65,7 +65,7 @@ class TestGen < Minitest::Test
   end
 
   def enum_lines(spec, enum)
-    rows = enum_rows(spec, enum)
+    rows = spec.model.rows(enum.relation).map(&:to_h)
     prefix = "#{spec.source.spec} #{enum.relation}"
     ["#{spec.source.spec} count #{enum.relation} #{rows.size}",
      *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
@@ -101,27 +101,6 @@ class TestGen < Minitest::Test
   def byte_key?(spec, enum)
     enum.key && spec.program[enum.relation].find_column(enum.key).type in
       Strata::Interval[low: 0, high: 255]
-  end
-
-  # An enumeration's rows, each with the columns of its details after its
-  # own: the details' rows joined here on their first column, by the
-  # engine's query, not by the generator's reader.
-  def enum_rows(spec, enum)
-    first = spec.program[enum.relation].columns.first.name
-    spec.model.rows(enum.relation).map do |row|
-      enum.details.reduce(row.to_h) do |cells, detail|
-        key = spec.program[detail].columns.first.name
-        joined = spec.model.rows(detail, key => cells.fetch(first)).to_a
-        assert_equal 1, joined.size, "#{detail} rows for #{cells.fetch(first)}"
-        cells.merge(joined.first.to_h.except(key))
-      end
-    end
-  end
-
-  # An enumeration's declared columns, then each detail's after its first.
-  def enum_columns(spec, enum)
-    spec.program[enum.relation].columns +
-      enum.details.flat_map { spec.program[_1].columns.drop(1) }
   end
 
   def layout_lines(s, m, layout)
@@ -227,7 +206,7 @@ class TestGen < Minitest::Test
   def c_first_helpers
     specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
-      columns = spec.source.enums.flat_map { enum_columns(spec, _1) }
+      columns = spec.source.enums.flat_map { spec.program[_1.relation].columns }
       targets = columns.map(&:type).grep(Strata::Domain).map(&:relation)
       spec.source.enums.select { targets.include?(_1.relation) }.map do |enum|
         rel = enum.relation
@@ -251,7 +230,7 @@ class TestGen < Minitest::Test
   def c_enum_lines(spec, enum, p)
     rel = enum.relation
     low, high, arg = c_key_range(spec, enum, p)
-    fields = enum_columns(spec, enum).map do |column|
+    fields = spec.program[enum.relation].columns.map do |column|
       expr = column.name == enum.key ? "k" : "info.#{column.name}"
       c_field(spec, column, expr)
     end
@@ -387,7 +366,7 @@ class TestGen < Minitest::Test
   def ocaml_enum_lines(spec, enum, m)
     s = spec.source.spec
     rel = enum.relation
-    fields = enum_columns(spec, enum).map do
+    fields = spec.program[enum.relation].columns.map do
       ocaml_field(spec, _1, "i.#{_1.name}", m)
     end
     inverse = ""
@@ -464,21 +443,5 @@ class TestGen < Minitest::Test
     program = source.program(ROOT, text: patched)
     error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
     assert_match(/\Afield directory_record flags: /, error.message)
-  end
-
-  # Seeded fault: a detail that a specification declares `lone` and leaves
-  # without a row for some member would render that member without the
-  # detail's columns.
-  def test_refuses_a_member_without_its_detail
-    source = Gen::SOURCES.find { _1.spec == :isa }
-    stated = File.read(File.join(ROOT, source.path))
-    lone = stated.sub("writes: 0..1) one per mnemonic.",
-                      "writes: 0..1) lone per mnemonic.")
-    refute_equal stated, lone
-    patched = lone.sub(%(sem(mnemonic: "OR",    flow: :seq,   writes: 1).\n), "")
-    refute_equal lone, patched
-    program = source.program(ROOT, text: patched)
-    error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
-    assert_equal 'sem has 0 rows for "OR"; a detail needs one', error.message
   end
 end

@@ -1,4 +1,5 @@
 item(id: :isa_role_generated, title: "The role set is written in spec/isa and again by hand in admission.h", severity: :low) {
+  closed(as: :done, note: "role is a generated enumeration of spec/isa (smlm_isa_role_t); the hand-written smlm_role_t is gone and vectors.rb names the generated members.").
   body(text: """
     spec/isa declares role(:test) and role(:app); smlm_role_t is hand-written in
     runtime/src/admission.h and tools/gen/vectors.rb links them by name. Export role through
