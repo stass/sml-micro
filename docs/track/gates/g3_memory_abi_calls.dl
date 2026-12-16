@@ -30,5 +30,8 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     admitted class; one parameter list per function; the scoped call as three consecutive
     instructions with close as the commit point. Whether a listed root slot holds a reference
     needs types and is an obligation on G4. The G6 line above is answered.
+    The revised G6 answers the five obligations (start step writes exactly s words, receive span
+    from the schema, at most ten slots per sendable type, marks removed first, stack cleared at
+    start).
     """).
 }

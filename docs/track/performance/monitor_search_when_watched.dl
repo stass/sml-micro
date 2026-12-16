@@ -1,0 +1,8 @@
+item(id: :monitor_search_when_watched, title: "Search for monitors only when a process is watched", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :watched_flag, claim: "A per-process watched flag lets the end of an unwatched process skip the scan of its app's slots; M8's teardown cost with and without it settles whether it pays",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Under docs/gates/g6-messaging.md a process's end scans its app's registration slots for monitors that watch it.
+    """).
+}

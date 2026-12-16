@@ -18,5 +18,7 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 sections 2f and 2g).
     From the G6 note: the engine fault classes messaging raises; C endpoints use the engine codec;
     the health age wraps at 2^32 ms (about 49.7 days).
+    From the revised G6: the two kinds of failure, C endpoints through the engine codec, enqueue
+    stamping arrival with the 64-bit clock value.
     """).
 }

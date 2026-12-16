@@ -41,5 +41,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     From the revised G3: stack clearing is bounded per period under slot reuse and charged to the
     causing app; zero_to_high_water covers every frame made. Conflicts with the draft's teardown
     as mandatory work bounded by the process count; sent to the G2 revision.
+    From the revised G6 (sent to the G2 revision): cleanup and clearing turns paid by the app,
+    only mark removal mandatory, an exhausted allowance, the two model cases, and a host post
+    observing the clock.
     """).
 }

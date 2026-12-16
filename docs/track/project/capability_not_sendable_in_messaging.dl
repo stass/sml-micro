@@ -7,4 +7,5 @@ item(id: :capability_not_sendable_in_messaging, title: "Section 12 does not say 
     Every type that holds a capability at any depth is excluded; a scalar representation gives no
     right to be sent (revised G5, C1).
     """).
+  closed(as: :done, note: "The revised G6 states in section 12 that a type holding a capability at any depth is not sendable.").
 }

@@ -7,5 +7,7 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     reproduces or refutes the ideas destructive_skip (as selected_head_changed) and
     private_decode on g6_messaging and records their verdicts. spec/layout gains the decoded
     bound and the A5 option case in the same pass.
+    Revised plan: 18 constraints, each with a broken variant, and 17 cases; no
+    selected_head_changed; spec/layout gains the note's five figures.
     """).
 }

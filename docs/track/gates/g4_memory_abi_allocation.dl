@@ -21,5 +21,6 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     From the revised G3: reference words are resolved through one checked function for the
     collector and for loads; a closure call faults before writing or reaches a real function;
     closure instruction spans; reservation maps list only live reference result components.
+    From the revised G6: the shape of a byte string as the codec sees it.
     """).
 }

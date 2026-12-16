@@ -15,5 +15,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     facts, and a home (spec/budget).
     From the revised G3: the rules entry_frame_exceeds_stack and entry_arguments_exceed_frame, and
     where they are rechecked if host policy lowers a stack.
+    From the revised G6: sender identity numbering (at most 65,535), the admission checks, and an
+    app starts only when every slot is empty.
     """).
 }

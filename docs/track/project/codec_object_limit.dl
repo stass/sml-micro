@@ -1,7 +1,8 @@
 item(id: :codec_object_limit, title: "The limit of eight decoded objects per message may exist only for the codec's array", severity: :low) {
   tag(name: :simplify).
+  needs(on: :g6_messaging).
   idea(name: :object_limit_from_codec_only, claim: "The limit of eight objects per decoded message serves only a fixed array in the codec; if the codec tracks objects without that array, the limit and its admission check go; the M8 codec implementation settles it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "docs/gates/g6-messaging.md: the bound serves only the codec's stack of open constructors; question 2 asks the owner to replace it by a nesting depth").
   body(text: """
     docs/gates/g6-messaging.md bounds a decoded message at eight objects and 128 words. The word
     bound protects the receive reservation; the object bound's only consumer may be the codec.

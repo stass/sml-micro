@@ -27,5 +27,7 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     close consecutive; a declined open; close as commit point and section 13's 'when the callback
     returns' sentences; mark removal as the only release; the model at both boundaries; the loan
     owner looked up by present scope state.
+    From the revised G6: three cross-model traces for a registration ending as delivered or
+    canceled against a request in flight; marks are removed before cleanup.
     """).
 }
