@@ -49,7 +49,9 @@ M0 in progress (repo + skeletons). Today:
   point-in-time; cite `records:PATH@COMMIT`.
 * `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
   `performance`, `runtime`, `project`; `release.dl` = criteria + tag names.
-* `spec/<name>/`: `isa` (instruction table, decoder, small semantics),
+* `spec/<name>/`: `isa` (instruction table + word fields, admission by
+  function w/ refusals as rows, run of a process derived once, calls under
+  finite schedules; G1),
   `image` (container), `layout` (datatype representation), `locality`
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
   `ownership` (requests, transfers, loans; state exploration), `sched`
@@ -62,7 +64,9 @@ M0 in progress (repo + skeletons). Today:
   `tools/track` = tracker command.
 * `tools/gen/`: table generator. `tables.rb` reads `spec/isa` +
   `spec/image` models (`SOURCES`: which relations are constants,
-  enumerations, layouts; columns + types from declarations); `c.rb` ->
+  enumerations, layouts; columns + types from declarations; an
+  enumeration's `details` = `one per` member relations whose columns join
+  its info, `sem` -> `opcode`); `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
   runs outputs vs model. Outputs only in build trees (RT + compiler
@@ -153,7 +157,11 @@ Run from repo root.
   case where the suite derives cases: `budget` (`BROKEN` table in
   `test_budget.rb`: `set`/`drop`/`add` text beside expected findings),
   `image` (`derived` helper over `cases/base.dl`), `isa` (one-edit
-  derivations of base programs). Test asserts the complete findings list.
+  derivations of base programs: `recode`/`cut`/`reslot`/`rerole`; a
+  refused program has no finding, assert its `refusal` rows +
+  `first_refusal`). Test asserts the complete findings list. Trap: Strata
+  skips relations downstream of a finding (R50), so expected findings
+  stop at the first unclean node.
 * **Add a constraint.** `forbid` + a case/variant that fires only it +
   README row; state-machine spec: a `variant_*.dl` rules file.
 * **Add a model.** `<Module>.tla` + `<Module>.cfg` (PASS) +

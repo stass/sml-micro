@@ -1,89 +1,87 @@
 # spec/isa
 
-The bring-up instruction table, the operand forms, the engine-loop constants, a decoder, a small executable semantics and the fuel-partition invariant. Run with `ruby -I tools/strata/lib spec/isa/test_isa.rb`.
+The bring-up instruction table, the instruction word, admission function by function, and the execution contract of design section 9: the run of a process and the result of every call of the interpreter under a finite sequence of quanta. The gate note is [docs/gates/g1-execution-contract.md](../../docs/gates/g1-execution-contract.md). Run with `ruby -I tools/strata/lib spec/isa/test_isa.rb`.
 
 ## Relations and the design they come from
 
 | Relation | Design | Content |
 |---|---|---|
-| `constant`, `bound` | 11 Engine loop, Scheduling | MAXSTEP 16, POLL 32, turn size 128, narrow slots 16, code unit bytes 2. `bound` holds exploration bounds (fuel 64). |
-| `trailing`, `form` | 9 Bring-up slice | Operand forms: syntax, units (1 or 2), whether A and B are used, trailing unit `:none`, `:k` or `:s` (the rows of `trailing`). |
+| `constant`, `bound` | 9, 11 Engine loop, Scheduling | MAXSTEP 16, POLL 32, turn size 128, code unit bytes 2, slot bits 32, region marks 16, the WIDE prefix byte FF. `bound` holds the exploration bounds: fuel 64 and calls 64. |
+| `word_field` | 9 Bring-up slice | The fields of a code unit: op (shift 8, width 8), A (4, 4), B (0, 4). The decoder and the generators read them. |
+| `trailing`, `form` | 9 Bring-up slice | Operand forms: syntax, units (1 or 2), `slots_a` and `slots_b` (how many consecutive slots an operand names: 0, 1 for a word, 3 for a view), trailing unit `:none`, `:k` or `:s`. `GET8` has the form `:avk` of its own. |
 | `opcode` | 9 Bring-up slice, 11 Cost profile 1 | Mnemonic, number, form, fuel cost, `collection_point`, `test_only`. Unique by number and by mnemonic. The mnemonic is the first column, so a column typed `opcode` holds a mnemonic. |
-| `wide_prefix` | 9 | The prefix byte FF, which must not be an opcode. |
+| `flow`, `sem` | 9 Execution contract | `flow`: `falls_through` (the next instruction can follow, so it cannot end a function) and `continues` (the call goes on after it). `:seq`, `:cond` (JNZ), `:jump` (JMP), `:end` (HALT), `:pause` (YIELD). `sem` is `one per` mnemonic: every opcode's flow and whether it writes slot A. |
 | `family`, `family_of` | 9 Instruction families | Range 00-0F (bring-up) and 10-1F ... 70-7F; each opcode must be in one. |
-| `role`, `program`, `unit` | 9 Golden test | A program as code units. Role `:test` or `:app` (the rows of `role`). |
-| `start`, `prefix`, `opstart`, `head`, `instr`, `branch` | 9, 10 Verification | The decoder: branch-target starts (a WIDE prefix counts as the start of the instruction it prefixes), prefix nibbles, the opcode word with its prefix, decoded instruction (prefix nibbles are the high nibbles of A and B) with its signed or zero-extended immediate, branch targets. |
-| `code_byte` | 9 Golden test | Little-endian bytes of the code units. |
-| `flow`, `sem`, `sched`, `grant`, `mstate`, `mslot`, `ex`, `stop`, `outcome`, `trace` | 9, 11 Engine loop | Semantics of NOP, LI, MOV, ADD, SUB, JNZ, JMP, HALT, EQ, AND, OR, SHR, and a run as a sequence of grants. `sem` gives each mnemonic its control flow and whether it writes slot A; the write rules name the mnemonic of the step (`ex`). `trace` is the unpartitioned run. |
+| `reason`, `fault`, `result`, `status` | 9 Admission, Execution contract | The closed sets of the contract: the nine admission rules with their pass and their place in the order (`rank`); the faults `:bounds` and `:region_limit`; the four results of a call and whether the process is ready after each; the status of a process: ready, halted or faulted. |
+| `role`, `program`, `function`, `code` | 9 Admission | A program is its functions, each with its last slot (0 to 255) and its own code units numbered from zero. Role `:test` or `:app`. |
+| `function_size`, `span`, `unit`, `code_byte` | 9 Admission, Golden test | Derived: each function's range in the code section, every unit at its PC, the little-endian bytes. |
+| `unit_field`, `start`, `prefix`, `word`, `head`, `instr`, `branch` | 9 Admission, Encoding | The decoder, function by function: every field of every unit, the instruction starts of one sequential pass, prefixes, the instruction word of the instruction that starts at a PC (its prefix when it has one), the decoded instruction with its signed or zero-extended immediate, branch targets. |
+| `breach`, `refusal`, `first_refusal`, `admitted` | 9 Admission | Every rule broken at every instruction that decodes; with its pass and rank; the least by function, pass, PC and rank (`lone per` program); a program with no refusal. |
+| `process`, `object`, `object_byte` | 9 Execution contract, Regions and views | What a process starts with: its program, entry function and scratch size, and at most one byte object under a nonzero owner word, with its bytes by index. |
+| `sched`, `quantum` | G1 note, A finite run | Schedules: the empty one, the note's stated ones, one quantum of the fuel bound (`whole`), and quanta of g for g from 1 to MAXSTEP (`u1` ... `u16`), each as many as fit both bounds. |
+| `point`, `step`, `ex`, `outcome`, `slot`, `region`, `mark`, `halt_value`, `fault_name`, `trace` | 9 Execution contract | The run of a process, derived once with no schedule: the PC and status at every fuel count reached (`lone`), the pending step of every ready point (`one`), the outcome of every paid step (`one`), every slot of the frame, the region depth and ceiling, the ceiling every live mark saved, and the payload of each end (`one` each). |
+| `at`, `paid`, `call`, `final` | 9 Execution contract (the listing) | A schedule applied to the run: one result for every quantum (`one per` process, schedule and index), with the fuel left, the fuel needed and the fuel spent, which names the saved state; and the state after the last call. |
 
-Constraints (`forbid`): cost above MAXSTEP, cost below 1, HALT not test-only, WIDE as opcode, opcode outside every range, overlapping families, POLL or turn below MAXSTEP, undefined opcode, truncated instruction, run off the end, branch target not an instruction start, nonzero reserved nibble, test-only instruction in an app, test-only opcode other than HALT outside 70-7F, SHR amount of 32 or more, branch between a prefix and its instruction, double prefix, redundant prefix (both nibbles zero), prefix with no instruction, gap in unit numbers, form unit counts (one label, two constraints), partition-dependent result or fuel. A branch past the last instruction is `branch_target_not_start`; a fall-through there is `runs_off_end`. Number and mnemonic uniqueness are `lone per` clauses. An unknown program role, form, trailing kind, family, flow or mnemonic is a reference to a missing row (`Dangling`), not a constraint.
+The keys and coverage of the G1 note's table under "The run" are the `lone` and `one` clauses of `point`, `step`, `outcome`, `slot`, `region`, `mark`, `halt_value`, `fault_name`, `call` and `final`; a missing row is a `Missing` finding and a second one a `Duplicate`.
+
+Constraints (`forbid`): cost above MAXSTEP, cost below 1, HALT not test-only, WIDE as opcode, opcode outside every range, overlapping families, test-only opcode other than HALT outside 70-7F, POLL or turn below MAXSTEP, form unit counts (one label, two constraints), a word field outside the code unit, two word fields that share a bit, gaps in function numbers, code units, object bytes and quanta, a schedule above the fuel bound or the call bound, `spent_is_not_fuel_paid`, and `result_contradicts_status` (a result's `ready` column, which the generators emit, agrees with the status of the point the call leaves). An unknown role, form, trailing kind, family, flow, mnemonic, process or program, and a process whose entry is no function of its program, are references to a missing row (`Dangling`), not constraints.
+
+**Refusals are data.** An admission rule derives a row of `breach`; no constraint reports it. A refused program is a database with no finding, so `check!` returns its model and a test or a generator reads `refusal`, `first_refusal` and `admitted` from it. A finding always means a defect of the specification or of a case. A process of a refused program has no run and no finding.
+
+**The run is derived once.** No state is derived under a schedule, so no state can depend on one; a schedule only walks the points of the one run. What compares the C interpreter under every schedule with that run is M1's test.
 
 ## What generators should read
 
-Read `trailing`, `form`, `opcode` (with `family_of`), `constant` and `wide_prefix` from the checked model: `model.rows(:opcode)`. They are plain facts of `isa.dl`; read columns by name (`opcode` declares the mnemonic first, its facts keep the design table's order). Everything from `program` on is verification and test material, not table data. `sem` is documentation of the model, not a generator input.
+`tools/gen` reads, from the checked model of `isa.dl` alone: `constant`, and as enumerations `word_field`, `trailing`, `form`, `flow`, `opcode` (with the columns of `sem` joined to each opcode's info), `reason` (keyed by `rank`, so the C value is the place in the order), `fault`, `result` and `status`. Read columns by name. Everything from `role` on, apart from those four closed sets, is verification and test material, and `bound` is an exploration bound, not a design constant.
 
 ## Cases
 
-Cases are facts files read as facts sources next to `isa.dl`. Four are valid programs, each one block under its `program` row: `golden`, `alu` (NOP, MOV, AND, OR, EQ true and false, SHR, in one program), `wide_ok` (a branch to a prefix) and `jump_forward_after_jmp`. Six add one or two rows to the opcode table: `dup_opcode`, `cost_17`, `cost_0`, `opcode_out_of_range`, `opcode_wide`, `test_only_misplaced`.
+Cases are facts files read as facts sources next to `isa.dl`. Program cases hold a program and its processes; each test loads the cases it needs.
 
-A rejected program is not a file. The test derives it from a valid case by one edit (`replace`, `without`, or `with(text:)`), and asserts the complete findings of the result, so each finding belongs to that edit alone:
+| Case | Content |
+|---|---|
+| `golden`, `alu`, `wide_ok`, `jump_forward_after_jmp` | Design 9's golden program (halts with 6 after 13); NOP, MOV, AND, OR, EQ both ways and SHR (halts with 7 after 10); a branch to a prefix, last slot 36 (halts with 1 after 4); a forward jump after JMP and a jump to itself, which never ends. |
+| `enter_first`, `yield`, `zero_view`, `leave_unopened` | The programs of the G1 note's "A finite run": ENTER 64, LEAVE, HALT; LI, YIELD, HALT; GET8 over three zero slots (Bounds after 2); LEAVE with no region open (RegionLimit after 2). |
+| `regions`, `region_marks_full` | Nested regions with a scratch size of 256; seventeen ENTERs, the last of which faults with RegionLimit at PC 32 after 34. |
+| `get8` | One program, three processes: two with an object under owner word 7 (bytes 11 22 33 44 and 01 02 03 04), one with none. |
+| `wide_frame`, `two` | A frame of 256 slots with prefixed LI, MOV, ADD and JNZ; two functions, a process from each. |
+| `refusals` | The rows of the note's "Refusals that overlap", one program each, and G3's vector of two functions. |
+| `dup_opcode`, `cost_17`, `cost_0`, `opcode_out_of_range`, `opcode_wide`, `test_only_misplaced` | One or two rows added to the opcode table, each with its `sem` row. |
 
-| Test | Base | Edit | Finding |
-|---|---|---|---|
-| `test_branch_into_two_unit_instruction` | `golden` | JNZ delta -5 | `branch_target_not_start` |
-| `test_branch_just_past_last_instruction` | `golden` | JNZ delta +1 | `branch_target_not_start` |
-| `test_runs_off_end` | `golden` | without HALT | `runs_off_end` |
-| `test_truncated` | `golden` | without HALT and the JNZ delta | `truncated_instruction`, `runs_off_end` |
-| `test_unit_gap` | `golden` | a unit at 12 | `unit_gap` |
-| `test_halt_in_app` | `golden` | role `:app` | `test_only_in_app` |
-| `test_role_unknown` | `golden` | role `:lab` | `Dangling` (role) |
-| `test_undefined_opcode` | `alu` | NOP becomes 0x1000 | `undefined_opcode` |
-| `test_reserved_nibble`, `test_reserved_a_nibble` | `alu` | NOP with B = 1, with A = 1 | `reserved_b_nonzero`, `reserved_a_nonzero` |
-| `test_shr_amount_below_32` | `alu` | SHR k = 32 | `shift_amount_not_below_32` |
-| `test_branch_between_prefix_and_instruction` | `wide_ok` | JNZ delta +2 | `branch_between_prefix_and_instruction` |
-| `test_double_prefix` | `wide_ok` | ADD becomes a prefix | `double_prefix` |
-| `test_redundant_prefix` | `wide_ok` | prefix nibbles zero | `redundant_prefix` |
-| `test_prefix_without_instruction` | `wide_ok` | without ADD and HALT | `prefix_without_instruction` |
-| `test_unreachable_halt_after_jmp_decoded` | `jump_forward_after_jmp` | role `:app`, HALT appended | `test_only_in_app` |
+A refused program is mostly not a file. The test derives it from a valid case by one edit (`recode`, `cut`, `reslot`, `rerole`, or `with(text:)`), asserts that the database has no finding, and asserts its complete refusal rows and its first refusal: the golden program cut after unit 8 or 9, with its JNZ delta changed, as an app, with last slot 1; `alu` with an undefined opcode, a nonzero unused field, SHR 32; `wide_ok` with last slot 35, a branch to the word after the prefix, a prefix after the prefix, a zero prefix, the code cut after the prefix, as an app; an unreachable HALT after a JMP in an app; a branch from function 1 of `two` to a start of function 0.
 
-Rows that `isa.dl` itself states cannot be removed by an edit, so broken variants of `isa.dl` are text patches in the test. They show that `halt_not_test_only`, `families_overlap`, the POLL and turn constraints, both form unit-count constraints and `partition_dependent_result` and `_fuel` fire, that a rule naming an unknown mnemonic, flow, trailing kind, role or family does not build, and that a `sem` row for an unknown mnemonic dangles. Every `forbid` label fires in some test.
+Rows that `isa.dl` itself states cannot be removed by an edit, so broken variants of `isa.dl` are text patches in the test (`patched`, `without_rule`). They show that each table constraint fires, that a rule naming an unknown member of a closed domain does not build, and the sixteen variants of the G1 note's table "Broken variants", each asserting its complete findings: in full where they are few, and as the list of kinds of finding with their relation or label where they run to one per call of every schedule. The malformed inputs of the note, a quantum gap and a schedule above the fuel bound are findings, each asserted as its complete list. Every `forbid` label fires in some test.
 
 ## Strata features used
 
-- **Closed domains.** `trailing`, `form`, `opcode` (by mnemonic), `family`, `role` and `flow` are stated only in `isa.dl`, so a constant in a rule that names none of their rows is a `ProgramError` when the program is built. `constant` and `bound` names, and the mnemonic in `halt_not_test_only` and `test_only_outside_70_7f`, stand in a domain's own first column and are not checked this way.
-- **References in place of constraints.** `program.role` is typed by `role`; the former `forbid role_unknown` is now a `Dangling` finding (row `program(id:, role:)`, column `role`). `sem` is keyed by mnemonic and typed by `opcode`; its former `kind` column of lower-case stand-ins (`:li`, `:jmp`) is gone, and `ex` carries the mnemonic.
-- **Shared label.** The two form unit-count constraints share the label `form_units_mismatch` (formerly `form_units_mismatch` and `form_units_mismatch_trailing`).
-- **Blocks.** Program cases and the two stated grant schedules.
-- **Facts sources and edits.** Cases are facts sources (a facts source may state rows of a relation a rules source states), and negatives are edits of valid cases.
+- **Closed domains.** `trailing`, `form`, `opcode` (by mnemonic), `family`, `role`, `flow`, `word_field`, `reason`, `fault`, `result`, `status` and `effect` are stated only in `isa.dl`, so a constant in a rule that names none of their rows is a `ProgramError` when the program is built (Strata R62). A constant in a relation's own first column is not checked this way, so the decoder names a field through `unit_field.field`, which is typed by `word_field`.
+- **Coverage clauses.** `one per` with a parent (`in pending(proc, spent)`) states "exactly one for every ready point"; a rule that fails to derive the row is a `Missing` finding even when nothing reads it.
+- **Parents and blocks.** A program's functions and code, an object's bytes and a schedule's quanta are blocks.
+- **Skipping (R50).** A relation downstream of one with a finding is not evaluated, so a broken variant reports its own finding and not those that would follow from it.
+- **Facts sources and edits.** Cases are facts sources, and refused programs are edits of valid cases.
 
 ## Findings
 
-### Second review
+### Closed by the G1 gate
 
-1. **F01, instruction starts cut at terminators.** Starts are now one sequential pass over the code units (next start = start + length, terminators included), so a forward jump to a valid instruction after `JMP` is accepted (case `jump_forward_after_jmp`) and an unreachable `HALT` after `JMP` is decoded; in an `app` program it is reported as `test_only_in_app` (`test_unreachable_halt_after_jmp_decoded`). Fall-through off the end stays `runs_off_end` (`test_runs_off_end`).
+1. **No semantics for YIELD, ENTER, LEAVE, GET8.** All sixteen have steps. Design 9: "Every call returns one of four results", and the table states each instruction's contract.
+2. **Redundant prefix.** Design 9: "Every instruction has exactly one encoding: it carries a prefix exactly when one of its operands is above 15", and "A prefix whose nibbles are both zero is redundant."
+3. **WIDE operands in the executable model.** The run has every slot of the entry function's frame, up to 256 (`wide_frame`). Design 9: "so an operand is an index from 0 to 255."
+4. **Uninitialized slots.** Design 9 states the start of a process; the G1 note: "each zero at the start". `slot` is `one per` point and slot, zero at fuel 0.
+5. **POLL and turn below MAXSTEP** (in part). Design 11 states that `POLL` is at least `MAXSTEP`; the turn's bound stays a constraint of this specification.
+6. **Instruction word layout.** The fields are `word_field` facts that the decoder and the generators read (tracker `isa_word_layout_not_facts`).
+7. **Golden table wording.** The HALT row of design 9's golden table gave no state. It now reads "reached once, with r0 = 0 and r1 = 6; returns 6", which `test_golden_trace` asserts.
 
-### Resolved in design draft 0.4
+### Found in this alignment
 
-1. **Golden test vs engine loop (grant of 1 to 16 against a minimum grant).** Decision: the golden test drives the interpreter directly, so the `interpret`-level model (an instruction runs if its cost fits the rest of the grant) is right. Design: "This test drives the interpreter directly. The engine's rule that a host grant below `MAXSTEP` is returned unused applies one level up (section 11)."
-2. **Cost of each path.** Decision: one path, one cost; the single `cost` column is complete. Design: "Every instruction of this slice has a single path and so a single cost."
-3. **HALT is test-only but sits outside 70-7F.** Decision: `test_only` is a column of any opcode; HALT is the one exception, so a test-only opcode outside the `poll_profile` family other than HALT is a constraint (`test_only_outside_70_7f`, case `test_only_misplaced`). Design: "`HALT` is the only test-only opcode outside the range 70-7F."
-4. **WIDE and branches.** Decision: a branch to a prefixed instruction targets the prefix (`wide_ok`); a branch between prefix and instruction is rejected (`test_branch_between_prefix_and_instruction`); double prefixes and redundant prefixes are rejected; the position past the last instruction is not a target (`test_branch_just_past_last_instruction`). Design: "A branch to a prefixed instruction targets the prefix. Every branch target is the start of an instruction, and the position just past the last instruction is not one." and "Double prefixes, redundant prefixes and branches that land between a prefix and its instruction are rejected."
-5. **EQ.** Decision: A is both source and destination: A becomes 1 if u32 A equals u32 B, else 0 (`alu`). Design: "A <- 1 if u32 A equals u32 B, otherwise 0".
-6. **SHR k.** Decision: k is a trailing unit (form `:ak`) and must be below 32 (`shift_amount_not_below_32`, `test_shr_amount_below_32`). Design: "k is a trailing unit below 32."
-7. **Slot numbering.** Decision: slots start at zero; `slot_index` starts at 0. Design: "Slots are numbered from zero." The unused-nibble rule is also stated there: "Unused nibbles and reserved bits must be zero."
-8. **Branch to the end of the code.** Decision: rejected as `branch_target_not_start`; fall-through there is `runs_off_end`. Design: see 4.
-9. **Executable semantics of NOP, MOV, AND, OR, EQ, SHR.** The model now has them, with one combined program (`alu`) that checks the state after each step and the partition invariance.
+8. **`u32_modulus` and `narrow_slots` are derived, not stated.** The G1 note (item 4 of "Changes to spec/isa") names both as constants. Each restates another fact: the modulus is 2 to the power `slot_bits`, and a narrow operand has the width of its `word_field`. The specification derives them, so neither can disagree with its source, and the generators do not emit a modeling device as a design constant.
+9. **Interval bounds are literals.** Strata types a column by an interval of two integer literals, so `opcode.cost` is `integer` with two constraints rather than `1..MAXSTEP` (its generated C field is `int32_t`), and the u32 range of slots, owner words and fuel left is written `0..4294967295` beside `slot_bits`. Tracker `strata_interval_bounds_name_constants`.
+10. **Names of the closed sets.** The note's `kind` is `result`, and the flows of HALT and YIELD are `:end` and `:pause`: the OCaml generator prefixes every constructor of two enumerations that share a constructor name, so a flow named `:halt` or `:yield` would have renamed every opcode constructor (`Isa.Add` to `Isa.Opcode_add`).
+11. **What the variants report.** The note's row "A step runs when it costs one more than what is left" reports `Misfit` on `left` in `at`, `call` and `paid`, with `Duplicate` on `call`. A stated schedule with a gap reports `quantum_gap` and `Missing` on the call after the gap.
+12. **`sem` apart from `opcode`.** The note keeps `sem` as a relation `one per` mnemonic, with the variant "the `sem` row of LEAVE removed". Were `flow` and `writes` columns of `opcode`, every opcode would have them by construction, and the generator's `details` join, the `one` clause and the second row of each table case would go. A question for the gate note, not changed here.
+13. **`result` in OCaml.** The generated type `Isa.result` shadows `Stdlib.result` in a module that opens `Isa`, which is a compile error, not a silent one; no module opens it.
 
 ### Open
 
-1. **Three kinds of point (section 11).** Only the collection point can be an opcode column; a step boundary lies between any two instructions and a stop poll is not per instruction. Choice: `collection_point` only, and since the slice has no RESERVE every value is 0 and the column is never exercised. A "resumable" flag is needed when ENTER-like or bulk instructions get steps.
-2. **No semantics for YIELD, ENTER, LEAVE, GET8.** They have a decoder and a cost but no executable semantics. YIELD ends a grant independent of fuel, which the fuel-partition invariant does not cover.
-3. **Redundant prefix.** The design does not define it. Choice: a prefix whose two nibbles are both zero. A prefix with a nonzero nibble for an operand the instruction does not use is caught by the reserved-nibble rule (the combined value is nonzero).
-4. **WIDE operands in the executable model.** Prefixed instructions decode (A and B up to 255), but the executable model has 16 slots (`narrow_slots`) and does not run slots above 15. The prefix decoder is structural only.
-5. **SHR k of 32 or more.** The design says k is below 32 but not whether the verifier rejects it or the interpreter faults. Choice: a decoder check (`shift_amount_not_below_32`).
-6. **Uninitialized slots.** Not stated; the model starts all 16 slots at 0. The golden program loads before it reads.
-7. **POLL bound.** Section 11 says the distance between polls is at most `POLL + MAXSTEP`. Since `interpret` only runs steps whose cost fits the quantum, it is at most `POLL`; the stated bound is correct but loose.
-8. **Turn size.** 128 is named Q in the scheduling text, not in the engine loop; it is `turn_size`. POLL and turn must each be at least MAXSTEP for `run_turn` to progress; that is a constraint here, not stated in the design.
-9. **Golden table wording.** The "State after first execution" column for HALT says "eventually returns 6", which is not a state; the trace asserts r1 = 6 before HALT. All the encoded words, 11 units, 22 bytes, cost 13, result 6 and stops 7, 8, 10 agree with the model.
-10. **Strata limits.** Modulo 2^32 uses `mod` (no wrap operator). Unit values and records are typed by intervals, so a wrong width is a `Misfit` finding that skips dependent rules. Uniqueness uses `lone per`, so the duplicate case reports one `Duplicate`. A finding of `opcode` or `program` (`Duplicate`, `Dangling`) skips what depends on it. Recursion through `not` is not allowed, so `opstart` tests the high byte of the unit directly instead of "not a prefix". The step boundary inside a resumable instruction is not modeled.
-11. **Instruction word layout.** The positions and widths of the opcode byte and the A and B nibbles (`(op << 8) | (A << 4) | B`, and the prefix `FF AB`) appear only as arithmetic in the decoder rules, not as facts, so the generator (`tools/gen`) cannot emit them and every encoder and decoder would restate them. `opcode.cost` is typed `integer`, so its generated C type is `int32_t` rather than the width of 1..MAXSTEP. Tracker `isa_word_layout_not_facts`.
+1. **Three kinds of point (section 11).** Only the collection point can be an opcode column; a step boundary lies between any two instructions and a stop poll is not per instruction. Choice: `collection_point` only, and since the slice has no RESERVE every value is 0 and the column is never exercised. A "resumable" flag is needed when bulk or resumable instructions get steps.
+2. **Strata limits.** Modulo 2^32 uses `mod` (no wrap operator). Recursion through `not` is not allowed, so a paid step's two outcomes are derived by separate rules and the `one` clause on `outcome` says exactly one applies. Uniqueness uses `lone per`, so a duplicate case reports one `Duplicate`. The step boundary inside a resumable instruction is not modeled.

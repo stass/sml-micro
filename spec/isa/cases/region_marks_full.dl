@@ -1,0 +1,26 @@
+# Seventeen ENTER 1, then HALT r0: the seventeenth ENTER finds all sixteen
+# region marks in use and faults with RegionLimit (design 9 "Regions and
+# views").
+program(id: :full, role: :test) {
+  function(id: 0, last_slot: 0) {
+    code(at: 0,  value: 0x0900). code(at: 1,  value: 0x0001).  # ENTER 1
+    code(at: 2,  value: 0x0900). code(at: 3,  value: 0x0001).
+    code(at: 4,  value: 0x0900). code(at: 5,  value: 0x0001).
+    code(at: 6,  value: 0x0900). code(at: 7,  value: 0x0001).
+    code(at: 8,  value: 0x0900). code(at: 9,  value: 0x0001).
+    code(at: 10, value: 0x0900). code(at: 11, value: 0x0001).
+    code(at: 12, value: 0x0900). code(at: 13, value: 0x0001).
+    code(at: 14, value: 0x0900). code(at: 15, value: 0x0001).
+    code(at: 16, value: 0x0900). code(at: 17, value: 0x0001).
+    code(at: 18, value: 0x0900). code(at: 19, value: 0x0001).
+    code(at: 20, value: 0x0900). code(at: 21, value: 0x0001).
+    code(at: 22, value: 0x0900). code(at: 23, value: 0x0001).
+    code(at: 24, value: 0x0900). code(at: 25, value: 0x0001).
+    code(at: 26, value: 0x0900). code(at: 27, value: 0x0001).
+    code(at: 28, value: 0x0900). code(at: 29, value: 0x0001).
+    code(at: 30, value: 0x0900). code(at: 31, value: 0x0001).  # sixteenth
+    code(at: 32, value: 0x0900). code(at: 33, value: 0x0001).  # seventeenth
+    code(at: 34, value: 0x0700).                                # HALT r0
+  }
+}
+process(id: :full, prog: :full, entry: 0, scratch: 0).

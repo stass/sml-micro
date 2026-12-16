@@ -1,0 +1,10 @@
+# LI r0,7, YIELD, HALT r0 (G1 note, "A finite run").
+program(id: :yield, role: :test) {
+  function(id: 0, last_slot: 0) {
+    code(at: 0, value: 0x0100).  # LI r0,7
+    code(at: 1, value: 0x0007).
+    code(at: 2, value: 0x0800).  # YIELD
+    code(at: 3, value: 0x0700).  # HALT r0
+  }
+}
+process(id: :yield, prog: :yield, entry: 0, scratch: 0).

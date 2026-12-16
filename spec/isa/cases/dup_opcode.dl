@@ -1,2 +1,3 @@
 # Negative: opcode number 0x03 is defined twice (ADD and ADD2).
 opcode(number: 0x03, mnemonic: "ADD2", form: :ab, cost: 1, collection_point: 0, test_only: 0).
+sem(mnemonic: "ADD2", flow: :seq, writes: 1).

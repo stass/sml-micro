@@ -1,0 +1,20 @@
+# A frame of 256 slots: LI, MOV, ADD and JNZ on slots 16, 200 and 255, each
+# with a prefix; the NOP is skipped.
+program(id: :wide_frame, role: :test) {
+  function(id: 0, last_slot: 255) {
+    code(at: 0,  value: 0xFFF0).  # LI r255,5
+    code(at: 1,  value: 0x01F0).
+    code(at: 2,  value: 0x0005).
+    code(at: 3,  value: 0xFFCF).  # MOV r200,r255
+    code(at: 4,  value: 0x028F).
+    code(at: 5,  value: 0xFF1C).  # ADD r16,r200
+    code(at: 6,  value: 0x0308).
+    code(at: 7,  value: 0xFF10).  # JNZ r16,+1
+    code(at: 8,  value: 0x0500).
+    code(at: 9,  value: 0x0001).
+    code(at: 10, value: 0x0000).  # NOP, skipped
+    code(at: 11, value: 0xFF10).  # HALT r16
+    code(at: 12, value: 0x0700).
+  }
+}
+process(id: :wide_frame, prog: :wide_frame, entry: 0, scratch: 0).

@@ -55,10 +55,7 @@ class TestGen < Minitest::Test
     specs.flat_map do |spec|
       s = spec.source.spec
       m = spec.model
-      constants = m.rows(spec.source.constants).map(&:to_h) +
-                  spec.source.singles.map do
-                    { name: _1, value: m.rows(_1).first.to_h.values.first }
-                  end
+      constants = m.rows(spec.source.constants).map(&:to_h)
       layouts = spec.source.layouts ? m.rows(:layout).to_a : []
       [*constants.map { "#{s} constant #{_1[:name]} #{_1[:value]}" },
        *spec.source.enums.flat_map { enum_lines(spec, _1) },
@@ -67,10 +64,31 @@ class TestGen < Minitest::Test
   end
 
   def enum_lines(spec, enum)
-    rows = spec.model.rows(enum.relation).map(&:to_h)
+    rows = enum_rows(spec, enum)
     prefix = "#{spec.source.spec} #{enum.relation}"
     ["#{spec.source.spec} count #{enum.relation} #{rows.size}",
      *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
+  end
+
+  # An enumeration's rows, each with the columns of its details after its
+  # own: the details' rows joined here on their first column, by the
+  # engine's query, not by the generator's reader.
+  def enum_rows(spec, enum)
+    first = spec.program[enum.relation].columns.first.name
+    spec.model.rows(enum.relation).map do |row|
+      enum.details.reduce(row.to_h) do |cells, detail|
+        key = spec.program[detail].columns.first.name
+        joined = spec.model.rows(detail, key => cells.fetch(first)).to_a
+        assert_equal 1, joined.size, "#{detail} rows for #{cells.fetch(first)}"
+        cells.merge(joined.first.to_h.except(key))
+      end
+    end
+  end
+
+  # An enumeration's declared columns, then each detail's after its first.
+  def enum_columns(spec, enum)
+    spec.program[enum.relation].columns +
+      enum.details.flat_map { spec.program[_1].columns.drop(1) }
   end
 
   def layout_lines(s, m, layout)
@@ -146,8 +164,7 @@ class TestGen < Minitest::Test
   def c_driver(includes)
     body = specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
-      constants = spec.model.rows(spec.source.constants).map(&:name) +
-                  spec.source.singles
+      constants = spec.model.rows(spec.source.constants).map(&:name)
       layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
       [*constants.map { c_constant_line(spec, _1, p) },
        *spec.source.enums.map { c_enum_lines(spec, _1, p) },
@@ -177,7 +194,7 @@ class TestGen < Minitest::Test
   def c_first_helpers
     specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
-      columns = spec.source.enums.flat_map { spec.program[_1.relation].columns }
+      columns = spec.source.enums.flat_map { enum_columns(spec, _1) }
       targets = columns.map(&:type).grep(Strata::Domain).map(&:relation)
       spec.source.enums.select { targets.include?(_1.relation) }.map do |enum|
         rel = enum.relation
@@ -201,7 +218,7 @@ class TestGen < Minitest::Test
   def c_enum_lines(spec, enum, p)
     rel = enum.relation
     low, high, arg = c_key_range(spec, enum, p)
-    fields = spec.program[rel].columns.map do |column|
+    fields = enum_columns(spec, enum).map do |column|
       expr = column.name == enum.key ? "k" : "info.#{column.name}"
       c_field(spec, column, expr)
     end
@@ -291,8 +308,7 @@ class TestGen < Minitest::Test
     body = specs.flat_map do |spec|
       s = spec.source.spec
       m = s.to_s.capitalize
-      constants = spec.model.rows(spec.source.constants).map(&:name) +
-                  spec.source.singles
+      constants = spec.model.rows(spec.source.constants).map(&:name)
       layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
       [*constants.map do
          "  Printf.printf \"#{s} constant #{_1} %d\\n\" #{m}.#{_1};\n"
@@ -306,7 +322,7 @@ class TestGen < Minitest::Test
   def ocaml_enum_lines(spec, enum, m)
     s = spec.source.spec
     rel = enum.relation
-    fields = spec.program[rel].columns.map do
+    fields = enum_columns(spec, enum).map do
       ocaml_field(spec, _1, "i.#{_1.name}", m)
     end
     inverse = ""
@@ -383,5 +399,21 @@ class TestGen < Minitest::Test
     program = Strata.program(text: patched, name: source.path)
     error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
     assert_match(/\Afield directory_record flags: /, error.message)
+  end
+
+  # Seeded fault: a detail that a specification declares `lone` and leaves
+  # without a row for some member would render that member without the
+  # detail's columns.
+  def test_refuses_a_member_without_its_detail
+    source = Gen::SOURCES.find { _1.spec == :isa }
+    stated = File.read(File.join(ROOT, source.path))
+    lone = stated.sub("writes: 0..1) one per mnemonic.",
+                      "writes: 0..1) lone per mnemonic.")
+    refute_equal stated, lone
+    patched = lone.sub(%(sem(mnemonic: "OR",    flow: :seq,   writes: 1).\n), "")
+    refute_equal lone, patched
+    program = Strata.program(text: patched, name: source.path)
+    error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
+    assert_equal 'sem has 0 rows for "OR"; a detail needs one', error.message
   end
 end

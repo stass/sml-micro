@@ -1,0 +1,14 @@
+item(id: :strata_interval_bounds_name_constants, title: "Strata interval bounds are literals, so a column cannot be typed by a stated constant", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :interval_bound_names_a_constant, claim: "Strata can accept an interval bound that names a one-row fact of the rules sources, as 1..maxstep, so spec/isa types opcode.cost by MAXSTEP and the generated C field is uint8_t; a declaration typed so that builds and a cost of 17 that is a Misfit settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Strata types a column by an interval of two integer literals (R6, R13). spec/isa therefore
+    types opcode.cost as integer with the constraints cost_above_maxstep and cost_below_one, and
+    the generated C field is int32_t; and it writes the u32 range of slots, owner words and fuel
+    left as 0..4294967295 beside the constant slot_bits, and G3's limits on code positions and
+    function ids as literals in code.at and function.id. Each literal restates a fact stated
+    elsewhere. Strata is the owner's; the change is upstream, then a re-import. spec/isa README,
+    finding 9.
+    """).
+}

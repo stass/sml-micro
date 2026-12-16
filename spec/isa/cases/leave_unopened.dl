@@ -1,0 +1,8 @@
+# LEAVE with no region open: RegionLimit (design 9 "Regions and views").
+program(id: :leave_unopened, role: :test) {
+  function(id: 0, last_slot: 0) {
+    code(at: 0, value: 0x0A00).  # LEAVE
+    code(at: 1, value: 0x0700).  # HALT r0
+  }
+}
+process(id: :leave_unopened, prog: :leave_unopened, entry: 0, scratch: 0).

@@ -1,0 +1,81 @@
+# The rows of "Refusals that overlap" in the G1 note, one program each, all
+# of one function and role :test, and G3's vector of two functions. A
+# refused program is no finding: its refusal rows are data. The test asserts
+# each program's complete refusal rows and its first refusal.
+
+# ADD r1,r0; HALT r0. Admitted.
+program(id: :add_halt, role: :test) {
+  function(id: 0, last_slot: 1) { code(at: 0, value: 0x0310). code(at: 1, value: 0x0700). }
+}
+# ADD r1,r0 alone falls through: runs_off_end.
+program(id: :add_alone, role: :test) {
+  function(id: 0, last_slot: 1) { code(at: 0, value: 0x0310). }
+}
+# A prefix with both nibbles zero: redundant_prefix.
+program(id: :zero_prefix, role: :test) {
+  function(id: 0, last_slot: 1) {
+    code(at: 0, value: 0xFF00). code(at: 1, value: 0x0310). code(at: 2, value: 0x0700).
+  }
+}
+# The same, and the instruction falls through.
+program(id: :zero_prefix_off_end, role: :test) {
+  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0x0310). }
+}
+# A prefix after a prefix: the word FF12 has no opcode.
+program(id: :prefix_prefix, role: :test) {
+  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0xFF12). }
+}
+# A zero prefix before an LI whose trailing unit is missing.
+program(id: :zero_prefix_truncated, role: :test) {
+  function(id: 0, last_slot: 1) { code(at: 0, value: 0xFF00). code(at: 1, value: 0x0100). }
+}
+# The code ends after a prefix.
+program(id: :prefix_alone, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, value: 0xFF12). }
+}
+# JMP +0 targets the end of the code, which is no start.
+program(id: :jmp_to_end, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0600). code(at: 1, value: 0x0000). }
+}
+# HALT r16 with last slot 15, then 16.
+program(id: :halt_r16_15, role: :test) {
+  function(id: 0, last_slot: 15) { code(at: 0, value: 0xFF10). code(at: 1, value: 0x0700). }
+}
+program(id: :halt_r16, role: :test) {
+  function(id: 0, last_slot: 16) { code(at: 0, value: 0xFF10). code(at: 1, value: 0x0700). }
+}
+process(id: :halt_r16, prog: :halt_r16, entry: 0, scratch: 0).
+# GET8 r0,r253,0 with last slot 255: the view is slots 253 to 255.
+program(id: :get8_r253, role: :test) {
+  function(id: 0, last_slot: 255) {
+    code(at: 0, value: 0xFF0F). code(at: 1, value: 0x0B0D).
+    code(at: 2, value: 0x0000). code(at: 3, value: 0x0700).
+  }
+}
+# GET8 r0,r254,0: the view would end at slot 256.
+program(id: :get8_r254, role: :test) {
+  function(id: 0, last_slot: 255) {
+    code(at: 0, value: 0xFF0F). code(at: 1, value: 0x0B0E).
+    code(at: 2, value: 0x0000). code(at: 3, value: 0x0700).
+  }
+}
+# GET8 r0,r15,0 with last slot 17, then 16.
+program(id: :get8_r15_17, role: :test) {
+  function(id: 0, last_slot: 17) {
+    code(at: 0, value: 0x0B0F). code(at: 1, value: 0x0000). code(at: 2, value: 0x0700).
+  }
+}
+program(id: :get8_r15_16, role: :test) {
+  function(id: 0, last_slot: 16) {
+    code(at: 0, value: 0x0B0F). code(at: 1, value: 0x0000). code(at: 2, value: 0x0700).
+  }
+}
+# YIELD falls through, so it cannot end a function.
+program(id: :yield_alone, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0800). }
+}
+# G3's vector: function 0 is a NOP alone, function 1 the word FE00.
+program(id: :g3, role: :test) {
+  function(id: 0, last_slot: 0) { code(at: 0, value: 0x0000). }
+  function(id: 1, last_slot: 0) { code(at: 0, value: 0xFE00). }
+}

@@ -9,35 +9,64 @@ class TestIsa < Minitest::Test
   DIR = __dir__
   RULES = File.join(DIR, "isa.dl")
   PROGRAM = Strata.program(files: [RULES])
+  MODELS = {}
 
   # A case is a facts file. The table cases add rows to `opcode`; the program
-  # cases (golden, alu, wide_ok, jump_forward_after_jmp) are valid programs.
+  # cases are valid programs, each with its processes.
   def db(*names, rules: PROGRAM) = rules.database(files: names.map { File.join(DIR, "cases", "#{_1}.dl") })
 
-  # A rejected program is a valid case with one edit, so the finding belongs
+  # A model is checked once per set of cases and shared by the tests.
+  def model(*names) = MODELS[names] ||= db(*names).check!
+
+  # A refused program is a valid case with one edit, so each refusal belongs
   # to that edit alone: a unit given another value, units cut from the end,
-  # a unit added, or the program's role changed.
-  def reunit(database, prog, pc, value)
-    old = database.fetch(:unit, prog: prog, pc: pc)
+  # a function's last slot or the program's role changed.
+  def recode(database, prog, at, value, fn: 0)
+    old = database.fetch(:code, prog: prog, fn: fn, at: at)
     database.replace(old, old.with(value: value))
   end
 
-  def cut(database, prog, *pcs) = database.without(*pcs.map { database.fetch(:unit, prog: prog, pc: _1) })
+  def cut(database, prog, *ats, fn: 0) = database.without(*ats.map { database.fetch(:code, prog: prog, fn: fn, at: _1) })
+
+  def reslot(database, prog, last_slot, fn: 0)
+    old = database.fetch(:function, prog: prog, id: fn)
+    database.replace(old, old.with(last_slot: last_slot))
+  end
 
   def rerole(database, prog, role)
     old = database.fetch(:program, id: prog)
     database.replace(old, old.with(role: role))
   end
 
+  # A program of one function and a process :x of it, as text.
+  def one(name, last_slot, units)
+    code = units.each_with_index.map { |u, i| "code(at: #{i}, value: #{u})." }.join(" ")
+    "program(id: :#{name}, role: :test) { function(id: 0, last_slot: #{last_slot}) { #{code} } }\n" \
+      "process(id: :x, prog: :#{name}, entry: 0, scratch: 0).\n"
+  end
+
+  ENTER_FIRST = %w[0x0900 0x0040 0x0A00 0x0700].freeze
+  LEAVE_UNOPENED = %w[0x0A00 0x0700].freeze
+
   # isa.dl with pieces of its own text changed. A rules source's rows cannot
   # be removed by an edit (Strata R57), so a broken table or rule is a patch.
   def patched(changes)
     text = changes.reduce(File.read(RULES)) do |t, (old, new)|
-      raise ArgumentError, "isa.dl has no #{old.inspect}" unless t.include?(old)
+      n = t.scan(old).size
+      raise ArgumentError, "isa.dl has #{n} of #{old.inspect}, not one" unless n == 1
 
       t.sub(old) { new }
     end
     Strata.program(text: text, name: "isa.dl (patched)")
+  end
+
+  # isa.dl without the one rule whose text begins with start (which holds
+  # no period that ends a line): up to the first line after start that ends
+  # in a period.
+  def without_rule(start)
+    text = File.read(RULES)
+    from = text.index(start) or raise ArgumentError, "isa.dl has no #{start.inspect}"
+    patched(text[from...(text.index(/\.\n/, from + start.size) + 2)] => "")
   end
 
   def summary(finding)
@@ -53,9 +82,41 @@ class TestIsa < Minitest::Test
 
   def findings(database) = database.check.findings.map { summary(_1) }
 
-  def model(*names) = db(*names).check!
+  # The kinds of finding, each with its relation or label, once each: the
+  # complete list for a broken variant whose findings run into the hundreds
+  # (one for each call of each schedule).
+  def kinds(database)
+    database.check.findings.map do |f|
+      case f
+      when Strata::Violation then [:violation, f.label]
+      when Strata::Duplicate then [:duplicate, f.relation]
+      when Strata::Missing then [:missing, f.relation]
+      when Strata::Misfit then [:misfit, f.row.class.relation.name]
+      when Strata::Dangling then [:dangling, f.row.class.relation.name]
+      end
+    end.uniq.sort
+  end
 
-  # ---- the table itself -------------------------------------------------
+  # ---- what tests read from a model -----------------------------------------
+
+  def refusals(m, prog) = m.rows(:refusal, prog: prog).map { [_1.fn, _1.pass, _1.pc, _1.reason] }.sort
+  def first(m, prog) = m.rows(:first_refusal, prog: prog).map { [_1.fn, _1.pc, _1.reason] }
+  def calls(m, proc, sched) = m.rows(:call, proc: proc, sched: sched).sort_by(&:index).map { [_1.result, _1.left, _1.needed, _1.spent] }
+  def final(m, proc, sched) = m.rows(:final, proc: proc, sched: sched).map { [_1.calls, _1.spent] }
+  def points(m, proc) = m.rows(:point, proc: proc).sort_by(&:spent).map { [_1.spent, _1.pc, _1.status] }
+  def slots(m, proc, spent) = m.rows(:slot, proc: proc, spent: spent).sort_by(&:slot).map(&:value)
+  def ending(m, proc) = points(m, proc).last
+
+  # A refused program: no finding, its complete refusal rows and its first.
+  def assert_refused(database, prog, rows, first_row)
+    m = database.check!
+    assert_equal rows.sort, refusals(m, prog)
+    assert_equal [first_row], first(m, prog)
+    assert_equal [], m.rows(:admitted, prog: prog).to_a
+    m
+  end
+
+  # ---- the table ------------------------------------------------------------
 
   def test_table_alone_is_clean
     assert_equal [], findings(db)
@@ -63,10 +124,10 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal 16, m.rows(:opcode).count
     assert_equal (0..15).to_a, m.rows(:opcode).map(&:number).sort
-    assert_equal({ maxstep: 16, poll: 32, turn_size: 128 },
-                 m.rows(:constant).to_h { [_1.name, _1.value] }.slice(:maxstep, :poll, :turn_size))
+    assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
+                   region_marks: 16, wide_prefix: 0xFF },
+                 m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
@@ -74,30 +135,70 @@ class TestIsa < Minitest::Test
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
   end
 
-  def test_forms
-    m = model
-    assert_equal({ none: 1, ab: 1, a: 1, ak: 2, as: 2, s: 2, k: 2, abk: 2 },
-                 m.rows(:form).to_h { [_1.name, _1.units] })
-    assert_equal :s, m.fetch(:form, name: :as).trailing
+  def test_word_fields
+    assert_equal({ op: [8, 8], a: [4, 4], b: [0, 4] },
+                 model.rows(:word_field).to_h { [_1.name, [_1.shift, _1.width]] })
   end
 
-  # A rule or constraint that names a mnemonic, form, trailing kind, flow,
-  # role or family the table does not state is refused when the program is
-  # built (closed domains, Strata R62).
+  def test_forms
+    m = model
+    assert_equal({ none: [1, 0, 0], ab: [1, 1, 1], a: [1, 1, 0], ak: [2, 1, 0], as: [2, 1, 0],
+                   s: [2, 0, 0], k: [2, 0, 0], avk: [2, 1, 3] },
+                 m.rows(:form).to_h { [_1.name, [_1.units, _1.slots_a, _1.slots_b]] })
+    assert_equal :s, m.fetch(:form, name: :as).trailing
+    assert_equal :avk, m.fetch(:opcode, mnemonic: "GET8").form
+  end
+
+  # Only JMP and HALT cannot fall through; only HALT and YIELD end a call.
+  def test_flows
+    m = model
+    flow = ->(name) { m.fetch(:flow, name: m.fetch(:sem, mnemonic: name).flow) }
+    assert_equal 16, m.rows(:sem).count
+    assert_equal %w[HALT JMP], m.rows(:opcode).reject { flow.(_1.mnemonic).falls_through == 1 }.map(&:mnemonic).sort
+    assert_equal %w[HALT YIELD], m.rows(:opcode).reject { flow.(_1.mnemonic).continues == 1 }.map(&:mnemonic).sort
+  end
+
+  def test_closed_sets
+    m = model
+    assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
+                  [:unused_field_nonzero, 1], [:slot_out_of_frame, 1], [:shift_amount_not_below_32, 1],
+                  [:test_only_in_app, 1], [:branch_target_not_start, 2], [:runs_off_end, 2]],
+                 m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
+    assert_equal %i[bounds region_limit], m.rows(:fault).map(&:name).sort
+    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0 }, m.rows(:result).to_h { [_1.name, _1.ready] })
+    assert_equal({ ready: 1, halted: 0, faulted: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
+  end
+
+  # A rule or constraint that names a member of a closed domain the
+  # specification does not state is refused when the program is built
+  # (Strata R62).
   def test_misspelt_names_do_not_build
     { 'mnemonic: "LI", a: a, imm: imm)' => 'mnemonic: "LII", a: a, imm: imm)',
-      "sem(mnemonic: m, flow: :jump)" => "sem(mnemonic: m, flow: :jmp)",
-      "units: n, trailing: :none)." => "units: n, trailing: :nil).",
+      "sem(mnemonic: name, flow: :jump)" => "sem(mnemonic: name, flow: :jmp)",
+      "t = :none, u != 1." => "t = :nil, u != 1.",
       "program(id: p, role: :app)" => "program(id: p, role: :application)",
-      "family: :poll_profile)" => "family: :poll)" }.each do |old, new|
+      "family: :poll_profile)" => "family: :poll)",
+      "reason: :runs_off_end) if" => "reason: :runs_of_end) if",
+      "result: :yielded, left: l" => "result: :yield, left: l",
+      "fault: :bounds) if\n  view(proc: x, spent: sp, offset: off)," => "fault: :bound) if\n  view(proc: x, spent: sp, offset: off),",
+      "status: :halted) if" => "status: :ended) if",
+      "pc: at, field: :op, value: op),\n  not opcode" => "pc: at, field: :opcode, value: op),\n  not opcode" }.each do |old, new|
       assert_raises(Strata::ProgramError, new) { patched(old => new) }
     end
   end
 
-  # A `sem` row for a mnemonic the table lacks is a reference to no opcode.
+  # A `sem` row for a mnemonic the table lacks is a reference to no opcode,
+  # and the opcode it was meant for has none.
   def test_semantics_of_an_unknown_mnemonic
-    rules = patched('sem(mnemonic: "NOP",  flow' => 'sem(mnemonic: "NOPE", flow')
-    assert_equal [[:dangling, { mnemonic: "NOPE", flow: :seq, writes: 0 }, :mnemonic]], findings(db(rules: rules))
+    rules = patched('sem(mnemonic: "NOP",   flow' => 'sem(mnemonic: "NOPE",  flow')
+    assert_equal [[:dangling, { mnemonic: "NOPE", flow: :seq, writes: 0 }, :mnemonic], [:missing, :sem, { mnemonic: "NOP" }]],
+                 findings(db(rules: rules)).sort_by(&:first)
+  end
+
+  # Broken variant: an opcode row without its semantics.
+  def test_sem_row_removed
+    rules = patched(%(sem(mnemonic: "LEAVE", flow: :seq,   writes: 0).\n) => "")
+    assert_equal [[:missing, :sem, { mnemonic: "LEAVE" }]], findings(db(rules: rules))
   end
 
   def test_duplicate_opcode_number
@@ -157,44 +258,26 @@ class TestIsa < Minitest::Test
                  findings(db("test_only_misplaced"))
   end
 
-  # ---- structural negatives on programs ---------------------------------
+  # ---- programs: what a case can state ----------------------------------------
 
-  # JNZ at 8 ends at 10; delta -5 lands on 5, inside LI r2,1.
-  def test_branch_into_two_unit_instruction
-    assert_equal [[:violation, :branch_target_not_start, { p: :golden, pc: 8, t: 5 }]],
-                 findings(reunit(db("golden"), :golden, 9, 0xFFFB))
+  def test_unit_gap
+    assert_equal [[:violation, :unit_gap, { p: :golden, f: 0, a: 12, q: 11 }]],
+                 findings(db("golden").with(text: "code(prog: :golden, fn: 0, at: 12, value: 0x0000)."))
   end
 
-  # JNZ at 8 ends at 10; delta +1 gives 11, just past the last instruction
-  # (HALT at 10), which is not a branch target.
-  def test_branch_just_past_last_instruction
-    assert_equal [[:violation, :branch_target_not_start, { p: :golden, pc: 8, t: 11 }]],
-                 findings(reunit(db("golden"), :golden, 9, 0x0001))
+  def test_function_gap
+    assert_equal [[:violation, :function_gap, { p: :golden, f: 2, g: 1 }]],
+                 findings(db("golden").with(text: "function(prog: :golden, id: 2, last_slot: 0) { code(at: 0, value: 0x0700). }"))
   end
 
-  # 0x10 is in the arithmetic family range but not defined (in place of NOP).
-  def test_undefined_opcode
-    assert_equal [[:violation, :undefined_opcode, { p: :alu, pc: 11, u: 0x1000, op: 0x10 }]],
-                 findings(reunit(db("alu"), :alu, 11, 0x1000))
+  def test_function_without_code
+    assert_equal [[:missing, :code, { prog: :golden, fn: 1 }]],
+                 findings(db("golden").with(text: "function(prog: :golden, id: 1, last_slot: 0)."))
   end
 
-  # Second review F01: starts are one sequential pass, not cut at terminators.
-  def test_forward_jump_after_jmp_accepted
-    assert_equal [], findings(db("jump_forward_after_jmp"))
-  end
-
-  # An unreachable HALT after a JMP is still decoded, so in an installed app
-  # it is reported as test-only.
-  def test_unreachable_halt_after_jmp_decoded
-    app = rerole(db("jump_forward_after_jmp"), :jmps, :app)
-    assert_equal [], findings(app)
-    assert_equal [[:violation, :test_only_in_app, { p: :jmps, pc: 4, op: 7, m: "HALT" }]],
-                 findings(app.with(text: "unit(prog: :jmps, pc: 4, value: 0x0700).  # HALT r0"))
-  end
-
-  def test_halt_in_app
-    assert_equal [[:violation, :test_only_in_app, { p: :golden, pc: 10, op: 7, m: "HALT" }]],
-                 findings(rerole(db("golden"), :golden, :app))
+  def test_unit_before_zero
+    assert_equal [[:misfit, { prog: :golden, fn: 0, at: -1, value: 0 }, :at]],
+                 findings(db("golden").with(text: "code(prog: :golden, fn: 0, at: -1, value: 0x0000)."))
   end
 
   # A role other than :test or :app names no row of `role`.
@@ -202,164 +285,538 @@ class TestIsa < Minitest::Test
     assert_equal [[:dangling, { id: :golden, role: :lab }, :role]], findings(rerole(db("golden"), :golden, :lab))
   end
 
-  # NOP uses neither nibble: B = 1, then A = 1.
-  def test_reserved_nibble
-    assert_equal [[:violation, :reserved_b_nonzero, { p: :alu, pc: 11, op: 0, b: 1, f: :none }]],
-                 findings(reunit(db("alu"), :alu, 11, 0x0001))
-  end
-
-  def test_reserved_a_nibble
-    assert_equal [[:violation, :reserved_a_nonzero, { p: :alu, pc: 11, op: 0, a: 1, f: :none }]],
-                 findings(reunit(db("alu"), :alu, 11, 0x0010))
-  end
-
-  # Without its HALT the golden program falls through after JNZ.
-  def test_runs_off_end
-    assert_equal [[:violation, :runs_off_end, { p: :golden, pc: 8, op: 5, n: 2, len: 10 }]],
-                 findings(cut(db("golden"), :golden, 10))
-  end
-
-  # JNZ needs a second unit and the code ends first.
-  def test_truncated
-    assert_equal [[:violation, :truncated_instruction, { p: :golden, at: 8, t: :s, q: 9 }],
-                  [:violation, :runs_off_end, { p: :golden, pc: 8, op: 5, n: 2, len: 9 }]].sort_by(&:to_s),
-                 findings(cut(db("golden"), :golden, 9, 10)).sort_by(&:to_s)
-  end
-
-  # Units numbered 0..10 and 12, with no unit 11.
-  def test_unit_gap
-    assert_equal [[:violation, :unit_gap, { p: :golden, pc: 12, q: 11 }]],
-                 findings(db("golden").with(text: "unit(prog: :golden, pc: 12, value: 0x0000)."))
-  end
-
-  # SHR r0,32 in place of SHR r0,1.
-  def test_shr_amount_below_32
-    assert_equal [[:violation, :shift_amount_not_below_32, { p: :alu, pc: 9, k: 32 }]],
-                 findings(reunit(db("alu"), :alu, 10, 0x0020))
-  end
-
-  # ---- design 0.4: the WIDE prefix ---------------------------------------
-
-  def test_wide_prefix_accepted
-    assert_equal [], findings(db("wide_ok"))
-    m = model("wide_ok")
-    assert_equal [0, 2, 4, 5, 7], m.rows(:start, prog: :wide).map(&:pc).sort
-    assert_equal [[5, 3, 0x13, 0x24, 2]],
-                 m.rows(:instr, prog: :wide, op: 3).map { [_1.pc, _1.op, _1.a, _1.b, _1.units] }
-    assert_equal [[2, 5]], m.rows(:branch, prog: :wide).map { [_1.pc, _1.target] }
-  end
-
-  # JNZ at 2 ends at 4; delta +2 lands on 6, between the prefix at 5 and its
-  # instruction.
-  def test_branch_between_prefix_and_instruction
-    assert_equal [[:violation, :branch_between_prefix_and_instruction, { p: :wide, pc: 2, t: 6 }]],
-                 findings(reunit(db("wide_ok"), :wide, 3, 0x0002))
-  end
-
-  # A second prefix in place of the prefixed ADD.
-  def test_double_prefix
-    assert_equal [[:violation, :double_prefix, { p: :wide, pc: 5, q: 6, u: 0xFF34 }]],
-                 findings(reunit(db("wide_ok"), :wide, 6, 0xFF34))
-  end
-
-  # A prefix whose nibbles are both zero changes nothing.
-  def test_redundant_prefix
-    assert_equal [[:violation, :redundant_prefix, { p: :wide, pc: 5 }]],
-                 findings(reunit(db("wide_ok"), :wide, 5, 0xFF00))
-  end
-
-  # The code ends at the prefix.
-  def test_prefix_without_instruction
-    assert_equal [[:violation, :prefix_without_instruction, { p: :wide, pc: 5, q: 6 }]],
-                 findings(cut(db("wide_ok"), :wide, 6, 7))
-  end
-
-  # ---- executable semantics ----------------------------------------------
-
-  def test_alu_semantics
-    assert_equal [], findings(db("alu"))
-    m = model("alu")
-    state = ->(spent) { (0..2).map { |i| m.fetch(:mslot, prog: :alu, sched: "whole", spent: spent, slot: i).value } }
-    assert_equal [12, 10, 0], state.(2)
-    assert_equal [12, 10, 12], state.(3)
-    assert_equal [12, 10, 8], state.(4)
-    assert_equal [14, 10, 8], state.(5)
-    assert_equal [14, 10, 0], state.(6)
-    assert_equal [14, 1, 0], state.(7)
-    assert_equal [7, 1, 0], state.(8)
-    assert_equal [7, 1, 0], state.(9)
-    assert_equal [[7, 10]], m.rows(:outcome, prog: :alu, sched: "whole").map { [_1.result, _1.fuel] }
-    (1..16).each do |g|
-      assert_equal [[7, 10]], m.rows(:outcome, prog: :alu, sched: "u#{g}").map { [_1.result, _1.fuel] }
-    end
-  end
-
-  # ---- the golden program ------------------------------------------------
-
-  GOLDEN_TRACE = [
-    # n, pc, op, r0, r1, r2, fuel spent before the step
-    [0, 0, 0x01, 0, 0, 0, 0], [1, 2, 0x01, 3, 0, 0, 1], [2, 4, 0x01, 3, 0, 0, 2],
-    [3, 6, 0x03, 3, 0, 1, 3], [4, 7, 0x04, 3, 3, 1, 4], [5, 8, 0x05, 2, 3, 1, 5],
-    [6, 6, 0x03, 2, 3, 1, 6], [7, 7, 0x04, 2, 5, 1, 7], [8, 8, 0x05, 1, 5, 1, 8],
-    [9, 6, 0x03, 1, 5, 1, 9], [10, 7, 0x04, 1, 6, 1, 10], [11, 8, 0x05, 0, 6, 1, 11],
-    [12, 10, 0x07, 0, 6, 1, 12]
-  ].freeze
-
-  def test_golden_is_clean
-    assert_equal [], findings(db("golden"))
-  end
+  # ---- the decoder ----------------------------------------------------------
 
   def test_golden_decoding
     m = model("golden")
-    assert_equal 11, m.fetch(:code_length, prog: :golden).units
-    assert_equal [0, 2, 4, 6, 7, 8, 10], m.rows(:start, prog: :golden).map(&:pc)
-    assert_equal [[0, 1, 0, 0, 3, 2], [2, 1, 1, 0, 0, 2], [4, 1, 2, 0, 1, 2], [6, 3, 1, 0, 0, 1],
-                  [7, 4, 0, 2, 0, 1], [8, 5, 0, 0, -4, 2], [10, 7, 1, 0, 0, 1]],
-                 m.rows(:instr, prog: :golden).map { [_1.pc, _1.op, _1.a, _1.b, _1.imm, _1.units] }
+    assert_equal [[0, 0, 11]], m.rows(:span, prog: :golden).map { [_1.fn, _1.lo, _1.hi] }
+    assert_equal [0, 2, 4, 6, 7, 8, 10], m.rows(:start, prog: :golden).map(&:pc).sort
+    assert_equal [[0, "LI", 0, 0, 3, 2], [2, "LI", 1, 0, 0, 2], [4, "LI", 2, 0, 1, 2], [6, "ADD", 1, 0, 0, 1],
+                  [7, "SUB", 0, 2, 0, 1], [8, "JNZ", 0, 0, -4, 2], [10, "HALT", 1, 0, 0, 1]],
+                 m.rows(:instr, prog: :golden).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
     assert_equal [[8, 6]], m.rows(:branch, prog: :golden).map { [_1.pc, _1.target] }
+    assert_equal [:golden], m.rows(:admitted).map(&:prog)
   end
 
   def test_golden_bytes_are_little_endian
-    m = model("golden")
-    bytes = m.rows(:code_byte, prog: :golden).sort_by(&:offset).map(&:value)
+    bytes = model("golden").rows(:code_byte, prog: :golden).sort_by(&:offset).map(&:value)
     assert_equal 22, bytes.size
     assert_equal [0x00, 0x01, 0x03, 0x00, 0x10, 0x01], bytes.first(6)
     assert_equal [0x00, 0x05, 0xFC, 0xFF, 0x10, 0x07], bytes.last(6)
   end
 
+  # A prefix and its word are one instruction that starts at the prefix.
+  def test_wide_prefix_accepted
+    m = model("wide_ok")
+    assert_equal [0, 2, 4, 5, 7], m.rows(:start, prog: :wide).map(&:pc).sort
+    assert_equal [[5, 19, 36, 2]], m.rows(:instr, prog: :wide, mnemonic: "ADD").map { [_1.pc, _1.a, _1.b, _1.units] }
+    assert_equal [[2, 5]], m.rows(:branch, prog: :wide).map { [_1.pc, _1.target] }
+  end
+
+  def test_wide_frame_decoding
+    m = model("wide_frame")
+    assert_equal [0, 3, 5, 7, 10, 11], m.rows(:start, prog: :wide_frame).map(&:pc).sort
+    assert_equal [[0, "LI", 255, 0], [3, "MOV", 200, 255], [5, "ADD", 16, 200], [7, "JNZ", 16, 0],
+                  [10, "NOP", 0, 0], [11, "HALT", 16, 0]],
+                 m.rows(:instr, prog: :wide_frame).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b] }
+  end
+
+  # Function 1 is the units 3 to 5 of the code section; a PC counts from
+  # the start of the section.
+  def test_two_functions_decode
+    m = model("two")
+    assert_equal [[0, 0, 3], [1, 3, 6]], m.rows(:span, prog: :two).sort_by(&:fn).map { [_1.fn, _1.lo, _1.hi] }
+    assert_equal [[0, 0], [0, 2], [1, 3], [1, 4]], m.rows(:start, prog: :two).map { [_1.fn, _1.pc] }.sort
+    assert_equal [[1, 4, 3]], m.rows(:branch, prog: :two).map { [_1.fn, _1.pc, _1.target] }
+  end
+
+  # ---- admission: refusals are rows -------------------------------------------
+
+  # The G1 note's end-to-end row: the golden program cut after unit 8 is a
+  # database with no finding, whose model gives the refusal rows and no run.
+  def test_golden_cut_after_unit_8
+    m = assert_refused(cut(db("golden"), :golden, 9, 10), :golden,
+                       [[0, 1, 8, :truncated_instruction], [0, 2, 8, :runs_off_end]], [0, 8, :truncated_instruction])
+    assert_equal [], m.rows(:point, proc: :golden).to_a
+    assert_equal [], m.rows(:call, proc: :golden).to_a
+  end
+
+  # Without its HALT the golden program falls through after JNZ.
+  def test_runs_off_end
+    assert_refused(cut(db("golden"), :golden, 10), :golden, [[0, 2, 8, :runs_off_end]], [0, 8, :runs_off_end])
+  end
+
+  # JNZ at 8 ends at 10; delta -5 lands on 5, inside LI r2,1.
+  def test_branch_into_two_unit_instruction
+    assert_refused(recode(db("golden"), :golden, 9, 0xFFFB), :golden,
+                   [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
+  end
+
+  # Delta +1 gives 11, just past the last instruction, which is no start.
+  def test_branch_just_past_last_instruction
+    assert_refused(recode(db("golden"), :golden, 9, 0x0001), :golden,
+                   [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
+  end
+
+  def test_halt_in_app
+    assert_refused(rerole(db("golden"), :golden, :app), :golden,
+                   [[0, 1, 10, :test_only_in_app]], [0, 10, :test_only_in_app])
+  end
+
+  # LI r2 and SUB r0,r2 name slot 2 in a frame whose last slot is 1.
+  def test_golden_with_last_slot_1
+    assert_refused(reslot(db("golden"), :golden, 1), :golden,
+                   [[0, 1, 4, :slot_out_of_frame], [0, 1, 7, :slot_out_of_frame]], [0, 4, :slot_out_of_frame])
+  end
+
+  # 0x10 is in the arithmetic range but not in the table (in place of NOP).
+  def test_undefined_opcode
+    assert_refused(recode(db("alu"), :alu, 11, 0x1000), :alu, [[0, 1, 11, :undefined_opcode]], [0, 11, :undefined_opcode])
+  end
+
+  # NOP uses neither field: B = 1, then A = 1.
+  def test_unused_field_nonzero
+    assert_refused(recode(db("alu"), :alu, 11, 0x0001), :alu,
+                   [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
+    assert_refused(recode(db("alu"), :alu, 11, 0x0010), :alu,
+                   [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
+  end
+
+  # SHR r0,32 in place of SHR r0,1.
+  def test_shift_amount_not_below_32
+    assert_refused(recode(db("alu"), :alu, 10, 0x0020), :alu,
+                   [[0, 1, 9, :shift_amount_not_below_32]], [0, 9, :shift_amount_not_below_32])
+  end
+
+  # The prefixed ADD names slot 36 and the frame ends at 35.
+  def test_wide_slot_out_of_frame
+    assert_refused(reslot(db("wide_ok"), :wide, 35), :wide, [[0, 1, 5, :slot_out_of_frame]], [0, 5, :slot_out_of_frame])
+  end
+
+  # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.
+  def test_branch_to_the_word_after_a_prefix
+    assert_refused(recode(db("wide_ok"), :wide, 3, 0x0002), :wide,
+                   [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
+  end
+
+  # A second prefix in place of the prefixed ADD: the byte FF is no opcode,
+  # reported at the PC of the first prefix.
+  def test_prefix_after_prefix
+    assert_refused(recode(db("wide_ok"), :wide, 6, 0xFF34), :wide, [[0, 1, 5, :undefined_opcode]], [0, 5, :undefined_opcode])
+  end
+
+  def test_redundant_prefix
+    assert_refused(recode(db("wide_ok"), :wide, 5, 0xFF00), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
+  end
+
+  # The code ends at the prefix.
+  def test_code_ends_after_a_prefix
+    assert_refused(cut(db("wide_ok"), :wide, 6, 7), :wide,
+                   [[0, 1, 5, :truncated_instruction]], [0, 5, :truncated_instruction])
+  end
+
+  def test_wide_in_app
+    assert_refused(rerole(db("wide_ok"), :wide, :app), :wide, [[0, 1, 7, :test_only_in_app]], [0, 7, :test_only_in_app])
+  end
+
+  # Starts are one sequential pass, not cut at terminators: a forward jump
+  # after JMP is admitted, and an unreachable HALT after it is decoded, so in
+  # an app it is refused.
+  def test_unreachable_halt_after_jmp_decoded
+    app = rerole(db("jump_forward_after_jmp"), :jmps, :app)
+    assert_equal [], refusals(app.check!, :jmps)
+    assert_refused(app.with(text: "code(prog: :jmps, fn: 0, at: 4, value: 0x0700).  # HALT r0"), :jmps,
+                   [[0, 1, 4, :test_only_in_app]], [0, 4, :test_only_in_app])
+  end
+
+  # Function 1's JMP lands on PC 2, a start of function 0 only.
+  def test_branch_into_another_function
+    assert_refused(recode(db("two"), :two, 2, 0xFFFC, fn: 1), :two,
+                   [[1, 2, 4, :branch_target_not_start]], [1, 4, :branch_target_not_start])
+  end
+
+  # G3's vector: the second pass of function 0 comes before the first pass
+  # of function 1. With function 0 ending in HALT, function 1 is first.
+  def test_refusal_order_over_functions
+    assert_refused(db("refusals"), :g3, [[0, 2, 0, :runs_off_end], [1, 1, 1, :undefined_opcode]], [0, 0, :runs_off_end])
+    seed = db("refusals").with(text: "code(prog: :g3, fn: 0, at: 1, value: 0x0700).")
+    assert_refused(seed, :g3, [[1, 1, 2, :undefined_opcode]], [1, 2, :undefined_opcode])
+  end
+
+  # The G1 note's table "Refusals that overlap": every rule broken at every
+  # instruction that can be decoded, and the first by the order.
+  OVERLAPS = {
+    add_halt: [[], nil],
+    add_alone: [[[0, 2, 0, :runs_off_end]], :runs_off_end],
+    zero_prefix: [[[0, 1, 0, :redundant_prefix]], :redundant_prefix],
+    zero_prefix_off_end: [[[0, 1, 0, :redundant_prefix], [0, 2, 0, :runs_off_end]], :redundant_prefix],
+    prefix_prefix: [[[0, 1, 0, :undefined_opcode], [0, 1, 0, :redundant_prefix]], :undefined_opcode],
+    zero_prefix_truncated: [[[0, 1, 0, :truncated_instruction], [0, 1, 0, :redundant_prefix],
+                             [0, 2, 0, :runs_off_end]], :truncated_instruction],
+    prefix_alone: [[[0, 1, 0, :truncated_instruction]], :truncated_instruction],
+    jmp_to_end: [[[0, 2, 0, :branch_target_not_start]], :branch_target_not_start],
+    halt_r16_15: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    halt_r16: [[], nil],
+    get8_r253: [[], nil],
+    get8_r254: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    get8_r15_17: [[], nil],
+    get8_r15_16: [[[0, 1, 0, :slot_out_of_frame]], :slot_out_of_frame],
+    yield_alone: [[[0, 2, 0, :runs_off_end]], :runs_off_end]
+  }.freeze
+
+  def test_refusals_that_overlap
+    m = model("refusals")
+    OVERLAPS.each do |prog, (rows, reason)|
+      assert_equal rows.sort, refusals(m, prog), prog
+      assert_equal (reason ? [[0, 0, reason]] : []), first(m, prog), prog
+      assert_equal (reason ? [] : [prog]), m.rows(:admitted, prog: prog).map(&:prog), prog
+    end
+    assert_equal [1, 0, :halted], ending(m, :halt_r16)
+    assert_equal 0, m.fetch(:halt_value, proc: :halt_r16).value
+  end
+
+  # A process of a refused program has no run, and no finding.
+  def test_refused_program_has_no_run
+    m = assert_refused(recode(db("wide_ok"), :wide, 5, 0xFF00), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
+    assert_equal [], m.rows(:started).to_a
+    assert_equal [], m.rows(:point, proc: :wide).to_a
+    assert_equal [], m.rows(:call, proc: :wide).to_a
+  end
+
+  # ---- the run ----------------------------------------------------------------
+
+  GOLDEN_TRACE = [
+    # n, pc, mnemonic, r0, r1, r2, fuel spent before the step
+    [0, 0, "LI", 0, 0, 0, 0], [1, 2, "LI", 3, 0, 0, 1], [2, 4, "LI", 3, 0, 0, 2],
+    [3, 6, "ADD", 3, 0, 1, 3], [4, 7, "SUB", 3, 3, 1, 4], [5, 8, "JNZ", 2, 3, 1, 5],
+    [6, 6, "ADD", 2, 3, 1, 6], [7, 7, "SUB", 2, 5, 1, 7], [8, 8, "JNZ", 1, 5, 1, 8],
+    [9, 6, "ADD", 1, 5, 1, 9], [10, 7, "SUB", 1, 6, 1, 10], [11, 8, "JNZ", 0, 6, 1, 11],
+    [12, 10, "HALT", 0, 6, 1, 12]
+  ].freeze
+
   def test_golden_trace
     m = model("golden")
-    rows = m.rows(:trace, prog: :golden).sort_by(&:n).map { [_1.n, _1.pc, _1.op, _1.r0, _1.r1, _1.r2, _1.fuel] }
+    rows = m.rows(:trace, proc: :golden).sort_by(&:n).map { [_1.n, _1.pc, _1.mnemonic, *slots(m, :golden, _1.fuel), _1.fuel] }
     assert_equal GOLDEN_TRACE, rows
+    assert_equal [13, 10, :halted], ending(m, :golden)
+    assert_equal [0, 6, 1], slots(m, :golden, 13)
+    assert_equal 6, m.fetch(:halt_value, proc: :golden).value
   end
 
-  def test_golden_result_and_fuel
+  # Design 9: quanta of four stop with the next PC at 7, 8 and 10, each out
+  # of fuel with one needed, and a last quantum of one completes it.
+  def test_golden_quanta_of_four
     m = model("golden")
-    assert_equal [[6, 13]], m.rows(:outcome, prog: :golden, sched: "whole").map { [_1.result, _1.fuel] }
+    assert_equal [[:out_of_fuel, 0, 1, 4], [:out_of_fuel, 0, 1, 8], [:out_of_fuel, 0, 1, 12], [:halted, 0, 0, 13]],
+                 calls(m, :golden, "four_then_one")
+    assert_equal [7, 8, 10], [4, 8, 12].map { m.fetch(:point, proc: :golden, spent: _1).pc }
   end
 
-  def test_golden_grants_of_four
-    m = model("golden")
-    stops = m.rows(:stop, prog: :golden, sched: "four_then_one").sort_by(&:gi).map { [_1.gi, _1.pc, _1.spent] }
-    assert_equal [[1, 7, 4], [2, 8, 8], [3, 10, 12]], stops
-    assert_equal [[6, 13]], m.rows(:outcome, prog: :golden, sched: "four_then_one").map { [_1.result, _1.fuel] }
-  end
-
-  def test_golden_fuel_partition_invariance
+  # Every quantum size from 1 to 16 halts with 6 after 13, and every call
+  # after the end returns it again and spends nothing.
+  def test_golden_every_quantum_size
     m = model("golden")
     (1..16).each do |g|
-      out = m.rows(:outcome, prog: :golden, sched: "u#{g}").map { [_1.result, _1.fuel] }
-      assert_equal [[6, 13]], out, "grant size #{g}"
+      runs = calls(m, :golden, "u#{g}")
+      halted = runs.index { _1.first == :halted }
+      assert_equal 13, runs[halted].last, "quantum #{g}"
+      assert_equal [[:halted, g, 0, 13]] * (runs.size - halted - 1), runs[(halted + 1)..], "quantum #{g}"
+      assert_equal [[64 / g, 13]], final(m, :golden, "u#{g}"), "quantum #{g}"
     end
-    assert_equal 18, m.rows(:outcome, prog: :golden).count
   end
 
-  def test_broken_resume_violates_partition_invariance
-    # Resume one unit too far after a stop: the run depends on the grants.
-    rules = patched("mstate(prog: p, sched: s, spent: sp, gi: g2, left: z, pc: pc) if" =>
-                    "mstate(prog: p, sched: s, spent: sp, gi: g2, left: z, pc: pc + 1) if")
-    labels = findings(db("golden", rules: rules)).select { _1[0] == :violation }.map { _1[1] }.uniq
-    assert_includes labels, :partition_dependent_result
-    assert_includes labels, :partition_dependent_fuel
+  def test_alu_semantics
+    m = model("alu")
+    state = ->(spent) { slots(m, :alu, spent) }
+    assert_equal [[12, 10, 0], [12, 10, 12], [12, 10, 8], [14, 10, 8], [14, 10, 0], [14, 1, 0], [7, 1, 0], [7, 1, 0]],
+                 (2..9).map { state.(_1) }
+    assert_equal [10, 12, :halted], ending(m, :alu)
+    assert_equal 7, m.fetch(:halt_value, proc: :alu).value
+  end
+
+  # G1 note, "A finite run": ENTER 64, LEAVE, HALT r0.
+  def test_enter_first
+    m = model("enter_first")
+    assert_equal [[:out_of_fuel, 1, 2, 0]] * 64, calls(m, :enter_first, "u1")
+    assert_equal [[:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 1, 0, 5]], calls(m, :enter_first, "twos")
+    assert_equal [[:out_of_fuel, 0, 2, 0], [:out_of_fuel, 0, 2, 2], [:out_of_fuel, 0, 1, 4], [:halted, 0, 0, 5]],
+                 calls(m, :enter_first, "zero_twos_one")
+    assert_equal [[0, 0, :ready], [2, 2, :ready], [4, 3, :ready], [5, 3, :halted]], points(m, :enter_first)
+    assert_equal 0, m.fetch(:halt_value, proc: :enter_first).value
+  end
+
+  # G1 note, "A finite run": LI r0,7, YIELD, HALT r0.
+  def test_yield
+    m = model("yield")
+    assert_equal [], calls(m, :yield, "none")
+    assert_equal [[0, 0]], final(m, :yield, "none")
+    assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :yield, "zero")
+    assert_equal [[:out_of_fuel, 0, 1, 1]], calls(m, :yield, "one")
+    assert_equal [[:yielded, 14, 0, 2]], calls(m, :yield, "sixteen")
+    assert_equal [[:yielded, 14, 0, 2], [:out_of_fuel, 0, 1, 2]], calls(m, :yield, "sixteen_zero")
+    assert_equal [[:yielded, 14, 0, 2], [:halted, 15, 0, 3]], calls(m, :yield, "sixteens")
+    assert_equal [[:yielded, 62, 0, 2]], calls(m, :yield, "whole")
+    assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 3, :ready], [3, 3, :halted]], points(m, :yield)
+  end
+
+  # A fault is paid for and ends the process at the instruction, with the
+  # slots as they were.
+  def test_zero_view
+    m = model("zero_view")
+    assert_equal [[:out_of_fuel, 1, 2, 0], [:faulted, 0, 0, 2]], calls(m, :zero_view, "one_two")
+    assert_equal [[0, 0, :ready], [2, 0, :faulted]], points(m, :zero_view)
+    assert_equal [[0, 0, 0, 0], [0, 0, 0, 0]], [0, 2].map { slots(m, :zero_view, _1) }
+    assert_equal :bounds, m.fetch(:fault_name, proc: :zero_view).fault
+  end
+
+  def test_leave_unopened
+    m = model("leave_unopened")
+    assert_equal [[0, 0, :ready], [2, 0, :faulted]], points(m, :leave_unopened)
+    assert_equal :region_limit, m.fetch(:fault_name, proc: :leave_unopened).fault
+    assert_equal [[:out_of_fuel, 1, 2, 0]], calls(m, :leave_unopened, "one")
+    assert_equal [[:faulted, 62, 0, 2]], calls(m, :leave_unopened, "whole")
+  end
+
+  def test_regions_and_marks
+    m = model("regions")
+    state = ->(sp) { m.rows(:region, proc: :regions, spent: sp).map { [_1.depth, _1.ceiling] } }
+    assert_equal [[[0, 256]], [[1, 64]], [[2, 16]], [[3, 16]], [[2, 16]], [[1, 64]], [[0, 256]], [[0, 256]]],
+                 [0, 2, 4, 6, 8, 10, 12, 13].map { state.(_1) }
+    marks = ->(sp) { m.rows(:mark, proc: :regions, spent: sp).sort_by(&:level).map { [_1.level, _1.ceiling] } }
+    assert_equal [[1, 256], [2, 64], [3, 16]], marks.(6)
+    assert_equal [[1, 256]], marks.(10)
+    assert_equal [], marks.(12)
+    assert_equal [13, 9, :halted], ending(m, :regions)
+    assert_equal 0, m.fetch(:halt_value, proc: :regions).value
+  end
+
+  # The seventeenth ENTER finds every mark in use; with sixteen it halts.
+  def test_region_marks_full
+    m = model("region_marks_full")
+    assert_equal [34, 32, :faulted], ending(m, :full)
+    assert_equal :region_limit, m.fetch(:fault_name, proc: :full).fault
+    assert_equal [[16, 0]], [32, 34].flat_map { |sp| m.rows(:region, proc: :full, spent: sp).map { [_1.depth, _1.ceiling] } }.uniq
+    assert_equal [16, 16], [32, 34].map { m.rows(:mark, proc: :full, spent: _1).count }
+    sixteen = recode(cut(db("region_marks_full"), :full, 33, 34), :full, 32, 0x0700).check!
+    assert_equal [33, 32, :halted], ending(sixteen, :full)
+    assert_equal 0, sixteen.fetch(:halt_value, proc: :full).value
+  end
+
+  # One program, three processes: the owner word 7 means a different object
+  # in each, or none.
+  def test_get8_owner_word_is_per_process
+    m = model("get8")
+    assert_equal [9, 11, :halted], ending(m, :get8)
+    assert_equal 0x55, m.fetch(:halt_value, proc: :get8).value
+    assert_equal 0x05, m.fetch(:halt_value, proc: :get8_other).value
+    assert_equal [5, 6, :faulted], ending(m, :get8_none)
+    assert_equal :bounds, m.fetch(:fault_name, proc: :get8_none).fault
+  end
+
+  # G1 note, "Cases": edits of get8, each asserting its end. A read's value
+  # is slot 0 at the fuel after the first GET8.
+  def test_get8_edits
+    edit = ->(*pairs) { pairs.each_slice(2).reduce(db("get8")) { |d, (at, v)| recode(d, :get8, at, v) }.check! }
+    halts = lambda do |value, *pairs|
+      e = edit.(*pairs)
+      assert_equal [[9, 11, :halted], value], [ending(e, :get8), e.fetch(:halt_value, proc: :get8).value], pairs.inspect
+      e
+    end
+    faults = lambda do |spent, pc, *pairs|
+      e = edit.(*pairs)
+      assert_equal [[spent, pc, :faulted], :bounds], [ending(e, :get8), e.fetch(:fault_name, proc: :get8).fault], pairs.inspect
+      e
+    end
+    faults.(7, 8, 9, 4)              # byte 4 of a four-byte owner
+    faults.(5, 6, 3, 4)              # an offset of 4 bits
+    faults.(5, 6, 1, 8)              # an owner word that denotes nothing
+    halts.(0x55, 5, 0x28)            # a view of 40 bits
+    faults.(7, 8, 5, 0x28, 9, 4)     # the same, byte 4
+    faults.(7, 8, 5, 0x18)           # a view of 24 bits: byte 3 is past it
+    shifted = faults.(7, 8, 3, 8)    # the view starts at byte 1
+    assert_equal 0x22, shifted.fetch(:slot, proc: :get8, spent: 7, slot: 0).value
+    halts.(0x22, 5, 8, 9, 0)         # a view of one byte
+    twelve = faults.(7, 8, 5, 12, 9, 1) # 12 bits: byte 1 needs 16
+    assert_equal 0x11, twelve.fetch(:slot, proc: :get8, spent: 7, slot: 0).value
+    halts.(0x22, 5, 12, 9, 0)        # 12 bits, byte 0 twice
+  end
+
+  def test_wide_frame_run
+    m = model("wide_frame")
+    assert_equal [5, 11, :halted], ending(m, :wide_frame)
+    assert_equal 5, m.fetch(:halt_value, proc: :wide_frame).value
+    assert_equal 256, m.rows(:slot, proc: :wide_frame, spent: 5).count
+    assert_equal [5, 5, 5], [16, 200, 255].map { m.fetch(:slot, proc: :wide_frame, spent: 5, slot: _1).value }
+    assert_equal [4, 7, :halted], ending(model("wide_ok"), :wide)
+  end
+
+  # One process from each function. The one from function 1 never ends.
+  def test_two_processes
+    m = model("two")
+    assert_equal [2, 2, :halted], ending(m, :two)
+    assert_equal 9, m.fetch(:halt_value, proc: :two).value
+    loop_points = points(m, :two_1)
+    assert_equal (0..64).to_a, loop_points.map(&:first)
+    assert_equal (0..64).map { [_1.even? ? 3 : 4, :ready] }, loop_points.map { _1.drop(1) }
+    assert_equal [[0, 0]], (0..64).map { slots(m, :two_1, _1) }.uniq
+    assert_equal [[:out_of_fuel, 0, 1, 64]], calls(m, :two_1, "whole")
+    assert_equal [], m.rows(:halts, proc: :two_1).to_a
+  end
+
+  # JMP +0, JMP -2: every call runs one JMP and is out of fuel, and from 1
+  # fuel on every point is ready at PC 2 with the same slots.
+  def test_jump_to_itself
+    m = model("jump_forward_after_jmp")
+    assert_equal (1..64).map { [:out_of_fuel, 0, 1, _1] }, calls(m, :jmps, "u1")
+    assert_equal [[2, :ready]], points(m, :jmps).drop(1).map { _1.drop(1) }.uniq
+    assert_equal [[0]], (0..64).map { slots(m, :jmps, _1) }.uniq
+    assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :jmps, "zero")
+    assert_equal [[:out_of_fuel, 0, 1, 64]], calls(m, :jmps, "whole")
+  end
+
+  # ---- broken variants: each declaration and constraint of the run fires ------
+
+  # The unread destination of G1R finding M3: no slot 0 after the MOV.
+  def test_variant_lost_destination
+    rules = without_rule("ex_write(proc: x, spent: sp, slot: a, value: v) if\n  ex(proc: x, spent: sp, mnemonic: \"MOV\"")
+    assert_equal [[:missing, :slot, { proc: :x, spent: 2, slot: 0 }], [:missing, :slot, { proc: :x, spent: 3, slot: 0 }]],
+                 findings(rules.database(text: one(:mov, 1, %w[0x0110 0x0007 0x0201 0x0710])))
+  end
+
+  def test_variant_fuel_kept_between_calls
+    rules = patched("at(proc: x, sched: s, index: d, spent: sp, left: z) if\n  call(proc: x, sched: s, index: c, spent: sp), d = c + 1," =>
+                    "at(proc: x, sched: s, index: d, spent: sp, left: z + e) if\n  call(proc: x, sched: s, index: c, spent: sp, left: e), d = c + 1,")
+    assert_equal [%i[violation spent_is_not_fuel_paid]], kinds(rules.database(text: one(:p, 0, ENTER_FIRST)))
+  end
+
+  # ENTER is paid with one fuel less than its cost; every fuel left stays
+  # within its quantum.
+  def test_variant_step_paid_with_less_than_its_cost
+    rules = patched("  at(proc: x, sched: s, index: c, spent: sp, left: l),\n  step(proc: x, spent: sp, cost: k), k <= l.\n" =>
+                    "  at(proc: x, sched: s, index: c, spent: sp, left: l),\n  step(proc: x, spent: sp, mnemonic: name, cost: k), k <= l, name != \"ENTER\".\n" \
+                    "paid(proc: x, sched: s, index: c, spent: sp, left: l - k + 1, after: sp + k) if\n" \
+                    "  at(proc: x, sched: s, index: c, spent: sp, left: l),\n  step(proc: x, spent: sp, mnemonic: \"ENTER\", cost: k), k <= l.\n")
+    assert_equal [%i[violation spent_is_not_fuel_paid]], kinds(rules.database(text: one(:p, 0, ENTER_FIRST)))
+  end
+
+  # A call starts one fuel past where the last one stopped: the run stalls
+  # at a fuel count with no point.
+  def test_variant_call_resumes_too_far
+    rules = patched("  call(proc: x, sched: s, index: c, spent: sp), d = c + 1,\n  quantum(sched: s, index: d, size: z)." =>
+                    "  call(proc: x, sched: s, index: c, spent: r), sp = r + 1, d = c + 1,\n  quantum(sched: s, index: d, size: z).")
+    assert_equal [%i[missing call]], kinds(rules.database(text: one(:p, 0, %w[0x0000 0x0000 0x0000 0x0700])))
+  end
+
+  # Only a call whose quantum is zero loses its result.
+  def test_variant_zero_quantum_without_result
+    rules = patched("  step(proc: x, spent: sp, cost: k), k > l." =>
+                    "  step(proc: x, spent: sp, cost: k), k > l, quantum(sched: s, index: c, size: z), z > 0.")
+    missing = findings(rules.database(text: one(:p, 0, %w[0x0100 0x0007 0x0800 0x0700])))
+    assert_equal [:missing], missing.map(&:first).uniq
+    assert_equal %w[sixteen_zero zero zero_twos_one], missing.map { _1[2][:sched] }.uniq.sort
+  end
+
+  # A result whose `ready` disagrees with the run: YIELD's says ended.
+  def test_variant_result_contradicts_status
+    rules = patched("result(name: :yielded,     ready: 1)." => "result(name: :yielded,     ready: 0).")
+    assert_equal [%i[violation result_contradicts_status]],
+                 kinds(rules.database(text: one(:p, 0, %w[0x0100 0x0007 0x0800 0x0700])))
+  end
+
+  def test_word_field_shape
+    rules = patched("word_field(name: :op, shift: 8, width: 8)." => "word_field(name: :op, shift: 8, width: 9).")
+    assert_equal [[:violation, :word_field_outside_unit, { f: :op, s: 8, w: 9, n: 2 }]], findings(db(rules: rules))
+    rules = patched("word_field(name: :a,  shift: 4, width: 4)." => "word_field(name: :a,  shift: 3, width: 4).")
+    assert_equal [[:violation, :word_fields_overlap, { f: :a, s1: 3, w1: 4, g: :b, s2: 0, w2: 4 }]], findings(db(rules: rules))
+  end
+
+  # A step runs when it costs one more than what is left: a negative `left`
+  # in every relation that carries it, and two results for the call.
+  def test_variant_step_runs_short_of_its_cost
+    rules = patched("  step(proc: x, spent: sp, cost: k), k <= l.\n" => "  step(proc: x, spent: sp, cost: k), k <= l + 1.\n")
+    database = rules.database(text: one(:p, 0, ENTER_FIRST))
+    assert_equal [%i[duplicate call], %i[misfit at], %i[misfit call], %i[misfit paid]], kinds(database)
+    misfits = database.check.findings.grep(Strata::Misfit)
+    assert_equal [[:left, -1]], misfits.map { [_1.column, _1.row.left] }.uniq
+  end
+
+  def test_variant_leave_unopened_also_commits
+    rules = patched("  region(proc: x, spent: sp, depth: d), d > 0." => "  region(proc: x, spent: sp, depth: d), d >= 0.")
+    assert_equal [%i[duplicate outcome], %i[duplicate point]], kinds(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
+  end
+
+  # A JNZ on a zero slot is also taken: two points at one fuel count, and
+  # what follows from them in the same recursion.
+  def test_variant_jnz_on_zero_also_taken
+    rules = patched("  slot(proc: x, spent: sp, slot: a, value: v), v != 0.\n" => "  slot(proc: x, spent: sp, slot: a, value: v), v >= 0.\n")
+    assert_equal [%i[duplicate ex], %i[duplicate point], %i[duplicate step]],
+                 kinds(rules.database(text: one(:p, 0, %w[0x0500 0x0001 0x0000 0x0700])))
+  end
+
+  # A taken JNZ lands one unit too far, inside LI r0,7.
+  def test_variant_branch_lands_too_far
+    rules = patched("ex_next(proc: x, spent: sp, pc: pc + n + imm) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n)," =>
+                    "ex_next(proc: x, spent: sp, pc: pc + n + imm + 1) if\n  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, imm: imm, units: n),")
+    assert_equal [[:missing, :step, { proc: :x, spent: 2 }]],
+                 findings(rules.database(text: one(:p, 0, %w[0x0100 0x0001 0x0500 0x0000 0x0100 0x0007 0x0700])))
+  end
+
+  def test_variant_region_after_leave_lost
+    rules = without_rule("region(proc: x, spent: sp + k, depth: d - 1, ceiling: ce) if")
+    assert_equal [[:missing, :region, { proc: :x, spent: 4 }], [:missing, :region, { proc: :x, spent: 5 }]],
+                 findings(rules.database(text: one(:p, 0, ENTER_FIRST)))
+  end
+
+  # The mark at level 1 is not kept across the NOP.
+  def test_variant_mark_not_kept
+    rules = patched("  q = sp + k, live(proc: x, spent: q, level: lv)." => "  q = sp + k, live(proc: x, spent: q, level: lv), lv > 1.")
+    assert_equal [[:missing, :region, { proc: :x, spent: 5 }], [:missing, :region, { proc: :x, spent: 6 }],
+                  [:missing, :mark, { proc: :x, spent: 3, level: 1 }]],
+                 findings(rules.database(text: one(:p, 0, %w[0x0900 0x0040 0x0000 0x0A00 0x0700])))
+  end
+
+  def test_variant_halt_value_lost
+    rules = without_rule("halt_value(proc: x, value: v) if")
+    assert_equal [[:missing, :halt_value, { proc: :x }]], findings(rules.database(text: one(:p, 0, ENTER_FIRST)))
+  end
+
+  def test_variant_fault_name_lost
+    rules = without_rule("fault_name(proc: x, fault: f) if")
+    assert_equal [[:missing, :fault_name, { proc: :x }]], findings(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
+  end
+
+  # The slots of the point after a paid fault are not carried.
+  def test_variant_slots_after_fault_lost
+    rules = without_rule("# A faulting step writes no slot.\nslot(")
+    assert_equal [[:missing, :slot, { proc: :x, spent: 2, slot: 0 }]], findings(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
+  end
+
+  def test_variant_final_of_the_empty_schedule_lost
+    rules = without_rule("final(proc: x, sched: s, calls: 0, spent: 0) if")
+    assert_equal [[:missing, :final, { proc: :x, sched: "none" }]], findings(rules.database(text: one(:p, 0, ENTER_FIRST)))
+  end
+
+  # ---- malformed cases are findings, and have no model --------------------------
+
+  def test_malformed_inputs
+    base = db.with(text: one(:p, 0, ENTER_FIRST))
+    { "object(proc: :x, owner: 7) { object_byte(index: 0, value: 1). object_byte(index: 2, value: 3). }" =>
+        [[:violation, :byte_gap, { x: :x, i: 2, j: 1 }]],
+      "object(proc: :x, owner: 7). object(proc: :x, owner: 8)." => [[:duplicate, :object, { proc: :x }]],
+      "object_byte(proc: :x, index: 0, value: 1)." => [[:dangling, { proc: :x, index: 0, value: 1 }, :proc]],
+      "object(proc: :x, owner: 0)." => [[:misfit, { proc: :x, owner: 0 }, :owner]],
+      %(sched(name: "same") { quantum(index: 1, size: 1). quantum(index: 1, size: 2). }) =>
+        [[:duplicate, :quantum, { sched: "same", index: 1 }]],
+      %(sched(name: "many") { #{(1..65).map { "quantum(index: #{_1}, size: 0)." }.join(' ')} }) =>
+        [[:violation, :schedule_above_call_bound, { s: "many", n: 65, m: 64 }]],
+      %(sched(name: "long") { quantum(index: 1, size: 64). quantum(index: 2, size: 1). }) =>
+        [[:violation, :schedule_above_fuel_bound, { s: "long", t: 65, m: 64 }]],
+      # The call after the gap has no call before it to start from.
+      %(sched(name: "gap") { quantum(index: 1, size: 1). quantum(index: 3, size: 1). }) =>
+        [[:violation, :quantum_gap, { s: "gap", i: 3, j: 2 }], [:missing, :call, { proc: :x, sched: "gap", index: 3 }]],
+      "process(id: :y, prog: :p, entry: 1, scratch: 0)." =>
+        [[:dangling, { id: :y, prog: :p, entry: 1, scratch: 0 }, :prog, :entry]] }.each do |text, expected|
+      assert_equal expected, findings(base.with(text: text)), text
+    end
   end
 end

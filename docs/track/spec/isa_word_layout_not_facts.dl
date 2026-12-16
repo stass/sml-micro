@@ -16,4 +16,5 @@ item(id: :isa_word_layout_not_facts, title: "spec/isa states the instruction wor
     README tells generators to read family_of, which nothing generated needs yet (undefined
     opcodes are rejected by the opcode table). spec/isa README, Open finding 11.
     """).
+  closed(as: :done, note: "word_field facts read by the decoder and the generators; number 0x00..0xFF; wide_prefix a constant row, so the generator's one-row case is gone; u32_modulus derived from slot_bits; README fixed. cost 1..MAXSTEP is not expressible: strata_interval_bounds_name_constants.").
 }

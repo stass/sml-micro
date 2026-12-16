@@ -1,0 +1,17 @@
+# Two functions, each with its own code and frame. Function 1 is the units 3
+# to 5 of the code section and loops on its first instruction. One process
+# starts at each function.
+program(id: :two, role: :test) {
+  function(id: 0, last_slot: 0) {
+    code(at: 0, value: 0x0100).  # LI r0,9
+    code(at: 1, value: 0x0009).
+    code(at: 2, value: 0x0700).  # HALT r0
+  }
+  function(id: 1, last_slot: 1) {
+    code(at: 0, value: 0x0211).  # MOV r1,r1
+    code(at: 1, value: 0x0600).  # JMP -3 -> PC 3, its own first unit
+    code(at: 2, value: 0xFFFD).
+  }
+}
+process(id: :two, prog: :two, entry: 0, scratch: 0).
+process(id: :two_1, prog: :two, entry: 1, scratch: 0).

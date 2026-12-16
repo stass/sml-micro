@@ -1,0 +1,16 @@
+item(id: :isa_call_family_spec, title: "spec/isa gains the call family with M4.2: G3's rows, rules and vectors", severity: :medium) {
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :spec).
+  body(text: """
+    The G1 alignment of spec/isa took what changes G1's statements and left the call family for
+    the change of M4.2 that makes CALL, TAILCALL and RET executable (G1 note, What waits for
+    M4.2): their rows and costs, the flows of a call, a return and a tail call, an operand that is
+    a count, word_count_out_of_range (limit 13) and function_id_out_of_range at their ranks with
+    forbidden samples, :stack_limit, the result returned, the class with the two rules of its
+    entry frame, the frame base and the stack as words, the frame and record constraints with
+    their broken variants. G3's vectors to reproduce: the faulting thirteen-word tail call (16
+    fuel; a quantum of 15 reports 16 needed), the two class-order vectors,
+    function_id_out_of_range for a class entry, and (M9b.2) scoped spans as a slot operand sized
+    by the import's counts.
+    """).
+}

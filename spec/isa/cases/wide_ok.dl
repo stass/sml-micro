@@ -1,11 +1,15 @@
-# Accepting: JNZ targets the WIDE prefix at 5 (not the unit after it).
+# JNZ targets the WIDE prefix at 5, not the word after it. The prefixed ADD
+# names slots 19 and 36, so the last slot is 36.
 program(id: :wide, role: :test) {
-  unit(pc: 0, value: 0x0100).  # LI r0,1
-  unit(pc: 1, value: 0x0001).
-  unit(pc: 2, value: 0x0500).  # JNZ r0,+1 -> 5
-  unit(pc: 3, value: 0x0001).
-  unit(pc: 4, value: 0x0000).  # NOP
-  unit(pc: 5, value: 0xFF12).  # WIDE, high nibbles A=1 B=2
-  unit(pc: 6, value: 0x0334).  # ADD r19,r36
-  unit(pc: 7, value: 0x0700).  # HALT r0
+  function(id: 0, last_slot: 36) {
+    code(at: 0, value: 0x0100).  # LI r0,1
+    code(at: 1, value: 0x0001).
+    code(at: 2, value: 0x0500).  # JNZ r0,+1 -> 5
+    code(at: 3, value: 0x0001).
+    code(at: 4, value: 0x0000).  # NOP
+    code(at: 5, value: 0xFF12).  # WIDE, high nibbles A = 1, B = 2
+    code(at: 6, value: 0x0334).  # ADD r19,r36
+    code(at: 7, value: 0x0700).  # HALT r0
+  }
 }
+process(id: :wide, prog: :wide, entry: 0, scratch: 0).

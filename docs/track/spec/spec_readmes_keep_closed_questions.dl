@@ -5,7 +5,8 @@ item(id: :spec_readmes_keep_closed_questions, title: "Three specification README
     spec/budget /README.md discusses 22.7 KiB, corrected to 22.2 KiB;
     spec/layout/cases/result_unit_send_error.dl says Error where the language says Err.
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 6.2.
-    Done since filing: the layout case now says Err. Still open: constructor ids in spec/layout
-    are global, so a second instance of option needs suffixed names such as :NONE2.
+    Done since filing: the layout case now says Err; spec/isa/README.md no longer lists the SHR
+    and polling questions as open. Still open: constructor ids in spec/layout are global, so a
+    second instance of option needs suffixed names such as :NONE2.
     """).
 }

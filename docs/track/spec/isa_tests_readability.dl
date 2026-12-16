@@ -1,0 +1,12 @@
+item(id: :isa_tests_readability, title: "spec/isa: positional test data, the names ex and paid, and long lines", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    From the code review of the G1 alignment of spec/isa. test_isa.rb passes positional data a
+    reader must decode: the get8 edits as fuel, PC and flattened (unit, value) pairs; call rows as
+    [result, left, needed, spent]; refusal rows [fn, pass, pc, reason] beside first-refusal rows
+    [fn, pc, reason]. Keyword arguments and small Data values would name them (docs/style.md,
+    Readable tests). In isa.dl the relations ex (a step of the run the fuel bound lets it pay
+    for) and paid (a step paid inside one call) have names that say neither; run_step and
+    call_pays, or similar. About 170 lines of test_isa.rb and 79 of isa.dl pass 80 columns.
+    """).
+}

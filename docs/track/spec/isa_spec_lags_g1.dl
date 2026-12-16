@@ -35,4 +35,5 @@ item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", se
     fault point, status, payloads, spent_is_not_fuel_paid, the call bound, the status domain, 16
     variants and 7 malformed inputs.
     """).
+  closed(as: :done, note: "spec/isa states the note's 21 items and reproduces its vectors, variants and malformed inputs; tools/gen emits reasons, faults, results, status, slots per operand and flows. The call family's facts, rules and G3's vectors wait for M4.2: isa_call_family_spec.").
 }

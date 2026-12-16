@@ -1,8 +1,11 @@
-# Positive: a forward jump to a valid instruction after an unconditional jump.
-# JMP +0 at 0 targets 2; JMP -2 at 2 targets 2 (loop on itself).
+# A forward jump to a valid instruction after an unconditional jump. JMP +0
+# at 0 targets 2; JMP -2 at 2 targets 2, a loop on itself that never ends.
 program(id: :jmps, role: :test) {
-  unit(pc: 0, value: 0x0600).  # JMP +0
-  unit(pc: 1, value: 0x0000).
-  unit(pc: 2, value: 0x0600).  # JMP -2
-  unit(pc: 3, value: 0xFFFE).
+  function(id: 0, last_slot: 0) {
+    code(at: 0, value: 0x0600).  # JMP +0
+    code(at: 1, value: 0x0000).
+    code(at: 2, value: 0x0600).  # JMP -2
+    code(at: 3, value: 0xFFFE).
+  }
 }
+process(id: :jmps, prog: :jmps, entry: 0, scratch: 0).

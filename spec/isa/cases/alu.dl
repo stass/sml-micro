@@ -1,17 +1,20 @@
-# Design 9 slice: executable semantics of NOP, MOV, AND, OR, EQ (both
-# outcomes) and SHR. Slots from zero. Final state before HALT: r0=7 r1=1 r2=0.
+# Design 9 slice: NOP, MOV, AND, OR, EQ (both outcomes) and SHR. State before
+# HALT: r0 = 7, r1 = 1, r2 = 0.
 program(id: :alu, role: :test) {
-  unit(pc: 0,  value: 0x0100).  # LI r0,12
-  unit(pc: 1,  value: 0x000C).
-  unit(pc: 2,  value: 0x0110).  # LI r1,10
-  unit(pc: 3,  value: 0x000A).
-  unit(pc: 4,  value: 0x0220).  # MOV r2,r0     r2 = 12
-  unit(pc: 5,  value: 0x0D21).  # AND r2,r1     r2 = 8
-  unit(pc: 6,  value: 0x0F01).  # OR r0,r1      r0 = 14
-  unit(pc: 7,  value: 0x0C21).  # EQ r2,r1      r2 = 0 (8 != 10)
-  unit(pc: 8,  value: 0x0C11).  # EQ r1,r1      r1 = 1
-  unit(pc: 9,  value: 0x0E00).  # SHR r0,1      r0 = 7
-  unit(pc: 10, value: 0x0001).
-  unit(pc: 11, value: 0x0000).  # NOP
-  unit(pc: 12, value: 0x0700).  # HALT r0
+  function(id: 0, last_slot: 2) {
+    code(at: 0,  value: 0x0100).  # LI r0,12
+    code(at: 1,  value: 0x000C).
+    code(at: 2,  value: 0x0110).  # LI r1,10
+    code(at: 3,  value: 0x000A).
+    code(at: 4,  value: 0x0220).  # MOV r2,r0     r2 = 12
+    code(at: 5,  value: 0x0D21).  # AND r2,r1     r2 = 8
+    code(at: 6,  value: 0x0F01).  # OR r0,r1      r0 = 14
+    code(at: 7,  value: 0x0C21).  # EQ r2,r1      r2 = 0 (8 != 10)
+    code(at: 8,  value: 0x0C11).  # EQ r1,r1      r1 = 1
+    code(at: 9,  value: 0x0E00).  # SHR r0,1      r0 = 7
+    code(at: 10, value: 0x0001).
+    code(at: 11, value: 0x0000).  # NOP
+    code(at: 12, value: 0x0700).  # HALT r0
+  }
 }
+process(id: :alu, prog: :alu, entry: 0, scratch: 0).
