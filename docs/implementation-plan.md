@@ -125,7 +125,7 @@ A gate produces a note in `docs/gates/`, the model or specification changes it n
 
 | ID | Item | Size |
 |---|---|---|
-| M0.1 | The repository exists; its first commit keeps design draft 0.1, which `docs/` replaced. Add the BSD-2-Clause licence, README, ignore rules, the item brief template and the top-level `Makefile` with the targets of section 2. | S |
+| M0.1 | The repository exists; its first commit keeps design draft 0.1, which `docs/` replaced, and it carries the BSD-2-Clause licence. Add the README, ignore rules, the item brief template and the top-level `Makefile` with the targets of section 2. | S |
 | M0.2 | Runtime skeleton: CMake project, `smlmicro.h` with the types of design §14, a C unit-test runner, host builds with and without sanitizers. | S |
 | M0.3 | Compiler skeleton: dune project, `smlmc` command with subcommand stubs, Alcotest and QCheck wired into `make check`. | S |
 | M0.4 | `make spec` and `make spec-deep`: run every specification's test file on the Strata in `tools/strata/`, then `spec/tla/run.sh`, then `tools/track`. | S |
