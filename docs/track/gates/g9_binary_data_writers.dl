@@ -1,0 +1,15 @@
+item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the writer interface", severity: :high) {
+  serves(criterion: "gates before M7").
+  tag(name: :gate).
+  idea(name: :unit_result_and_written, claim: "Buffer.buildInto returns unit on success for every destination and Buffer.written reads the count; the telemetry builder and the Tx.send example typecheck unchanged under it",
+       verdict: :untested, evidence: "").
+  idea(name: :count_result_discarded, claim: "Buffer.buildInto keeps its count result and a writer callback discards it explicitly; the same two examples settle which reads better",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G9, before M7. Settles when the inputs of a size expression are available, the precedence
+    of competing errors and the bit position reported, the free variables of a builder, the result
+    types of Buffer.buildInto and of a writer callback (the design gives Ok written in section 7 and
+    Ok () in section 13), and what a failed append leaves behind. Reference vector: the input A7 35
+    02 01 gives Bad (Length, 16), not a demand for the temperature field.
+    """).
+}

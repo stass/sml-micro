@@ -1,0 +1,1790 @@
+# SMLMicro design specification
+
+**A statically typed functional language, a small bytecode machine and a host-managed runtime for several independent applications on a microcontroller.**
+
+Draft 0.7 · 15 December 2026 · supersedes "Embedded ML for Cortex-M55", draft 0.1  
+First target · Arm Cortex-M55 · desktop simulator, bare metal, and Zephyr on the Alif E8 in 0.1; FreeRTOS later  
+Companion · [implementation plan](implementation-plan.md)
+
+SMLMicro is Standard ML for microcontrollers: a dialect of SML with Erlang-style processes, not a complete Standard ML '97 implementation. Newly written code is licensed under BSD-2-Clause.
+
+## 1 Summary
+
+Programs are compiled on a workstation. Type inference, module elaboration, pattern compilation, locality checking and bytecode verification all happen there. The device runs immutable bytecode directly from addressable storage. One C11 interpreter serves every application.
+
+An application (app) is a group of isolated processes in the Erlang style. Each process has its own fixed-size heap, its own garbage collector and a mailbox. Processes share no memory and interact only by sending copied messages. An app owns a fixed memory budget and a share of execution time measured in fuel.
+
+Short-lived data must be cheap and predictable. A packet handler can match a borrowed frame, update a counter and build a reply without allocating one object on the collected heap. The compiler either confirms that property for an annotated function or points to the allocation that breaks it.
+
+**The first demonstration.** On one M55, a sensor parser and a reporting app run next to a third app that loops, allocates and spawns processes. A fourth app timestamps a periodic wakeup and reports jitter. The sensor stream keeps moving while the third app exhausts fuel, collects and is eventually restarted. The run produces a trace of dispatches, the measured worst service gap, peak memory by owner and the bytes actually copied.
+
+**Status.** This document specifies an implementation that does not exist yet. Syntax, instruction encoding and budgets are design choices that the implementation plan tests in order. No firmware, hardware measurement, real-time certification or secure execution of hostile code is claimed.
+
+**Scope of use.** 0.1 is a runtime for supervisory logic, protocol processing, configuration, application state machines and the orchestration of native data processing. High-rate data paths and tight control loops stay in native code (section 13).
+
+**Review.** The design has been through three external reviews, kept in the project's records repository under `reviews/` and cited as `records:PATH@COMMIT`. Appendix A lists what each draft changed. Draft 0.5 corrects what the second review found wrong, reduces the scope of 0.1, and turns the interface questions that remain open into design gates (section 20). Each gate is settled, with a short design note and a model, before the milestone that depends on it. The first interpreter slice waits only for the first gate. Draft 0.6 aligns the text with the third review, which approved that start, and gives that review's findings to the gates. Formal specifications are in `spec/` (section 18).
+
+### Conventions
+
+**Must** states a conformance requirement. **Target** and **hypothesis** mark quantities to measure. **0.1** is the first usable release. **Later** marks work that is designed for but deferred; section 2 lists it. Sizes use binary KiB and MiB. A VM word or slot is 32 bits. A code unit is 16 bits. Listings are SMLMicro unless marked C, TOML or text.
+
+| Sections | Topic |
+|---|---|
+| 1–3 | Summary, scope, architecture |
+| 4–5 | Language, regions and locality |
+| 6 | Values, objects and collection |
+| 7 | Binary data |
+| 8–10 | Compiler, virtual machine, image format |
+| 11–13 | Fuel and scheduling, apps and processes, host I/O |
+| 14–15 | Firmware integration, Cortex-M55 |
+| 16–18 | Budgets and performance, diagnostics, verification |
+| 19–20 | Walkthrough, risks and open questions |
+| A–C | Changes from draft 0.1, prior art, references |
+
+## 2 Goals and scope
+
+### Goals
+
+1. **A typed functional language for device applications.** An SML-flavoured dialect with sized integers, algebraic data, pattern matching, modules, explicit regions and a bit syntax for wire formats.
+2. **Isolated processes, several apps on one engine.** Processes share no memory and communicate by messages. A looping, leaking or crashing process cannot corrupt another process, and a misbehaving app cannot starve another app. Isolation is enforced by the language and the VM, not by hardware.
+3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or pool block. Annotations turn "this path does not touch the heap" into a build error when false.
+4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on the desktop simulator, on QEMU and on a board. A run on a board can be recorded and replayed (section 11).
+5. **Small footprint.** Targets: at most 64 KiB of flash for the scalar engine and a 128 KiB RAM arena for four resident apps.
+
+### Non-goals
+
+- Hard real-time guarantees for interpreted code. Time-critical work stays in native drivers.
+- Running hostile images. 0.1 accepts images from the trusted compiler only.
+- Compiling arbitrary Standard ML '97 programs unchanged.
+- An on-device compiler, a JIT, or native code loaded by an app.
+- Hardware isolation between apps or from native code.
+
+### Release scope
+
+| Area | 0.1 | Later |
+|---|---|---|
+| Language core | Hindley–Milner core, datatypes, records, patterns, refs, arrays, closures, `while`, scalar fixed point (`Fixed.Q15`, `Fixed.Q31`) | User `infix` declarations, `f32` |
+| Modules | Structures, signatures, transparent and opaque ascription | Functors, sharing constraints |
+| Failure | `option`, `result`, uncatchable faults that stop the process | — |
+| Memory | Explicit regions, locality checking, per-process copying collector run in slices | Automatic local placement, nonmoving collector, no-heap profile that links the collector out |
+| Effects | `@noheap`, `@noalloc`, `@nosuspend` | `@bounded(n)` fuel proofs |
+| Binary data | Patterns, builders with explicit destinations, generated prefix parser | Binary floats, UTF segments, variable-width integer codecs |
+| Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Transfer of pool blocks between processes, selective receive, links, supervisors written in the language |
+| Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
+| Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, service interfaces for DSP kernels and the NPU |
+| Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a simulator backend | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
+| Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards |
+| Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, simulator with schedule replay, CMake integration | Automatic timing analysis, live host session |
+| Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
+| Performance | Switch or computed-goto dispatch, scalar C helpers | Superinstructions, block fuel charging, DSP and MVE kernels, AOT of hot functions |
+
+The 0.1 column is what the implementation plan builds. A later item moves into a release only with a measurement or a use case that justifies its complexity.
+
+## 3 Architecture
+
+### One engine, three units of control
+
+| Unit | Owns | Lifetime |
+|---|---|---|
+| Runtime | Ready ring, clock, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
+| App | Image instance, grants, routes, process slots, fuel and resource accounts | Admission to completed teardown |
+| Process | A private memory block (heap pair, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
+
+Only one thread mutates an engine. Interrupts and other cores post bounded records and set a stop flag. No SMLMicro code runs in interrupt context.
+
+**Processes share nothing.** The engine can stop a process at any instruction boundary, when its fuel grant runs out or the host requests a stop. That is safe because no other process can observe its memory. Processes interact only through copied messages, and a process waits in exactly one way: `receive` on its own mailbox. Timers and device events arrive as messages. The app, not the process, holds the fuel account, so an app gets the same share of the engine whether it runs one process or fifty.
+
+### Targets
+
+The device target is little-endian Thumb code on one Cortex-M55. FPU, MVE, TCM, caches and performance counters are optional and discovered from the board configuration. The bytecode ISA requires no board-specific feature.
+
+| Host | Role | Release |
+|---|---|---|
+| POSIX simulator | Development, differential tests, sanitizers, deterministic trace replay. Builds as 64-bit and 32-bit. | 0.1 |
+| Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
+| Bare metal on a physical M55 board | All timing, memory and energy measurements. Reference: Alif E8 on the E8-AK board. | 0.1 |
+| Zephyr on the Alif E8 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 |
+| FreeRTOS | Same engine behind the port interface of section 14. | Later |
+
+### Startup and admission
+
+At boot the host supplies a static aligned arena, board services and an app catalog. For each app the engine checks image bounds and compatibility, intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
+
+### Trust model
+
+Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed.
+
+## 4 Language
+
+The language starts from the Standard ML core [L1] and keeps its syntax where it fits. It is a dialect with a small Basis. The differences below are deliberate.
+
+```sml
+signature COUNTER =
+sig
+  type t
+  val create : unit -> t
+  val record : t -> u32 -> unit
+  val value  : t -> u32
+end
+
+structure Counter :> COUNTER =
+struct
+  type t = u32 ref
+  fun create () = ref 0w0
+  fun record c n = c := U32.addWrap (!c, n)
+  fun value c = !c
+end
+```
+
+### Differences from Standard ML '97
+
+| | Items |
+|---|---|
+| Added | Sized integer types. The `result` datatype in the initial basis. `region` blocks, `at` placement and the `local` type qualifier (section 5). Bit syntax `<<…>>` and `parse` (section 7). Function annotations `@noheap`, `@noalloc`, `@nosuspend`. Processes and typed mailboxes in the Basis (section 12). |
+| Removed | Exceptions (`exception`, `raise`, `handle`). Polymorphic equality and equality type variables. `real`. `abstype`. Functors and sharing constraints (later). User fixity declarations (later). |
+| Changed | `int` is 32-bit and overflow is a fault. `=` and `<>` apply to scalars and nullary enums only. A non-exhaustive match is a build error. `<<` and `>>` are tokens; shifts are named functions. Record field selectors need a statically known record type. A top-level `val` binds a constant. |
+
+### Static and dynamic rules
+
+- Call by value. Operands and fields are evaluated left to right.
+- Hindley–Milner inference with the SML value restriction, let polymorphism and monomorphic recursion inside a recursive group. Arithmetic operators are overloaded over the integer types and default to `int`. A numeric overload that stays ambiguous needs an annotation.
+- Algebraic datatypes, tuples, closed records, lists, pattern matching, first-class functions, ref cells, mutable arrays and fixed byte buffers. A match subject is evaluated once and the first successful clause wins. Guards are not part of the language; use `if` in the clause body. Redundant clauses are reported.
+- Functions are curried as in SML. A call that supplies every argument of a known function compiles to a direct multi-argument call. A partial application allocates a closure in the heap by default, and `@noheap` reports it. To place the closure in a region, it is written as a `fn` with `at r` (section 5).
+- Structures, signatures and opaque ascription are elaborated statically and leave no runtime trace. Abstract types hide the constructors of grants, buffers and views, so an app cannot forge them.
+- Deep equality and ordering on variable-sized data are named library routines that charge fuel as they traverse. An apparently constant `=` therefore never hides an unbounded traversal.
+- A top-level `val` binds a constant expression: literals, constructors, tuples, records and byte-string literals over other constants, and functions. Constants live in the image. There is no mutable global state. A process creates its state and passes it along its loop, as an Erlang process does.
+- There are no first-class continuations, GADTs, dynamic field lookup, reflection, finalizers or implicit lazy evaluation.
+
+### Failure model
+
+Expected failures are values. `option` and `('ok, 'err) result` with `Ok` and `Err` carry them, and resource operations return `Busy`, `Timeout`, `TooLarge`, `Full`, `Closed` or `Stale` as appropriate. A handle that has gone stale or been revoked is an ordinary error, because recovering a device is normal operation.
+
+Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It stops the process, records a report and hands control to the supervisor policy of section 12, which may restart the process or its whole app. This is Erlang's "let it crash" discipline.
+
+| Fault | Raised when |
+|---|---|
+| `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1 and a shift count outside the width. |
+| `DivideByZero` | Zero divisor |
+| `Bounds` | Index or slice outside an array, buffer or view |
+| `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
+| `HeapLimit` | Live data plus the request exceeds the heap space after a collection |
+| `ObjectTooLarge` | A heap object would exceed the object size cap (section 6) |
+| `StackLimit` | A call needs more frame stack than the process reservation |
+| `LoanExpired` | A loaned buffer was held past its host deadline |
+| `Quota` | A fixed table (timers, pending requests) is exhausted by an operation with no error result |
+
+### Numbers
+
+| Source type | Representation and operations |
+|---|---|
+| `int`, `i32` | The same signed 32-bit type. Addition, subtraction, multiplication and negation are checked. Overflow is a fault. |
+| `u8 u16 u32`, `i8 i16` | One canonical zero- or sign-extended slot. Packed in specialized arrays. No implicit mixed-width arithmetic. Unsigned arithmetic is modular. Checked and saturating variants are named. |
+| `word`, `byte` | Aliases of `u32` and `u8`. Decimal literals default to `int`, `0w` literals to `word`. The expected type may narrow a literal that fits. |
+| `u64 i64` | Two consecutive slots, low word first. Required for host timestamps. Addition, subtraction, comparison and conversion are instructions. Multiplication and division are helper routines with their own charge. |
+| `bool` | Canonical 0 or 1. Never interpreted as a reference. |
+| `unit` | One value and no slots (section 6). |
+| `f32` | Later. An optional IEEE binary32 profile behind an image feature bit. |
+
+`quot` and `rem` truncate toward zero. `div` and `mod` floor. Shift counts that are negative or not less than the width are rejected at compile time when constant and fault otherwise. Conversions follow one naming rule in every integer structure: `toU16` and its siblings return `option`, `fromInt` faults with `Overflow` when the value does not fit, and `truncate` keeps the low bits and is the only way to drop high bits. The C implementation performs wrapping arithmetic on unsigned types and tests before any operation that would be undefined in C.
+
+### Effect annotations
+
+The compiler infers a conservative effect summary for every function and closure after lowering, when boxing, closure conversion and instrumentation have made every allocation visible. Summaries join over all possible callees until stable. An annotation is a build-time obligation on that summary.
+
+```sml
+@noalloc @nosuspend
+fun filter (sample : u16, previous : u16) : u16 =
+  U16.fromAverage4 (sample, previous, previous, previous)
+```
+
+| Annotation | Obligation |
+|---|---|
+| `@noheap` | No collected allocation, including hidden closures and temporary boxes. Region allocation is permitted. |
+| `@noalloc` | Also no region allocation, pool acquisition, process creation or implicit copy into new storage. Fixed frame use is reported separately. |
+| `@nosuspend` | No `receive`, which is the only operation that waits. Fuel preemption remains possible. |
+
+A violation prints the path, for example `rx → decode → List.map → cons allocates on the heap`. An import with no declared summary counts as the worst case.
+
+`@bounded(n)`, a proved maximum fuel cost, is later work. Its first form covers only functions whose call graph is acyclic and whose primitives have constant cost. Even then a fuel bound is a bound on logical work under declared primitive costs, never a proof of cycles or interrupt latency. [T3] [T4]
+
+### Hardware access
+
+No integer in a program becomes an address. Every hardware effect goes through an import generated from the board manifest (section 13). There are two kinds: native operations written in C, and, for simple registers, accessors that the build generates from a reviewed register description. Time-critical interrupt handling and bus arbitration stay in native drivers. Wire records never use C bitfields, native struct padding or unaligned pointer casts.
+
+### Basis
+
+Release 0.1 provides `Int`, `U8` to `U64`, `I8` to `I64`, `Fixed.Q15`, `Fixed.Q31`, `Bool`, `Option`, `Result`, `List`, `Array`, `Bytes`, `Bits`, `Buffer`, `CRC`, `Time`, `Timer`, `Process`, `Service`, `Store` and `Log`, plus the structures generated from the board manifest and the app manifest. `Vector` and `Ring` follow later.
+
+`Result` and `Option` have the usual combinators (`map`, `bind`, `mapErr`, `withDefault`). The compiler inlines them, so they add no closure and are usable on `@noheap` paths; a use that would allocate is reported like any other. Fixed-point types define saturating addition and subtraction, widening multiplication, multiply-accumulate, explicit rounding modes and saturating narrowing, with reference vectors for the boundary values: Q15 −1 times −1 saturates to the largest positive value.
+
+Text is immutable validated UTF-8. Byte strings are a separate type, and indexing bytes never invokes Unicode processing. Formatting and Unicode tables link only on demand.
+
+Elapsed durations and absolute monotonic instants are distinct abstract types. A timer delivers a message to its owner's mailbox (section 12). A periodic timer coalesces missed ticks and reports the count (section 12). That is the only policy in 0.1. A periodic timer advances from the scheduled deadline, not from the wakeup time, so it does not drift.
+
+## 5 Regions and locality
+
+**A region is a bounded scope with one reclamation point.** Each process has a private contiguous scratch reservation that is used as a stack of regions. Entering a region saves the bump offset and installs a checked ceiling. Leaving restores the offset. Nothing is traced or finalized on exit. [M1] [M2] [M4]
+
+```sml
+fun summarize input =
+  region r limit 512 in
+    let
+      val tmp = Array.newIn (r, 16, 0w0 : u32)
+      val _ = Histogram.fill (tmp, input)
+    in
+      Histogram.maximum tmp
+    end
+  end
+```
+
+The result is a scalar. `tmp` dies on exit. An array of 16 words occupies 68 bytes including its header. `limit` is an upper bound in bytes, including headers and padding. It reserves nothing. A nested region takes the minimum of its parent's ceiling and its own. A process has a fixed number of region marks, 16 in 0.1 as an engine configuration value, and opening one more is a `RegionLimit` fault.
+
+This section states the rules in prose. Their normative form is the Strata specification `spec/locality` (section 18), which derives the verdicts below from flow facts about a program and is the reference that the compiler's checker is tested against. It does not yet check that the facts describe the whole program, and it does not yet specify provenance by component. Both belong to the locality gate (section 20).
+
+### Placing an allocation
+
+An allocation goes to the collected heap unless the source says otherwise. There are two ways to say otherwise.
+
+- `e at r`, where `e` builds an object, allocates that object in region `r`. Objects are built by applying a constructor of a boxed datatype, by `ref`, by a `fn` expression and by a bit builder. A tuple or record is not an object (section 6), so `at` on one is an error that says so. To place a group of values, declare a datatype for it.
+- A library function whose name ends in `In` takes a region as its first argument and allocates its result there, for example `Array.newIn (r, n, init)` and `Bytes.copyIn (r, view)`.
+
+**The innermost rule.** The region named in an allocation must be the innermost region open at that point. Inside a function body that is either the nearest enclosing `region` block of that same body or, when the body has no block open at that point, the function's region parameter. The body of a `fn` is a function body of its own and does not see the regions of the function that contains it. A region passed in a call must be the caller's innermost region by the same rule, and a function has at most one region parameter. It follows that every local value a function receives lives in the region it was handed or in an older one, so an object allocated in the region parameter may hold any local argument. The rule is checked statically. It exists because scratch is one bump stack: an object placed in an outer region while an inner region is open would sit above the inner mark and be freed with it.
+
+**A region is not a value.** A name of type `region` is a compile-time capability with no runtime representation. It cannot be stored, returned, or captured by any closure, whether the closure lives in the heap or in a region. A closure that needs to allocate takes a region parameter and is handed the caller's innermost region at each call. Without this ban a closure created under an outer region could be called while an inner region is open and would allocate above the inner mark. A partial application is a closure like any other. For `fun copy r x = …`, the expression `copy r` would capture `r` and is rejected, whether or not an optimizer could remove the closure. `choose tmp` with a region value `tmp` is a heap closure and is rejected too, unless it is written as a `fn` with `at r`. A type variable is never instantiated with `region`.
+
+Allocation that would pass the ceiling faults with `RegionLimit`. `tryNewIn` variants return `option` instead. A failed allocation leaves the bump offset unchanged. There is no silent fallback to the heap.
+
+### What a value may borrow from
+
+Every value of reference type has a **provenance**: the set of origins whose storage it may point into, directly or through its fields. A value with empty provenance is **global**; it reaches only the heap and the image. Scalars have no provenance.
+
+| Origin | Kind | Its storage lives |
+|---|---|---|
+| A `region` block of the current function | Strict | Until the block exits |
+| The function's region parameter | Strict | At least as long as the call |
+| A parameter marked `local`, including a loaned buffer | Strict | At least as long as the call |
+| An unmarked parameter | Open | At least as long as the call |
+| The environment of the closure being executed | Open | At least as long as the call |
+
+Every parameter is an origin, so that a summary can say which arguments a result points into. The origins are of two kinds. A value with a **strict** origin in its provenance is **local**. An **open** origin stands for something the caller supplies, which may be global or local, so inside the function the value is as global as the argument turns out to be.
+
+Several operations need a global value: storing into the heap or into any mutable field, capture by a heap closure, and passing to a parameter that is retained. Given a local value, such an operation is rejected. Given a value whose provenance holds only open origins, it is allowed, and the function's summary records that it **retains** those parameters, or the environment. A caller may then pass only global arguments there. A `local` mark on a parameter of a function definition makes the parameter strict, and so is a promise that the compiler checks against the body: the function does not retain that argument.
+
+The invariant that the rules maintain: **every reference reachable through a live value denotes storage that outlives every permitted use of that value.**
+
+Provenance is tracked for each component of a tuple or record, at any depth, because those are aggregates and never objects (section 6). Binding `(a, b)` to a name and projecting the first component again gives exactly the provenance of `a`. A function whose parameter is a tuple or record has one parameter position for each component, however the argument is written at the call. A datatype value, flat or boxed, is one value: it has the union of the provenances of its fields, and a field taken from it has the provenance of the whole. Where control-flow paths join, the provenances are united, component by component.
+
+1. **Allocation.** A value built `at r` or returned by an `…In (r, …)` call has the origin of `r` together with the provenance of every part stored in it. An object allocated in the heap may contain global values only.
+2. **Closures.** A closure has the provenance of everything it captures, plus the origin of `r` if it is built `at r`. A heap closure captures global values only. The summary of a closure's body says whether a call may retain something from the environment. If it may, every capture must be global wherever the closure is built. Otherwise `(fn () => cell := tmp) at r` could be passed to a parameter that promises not to retain it, and would still store `tmp` in the heap when called. A recursive closure built in a region captures itself, so its body can retain nothing from its environment; that is conservative and accepted for 0.1.
+3. **Direct calls.** The compiler infers a summary for every function, as a fixpoint over the whole program. The summary says, for each parameter and for the environment, whether the function may **retain** it, in the sense just defined. It also gives the **borrow set** of the result: the parameters, the environment and the region parameter that the result may point into. A local argument may be passed only to a parameter that is not retained. The result of a call has the provenances of the arguments in the borrow set, where the environment stands for what the called closure captured, a recursive closure counting itself among its captures, and the region parameter for the region passed. So a call of `(fn () => banner) at r` with a global `banner` gives a global result.
+4. **Indirect calls.** A function type carries `local` marks on its parameters and its result. A call through a value of that type treats the marked parameters as not retained, and a `local` result as borrowing from every local argument, from the closure itself and from the region argument. A function may be used at a function type only when its summary is at least as strict: it retains no parameter that the type marks `local`, and if its result can borrow from a parameter that the type marks `local`, from the environment of a region closure that holds a local value or a value with an open origin, or from the region parameter, the type marks the result `local`. A heap closure's captures are global already, the enclosing function having retained them, so `fun const x = fn () => x` fits `unit -> bytes`. A parameter that the type leaves unmarked receives global values only, so a result that borrows from it is still global: `fn x => x` fits `bytes -> bytes`. So a function that accepts local arguments can stand in for one that expects global arguments, and never the reverse. A `fn` expression takes its marks from the type expected of it and is checked against them. Between two function types that already carry marks, the marks must be equal in 0.1. A `fn` bound to a name with no expected type is known code, and each call of it is a direct call under rule 3. Marks are compared at every depth of a type: a function type inside a datatype field, a tuple, an `option`, a ref, an array or another function type must match exactly. The comparison is made wherever a value enters or leaves such a type: at constructor application and pattern matching, at stores and loads of refs and arrays, at the instantiation of a polymorphic binding, and at ascription. So `Thunk f` is rejected when `Thunk` carries `unit -> bytes` and `f` returns a region value.
+5. **Leaving a scope.** The result of a `region` block must not have that block in its provenance. An escape is reported once for each block that the value borrows from and would outlive. The language has no exceptions, so a block is left only through its result or by a fault, and a fault ends the process with all its regions. The result of a function may have only parameters, the environment and the region parameter in its provenance, and those become its borrow set.
+6. **Mutation.** A mutable field, that is an array element or the contents of a ref, holds global values only, wherever the object lives. This rule, not rule 1, decides what a ref or an array may hold: `ref v at r` needs a global `v`. Comparing origins would not make a weaker rule sound: two local parameters can have different lifetimes in the caller.
+7. **Sending.** A local value may be sent. `send` copies it in one atomic step (section 12).
+8. **Types and signatures.** Polymorphic functions are checked on each monomorphic instance. A signature used for opaque ascription states the `local` marks, and an unmarked parameter is taken as retained and an unmarked result as global. Ascription checks the implementation's summary against the marks by the rule for indirect calls. Marks cannot say that a result lives in the region argument without also borrowing from the other local arguments, so a call through a signature is conservative on that point. The Basis `…In` functions are allocation sites that the compiler knows, with exact summaries. A notation for summaries in signatures is later work.
+
+```sml
+val fill    : local u32 array * local bytes -> unit      (* neither argument is retained *)
+val newIn   : region * int * 'a -> local 'a array        (* result lives in the given region *)
+val slice   : local bytes * int * int -> local bytes     (* result borrows from the argument *)
+```
+
+| Program | Verdict |
+|---|---|
+| A region object points at a heap object | Allowed. The collector traces that field. |
+| A heap ref or heap closure retains a region object | Rejected, including through arrays and abstract functions. |
+| An inner object points at an object of an enclosing region | Allowed. The reverse cannot be constructed. |
+| A region block returns a slice of its own allocation | Rejected. Copy first. |
+| `first (outer, tmp)` returns its first argument, and `tmp` is in the current region | Allowed to leave the region: the borrow set of `first` is its first parameter only. |
+| A closure built in a region captures a region value and returns it when called with an older argument | Rejected: the result borrows from what the closure captured, which belongs to the region. |
+| A closure captures the name of a region | Rejected. |
+| A loan callback returns a slice of the loaned frame | Rejected: every loan interface gives its callback a global result. |
+| A local value is stored into an array, in any region | Rejected. Store an offset into a retained owner instead. |
+| A local value is sent in a message | Allowed. The message is a copy. |
+
+A violation is reported with the origin of the value, the operation that retains it and a suggested copy destination.
+
+**No implicit promotion.** `Bytes.copyHeap view` and `Bytes.copyIn (r, view)` name the destination and pay for the copy. 0.1 copies flat data only.
+
+### A loan is a region
+
+A loan is a buffer borrowed from a driver or a pool for the duration of one callback. The VM implements it as a region that the program did not write (section 13): it opens a region, places a small loan descriptor in it, calls the callback with a view whose owner is that descriptor, leaves the region, and returns the buffer.
+
+The lifetime of a loan therefore follows from the rules above with nothing added. The loaned view is a local parameter of the callback. Every loan interface declares a callback whose result is global or scalar, so by rule 4 a callback that returns something borrowed from the loan does not fit the interface. By rule 6 nothing borrowed from it is stored in an older object. By the innermost rule everything the callback allocates in scratch lies above the loan's mark and is released with it. What it allocates in the heap holds global values only, and so nothing of the loan. A loan callback must also be `@nosuspend`, which is a separate obligation checked from its effect summary.
+
+### Tail calls and loops
+
+A call inside a `region` block is not a tail call, because the block must still be left.
+
+- **Build error.** A cycle of direct calls in which the recursive call is the last thing a `region` block does, and the block is the last thing the function does, directly or through further blocks that are each last, keeps one more region open for every iteration. The compiler rejects it and prints the rewrite: end the block, then call. The rule is syntactic. It also rejects a recursion of this shape that would have ended, and it does not see one written any other way.
+- **Warning.** A tail call that passes the function's own region parameter is a proper tail call, but its allocations accumulate in the caller's region. The compiler warns when a recursive cycle allocates in a region parameter.
+- **Standard loop.** `Process.serve (mailbox, state, handler)` receives one message at a time, opens one region per message, passes it to `handler` and carries the returned state, which must be global, into the next iteration. It is the recommended shape of a process and it cannot leak a region.
+
+A proper tail call never becomes growing recursion silently. The build error covers cycles of direct calls. Recursion through a function value, and recursion inside a `region` block that is not a tail call, are not found statically. They end in a `RegionLimit` fault when the region marks are used up, or in `StackLimit`.
+
+### Waiting, preemption and retention
+
+Fuel preemption may interrupt any scope. The regions and everything in them stay with the paused process.
+
+A process may wait in `receive` while regions are open. Its scratch is private and simply stays reserved. Two consequences are part of the memory model:
+
+- The collector treats every object in an open region as live. A heap object that is referenced only from a dead scratch object stays allocated until the region exits. The compiler warns when a `receive` can be reached with a region open that holds heap references, and the profiler reports the heap bytes retained through each region and allocation site.
+- A process that is waiting is not collected. Its heap is collected only after it resumes and reaches a collection point of its own (section 6).
+
+A process cannot wait while it holds a loan, because loan callbacks are `@nosuspend`.
+
+### Resource faults are outside the reference semantics
+
+`RegionLimit`, `HeapLimit`, `StackLimit` and `ObjectTooLarge` depend on what the compiler removed and how it laid data out. The reference evaluator (section 8) therefore runs without resource limits. The differential contract is that the VM either agrees with the evaluator on results, output and language faults, or stops earlier with a resource fault. It never produces a different result. An operation whose result depends on a resource, such as `tryNewIn`, a `send` that returns `Full` or a `spawn` that returns `NoSlot`, is an input to the evaluator, taken from the recorded run of the VM.
+
+Resource behaviour is tested against the compiler's own report. An explicit `at r` or `…In` allocation is never removed by the 0.1 compiler, so the bytes a region uses are exactly the documented sizes of its explicit allocations, and the report states them.
+
+### Placement report
+
+Every build lists each allocation site with its destination, static size where known, provenance and the reason for the choice. This is the "explain why" of section 1.
+
+Later: the compiler places a heap allocation in the enclosing region automatically when it can prove the value does not escape and its size and count are bounded. A mutable region object that may hold references provably older than itself, and borrow sets written in signatures, are considered if the rules above prove too restrictive in practice.
+
+## 6 Values, objects and collection
+
+### Slots
+
+Frames hold unboxed machine scalars in typed 32-bit slots. The compiler monomorphizes polymorphic functions and then merges functions whose code and layouts are identical. Integers keep their full width, with no tag bits. The compiler knows which slots hold references, and the collector never guesses.
+
+Several kinds of value occupy more than one slot: `u64` and `i64` (two slots), views (three slots), flat datatypes, and tuples and records. A tuple or record is an aggregate of its parts and not an object. In a frame it is spread over their slots, and inside an object its slots are stored in line. Tuple components are in position order and record fields in label order, numeric labels by value before the others by byte comparison, so one record type has one layout. `unit` occupies no slot. The only objects are boxed datatypes, refs, arrays, byte strings and closures.
+
+### Representation of datatypes
+
+The representation of every datatype follows from one algorithm, applied to the monomorphic datatype declarations in dependency order. A recursive datatype must be regular: a declaration such as `datatype 'a t = Stop | More of ('a * 'a) t`, whose instances never close, is rejected. Its normative form is the Strata specification `spec/layout`, which also holds the layout vectors.
+
+1. A datatype that takes part in a recursive cycle is **boxed**. A cycle runs through constructor payloads, tuples and records. An occurrence under `ref`, an array or a function type is already a reference and makes no cycle. An instance of `option` is never boxed by this step, and every cycle contains some other datatype, because `option` cannot be recursive by itself. It is represented by the later steps, so in `datatype node = Node of u32 * node option` the type `node` is boxed and `node option` is a nullable reference.
+2. Otherwise each constructor's payload is expanded into slots: a scalar is one slot, a reference one slot, a 64-bit integer two, a view three, `unit` none, and a tuple, record or flat datatype contributes its own slots in order, a nested tag slot included. A constructor whose payload has no slots counts as nullary.
+3. The datatype is **flat** when no payload needs more than three slots and every slot position holds the same kind, scalar or reference, under every constructor that uses it. No slot is reordered to make this true.
+4. A flat datatype is a tag slot followed by as many payload slots as its widest constructor. The tag is slot 0 and the payload starts at slot 1. A flat datatype with one constructor has no tag slot: it is represented exactly as its payload, nullability included, and occupies no slot when that constructor is nullary. Constructing a value writes every slot: slots a constructor does not use are zero if scalar and null if reference. The collector treats reference slots of a flat datatype as nullable.
+5. Two cases use one slot. A datatype with two or more constructors, all nullary, is a scalar. `option` of a type represented as one non-nullable reference is a nullable reference, with null for `NONE`. Only `option` is treated this way: a user datatype of the same form is a tag and a reference, and so is `option` of a nullable reference.
+6. Every other datatype is boxed: an object in the heap or a region, with image singletons for its nullary constructors.
+7. Constructors are numbered from zero in declaration order. That number is the tag of a flat datatype, the value of a scalar one and the tag in the shape of a boxed one.
+
+Flatness is a property of the representation, not of the type. An abstract type is represented as its implementation is.
+
+| Datatype | Representation |
+|---|---|
+| `u32 option` | Flat: tag, scalar |
+| `(unit, sendError) result` | Flat: tag, scalar |
+| `Left of u32` or `Right of u32 * u32` | Flat: tag, scalar, scalar |
+| `Data of bytes` or `Retry of bytes` | Flat: tag, reference, scalar, scalar |
+| `Empty` or `Pair of bytes * u32` | Boxed: four payload slots |
+| `Value of bytes` or `Error of u32` | Boxed: position 1 is a reference under one constructor and a scalar under the other |
+| `End` or `Next of c`, defining `c` | Boxed: recursive |
+| `Node of u32 * node option`, defining `node` | `node` is boxed, `node option` is a nullable reference |
+| `u32 option option` | Flat: tag, tag, scalar |
+| `Span of u64 * u64` or `Point of u32` | Boxed: four payload slots, although every field is a scalar |
+
+### References and views
+
+A managed reference is a 32-bit byte offset, a multiple of four.
+
+| Bit 31 | Base |
+|---|---|
+| 0 | The process's own memory block, which contains its heap pair, frame stack and scratch. The collector and debug checks tell heap from scratch by range. |
+| 1 | The image constant segment. References inside it must stay inside it. |
+
+Offset zero is reserved in both, and the all-zero word is null. Null appears only in slots declared nullable. Offsets keep the object layout identical on 32-bit devices and 64-bit hosts and make images position independent. Whatever its value, a reference cannot denote another process's memory. A process block is physically contiguous in 0.1 (section 14).
+
+A **view** is an owner reference, a bit offset and a bit length. The owner is always a managed reference to an object, and the object's shape says how its bytes are reached:
+
+| Owner | Bytes are |
+|---|---|
+| Byte object in the heap or a region | In the object |
+| Byte constant | In the image |
+| Loan descriptor, in the region the loan opened | In a pool block. The descriptor holds the block index, its generation and its length. Every instruction that reads through it checks the generation first. |
+
+A view's logical value is given by its offset and length. The bits around it in the owner are not part of it, and every consumer masks them. Only an independently owned bit string has zero padding in its last byte. Host handles are a distinct non-reference slot type. No raw C pointer into a movable object survives a point at which the process can be stopped.
+
+### Object layout
+
+A normal header has bit 31 clear, a 15-bit shape ID in bits 30…16 and the payload size in words in bits 15…0. A forwarded heap header has bit 31 set and the new offset in bits 30…0. A shape table entry gives the tag, mutability, payload layout and either a reference bitmap or an array element description. The bitmap has one bit per payload word. Counting payload words from zero, word *i* has bit *i* mod 32 of bitmap word *i* div 32, set where it holds a reference. A shape of *n* payload words has ⌈*n*/32⌉ bitmap words, eight for the largest object. A packed variable-length object carries one extra payload word with its logical element count, and so does an array whose elements occupy no slot. Objects are four-byte aligned. Size arithmetic is checked. A list cell with one scalar and one link occupies 12 bytes.
+
+A heap object has at most 256 payload words, so that copying one is a bounded amount of work. The count word of a packed object is part of the payload, so a heap byte string holds at most 1,020 bytes. A request for a larger heap object is rejected at compile time when its size is static and is otherwise an `ObjectTooLarge` fault, raised before any collection is attempted. `tryCopyHeap` and the other checked variants return `option`. Larger data belongs in pool blocks or regions. The cap of 256 payload words applies to every object that has a reference bitmap, wherever it lives. An array or a byte string in a region or in the image is described by its element, not by a bitmap, and may be as large as the 16-bit size field allows. A heap space may be smaller than the largest heap object; an allocation that does not fit it is a `HeapLimit` fault.
+
+### Memory is always well formed
+
+At every point where the engine can stop a process, the heap up to its free offset and the scratch up to its bump offset are each a sequence of complete objects: every object has a valid header, and every reference field is null or valid. Four rules establish this.
+
+- A small object, of at most 12 words, is created in one step. Its header and all its fields are written before the instruction ends.
+- A larger object is **under construction** until it is complete. Its storage is taken from the reservation but lies beyond the free offset, or beyond the bump offset in a region, so nothing that walks memory sees it. The creating instruction initializes it in chunks of 12 words and keeps its progress in scalar frame slots. Its last chunk also advances the offset, and that is the moment the object exists. No other instruction of the process runs in between, and a process that ends first leaves nothing behind. An array is initialized with its initial value, or with zero or null when it has none. An array of a non-nullable reference type always has one.
+- A builder reserves an object of its exact final size before it writes anything. The object is pointer-free, so it is complete from the start even though its bytes are not final.
+- A resumable instruction keeps its progress in scalar frame slots and its references in typed reference slots of its frame. The root maps list those slots wherever a collection is possible (below). No hidden continuation holds a managed reference.
+
+### Collection points and root maps
+
+Allocation is two steps. `RESERVE n` makes sure that n words are available in the active space and starts a collection if they are not. It is the only instruction at which a collection can start. The allocations that follow take from the reservation and cannot fail. The compiler emits one reservation for each straight-line group of allocations. An instruction whose need depends on data computes the need first and reserves before it creates anything: an array of computed length from its length, and `receive` from the item at the head of its mailbox.
+
+A reservation belongs to the frame that made it. It ends at the next call, wait, scoped call or `RESERVE` of that frame. The compiler puts none of these inside a group, and the verifier checks that every allocation is covered by a reservation that is still open.
+
+So when a collection starts, the top frame of the process is at a `RESERVE` and every frame below it is suspended at a call. Root maps exist for exactly those two kinds of place, and they are separate tables. A map is keyed by function, PC and kind, where the kind is *reservation* or *suspended call*. One PC can need both. When a `CALL` is followed directly by a `RESERVE`, the PC of the `RESERVE` is also the continuation of the call. As a continuation, its map leaves out the result slots of the call, which are not yet written. As a reservation, its map includes them. A map lists the live reference slots, and dead slots are omitted so that they cannot keep objects alive.
+
+The environment of the running closure is in the hidden slot of its frame. That slot is live for the whole activation, so every map of a closure's function includes it. The interpreter may cache it, and reloads the cache after a collection, a return and a tail call.
+
+### Collection
+
+The first collector is a Cheney copying collector [M3] per process. It compacts, needs no write barrier because the process does not run while it is collected, and costs a second semispace. Heaps are small because each belongs to one process. Every other process, including those of the same app, runs between collector slices. [M5] [M6]
+
+1. **Start.** At a failing `RESERVE` the VM keeps the PC there and marks the process as collecting. The process spends its turns collecting until the collection ends. Messages for it stay in its mailbox.
+2. **Roots.** Enumerate the process's frames using the root maps, and every object in its open regions. Scratch is walked linearly by header. Image references and references to loan descriptors are left alone. Region-to-region references need no action because scratch does not move.
+3. **Evacuate.** For each root or scanned field that refers to an object in the old space: if the object is already forwarded, store the new offset in the referring slot. Otherwise copy the object in chunks to the free offset of the new space, where it is under construction in the sense defined above. Then advance the free offset, then install the forwarding header, and only then store the new offset in the referring slot. Each of these is a recorded sub-step. The old copy stays intact until the forwarding header is written, so stopping between chunks is safe.
+4. **Scan.** Scan the new space breadth-first, evacuating from each reference field, until the scan offset meets the free offset.
+5. **Finish.** Flip the active space and retry the reservation once. If live data plus the request still exceeds the space, raise `HeapLimit`. Never collect twice with no progress in between. Ending a process mid-collection discards both spaces without visiting any object.
+
+The collector is an explicit state machine, and its whole state is kept between slices:
+
+| State | Content |
+|---|---|
+| Phase | Roots, scan, or finish |
+| Root cursor | Frame, map entry and slot, or scratch offset and field |
+| Scan and free offsets | In the new space |
+| Field index | Inside the object being scanned |
+| Evacuation in progress | Source offset, destination offset, size, words copied, and the location of the referring slot |
+
+A step copies or scans at most 16 words, or visits at most 8 roots that need no copying. A root that needs an object copied starts an evacuation, and the copying is charged as copy steps of its own. Empty frames, pointer-free objects and root-list traversal are all charged. A pointer-free payload is not traced, but copying it costs fuel. Tests stop the collector after every transition, including the last chunk before the forwarding header is written.
+
+The host holds no managed references in 0.1. Packet payloads and DMA buffers live outside the heap, and external resources belong to host tables keyed by handles. There is no root registration interface and there are no finalizers.
+
+A closed region leaves the root set in constant time. An open region keeps heap objects alive through dead scratch objects until it exits (section 5). If the profiler shows this matters, the remedy is a separate pointer-free scratch range, which is also the cheapest storage for packet and numeric work and is the first collector extension to evaluate. A nonmoving allocator becomes a candidate when peak live data makes the second semispace too expensive (later).
+
+## 7 Binary data
+
+Wire formats are written with Erlang-style segment notation inside ordinary patterns and constructors. Widths and byte order are visible in the source. Compared with Erlang, SMLMicro checks construction ranges and deliberately limits variable widths. [B1] [B2] [B3]
+
+### Syntax
+
+```text
+binary   ::= "<<" [segment {"," segment}] ">>"
+segment  ::= term ":" format
+format   ::= ("u" | "i") width ["be" | "le"]
+           | "bytes(" size ["max" constant] ")" | "bits(" size ["max" constant] ")"
+           | "bytes" | "bits" | "pad(" size ")"
+term     ::= binder | "_" | literal | "(" expression ")"
+```
+
+A pattern term is a binder, a wildcard or a literal. A builder term is a variable, a literal or a parenthesized expression. A size is a pure, bounded expression over earlier numeric binders, constants and checked arithmetic. Forward references, underflow, overflow, negative sizes and sizes over the app's limits are rejected. Builder expressions are evaluated once, in source order.
+
+| Form | Wire semantics |
+|---|---|
+| `x:u3`, `y:i13` | Bits are taken from bit 7 down to bit 0 of each byte, most significant first. Signed fields are two's complement. The binder gets the smallest containing type among 8, 16, 32 and 64 bits. |
+| `n:u16be`, `t:i16le` | Constant width from 1 to 64. Big endian is the default. Little endian requires a multiple of 8 bits and a byte-aligned cursor. A layout whose alignment cannot be decided statically is checked at run time and fails the match. |
+| `p:bytes(n)` | Requires byte alignment and borrows exactly n bytes as a view. `p:bits(n)` permits any bit offset. `max c` adds an upper bound on n that is tested before the input length. A final unsized `bytes` or `bits` field takes the remainder. |
+| `_:pad(n)` | Requires n zero bits when matching and writes zeros when building. `_:bits(n)` skips input without inspecting it. |
+| `0xA7:u8` | Matches the literal or emits the constant. An out-of-range literal is a compile error. |
+
+A pattern with no remainder field must consume the whole subject. A `bits` value records its logical bit length. An independently built bit string has zero in the unused low bits of its last byte; a view is defined by its offset and length alone (section 6). Converting bits to bytes requires exact alignment or explicit padding. Binary floats, UTF segments, variable-width integer codecs and implicit native endianness are outside 0.1.
+
+### Matching a complete value
+
+In a `case`, short input, a failed literal, an invalid length and trailing input each reject the current clause. The cursor returns to the start and the next clause is tried. Matching has no side effects: a failed clause consumes nothing, allocates nothing and exposes no bindings. Running out of fuel pauses a match. It never selects another clause.
+
+### Parsing a prefix
+
+A stream needs a different interface, because "not enough bytes yet" is not the same as "wrong". `parse` checks one layout against the front of a view and distinguishes three outcomes.
+
+```sml
+parse input of
+  Done (<<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
+          body:bytes(n max 512)>>, used) => deliver (flags, t, body, used)
+| Need bits                             => wait bits
+| Bad (reason, offset)                  => resync (reason, offset)
+```
+
+`Done` binds the fields and the number of bits consumed. `Need` gives the deficit in bits to the next boundary the parser can know about; it can grow once a length field arrives. `Bad` gives a reason (`Literal`, `Length`, `Padding` or `Alignment`) and the bit offset of the earliest definitive error. No result object is built: the three arms are continuations.
+
+- Each field is checked as soon as enough input exists. A length over its `max` is rejected at once, before any body byte is awaited.
+- A fixed field reports a deficit to its end before its literal is tested. A dynamic count is validated against its `max` first and against the remaining input second.
+- A completed zero-length payload still consumes its header. A repeating parser that makes no progress is rejected.
+- `parse` reads an immutable view and commits nothing. `used` tells the caller how far the layout reached. A transport has explicit operations to commit, retry or discard its input, and the caller decides when to use them.
+
+For several formats, dispatch on an unambiguous prefix first. If an earlier format needs more bytes, a later alternative does not win unless the source states a disambiguation rule. On malformed input the caller resynchronizes under a byte and work budget. The same untrusted suffix is never rescanned without charge.
+
+### Fragmented input
+
+Contiguous input is a read-only view. For fragmented input the transport provides a bounded ring or a two-span cursor of fixed capacity, and owns the buffered bytes until commit. A refill may change physical addresses, so the parser saves offsets and state, never pointers. An incomplete frame is kept either by copying the needed bytes into an app-owned bounded reassembly slot before waiting or by holding a transport-owned ring reservation with an explicit timeout. A loaned view never crosses a `receive` (section 5).
+
+### Lowering
+
+A match works on a base, a logical length and a bit cursor. The managed owner of the input stays in its typed reference slot. The offset of the base, the length and the cursor are in scalar slots. Before a byte read the generated code checks `pos <= end` and then `n <= (end - pos) / 8`. Adjacent fixed-width checks are combined when diagnostics and the staged `Need` behaviour are preserved. Constant tags compile into a decision tree [L2]. Rollback restores saved scalar cursors. A view is created only if it is used. No list, boxed integer or sub-binary object is created per field. An aligned load may use `memcpy` and a byte reversal. A read never goes past the owner's buffer, even when the next memory happens to be mapped.
+
+### Construction
+
+Every builder names its destination.
+
+- `Bytes.buildIn (r, <<…>>)` builds a byte-aligned value in region `r`. `Bits.buildIn` accepts lengths that are not whole bytes. `Bytes.buildHeap` makes an immutable heap copy that may escape.
+- `Buffer.buildInto (dst, <<…>>)` writes into a unique, preallocated output block and returns `Ok written` or `Err reason`. Nothing grows automatically. `Builder.append` is a separate streaming interface with explicit partial-progress semantics.
+
+All sizes use checked arithmetic. A value is range-checked before it is stored, including signed bounds, and a protocol length is never wrapped silently; `truncate` is the only opt-in for losing high bits. Mismatched explicit lengths, insufficient space, an inactive owner, an alignment failure and overlap between input and output are errors.
+
+**Atomic visibility.** Operands are evaluated into slots, owners are pinned and the whole plan is validated before `dst` is modified. Builder operands must be pure and non-blocking. On a validation error the destination is unchanged. The copy runs through a private writer token and can be resumed across fuel slices, and no reader, driver or second writer observes partial output. Length is published and ownership released once. A block left unpublished by a fault is discarded and sanitized before another app can reuse it. Physical writes are not rolled back after a hardware fault.
+
+**Ownership and retention.** A writer exists only inside the callback of a scoped operation (section 13), so no stale alias of it can write later. A heap view keeps its whole heap owner alive, so the profiler reports retained size as well as slice size, and the compiler warns when a small escaping slice would retain a large owner. For a long-lived 5-byte field of a 1 KiB frame, copy the field.
+
+A length known at compile time uses one reservation. A dynamic plan carries an exact bit count and a resumable write position. Bit packing is separate from bulk byte moves: adjacent narrow constants become shifts and masks, and contiguous payloads use a scalar loop or a library copy.
+
+### Worked example · telemetry frame
+
+The frame has a magic byte, a 3-bit protocol version, five flag bits, a 16-bit length, a signed little-endian temperature in tenths of a degree and a payload of at most 512 bytes. `Sink.fold` is a non-retaining, bounded byte consumer.
+
+```sml
+datatype status = Accepted | WrongVersion | Oversize | Invalid
+
+@noheap @nosuspend
+fun receive frame =
+  case frame of
+    <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
+      body:bytes(n)>> =>
+        if n > 512 then Oversize
+        else (Sink.fold (flags, t, body); Accepted)
+  | <<0xA7:u8, v:u3, _:bits>> =>
+        if v <> 1 then WrongVersion else Invalid
+  | _ => Invalid
+
+fun emit (dst, flags, t, data) =
+  let val n = Bytes.length data
+  in
+    if n > 512 then Err TooLarge
+    else Buffer.buildInto (dst,
+      <<0xA7:u8, 1:u3, flags:u5, (U16.fromInt n):u16be,
+        t:i16le, data:bytes(n)>>)
+  end
+```
+
+`U16.fromInt` faults outside the representable range; the preceding test makes that unreachable. `receive` matches a whole frame. The `parse` form shown earlier checks the magic after byte 1, the version after byte 2 and the length after byte 4, even when the rest is absent, which makes truncated oversized frames deterministic.
+
+| Wire bytes in hex | `parse` result |
+|---|---|
+| `A7 35 00 03 FE FF 10 20 30` | `Done`, 72 bits used. Version 1, flags 21, length 3, temperature −2. Payload begins at bit 48. |
+| `A7 35 00 03 FE FF 10` | `Need 16` |
+| `A7 35 02 01` | `Bad (Length, 16)`. 513 bytes are never requested. |
+| `A7 35 00 00 00 00 EE` | `Done`, 48 bits used, `EE` left over. The whole-frame `case` rejects the trailing byte. |
+| `A7 55` | `Bad (Literal, 8)`: the version field. |
+
+For the first row, construction emits `(1 << 5) OR 21 = 0x35`, and −2 in two's complement is `0xFFFE`, stored as `FE FF`. These vectors, and the first row split at every bit position, are conformance tests.
+
+## 8 Compiler
+
+The compiler, `smlmc`, is written in OCaml. It compiles one app at a time as a closed program: the app's modules plus the parts of the Basis it uses. Every process class of the app is compiled into the same image and shares its code.
+
+### Pipeline
+
+1. **Parse.** Tokenize and parse the module graph. Keep a source span for every segment, allocation and function. Read the board import manifest and present it as a signature.
+2. **Elaborate.** Check signatures and types, including the marks on function types, and check exhaustiveness and redundancy. The result is a typed tree.
+3. **Lower.** Monomorphize, then check locality (section 5) on the monomorphic typed program, where a diagnostic can still point at source structure. Compile patterns and bit patterns to decision trees over scalar cursors [L2] [L3]. Remove unreachable declarations, inline small wrappers, raise the arity of known functions, lift closed functions and closure-convert the rest. Flatten tuples and flat sums. Generate an encoder and a decoder for each message type. Observable evaluation order, overflow faults and ownership are preserved.
+4. **Analyse.** Convert to typed SSA blocks with explicit effects, allocation sites and fault edges. Recheck locality on the lowered program. Both locality checks can emit the facts that `spec/locality` takes as input, and both are tested against it. Fuse cursor operations and remove dominated range checks. Select tail calls before frames are laid out. Compute effect summaries and check annotations. Assign typed slots and derive root maps.
+5. **Emit.** Write the image, a listing, the placement and size reports, a source map and a build ID. Run the verifier of section 10 over the emitted bytes. Signing, if any, happens outside the compiler.
+
+Specialization and inlining are capped per app. When a cap is exceeded the compiler reports the instantiation paths and estimated bytes and fails. It never falls back to a boxed representation that would silently change allocation or timing.
+
+### Reference evaluator
+
+A separate, slow evaluator runs the typed tree with mathematical integers and explicit width checks. It shares the parser and type checker with the compiler and nothing after that. Every compiled program can be run both ways, and the two must agree under the differential contract of section 5: on results, language faults and output bytes, unless the VM stops earlier with a resource fault. The evaluator is the oracle for differential tests (section 18). It runs without resource limits (section 5) and in logical time: it models processes, mailboxes and events and is driven by the same schedule as the VM (section 11).
+
+### Development loop
+
+`smlmc build` produces an image from an app manifest. `smlmc dis` prints a listing from an image using the same opcode table as the emitter. `smlm-sim` loads a catalog of images into the POSIX host and drives it from a scripted event trace, so a session can be replayed exactly. Iteration is rebuild, reload, replay. `smlmc plan` reads the manifests of a firmware build and the board description and prints the planning report of section 16.
+
+Releases of `smlmc`, the verifier, the simulator and `smlm-inspect` are standalone binaries for the supported development hosts, with a CMake module, dependency files for incremental builds and machine-readable diagnostics. A firmware build from a release needs neither OCaml nor Ruby, because the release carries the sources generated from the specifications. A build from a checkout runs the Ruby generators.
+
+Later: a host session that keeps types and symbol IDs, links immutable snippets into a session namespace on the device and reconciles generations on disconnect. It is a development feature and is disabled in production builds.
+
+## 9 Virtual machine
+
+### A slot machine
+
+The interpreter is register-style: operands name frame-relative slots. This avoids pushing, popping and redispatching through an operand stack for each field access. The risk is larger code and more flash reads. 0.1 uses 16-bit code units and short operand forms. A compact stack encoding is a later experiment; results from desktop interpreters do not predict the M55 winner. [V1] [V2]
+
+Each function declares 1 to 256 slots, its argument and result widths, its type layout and its entry offset. Narrow instruction forms name slots 0 to 15. A `WIDE` prefix extends the indices. Operands are slots, never hardware registers. A multiword value occupies consecutive slots and does not overlap an unrelated live slot. No C recursion implements a SMLMicro call.
+
+The instruction set is defined once, in the Strata specification `spec/isa`, which lists each opcode's number, mnemonic, operand form, the fuel cost of each of its paths, and whether it is a collection point. Today it holds the sixteen instructions of the first interpreter slice; each later family is added there before it is implemented. The interpreter's dispatch enumeration, the compiler's encoder, the disassembler and the verifier's decoder are all generated from that table. The encoding is versioned with the compiler and is frozen only at the 0.1 release.
+
+### Call and return
+
+`CALL A,B,id` copies the callee's declared argument words, starting at caller slot B, into a fresh frame starting at slot 0. A is the result base in the caller. A call passes at most 12 argument words and returns at most 12 result words, which covers three views in and out. A function that needs more is rejected with a diagnostic, and the programmer declares a datatype for the group, whose values are objects with a stated place. The compiler never invents an aggregate, so a call cannot hide an allocation. A closure call also checks the closure's signature and installs its environment reference in a typed hidden slot of the callee. Immutable values are captured by value and mutable cells by reference.
+
+A frame record has four words: caller frame offset, continuation PC, caller function and result metadata, and saved region depth. The current function, PC, frame base and environment are process state. Stack capacity is checked before a frame is written, and the stack never grows beyond the process's reservation.
+
+A tail call replaces the current frame. It works for indirect calls and for differing argument layouts, and overlapping argument moves are staged before any write. Section 5 defines which calls are tail calls. A proper tail call never becomes growing recursion silently.
+
+### Stop invariant
+
+The engine can pause a process at any step boundary (section 11). At every step boundary the PC identifies the next instruction that has not committed, or a resumable phase of one, and memory is well formed (section 6). The interpreter caches the PC, slot base and fuel in C locals and writes them back before any helper that can allocate, collect, fault or call the host.
+
+`CALL` and `RET` are atomic steps, so a call has exactly two observable states. Before it, the caller is at the call instruction and still owns the argument slots. After it, the callee's frame exists with its arguments in place, its environment in the hidden slot, and the caller's frame record holding the continuation PC. The caller's result slots are dead until `RET` has written them. Root maps of suspended callers are keyed by that continuation PC (section 6).
+
+### Bring-up instruction slice
+
+The first word of an instruction is `(op << 8) | (A << 4) | B`. Opcodes are in hex. A trailing `k` is one more 16-bit code unit and `s` is its signed reading. Slots are numbered from zero. Unused nibbles and reserved bits must be zero. A destination is written only after all sources are read. Costs are those of cost profile 1 and are independent of elapsed cycles.
+
+| Op | Mnemonic | Contract | Fuel |
+|---|---|---|---:|
+| 00 | NOP | Advance only | 1 |
+| 01 | LI A,k | Load zero-extended u16 into u32 | 1 |
+| 02 | MOV A,B | Copy one slot of the same type | 1 |
+| 03 | ADD A,B | A ← A + B modulo 2³² | 1 |
+| 04 | SUB A,B | A ← A − B modulo 2³² | 1 |
+| 05 | JNZ A,s | If u32 A ≠ 0, jump by s | 1 |
+| 06 | JMP s | Unconditional branch | 1 |
+| 07 | HALT A | Test harness only: return u32 A | 1 |
+| 08 | YIELD | Advance, then end the turn. The process stays ready and the unspent credit returns to its app. | 1 |
+| 09 | ENTER k | Push a region ceiling of k bytes | 2 |
+| 0A | LEAVE | Restore the previous bump offset | 2 |
+| 0B | GET8 A,B,k | Load byte k of checked byte view B into u32 A, fault on bounds | 2 |
+| 0C | EQ A,B | A ← 1 if u32 A equals u32 B, otherwise 0 | 1 |
+| 0D | AND A,B | Bitwise conjunction into A | 1 |
+| 0E | SHR A,k | A ← A shifted right by k, filling with zeros. k is a trailing unit below 32, and the verifier rejects a larger one. | 1 |
+| 0F | OR A,B | Bitwise disjunction into A | 1 |
+
+Branch offsets are signed deltas in code units from the end of the instruction. `HALT` cannot appear in an installed app. The `WIDE` prefix is the unit `FF AB`, whose A and B nibbles are the high nibbles of the following instruction's operands. Double prefixes, redundant prefixes and branches that land between a prefix and its instruction are rejected. A branch to a prefixed instruction targets the prefix. Every branch target is the start of an instruction, and the position just past the last instruction is not one. `HALT` is the only test-only opcode outside the range 70–7F. Every instruction of this slice has a single path and so a single cost. An unconditional loop is legal because every executed instruction costs positive fuel.
+
+### Golden test · sum down from three
+
+| PC | Units in hex | Instruction | State after first execution |
+|---:|---|---|---|
+| 0 | `0100 0003` | LI r0,3 | r0 = 3 |
+| 2 | `0110 0000` | LI r1,0 | r1 = 0 |
+| 4 | `0120 0001` | LI r2,1 | r2 = 1 |
+| 6 | `0310` | ADD r1,r0 | r1 = 3 |
+| 7 | `0402` | SUB r0,r2 | r0 = 2 |
+| 8 | `0500 FFFC` | JNZ r0,−4 | next PC = 6 |
+| 10 | `0710` | HALT r1 | reached once, with r0 = 0 and r1 = 6; returns 6 |
+
+The program is eleven units, 22 bytes. Three loads, nine loop instructions and the halt cost 13 fuel. Run through the interpreter with quanta of four fuel, it stops with the next PC at 7, 8 and 10, and a final quantum of one completes it. The conformance test checks the exact trace, every quantum size from 1 to 16 and the little-endian byte representation. The final state must be identical for every way of partitioning the fuel. This test drives the interpreter directly. Section 11 defines how the engine treats host grants.
+
+### Instruction families
+
+| Range | Families and required behaviour |
+|---|---|
+| 10–1F | Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result. |
+| 20–2F | Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable. |
+| 30–3F | Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability. |
+| 40–4F | Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation. |
+| 50–5F | Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress. |
+| 60–6F | Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication. |
+| 70–7F | Explicit poll, profiling and slow-path operations. Production images reject test-only instructions. |
+
+All other opcodes are rejected. The ranges reserve design space, not an encoding. The first compiler lowers bit patterns to ordinary byte operations. Fused binary instructions are added only after a measured comparison against the unfused form, and they must have the same logical costs, interruption states and fault locations.
+
+## 10 Image format and admission
+
+### Container version 1
+
+All multibyte integers are little-endian regardless of any wire protocol. Fields are decoded with checked loads. No runtime structure is serialized as a C struct.
+
+| Offset | Field | Definition |
+|---:|---|---|
+| 0 | magic[4] | ASCII `SMLM`. A format identifier only. |
+| 4 | major, minor | Two u8. Unsupported versions are rejected. |
+| 6 | header bytes | u16, 32 in version 1 |
+| 8 | total bytes | u32, including directory and padding |
+| 12 | required features | u32 bit set. An unknown set bit rejects the image. |
+| 16 | directory offset | u32, 32 in version 1 |
+| 20 | section count, cost profile | Two u16. At most 32 sections. |
+| 24 | process class count, import ABI | Two u16. The classes and their entry functions are listed in the quota section. |
+| 28 | CRC32 | IEEE reflected CRC-32 of the whole image with this field zero. Detects accidental corruption only. |
+
+A directory record is 12 bytes: `u16 kind, u16 flags, u32 offset, u32 bytes`. Offsets count bytes from the start of the image. Sections are four-byte aligned, disjoint, in ascending order of offset, outside the header and directory, with zero padding and at most one record per kind. The records may list the kinds in any order, and a section may be empty. The image ends at the end of its last section rounded up to four bytes, and the total size in the header says exactly that, so there is no trailing data. The last section is the one with the greatest end offset. Kinds 1 to 7 are always present, with a zero count in an empty table. Kind 8 is optional. A record of any other kind rejects the image. Bounds are checked by subtraction. Flags are zero in version 1. The header and the section kinds are specified in `spec/image`.
+
+| Kind | Section |
+|---:|---|
+| 1 | Code |
+| 2 | Functions |
+| 3 | Shapes |
+| 4 | Constants |
+| 5 | Message schemas |
+| 6 | Imports, quotas and process classes (one section) |
+| 7 | Root maps |
+| 8 | Debug metadata, optional |
+
+Code offsets count code units from the start of the code section. Static tables use zero-based IDs. There are no relocations and no pointer patches. The table layouts inside each section are frozen by a golden emitter and decoder test before any image is distributed. Until the 0.1 release, version 1 is experimental.
+
+### Verification
+
+Two checks exist and they do different jobs.
+
+**The verifier** is a C11 library, independent of the OCaml compiler. It decodes an image and checks structure: instruction boundaries, branch targets, fall-through, slot indices against each function's frame, table IDs, shape sizes, root map placement and stack maxima. It first builds an instruction-start map and then checks every control-flow edge, including those of unreachable code. `smlmc` runs it on every image it emits. Because it is plain C it can also be linked into firmware; that is optional in 0.1.
+
+**The loader** always runs on the device. It checks the magic, version, features, sizes, section table, CRC, cost profile and import ABI, compares the requested quotas with policy, and resolves imports. It rejects an image that the firmware catalog does not list. The catalog is generated at build time and records each verified image's length and digest. Execute-in-place storage that is writable or replaceable without platform integrity guarantees is rejected. A CRC alone never authorizes execution.
+
+Full type-level verification of unauthenticated images is later work (section 18).
+
+## 11 Fuel and scheduling
+
+**Fuel limits logical work. A board timer limits elapsed time.** The engine model follows Chez Scheme's engines, the fairness goal follows Erlang reductions, and the separation of deterministic fuel from wall-time interruption follows Wasmtime. [S1] [S2] [S3] [S4]
+
+### Three kinds of point
+
+The design keeps three ideas apart. Resumability and collection are instruction metadata in the opcode table. The stop poll is not instruction metadata: it follows from the quantum of the engine loop.
+
+| Name | Where | What can happen there |
+|---|---|---|
+| Step boundary | Between any two instructions, and between the steps of a resumable instruction | The process can be paused because fuel ran out. A paused process is in a consistent state and the engine can end it without running it again. |
+| Collection point | A `RESERVE` instruction | The collector can run. A root map exists (section 6). |
+| Stop poll | Every 32 fuel within a turn | The engine looks at the stop flag, at a pending cancellation of the running process and at expired loans. |
+
+### Engine loop
+
+```text
+run_turn(process, credit):                     // credit >= MAXSTEP when a turn is dispatched
+    while process is runnable:
+        quantum = min(credit, POLL)            // POLL = 32, MAXSTEP = 16
+        left = interpret(process, quantum)     // runs steps while cost(next step) <= left
+        credit -= quantum - left
+        if stop requested or process cancelled: break
+        if left == quantum: break              // the next step does not fit in the credit
+    return credit
+```
+
+- The complete charge for a step is taken before any observable effect. A step costs between 1 and `MAXSTEP` = 16 fuel. The cost of a step is known from its operands or from a bounded scan, before the step begins.
+- The stop poll costs nothing per instruction: the interpreter is simply given at most `POLL` fuel at a time, and the check happens when that runs out. The distance between polls is at most `POLL` fuel on every path, with no reliance on where branches or calls fall. The bound is for bytecode steps. Service work is done in bounded tranches, and an import has a declared maximum duration.
+- A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. Within a turn, with the observations and the pending step costs fixed, where the quanta fall does not change the committed prefix: a turn that is cut off and resumed commits the steps of an uncut one, in the same order. A cutoff that observes something can change what follows (next subsection). At most `MAXSTEP` − 1 fuel is left unspent.
+- The engine gives `run_turn` the smaller of the turn's credit and what remains of the host's grant, and keeps the rest of the turn.
+- `spent + remaining = grant` always holds, including on faults. A grant smaller than `MAXSTEP` may make no progress, and the engine then returns the amount it needs. Budgets cannot wrap into credit. Lifetime statistics saturate at 64 bits.
+- The stop flag is set by `smlm_request_stop` from any context and is cleared only by the host thread before it calls `smlm_run`. A request made while the engine runs is therefore never lost.
+- The engine reads the clock when it is entered and between turns. A deadline that falls inside a turn, such as a loan's, is signalled by a host timer that sets the stop flag, and the engine reads the clock when a stop poll finds the flag set.
+- A resumable step stores its progress after each commit. A write that was submitted is never repeated because fuel ran out.
+- A VM is never entered recursively.
+
+### Determinism
+
+There are two ways to run, and the determinism claim belongs to the first.
+
+**Logical time.** The engine is driven by a *schedule*: a list of external occurrences, each tagged with the engine fuel count at which it happens. Occurrences are events from drivers, clock readings, results of imports, outcomes that depend on a resource, stop requests and host cutoffs. The engine takes notice of an occurrence only at an **observation point**: the end of a turn, or a stop poll. An occurrence is observed at the first observation point at or after its fuel count. Given the same images and the same schedule, including its observation points and host boundaries, results, fuel counts and scheduling decisions are identical on the simulator, on QEMU and on a board. The simulator always runs this way.
+
+What is claimed about dividing fuel is narrower than in draft 0.4. It is three properties. First, one deterministic schedule, including its observation points and host boundaries, replays identically. Second, within a turn, with the observations and the pending step costs fixed, dividing the fuel differently preserves the committed prefix (the previous subsection). Third, schedules with different observation points may differ in outcome. A cutoff is an observation point that the uncut run does not have: a loan deadline can be seen at a cutoff before the borrower returns the loan, and missed by an uncut run in which the borrower returns it before the next poll. Whether a cutoff should be an observation point at all is decided at the scheduling gate (section 20).
+
+**Physical time.** On a board the same inputs can arrive at different fuel counts from run to run, because cycles per fuel vary with caches, flash and interrupts. A loan can expire in one run and not in another. Nothing is claimed about two physical runs being equal. To reproduce a physical run, the engine writes a **replay trace** and the simulator replays it. A replay trace is lossless. It starts at boot or at a complete checkpoint, holds every occurrence with its data, including received bytes and the results of imports, and stops with a marked overflow when its storage is full. Scheduling decisions are outputs of the replay and are compared with the recorded ones; they are never fed back in. The bounded recorder of section 17 is a different thing: a diagnostic record that overwrites its oldest entries and cannot drive a replay.
+
+### Cost profile 1
+
+| Work | Fuel |
+|---|---|
+| Narrow operations | The table of section 9. Other scalar loads and checked operations 1–2, division 6. |
+| Call or return | 3 + words copied. At most 12 argument words and 12 result words. |
+| Reservation | 2. A failed reservation and its retry after collection are charged separately. |
+| Allocation | 1 + words initialized, per step of at most 12 words |
+| Binary field | 2 for a scalar up to 32 bits, 4 up to 64 |
+| Bulk movement | 2 + ⌈bytes / 8⌉ per canonical chunk, so 2 for an empty one. The chunks of an operation are 64 bytes long counted from its first byte, whatever the grant, the alignment or the helper used. |
+| Send, receive, spawn | 2 + ceil(encoded bytes / 32) for the whole atomic step, at most 10 |
+| Collection | 1 + ceil(words / 2) per step of at most 16 words. 1 + entries for up to 8 roots. Copying and scanning are charged separately. |
+| Native import | 4 for the crossing plus a declared step of at most 12 |
+
+The complete profile is the intended final state of the table in `spec/isa` (section 18), which today covers the bring-up slice with one cost per opcode. Completed, it gives the charge of every success, failure and resumption path of every operation, and a cost profile number identifies all of it. The number is stored in the image.
+
+Work that belongs to no running step is charged to a **service account**: processing completions, expiring timers and loans, tearing a process down, retiring quarantined transfers. Service work is of three classes. **Mandatory** work is loan expiry, stop handling and tearing a process down. It is never deferred, and the quotas of scopes and processes bound it. **Ordinary** work is the processing of completions and timers. It has a budget in every host period, its sources are served in rotation so that one driver cannot shut out another, and work beyond the budget waits for the next period and is counted in the health report. **Deferrable** work is diagnostics and reporting. Service work runs when the engine is entered and between turns, and it draws on the host's grant like any other fuel. Admission rejects a configuration in which the ordinary service budget and the app caps together exceed the host's window. The full discipline, with its minimum guarantees, is settled at the scheduling gate (section 20). The amount of service work one app can cause is bounded by its quotas of requests, timers and registrations.
+
+### Scheduling across apps
+
+The scheduler holds one ready entry per app regardless of how many processes the app runs. A turn goes to one process of the app. If that process waits or ends before the turn's credit is used, the app's next ready process continues with the remainder, whatever its size, and the turn ends when that process's next step does not fit. A process that was handed a remainder too small for a single step keeps its place in the rotation. The app's ready processes take turns in rotation. A process that is collecting spends its turns on the collector. The policy is weighted deficit round robin applied to fuel. [S5]
+
+1. The base quantum is Q = 128 fuel and an app's weight is w = 1 to 8. At the start of a round every app that is ready and not sleeping for its period receives a deficit of Q × w. An app that retired in the previous round adds the fragment it carried, which is at most 15 units. A newly ready app has no carry and joins at the next round boundary.
+2. Walking the ready ring, the scheduler offers the smallest of Q, the app's remaining deficit and its remaining period allowance. An offer below `MAXSTEP` is not dispatched. If the period allowance is short, the app sleeps until the next period and forfeits its deficit for the round, whether or not the deficit is short too. Otherwise the deficit is what is short, and the app retires for this round and carries the fragment.
+3. An offer is lent from the deficit and from the period allowance, and what the turn leaves unspent returns to both when the turn ends. The app's processes rotate, and a still-eligible app moves to the ring tail. Nothing is replenished on a wakeup. An app with no ready process forfeits its remaining round credit. The ring is in admission order. Each round starts one position further along, and apps that are not ready are skipped. The cursor persists across host interrupts.
+4. Spawning and failed sends are charged. Event storms are limited by per-source quotas and by the service budget.
+
+Because every dispatched turn holds at least `MAXSTEP` fuel, every iteration of the scheduler runs at least one step, changes the eligibility of an app, ends a saved turn, or returns to the host. A saved turn can be resumed with less credit than its next step needs, and then it simply ends; that happens at most once for each entry into the engine. The Strata specification `spec/sched` explores this rule over all small caps and remainders.
+
+Two continuously running apps with weights 1 and 2 spend 128 and 256 fuel per round on unit-cost steps, whether the first has one process or fifty. If a process of the second app spends 90 of those units collecting, 166 remain for the app's code. With steps of other costs these figures hold to within the 15 units that a turn can leave unspent. This is a share of fuel, not of CPU time.
+
+**A host interrupt is not a new turn.** The remaining turn credit, deficit, period balance, process identity and ring cursor are saved across a host cutoff. A new host grant only raises the host allowance. Example: a 128-unit turn is interrupted after 50 units; the same process resumes with at most 78, even if the host now offers 512. A saved turn resumes with whatever credit it has, however small. If its process has ended in the meantime the turn is over, and its credit returns to the app's deficit and period allowance. A turn is charged to the period in which it was dispatched, also when it is cut off and resumed after the boundary: its credit was lent from the old allowance and is not charged again. An uncut turn that straddles the boundary is charged the same way, because period accounting changes between turns only, so it does not depend on where the host cut. A clock read at a signalled stop inside a turn serves deadlines and does not start a period. What such a turn leaves unspent returns to the deficit but not to the new period's allowance. The price is that within one period an app can spend its cap and, in addition, the rest of one turn that was dispatched before it, which is at most Q.
+
+**Time and overload.** An app may have a fuel cap per host period, for example 4,096 per 10 ms, with no banking. The cap limits what is dispatched in a period; a turn dispatched before the boundary can add at most Q to what is spent in it. A cap is at least `MAXSTEP`. The whole engine also runs inside a host CPU window. Under overload the engine coalesces periodic timers, rejects new work and reports missed deadlines. It never drops a completion that owns a resource.
+
+### What is guaranteed
+
+| Property | Guarantee |
+|---|---|
+| Fuel share | Apps that stay eligible through a round, that is ready, not asleep on their cap and not giving up their deficit, receive deficits in proportion to their weights. Each can leave up to 15 units unspent in a round and carries them. An app that sleeps on its cap or waits receives less. |
+| Event acceptance | An event for a process is recorded in storage reserved when it was registered. It is not lost because the process or its app has no fuel. |
+| Resource retirement | Loan expiry, stop handling and process teardown are mandatory service work and are never deferred. Completion processing and timers are ordinary service work and can wait for the next period. Neither waits for an app's fuel. |
+| Response time | Not guaranteed. An app that has used its period allowance does not run until the next period, so an event can wait almost a full period. A process also waits through its own collection. |
+
+A percentile from a benchmark is never a deadline guarantee. Work with a deadline shorter than the engine can show on the target board belongs in native code (section 13).
+
+### Native imports and time
+
+A fuel charge cannot bound the duration of C code. A synchronous import therefore declares a maximum duration in microseconds, measured on the target board, together with its maximum input size and the contexts it may run in. It must not block, poll for a device or take a contended lock. Longer work is split into resumable steps or done by a driver as an asynchronous request. Profiling builds time every import call. Overruns are counted per import and reported through the health interface (section 14), and board policy can disable an import that keeps overrunning.
+
+## 12 Applications and processes
+
+### Processes
+
+A process is the only unit of concurrency. It has a private memory block, a mailbox and a message type. Processes share no memory: there is no mutable global state (section 4), and a reference in one process cannot denote the memory of another (section 6). A process can be preempted anywhere without disturbing anyone else's invariants. It is collected independently. It can fail and be restarted alone.
+
+An app is one image plus the processes started from it. The app is the unit of admission, policy, fuel and restart limits. The process is the unit of memory, execution and failure.
+
+```sml
+signature PROCESS =
+sig
+  type 'm pid            (* one incarnation of a process *)
+  type 'm service        (* a named endpoint, resolved to its current incarnation at each send *)
+  type 'm mailbox        (* the receiving end, held only by the process itself *)
+  type ('a, 'm) class    (* a process class declared in the manifest *)
+
+  datatype sendError  = Full | Closed | TooLarge
+  datatype spawnError = NoSlot | ArgTooLarge
+  datatype origin     = Peer of u32 | Timer of u32 | Device of u32
+                      | Request of u32 | Monitor of u32
+
+  val self      : 'm mailbox -> 'm pid
+  val send      : 'm pid * local 'm -> (unit, sendError) result
+  val receive   : 'm mailbox -> 'm
+  val receiveIn : region * 'm mailbox -> local 'm
+  val receiveBy : 'm mailbox * Time.instant -> 'm option
+  val origin    : 'm mailbox -> origin      (* of the message received last *)
+  val missed    : 'm mailbox -> int         (* firings merged into that message *)
+  val spawn     : ('a, 'm) class * local 'a -> ('m pid, spawnError) result
+  val monitor   : 'm mailbox * 'n pid * 'm -> u32      (* its token *)
+  val serve     : 'm mailbox * 's * local (region * local 'm * 's -> 's option) -> unit
+  val progress  : unit -> unit                         (* advances the app's progress counter *)
+end
+```
+
+The entry function of a process has type `'a * 'm mailbox -> unit`. The process ends when it returns. A mailbox value cannot be sent or stored in a message. The `receive` functions are the only operations in the language that wait. `receiveBy` returns an item if one is in the mailbox when the process runs, even when the deadline has passed by then. It returns `NONE` only when the process runs at or after the deadline with nothing to take. The deadline is one of the engine's wake sources (section 14). `serve` is the standard loop of section 5: one message and one region per iteration, ending when the handler returns `NONE`.
+
+A **process class** is declared in the manifest with its entry function, memory sizes and number of slots. Processes of a class are reserved when the app is loaded and started with a `unit` argument when it is started (section 14), or created by `spawn` while the class has a free slot. The argument of `spawn` must be of a sendable type; it is copied into the new process in the same atomic step that creates it.
+
+### Messages
+
+- **Sendable types.** A message type is built from scalars, enums, tuples, records, non-recursive datatypes, `bytes` and, inside one app, `pid` and `service`. Functions, refs, arrays, mailboxes and other handles are not sendable. The check is static.
+- **Small.** An encoded message is at most 256 bytes, and less if the manifest says so. In the ring each message has 8 more bytes of framing: its length, its kind and the sender's identity. The limit does not count the framing. For every message type the compiler also computes the largest decoded size in the receiver, the number of objects that decoding creates, and the work of encoding and decoding. A type is sendable only if these fit one step: at most eight objects and at most 512 decoded bytes. The schema records them. Bulk data does not travel in messages (below).
+- **Send is atomic.** `send` validates the destination, encodes the message and publishes it in the receiver's mailbox in one step. Because a message is small this is a bounded step. There is no partly sent message, no reservation that another sender could be stuck behind, and nothing to cancel if the sender is stopped. The argument is `local`, so a view into a loaned frame or a region object can be sent directly: one copy, no heap allocation in the sender.
+- **Send never waits.** A mailbox is a byte ring of fixed size owned by the receiver. `send` returns `Full` when the ring lacks space at this moment, `TooLarge` when the message can never fit this destination, and `Closed` when the destination has no live incarnation or its route is revoked. `Full` is worth retrying. `TooLarge` is not.
+- **Receive.** `receive` decodes the oldest item into the receiver's heap and `receiveIn` into a region. With nothing to deliver the process waits. When there is an item, each reserves its need first (section 6) and then dequeues and decodes in one atomic step. The reservation cannot go stale in between: the item at the head of the ring stays at the head until its owner removes it, whatever arrives meanwhile, and the encoded size of a registration's message is fixed. The dequeue step checks the size of the item against the reservation all the same, and a mismatch is an engine fault, never an unchecked write. A message whose representation holds no reference (section 6) is received into slots and allocates nothing. That is a property of the representation: a datatype that is boxed because a payload is wider than three slots needs a destination even when every field is a scalar. A message that carries bytes always needs a destination, because the ring is reused.
+- **Encoding.** The compiler derives the wire layout, the encoder and the decoder from the message type.
+
+**What a successful send means.** The message is in the receiver's mailbox, once. It does not mean the receiver has taken it or acted on it. Messages still in a mailbox when its process ends are discarded and counted. The runtime never retries a send or an external effect. A protocol that must survive a restart carries request identifiers and makes its operations idempotent.
+
+### Arrival order
+
+A process takes items in the order they arrived, whatever their source, and the ring itself holds that order. A message is appended to the ring when it is sent. A registration that becomes pending appends a **marker** of four bytes that names its slot. `receive` takes the item at the head of the ring: a message is decoded, and a marker delivers the message of the registration it names. Neither messages nor events can starve the other, and a `Stop` message is reached in its turn.
+
+Three rules keep this bounded.
+
+- Ring space for one marker per registration is set aside when the registration is made, so a firing can always record its place.
+- A registration has at most one marker in the ring. Later firings merge into the pending one and keep its place.
+- A marker whose registration has been cancelled is skipped when it reaches the head. If its slot has been registered again and has fired by then, the new registration is delivered at that marker and adds no second one.
+
+There are no sequence numbers, so nothing wraps. The one departure from arrival order is the last case, in which a registration made after a cancellation can be delivered at the place of the one it replaced. The number of deliveries that precede an item is less than the number of items in the ring when it arrived.
+
+Draft 0.4 ordered items by a 32-bit sequence number. The second review showed that cancelled firings could make the comparison wrong, and that a wrong order could make `receive` decode an item other than the one it had reserved space for.
+
+### Events are messages
+
+Timers and drivers deliver into the same mailbox. `Timer.after (mailbox, duration, m)` and `Timer.every (mailbox, period, m)` deliver `m` when they fire. A driver's `notify (device, mailbox, m)` delivers `m` when the device has something to take. An asynchronous import is started with the message to deliver on completion. `monitor (mailbox, pid, m)` delivers `m` when that incarnation ends. Each of these returns a token that identifies the registration: its slot and a generation, packed into 32 bits.
+
+Each of these is a **registration**. Its message is encoded when it is registered and kept in the registration's slot, so delivery cannot fail for lack of mailbox space. A message too large for the slot is refused at registration. A registration is in one of two states, and every change of state happens on the engine thread.
+
+| State | On a firing | On delivery by `receive` |
+|---|---|---|
+| Idle | Becomes pending with count 1 and puts its marker in the ring | — |
+| Pending | Count increases, saturating at 65,535. The marker stays where it is. | The count moves to the delivered message and the registration becomes idle |
+
+A firing after the delivery starts a new pending state with a new marker, so below saturation no firing is counted twice or lost. `missed` returns the count minus one, and 65,534 means that many or more. Two rules complete the protocol. A level-triggered source is checked when it is registered and again after each consuming operation, and it fires if work is waiting. An event that stands for a distinct resource, such as the completion of one request, has a registration of its own and is never merged with another.
+
+A registration that fires once, that is `Timer.after`, the completion of a request or a monitor, is released when its message is delivered, and a second firing of it is ignored. A repeating one lasts until the process cancels it by its token. Any registration can be cancelled, and a cancellation discards a pending firing. Cancelling the completion registration of a request cancels the request (section 13). Cancelling a monitor also removes it from the process it watched. A slot can be registered again at once, and a firing addressed to the earlier registration is recognised by its generation and ignored. When a process ends, its registrations are cancelled and each pending one is counted as one discarded message.
+
+`origin` and `missed` describe the message received most recently. A `receiveBy` that times out leaves them unchanged. A message from a peer has `missed` zero. Before the first message they are `Peer 0` and zero; sender identities start at 1, so 0 names nobody. `origin` tells where that message came from: a peer process and its host-assigned sender identity, or the token of the timer, device registration, request or monitor that produced it. Two requests registered with the same completion message are told apart this way. The status of a completed request is then read from its handle (section 13). A library that receives on its caller's mailbox changes what `origin` reports afterwards. A receive that returns the message together with its origin is part of the messaging gate (section 20).
+
+### Services and addresses
+
+A `pid` names one incarnation of a process. It is checked against the generation of the process slot on every send. After the process ends, a send returns `Closed`, and the address never reaches a successor.
+
+A `service` names an endpoint that outlives incarnations. `Service.send` resolves it to the current incarnation at each send. For a service of the app's own it returns `Closed` only while there is none. For a route's service it also returns `Closed` once the route is revoked. `Service.whereis` returns the current `pid` if there is one, for a service of the app's own. It is not available for a route: a route's service can only be sent to, so revoking the route ends the access. A process can monitor only processes of its own app. The build generates a `service` value for every class that has exactly one process started at admission and for every route. That is how the processes of an app find each other, and how they find each other again after a restart.
+
+### Knowing that a peer has gone
+
+A monitor on an incarnation that has already ended fires at once. `monitor` covers the case that a timeout cannot: a requester that has sent its request and is waiting for a reply learns that the server ended. It is the one piece of Erlang's failure signalling that 0.1 includes. Links and supervisors written in the language remain later work.
+
+Because `send` never waits, two processes with full mailboxes that each insist on sending before receiving make no progress, however fairly they are scheduled. The Basis documents and supports the patterns that avoid this: keep receiving while a send is pending, give every request an identifier and a deadline (`receiveBy`), and use credits for streams so that a sender never has more outstanding than the receiver has room for.
+
+### Routes between apps
+
+A message between apps travels through a **route**. The sending app's manifest names the route and host policy binds it to a service of another app or to an endpoint of the host firmware (section 14). The sender sees a `service` value.
+
+Binding checks a canonical, versioned schema, not just a hash of a shape. The schema of a message type records the qualified type name, the constructors and fields in order with their names, every integer width, the maximum encoded size, and the maximum decoded size and object count. Binding succeeds only if the two sides agree on all of it, and only if the sender's maximum encoded size fits the message limit of both sides, and that size with its framing fits the usable capacity of the receiver's ring. A message that passes binding can therefore always be delivered to an empty mailbox. The build report lists every route with both schemas and both limits.
+
+Each delivered message carries a host-assigned sender identity. A `pid` or `service` cannot be sent across a route, so the rights of an app are exactly its routes and imports.
+
+### Bulk data
+
+Release 0.1 has no way to pass a pool block from one process to another. A process that receives a frame borrows it, takes what it needs and sends a small message, as the walkthrough of section 19 does. Data that must reach another process whole is copied in messages of at most 256 bytes. A pipeline that needs the original frame at several stages belongs in one process or in native code.
+
+Draft 0.4 let a message carry a sealed block. The second review showed what that needs before it is safe: a token that names one owner, a state that forbids sending or releasing a block while it is being read, a check of the receiver's quota before publication, and rules for a block that appears twice in a message or sits in a stored timer message. Block transfer returns after 0.1, with that protocol and a model of it.
+
+### Manifest
+
+```toml
+[app]
+id = "sensor"
+abi = 1
+weight = 2
+fuel_per_10ms = 4096
+max_message_bytes = 64
+pool_blocks = { small = 2 }   # blocks its requests may hold, per pool class
+pending_io = 2                # request slots, shared by the app's processes
+required = true               # the engine does not start without this app
+imports = ["sensor.rx", "clock.monotonic"]
+
+[[process]]
+name = "parser"
+entry = "Parser.main"
+start = 1                     # started when the app starts
+memory = "fast"               # memory class, see section 14
+heap_space_bytes = 4096       # one of two equal spaces
+stack_bytes = 1536
+scratch_bytes = 1024
+mailbox_bytes = 512
+registrations = 4             # timers, notifications, monitors
+loans = 2                     # scoped calls that may be open at once
+on_fault = "restart"          # or "restart-app", "stop"
+on_exit = "stop"              # or "restart"
+restart_limit = 5
+restart_window_ms = 60000
+heartbeat_ms = 1000           # health deadline, see section 14
+
+[[process]]
+name = "worker"
+entry = "Worker.main"
+start = 0
+slots = 2                     # at most two alive, created by spawn
+heap_space_bytes = 1024
+stack_bytes = 512
+scratch_bytes = 256
+mailbox_bytes = 128
+on_fault = "stop"             # required for a class that is spawned
+
+[[route]]
+name = "samples"              # bound by host policy to a service of another app
+```
+
+Sizes have no defaults. `memory` defaults to `normal`, `registrations` and `loans` to 0 and `on_exit` to `stop`. `slots` defaults to `start` for a started class and must be written, at least 1, for a spawned one. A class without `heartbeat_ms` has no health deadline. `on_fault` is always written, and the restart limit and window are written for any class that restarts. A class is either started at admission, with `start` processes and no further slots, or spawned, with `start = 0`. Message types and their maximum encoded sizes are not in the manifest. They come from the schema section of the image.
+
+A request is not a grant. Host policy decides what each app receives. An app whose requested import is not granted, or whose route is not bound, is not admitted, so neither is discovered at run time. For each authorized import and bound route the host issues an opaque, typed, generation-checked handle, and ownership and rights are validated on every host crossing. Every size above is an enforced ceiling. The manifests of a firmware build and the board description are facts for the Strata specification `spec/budget`, which checks the whole configuration (section 18).
+
+### Failure and supervision
+
+A process ends by returning from its entry function or by a fault. Either way the engine advances the generation of the process slot, cancels the process's registrations and requests, hands its physical transfers to quarantine (section 13), returns its blocks and discards its memory block as a unit. A fault also records the app and image IDs, the process, PC, reason, high-water marks and last operation.
+
+What happens next is the policy of the process class. `on_fault` is restart the process, restart the whole app, or stop. `on_exit` is stop or restart. A restarted process begins at its entry function with a `unit` argument, an empty mailbox and no inherited handle, and it reacquires its devices through its imports. A class whose processes are created by `spawn` cannot be restarted, because the runtime does not keep the argument: both `on_fault` and `on_exit` must be `stop` for it. Restarts use bounded backoff. A class that exceeds its restart limit within its window escalates to stopping the app, and the health interface reports it. Restart history is kept per class in an engine table outside the app's generation, so restarting the app does not clear it, and the window slides.
+
+Restarting an app advances the app generation, so every identity that other apps and drivers hold for it becomes stale. In 0.1 the supervisor is the runtime, configured by the manifest.
+
+The app lifecycle is admit → instantiate → run → quiesce → revoke → drain → release. Image update with rollback and versioned state transfer is later work.
+
+### Differences from Erlang
+
+| Erlang | SMLMicro 0.1 |
+|---|---|
+| Dynamically typed messages | Each mailbox has one static message type |
+| Unbounded mailboxes | Fixed-size mailboxes; `send` can return `Full` |
+| Heaps grow on demand | Fixed heap per process; `HeapLimit` is a fault |
+| Selective receive | Arrival-order receive; `origin` identifies the source |
+| References for request and reply | Request identifiers by convention; `origin` for completions |
+| Cheap, unbounded spawn | Spawn from declared classes with a fixed number of slots |
+| Registered names | Generated `service` values |
+| Supervisors are processes; links and monitors | Restart policy in the manifest; monitors |
+| Large binaries shared by reference | Nothing is shared. Borrow and summarise in 0.1; transfer of single-owner blocks later. |
+| Distribution and hot code loading | Neither |
+
+## 13 Host I/O
+
+### Where the work lives
+
+No SMLMicro code runs in an interrupt handler, so every driver is split into three tiers. The split is the contract a firmware engineer programs against, and 0.1 ships one complete reference driver that shows all of it.
+
+| Tier | Runs | Does |
+|---|---|---|
+| Interrupt handler, native | In interrupt context | Acknowledges the device, takes a timestamp, moves data or descriptors that cannot wait, writes the completion status, rings the doorbell |
+| Driver adapter, native | On the engine thread, as service work | Replenishes DMA descriptors, frames a stream into pool blocks, applies backpressure, fires registrations, retires transfers |
+| Process, SMLMicro | In its turns | Parses, decides, replies |
+
+Anything with a deadline shorter than the engine demonstrates on the board stays in the first two tiers: motor and PWM updates, bus turnaround, radio timing windows, fault reactions. The board report (section 16) gives three separate latencies so that this decision can be made with numbers: interrupt to handler entry, handler entry to the doorbell, and doorbell to the first instruction of the handling process.
+
+The build generates the adapter skeleton, the completion record and the SMLMicro signature of a driver from its entry in the board manifest. Adding a device is then one interrupt handler and the bodies of a few adapter functions.
+
+### Imports
+
+A board manifest lists the native operations an app may call. From it the build generates a signature for the compiler and C stubs for the runtime. The stubs validate lengths, status and output initialization.
+
+In 0.1 an import declaration covers fixed-width scalars with explicit signedness, input and output buffers with their maximum lengths, opaque device instances, status codes mapped to a result type, the physical device the import belongs to and whether that device is shared between apps, its fuel cost and its maximum duration (section 11), and one asynchronous pattern: submit with a completion message. Optional values, C enumerations, structures and in-out buffers are added when a driver needs them.
+
+A synchronous import may use raw pointers into the caller's memory only until it returns. Collection cannot run during the call and the import cannot re-enter the VM. An asynchronous import takes handles or copied data and a completion message, and returns at once. There are no blocking imports and no future values.
+
+**Registers.** For a simple register a board manifest may give its resource, offset, access width and readable and writable masks, and the build generates typed imports for reading and writing it, each a single bounded native operation. A register with side effects, an unlock sequence, an owner in native code or timing between accesses gets a hand-written native import. A general register generator is later work. No integer from a program becomes an address. A timing-critical sequence of register operations is one hand-written native import.
+
+### Scoped resources
+
+A handle that owns a host resource cannot be dropped silently, because there are no finalizers. Every such resource is therefore obtained in one of two ways.
+
+- **Scoped.** The operation takes a callback and the resource exists only while the callback runs. Loans and writers work this way. The VM runs the callback itself and releases the resource when it returns, or when the process ends.
+- **Slotted.** The resource occupies a slot in a table with a quota: registrations per process, requests, and the blocks they hold, per app. Each slot records the process that holds it. It has an explicit release operation. A handle that is forgotten keeps its slot until the process ends and shows in the high-water marks. What follows depends on the operation that next needs a slot of that table: an operation with no error result faults with `Quota` (section 4), and a submission returns `Busy`. A process that asks for no further slot sees neither. The handle cannot leak a host resource past the life of the process.
+
+**How a scoped call runs.** A scoped import is not a C function that calls back into the interpreter. It is an instruction. The host validates the request and acquires the resource. The VM opens a region, places the descriptor in it, and pushes a frame record that carries a cleanup obligation. It then calls the closure with its ordinary frame machinery, so the callback is preempted and resumed like any other code. Returning through the marked frame record releases the resource and leaves the region. Before the host acquires anything, the VM checks that a region mark, room for the descriptor, the callback's frame and the cleanup record are all available, so no fault can fall between acquiring a resource and being able to release it. A call in the last position of a callback is not a tail call, because the cleanup record must stay below it. Cleanup records are released in the reverse of the order in which they were made. The exact frame format, and what the collector sees while several scopes are open, are settled at the memory gate (section 20). Scoped calls nest up to the number of loans the manifest grants. The board manifest marks the callback parameter `nosuspend`, and the compiler checks the closure's effect summary against it.
+
+**Output.** `Tx.send (tx, done, fn w => Buffer.buildInto (w, <<…>>))` acquires a block as a writer and runs the callback. The writer record, which the VM owns, holds the number of bytes written so far, and a builder can only append to it. The callback returns `Ok ()` or an error, and never a length. On `Ok ()` the block is sealed at the length the writer recorded and submitted to the device, and `done` is delivered when the transfer completes. On an error the block goes back to the pool. Bytes beyond the recorded length are never sent, so a block cannot carry a previous owner's data out. A writer has a deadline, like a loan.
+
+### Requests and transfers
+
+An asynchronous operation involves two things with different lifetimes, and they have separate state machines.
+
+| Logical request, owned by a process | Physical transfer, owned by the driver |
+|---|---|
+| Reserved: slot, registration and transfer record are held | Reserved: buffer is held |
+| Submitted | Active: hardware owns the buffer |
+| Completed, timed out or cancelled: one result is published | Done: the interrupt handler has written the status. Or abandoned: the request is gone and the hardware is not yet known to be quiet. |
+| Observed: the process has read the status | Retired: the engine has processed the completion, or the driver has confirmed that the hardware is quiet |
+| Slot reusable | Record reusable. The buffer returns to the pool or, for completed input, stays with the request until it is observed. |
+
+The reserved state lasts only while the writer callback of `Tx.send` runs: the slot, the record and the block are taken before the callback, and the transfer is submitted when it returns. An input request is reserved and submitted in one step. A process that ends in the reserved state frees the record and the block at once, because the hardware never saw them. A submission that finds no free transfer record takes nothing and returns `Busy`.
+
+A **transfer record** belongs to the driver adapter. It is reserved with the request and holds the immutable identity of the submission, the buffer ID and the completion status. It stays allocated until the hardware is known to be quiet, whatever happens to the request, the process or the app. A logical request can time out, be cancelled, or vanish with its process, and its slot can be reused, without touching the transfer. A late interrupt finds its transfer record, not a request slot, so it can neither be lost nor be applied to a newer request.
+
+The engine processes a done transfer in one step. It publishes a result only if three things hold together: the identity in the record equals the current identity of the request slot, the request is still submitted, and its process is alive. In every case it then retires the transfer and frees the record. An abandoned transfer is retired when the engine processes its completion, or when the driver has cancelled it and confirms that the hardware is quiet, whichever the engine sees first. The engine retires a record once: a completion or a confirmation that names an identity the record no longer holds is ignored. That confirmation is the driver's promise that no later interrupt will write to the record. A driver that cannot make the promise resets the device first.
+
+The block of a completed input request stays with the request until the process observes it. Observing is a scoped call that lends the block and returns it to the pool afterwards, and the request slot is released when that callback returns. A request without input data is observed by reading its status, which releases the slot. It returns to the pool if the process ends first.
+
+A block that a request holds counts against the app's quota from the moment it is taken until it is back in the pool: through the writer callback and the transfer for output, through the transfer and the observation for input, and through the abandoned state if the request goes away. Since admission covers every quota with real blocks, a free quota always finds a block. An app whose quota is taken up by abandoned transfers gets `Busy`. Blocks that a receiving driver has filled and that nobody has taken yet belong to the driver, up to the queue depth in the board manifest.
+
+**Quarantine is not a separate pool.** A transfer whose request has gone is simply a transfer record in the abandoned state. Its capacity was reserved at submission, so the teardown of any number of processes cannot overflow it. The board manifest names the driver of each asynchronous import and, for each driver, its transfer records, its receive queue depth and the pool class it draws from. Admission checks, per driver, that its transfer records cover the request slots of every app that is granted one of its imports. Per pool class it checks that the blocks cover the apps' quotas together with the drivers' receive queues. The check is a worst case, because `pending_io` is not divided between drivers. It does not make every submission succeed: a record held by an abandoned transfer is unavailable until it is retired, and a submission returns `Busy` meanwhile. A board that expects slow devices provisions spare records, and the planning report shows the margin. A driver that never confirms quiet is handled by board policy in three stages: reset the device, take the service out of use so that its imports return an error, and report through the health interface for system-level recovery.
+
+**Completion storage.** The interrupt handler writes the status into the transfer record and then sets its done flag with release ordering. The event ring between interrupt handlers and the engine is only a doorbell. If it overflows, a sticky overflow flag makes the engine scan the transfer records, which are few and counted. Each producer has its own ring, so a handler never waits for another. The port's idle primitive rechecks the doorbell atomically before sleeping. The engine reads the done flag with acquire ordering. It takes the overflow flag with an atomic exchange before it scans, so a completion published during the scan sets the flag again and causes another scan. A handler writes only the status and the done flag of a record, and the engine writes only its logical state. The protocol field by field, including a cancellation that races a completion, is settled at the driver gate and is modelled before it is written in C (section 20).
+
+**Identity.** A submission is identified by (app slot, app generation, process slot, process generation, request slot, request generation). App generations are 32 bits and are kept by the engine across re-admission, so an app generation does not repeat for the life of the engine. Process generations are 32 bits, and a process slot whose generation would wrap is retired until its app is re-admitted. At one restart or spawn per second that takes 136 years. A request generation advances when its slot is released, including by the end of the process that held it. It is 32 bits and it wraps, because a periodic request can exhaust any fixed width within the life of a product. When it advances it skips every value still named by an outstanding transfer record of that slot, and those are few and counted. An identity is therefore unique among the identities that an outstanding transfer record, a pending confirmation or a handler still running can name. It is not unique for the life of the engine. The exact protected lifetime is settled at gate G7b (section 20). A request handle that a process keeps after releasing it and uses again 2³² requests later is that process's own error. It can act on a later request of the same process, and on nothing that the process could not reach anyway. An app slot whose generation would wrap is retired until the engine is initialized again. A table of every object that can be named from outside its owner, with the width of its identity and what happens at exhaustion, is part of the driver gate (section 20).
+
+### Buffers and loans
+
+Pool blocks move through explicit states. Input: `Free → DeviceRx → Ready → Borrowed → Free`. Output: `Free → Writer → Sealed → DeviceTx → Free`. A `Ready` block belongs to the driver's receive queue, and it still counts against the depth of that queue while it is `Borrowed`.
+
+A `Borrowed` block is a loan: a `local bytes` view inside a `@nosuspend` callback (section 5). The callback of a stream driver returns the number of bytes it consumed, from zero to the number offered. The adapter keeps the rest, up to its own bound, and offers it again with the next data. When the adapter's storage is full, the oldest bytes are dropped and counted.
+
+**Expiry does not depend on the borrower running.** Every open scope, a loan or a writer, has an identity and a deadline. A host timer is armed for the earliest deadline whenever the set of open scopes changes. When it fires it sets the stop flag, and the engine then acts, as mandatory service work, on the scope whose deadline has passed. An expiry for a scope that has already been closed is discarded, so it can never hit a scope that was opened later.
+
+- If the borrower is paused, it is at a step boundary. The engine ends the process there, without running it, and then reclaims the block. No resumable state survives that could touch the block.
+- If the borrower is running, the expiry is seen at the next stop poll, at most `POLL` fuel later, and the process is ended there. If the callback has already closed the scope by then, nothing happens.
+- If a native import is using the block, the engine waits for it to return, which its declared maximum duration bounds.
+
+The process ends with `LoanExpired`. Two numbers are measured separately on the board: the nominal deadline, and the longest delay from the deadline to the block being reusable.
+
+### Streams and DMA
+
+A complete packet handed to a callback is the simple case. The port contract also covers streams.
+
+- **Copying receive.** In 0.1 a driver's adapter copies what the device produced from its own storage, which may be a circular or double-buffered DMA ring, into a pool block, and lends the block. Every driver can do this. Lending a span of the DMA ring directly needs a driver that can prove the span will not be overwritten, an owner representation for it, and care with cache lines shared with other data. It is later work.
+- **Running out of blocks.** A device that cannot stop producing overwrites or drops inside the driver, and the driver counts the loss and reports it in the next notification. The loss is never silent and never corrupts a block that a process holds.
+- **Partial completion and truncation** are statuses in the transfer record.
+- **Output.** A sealed block is handed to transmit DMA as it is. Descriptors and alignment padding belong to the driver.
+- **Reset during a transfer.** The driver marks the affected transfers done with an error status once the device is quiet.
+- **Caches.** Blocks used for DMA live in a DMA-reachable region with an explicit cache policy. Address and stride are aligned to the cache line and metadata is kept off payload lines. On a non-coherent target the driver cleans before transmit, and for receive it prevents dirty lines from overwriting device data and invalidates before the CPU reads. A memory barrier does not maintain a cache. DTCM is not assumed to be DMA-visible. [H1] [H4]
+
+The reference driver on the board exercises continuous receive and transmit, a forced timeout, a DMA error, a device reset, an exhausted pool class and repeated process restarts. That run is a release gate (section 16).
+
+### Races that must have one outcome
+
+A timeout and a completion compete to move a request out of the submitted state. Both transitions happen on the engine thread, and the first one publishes the single result. A completion that arrives second only advances the transfer. A sample that owns no resource may be dropped, with a count.
+
+The Strata specification `spec/ownership` explores requests, transfers, loans, blocks and process restarts together over small configurations, ending a process at every transition. Its invariants are: no double delivery, no use of a buffer after release, no completion applied to a different submission, and every buffer that has no live owner returned once the hardware is quiet and the engine has processed the pending completions. The block of a completed input request that the process has not yet observed has a live owner. Each exploration states its bounds. The largest covers two request slots and three generations.
+
+## 14 Firmware integration
+
+An SMLMicro engine is a library inside a firmware image that somebody else owns. This section is the contract between the two: the C interface, the ports, how C code calls a service, and what the engine tells the host about health, sleep, boot and storage.
+
+### C11 interface
+
+```c
+size_t        smlm_required(const smlm_config_t *cfg, smlm_memory_class cls);
+smlm_err      smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[],
+                        size_t count, const smlm_config_t *cfg,
+                        const smlm_port_t *port);
+smlm_err      smlm_verify(const void *image, size_t bytes,
+                          void *scratch, size_t scratch_bytes);
+smlm_err      smlm_load(smlm_engine_t *e, const smlm_image_t *image,
+                        const smlm_policy_t *policy, smlm_app_id *out);
+smlm_err      smlm_start(smlm_engine_t *e);
+smlm_result_t smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
+void          smlm_request_stop(smlm_engine_t *e);
+bool          smlm_post_isr(smlm_port_queue_t *q, const smlm_event_t *event);
+smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id app);
+void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
+size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
+```
+
+The caller owns the RAM and the image bytes for the engine's lifetime. The runtime never calls `malloc`.
+
+**Memory classes.** The host supplies one arena per memory class, and `smlm_required` gives the size of each: `fast` for process blocks that should sit in tightly coupled memory, `normal` for the other process blocks and engine tables, and `dma` for pool blocks and transfer records. A process block is contiguous inside one arena; the manifest names the class of each process class. `smlm_required` returns `SIZE_MAX` for a configuration whose size overflows, and `smlm_init` validates alignment.
+
+`smlm_run` returns the reason it stopped, the fuel spent, the fuel needed when the grant was too small, the next mandatory wake time, a work-pending flag and the sleep information described below. `smlm_stop` starts an asynchronous drain and a separate event reports its completion. `smlm_post_isr` copies one fixed-size record and reports saturation. Only `smlm_post_isr` and `smlm_request_stop` may be called from an interrupt handler. The clock is a monotonic u64 tick count with a conversion ratio and a declared wrap strategy.
+
+### Calling a service from C
+
+Existing firmware talks to an app the way another app would: through a service and a route. For a service that the manifest marks as reachable from the host, and for a route bound to a host endpoint, the build generates a C header from the message schema.
+
+| Generated function | May be called from | Use |
+|---|---|---|
+| `smlm_<service>_post (engine, &message)` | The engine thread, between calls of `smlm_run` | Performs the send and returns its outcome, as `send` does. |
+| `smlm_<service>_enqueue (queue, &message)` | Any task | Copies the message into a bounded inbound queue and returns whether the queue took it. The engine performs the send when it next runs. A send that then fails is counted per service. |
+| An event kind for `smlm_post_isr` | An interrupt handler | Posts a fixed-size record. |
+| `smlm_<route>_take (engine, &message)` | The engine thread | Takes the next message that an app sent on a route bound to the host. |
+
+Only one thread ever changes engine state. A message that crosses from another task is a copy in a queue until the engine thread takes it, and its variable-length fields are copied into the queue record, whose size the schema bounds. So `enqueue` can say that the queue accepted the message and cannot say that the mailbox did.
+
+A request and its reply are two messages that carry a host-chosen identifier. The host applies its own deadline and can stop waiting at any time, because nothing in the engine is held on its behalf. A synchronous call from C into a pure, bounded SMLMicro function is later work.
+
+### Ports
+
+A port supplies the clock, the idle primitive, the doorbell and the drivers behind the board manifest. A wakeup is a hint that work may be available. Every port rechecks state before sleeping, and arms the timer that will set the stop flag before it runs the slice that the timer limits.
+
+| Host | Event loop and sleep rule | Release |
+|---|---|---|
+| POSIX simulator | Single thread. Events come from a schedule or from pipes and sockets standing in for devices. Logical time. | 0.1 |
+| Bare metal | Run service work and a bounded engine slice, then sleep until the next mandatory wake. Recheck the doorbell and sleep atomically with the BSP's race-free idle primitive. Interrupt masking stays out of dispatch. | 0.1 |
+| Zephyr | One preemptible engine thread. Fixed `k_msgq` records posted with `K_NO_WAIT` from permitted ISRs, or a wake signal plus a reserved ring. Only the engine thread blocks when idle. The VM loop never runs on a shared workqueue. [H5] | 0.1, on the Alif E8 |
+| FreeRTOS | One statically provisioned engine task. An ISR-safe ring with a direct task notification as doorbell. The payload stays in the ring because notifications coalesce. Honour the port's interrupt priority limit, wake flag and ISR-exit yield. [H6] [H7] | Later |
+
+### Health and the watchdog
+
+The host owns the watchdog and the recovery decision. An engine that keeps returning from `smlm_run` is not thereby healthy: a parser may be receiving nothing, a service may be restarting in a loop, a process may be spinning. So the engine reports facts and the host decides.
+
+`smlm_health` reports:
+
+- scheduler progress: counters of dispatched turns and completed rounds, and whether any app is ready;
+- service progress: the age of the oldest transfer that is not retired, of the oldest open scope, of the oldest unprocessed completion, and of the oldest completed request that nobody has observed;
+- for each process: its state (running, waiting, restarting, stopped) and the age of the oldest item in its mailbox;
+- for each process class with a `heartbeat_ms`: whether that age exceeds it;
+- one progress counter per app, which the app advances with `Process.progress ()` when it completes a unit of its real work;
+- restart counts, escalations and apps that were stopped;
+- event losses and quota high-water marks, and in trace and debug builds the overruns of imports.
+
+A heartbeat is a bound on responsiveness. It is not a signal that the process has to send. A process is late when an item has waited in its mailbox for longer than `heartbeat_ms`. An idle process with an empty mailbox is healthy, and a process that spins without receiving is late as soon as something is sent to it. Whether a process does useful work is a different question that only the product can answer, and the progress counter is for that: a parser advances it for each valid frame, and the host knows what rate to expect.
+
+| Situation | What the report shows |
+|---|---|
+| Healthy and busy | Turns advance, mailbox ages are small, progress advances |
+| Healthy and idle | No app is ready, no item waits, nothing is outstanding |
+| Overloaded | Turns advance, mailbox ages grow, sleeps on caps are counted |
+| Stalled process | An item older than its `heartbeat_ms` |
+| Running but useless | Ages are small and the progress counter is flat |
+| Stalled service | The age of an unretired transfer or an unprocessed completion grows |
+| Recovery loop | Restart counts grow, then an escalation |
+| Stalled engine | `smlm_run` does not return. Only the host can see this. |
+
+A typical host policy feeds the watchdog while none of the bad rows has held for longer than a recovery interval.
+
+### Sleep
+
+The engine needs no periodic tick. `smlm_run` returns two things: whether work is runnable now, and the earliest time at which the engine must run again. That time is the earliest of every wake source: timers, `receiveBy` deadlines, request deadlines, scope deadlines, restart backoff, the next period for an app or for service work that waits on its budget, and the heartbeat deadline of a process with a waiting item. With nothing pending, the engine need not be called until something is posted. Each driver also reports its own sleep constraint, the deepest sleep mode that its current transfers allow, so the host does not infer it from a count.
+
+Time across sleep is defined by four rules. The port's clock is monotonic, keeps counting through sleep and does not depend on the CPU frequency; a port that changes frequency converts at the change and keeps armed deadlines absolute. An app's period allowance is replenished once, however many periods passed. A periodic timer that missed several ticks delivers one message with the missed count. Deadlines are absolute. A sleep mode that loses the arenas or makes the bytecode storage unreadable is outside 0.1: the host stops the engine before it and initializes it again after.
+
+### Boot and update
+
+In 0.1 images are bundled with the firmware and replaced with it by the product's existing update mechanism.
+
+- **Quiescence first.** Before `smlm_init`, the host guarantees that nothing from an earlier engine instance can still write to the arenas: DMA is stopped and the devices that the engine's drivers use are reset. Initializing an engine while a peripheral from the previous one still runs is outside the contract.
+- **Validate, reserve, then activate.** `smlm_load` is called for each app of the catalog, the required ones first and then the optional ones in catalog order. It validates and reserves and starts nothing. `smlm_start` then activates the admitted apps, and no process or adapter runs before it. If a required app cannot be admitted, nothing has run, and the host chooses a recovery start. An optional app that cannot be admitted is reported and left out.
+- **Compatibility.** The loader checks each image's import ABI and cost profile against the runtime and its digest against the catalog built with the firmware.
+- **Recovery start.** The host can initialize the engine with a subset of the catalog, for example a maintenance app only, after repeated failures. The crash record of the previous boot tells it why.
+- **Boot report.** The engine records the time to the first runnable process, the time to complete admission and the bytes of RAM it initialized.
+
+Updating one app independently, with rollback and state transfer, is later work.
+
+### Persistent store
+
+A process restart loses all ordinary state, so products need a standard place for calibration, configuration and identities. Most products already have a storage manager. `Store` is therefore a typed interface that binds to a storage service owned by the host. 0.1 ships the interface and a simulator backend, and no flash implementation of its own.
+
+- Records are named, versioned and bounded in size. The bit syntax describes each version's layout.
+- A record has one writing app, named in the board manifest, with a limit on write frequency.
+- Reads and writes are asynchronous requests. A write completes with `Committed` and the new revision of the record, and only once it is durable.
+- A read returns the value with its version and revision, or one of `Missing`, `Corrupt` and `Incompatible`. The three are distinct, and the app decides what a factory default is good for.
+- After a reset during a write the record holds the old value or the new one, never a mixture. A reset can also fall after the write became durable and before `Committed` was delivered, so an app that must know reads the revision back.
+- Integrity checking, wear, and the scheduling of erase and program operations belong to the backend.
+
+The simulator backend can interrupt a write at each of these points.
+
+### Security partitioning
+
+On a target with TrustZone-M the reference deployment puts the engine, all process memory, the pools and the drivers it calls in the non-secure world. A secure service is reached through an import that crosses the platform's secure gateway. The service validates buffer ranges and permissions itself, and an app holds only an opaque handle to it. Debug and update policy stay with the platform. An interpreter in the secure world and apps that distrust each other are outside 0.1.
+
+## 15 Cortex-M55
+
+### Two targets, one image
+
+The QEMU MPS3 AN547 model tests integer execution, faults, interrupt handoff and reset paths. Timing is established on a real M55 with a recorded board revision, clock tree, compiler, link map, cache and memory wait-state settings, and FPU and MVE configuration. Emulated timing validates nothing. The Alif E8 documents 0.25 MB of ITCM and 1 MB of DTCM on its HP core; that is silicon capacity, not memory the host has set aside for SMLMicro. [H1] [H2] [H3]
+
+| Placement | Put here first | Reason to move it |
+|---|---|---|
+| ITCM | Hot native dispatch, checks and common helpers | Code growth, competition from ISRs, too little gain over cached flash |
+| DTCM | Process blocks of memory class `fast`, hot descriptor tables, scheduler state | Pressure from native DSP, or a measured larger working set |
+| Read-only mapped storage | Bytecode, constants, maps, cold helpers | Data-side XIP misses, flash erase stalls, bus contention |
+| Shared SRAM | Process blocks of memory class `normal`, packet pools, event rings | DMA reachability and cache policy differ by SoC |
+
+The VM fetches opcodes as data. Moving the dispatch loop to ITCM does not remove bytecode fetch stalls. Compare direct flash access with staging a hot function in DTCM. Saved PCs are always relative offsets. Apps must not execute from a flash bank the host is erasing unless the platform guarantees read-while-write.
+
+### Native kernels
+
+Release 0.1 builds a scalar Thumb baseline with one call ABI across objects, and its only native kernels are CRC and bulk copy. DSP, FP and MVE kernels are later work, selected only when compiled and enabled for the board, starting with FIR and Q15 conversion through CMSIS-DSP with a scalar tail at buffer boundaries [H9]. Rounding, saturation and aliasing must match the language tests. A vector kernel never reads past an exact buffer; where a library kernel needs readable padding, its adapter supplies padded storage or processes the tail separately. Vector and FP state stay out of interrupt paths unless the host saves them, and lazy stacking and context-switch costs are included in results.
+
+A native kernel finishes within its measured atomic-step budget or is split into resumable tiles. Reducing dispatch count and memory traffic comes before any vector work.
+
+The interface that native kernels will use is fixed before the 0.1 freeze even though the kernels come later, so that it is not shaped by byte buffers alone. It states element type, alignment, stride, aliasing, workspace, supported lengths, saturation and rounding, buffer ownership and the longest tile.
+
+## 16 Budgets and performance
+
+### RAM
+
+**This is a design envelope, not measured consumption.** Four resident apps run in a 128 KiB runtime arena. The host reserves this RAM separately from firmware globals, kernel objects, native stacks and vendor drivers. A configuration is rejected if measured structure sizes exceed any line.
+
+| Per process | Bytes | Constraint |
+|---|---:|---|
+| Heap pair | 8,192 | Two spaces of 4,096 bytes, 4,092 usable per active space after the offset-zero reservation |
+| Frame stack | 1,536 | Including frame records |
+| Scratch | 1,024 | Including a sentinel, 1,020 usable |
+| Mailbox ring | 512 | Encoded messages with their framing |
+| Registrations | 320 | Four × 80: state plus an encoded message of at most 64 bytes |
+| Process control | 448 | Sixteen region marks, collector state, turn and wait state, high-water marks |
+| **Process total** | **12,032** | |
+
+| Per app | Bytes | Constraint |
+|---|---:|---|
+| Two processes | 24,064 | Two × 12,032 |
+| App control | 1,536 | Handles, routes, process table, fuel accounts |
+| Request metadata | 512 | Two × 256 |
+| Alignment and guard reserve | 512 | Instrument the actual unused tail |
+| **Total** | **26,624** | **26 KiB per app** |
+
+Four apps take 104 KiB. Engine tables, transfer records and the event doorbells take 8 KiB, pools 8 KiB, and diagnostics plus bounded loader scratch 8 KiB, for 128 KiB in total. That total is the sum over the arenas of section 14. A process block is in the arena of its class. Pool blocks and transfer records are in `dma`. Everything else, including app control, request metadata, pool metadata, doorbells, diagnostics and loader scratch, is in `normal`. The example pool is 16 × 256 bytes plus 4 × 768 bytes plus 1,024 bytes of metadata. A 518-byte maximum telemetry frame needs the larger pool class. It does not fit in a message, so the parser sends a summary.
+
+The ledger above is an illustration. The real one is intended to be computed: `spec/budget` is to derive every line from the manifests, the board description and the structure sizes reported by the C build, and to reject a configuration in which any table lacks an explicit maximum or any arena is overcommitted. Today `spec/budget` is a draft on stand-in structure sizes (section 18). The control lines of the illustration stand in for structure sizes that do not exist yet, so those lines, the totals that include them and the checks made against them are illustrative until measured sizes exist. App control is a base plus one entry per handle and per process. Request metadata is one record per `pending_io` slot. The guard reserve and the number of region marks are engine configuration. A required app that does not fit is an error. An optional app that does not fit is reported and left out. Native stacks are outside the arenas and are reported from the board's high-water marks. The four apps of this illustration are not the four demo apps of section 1; the demo's own configuration becomes the reference budget case once its drivers exist.
+
+Sensitivity: an 8 KiB heap pair cannot keep 4.5 KiB alive. If 3 KiB survives a collection, 1,020 usable bytes remain for the next burst. Budgets of separate processes do not pool: free heap in one process cannot serve another, and one more slot in a spawned class reserves that class's whole block. An app that runs as a single process with a 16 KiB heap pair uses 22,720 bytes of the same envelope, 22.2 KiB, a little less than the sum of the lines because app control loses one process entry.
+
+### Flash
+
+Target: at most 64 KiB for the scalar production engine, excluding images, BSP, external libraries and debug tools. Map totals are published separately for each. Nothing is claimed to fit until it is linked.
+
+Bytecode saves flash when the application text it replaces exceeds the interpreter and metadata overhead. Illustration only: if the runtime adds 24 KiB and bytecode is 0.4 times the size of the equivalent native code, the break-even point is 40 KiB of native application text.
+
+### Planning report
+
+A small source change can turn a latent sizing problem into an intermittent restart, and a new app can disturb the timing of the rest. `smlmc plan` exists so that the first is found at build time and the second in a workload test. It reads the manifests of a firmware build, the board description and, when available, measurements from a run. Its output is machine-readable, and a build can be compared with an accepted one against thresholds.
+
+The memory part reports, per process, app and memory class: the reservation and its placement; the largest single allocation by type and the largest object each heap space can hold; frame cost per call chain, and the sites where recursion makes the stack depth unknown; the maximum of each region and any accumulation warning; the largest message each mailbox can encode and decode; datatypes whose representation changed between flat and boxed; metadata and alignment overhead; observed high-water marks against the configured sizes; and the difference from the previous build. Each line says whether it is measured from the C build, generated from the configuration, or outside the arenas.
+
+The workload part reports measurements. It is not an analysis. From a recorded run it gives, for each event source, the rate seen, the fuel and the time its handling took, the collections it caused and the headroom of its app under its cap, with fuel and time side by side. It says which figures were measured and which are assumptions that the developer supplied. It also makes the checks that need no measurement: a cap below the cost of one declared event, and service budgets and caps that together exceed the host's window. Computing a sustainable rate from source is not attempted, because a handler can loop, allocate and send. That is later work and depends on `@bounded`.
+
+### Optimization order
+
+1. **Remove work at compile time.** Prune unreachable modules and imports, flatten short-lived tuples, specialize loops and closures, fold pure constants into flash. An explicit `at r` or `…In` allocation is excluded from constant folding and lifting, so it is never removed (section 5). Never precompute time, random values, grants or hardware state.
+2. **Reduce allocation.** Keep views as owner plus scalars, return small products in slots, use loop-local regions, keep match cursors unboxed, preallocate buffers. Measure peak region retention as well as allocation speed.
+3. **Reduce fetch and dispatch.** Compare switch dispatch with guarded computed goto and profile-guided case placement. Keep the stored encoding portable and free of host addresses. Track text growth and data wait time.
+4. **Amortize fuel checks (later).** Precompute charges for straight-line blocks of cost at most 16 and fall back to single instructions when credit is short. A fused or block-charged step must have the same logical costs, interruption states and fault locations as its expansion, or it needs a new cost profile.
+5. **Accelerate persistent bottlenecks only (later).** Compare a dedicated instruction, a bounded C import and AOT for the top kernels. Overflow, aliasing, quota and collection semantics are preserved.
+
+Builds are compared at `-Os`, `-O2` and `-O3`, with and without LTO, with function and data sections and dead-section elimination. The generated assembly of the dispatch loop is inspected for spills and for unexpected division, FP or libc helpers. Fast-math is not used. Build flags and linker scripts are recorded with every result.
+
+### Benchmark protocol
+
+Equivalent C and SMLMicro workloads use identical input bytes, overflow semantics, driver boundaries and output checksums. Baselines are the reference evaluator and scalar C. Lua, MicroPython or AtomVM are added only for workloads whose semantics and I/O path can be matched. Cold boot, steady state and contention are reported separately.
+
+| Workload | Vary | Record |
+|---|---|---|
+| Numeric loop, indirect map, tag dispatch | Dispatch strategy, tail recursion, slot packing | Cycles per iteration, fetches, text size, frame peak |
+| Telemetry, invalid prefixes, CRC | 0, 3, 64 and 512 bytes, bit offsets 0…7, fragmentation | Cycles per byte, fixed overhead, bytes copied, allocations |
+| List and tree churn, retained graph | Heap survival 10%, 50%, 75%, regions on and off | Total collection work, longest slice, allocation failures, peak live bytes |
+| Four apps including an allocator and a busy loop | Weights, quotas, collection, stop and restart, timer bursts | Fuel by owner, CPU time, event-to-handler p50, p99 and max, missed deadlines |
+| Bulk movement and CRC | Scalar, native import size | Cache effects, longest atomic duration |
+
+Measurements use the M55 PMU cycle counter and supported event counters [H8], cross-checked with a timer or a GPIO pulse. Probe overhead is measured and subtracted, counter wrap is handled, and interrupt-inclusive and controlled runs are reported separately. Three latencies are reported for every driver: interrupt to handler entry, handler entry to the doorbell, and doorbell to the first instruction of the handling process. Energy is reported as idle power with the engine quiescent, the cost of one periodic wake, and energy per processed frame. Tail claims need at least 30 independent batches and 100,000 latency observations. Raw samples and extremes are published, not only means; they are kept in the records repository, separate from the source tree, and cited by path and commit.
+
+### Release gates and targets
+
+Release 0.1 must pass: byte-for-byte differential tests; constant frame use over a million tail calls; zero heap allocation on the designated receive path; no leaked grant or block after repeated restarts; bounded metadata; correct accounting under every interruption point; every formal specification of section 18 passing, with the implementation tests derived from it; the reference driver run of section 13 on the board; a watchdog recovery driven by the health interface; and a crash record decoded off the target after a forced fault.
+
+Initial performance targets, to be tested: at most 10 µs of uninterrupted engine work, and under 1 ms p99 from input to handler under the four-app load. The worst case is recorded too. If a target is missed, chunk sizes are reduced or work moves to native drivers. Chunk sizes are frozen family by family, after each family's first board measurement, and the whole profile is frozen at release. A percentile is never presented as a deadline guarantee.
+
+### Converting work into service bounds
+
+At an illustrative 200 MHz, 10 µs is 2,000 cycles. Suppose the largest measured atomic step takes 900 cycles, saving state takes 200, and a run of simple operations between polls takes at most 700. The total is 1,800 cycles, or 9 µs. These inputs are hypothetical. The measurement is repeated with cold flash and under DMA contention, because one slow primitive invalidates the bound regardless of the fuel schedule.
+
+Measure the longest interval between stop-flag polls in each optimized build. A deadline can be overrun by the work up to the next poll plus host scheduling and interrupt delays. App response is a separate measurement: an event can wait through other apps' turns, blocked I/O and the receiving app's own collection. A rough bound sums the longest turns ahead of it, the owner's remaining collection work across rounds, the event queue drain and any CPU-window throttling. Without bounded arrivals and bounded native handlers, no finite worst response is stated.
+
+Two apps with equal fuel can consume unequal wall time. The remedies are to recalibrate helper costs, split variable work and enforce the CPU window. Changing every opcode weight does not shorten one indivisible native call.
+
+## 17 Diagnostics and debugging
+
+### Build output
+
+Every build emits a readable listing with stable IDs, function slots, image bytes, maximum known stack and scratch, root maps, effect summaries, inlining cost and native dependencies, next to the placement report of section 5 and the planning report of section 16. The debug section of an image maps every PC to source locations, including the chain of inlined functions. A production image may leave the section out. The build then keeps it as a separate file indexed by the build ID, and `smlm-inspect` and the log formatter read it from there.
+
+### Three runtime profiles
+
+Diagnostics change timing, so they are separated into builds, and timing data always comes from the first.
+
+| Profile | Contains |
+|---|---|
+| Production | Counters only: high-water marks, fault records, restart counts, losses, the health report, the crash record |
+| Trace | Production plus the diagnostic recorder, the replay trace, binary logging and import timing |
+| Debug | Trace plus per-opcode counts, poisoned region storage, owner labels, root-map checks against a shadow interpreter, and the two stress modes: collect at every reservation, and pause at every step boundary |
+
+### Logging
+
+`Log` writes a fixed event identifier and typed binary arguments. Formatting happens off the target, from the image's debug section. A full log buffer drops the newest record and counts it, and never blocks. Payload capture is opt-in.
+
+### The recorder and the replay trace
+
+The recorder is a diagnostic ring in trace builds that overwrites its oldest entries. It holds every external occurrence with the fuel count at which it was observed, and the scheduler's decisions. It records lengths and identifiers, and payloads only when capture is on. It shows what led up to a failure. It cannot drive a replay, because it has lost the beginning of the run and most of the data.
+
+A replay trace is the lossless product that section 11 defines. It is written from boot, to host storage or over a debug link, holds every occurrence with its data, and stops with a marked overflow instead of overwriting. The replay gate of the release uses a replay trace.
+
+### Snapshot and crash record
+
+When a target stops responding, a hardware debugger sees a C interpreter, while the state that matters is in VM frames, mailboxes and request tables. `smlm_snapshot` writes a bounded, self-describing snapshot of that state:
+
+- firmware and image build identifiers and the cost profile;
+- for each process: state, stop reason, last operation, PC, the chain of frames as function and PC, and high-water marks of heap, scratch and stack;
+- for each mailbox: item count, bytes used and pending registrations;
+- outstanding requests, transfer records and their states, open scopes and the blocks they hold;
+- collector phase and progress;
+- the most recent fault records and the health report.
+
+A snapshot is cooperative. The engine thread writes it, on a fault that stops an app and on request, at a moment when its own state is consistent. If the buffer is too small, the sections are written in the order above and the snapshot says where it was cut.
+
+A watchdog reset is a different case, because an engine that has stopped responding cannot be asked for anything. For it the engine keeps a small **crash record** current while it runs: the build identifiers, and for the running process its app, its generation, its last committed PC and its current operation, with the last fault records. The record is updated at turn boundaries and before each native crossing. It is written with a sequence number and a checksum, so a half-written record is recognised, and it can live in memory that survives a reset. The port adds the reset cause and, where it can, the native registers. Payloads are never included unless capture is on.
+
+`smlm-inspect` decodes a snapshot, a crash record or a raw dump of the arenas against the debug files of the build named in the record, and prints processes, source-level call stacks, mailboxes and ownership. It checks every offset before it follows it, and reports what is missing or damaged instead of failing. A GDB script gives the same view of a live target.
+
+Breakpoints and single-stepping at the VM level are later work. Pausing one process in a debugger does not stop a DMA controller, so that feature needs its own policy for loans and deadlines.
+
+## 18 Verification and conformance
+
+### Formal specifications
+
+The rules and protocols on which safety depends are written in a form that a tool can check. Two kinds of tool are used, for two kinds of question.
+
+**[Strata](https://github.com/stass/ruby-strata)**, a stratified Datalog with typed relations, recursion and constraints, is used where the question is what follows from a set of facts, or whether a configuration is consistent: tables, structure, layout, dataflow and budgets. A specification is a set of relations, rules that derive more of them, and `forbid` constraints. Checking it against facts returns the derived model or a list of findings. `spec/README.md` gives the conventions.
+
+**A temporal model checker** is used where the question is about orderings in time: that a loan is always reclaimed, that service work cannot starve an app, that a completion racing a cancellation has one outcome. The checker is TLA+ with TLC. The models and their runner are in `spec/tla/`; every model has configurations that must pass and broken configurations that must each fail with one named property. It checks liveness under stated fairness assumptions and returns an ordered counterexample, which becomes a test script. Two models are planned, at the gates of section 20: the scheduler with service work and observation points, and requests, transfers, scopes and the interrupt handoff. The C that implements them is then checked with a bounded model checker for C.
+
+| Specification | Normative for | State in draft 0.6 |
+|---|---|---|
+| `spec/isa` | Opcode numbers, operand forms, costs, collection points, the golden program. The C dispatch tables, the OCaml encoder, the disassembler and the verifier's decoder are generated from it. | The table is current for the 16-instruction slice. Its execution rules cover twelve of the sixteen, and it has no outcome for a fault or for an unsupported instruction; the execution gate completes both. It has one cost per opcode, and path costs are added with each instruction family. |
+| `spec/image` | Container header fields and section kinds | Current for the directory. A byte-exact container corpus comes with the loader. |
+| `spec/layout` | Representation of datatypes (section 6) | Current for finite monomorphic datatypes. Arrays, closures and descriptors are specified at the memory gate. |
+| `spec/locality` | Provenance, function summaries and locality verdicts (section 5) | Derives verdicts from flow facts. It does not check that the facts describe the whole program. That contract, and provenance by component, belong to the locality gate. |
+| `spec/mailbox` | Arrival order and registrations (section 12) | Models the sequence numbers of draft 0.4, which draft 0.5 replaced with markers. It is rewritten at the messaging gate. |
+| `spec/ownership` | Requests, transfers and loans (section 13) | Current for the quota charge, for one app and one process. It still lets an input request be released while its observation scope is open, keeps an owned-block operation of the removed transfer interface, and treats a quiet confirmation as immediate. Those, with scopes, two processes and app generations, belong to the ownership gate, in the model checker. |
+| `spec/sched` | Turn, round and period accounting (section 11) | Current for that accounting, except that it forbids a period overshoot of exactly Q, which section 11 allows. That, service work, the host's allowance and observation points belong to the scheduling gate, in the model checker. |
+| `spec/budget` | Consistency of manifests, routes and the board description; the memory ledger | A draft on stand-in structure sizes. Its policy (selection of optional apps, host routes, schema identity, simple registers only) is aligned at the admission gate, and its sizes when the C build reports real ones. |
+| `spec/tla` | The two protocol models | The runner and its smoke models only. The scheduler model is written at the scheduling gate and the ownership model at the ownership gate. |
+
+The specifications are used in three ways.
+
+- **As the single source of a table.** Nothing in `spec/isa` or `spec/image` is typed twice.
+- **As a checker of a configuration.** A firmware build's manifests are facts, and an inconsistent configuration is a finding with a location.
+- **As a model of a protocol.** A state machine is explored exhaustively over small bounds, ending a process at every transition. Each invariant comes with a deliberately broken variant on which its constraint must fire.
+
+Their limits are stated plainly.
+
+- **A derivation is only as complete as its facts.** `spec/locality` gives a clean verdict to an unsafe program when a fact about it is missing. The compiler's fact emission therefore needs a check of its own, and the evaluator's dynamic lifetime check is the independent one.
+- **An exploration is bounded** and says what its bounds are. A constraint that never fires may be true, or may be unreachable in the model. Each model reports which of its constraints some broken variant exercises.
+- **The locality rules are specified and tested. They are not proved sound.** A written soundness argument for the small calculus of section 5 is part of the locality gate. Mechanizing it is not planned.
+- **A firmware build from a release does not need Strata.** Files generated from a specification are build outputs: a checkout build regenerates them with the Ruby generators, they are never committed, and a release distribution carries them. The checks that a product build runs, in `smlmc plan` and at admission, are implemented in the compiler and tested against `spec/budget`.
+
+Each kind of check establishes something different, and none stands in for another.
+
+| Check | Establishes | Does not establish |
+|---|---|---|
+| Evaluator against VM | Language results and faults on executed paths | Resource outcomes such as `Full` and `NoSlot`, which are inputs to the evaluator |
+| Resource checks | Sizes, copies, quotas and admission, against `spec/layout` and `spec/budget` | Timing |
+| Protocol models against C traces | That the C follows the modelled transitions | Properties that the model leaves out |
+| Dynamic lifetime check in the evaluator | No use after a region or a loan has ended, on executed paths | Paths that were not executed |
+| Byte-level vectors | Wire formats and the container | Anything about behaviour |
+
+Exact byte-level examples that are not rules, such as the telemetry frames of section 7, remain plain data files read by both test suites.
+
+### Adversarial cases by layer
+
+| Layer | Required cases and invariants |
+|---|---|
+| Types, locality, effects | Invalid widths, value restriction, partial matches, captured views, storing into older objects, leaking through abstract functions, hidden allocation in a closure, `receive` reached from a loan callback, an unsendable message type |
+| Binary | All offsets and alignments; 1, 7, 8, 9, 31, 32, 63 and 64-bit edges; signed extrema; endianness; truncation at every bit; length overflow; invalid padding; no partial output; cursor restoration on fallback |
+| Regions and collection | Region-to-heap references during compaction, cycles, aliased arrays, nested ceilings, faults mid-copy, stale offsets after reset, collection of a process that was woken with open regions, cancellation at every resumable phase |
+| Loader and verifier | Overlaps, impossible table counts, branch into an extension word, corrupted dead code, bad shape, capability substitution, incompatible cost profile |
+| Messages | Every sendable shape, sizes at and over the limit, a full mailbox, send to an ended or restarted process, schema mismatch at bind, coalesced timer and device events, a local view sent from inside a loan |
+| Scheduling | Infinite loops, wakeup storms, spawning until no slot is free, fragmented fuel, host interruption, collection under starvation, timer wrap, saturated event queue |
+| Host | Completion after restart, racing timeout and cancel, lost wakeup, exhausted pool, generation reuse, full quarantine |
+
+### Methods
+
+- **Differential testing.** Generated well-typed programs run through the reference evaluator and the C VM on the 64-bit host, the 32-bit host build and the emulator. Parser and builder pairs are tested against independent reference functions.
+- **Fuel-partition invariance.** The requirement is three tests, one for each property of section 11. A replay test runs one schedule twice, with the same observation points and host boundaries, and requires identical results, fuel counts and scheduling decisions. A partition test holds the observations and the pending step costs of a turn fixed, sweeps grants of at least `MAXSTEP`, separately pauses at every step boundary, and requires the same committed prefix. An observation test runs schedules whose observation points differ. It does not require equal outcomes, and each run must still replay identically.
+- **Collection stress.** Suites run with a collection forced at every reservation. A process that waits with regions open is covered by waking it and running it to its next reservation.
+- **Sanitizers and fuzzing.** Host builds run under ASan and UBSan. Malformed images are generated separately from valid programs and fed to the loader and verifier.
+- **Protocol models.** The mailbox, ownership and scheduler specifications above are written and explored before the code they describe.
+- **Hardware in the loop.** A repeatable board suite covers cold boot and warm reset; repeated load, stop and restart; interrupt bursts and full doorbells; DMA cancellation and stale completions; forced low memory; sleep and wake races; watchdog reset during active I/O; and long runs that wrap counters and generations. Each run keeps the firmware build, images, configuration, board revision and failure record.
+
+A failing case is minimized to a seed, an image, an event log and a cost profile, and stays in the release suite.
+
+### Gate for untrusted images (later)
+
+Admitting images from an untrusted source requires a device-side typed verifier or a separately reviewed proof-checking scheme. It must propagate initialized slots, reference kinds, layouts, region depths, owner identities, effects and continuation signatures across every edge; require compatible joins and safe root maps; and exclude capability fabrication and unmetered paths. Its memory and iteration counts are bounded, and it verifies the same immutable bytes that execute. Platform isolation for native components is added where the hardware supports it. Until then only trusted builds are accepted and every update interface says so.
+
+## 19 Walkthrough · receive to report
+
+The parser process of the sensor app keeps one piece of state, a drop counter. The driver owns the receive ring and announces frames with a message. `Rx.take` hands the next frame to a non-retaining callback as a loan. The callback matches the frame in place and sends a three-field summary along a route to the reporting app.
+
+```sml
+datatype msg    = FrameReady | Stop
+datatype report = Summary of {flags : u8, t : i16, peak : u32}
+datatype status = Accepted | Dropped | Invalid
+
+(* val Rx.notify : rx * msg mailbox * msg -> u32
+   val Rx.take   : rx * local (local bytes -> status) -> status option *)
+
+@noheap @nosuspend
+fun consume (frame, out) =
+  case frame of
+    <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
+      data:bytes(n)>> =>
+      if n > 512 then Invalid
+      else region r limit 128 in
+        let
+          val bins = Array.newIn (r, 16, 0w0 : u32)
+          val _ = Histogram.fill (bins, data)
+          val peak = Histogram.maximum bins
+        in
+          case Service.send (out, Summary {flags = flags, t = t, peak = peak}) of
+            Ok () => Accepted
+          | Err _ => Dropped
+        end
+      end
+  | _ => Invalid
+
+@noheap
+fun loop (self, rx, out, drops) =
+  case Process.receive self of
+    Stop => ()
+  | FrameReady =>
+      let
+        val taken =
+          region r limit 192 in
+            Rx.take (rx, (fn frame => consume (frame, out)) at r)
+          end
+        val _ = case taken of
+            SOME Accepted => ()
+          | SOME _ => Counter.record drops 0w1
+          | NONE => ()
+      in loop (self, rx, out, drops) end
+
+fun main ((), self) =
+  let
+    val rx = Board.sensorRx
+    val _ = Rx.notify (rx, self, FrameReady)
+  in loop (self, rx, Routes.samples, Counter.create ()) end
+```
+
+The types carry the protocol. The callback parameter of `Rx.take` is `local`, so the closure may live in a region, and the frame it receives is `local`, so it cannot be kept. `msg` and `status` are enums, `report` and `status option` are flat sums, and `send` returns a flat sum, so none of them allocates. The outer limit of 192 bytes covers the 12-byte closure and the nested 128-byte region of `consume`, because a nested region is bounded by its parent's ceiling. `Rx.take` is a scoped import (section 13): the VM runs the callback itself, inside the region that the loan opens. The notification is level-triggered: if another frame is ready when `Rx.take` returns, `FrameReady` becomes pending again.
+
+**Resource trace.** The process waits in `receive` with no region open and no loan. A frame arrives. The interrupt handler writes the completion and rings the doorbell, and the driver adapter fires the registration, which makes `FrameReady` pending. The process becomes ready and receives the message into a slot. It opens a region and places the 12-byte closure in it. `Rx.take` opens the loan's own region above that, with the loan descriptor in it, and calls the closure. The callback matches the frame in place, opens a third region, reserves 68 bytes for the histogram and increments 16 bins. If the process is paused, the loop index and region marks stay with it and other processes run. On resume it encodes the 7-byte summary into the reporter's mailbox in one step and leaves the histogram region. Returning from the callback leaves the loan's region and returns the buffer. Then the outer region is left. A full mailbox counts a drop without holding the input block. `loop` calls itself outside any region, so the call is a proper tail call and the frame stack does not grow. In steady state this path allocates zero collected bytes per frame. `@noheap` makes that a build-time fact, and the high-water marks confirm it at run time.
+
+## 20 Risks and open questions
+
+### Risks and the decision each one gates
+
+| Risk | Signal | Response |
+|---|---|---|
+| The locality rules reject useful programs: no allocation into an outer region, no local references in mutable local objects | Examples in the test corpus that need a copy only to satisfy the checker | Add lifetime-polymorphic signatures, or automatic local placement, as targeted extensions |
+| Monomorphization inflates images | Size report per instantiation path | Tighter caps, shared representation-generic code for cold paths |
+| The two-address, four-bit-slot encoding costs too many dispatches | Dynamic instruction counts against a three-address estimate from the same SSA | Change the opcode table before the 0.1 freeze; the generators make this a contained change |
+| The second semispace is too expensive | Peak live bytes against active space under the churn benchmarks | Evaluate a bounded nonmoving collector on the same workload |
+| Dead heap objects retained through open regions | Bytes scanned through scratch per collection | Split pointer-free scratch, or restrict hot regions to flat values |
+| Fixed per-process budgets strand memory | High-water marks far below the reservations of several processes in one app | Merge processes, or add size classes for spawned processes |
+| Copying every message costs too much | Bytes copied per event in the demo trace | Flat message types on hot paths; zero-copy transfer of sealed pool blocks |
+| Receiving only in arrival order makes protocols awkward | State machines that buffer out-of-order messages by hand | Selective receive with a bounded scan |
+| Skewed primitive costs break the service target | Longest interval between polls | Split the primitive and enforce host windows |
+| The compiler is the trust base | Differential and stress failures | Keep the reference evaluator and the C verifier independent of the compiler back end |
+| 0.1 is still large after the cuts of draft 0.5 | Milestones that slip | Cut next, in this order: the store interface, register accessors, fixed point. C endpoints, monitors, the reference driver, the health interface and the crash record are not cut. |
+| A design gate is skipped under schedule pressure | Code for a subsystem appears before its gate note | A gate is a work item with a reviewer; the milestone's first item depends on it |
+| A formal specification and the code drift apart | A test derived from a specification is disabled or edited without the specification | Generated files are build outputs that every checkout build regenerates from the specification; a design change edits the specification first |
+
+The order of work follows one principle from the original proposal: a large language front end without a working preemption path would leave the highest-risk engineering question unanswered. The plan therefore proves the engine and scheduler with hand-assembled images before the compiler can emit anything.
+
+### Design gates
+
+The second review found the interfaces below incomplete. Each is settled before the milestone that depends on it, in a short design note with its model and cases, and the note changes this document wherever it decides something. The gates are work items of the implementation plan. Two gates of draft 0.5 are split and one is added, because the third review found parts of them needed earlier. Finding numbers are those of the second review; entries such as "2e" or "P4" are sections and findings of the third (`records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88`).
+
+| Gate | Before | Settles | Findings |
+|---|---|---|---|
+| G1 Execution contract | M1 | Host grants and resumed turns in exact terms; `YIELD`; the complete prefix decoder; an outcome for every program and schedule (halt, yield, fault, quantum too small, unsupported); frame extent and initial slot values; empty functions, unit numbering and operand spans | X06, F01, T02; 6.2, P1 |
+| G2 Engine, ports and scheduling | M2 | The service classes with their minimum guarantees and rotation; how mandatory work is funded when a grant is exhausted; grants too small for a step; where an observation happens (fuel, ordinal, phase, invocation), including an idle engine and the return of an import; the three replay properties; publication and acknowledgement of a stop; one alarm for the earliest of host cutoff, scope expiry and engine deadline; the clock contract; arena placement; quiescence at boot and reset; what part of a VM trace the evaluator is compared on; the format of the replay trace. Modelled in TLA+. | N11–N15, F07; 2d, G5, P3, P4 |
+| G3 Memory ABI, calls | M4 | Frame record and frame states; map keys; the environment slot; tail-call replacement; the activation that carries cleanup records and the boundary that protects it | N06, N08, N25; B4, E7 |
+| G4 Memory ABI, allocation | M5 | The construction state; the reservation balance as the verifier checks it; limits for heap, scratch and image objects; recursive closure groups; cleanup records as the collector sees them; collector sub-steps with exact chunk counts | N07, N09, N10; B2, B3, B5 |
+| G5 Locality | Closure conversion in M5 | The intermediate language that flow facts are derived from and the check that they are complete; marks at every depth; every arrow of a curried function and the wrappers the compiler generates; result summaries by component; a scoped capability such as a writer as a strict origin whatever its representation; `at` on a constructor that builds no object; a written soundness argument | N01–N05, F04; 2c |
+| G9 Binary data and writers | M7 | When the inputs of a size expression are available; the precedence of competing errors and the bit position reported; the free variables of a builder; the result types of `Buffer.buildInto` and of a writer callback; what a failed append leaves behind | N42; E4 |
+| G8a Admission and activation | M8 | The selected catalog and the rule that a required app depends only on required apps; reservation at load, activation at start and on restart; the admission checks that hold before real structure sizes exist | N38, F08; F5 |
+| G6 Messaging | M8 | Wire encoding and canonical schema; decoded bounds; the marker ring as a physical queue (capacity per configured slot, removal of dead markers and its cost, the marker-present state); the reservation for the complete result of each receive form; how a decoded object above twelve words is built; where arrival time is kept for the health interface; the width and exhaustion of token generations; a receive that returns its origin; spawn preflight; the restart state machine. `spec/mailbox` is rewritten. | N16–N19, N22, N23, F05; 2a, B1, F2 |
+| G7a Devices and handles | M9a | Device identity; exhaustion of handles; arbitration with native clients of a device | N28–N30 |
+| G7b Asynchronous ownership | M9b | The transfer record field by field under C11; cancellation racing completion, with a delayed confirmation and an interrupt handler in flight each holding a right to act on the record; reuse of identities; release of an input request tied to its observation scope; a stable source during a copying receive; notification after a callback consumed nothing; discard of an unobserved result; scope deadlines; fair use of shared transfer records; sanitizing of reused blocks; how a snapshot samples state an interrupt owns. Modelled in TLA+. | N24–N27, F06, E24, E26; E1–E3, E5, E6, E8, G4 |
+| G8b Firmware integration | M9c | The inbound queue and when a service is resolved; the health policy, with progress by process class; wake sources, including transport reservations and driver maintenance; the store contract with several writers; the secure crossing; classes of engine fault and recovery from an engine invariant failure; publication of the crash record; the unit of work of the workload report and which measurements come from production builds | N31–N37, E23, E25, E27, E28; F1, F3, F4, F6, G1–G3 |
+
+### Decisions recorded
+
+Made by the project owner on 15 December 2026.
+
+- The project is named SMLMicro.
+- Newly written code is licensed under BSD-2-Clause.
+- The reference board for measurements is the Alif E8 on the E8-AK board, attached by its USB UART. The core measured, the board revision, the memory map and the toolchain are recorded before the first cost profile is frozen.
+- `f32` stays out of 0.1.
+- The surface syntax of regions, locality, bit patterns and annotations is accepted as written in draft 0.2.
+- Concurrency is Erlang-style processes. Fibers are removed.
+- The findings of the external reviews are addressed, and formal specifications are written in Strata wherever that fits.
+- After the second review: 0.1 is cut as that review proposed. Transfer of blocks between processes, a flash backend for the store, a general register generator, the full import description language and automatic timing analysis are later work. The remaining interface questions are settled at design gates, not in one more complete draft.
+- A design revision is settled in the text first, and the affected specifications are aligned once at its end.
+- After the third review: the temporal model checker is TLA+ with TLC, with the runner adapted from the owner's OpenBDB project. A Zephyr port on the Alif E8 is part of 0.1, beside bare metal.
+- Ruby is a build tool: generated files are build outputs and are not committed. C follows the style of the owner's erXos project (`docs/c-style.md`), so struct types carry a `_t` typedef.
+- The first release is numbered 0.1. Third-party OCaml packages of good quality may be used. Source files end in `.smlm` and images in `.smlb`.
+- Accepted as limits of 0.1: processes are spawned only from declared classes with fixed sizes and slot counts, because the arenas are static; top-level bindings are constants, and a per-process instance of module state is designed only if ported code needs it.
+- The measured targets of section 16 bind the bare-metal build. The Zephyr build passes the functional gates and has its figures reported beside the bare-metal ones.
+
+### Open questions
+
+1. **Mutable region objects.** Rule 6 of section 5 forbids a local reference in any mutable field. Scratch tables of slices have to store offsets. A sound relaxation needs lifetimes that the rules do not track today.
+
+## Appendix A · Changes from draft 0.1
+
+| Topic | Draft 0.1 | This draft | Why |
+|---|---|---|---|
+| Name | Embedded ML, `EML1`, `ml_` | SMLMicro, `SMLM`, `smlm_` | Owner decision |
+| Licence | MIT or BSD-2-Clause suggested | BSD-2-Clause | Owner decision |
+| Compiler | Language unstated; reuse LunarML if practical | OCaml, own front end | The dialect diverges from SML in syntax and typing, and LunarML's IR carries no lifetime information |
+| Staging | P0, P1, P2 | 0.1 and later, with milestones in the plan | One usable release with a smaller scope |
+| Region typing | Lifetime variables and `outlives` constraints inferred across functions, modules and closures | Innermost-region allocation, a provenance set per value and an inferred summary per function | Decidable, explainable in an error message, and specified in Datalog |
+| Region allocation | Any named open region | Innermost open region only | Scratch is one bump stack; allocating into an outer region while an inner one is open was unimplementable as specified |
+| Region inference | Conservative inference in P1 | Explicit placement in 0.1, automatic placement later | Predictability first |
+| Tail calls | Stage arguments and prove independence from the dying scope | A call inside a `region` block is not a tail call | A syntactic rule the programmer can see |
+| Concurrency | Fibers that share an app's heap; channels inside an app and byte FIFOs between apps | Erlang-style processes with private heaps, typed mailboxes and copied messages | Owner direction. One unit of concurrency, one messaging mechanism, no shared state, independent collection and failure |
+| Global state | Mutable globals with initializers | Top-level bindings are constants | Processes share nothing; state belongs to a process |
+| Root maps | Per-PC liveness | At reservations and suspended calls only | A heap is collected only when its own process reserves; less flash |
+| Waiting | Several blocking operations; forbidden with an open region or a loan | `receive` is the only wait; forbidden while holding a loan | One way to wait; timers and device events are messages |
+| Async style | `await` and futures mentioned | Completion messages | Follows from the process model |
+| References | Two base bits: heap, scratch, image | One base bit: process memory or image | One base per process; a reference cannot denote another process's memory |
+| Sum types | "Mixed sums as references" | Flat sums defined precisely | `result` values on a no-heap path must not allocate |
+| Heap objects | Unbounded, resumable copy | At most 256 payload words | Copying one object becomes a bounded step |
+| Host roots | Registered root slots updated by the collector | The host holds no managed references | Buffers live in pools; removes an interface and a class of bugs |
+| Stop and deadline | Checked before every step | Stop flag every 32 fuel, clock between turns | Per-instruction clock reads are too expensive |
+| Verifier | Independent decoder; device-side structural check always | One C verifier, run at build time, optional on device | Independent of the OCaml compiler by construction; saves flash for trusted images |
+| Prefix parser | Described without syntax | `parse` with `Done`, `Need` and `Bad` arms, and `max` bounds | Needed to write the telemetry example |
+| Match guards | Pure guards allowed | None, as in SML | Smaller match compiler |
+| Hardware access | Generated MMIO accessors | Imports only: native operations and generated register accessors | No integer in a program becomes an address |
+| Hosts | Bare metal, Zephyr and FreeRTOS together | Simulator and bare metal first | Owner decision |
+| Deferred features | Functors, `@bounded`, `f32`, live session, zero-copy IPC in P1 | Later | Owner decision on 0.1 scope |
+| ISA choice | Compare with a stack machine before freezing | Table-generated encoding, frozen at 0.1; comparison is a later experiment | Does not block bring-up |
+| Companion model | `m55_ml_contracts.py` in Python | Strata specifications in `spec/`, and data files for byte-level examples | One source of truth, and the protocols are explored, not only illustrated |
+| Failure model | Faults mentioned in passing | Fault table and supervision stated | Needed by every later section |
+
+### Changes in draft 0.4
+
+Draft 0.4 answers the external review of draft 0.3 (`records:reviews/2026-12-15-gpt-6.3-astra.md@346fb88`). Finding numbers are the review's.
+
+| Findings | Change |
+|---|---|
+| R1, R4, R5 | Depths are replaced by provenance sets and inferred function summaries. A call result borrows from the closure called. Aggregates, joins, function types and signatures have stated rules. |
+| R2 | A region name cannot be captured by any closure. |
+| R3, G4, H5 | A loan is a region opened by a scoped call that the VM runs. A loaned view's owner is a loan descriptor in that region. |
+| R6 | The mutation rule is kept and listed as an open question. |
+| R7 | A recursive call that keeps a region open is a build error. Region marks have a limit. `Process.serve` is the standard loop. |
+| R8, G8 | Retention through open regions is part of the memory model. Resource faults are outside the reference semantics. |
+| R9, P2 | `send`, `receive` and `spawn` are atomic steps over messages of at most 256 bytes. |
+| G1, G7 | Collection starts only at `RESERVE`. Memory is well formed at every step boundary. |
+| G2, G3 | The collector is an explicit state machine. Calls and returns are atomic, with maps keyed by continuation PC. |
+| G5 | One representation algorithm, with vectors, in `spec/layout`. |
+| G6 | `ObjectTooLarge`, with the cap stated in payload words. |
+| P1 | Only scalar-only messages are received without allocation. |
+| P3, P4, P5 | Sequence numbers give arrival order. Registrations have two states and exact count transfer. `origin` identifies the source of a message. |
+| P6, P7, P8 | Spawn arguments are sendable and spawned classes do not restart. Services name endpoints across restarts. Monitors are in 0.1. |
+| P9, P10 | Routes bind on a canonical schema and on size. Send, restart and cleanup semantics are stated. |
+| S1, S7 | Determinism is claimed for logical time under a schedule. Physical runs are recorded and replayed. |
+| S2 | An offer below `MAXSTEP` is not dispatched. |
+| S3, S4 | Step boundary, collection point and stop poll are separate. The stop flag is polled every 32 fuel. |
+| S5, S6, S8 | Canonical chunks, a service account, declared import durations, and a table of what is and is not guaranteed. |
+| H1, H2, H3, H7 | Six-part submission identity. Logical requests and physical transfers have separate state machines. Completion status lives in the transfer record, which is also the quarantine record. |
+| H4 | Loan expiry is engine service work and ends a paused borrower without running it. |
+| H6 | Host resources are scoped or slotted. |
+| D1 | Section kinds are a numbered table. The review read "imports and quotas" as two sections; it is one. |
+| D2, D4 | `parse` commits nothing. A view is defined by offset and length. |
+| D3 | Calls pass up to 12 words each way and never invent an aggregate. |
+| D5, D6 | Process blocks are contiguous within an arena of a memory class. The ledger is computed. |
+| D7 | One naming rule for conversions. `Denied` is no longer a fault. |
+| D8, D9, D10 | In the implementation plan: specifications first, interfaces reviewed before use, and a board milestone after the scheduler. |
+| Embedded 1–7 | Driver tiers and a reference driver; C endpoints; the DMA contract; the planning report; memory classes; snapshot, crash record and logging profiles; the health interface. |
+| Embedded 8–18 | Sleep information, a board test suite, boot and recovery start, `Store`, sealed blocks, register imports, the TrustZone reference deployment, `Result` combinators, standalone tool binaries and fixed point are in 0.1 in limited form. A Zephyr port stays after 0.1. |
+
+### Found while writing the specifications
+
+Writing the rules as Datalog and exploring the protocols exposed errors that the prose of this draft still contained. Each is corrected in the text above, and each specification's README keeps its full list of findings, resolved and open.
+
+| Specification | Error in the prose | Correction |
+|---|---|---|
+| `spec/locality` | A closure built in a region could store a captured local value into the heap when called through a parameter that promised not to retain it | A closure whose body may retain its environment captures global values only |
+| `spec/locality` | With every parameter an origin, the rules read literally rejected any store of a parameter | Strict and open origins, and a definition of what retaining means |
+| `spec/locality` | The direct-call rule and the indirect-call rule gave different verdicts for one closure | A result borrows from what the closure captured, not from the closure |
+| `spec/layout` | `option` of a recursive datatype was boxed instead of being a nullable reference | `option` is exempt from the recursion step |
+| `spec/sched` | A turn that was cut off and resumed executed fewer steps than an uncut one, so replay was not deterministic | A turn ends only when its next step does not fit in the credit |
+| `spec/sched` | The accounting of a turn that crossed a period boundary was undefined, and the first correction made it depend on where the host cut the turn | A turn is charged to the period that dispatched it, cut or not, and the cap's overshoot of at most Q is stated |
+| `spec/mailbox` | Sequence numbers had no width, and the comparison was claimed exact without condition | 32-bit serial comparison with its condition stated |
+| `spec/mailbox` | Registrations had no end of life | One-shot release, cancellation, and discard at process end |
+| `spec/ownership` | Several transitions and owners were unstated; a filled input block could be held outside any quota | Section 13 states them, and blocks are charged until they return to the pool |
+| `spec/budget` | The single-process sensitivity figure was wrong, and several ledger lines had no source | The figure is corrected and each line names its source |
+| `spec/isa` | The stop-poll bound was loose | The bound is `POLL` |
+
+One further error was found while reconciling: 16-bit request generations that retired their slot on wrap would have stopped a long-running process from doing I/O. They are 32 bits and wrap past any value that an outstanding transfer still names.
+
+### Changes in draft 0.5
+
+Draft 0.5 answers the second external review (`records:reviews/2026-12-15-gpt-6.3-astra-round2.md@346fb88`). It corrects what was wrong, cuts 0.1, and sends the remaining interface questions to the design gates of section 20. Finding numbers are that review's.
+
+| Findings | Change |
+|---|---|
+| N01, X01 | Provenance is tracked by component for tuples and records. `at` applies only to expressions that build an object. |
+| N02, N03 | Marks are compared at every depth of a type and wherever a value enters or leaves it. Partial application is a closure and cannot capture a region. `region` never instantiates a type variable. |
+| N05 | The tail-call error is described as the syntactic rule it is. |
+| N06 | Root maps are keyed by function, PC and kind. The environment's authoritative place is the hidden frame slot. |
+| N07, X03 | Objects above 12 words are under construction, beyond the visible offset, until their last chunk. |
+| N08, N09, N10, X26 | Recursive datatypes must be regular. Arrays of zero-slot elements carry a count. Where the 256-word cap applies is stated. A reservation ends at the next call, wait, scoped call or reservation. A heap may be smaller than the largest object. |
+| N11, X07 | The poll bound is stated for bytecode only. The clock is read at entry, between turns and at a signalled stop. |
+| N12, N13, X11 | The share guarantee names its conditions. Service work has three classes, and mandatory work is never deferred. |
+| N14, N15 | Observation points are defined and the claim about dividing fuel is narrowed. A lossless replay trace is separate from the diagnostic recorder. |
+| N16 | Sequence numbers are replaced by markers in the ring. The dequeue step checks the item against the reservation. |
+| N17 | A message type has bounds on decoded size and object count as well as on encoded size. |
+| N18, N19 | Registrations return tokens. Cancellation, reuse and second firings are defined. `monitor` returns its token. |
+| N20 | `whereis` is for the app's own services. A route can only be sent to. |
+| N21 | Transfer of blocks between processes is removed from 0.1. |
+| N22, N23 | Restart history lives outside the app generation. `receiveBy` has one rule for a late message. |
+| N24 | The VM owns a writer's length. A callback returns no length. |
+| N25 | Everything a scoped call needs is checked before the resource is acquired. A callback's last call is not a tail call. |
+| N26, N27 | A stale handle's reach is stated correctly. App slots retire at wrap. The acquire side and the overflow exchange are stated. The rest goes to the driver gate. |
+| N28, N29, N30 | A borrowed block still counts against its driver's queue. Every scope has an identity and a deadline. 0.1 receive copies into a pool block. |
+| N31 | Posting from the engine thread and enqueueing from another task are separate functions. |
+| N33, N34, X12 | A heartbeat bounds the age of the oldest waiting item. The wake sources are complete. |
+| N35, N36 | Quiescence before initialization; validate and reserve before activating. The store is an interface with distinct outcomes, and its flash backend is later work. |
+| N38, N39 | The ledger marks each line's source. The workload report gives measurements and makes no analysis. |
+| N40, X15 | A cooperative snapshot and a continuously kept crash record are separate. Debug files are indexed by build ID. |
+| N41, F01–F10 | Section 18 states what each specification covers today, what each kind of check establishes, and where a model checker is used. |
+| X04, X05, X06, X08, X09, X10, X28 | Contradictions between sections are removed. |
+
+### Changes in draft 0.6
+
+Draft 0.6 follows the third external review (`records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88`), which approved starting the first two milestones. It is a text alignment and two owner decisions, not a new design round.
+
+| Subject | Change |
+|---|---|
+| Owner decisions | TLA+ with TLC is the model checker (section 18). A Zephyr port on the Alif E7 joins 0.1 (sections 2 and 14). |
+| Design gates | The device and admission parts of two gates move ahead of their first consumers, a gate for binary data and writers is added, and each gate's list gains the third review's findings (section 20). |
+| Statements that draft 0.5 left inconsistent | `unit` has no slots. Period accounting, not the clock, changes only between turns. Import timing belongs to the trace profile. `Process.progress` is in the signature. `notify` returns a token. The contradictions listed in section 6.1 of the review are removed, except those that a gate decides. |
+
+### Changes in draft 0.7
+
+Draft 0.7 records owner decisions made after draft 0.6. Nothing in the design's mechanisms changes.
+
+| Subject | Change |
+|---|---|
+| Reference board | The Alif E8 on the E8-AK board, attached by its USB UART, replaces the Alif E7 (sections 2 and 20). Reference H3 still describes the E7; the E8's documents are read at the first board checkpoint. |
+| Release name | The first release is numbered 0.1. The text said v1 before. Image version 1 and cost profile 1 keep their own numbering. |
+| Build | Ruby is a build tool. Files generated from a specification are build outputs and are not committed; a release distribution carries them (sections 8 and 18). |
+| C interface | Struct types carry a `_t` typedef, after the C style adopted from the owner's erXos project (section 14). |
+| Smaller decisions | External reviews move out of the tree into the records repository. Third-party OCaml packages of good quality may be used. The file extensions `.smlm` and `.smlb` are accepted. |
+
+## Appendix B · Prior art and source map
+
+Links point to pinned repository snapshots. They were carried over from draft 0.1 and have not been re-checked for this revision. Draft 0.1 checked paths and licence declarations, not the correctness of the implementations. **Reference** means reading material. **Candidate** means a specific adaptation is worth evaluating, never that sources can be imported without review of headers, dependencies and notices at the exact revision. This is an engineering shortlist, not legal clearance.
+
+**LunarML · reference · [MIT](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/LICENSE)** — [syntax.grm](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/src/syntax.grm), [typing.sml](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/src/typing.sml). A complete SML front end to consult for elaboration and module handling.
+
+**SomewhatML · reference · [MIT](https://github.com/SomewhatML/sml-compiler/blob/199e4c85616d207b67189ee4d3eabe48162d02a5/LICENSE)** — the [tutorial compiler](https://github.com/SomewhatML/sml-compiler/blob/199e4c85616d207b67189ee4d3eabe48162d02a5/README.md) is a smaller view of an SML subset without full modules. Useful for sizing the front end.
+
+**MLton · reference for algorithms · [HPND](https://github.com/MLton/mlton/blob/4906345074e3d1c494c6772ca60a0acbcb31493e/LICENSE)** — [packed representation](https://github.com/MLton/mlton/blob/4906345074e3d1c494c6772ca60a0acbcb31493e/mlton/backend/packed-representation.fun), [RSSA liveness](https://github.com/MLton/mlton/blob/4906345074e3d1c494c6772ca60a0acbcb31493e/mlton/backend/rssa-live.fun), [inserted checks](https://github.com/MLton/mlton/blob/4906345074e3d1c494c6772ca60a0acbcb31493e/mlton/backend/insert-checks.fun). Monomorphization, representation and liveness. Reimplement against this project's ABI.
+
+**MLKit · reference · [project terms](https://github.com/melsman/mlkit/blob/2f8b74834959cef97e99894516fdbf236f9360b0/doc/license/MLKit-LICENSE)** — compiler GPL-2.0-or-later; much of the runtime is MIT with listed exceptions ([notice](https://github.com/melsman/mlkit/blob/2f8b74834959cef97e99894516fdbf236f9360b0/src/Runtime/MIT_LICENSE)). See [Region.c](https://github.com/melsman/mlkit/blob/2f8b74834959cef97e99894516fdbf236f9360b0/src/Runtime/Region.c) and [Region.h](https://github.com/melsman/mlkit/blob/2f8b74834959cef97e99894516fdbf236f9360b0/src/Runtime/Region.h) for region descriptors and profiling. Do not import compiler passes.
+
+**OMicroB · study · [CeCILL 2.0](https://github.com/stevenvar/OMicroB/blob/9f28463eb7dc2aff784d02625fc6bca84ab80f01/LICENSE-en)** — [interpreter](https://github.com/stevenvar/OMicroB/blob/9f28463eb7dc2aff784d02625fc6bca84ab80f01/src/byterun/vm/interp.c) and [mark-and-compact collector](https://github.com/stevenvar/OMicroB/blob/9f28463eb7dc2aff784d02625fc6bca84ab80f01/src/byterun/vm/mark-and-compact.c) for size trade-offs. Keep its source out of the permissive core.
+
+**AtomVM · candidate for small bit helpers · [Apache-2.0](https://github.com/atomvm/AtomVM/blob/3a9ea46b8cf28066caf126c46119dc58f950de5f/LICENSE)** — [opcode loop](https://github.com/atomvm/AtomVM/blob/3a9ea46b8cf28066caf126c46119dc58f950de5f/src/libAtomVM/opcodesswitch.h), [scheduler](https://github.com/atomvm/AtomVM/blob/3a9ea46b8cf28066caf126c46119dc58f950de5f/src/libAtomVM/scheduler.c), [bitstring helpers](https://github.com/atomvm/AtomVM/blob/3a9ea46b8cf28066caf126c46119dc58f950de5f/src/libAtomVM/bitstring.h). The closest MCU analogue for process budgets combined with binary primitives.
+
+**Erlang/OTP · reference · [Apache-2.0](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/LICENSE.txt)** — [erl_bits.c](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/erts/emulator/beam/erl_bits.c), [erl_process.c](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/erts/emulator/beam/erl_process.c), the [binary matching pass](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/lib/compiler/src/beam_ssa_bsm.erl). Use generated wire fixtures where semantics agree and test the differences in overflow and little-endian bit fields.
+
+**Chez Scheme · reference · [Apache-2.0](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/LICENSE)** — [engine.ss](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/s/engine.ss), [interrupt handling](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/c/schsig.c). Suspension as an explicit resume value with a residual budget.
+
+**Lua · [MIT](https://www.lua.org/license.html) and MicroPython · [MIT](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/LICENSE)** — Lua's [dispatch](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lvm.c), [opcode layout](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lopcodes.h) and [collector](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lgc.c); MicroPython's [VM](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/vm.c), [GC](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/gc.c) and [scheduler](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/scheduler.c). Their dynamic object systems would defeat unboxed slots and precise maps.
+
+**Toit · study · [LGPL-2.1](https://github.com/toitlang/toit/blob/4dbbc42527cfb9dbf9fa76e6b05f91ebdaddf266/LICENSE)** — [interpreter](https://github.com/toitlang/toit/blob/4dbbc42527cfb9dbf9fa76e6b05f91ebdaddf266/src/interpreter.cc) and [scheduler](https://github.com/toitlang/toit/blob/4dbbc42527cfb9dbf9fa76e6b05f91ebdaddf266/src/scheduler.cc) of an MCU-oriented multi-program system. No source reuse.
+
+**CMSIS-DSP · later dependency · [Apache-2.0](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/LICENSE)** — link a pinned library behind typed adapters; see the [Q15 FIR kernel](https://github.com/ARM-software/CMSIS-DSP/blob/9f64ba31591e527c505951943b4b95b0eb2f834b/Source/FilteringFunctions/arm_fir_q15.c) for state and data layout.
+
+**Zephyr · [Apache-2.0](https://github.com/zephyrproject-rtos/zephyr/blob/a5987829e133cc95f9375320dcdfd53611b95c35/LICENSE) and FreeRTOS kernel · [MIT](https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/c47de1b5fa835d94dca33d393ff0cd9a24fa4945/LICENSE.md)** — use public OS interfaces, with [message queue internals](https://github.com/zephyrproject-rtos/zephyr/blob/a5987829e133cc95f9375320dcdfd53611b95c35/kernel/msg_q.c) and the [task implementation](https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/c47de1b5fa835d94dca33d393ff0cd9a24fa4945/tasks.c) as behaviour references. Vendor HAL terms are separate.
+
+## Appendix C · References
+
+Carried over from draft 0.1 and not re-checked for this revision. Verify a link before relying on it.
+
+### Language and execution
+
+- **L1** · [Milner, Tofte, Harper, MacQueen · The Definition of Standard ML, Revised](https://smlfamily.github.io/sml97-defn.pdf). Baseline for elaboration and pattern semantics. Keep a tested list of dialect differences.
+- **L2** · [Maranget · Compiling Pattern Matching to Good Decision Trees](https://moscova.inria.fr/~maranget/papers/ml05e-maranget.pdf). Preserve first-match semantics and short-input diagnostics when sharing binary checks.
+- **L3** · [MLton · Monomorphise](https://www.mlton.org/Monomorphise.html). Static specialization; measure code expansion and sharing.
+- **L4** · [Double-Ended Bit-Stealing for Algebraic Data Types · ICFP 2024](https://icfp24.sigplan.org/details/icfp-2024-papers/5/Double-Ended-Bit-Stealing-for-Algebraic-Data-Types). A more aggressive packing to compare with the simple header.
+- **V1** · [Shi et al. · Virtual Machine Showdown: Stack Versus Registers](https://www.usenix.org/events%2Fvee05%2Ffull_papers/p153-yunhe.pdf). Dispatch count, encoding size and memory traffic.
+- **V2** · [Titzer · A Fast In-Place Interpreter for WebAssembly](https://par.nsf.gov/servlets/purl/10403756). Interpreting immutable bytes with compact side metadata.
+- **V3** · [Programming microcontrollers through high-level abstractions · OMicroB, 2023](https://www.sciencedirect.com/science/article/pii/S2590118423000382). An ML bytecode toolchain on constrained targets.
+- **V4** · [WARDuino · An embedded WebAssembly virtual machine](https://www.sciencedirect.com/science/article/pii/S259011842400011X). Remote development and debugging across a device boundary.
+- **V5** · [WebAssembly on Resource-Constrained IoT Devices · 2025](https://iotw-proceedings.dsg.tuwien.ac.at/article/id/753/print/). Cross-device measurement methodology.
+
+### Memory and lifetimes
+
+- **M1** · [Tofte and Talpin · Implementation of the Typed Call-by-Value Lambda Calculus Using a Stack of Regions, 1994](https://www.cs.cmu.edu/afs/cs/academic/class/15745-s06/web/handouts/tofte-popl94.pdf). Foundation of region inference.
+- **M2** · [Programming with Regions in the MLKit](https://elsman.com/mlkit/pdf/mlkit-4.7.16.pdf). Accumulation through recursion and closure placement.
+- **M3** · [Cheney · A Nonrecursive List Compacting Algorithm, 1970](https://bernsteinbear.com/assets/img/cheney.pdf). Forwarding and the implicit breadth-first queue.
+- **M4** · [Lorenzen et al. · Oxidizing OCaml with Modal Memory Management, 2024](https://www.research.ed.ac.uk/files/475247237/LorenzenEtalPACMPL2024OxidizingOCamlWith.pdf). The basis of the locality design in section 5. See also the [OxCaml stack allocation reference](https://oxcaml.org/documentation/stack-allocation/reference/).
+- **M5** · [Elsman and Hallenberg · Combining Region Inference and Generational Garbage Collection](https://elsman.com/pdf/gengc-techreport.pdf). Coexistence of regions and tracing.
+- **M6** · [A Mechanically Verified Garbage Collector for OCaml · 2025](https://link.springer.com/article/10.1007/s10817-025-09721-0). Collector invariants: forwarding uniqueness, root completeness, heap separation.
+- **M7** · [Regions as Continuation Marks · Scheme 2026](https://icfp26.sigplan.org/details/scheme-2026-papers/3/Regions-as-Continuation-Marks). Lexical regions and proper tail calls.
+- **M8** · [Yarrow · Reconciling Effect Handlers and Region-Based Memory Management, 2026 preprint](https://arxiv.org/abs/2607.15876). Why multi-shot continuations complicate one-time reclamation.
+- **M9** · [Perceus · Garbage Free Reference Counting with Reuse](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse-2/). An alternative to tracing.
+
+### Binary data and scheduling
+
+- **B1** · [Erlang · Bit syntax](https://www.erlang.org/doc/system/bit_syntax.html). Segment notation. The checked construction and alignment rules here differ on purpose.
+- **B2** · [Erlang efficiency guide · Constructing and matching binaries](https://www.erlang.org/doc/system/binaryhandling.html). Sub-binary retention and match contexts motivate scalar cursors and unique writers.
+- **B3** · [Gustafsson and Sagonas · Native code compilation of Erlang's bit syntax](https://erlang.org/workshop/2002/Gustafsson.pdf). Normalized matching operations.
+- **B4** · [LoCalMem · Type-Directed Adaptive Serialization, ICFP 2026](https://icfp26.sigplan.org/details/icfp-2026-icfp-papers/16/LoCalMem-Type-Directed-Adaptive-Serialization-for-Location-and-Content-Addressable-). A direction for typed message formats.
+- **S1** · [Dybvig and Hieb · Engines from Continuations, 1988](https://legacy.cs.indiana.edu/~dyb/pubs/engines.pdf). Limited-time computation with resumable state.
+- **S2** · [Chez Scheme User's Guide · Engines, section 6.4](https://cisco.github.io/ChezScheme/csug9.4/csug9_4.pdf). Completion, expiry and residual fuel as interface precedents.
+- **S3** · [Erlang · Native implemented functions](https://www.erlang.org/doc/apps/erts/erl_nif.html). Scheduler cooperation by native code.
+- **S4** · [Wasmtime · Interrupting execution](https://docs.wasmtime.dev/examples-interrupting-wasm). Deterministic fuel against time-driven interruption.
+- **S5** · [Shreedhar and Varghese · Efficient Fair Queuing Using Deficit Round Robin](https://pages.cs.wisc.edu/~akella/CS740/S07/740-Papers/SV95.pdf). Deficit accounting, adapted here from packets to VM steps.
+
+### Timing and research directions
+
+- **T1** · [Real-time MLton, 2021](https://www.cambridge.org/core/journals/journal-of-functional-programming/article/realtime-mlton-a-standard-ml-runtime-for-realtime-functional-programs/2C7EF6A583AB68662F4DF3BF12844A53). Collection and scheduling in a real SML runtime.
+- **T2** · [Bacon, Cheng, Rajan · A Real-Time Garbage Collector with Low Overhead and Consistent Utilization, 2003](https://d3ccyth396mz21.cloudfront.net/publications/a-real-time-garbage-collector-with-low-overhead-and-consistent-utilization--2). Time-based collector service and minimum mutator utilization.
+- **T3** · [WCET of OCaml Bytecode on Microcontrollers, 2019](https://drops.dagstuhl.de/storage/01oasics/oasics-vol072-wcet2019/OASIcs.WCET.2019.5/OASIcs.WCET.2019.5.pdf). Bytecode paths and target cost models.
+- **T4** · [Hoffmann and Wei · Towards Automatic Resource Bound Analysis for OCaml](https://www.cs.cmu.edu/~janh/papers/HoffmannW15.pdf). Amortized analysis for `@bounded`.
+- **T5** · [LIR+LVM · Bounded execution of LLM-generated code on microcontrollers, 2026](https://www.sciencedirect.com/science/article/abs/pii/S1383762126003310). A comparison point for small instruction sets and step limits.
+
+Experiments the literature suggests, all later work: compare explicit regions, automatic placement and heap-only placement on identical event streams; compare full-width slots with tagged immediates and packed datatypes, counting descriptors and maps in the size; compare fuel-only, clock-only and combined stopping on a branch loop, a memory-bound copy and a cache-cold import; drive heap survival past 75% to find where a nonmoving allocator beats the second semispace.
+
+### Platform
+
+- **H1** · [Arm Cortex-M55 Technical Reference Manual](https://documentation-service.arm.com/static/601287a94ccc190e5e6809e1). Check TCM, cache and memory features against the exact core revision and SoC.
+- **H2** · [QEMU · Arm MPS2 and MPS3 boards](https://www.qemu.org/docs/master/system/arm/mps2.html). The AN547 model for regression automation.
+- **H3** · [Alif Semiconductor · E7 datasheet](https://alifsemi.com/download/ADTS0005). HP and HE memory maps differ.
+- **H4** · [Zephyr · Caching basics](https://docs.zephyrproject.org/latest/hardware/cache/guide.html). Sharing memory with DMA on non-coherent targets.
+- **H5** · [Zephyr · Message queues](https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html). ISR restrictions and copy costs.
+- **H6** · [FreeRTOS · Direct-to-task notifications](https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/03-Direct-to-task-notifications/01-Task-notifications). Wakeup only; identities stay in a ring.
+- **H7** · [FreeRTOS · Running the RTOS on an Arm Cortex-M core](https://freertoswww.freertos.org/Documentation/02-Kernel/03-Supported-devices/04-Demos/ARM-Cortex/RTOS-Cortex-M3-M4). Interrupt priority rules.
+- **H8** · [CMSIS-Core · Armv8.1-M PMU functions](https://arm-software.github.io/CMSIS_5/Core/html/group__pmu8__functions.html). Counter access, event support and overflow.
+- **H9** · [Arm CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP). Vector padding, toolchain flags and data layout.

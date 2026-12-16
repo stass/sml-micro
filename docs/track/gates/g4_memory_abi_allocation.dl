@@ -1,0 +1,15 @@
+item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and collection", severity: :high) {
+  serves(criterion: "gates before M5").
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :gate).
+  idea(name: :shared_environment, claim: "Mutually recursive closures share one environment object with known code entries, so no closure needs a reference to one that is not built yet; the even and odd example of the third review, compiled and collected at every reservation, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G4, before M5.1. Settles the construction state, the reservation balance as the verifier
+    checks it, limits for heap, scratch and image objects, recursive closure groups, cleanup records
+    as the collector sees them, and the collector sub-steps with exact chunk counts (a 257-word
+    object: 22 initialization chunks, 17 evacuation chunks). Adds array, closure and descriptor
+    layouts to spec/layout. Counterexample to reject, from
+    records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding B3: RESERVE 8 followed by a loop of ALLOC 4.
+    """).
+}

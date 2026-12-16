@@ -1,0 +1,18 @@
+item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness argument", severity: :critical) {
+  serves(criterion: "gates before M5").
+  tag(name: :gate).
+  body(text: """
+    Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
+    intermediate language that flow facts come from, the check that emitted facts are complete,
+    marks at every depth, every arrow of a curried function and the wrappers the compiler generates,
+    result summaries by component, scoped capabilities such as a writer as strict origins whatever
+    their representation, and at on a constructor that builds no object. Aligns spec/locality with
+    cases that remove a required fact, and delivers a written soundness argument. Programs that must
+    be rejected, from records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 2c: delay with
+    lengthLater (a partial application capturing a dead local value); programs that must be
+    accepted: keep with swap (provenance by component).
+    Left for this gate by the refactoring of spec/locality: call_arg, block_result and within
+    still accept a value or a block that belongs to another function, which the fact contract
+    must refuse.
+    """).
+}

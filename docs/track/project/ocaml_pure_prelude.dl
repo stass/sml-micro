@@ -1,0 +1,11 @@
+item(id: :ocaml_pure_prelude, title: "Pure compiler libraries can still name effectful modules", severity: :low) {
+  tag(name: :design).
+  idea(name: :curated_prelude, claim: "Building the pure libraries with -nostdlib -nopervasives against a curated prelude makes I/O, clock, environment, random values and partial stdlib functions impossible to name; a negative compile test that opens a file from lib/typing settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    docs/ocaml-style.md states that the pure libraries (syntax, typing, eval, core, ssa, emit) do
+    no I/O and read no clock, environment or random source, and bans partial stdlib functions.
+    Today that is a rule a review checks, not a boundary the compiler enforces. Decide at M0.3,
+    when the dune project is laid out.
+    """).
+}

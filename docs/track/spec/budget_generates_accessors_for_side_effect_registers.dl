@@ -1,0 +1,9 @@
+item(id: :budget_generates_accessors_for_side_effect_registers, title: "spec/budget generates accessors for registers with side effects", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 13 gives generated accessors to simple registers only and requires a hand-written
+    import for a register with side effects. spec/budget still derives read and write accessors from
+    masks for a write-one-to-clear register, and its manifest test expects irq.read and irq.write.
+    records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 4.
+    """).
+}

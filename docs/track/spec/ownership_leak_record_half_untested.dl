@@ -1,0 +1,10 @@
+item(id: :ownership_leak_record_half_untested, title: "No test shows the transfer-record half of leak_at_quiescence firing", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/ownership states leak_at_quiescence as two constraints under one label: one for a pool
+    block and one for a transfer record. The broken variants fire the block half only. Add a
+    variant that leaves a record linked at quiescence. Two rules also name a state in a
+    comparison (st != :absent in rval, p != :live in bclaim), which Strata's closed-domain check
+    does not cover, and may_end.why is never read.
+    """).
+}

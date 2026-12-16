@@ -1,0 +1,21 @@
+item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, with the TLA+ scheduler model", severity: :high) {
+  serves(criterion: "gates before M2").
+  tag(name: :gate).
+  idea(name: :emergency_allowance, claim: "Mandatory service at an exhausted grant is paid from a separately reserved and accounted emergency allowance; the scheduler model with a 16-fuel grant whose last step faults settles whether conservation and progress both hold",
+       verdict: :untested, evidence: "").
+  idea(name: :detach_then_meter, claim: "Mandatory teardown is split into an immediate bounded detachment and a guaranteed metered cleanup in later grants; the same model case settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :keep_poll_remainder, claim: "An administrative cutoff keeps the remaining logical poll quantum, so later observation points do not move; the model compared with and without the rule settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G2, before M2. Settles the service classes with minimum guarantees, funding of mandatory
+    work at an exhausted grant, grants too small for a step, observation coordinates, the three
+    replay properties, stop publication, one alarm for several deadlines, the clock contract, arena
+    placement, quiescence at boot and reset, the evaluator's view of a VM trace, and the replay
+    trace format. Delivers the TLA+ scheduler model in spec/tla with exported traces, and aligns
+    spec/sched. Cases the model must include, from records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88
+    section 2d: a period allowance of 32 supplied as two grants of 16 while ordinary service takes
+    one fuel of each (the app never runs); a deadline observed at the end of an exhausted grant; one
+    hardware alarm shared by a host cutoff and a later scope expiry.
+    """).
+}

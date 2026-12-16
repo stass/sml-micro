@@ -1,0 +1,16 @@
+item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity: :high) {
+  serves(criterion: "gates before M9c").
+  tag(name: :gate).
+  idea(name: :two_crash_records, claim: "Two retained crash records are written alternately, so a reset during an update leaves the previous record valid; a forced reset at each phase of publication on the E8 settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :progress_per_class, claim: "The health policy names a process class per required function for its progress counter; the scenario of a busy sibling hiding a stalled parser settles whether that is enough",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G8b, before M9c. Settles the inbound queue and when a service is resolved, the health
+    policy with progress by process class, wake sources including transport reservations and driver
+    maintenance, the store contract with several writers, the secure crossing, classes of engine
+    fault and recovery from an engine invariant failure, publication of the crash record, and the
+    unit of work of the workload report with the measurements that come from production builds
+    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 sections 2f and 2g).
+    """).
+}

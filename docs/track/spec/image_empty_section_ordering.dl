@@ -1,0 +1,10 @@
+item(id: :image_empty_section_ordering, title: "spec/image and its README disagree on an empty section after a non-empty one", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    An empty section placed at the start offset of the non-empty section before it is reported as
+    sections_overlap, while the README says an empty section cannot overlap. Decide the rule (the
+    reviewer proposes that each section starts at or after the end of the one before) before the
+    generator of M0.5 reads the specification. records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88
+    section 6.2.
+    """).
+}

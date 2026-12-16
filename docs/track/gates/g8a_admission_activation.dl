@@ -1,0 +1,13 @@
+item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog and activation", severity: :high) {
+  serves(criterion: "gates before M8").
+  tag(name: :gate).
+  idea(name: :required_closure, claim: "Every service a required app is bound to must belong to a required app, checked on the selected catalog and on every recovery subset; the broken_optional_app_left_out case of spec/budget must then be a finding",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G8a, before M8. Settles the selected catalog and its dependency rule, reservation at load,
+    activation at start and on restart, and the admission checks that hold before real structure
+    sizes exist. Aligns spec/budget on policy. Case from
+    records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding F5: a required app whose route is bound to an optional
+    app that was left out.
+    """).
+}

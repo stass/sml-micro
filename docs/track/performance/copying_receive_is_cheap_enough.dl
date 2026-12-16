@@ -1,0 +1,11 @@
+item(id: :copying_receive_is_cheap_enough, title: "Copying receive must be cheap enough to do without block transfer in 0.1", severity: :medium) {
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  idea(name: :copy_cost_small, claim: "In the demo at its largest frame the copies cost under a tenth of the cycles spent per frame; the trace report of M9d.8 and the rehearsal of M9d.9 settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    0.1 copies every received frame from the driver into a pool block and has no transfer of blocks
+    between processes and no direct loan of DMA spans. The claim that this is acceptable for
+    telemetry-rate input is unmeasured.
+    """).
+}

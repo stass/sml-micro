@@ -1,0 +1,11 @@
+item(id: :alif_zephyr_sdk_version, title: "Which release of the Alif Zephyr SDK the Zephyr port pins", severity: :medium) {
+  serves(criterion: "inputs for B1").
+  tag(name: :hypothesis).
+  idea(name: :async_uart_with_dma, claim: "The SDK's UART driver for the E8 supports Zephyr's asynchronous UART interface with DMA, so the reference driver of Z1.3 needs no other adapter; reading the driver and one receive and transmit in B1.5 settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Answer from the owner: Alif's Zephyr SDK for the E8, on the E8-AK board. The release to pin
+    is not named: take the current one at B1.5, record it and its SHA-256 in the plan's toolchain
+    table, and treat the workspace as a pinned input.
+    """).
+}

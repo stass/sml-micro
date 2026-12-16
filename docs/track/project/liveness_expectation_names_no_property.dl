@@ -1,0 +1,10 @@
+item(id: :liveness_expectation_names_no_property, title: "The model runner cannot tell which temporal property failed", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :check_single_property, claim: "The runner refuses a LIVENESS row whose configuration lists more than one PROPERTY; a broken smoke configuration with two properties settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    spec/tla/run.sh has a LIVENESS:<Property> expectation, but TLC reports only that temporal
+    properties were violated, so a configuration must list exactly one PROPERTY for the expectation
+    to mean anything. The runner does not enforce that.
+    """).
+}

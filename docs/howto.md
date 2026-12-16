@@ -1,0 +1,81 @@
+# Agents' guide
+
+Abbrevs: as [CLAUDE.md](../CLAUDE.md). Map, commands, traps, playbooks.
+Keep current (CLAUDE.md "Keep the agents' guide current").
+
+## Map
+
+Nothing built yet (plan M0 creates repo + skeletons). Today:
+
+* `docs/design.md` design (~1,800 lines: read by section, `grep -n '^## '`).
+  20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
+  lags; Appendix A = changes per draft.
+* `docs/implementation-plan.md` plan: 3 milestones, 4 work items (gates
+  table first), 5 working method, 6 decisions + inputs needed.
+* Records repo `microml-records` (beside checkout; not in tree):
+  `reviews/` external reviews (round 1-3), later measurement data;
+  point-in-time; cite `records:PATH@COMMIT`.
+* `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
+  `performance`, `runtime`, `project`; `release.dl` = criteria + tag names.
+* `spec/<name>/`: `isa` (instruction table, decoder, small semantics),
+  `image` (container), `layout` (datatype representation), `locality`
+  (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
+  `ownership` (requests, transfers, loans; state exploration), `sched`
+  (turn/round/period accounting), `budget` (manifests, routes, ledger).
+* `spec/tla/`: `run.sh` runner, smoke models only so far.
+* `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
+  `tools/track` = tracker command.
+
+## Commands
+
+Run from repo root.
+
+* One spec: `ruby -I tools/strata/lib spec/<name>/test_<name>.rb`; one
+  test: add `-n test_name`. `ownership` ~1 min; its deep cases only w/
+  `OWNERSHIP_DEEP=1` (milestone gates).
+* Models: `spec/tla/run.sh [filter]`; `TLA_NO_CACHE=1` reruns all; logs
+  under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
+  macOS Toolbox path).
+* Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
+* External review: CLAUDE.md "External review" command; background,
+  `< /dev/null`, log outside tree; ~15-40 min at `max`.
+
+## Traps
+
+* Strata's Ruby API moves between revisions (finding classes: `Dangling`
+  has `columns`, not `column`). After re-importing: all spec suites +
+  `tools/track`, fix test helpers, new `ORIGIN.md`.
+* Strata checks a closed-domain constant in an atom, not in a comparison
+  (`st != :absnt` builds, never matches): write the atom form where a typo
+  would hide.
+* A `Dangling`/`Missing`/`Duplicate` finding skips the constraints over
+  the affected rows: a broken case shows the declaration finding alone.
+* TLC names no violated temporal property: a `LIVENESS:<P>` row's config
+  lists exactly one `PROPERTY`.
+* Design line numbers in reviews (`D<n>`) = the draft reviewed; locate by
+  content.
+* macOS `grep` has no `-P`; non-ASCII check: `LC_ALL=C grep -n
+  '[^[:print:][:space:]]'`.
+* `codex exec` in background w/o `< /dev/null` waits on stdin forever.
+
+## Playbooks
+
+* **Add a spec case.** Facts in `spec/<name>/cases/`, or an edit of a base
+  case where the suite derives cases: `budget` (`BROKEN` table in
+  `test_budget.rb`: `set`/`drop`/`add` text beside expected findings),
+  `image` (`derived` helper over `cases/base.dl`), `isa` (one-edit
+  derivations of base programs). Test asserts the complete findings list.
+* **Add a constraint.** `forbid` + a case/variant that fires only it +
+  README row; state-machine spec: a `variant_*.dl` rules file.
+* **Add a model.** `<Module>.tla` + `<Module>.cfg` (PASS) +
+  `<Module>_broken_<what>.cfg` (each fails w/ one named property) + rows
+  in `run.sh` `CHECKS`.
+* **File tracker work.** Search first; `docs/track/AREA/ID.dl` = one item
+  block; run `tools/track`; same commit as the work.
+* **Close a gate.** Note in `docs/gates/`, model + cases, design edited
+  from it (design 20 lists what the gate settles), specs aligned once,
+  external review, tracker item closed w/ note.
+* **Update imported Strata/strata-track.** Both together: `git archive`
+  of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
+  `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
+  per-file SHA-256), one commit.

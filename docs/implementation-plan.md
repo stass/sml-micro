@@ -1,0 +1,409 @@
+# SMLMicro implementation plan
+
+Plan 0.6 · 15 December 2026 · implements [design specification](design.md) draft 0.7
+
+This plan takes SMLMicro from an empty repository to the 0.1 release defined in section 2 of the design. Each milestone ends in a gate: evidence that must exist before the next one builds on it. Each milestone is divided into work items meant to be implemented, tested and reviewed as one commit.
+
+Plan 0.5 follows the third external review, which approved starting M0, and M1 once gate G1 is closed. Against plan 0.4:
+
+- **Gates sit before their first consumer.** Arena placement, the clock contract and boot quiescence are settled with the engine (G2). Cleanup records are settled with the frame and the collector (G3, G4). Admission and activation are settled before processes exist (G8a), device identity before imports (G7a), and binary evaluation order and the writer interface before binary data (G9).
+- **Zephyr on the Alif E8 is in 0.1.** A small exercise runs at the first board checkpoint, and the port is a milestone of its own (Z1).
+- **TLA+ with TLC is the model checker.** Its runner is in `spec/tla/`.
+- **The evaluator leads in every milestone,** as principle 6 says. Plan 0.4 had several evaluator items after the code they check.
+- **The integrated demo runs on the board before the release milestone,** and the cost profile is frozen family by family.
+- **More items are marked L.**
+
+## 1 Principles
+
+1. **Highest risk first.** The interpreter, fuel accounting and preemption are proven with hand-assembled images before the compiler can emit anything.
+2. **A gate before its subsystem.** A subsystem whose interface is still open has a design gate. The gate's note, its model and its cases are reviewed before the first line of that subsystem is written.
+3. **Specification before code.** A rule or protocol that has a specification is specified and reviewed before its implementation starts, and the implementation's tests are derived from it.
+4. **Two tracks that meet at the image format.** The runtime (C11) and the compiler (OCaml) are developed in parallel. Until milestone M4 they share only the specifications.
+5. **One source of truth.** The instruction table, the image layout and every other exact table are Strata facts. Generators and tests read them. Nothing is typed twice.
+6. **The oracle comes before the optimizer.** The reference evaluator gains each language feature before the compiler does, so every compiled feature arrives with a differential test.
+7. **Vertical slices.** Each language feature lands as parser, typing, evaluator, lowering, VM support and tests, in that order, inside one milestone.
+8. **Stress modes from the start.** Pausing at every step boundary and collecting at every reservation are build options of the first interpreter and the first collector.
+9. **Evidence from the board, early and repeated.** `make board` exists from the first board checkpoint and gains tests at every later one. The release milestone repeats measurements; it does not make them for the first time.
+
+## 2 Repository and toolchain
+
+```text
+smlmicro/
+  docs/            design.md, implementation-plan.md, gates/ (design gate notes),
+                   track/ (the work tracker's facts), language/ (reference notes)
+  spec/            Strata specifications, tla/ (TLA+ models and their runner),
+                   and data files for byte-level examples
+  compiler/        OCaml, dune: bin/smlmc, lib/{syntax,typing,eval,core,ssa,emit}, test/
+  runtime/         C11, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr}, test/
+  basis/           the Basis library in SMLMicro
+  examples/        telemetry, the four demo apps, board manifests, the reference driver
+  tools/           smlm-sim, smlm-verify, smlm-inspect, generators, reports,
+                   track, strata/ and strata-track/ (imported, with ORIGIN.md)
+  bench/           benchmark sources and C baselines (results live elsewhere)
+```
+
+| Purpose | Tool | Needed by |
+|---|---|---|
+| Compiler | OCaml 5, dune, Menhir, Alcotest, QCheck | Compiler contributors |
+| Specifications and tracker | Ruby 3.2 or later. Strata and strata-track are carried in `tools/strata/` and `tools/strata-track/`, each with an `ORIGIN.md` | Every build from a checkout, and every work session |
+| Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
+| Runtime | C11, CMake and Ninja, clang or gcc on the host with ASan and UBSan, CBMC for bounded checks of protocol code | Everyone |
+| Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
+| Orchestration | A top-level `Makefile` with the targets below | Everyone |
+
+Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs the C toolchain and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
+
+| Target | Runs | When |
+|---|---|---|
+| `make check C=<component>` | Unit tests of one component, or one specification or model | While developing an item |
+| `make spec` | Every Strata specification with its cases and broken variants, and every TLA+ model with its passing and broken configurations | After changing one |
+| `make spec-deep` | The extended explorations: the opt-in ownership cases and the larger model configurations | At the gate of a milestone that implements a modelled protocol, and before a release |
+| `make gate` | Every suite that exists so far: both test suites, `make spec`, sanitizer builds, differential tests with fixed seeds, the QEMU suite, the size report | Once, before each commit |
+| `make soak` | Long random differential and fuzz runs | Before a milestone gate |
+| `make board` | The hardware-in-the-loop suite on the reference board, unattended, with reset and power under script control, for the bare-metal build and from Z1 for the Zephyr build | At board checkpoints, in M9b to M9d and Z1, and before a release |
+
+Each milestone adds its suites to `make gate` and `make soak`; the first item of a milestone says which.
+
+Build output is out of tree and its location is configurable. Test logs are written there, and model-checker logs to a temporary directory. The model runner's cache of met expectations stays beside it and is ignored. External reviews, benchmark results and raw samples go to a separate records repository (`microml-records`, beside the checkout) and are cited from documents as `records:PATH@COMMIT`, that is by path and commit. Small files that a test reads as input are fixtures and stay in the source tree.
+
+A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host target, so on macOS the 32-bit coverage comes from the QEMU suite and from a Linux container.
+
+## 3 Milestones
+
+| | Milestone | Track | Gate |
+|---|---|---|---|
+| M0 | Foundations | both | The repository builds. Generators produce the opcode tables from `spec/isa` and the container layout from `spec/image`. Design gate G1 is closed. |
+| M1 | Interpreter slice | runtime | The golden trace matches `spec/isa`. Committed execution prefixes are equal for every quantum schedule, and a quantum smaller than the next step changes nothing and reports the fuel needed. Invalid code is rejected, including bad prefixes. |
+| M2 | Engine, scheduler, hosts | runtime | G2 is closed. The scheduler, run over synthetic processes, follows the traces of its model. In scripted logical time on the simulator and on QEMU, a busy app cannot starve a second app, and the dispatch traces are identical. |
+| B1 | First board contact | runtime | `make board` runs unattended. Cycles per dispatch, the longest poll-to-poll interval, interrupt to native dispatch, a synthetic process wake and one DMA transfer are measured on the E8. The engine has run in a Zephyr thread on the E8. |
+| M3 | Front end and reference evaluator | compiler | The evaluator runs the core corpus. A generator of well-typed programs exists. |
+| M4 | First compiled programs | both | G3 is closed. Generated first-order programs agree between evaluator and VM. A million tail calls use constant stack. |
+| M5 | Heap, closures, collection | both | G4 and G5 are closed. Churn tests pass with a collection at every reservation and a pause at every collector sub-step. A collecting process does not stall another. Layouts equal `spec/layout`. |
+| B2 | Collector on the board | runtime | The longest collector step and its effect on a second app are measured. The collector's chunk sizes are fixed here. |
+| M6 | Regions, locality, effects | both | The compiler's verdicts equal those of `spec/locality` on the whole case matrix, and the emitted facts pass the completeness check. Region-to-heap references survive compaction. |
+| M7 | Binary data | both | G9 is closed. The named parser and builder corpus compiles. Every wire vector passes at every split point. The parser is `@noheap`. |
+| B3 | Parser on the board | both | Cycles per byte of the telemetry parser against the C baseline. The builder's chunk sizes are fixed here. |
+| M8 | Processes and messages | both | G8a and G6 are closed. Mailbox tests derived from the rewritten model pass. Encoders and decoders pass the byte corpus. A multi-process app survives faults and restarts on the simulator, and its resource outcomes equal those of the reference ledger. |
+| M9a | Imports, ports, service work | both | G7a is closed. Synchronous imports and handles work on the simulator and AN547. Timers and synthetic completions run as ordinary service work within their budget. |
+| M9b | Scoped calls, pools, one asynchronous driver | both | G7b is closed. Tests derived from the ownership model pass. The reference driver runs on the E8 with DMA through timeout, late completion and process restart. |
+| M9c | Routes, C endpoints, health, sleep, boot | both | G8b is closed. A C host enqueues to a service from a second task and takes the replies. The watchdog and sleep scenarios pass on the simulator and on the board. |
+| Z1 | Zephyr on the E8 | runtime | The board suite passes on the Zephyr build. The reference driver, over Zephyr's UART interface, survives the same failure tests as on bare metal. |
+| M9d | Diagnostics, replay, planning, demo | both | A crash record is decoded after a forced reset on the board. A replay trace from the board replays on the simulator. The four-app demo survives its failure scenarios on the simulator and in a rehearsal on the E8. |
+| M10 | Release | both | The release gates of design §16 pass on the candidate build. The measurement report is published. 0.1 is tagged. |
+
+```text
+runtime    M0 ─ M1 ─ M2 ─ B1 ────┐                  B2          B3                       Z1 ──┐
+                                 ├─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9a ─ M9b ─ M9c ─ M9d ────────────┴─ M10
+compiler   M0 ─ M3 ──────────────┘
+```
+
+M1 to B1 and M3 run in parallel. From M4 on, each milestone has runtime items and compiler items that proceed side by side and meet in that milestone's differential tests. A board checkpoint is a few days of measurement by one person and does not block the compiler track. Z1 starts after M9c and runs beside M9d.
+
+## 4 Work items
+
+Size is a rough guide: **S** is a few hours of focused work, **M** about a day, **L** is more than one commit and is split into S and M items, in a commit that updates this plan, before work on it starts. "Design §n" points at the section of the design that specifies the item.
+
+### Design gates
+
+A gate produces a note in `docs/gates/`, the model or specification changes it needs, and the edits to the design that record its decisions. The project owner reviews each note. A gate with a model also delivers ordered witness traces in a form the implementation's tests can replay. The questions each gate must settle, with the review findings behind them, are listed in design §20; the table below is a summary in the order the gates fall due.
+
+| ID | Gate | Before | Size |
+|---|---|---|---|
+| G1 | Execution contract. An outcome for every program and schedule: halt, yield, fault, quantum too small, unsupported. Host grants and resumed turns, the complete prefix decoder, frame extent and initial slot values, empty functions, unit numbering, operand spans. `spec/isa` gains semantics for all sixteen instructions. | M1 | L |
+| G2 | Engine, ports and scheduling. Service classes with minimum guarantees, funding of mandatory work at an exhausted grant, grants too small for a step, observation coordinates, the three replay properties, stop publication, one alarm for several deadlines, the clock contract, arena placement, quiescence at boot and reset, the evaluator's view of a VM trace, the replay trace format. A TLA+ model with service work, three apps and the host's allowance; liveness under stated fairness. `spec/sched` aligned. | M2 | L |
+| G3 | Memory ABI, calls. Frame record and frame states, root-map keys, the environment slot, tail-call replacement, the activation that carries cleanup records. | M4.2 and M4.5 | L |
+| G4 | Memory ABI, allocation. Construction state, reservation balance, limits for heap, scratch and image objects, recursive closure groups, cleanup records as the collector sees them, collector sub-steps with exact chunk counts. Array, closure and descriptor layouts in `spec/layout`. | M5.1 | L |
+| G5 | Locality. The intermediate language that flow facts come from, a check that emitted facts are complete, marks at every depth, every arrow of a curried function, result summaries by component, scoped capabilities as strict origins. `spec/locality` aligned, with cases that remove a required fact. A written soundness argument for the calculus. | M5.4 | L |
+| G9 | Binary data and writers. Availability of size-expression inputs, precedence of competing errors, the free variables of a builder, the result types of `Buffer.buildInto` and of a writer callback, what a failed append leaves behind. | M7 | M |
+| G8a | Admission and activation. The selected catalog and its dependency rule, reservation at load, activation at start and on restart, the admission checks that hold before real sizes exist. `spec/budget` aligned on policy, not on sizes. | M8 | M |
+| G6 | Messaging. Wire encoding and canonical schema, decoded bounds, the marker ring as a physical queue, the reservation for each receive form's complete result, construction of large decoded objects, arrival time for the health interface, token generations, a receive that returns its origin, spawn preflight, the restart state machine. `spec/mailbox` rewritten. | M8 | L |
+| G7a | Devices and handles. Device identity, exhaustion of handles, arbitration with native clients. | M9a | M |
+| G7b | Asynchronous ownership. The transfer record under C11, cancellation racing completion with delayed confirmations and handlers in flight, identity reuse, release of an input request, a stable source during a copying receive, scope deadlines, fair use of shared records, sanitizing. A TLA+ model with two processes, two app generations and the interrupt handoff. `spec/ownership` aligned. | M9b | L |
+| G8b | Firmware integration. The inbound queue, the health policy, wake sources, the store contract, the secure crossing, classes of engine fault, publication of the crash record, the unit of work of the workload report. | M9c | L |
+
+### M0 · Foundations
+
+| ID | Item | Size |
+|---|---|---|
+| M0.1 | The repository exists; its first commit keeps design draft 0.1, which `docs/` replaced. Add the BSD-2-Clause licence, README, ignore rules, the item brief template and the top-level `Makefile` with the targets of section 2. | S |
+| M0.2 | Runtime skeleton: CMake project, `smlmicro.h` with the types of design §14, a C unit-test runner, host builds with and without sanitizers. | S |
+| M0.3 | Compiler skeleton: dune project, `smlmc` command with subcommand stubs, Alcotest and QCheck wired into `make check`. | S |
+| M0.4 | `make spec` and `make spec-deep`: run every specification's test file on the Strata in `tools/strata/`, then `spec/tla/run.sh`, then `tools/track`. | S |
+| M0.5 | Generators that emit, from `spec/isa`, the C header (opcode enumeration, operand forms, cost table, collection-point marks) and the OCaml module, and from `spec/image` the header and directory declarations for C and OCaml. Generated files are build outputs in directories the generators own, and are not committed. | M |
+| M0.6 | Byte-level fixtures: the telemetry frames already decided in design §7, with every split point; a structurally valid empty container (116 bytes) with its CRC and version pair; a minimal runnable image with one function. | S |
+
+### M1 · Interpreter slice
+
+M1 is interpreter-level only. Nothing in it needs the engine.
+
+| ID | Item | Size |
+|---|---|---|
+| M1.1 | Checked code-unit decoder. The instruction-start map is built by one sequential pass that ignores control flow; edges and fall-through are checked in a second pass. Reserved bits, the `WIDE` prefix rules, operand spans, `HALT` policy (design §9, §10). | M |
+| M1.2 | Interpreter loop for the sixteen instructions: slot frame, fuel charged before commit, a step runs only if its cost fits the quantum, saved and resumed state, `YIELD`, the region mark stack for `ENTER` and `LEAVE`, `GET8` on a test view. Include the pause-at-every-step build option. | L |
+| M1.3 | `smlmc asm` and `smlmc dis` generated from `spec/isa`. Text to units to text must round-trip. | S |
+| M1.4 | Tests: the golden trace at every quantum from 1 to 16 (all its steps cost one); a quantum smaller than the pending step leaves the state unchanged and reports the fuel needed; random straight-line and loop programs under random quantum schedules, compared on equal committed prefixes by fuel spent and instructions committed, not by waiting for termination; progress under any schedule that eventually funds the pending step; fault and `YIELD` boundaries. Run under ASan and UBSan. | S |
+| M1.5 | Fuzz harness for the decoder and verifier with malformed code. | S |
+
+### M2 · Engine, scheduler, hosts
+
+The scheduler is written against a small process abstraction, so that it can be tested with synthetic processes long before real ones exist in M8.
+
+| ID | Item | Size |
+|---|---|---|
+| M2.1 | Engine core: arenas by memory class from `smlm_config_t`, placed as G2 decided, `smlm_required`, `smlm_init`, the app table, `smlm_run` with the host's allowance, returning reason, fuel spent and fuel needed (design §11, §14). | M |
+| M2.2 | Scheduler over the process abstraction: weighted deficit round robin, carry, period caps, the `MAXSTEP` dispatch rule, turns saved across a host cutoff, rotation among the processes of an app. Synthetic processes are scripts of step costs, waits and ends. Tests replay the vectors of `spec/sched` and the traces of the G2 model. | L |
+| M2.3 | Service work skeleton: the three classes, the funding of mandatory work, the ordinary budget, rotation between sources, driven by synthetic service work. | M |
+| M2.4 | Container and loader, first version: header, directory, CRC, the seven required sections with empty tables allowed. `smlm_load` validates and reserves with complete rollback on failure; `smlm_start` activates. A test descriptor makes a function of a hand-assembled image the body of a process. Tests use the fixtures of M0.6. | M |
+| M2.5 | POSIX port and `smlm-sim`: logical time, the clock and alarm contract of G2, schedule input, dispatch trace output (design §11, §14). | M |
+| M2.6 | Bare-metal AN547 port: startup code, vector table, linker script, UART, the clock and the one alarm of G2, a stop flag set from the alarm armed before the slice it limits, `smlm_post_isr` over a per-producer ring, quiescence at reset. A scripted logical-time mode, in which occurrences come from a schedule. A script runs an ELF under QEMU and captures its output. | L |
+| M2.7 | Two hand-assembled apps, a busy loop and a counter, and the starvation test on both hosts in scripted logical time. The dispatch traces must be identical. | S |
+| M2.8 | Size report from the linker map, tracked against the 64 KiB flash target from now on. | S |
+| M2.9 | Bounded checks with CBMC of the scheduler's arithmetic and of the interrupt ring. | M |
+
+### B1 · First board contact
+
+| ID | Item | Size |
+|---|---|---|
+| B1.1 | Bare-metal E8 port: startup, clocks, UART, the clock and alarm, the same engine build as AN547. Record board revision, memory map and toolchain. | M |
+| B1.2 | `make board`: build, flash, reset and power under script control, capture of output and reset cause, a timeout that recovers a hung board. The board is attached by its USB UART; flashing and reset go over it where the vendor's tools allow. The PMU cycle counter with a timer or GPIO cross-check (design §16). | M |
+| B1.3 | Measure with the hand-assembled apps: cycles per dispatch from flash and from tightly coupled memory; the longest complete poll-to-poll interval over mixes of step costs; time between stop request and return; interrupt to native dispatch for a UART interrupt; a synthetic process wake; native stack high-water marks. | M |
+| B1.4 | One DMA receive and transmit through a minimal native driver, with its timing and cache handling recorded. | M |
+| B1.5 | Zephyr exercise on the E8: the same engine build in one Zephyr thread with the hand-assembled apps, the clock and alarm from Zephyr kernel timers, one interrupt source posting, a second thread as an outside producer, idle and wake. Record the SDK version and everything the port interface assumed that Zephyr does not provide. | M |
+| B1.6 | Write the findings and their consequences into the records repository and, where they change a rule, a target or the port interface, into the design. | S |
+
+### M3 · Front end and reference evaluator
+
+Runs in parallel with M1, M2 and B1.
+
+| ID | Item | Size |
+|---|---|---|
+| M3.1 | Lexer and Menhir grammar for core expressions, declarations, patterns and types, with source spans. Pretty-printer and a parse/print round-trip test (design §4). | M |
+| M3.2 | Type inference: Hindley–Milner with the value restriction, datatypes, tuples, closed records. The typed tree keeps what G5 will need: marks on arrows and component positions. | L |
+| M3.3 | Integer types, literal typing, operator overloading with defaulting to `int`, and the conversion naming rule. | S |
+| M3.4 | Exhaustiveness and redundancy checking. | S |
+| M3.5 | Structures and qualified names, without signatures. The initial basis: `bool`, `option`, `result`, `list`. The rule that a top-level `val` is a constant. | M |
+| M3.6 | Reference evaluator over the typed tree for first-order code, including enumerations, tuples and first-order datatypes: mathematical integers with explicit width checks, language faults as outcomes, no resource limits (design §5, §8). | M |
+| M3.7 | Basis, part 1, written in SMLMicro: the integer structures, `Option` and `Result` with their combinators, `List`. | S |
+| M3.8 | QCheck generator of well-typed first-order integer programs, with evaluator smoke properties. | M |
+
+### M4 · First compiled programs
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M4.1 | Instructions for checked arithmetic, comparison, conversion, wide constants and 64-bit values (range 10–1F), added to `spec/isa` with their path costs first. | runtime | M |
+| M4.2 | Calls, returns, tail calls and switch (range 20–2F), as G3 decided: atomic call and return, frame records, up to 12 words each way, `StackLimit`. | runtime | M |
+| M4.3 | Core IR definition. Monomorphization and lowering of first-order code from the typed tree. | compiler | L |
+| M4.4 | Match compilation to decision trees for scalar, enum and tuple patterns. | compiler | M |
+| M4.5 | SSA construction, tail-call selection and slot assignment, against the frame record of G3. | compiler | L |
+| M4.6 | Image emission: code, functions and scalar constants. Constant objects wait for M5. The loader accepts the new sections. | both | M |
+| M4.7 | Verifier extended to the new families. `smlm-verify` built as a host tool and run by `smlmc` on every image. | runtime | S |
+| M4.8 | Differential harness: generator to evaluator and to `smlm-sim`, compared on results, language faults and output, with a sweep of quantum and grant sizes. A QEMU job runs a fixed-seed subset. | both | M |
+| M4.9 | Listing, source map with inlining chains, and size report from `smlmc`. | compiler | S |
+
+### M5 · Heap, closures, collection
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M5.1 | Object model, as G4 decided: shape section, headers, `RESERVE` with the verifier's balance check, small objects in one step, large objects under construction, field and array instructions (range 30–3F), constant objects in the image, `Bounds`, `ObjectTooLarge`. | runtime | L |
+| M5.2 | Evaluator: recursive datatypes, refs, arrays and closures. | compiler | M |
+| M5.3 | The representation algorithm in the compiler: flat and boxed datatypes, nullable `option`, lists, refs and arrays, with shape emission. The check that recursive datatypes are regular and within the representation limits. The compiler dumps its layouts as facts and they must equal `spec/layout`. | compiler | M |
+| M5.4 | Arity raising, lambda lifting and closure conversion, with the marks and capture rules of G5 and the recursive-group representation of G4. The closure call instruction. Combinators of `Result` and `Option` inline without closures. | both | L |
+| M5.5 | Root maps: liveness in the compiler, reservation grouping, the two map tables keyed by function, PC and kind, verifier checks, and a debug check against a shadow interpreter. | both | L |
+| M5.6 | Collector, run to completion in one step: the state machine of design §6 driven without interruption, roots from frames, forwarding, `HeapLimit`. Include the collect-at-every-reservation option. | runtime | M |
+| M5.7 | Collector slicing: the state kept between steps, fuel charging, a collecting process spending its turns on the collector. Tests stop it after every sub-step, including a `CALL` followed directly by a `RESERVE`. | runtime | M |
+| M5.8 | Generator extended with datatypes, closures, lists and arrays. Churn and retained-graph stress suites. | compiler | M |
+| M5.9 | Basis, part 2: `Array`, heap `Bytes` with the checked copy variants, the rest of `List`, deep equality and ordering routines that charge fuel. | compiler | S |
+| M5.10 | Bounded checks with CBMC of frame movement and of the construction frontier. | runtime | M |
+
+### B2 · Collector on the board
+
+| ID | Item | Size |
+|---|---|---|
+| B2.1 | Run the churn benchmarks on the E8. Measure the longest collector step, total collection time against live bytes, and the delay seen by a second app. Fix the collector's chunk sizes of cost profile 1. The chunk sizes of later instruction families are fixed at their own first board measurement, and the whole profile is frozen in M10. Add the runs to `make board`. | M |
+
+### M6 · Regions, locality, effects
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M6.1 | Language reference note for locality, written from `spec/locality` and the G5 note. | docs | S |
+| M6.2 | Parsing and typing of `region` blocks, `at`, the `region` type and the `local` mark. The innermost rule. The bans on capturing a region and on instantiating a type variable with one. | compiler | M |
+| M6.3 | Region semantics in the evaluator. Every allocation gets a fresh identity, every local value is tagged with its origins, and a use after an origin has ended is an evaluator error. This is the dynamic check of the static rules on the executions it sees, and generated programs are run through it. | compiler | M |
+| M6.4 | Minimal signatures: opaque ascription and abstract types, with marks checked at ascription. | compiler | L |
+| M6.5 | Provenance and function summaries on the monomorphic typed program, with fact emission from the intermediate language of G5. Verdicts must equal `spec/locality` on the whole matrix. | compiler | L |
+| M6.6 | The completeness check on emitted facts, and the same locality check on SSA after lowering. | compiler | L |
+| M6.7 | Locality diagnostics: origin, retaining operation, suggested copy destination. The tail-call build error and the accumulation warning. | compiler | S |
+| M6.8 | Scratch allocator, region marks with their limit, `RegionLimit`, `tryNewIn`, region allocation instructions, poisoning in debug builds. | runtime | M |
+| M6.9 | Collector walks the open regions of the process's scratch. Tests with region-to-heap references under forced collection. | runtime | S |
+| M6.10 | Effect summaries on SSA, the three annotations, violation paths. A test primitive that waits and a test scoped call stand in for `receive` and loans until M8 and M9b. | compiler | L |
+| M6.11 | Placement report. | compiler | S |
+
+### M7 · Binary data
+
+The corpus for this milestone's gate is the telemetry parser, the frame builder into a region and into the heap, and the same builder into a preallocated test writer with the interface G9 decided. The device writer arrives in M9b.
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M7.1 | Parsing and typing of bit patterns, builders and `parse`, including the size expression rules and the order in which dependent sizes are validated (design §7, G9). | compiler | M |
+| M7.2 | Bit-exact evaluator semantics for matching, prefix parsing and building, with the error precedence of G9. | compiler | M |
+| M7.3 | Views as three-slot values with owner shapes. Lowering of whole-value patterns to scalar cursor operations and decision trees. | both | L |
+| M7.4 | Lowering of `parse`: staged checks, `Need` and `Bad`. | compiler | M |
+| M7.5 | Builders into regions, the heap and the test writer: plan validation, exact reservation, the resumable bulk copy instruction with canonical chunks. | both | L |
+| M7.6 | Basis: `Bytes`, `Bits`, `Buffer`, UTF-8 validation and the text operations of design §4, and the basic `Fixed.Q15` and `Fixed.Q31` operations with their reference vectors. | both | M |
+| M7.7 | Property tests for the edge cases listed in design §18, and differential tests against independent reference functions. The telemetry parser and its vectors. | both | M |
+
+### B3 · Parser on the board
+
+| ID | Item | Size |
+|---|---|---|
+| B3.1 | Run the telemetry parser and a C baseline on the E8 over the benchmark sizes. Record cycles per byte and fixed overhead, from flash and from tightly coupled memory. Fix the builder's chunk sizes. Add the runs to `make board`. | S |
+
+### M8 · Processes and messages
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M8.1 | The rest of the module language that the Basis needs: transparent ascription and nested structures. | compiler | S |
+| M8.2 | Real processes behind the scheduler's abstraction: a contiguous block per process in an arena of its memory class, process classes, the adapter to the scheduler. | runtime | M |
+| M8.3 | App manifest and catalog, as G8a decided: `smlmc` reads `app.toml`, emits the quota section and generates the structures of classes and services; the build-time catalog with its dependency rule; processes reserved at load and activated at start, with rollback. | both | L |
+| M8.4 | The evaluator models processes, mailboxes, timers and restarts in logical time, driven by a schedule, and is compared with the VM on the projection G2 defined. | compiler | L |
+| M8.5 | Wire encoding and schema, as G6 decided: the sendable check with its bounds, generated encoders and decoders, the canonical schema. A byte corpus and an independent decoder test. | both | L |
+| M8.6 | The mailbox ring with messages and ordinary receive: capacity set aside per configured registration slot, atomic `send` with its three errors, reserve-then-dequeue `receive` with the size check on the decoded result, messages without references received into slots. | runtime | L |
+| M8.7 | Registrations and tokens: markers and their removal, merging, one-shot release, cancellation and reuse, timers with the missed-tick rule, `receiveBy`, `origin` and `missed`, the age of the oldest live occurrence. Tests replay the traces of the rewritten `spec/mailbox`. | runtime | L |
+| M8.8 | `spawn` from a class with free slots, with preflight and sendable arguments, pids with generations, monitors, services and `whereis` for the app's own services. | both | M |
+| M8.9 | Failure and supervision: fault report, release of a process, `on_fault` and `on_exit`, backoff, restart history outside the app generation, escalation to the app. | runtime | L |
+| M8.10 | A reference ledger of mailbox occupancy and quotas that replays a trace and predicts every `Full`, `Closed`, `TooLarge` and `NoSlot`. The differential harness covers multi-process programs and compares resource outcomes with the ledger. | both | M |
+| M8.11 | `Process.serve`, the documented protocol patterns, and a small library for framed streams and reassembly with offset tables. | compiler | M |
+
+### M9a · Imports, ports, service work
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M9a.1 | The evaluator models synchronous imports: their results are inputs of the schedule, observed at the crossing. | compiler | S |
+| M9a.2 | Board manifest and synchronous imports for the 0.1 declaration forms, with device identity as G7a decided: generated signature and C stubs, declared durations with timing in trace and debug builds, handles with generations. Tests of the generated ABI on every supported host, including an image and firmware pair that must be rejected as incompatible. | both | L |
+| M9a.3 | Generated accessors for simple registers. | both | S |
+| M9a.4 | Ordinary service work for real: timers and synthetic completions under the budget, rotation between sources, the overrun counter. Completions of real transfers arrive in M9b. | runtime | M |
+
+### M9b · Scoped calls, pools, one asynchronous driver
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M9b.1 | The evaluator models requests, completions and scopes, with their resource outcomes as schedule inputs. | compiler | M |
+| M9b.2 | Scoped calls as an instruction, with the frame and collector layout of G3 and G4 and the ownership rules of G7b: preflight, the region and descriptor, cleanup records, release in reverse order on return and on process end, the nesting limit, the protected callback boundary. | runtime | L |
+| M9b.3 | Pools and loans: block states, loan descriptors and generation checks, quotas charged until a block is back in the pool, return at process end, sanitizing on reuse. | both | L |
+| M9b.4 | Requests and transfers: the two state machines, transfer records with durable status, the doorbell with the overflow exchange and rescan, identity and generation reuse, completion messages. Tests replay the traces of the G7b model. | runtime | L |
+| M9b.5 | Scope expiry as mandatory service work: identities and deadlines, the alarm, ending a paused borrower, discarding a stale expiry. | runtime | M |
+| M9b.6 | Output path: `Tx.send` with a writer whose length the VM owns, and `Buffer.buildInto`. Native `CRC`. | both | M |
+| M9b.7 | The reference driver on the simulator and AN547: UART with the three tiers, copying receive from a stable source, a stream adapter, backpressure and loss counting. | runtime | M |
+| M9b.8 | The reference driver on the E8 with DMA: continuous receive and transmit, DMA wrap during a copy, forced timeout, late completion, DMA error, device reset, exhausted pool class, repeated restarts with reuse of the same record (design §13). Added to `make board`. | runtime | L |
+| M9b.9 | Bounded checks with CBMC of the ring, the transfer record handoff, record reclamation and checked arithmetic in the C. | runtime | L |
+
+### M9c · Routes, C endpoints, health, sleep, boot
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M9c.1 | Routes between apps and to host endpoints: binding on schema and size, sender identity. | both | M |
+| M9c.2 | Generated C endpoints: `post` on the engine thread, `enqueue` from any task through the inbound queue, `take`. A test host with a second thread, and a bounded check of the queue with CBMC. | both | L |
+| M9c.3 | Health interface: mailbox ages, heartbeat bounds, progress counters, service ages, restart counters. A simulator scenario for each row of the situation table of design §14, including a busy sibling that hides a stalled process, and the stalled-process scenario on the board. | runtime | L |
+| M9c.4 | Sleep: the wake sources, driver sleep constraints, the rules for time across sleep. One retained low-power mode demonstrated on the E8. | runtime | L |
+| M9c.5 | Boot: recovery start with a subset of the catalog that satisfies the dependency rule, the boot report, production handling of an engine invariant failure. Host lifecycle calls for stopping an app and reading its drain status. Tests replace the firmware under an older catalog. | runtime | L |
+| M9c.6 | `Store`: the interface, the request protocol with its outcomes, and the simulator's file backend with interruption at every commit point and a record written by an older version. | both | L |
+
+### Z1 · Zephyr on the E8
+
+Runs beside M9d. The engine, the generated code and the images are the ones of the bare-metal build; only the port differs.
+
+| ID | Item | Size |
+|---|---|---|
+| Z1.1 | The port as a Zephyr module: build integration, the engine thread, arenas placed through Zephyr's linker sections, the clock and alarm from kernel timers, idle by blocking the engine thread (design §14). | M |
+| Z1.2 | Interrupt posting from permitted ISRs and `enqueue` from other threads. Health wired to Zephyr's watchdog interface, and the retained sleep mode through Zephyr's power management. | M |
+| Z1.3 | The reference driver over Zephyr's asynchronous UART interface on the E8, as the adapter for an asynchronous vendor HAL. It passes the failure tests of M9b.8. | L |
+| Z1.4 | `make board` builds, flashes and runs the board suite on the Zephyr build. Dispatch cost, stop interval and the driver latencies are recorded beside the bare-metal figures. | M |
+
+### M9d · Diagnostics, replay, planning, demo
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| M9d.1 | The three build profiles, and binary logging with off-target formatting from debug files indexed by build ID. | both | M |
+| M9d.2 | The diagnostic recorder, and the replay trace written from boot over a debug link. | runtime | L |
+| M9d.3 | `smlm_snapshot` and `smlm-inspect`: decoding of a snapshot and of a raw arena dump, tolerant of damage. The GDB script. | both | L |
+| M9d.4 | The crash record in retained memory, published as G8b decided so that a torn update keeps the previous record. A forced watchdog reset on the board at each phase of publication, and decoding on the next boot. | runtime | L |
+| M9d.5 | Replay: a trace recorded on the E8 replayed on the simulator, with scheduling decisions compared. | both | M |
+| M9d.6 | `smlmc plan`, memory part: the ledger from manifests, board description and structure sizes, each line marked with its source, compared with the link map and the initialized arena offsets, with native stacks and driver-owned buffers attributed. `spec/budget` completed on real sizes. The checks a product build runs are implemented in the compiler and tested against the specification. | compiler | L |
+| M9d.7 | `smlmc plan`, workload part: the report format, the unit of work, measured rates and costs from a recorded run, the checks that need no measurement, thresholds against an accepted build. Production figures and diagnostic attribution are labelled by build profile. | compiler | L |
+| M9d.8 | The four demo apps, their budget case, simulator scenarios for each failure, and the trace report: dispatches, peak memory by owner, bytes copied. | both | L |
+| M9d.9 | Rehearsal on the E8, bare metal and Zephyr: the demo with the largest frame, an exhausted mailbox, expiry of a paused loan, a late completion, reset, watchdog recovery and a lossless replay interval. First measurements of energy and of the three latencies per driver. Added to `make board`. | both | L |
+
+### M10 · Release
+
+M10 repeats on the candidate build what M9d.9 and the board checkpoints already ran.
+
+| ID | Item | Size |
+|---|---|---|
+| M10.1 | The demo on the E8 under the combined conditions of the release gate (design §16), run from `make board` on both builds. The bare-metal build carries the release targets. | M |
+| M10.2 | Benchmarks from the protocol table with their C baselines, the three latencies per driver, energy, native and VM stack peaks. Results go to the records repository. | L |
+| M10.3 | Tuning inside the contracts already fixed: dispatch strategy and memory placement. Check the RAM and flash budgets against measured sizes. Freeze the port interface and the part of the native kernel interface that `CRC` and copy exercise. | L |
+| M10.4 | Packaging: standalone binaries of `smlmc`, `smlm-verify`, `smlm-sim` and `smlm-inspect` for the supported hosts, offline installation, a runtime source distribution that carries the generated files, the CMake module and the Zephyr module, dependency files, machine-readable diagnostics, compatibility identifiers, retention of debug files with each released build. | L |
+| M10.5 | Hardening: fuzz corpus for the loader and verifier, the full sanitizer gate, `make spec-deep`, a soak run. | M |
+| M10.6 | Documents: the language reference, the embedding guide with the TrustZone reference deployment, the driver guide with the Zephyr adapter as its worked example. | L |
+| M10.7 | Freeze `spec/isa`, image version 1 and cost profile 1. | S |
+| M10.8 | Write the measurement report and review the evidence of every release gate against it. | M |
+| M10.9 | Tag 0.1. | S |
+
+## 5 Working method
+
+[CLAUDE.md](../CLAUDE.md) is the working agreement for every change. This section states the part of it that is specific to the plan's items.
+
+**One item, one commit.** An item is implemented, tested, reviewed and committed before the next item that depends on it starts. An L item is split first, in a commit that updates this plan. An item that grows past its size during work is split the same way.
+
+**A written brief per item.** Each item is handed over with: the goal in one sentence; the design sections, gate notes and specifications that govern it; the files to read, as file and line; what is out of scope; the tests to run while developing; and the condition that ends the work. The brief template lives in `docs/` from M0.1.
+
+**Tests.** While developing, run only the tests the change can affect (`make check`). Run `make gate` once when the change is complete. If the gate fails, fix and rerun what failed; repeat the whole gate only if the fix could affect other suites. When several items land together, the gate runs once on the combined tree.
+
+**Review.** Every commit is reviewed against the design section, the gate note and the specification it implements, and the rules of this section, before it is accepted. A reviewer looks at one commit.
+
+**A new instruction family or image section** lands with its facts in `spec/isa` or `spec/image`, its verifier rules, its assembler and disassembler support, a byte fixture, an independent decoder check and an entry in the fuzz corpus, in the commit that first emits it.
+
+**Design changes.** When implementation contradicts the design, the design changes first, in its own commit, with the reason. A rule that has a specification changes in the specification first, with a case that shows the difference, and the derived tests follow in the same commit.
+
+**Design revisions.** While the design itself is under revision, for example after a review or at a design gate, the design text is settled first and the affected specifications are aligned once, at the end of the revision. They are not re-aligned after each edit.
+
+**Specification findings.** Each specification's README has a Findings list: places where the design was ambiguous, incomplete or wrong. A finding is closed by a change to the design or by a recorded decision, never by adjusting the specification quietly.
+
+**Models.** A TLA+ model states its environment assumptions apart from the properties it checks, has an explicit action vocabulary, and exports ordered traces. Each broken configuration must fail with the one property it was written to expose. The scheduler model and the ownership model share the traces in which a scope expires.
+
+**Tracker.** Open work outside this plan's items is in `docs/track/`, one file per item: the design gates, questions for the owner, hypotheses and ideas with their verdicts and evidence, and specifications that lag. `tools/track` checks the facts and prints what is ready, what waits on the owner and what holds up each milestone. A session starts by reading it. A commit that adds, closes or re-plans tracked work edits the tracker in the same commit.
+
+**Syntax.** The project owner accepted the surface syntax of design draft 0.2 on 15 December 2026. Later syntax changes follow the design-change rule above.
+
+## 6 Decisions and remaining inputs
+
+Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause licence; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree.
+
+| Input still needed | By |
+|---|---|
+| The E8-AK board's revision, memory map and toolchain, read from the board and Alif's documents (tracker item `reference_board_details`) | B1.1 |
+| The release of Alif's Zephyr SDK for the E8 to pin (`alif_zephyr_sdk_version`) | B1.5 |
+| Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
+| Review of each gate note | Each gate |
+
+## 7 After 0.1
+
+In suggested order. Each item needs a measurement or a use case from 0.1 before it starts.
+
+1. FreeRTOS port, and Zephyr on a second board, behind the existing port interface.
+2. Transfer of single-owner blocks between processes, with its ownership protocol and model.
+3. A flash backend for the store.
+4. Direct loans of DMA spans for drivers that can pin them.
+5. The full import description language and a general register generator.
+6. Automatic local placement of non-escaping allocations, reported in the placement report.
+7. A pointer-free scratch range, and mutable region objects that may hold older references.
+8. Selective receive, then links and supervisors written in the language.
+9. Functors and sharing constraints.
+10. `f32` as a feature-gated profile, and DSP and MVE kernels through the native kernel interface, which is frozen with the first numerical kernel.
+11. A service interface for the Ethos-U NPU.
+12. `@bounded` for acyclic code with constant-cost primitives, and timing analysis built on it.
+13. Block fuel charging and superinstructions, under a new cost profile.
+14. Independent app update with rollback, then a device-side typed verifier and untrusted images.
+15. VM-level breakpoints and the live host session.
+16. Sleep modes that lose memory.
+17. A nonmoving collector, if the semispace cost justifies it.
+18. AOT compilation of hot functions.

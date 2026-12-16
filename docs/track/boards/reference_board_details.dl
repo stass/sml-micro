@@ -1,0 +1,13 @@
+item(id: :reference_board_details, title: "The E8-AK board: revision, memory map, toolchain and unattended control", severity: :medium) {
+  serves(criterion: "inputs for B1").
+  tag(name: :hypothesis).
+  idea(name: :control_over_usb_uart, claim: "The vendor's tools can write an image and reset the board over the USB UART with no debug probe and no hand on the board, so make board runs unattended; B1.2 settles it, and a hung-board recovery without power control is part of the test",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Answer from the owner: the reference board is the Alif E8 on the E8-AK board, attached by its
+    USB UART. Still to record at B1.1, from the board and Alif's documents: board revision, which
+    M55 core is measured and its clock, the memory map, the toolchain. make board needs flashing,
+    reset and recovery of a hung board under script control; with a UART alone that depends on
+    the vendor's tools, and power control may need a switched USB port.
+    """).
+}

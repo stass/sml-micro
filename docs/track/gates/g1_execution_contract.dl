@@ -1,0 +1,16 @@
+item(id: :g1_execution_contract, title: "G1: the execution contract of the interpreter slice", severity: :high) {
+  serves(criterion: "gates before M1").
+  tag(name: :gate).
+  body(text: """
+    Gate G1 of the plan, before M1. Settles an outcome for every program and schedule (halt, yield,
+    fault, quantum too small, unsupported), host grants and resumed turns, the complete prefix
+    decoder, frame extent and initial slot values, empty functions, unit numbering and operand
+    spans. spec/isa gains execution rules for all sixteen instructions (twelve have them today).
+    Known counterexamples to cover, from records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section
+    6.2: an app with no code units is accepted; a unit at PC -1 derives a start at a PC that does
+    not exist; HALT r16 under WIDE decodes with no outcome. Design section 20 lists the findings.
+    Left for this gate by the refactoring of spec/isa: terminators and the SHR check name
+    opcodes by number, not by mnemonic; the constants u32_modulus and code_unit_bytes are stated
+    but the rules use literals; the broken-resume test does not assert its complete findings.
+    """).
+}

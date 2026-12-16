@@ -1,0 +1,8 @@
+item(id: :appendix_a_lists_sealed_blocks_as_included, title: "Appendix A of the design still lists sealed blocks under draft 0.4 without a note", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    The row for the embedded findings of draft 0.4 names sealed blocks among the things added. Draft
+    0.5 removed them from 0.1, and section 12 is clear, but the historical row carries no note that
+    it was superseded. records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 4.
+    """).
+}

@@ -1,0 +1,18 @@
+item(id: :runtime_freestanding_rules_not_in_design, title: "The design does not state that the portable runtime is freestanding with no static state", severity: :low) {
+  tag(name: :design).
+  needs(on: :g2_engine_ports_scheduling).
+  body(text: """
+    CLAUDE.md (Code) and docs/c-style.md require of the portable runtime: no heap allocator; no
+    libc beyond the freestanding headers and the four memory primitives the compiler assumes
+    (memcpy, memmove, memset, memcmp); no stdio; no mutable static-storage object (empty .data
+    and .bss, asserted at link, all state through the engine context, statics allowed in ports);
+    recursion only through musttail tail calls; no VLAs or alloca; globals under the smlm_
+    prefix with a link check. The design already has this shape: every call of section 14 takes
+    the engine or a queue, the host supplies the arenas, and a bounded resumable step cannot
+    keep state on the C stack. What is missing is the statement. Gate G2 settles the engine and
+    port contract: write the rules into sections 9 and 14 there, with what they buy (several
+    engines in one host process for tests and fuzzing, a read-only runtime image, one engine per
+    core later) and the checks that enforce them (link assertion, clang-tidy misc-no-recursion,
+    symbol check). No change to the interface.
+    """).
+}

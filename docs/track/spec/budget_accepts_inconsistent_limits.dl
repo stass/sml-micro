@@ -1,0 +1,15 @@
+item(id: :budget_accepts_inconsistent_limits, title: "spec/budget accepts three inconsistent configurations", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Found by the third review with in-memory changes to the cases
+    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 6.2): a max_object of 4,096 bytes is
+    accepted although the design fixes 256 payload words; a mailbox of 12 bytes with four
+    registrations is accepted when no route ends at the process; an app message ceiling of 16 is
+    accepted with a 24-byte outgoing route. Each needs a constraint and a failing case. Independent
+    of real structure sizes.
+    Seen while refactoring: design_constant :max_object_words is stated and no rule reads it,
+    which is why a contradictory max_object passes; host_reachable is used by no rule. The
+    broken cases are now rows of the BROKEN table in test_budget.rb, derived from three base
+    cases, not files.
+    """).
+}

@@ -1,0 +1,28 @@
+# Facts of no item: exit criteria and the kinds of work.
+#
+# A criterion is what must hold before the milestone of the implementation plan
+# (docs/implementation-plan.md) that it names can start or pass.
+
+criterion(id: "gates before M1", milestone: "M1").
+criterion(id: "gates before M2", milestone: "M2").
+criterion(id: "inputs for B1", milestone: "B1").
+criterion(id: "gates before M4", milestone: "M4").
+criterion(id: "gates before M5", milestone: "M5").
+criterion(id: "gates before M7", milestone: "M7").
+criterion(id: "gates before M8", milestone: "M8").
+criterion(id: "gates before M9a", milestone: "M9a").
+criterion(id: "gates before M9b", milestone: "M9b").
+criterion(id: "gates before M9c", milestone: "M9c").
+criterion(id: "release targets hold", milestone: "M10").
+
+# The kinds of open work this project names.
+tag_name(name: :gate).        # a design gate of the plan (G1 to G9)
+tag_name(name: :question).    # waits on the owner's answer
+tag_name(name: :hypothesis).  # a claim a measurement or a model settles
+tag_name(name: :spec).        # a specification that lags the design or has a defect
+tag_name(name: :design).      # a correction to the design text
+tag_name(name: :tooling).     # the build, the runners and the tracker
+tag_name(name: :stopgap).     # a component the plan replaces; the item is its replacement
+tag_name(name: :residual).    # a recorded gap of a component, left open on purpose
+tag_name(name: :security).    # a security residual: it blocks a release
+tag_name(name: :simplify).    # a cut or simplification that keeps behavior

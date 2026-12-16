@@ -1,0 +1,240 @@
+# C style
+
+Extends [code style](style.md); binds SM C + Arm assembly. Abbrevs: as
+[CLAUDE.md](../CLAUDE.md).
+
+Scope: `runtime/` (RT, ports, sim), C tools under `tools/`, generated C,
+C tests. C11. Two kinds: **RT** = freestanding (below); **hosted** = sim
+host layer, tools, test harnesses (libc allowed). Imported code keeps
+upstream style. No formatter.
+
+## Layout and whitespace
+
+* Tabs, stops every 8 columns. Continuation: 4 columns past the
+  statement's indent (tabs, then spaces). No spaces before tabs, no
+  trailing whitespace.
+* Aim 80 columns; searchable diagnostic strings stay intact (slightly
+  longer line OK).
+* One blank line between logical blocks (declarations, validation,
+  preparation, processing, cleanup), between declarations + statements,
+  between functions. Related statements together; no blank line after
+  every statement, none just inside a block w/o declarations or before its
+  closing brace.
+* Spaces after control keywords + commas, around binary operators. None
+  after function names, inside `()`/`[]`, between unary operator +
+  operand.
+* Pointer star on the name: `const char *name`, `smlm_engine_t *engine`.
+  Casts + `sizeof` w/o following space: `(size_t)n`, `sizeof(*engine)`;
+  `sizeof` operand always parenthesized.
+* Long expression wraps w/ operator at end of preceding line. Parentheses
+  where they clarify precedence.
+
+## Names, types and declarations
+
+* `lower_snake_case`: functions, variables, struct tags, typedefs.
+  Uppercase: constants, enum values, macros w/ side effects. No
+  identifiers reserved to the implementation.
+* External identifiers: `smlm_` (functions, types, objects), `SMLM_`
+  (macros, enum values); link check rejects other RT globals (CLAUDE.md).
+* **Every SM struct has a matching `_t` typedef, used in declarations,
+  fields, parameters, return types:** `typedef struct smlm_ring
+  smlm_ring_t;`. Struct tag only for the definition + interfaces needing a
+  tag (`queue(3)` macros).
+* Typedef the struct, never its pointer (`smlm_ring_t *`). Each typedef in
+  its owning header/source; include, don't duplicate. Forward typedefs for
+  opaque + self-referential types:
+
+```c
+typedef struct smlm_ring smlm_ring_t;
+
+struct smlm_ring {
+	smlm_ring_t	*next;
+	size_t		 capacity;
+	uint32_t	 head;
+	uint32_t	 tail;
+};
+```
+
+* Shared types in the owning header; private types near top of their
+  source. Type definitions apart from object declarations; `extern` for
+  shared objects in headers.
+* One struct member per line; order: logical use, then size (largest
+  first), then name; names aligned w/ one or two tabs (one space after an
+  unusually long type). Layout fixed by hardware, img format or ABI: keeps
+  it, says so in a comment, pinned by `_Static_assert()` on size +
+  offsets.
+* Local declarations at start of their block, by size then name. Simple
+  initializers OK; complicated calls in the statement block. `for` may
+  declare its counter.
+* Fixed-width types (`uint32_t`; see
+  [types](style.md#types-and-representations)); `bool`, `true`, `false`
+  from `<stdbool.h>`. Designated initializers where they identify fields;
+  `_Static_assert()` for compile-time assertions.
+* **Values that must not be mixed get distinct types** (one-member
+  structs, not bare integers/pointers; conversion = named function):
+  heap vs scratch vs img offsets, byte vs word vs code-unit offsets, slot
+  index vs id w/ generation, fuel vs byte counts.
+
+```c
+typedef struct smlm_heap_off smlm_heap_off_t;	/* offset in a heap space */
+typedef struct smlm_img_off smlm_img_off_t;	/* offset in an image */
+
+struct smlm_heap_off {
+	uint32_t	raw;
+};
+
+struct smlm_img_off {
+	uint32_t	raw;
+};
+```
+
+* Unused parameters + locals: `SMLM_UNUSED` (RT's private definitions
+  header); no `(void)arg;` casts.
+
+## Functions and control flow
+
+* Decide in pure functions, act in a thin effect layer (CLAUDE.md
+  "Decisions are pure; effects at the edge").
+* Prototypes at file scope: private `static` near top of source, shared
+  in owning header; logical order, alphabetical where practical. Prototype
+  syntax, `(void)` for no parameters; no K&R.
+* Definition: return type on its own line; opening brace on the line
+  after the parameter list.
+* Control flow: opening brace on the condition's line; `} else {` on one
+  line. Braces around a single statement may be omitted when clear;
+  consistent within a function.
+* `case`/`default` aligned w/ `switch`, bodies one tab in. Intentional
+  fallthrough: `/* FALLTHROUGH */`.
+* Indefinite loop: `for (;;)`. Empty loop body: semicolon on its own line.
+* Compare pointers w/ `NULL`, numbers w/ `0`, characters w/ `'\0'`; only
+  booleans tested directly or w/ `!`.
+* `NULL` w/o cast when pointer type known; typed null for a variadic
+  argument. Never cast a `void *` result.
+* Parenthesize returned values: `return (result);`. Void function may end
+  w/o `return`.
+
+## Comments
+
+[Comments](style.md#comments) binds; C specifics:
+
+* `/* ... */` for short comments; necessary multiline comment w/ aligned
+  leading `*`. Consistent within a file. No decorative banners or
+  section-number hierarchies.
+* Architectural requirement may cite the Arm Architecture Reference
+  Manual rule it implements, in addition to stating the requirement.
+
+```c
+static bool
+smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
+{
+	size_t free_bytes;
+
+	/*
+	 * One slot always stays empty so that a full ring and an empty ring
+	 * have different head and tail values.
+	 */
+	free_bytes = ring->capacity - smlm_ring_used(ring) - 1;
+
+	return (record_bytes <= free_bytes);
+}
+```
+
+## File organization and headers
+
+* Copyright + SPDX (`BSD-2-Clause`) notice at top, comment starting in
+  column one, then a blank line. Imported code keeps its attribution; no
+  revision-history annotations.
+* Include groups, blank line between: (1) system headers (`<sys/...>`
+  first, rest alphabetical); RT includes only the compiler's freestanding
+  headers (`<stdbool.h>`, `<stddef.h>`, `<stdint.h>`, `<stdatomic.h>`,
+  ...); (2) other lib headers, alphabetical; (3) project headers,
+  alphabetical.
+* `<>` for system + installed lib headers, `""` for local. Headers
+  defining an interface between two components (`include/smlmicro.h`,
+  the port interface) = strict C11, include no build-configuration header.
+* No function declarations inside functions. A header includes what it
+  needs; users don't depend on include order.
+
+## Macros and conditional compilation
+
+* Established lib facilities over custom machinery (hosted: `queue(3)`
+  macros for linked lists where suitable).
+* Expression-like macro: expansion + arguments parenthesized where
+  precedence needs; no argument evaluated twice.
+* Statement macro: `do { ... } while (0)`, final semicolon left to caller;
+  continuation backslashes aligned.
+* Consistent space or tab after `#define`. Macro replacing a function =
+  that function's name in uppercase.
+* `#endif`/`#else` comments only for long or confusingly nested regions:
+  opening condition for `#endif`, inverse for `#else`, one space before.
+* No board/OS/architecture conditionals in portable code: the difference
+  lives behind a port function, not an `#ifdef` per call site.
+* Branch-prediction hints only where measured to help in hot code;
+  applied to the complete condition.
+
+## Library calls
+
+* Hosted: prefer BSD memory primitives from `<strings.h>` when they fit:
+  `bzero(buf, n)`, `bcopy(src, dst, n)` (source first), `bcmp(a, b, n) ==
+  0`; `memset` for nonzero fills, `memcmp` for ordering, `memcpy` when its
+  call-site types read clearer. `printf(3)` family for formatted output.
+* RT: no libc. Memory primitives = `memcpy`, `memmove`, `memset`,
+  `memcmp` only (compilers emit calls to them even freestanding; supplied
+  by toolchain or port). No stdio; output crosses the port interface.
+* Text labelled w/ its source reaches console/log/host terminal only as
+  the escaping funnel's output (CLAUDE.md "Text from untrusted sources").
+* Checked arithmetic (project wrappers around `__builtin_add_overflow`,
+  `__builtin_mul_overflow`) for every size, offset, count from outside
+  the component.
+
+## Runtime and other freestanding code
+
+* RT compiles w/ `-ffreestanding`, no hosted C lib (host-test + sim builds
+  of RT sources too).
+* **No static state:** no mutable static-storage object in RT (empty
+  `.data`/`.bss`, asserted at link); everything via the engine context +
+  memory the host passes in. Ports may hold statics (an interrupt handler
+  has no argument to carry a pointer).
+* RT uses no floating-point or MVE state in 0.1 (no `f32`); the flag that
+  enforces it is chosen per toolchain w/ the first port (unverified here).
+* **Recursion only via a tail call marked `__attribute__((musttail))`**,
+  which the compiler turns into a jump or rejects (state machine / dispatch
+  as state functions tail-calling one another; plain `switch` fallback per
+  CLAUDE.md). A tail call the optimizer happens to make doesn't count.
+  `clang-tidy` `misc-no-recursion` covers the rest of RT.
+* No VLAs, no `alloca`. Stacks small + fixed: every frame's size visible
+  at compile time; every loop over externally controlled data states its
+  bound.
+* RT is single-threaded: no locks. Hosted code w/ a lock declares it next
+  to a comment naming the data it protects.
+* Atomics (`<stdatomic.h>`; interrupt rings, transfer-record handoff, stop
+  request): explicit memory order; every order other than
+  `memory_order_relaxed` has a comment naming the operation it pairs w/.
+* Device registers: only in a port, through the vendor's CMSIS headers or
+  generated accessors; never `volatile` pointers or hand-packed masks in
+  RT. Register whose reads have side effects: no read-modify-write
+  accessor.
+* Barriers + cache maintenance (DMA buffers) in named helpers whose
+  comments state the architectural requirement they satisfy.
+* The invariant-failure funnel is for violated RT invariants only. Nothing
+  a program, img or device does reaches it: malformed input fails w/ an
+  error or faults the offending process.
+
+## Compiler warnings
+
+Warnings = errors, RT + hosted + generated C. Warning set fixed w/ the
+first C build (M0.2) and listed here.
+
+## Arm assembly
+
+* Only where C can't express the operation: reset entry before a stack
+  exists, exception entry, sequences the architecture prescribes. Calls
+  into C as soon as it has a stack.
+* Preprocessed files (`.S`). Each routine bracketed by the project's entry
+  + end macros (symbol type + size).
+* Instructions lowercase, one tab in; labels in column one; local numeric
+  labels for short branches within a routine.
+* Every special-register write, barrier, mode or security-state change:
+  comment saying what it establishes + why the order matters.
+* Offsets into C structs from a generated header checked by
+  `_Static_assert()`, never hand-copied constants.

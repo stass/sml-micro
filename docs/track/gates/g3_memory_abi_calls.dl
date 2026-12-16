@@ -1,0 +1,12 @@
+item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", severity: :high) {
+  serves(criterion: "gates before M4").
+  tag(name: :gate).
+  idea(name: :entry_trampoline, claim: "A non-replaceable entry activation carries the cleanup records of a scoped call, and frames above it tail-call normally; a recursive parser passed as a callback, run with a million iterations in constant stack, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G3, before M4.2 and M4.5. Settles the frame record and frame states, root-map keys, the
+    environment slot, tail-call replacement, and the activation that carries cleanup records with
+    the boundary that protects it (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 findings B4 and
+    E7).
+    """).
+}

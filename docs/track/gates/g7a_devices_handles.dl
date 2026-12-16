@@ -1,0 +1,9 @@
+item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitration", severity: :high) {
+  serves(criterion: "gates before M9a").
+  tag(name: :gate).
+  body(text: """
+    Gate G7a, before M9a. Settles device identity (spec/budget checks exclusivity by import name, so
+    two operations on one device evade it), exhaustion of handles, and arbitration with native
+    clients of a device.
+    """).
+}

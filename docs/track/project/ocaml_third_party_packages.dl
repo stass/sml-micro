@@ -1,0 +1,16 @@
+item(id: :ocaml_third_party_packages, title: "Whether the compiler uses third-party OCaml packages", severity: :medium) {
+  closed(as: :done, note: "Third-party OCaml packages are allowed when of good quality (owner). The plan keeps Menhir, Alcotest and QCheck; docs/ocaml-style.md states the rule.").
+  tag(name: :question).
+  body(text: """
+    The plan's toolchain table lists Menhir, Alcotest and QCheck, and items M3.1, M0.3 and M3.8
+    build on them. The owner's other OCaml compiler allows no third-party packages and no opam:
+    tests are dune test, diff and cram rules with a small in-tree check library. Without them:
+    M3.1 becomes a hand-written recursive-descent parser (SML's infix declarations are easier
+    there than in a generated parser), M0.3 an in-tree check module, M3.8 an in-tree generator
+    with explicit seeds and no automatic shrinking. Gain: the released smlmc builds from the
+    compiler distribution alone, and the build has no package manager. Cost: no shrinking of
+    failing generated programs unless written, and a parser without a grammar file to read.
+    Recommendation: no third-party packages. Until answered the plan stands, and
+    docs/ocaml-style.md names the three as the only packages allowed.
+    """).
+}

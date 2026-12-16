@@ -1,0 +1,13 @@
+item(id: :strata_closed_domain_check_skips_comparisons, title: "Strata checks a closed-domain constant in an atom but not in a comparison", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :check_comparisons_upstream, claim: "Strata can check a constant compared with a variable whose column is a closed domain, as R62 does for a constant standing for a column; a rule with st != :absnt that fails to build settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Found while refactoring spec/ownership and spec/layout on Strata 3b271d8. A misspelt symbol
+    in an atom of a closed domain is a ProgramError when the program is built (R62). The same
+    misspelling in a comparison, such as st != :absent, builds and never matches. Plain symbol
+    columns such as boxed.why in spec/layout are unchecked for the same reason. This is a
+    property of Strata, which the owner maintains; the specifications cannot close it themselves
+    except by restating each comparison as an atom.
+    """).
+}

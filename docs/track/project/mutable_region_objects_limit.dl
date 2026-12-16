@@ -1,0 +1,14 @@
+item(id: :mutable_region_objects_limit, title: "An array or ref in a region cannot hold borrowed values", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :offsets_are_enough, claim: "Records, tuples and region lists of slices, plus arrays of offsets where random access is needed, cover the parsers of 0.1; counting the uses of the offsets workaround in the Basis, the reassembly library and the four demo apps at M9d.8 settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Locality rule 6 (design section 5) lets a mutable field hold global values only, so a scratch
+    array of slices of a borrowed frame is rejected, while immutable region objects may hold
+    them. The owner accepted this as a limit of 0.1 on 15 December 2026; it is the one open
+    question left in design section 20. A sound relaxation (a mutable region object that may hold
+    references at least as old as itself) needs region lifetimes in types and is on the plan's
+    list for after 0.1. Reopen the design question only if the count shows the workaround is
+    common.
+    """).
+}

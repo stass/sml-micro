@@ -1,0 +1,14 @@
+item(id: :zephyr_build_release_targets, title: "Whether the Zephyr build carries the release targets", severity: :medium) {
+  closed(as: :done, note: "Bare metal only for now (owner): the measured targets bind the bare-metal build; the Zephyr build passes the functional gates and reports its figures. Recorded in design section 20 and plan item M10.1.").
+  tag(name: :question).
+  body(text: """
+    Design section 16 has two kinds of release condition. Functional gates, which both builds
+    must pass in any case: differential tests, constant stack over a million tail calls, no heap
+    allocation on the designated receive path, no leaked grant or block after repeated restarts,
+    correct accounting at every interruption point, the specifications passing, the reference
+    driver run on the board. Targets, which are measured figures: at most 10 microseconds of
+    uninterrupted engine work, under 1 ms at the 99th percentile from input to handler under the
+    four-app load, and the 64 KiB flash and the RAM budgets. Under Zephyr the kernel's own
+    interrupt and scheduling latency is added and is not the engine's to control.
+    """).
+}

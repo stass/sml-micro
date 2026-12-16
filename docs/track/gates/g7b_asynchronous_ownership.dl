@@ -1,0 +1,22 @@
+item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with the TLA+ ownership model", severity: :critical) {
+  serves(criterion: "gates before M9b").
+  needs(on: :g7a_devices_handles).
+  tag(name: :gate).
+  idea(name: :rights_on_record, claim: "A pending confirmation and a handler in flight each hold a right to act on a transfer record, and the record and its identity are not reused until every right has expired; the ownership model with the delayed confirmation as a state of its own settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :nonreusable_action_identity, claim: "Cancellation confirmations carry an identity that is never reused, so a late one cannot match a successor; the same model settles whether this is enough without holding the record",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Gate G7b, before M9b. Two findings of the third review are Critical here
+    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 E1 and E2): a delayed cancellation confirmation
+    for an old transfer can match a reused slot, generation and record and retire a block the
+    hardware still owns; and an interrupt handler in flight can publish into a record that was
+    reinitialized for a successor. Settles the transfer record field by field under C11,
+    cancellation racing completion, identity reuse, release of an input request tied to its
+    observation scope (spec/ownership reaches a free slot with a borrowed block today, E3), a stable
+    source during a copying receive (E5), notification after a callback consumed nothing (E6),
+    discard of an unobserved result (E8), scope deadlines, fair use of shared records, sanitizing,
+    and how a snapshot samples state an interrupt owns. Delivers the TLA+ ownership model with two
+    processes, two app generations and the interrupt handoff, and aligns spec/ownership.
+    """).
+}

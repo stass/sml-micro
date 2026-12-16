@@ -1,0 +1,11 @@
+item(id: :spec_readmes_keep_closed_questions, title: "Three specification READMEs list questions that are closed", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/isa/README.md keeps open entries for SHR validation and the polling bound, both settled;
+    spec/budget /README.md discusses 22.7 KiB, corrected to 22.2 KiB;
+    spec/layout/cases/result_unit_send_error.dl says Error where the language says Err.
+    records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 6.2.
+    Done since filing: the layout case now says Err. Still open: constructor ids in spec/layout
+    are global, so a second instance of option needs suffixed names such as :NONE2.
+    """).
+}

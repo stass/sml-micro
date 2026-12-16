@@ -1,0 +1,10 @@
+item(id: :runtime_fits_flash_target, title: "The runtime must fit the 64 KiB flash target", severity: :medium) {
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  idea(name: :fits_with_all_families, claim: "The interpreter, collector, messaging, drivers and diagnostics of the production profile fit 64 KiB with the size optimizing build; the size report at M9d settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 16 sets 64 KiB of flash for the runtime. Nothing is built yet. The size report of
+    M2.8 tracks it from the first engine build, and each later milestone adds to it.
+    """).
+}

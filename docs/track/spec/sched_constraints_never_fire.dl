@@ -1,0 +1,12 @@
+item(id: :sched_constraints_never_fire, title: "About ten constraints of spec/sched fire in no case or variant", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The rules for specifications say a constraint that has never fired proves nothing. In
+    spec/sched these labels fire in no case and no broken variant: no_verdict, loop_undecided,
+    negative_allowance, negative_credit, negative_quantum, carry_without_retiring,
+    saved_process_not_ready, running_process_not_ready, and most of the config_ labels. Each
+    needs a case or a variant that fires it, or is deleted. variant_deduct_offer also resets old
+    to 0, so it changes more than the one rule it is named for. Gate G2 aligns this
+    specification and can take these with it.
+    """).
+}

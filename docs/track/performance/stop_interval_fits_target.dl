@@ -1,0 +1,15 @@
+item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval may not fit the 10 microsecond target", severity: :high) {
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  idea(name: :poll_32_is_enough, claim: "With POLL at 32 the longest complete poll-to-poll interval on the E8 stays under the target for every legal mix of step costs; B1.3 settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :lower_poll, claim: "If it does not, a POLL of 16 meets the target at an acceptable dispatch cost; the same benchmark at both values settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 16 targets a stop within about 10 microseconds on the E8. The third review shows
+    the design's own illustration does not bound it: three cost-10 steps fit between polls, and at
+    900 cycles each that is 13.5 microseconds at 200 MHz before state is saved
+    (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding D5). The measurement of B1.3 over mixes
+    of step costs is the criterion, repeated after each expensive instruction family.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :first_release_name, title: "What the first release is called", severity: :low) {
+  closed(as: :done, note: "The first release is numbered 0.1 (owner). Design and plan renamed; image version 1 and cost profile 1 keep their own numbering.").
+  tag(name: :question).
+  body(text: """
+    The owner wrote that Zephyr on the Alif board can be included into 0.1, while the design and
+    the plan called the first release by another name (the letter v and the digit one). Answer:
+    the first release is numbered 0.1.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :port_interface_holds_under_zephyr, title: "The port interface was designed on bare metal and is untested under Zephyr", severity: :high) {
+  tag(name: :hypothesis).
+  idea(name: :no_interface_change, claim: "The exercise of B1.5 needs no change to the port interface beyond its Zephyr implementation; the list of assumptions recorded in B1.5 settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    A Zephyr port on the Alif E8 is part of 0.1. The port interface of design section 14 (clock,
+    alarm, idle, interrupt posting, arena placement) was written with a bare-metal loop in mind.
+    B1.5 runs the engine in one Zephyr thread before the interface settles.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :sched_forbids_overshoot_of_exactly_q, title: "spec/sched forbids a period overshoot of exactly Q, which the design allows", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 11 lets an app spend its cap and the rest of one turn dispatched before the
+    boundary, at most Q. spec/sched/sched.dl forbids an overshoot greater than or equal to Q (around
+    line 829) and has no case with a cutoff before the first step.
+    records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding X24. Fix with a case at exactly Q; G2
+    aligns the rest of the specification.
+    """).
+}

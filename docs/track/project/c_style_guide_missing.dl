@@ -1,0 +1,12 @@
+item(id: :c_style_guide_missing, title: "There is no C style guide", severity: :medium) {
+  tag(name: :question).
+  serves(criterion: "gates before M1").
+  closed(as: :done, note: "docs/c-style.md, adapted from the C and assembly sections of the owner's erXos style guide; the design's struct types take the _t typedef it requires").
+  body(text: """
+    docs/style.md linked guides for OCaml and Ruby, and the general guide it was adapted from
+    referred to a C guide that was not among the files given. The runtime is the first code
+    written (M0.2, M1). Answer from the owner: adopt the C style of erXos. Left for M0.2: the
+    warning set, which neither source states, is fixed with the first C build and listed in the
+    guide.
+    """).
+}
