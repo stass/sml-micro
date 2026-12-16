@@ -22,6 +22,10 @@
  * rank.  At one PC every rule is judged and the lowest rank is taken from
  * the set of those broken, so the order at a PC is the generated one.
  *
+ * Once every function has been admitted, and only then, admission derives
+ * the advances of block fuel charging when its caller lends storage for
+ * them (derive_advances), so refused code leaves none behind.
+ *
  * Every field position, width, opcode, form, flow and bound comes from the
  * generated tables; a code unit and a function word are read through the
  * one load function (load.h), byte by byte, so the sections may lie at any
@@ -42,10 +46,12 @@
  * Admitted code.  Its counts were judged by the rules on form, so the count
  * of functions (up to 65,536, one more than a function ID) and the count of
  * units (up to 2^24) both fit in 32 bits.  The role is one of the two.
+ * The advances, when the code has them, are one entry for each unit.
  */
 struct smlm_code {
-	const uint8_t	*table;
-	const uint8_t	*code;
+	const uint8_t		*table;
+	const uint8_t		*code;
+	const smlm_advance_t	*advances;	/* NULL: none */
 	uint32_t	 functions;
 	uint32_t	 units;
 	smlm_role_t	 role;
@@ -85,6 +91,10 @@ static bool	branch_lands(const smlm_function_t *function,
 static uint32_t	breach(smlm_isa_reason_t rule);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
+static void	decode_admitted(const smlm_code_t *code, uint32_t pc,
+    smlm_decoded_t *decoded);
+static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
+    smlm_advance_t *advances);
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
     uint32_t units);
 static bool	falls_through(const smlm_decoded_t *decoded);
@@ -133,10 +143,23 @@ smlm_admission_scratch_bytes(size_t code_bytes)
 	return ((units + 7) / 8);
 }
 
+size_t
+smlm_admission_advance_count(size_t code_bytes)
+{
+	size_t units;
+
+	/* As for the map: a section too large is refused by its size alone. */
+	units = code_bytes / SMLM_ISA_CODE_UNIT_BYTES;
+	if (units > SMLM_IMAGE_MAX_CODE_UNITS)
+		return (0);
+	return (units);
+}
+
 smlm_admission_outcome_t
 smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
-    size_t scratch_bytes, smlm_code_storage_t *storage,
-    const smlm_code_t **code, smlm_refusal_t *refusal)
+    size_t scratch_bytes, smlm_advance_t *advances, size_t advance_count,
+    smlm_code_storage_t *storage, const smlm_code_t **code,
+    smlm_refusal_t *refusal)
 {
 	smlm_function_t function;
 	smlm_code_t candidate;
@@ -145,10 +168,13 @@ smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
 	uint32_t id, pc;
 	size_t map_bytes;
 
-	/* The error of the call comes before any byte of the input is read. */
+	/* The errors of the call come before any byte of the input is read. */
 	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
 	if (scratch_bytes < map_bytes)
 		return (SMLM_SCRATCH_TOO_SMALL);
+	if (advances != NULL && advance_count <
+	    smlm_admission_advance_count(sections->code_bytes))
+		return (SMLM_ADVANCES_TOO_SMALL);
 
 	if (!form_admitted(role, sections, &candidate, refusal))
 		return (SMLM_REFUSED);
@@ -169,6 +195,11 @@ smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
 		}
 	}
 
+	/* Every function is admitted: from here on nothing refuses. */
+	if (advances != NULL) {
+		derive_advances(&candidate, map, advances);
+		candidate.advances = advances;
+	}
 	*code = store(storage, &candidate);
 	return (SMLM_ADMITTED);
 }
@@ -199,6 +230,12 @@ const uint8_t *
 smlm_code_bytes(const smlm_code_t *code)
 {
 	return (code->code);
+}
+
+const smlm_advance_t *
+smlm_code_advances(const smlm_code_t *code)
+{
+	return (code->advances);
 }
 
 uint32_t
@@ -265,6 +302,7 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 	*code = (smlm_code_t){
 		.table = sections->table,
 		.code = sections->code,
+		.advances = NULL,
 		.functions = (uint32_t)functions,
 		.units = (uint32_t)units,
 		.role = role == SMLM_ROLE_TEST ? SMLM_ROLE_TEST : SMLM_ROLE_APP,
@@ -384,6 +422,57 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
 	target = (int64_t)pc + decoded->instr.units.raw + decoded->instr.imm;
 	return (target >= function->entry.raw && target < function->end.raw &&
 	    map_has(map, (uint32_t)target));
+}
+
+/*
+ * The advances of admitted code (design section 9, "Admission derives the
+ * advances"), into its count of units entries: the advance of the run at
+ * each instruction start, and zero at every other unit.  One pass from the
+ * last instruction start to the first suffices, because the advance at a
+ * start is the price of its step plus, when that step is plain, the advance
+ * at the next start, which the pass has already found: a plain step is
+ * never the last of its function (runs_off_end), so its run goes on in the
+ * same function.  A sum that an entry cannot hold is not kept, and neither
+ * is any advance that contains it, since zero, never a real advance (every
+ * price is at least 1), stops the sum: an entry is never cut down to a
+ * figure that would charge a run less than its price.  No sum wraps: each
+ * is at most SMLM_ADVANCE_MAX plus a price.
+ */
+static void
+derive_advances(const smlm_code_t *code, const uint8_t *map,
+    smlm_advance_t *advances)
+{
+	smlm_decoded_t decoded;
+	uint32_t at, next, price, rest, sum;
+
+	for (at = code->units; at > 0; at--) {
+		advances[at - 1] = 0;
+		if (!map_has(map, at - 1))
+			continue;
+		decode_admitted(code, at - 1, &decoded);
+		price = (uint32_t)decoded.opcode.cost;
+		next = at - 1 + decoded.instr.units.raw;
+		if (!smlm_plain(decoded.instr.op))
+			sum = price;
+		else {
+			rest = next < code->units ? advances[next] : 0;
+			sum = rest == 0 ? 0 : price + rest;
+		}
+		advances[at - 1] = sum <= SMLM_ADVANCE_MAX ?
+		    (smlm_advance_t)sum : 0;
+	}
+}
+
+/*
+ * Decodes the instruction at pc, an instruction start of admitted code, so
+ * one that decodes.
+ */
+static void
+decode_admitted(const smlm_code_t *code, uint32_t pc, smlm_decoded_t *decoded)
+{
+	smlm_isa_reason_t rule;
+
+	(void)decode(code, pc, code->units, decoded, &rule);
 }
 
 /* Whether the next instruction in the code can follow this one. */
@@ -569,6 +658,7 @@ store(smlm_code_storage_t *storage, const smlm_code_t *code)
 	stored = (smlm_code_t *)(void *)storage;
 	stored->table = code->table;
 	stored->code = code->code;
+	stored->advances = code->advances;
 	stored->functions = code->functions;
 	stored->units = code->units;
 	stored->role = code->role;

@@ -18,6 +18,14 @@
  * as a process's storage is: the caller lends it for as long and leaves its
  * bytes alone, and nothing checks that.  The scratch memory is lent for one
  * call.
+ *
+ * Admission also derives the advances of block fuel charging (design
+ * section 9, "Block fuel charging"), when its caller lends storage for
+ * them: one entry for each code unit, the advance of the run at that PC, or
+ * zero where none is kept.  That storage is lent as the storage of admitted
+ * code is, and admission writes it only once every function has been
+ * admitted.  Code admitted without that storage has no advances, and the
+ * interpreter charges each of its steps by itself: that is the off switch.
  */
 
 #ifndef SMLM_ADMISSION_H
@@ -40,7 +48,10 @@ typedef enum smlm_role {
 	SMLM_ROLE_APP,
 } smlm_role_t;
 
-/* Admitted code: a role, a function table and a code section. */
+/*
+ * Admitted code: a role, a function table, a code section and, when block
+ * charging is on, the advances derived from them.
+ */
 typedef struct smlm_code smlm_code_t;
 
 /*
@@ -52,7 +63,7 @@ typedef struct smlm_code smlm_code_t;
 typedef struct smlm_code_storage smlm_code_storage_t;
 
 struct smlm_code_storage {
-	_Alignas(uint64_t) unsigned char	admission_only[32];
+	_Alignas(uint64_t) unsigned char	admission_only[40];
 };
 
 /*
@@ -60,6 +71,20 @@ struct smlm_code_storage {
  * run of little-endian bytes at any address.
  */
 typedef struct smlm_sections smlm_sections_t;
+
+/*
+ * An entry of the advances: the fuel of a run, from 1 to SMLM_ADVANCE_MAX,
+ * or zero where no advance is kept.  An entry must hold every advance up to
+ * POLL, the most fuel the engine hands out in one call, so that an advance
+ * that is not kept could not be paid under the engine either; a build whose
+ * POLL an entry cannot hold fails here instead of breaking that bound.
+ */
+typedef uint8_t smlm_advance_t;
+
+#define	SMLM_ADVANCE_MAX	UINT8_MAX
+
+static_assert(SMLM_ISA_POLL <= SMLM_ADVANCE_MAX,
+    "an entry of the advances cannot hold POLL: widen smlm_advance_t");
 
 struct smlm_sections {
 	const uint8_t	*table;
@@ -80,6 +105,12 @@ typedef enum smlm_admission_outcome {
 	 * section too large for any map is refused by its size alone.
 	 */
 	SMLM_SCRATCH_TOO_SMALL,
+	/*
+	 * Storage for the advances was lent, with fewer entries than
+	 * smlm_admission_advance_count asks for.  Like the error above, no
+	 * byte of the sections was read, and nothing was written.
+	 */
+	SMLM_ADVANCES_TOO_SMALL,
 } smlm_admission_outcome_t;
 
 /*
@@ -151,16 +182,26 @@ struct smlm_instr {
 size_t		smlm_admission_scratch_bytes(size_t code_bytes);
 
 /*
+ * The entries of the advances that admission of a code section of
+ * code_bytes bytes needs: one for each whole code unit, and none for a
+ * section of more units than any code section may hold.
+ */
+size_t		smlm_admission_advance_count(size_t code_bytes);
+
+/*
  * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
  * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
  * set to the first rule the input breaks: the rules on form by rank, then
  * the functions in table order, the first pass before the second, the
  * lowest PC and the instruction rule of lowest rank; or
- * SMLM_SCRATCH_TOO_SMALL.  Nothing else is written, and a
- * refusal leaves nothing behind.
+ * SMLM_SCRATCH_TOO_SMALL or SMLM_ADVANCES_TOO_SMALL, in that order.
+ * Admitted code has advances, written into the advance_count entries at
+ * advances, exactly when advances is not NULL.  Nothing else is written,
+ * and a refusal leaves nothing behind: neither *storage nor the advances.
  */
 smlm_admission_outcome_t smlm_admit(smlm_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
+    smlm_advance_t *advances, size_t advance_count,
     smlm_code_storage_t *storage, const smlm_code_t **code,
     smlm_refusal_t *refusal);
 
@@ -183,6 +224,12 @@ smlm_code_units_t smlm_code_length(const smlm_code_t *code);
  * found an instruction, and the trailing unit within it.
  */
 const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
+
+/*
+ * The advances of the code, one entry for each code unit, indexed by the
+ * PC; NULL for code admitted without them.
+ */
+const smlm_advance_t *smlm_code_advances(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
 /*
@@ -201,5 +248,25 @@ bool		smlm_code_function(const smlm_code_t *code,
  */
 bool		smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
     smlm_instr_t *instr);
+
+/*
+ * Whether a step of op is plain (design section 9, "Runs and advances"):
+ * it goes on to the next instruction unless it faults, and it is no
+ * collection point.  The design adds two conditions, a fixed price and no
+ * intake; the generated table states neither fact, because every price in
+ * it is fixed and none of its steps takes an intake.  A
+ * run is the plain steps from an instruction start up to and including the
+ * first step that is not plain.  Admission derives the advances from this
+ * and the interpreter ends a paid run by it, so the two cannot disagree on
+ * where a run ends.  Called with a constant op, it folds to a constant.
+ */
+static inline bool
+smlm_plain(smlm_isa_opcode_t op)
+{
+	smlm_isa_opcode_info_t info = { .flow = SMLM_ISA_FLOW_END };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.collection_point);
+}
 
 #endif

@@ -155,7 +155,7 @@ The least that an exact charge needs is one comparison and one subtraction for e
 | A code section refused at its last function, with the storage of the advances filled with a pattern beforehand | The storage still holds the pattern | Advances derived for each function as it is admitted: the storage of the earlier functions is written |
 | The build check on the width of an entry | The build of the reference configuration passes | A test configuration whose `POLL` is one more than an entry holds: its build must fail |
 
-The counting test proves the accounting, not the speed. On the board, B1 measures cycles per step in both modes and under each dispatch strategy the board offers, the share of fuel that the listing runs, and the worst cycles of every path in both modes, the end of a call and the give-back of a fault included, from which one cost profile covers both (section 11).
+The host test build counts the fuel work into each call's answer, in a field that every other build leaves zero, so no counter lives in the process, whose bytes a call with nothing to spend must leave unchanged, or in static storage. The counting test proves the accounting, not the speed. On the board, B1 measures cycles per step in both modes and under each dispatch strategy the board offers, the share of fuel that the listing runs, and the worst cycles of every path in both modes, the end of a call and the give-back of a fault included, from which one cost profile covers both (section 11).
 
 **Alternatives considered.** Where the advances live was decided under the consulting rule, both advisors agreeing (section 20, Decisions recorded).
 

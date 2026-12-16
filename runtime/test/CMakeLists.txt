@@ -68,6 +68,15 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
+# The build check on the width of an entry of the advances (design section
+# 9, "What an entry holds"): the runtime's build passes it, and a
+# configuration whose POLL an entry cannot hold must fail.
+add_test(NAME advance_below_poll_refused COMMAND ${CMAKE_COMMAND}
+    "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/advance_below_poll.c
+    "-DEXPECT=cannot hold POLL"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+
 # Values of different units are of different types (src/units.h), so one
 # passed or stored where another is expected does not compile.  A bare
 # integer initializing a member of a unit type is valid C (the braces of the

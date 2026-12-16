@@ -112,6 +112,10 @@ target_link_libraries(smlmicro PRIVATE smlm_tables)
 target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
 
 if(SMLM_HOST_TESTS)
+	# The host test build counts the interpreter's fuel work into each
+	# call's answer, for the counting test of block fuel charging (design
+	# section 9, "Tests"); every other build leaves them zero.
+	target_compile_definitions(smlmicro PRIVATE SMLM_COUNT_FUEL_WORK)
 	enable_testing()
 	add_subdirectory(test)
 endif()

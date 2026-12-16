@@ -17,5 +17,12 @@ item(id: :dispatch_strategies_share_steps, title: "Computed-goto and musttail di
     inlined; a musttail handler cannot pass a pointer to its own frame, so it takes PC, fuel,
     slot base and code base as arguments and rebuilds the hot state, which inlining removes.
     Both need the steps forced inline ([[gnu::always_inline]]), checked in the disassembly.
+    (3) Block charging adds a constant smlm_payment_t to each step (its own charge, or paid by
+    its run) and two loops over one dispatch: listing() and paid_run(), entered from
+    check_point(); a step that went on reports, by smlm_plain() of its own opcode, whether the
+    next step is in the same run. Each strategy needs the same two instantiations of its
+    dispatch, so that a step of a paid run tests no payment at run time, and its hand-off after
+    a step that is not plain must return to check_point(). Forced inlining is what makes the
+    payment a constant; without it the payment is a run-time test in every step.
     """).
 }

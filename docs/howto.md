@@ -52,7 +52,13 @@ M0 in progress (repo + skeletons). Today:
   of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
   function + PC); queries `smlm_code_*`, `smlm_code_copy` (copy of
   admitted code, for a process), `smlm_code_bytes` (code section, for the
-  interpreter); `load.h` = the one load function `smlm_load_le` (every
+  interpreter); block charging (M1.6, design 9): caller lends
+  `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
+  `derive_advances()` fills it once every function passed (backward pass,
+  zero = not kept), `smlm_code_advances()` for the interpreter,
+  `smlm_plain()` (admission.h) = the one plainness rule both use, entry
+  width checked vs `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
+  one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
   `smlm_isa.h`; `interp.{h,c}` = process (`smlm_process_t`,
   complete only in `interp.c`, in caller's `smlm_process_storage_t` + a
@@ -60,10 +66,19 @@ M0 in progress (repo + skeletons). Today:
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
   `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
   + per-step loop `smlm_interpret` (process + `smlm_fuel_t` quantum ->
-  `smlm_call_t`: result, its payload, fuel left; one `step_<mnemonic>()`
-  per instruction = all its meaning (charge, check, commit), reused by
+  `smlm_call_t`: result, its payload, fuel left, fuel work `work`
+  (counted only w/ `SMLM_COUNT_FUEL_WORK`, which CMake sets on the host
+  test build; zero elsewhere); one `step_<mnemonic>()`
+  per instruction = all its meaning (charge, check, commit), takes a
+  constant `smlm_payment_t` (own charge or paid run), ends w/
+  `went_on(op, r, o)` (the one place a plain step moves its PC; same
+  run vs check point), always inlined (`[[gnu::always_inline]]`, a GNU attribute; c-style
+  note under "C23 used"), reused by
   every dispatch strategy; `step()` = the switch dispatch, a case per
-  opcode, no default, cost of each = constant folded from `smlm_isa.h`)
+  opcode, no default, cost of each = constant folded from `smlm_isa.h`;
+  code w/ advances: `check_point()` -> `paid_run()` (no fuel work,
+  give-back on an end) or `listing()`; w/o: its own loop through check
+  points)
   + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
@@ -74,22 +89,30 @@ M0 in progress (repo + skeletons). Today:
   `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
   opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
   generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
+  `admit_at()` admits w/o + w/ advances: same verdict, refusal leaves
+  the pattern, advances = a forward sum per run;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
-  of `spec/isa`, the two start rules, GET8's null owner;
+  of `spec/isa`, the two start rules, GET8's null owner; `main()` runs
+  every case w/ block charging off then on (`lend()`);
   `test_schedules.c` = M1.4: the fuel contract under quanta, G1 note's
   interpreter rows (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
   process, GET8 edits, hostile owner; expected-call tables =
   `case_run_t`); seeded failures = edited programs or adapters
   (`interp_t`) around `smlm_interpret`, never runtime options; code
-  admitted only by `open_process()` = the place M1.6 extends for
-  advances on/off; M1.7 dispatch builds rerun it unchanged; random
+  admitted only by `open_process()`, w/ advances when `main()`'s second
+  pass sets `block_charging`; block charging's own cases (counting
+  test, run that does not fit, fault in a run, advance past an entry)
+  + `check_work()` per reference call; M1.7 dispatch builds rerun it
+  unchanged; random
   tests = seeds 1-2000, failure prints its seed, `SMLM_SEED=<n>` reruns
   one),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format + schedule in header; admits, then runs function 0 under the
   input's quanta beside a reference process given the same fuel at once;
+  scheduled run = code admitted w/ advances, reference = w/o (cross-mode
+  check);
   promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
   (vectors as corpus w/ one schedule, reaching every call result;
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
@@ -101,7 +124,8 @@ M0 in progress (repo + skeletons). Today:
   `compile_seeds/` (negative compile tests: a compile command run on a
   seed must fail w/ a substring; `code_*.c` = admitted code made or
   written outside admission, `process_*.c` = a process made or written
-  outside `interp.c`, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` = units
+  outside `interp.c`, `advance_below_poll.c` = POLL past an entry's
+  width, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` = units
   mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
   integer in an initializer)).
 

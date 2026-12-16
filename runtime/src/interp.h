@@ -52,7 +52,7 @@ typedef struct smlm_process smlm_process_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[96 +
+	_Alignas(uint64_t) unsigned char	interpreter_only[104 +
 	    8 * SMLM_ISA_REGION_MARKS];
 };
 
@@ -115,11 +115,28 @@ struct smlm_region_state {
 };
 
 /*
+ * The fuel work of one call of the interpreter (design section 9, "Tests"):
+ * the charges of paid runs, and the fuel checks of steps that pay for
+ * themselves, the check that finds a step too dear included.  The host test
+ * build of the runtime counts it; every other build leaves it zero, so the
+ * type has one layout in every build and the counting costs a step nothing
+ * where it is off.
+ */
+typedef struct smlm_fuel_work smlm_fuel_work_t;
+
+struct smlm_fuel_work {
+	uint32_t	run_charges;
+	uint32_t	step_checks;
+};
+
+/*
  * What a call of the interpreter returns: one of the four results, its
  * payload, and the fuel the call left of its quantum, from 0 to the
  * quantum.  The result's payload is the fuel the pending step needs, more
  * than the fuel left, for out of fuel; the value of the HALT's slot for
- * halted; the fault for faulted; and nothing for yielded.
+ * halted; the fault for faulted; and nothing for yielded.  It also carries
+ * the call's fuel work, which is no part of the answer, leaves no trace in
+ * the process and is zero but in the host test build.
  */
 typedef struct smlm_call smlm_call_t;
 
@@ -134,6 +151,7 @@ struct smlm_call {
 		smlm_isa_fault_t	 fault;
 	};
 	smlm_fuel_t		 left;
+	smlm_fuel_work_t	 work;
 };
 
 /*

@@ -1,0 +1,16 @@
+item(id: :interpreter_step_copies, title: "Block charging compiles every step three times into smlm_interpret", severity: :low) {
+  needs(on: :block_fuel_charging).
+  tag(name: :hypothesis).
+  idea(name: :share_listing_loops, claim: "One instantiation of the listing loop serves both the off switch and the fallback of a run that does not fit, at the cost of one test per check point in the off mode, and cuts the interpreter's text by about a third with no change in cycles per step on the sum-down loop; the E8 size report and B1.3's on/off measurement settle it", verdict: :untested, evidence: "").
+  body(text: """
+    runtime/src/interp.c instantiates the steps (always inlined, so the payment is a constant)
+    in three loops: paid_run(), listing() for a run that does not fit, and the off switch's own
+    loop, which goes on through check points so that the off mode, the baseline of B1.3, makes
+    no call and no extra test at a branch. Host measurement (Apple clang, x86-64, -O2, the
+    runtime's freestanding flags, interp.c alone, without the host test build's counters): text
+    1,682 bytes before block charging, 3,298 after. Under the engine the fallback runs at most
+    once per call, so its loop is cold; the off mode is an engine option every firmware links.
+    A firmware's text matters on the E8 (section 16's size report); whether one shared listing
+    loop is worth its test per check point is a measurement, not a guess.
+    """).
+}

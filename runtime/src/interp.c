@@ -17,21 +17,40 @@
  * reference to a descriptor its caller could reuse.  The request is read
  * once, so what is checked is what is used.
  *
- * The loop is the listing of design section 9 "Execution contract".  It
- * keeps the PC, the slot base, the fuel left and the base of the code
- * bytes in locals (smlm_hot_t) and writes the PC back when the call
- * returns.  It is built in three layers.  decode() reads the step at the
- * PC.  Each instruction is one step function, step_<mnemonic>(), which
- * holds all of that instruction's meaning: it first charges the cost of
- * its own opcode, a constant taken from the generated opcode table, does
- * nothing else if the cost does not fit, and then commits or faults.  A
- * dispatch picks the step for the opcode: step() is a switch, with a case
- * for each opcode of the generated enumeration and no default; other
- * dispatch strategies call the same step functions.  A step checks only
+ * The loop gives the answers of the listing of design section 9
+ * "Execution contract".  It keeps the PC, the slot base, the fuel left and
+ * the base of the code bytes in locals (smlm_hot_t) and writes the PC back
+ * when the call returns.  It is built in three layers.  decode() reads the
+ * step at the PC.  Each instruction is one step function,
+ * step_<mnemonic>(), which holds all of that instruction's meaning: on the
+ * listing's path it first charges the cost of its own opcode, a constant
+ * taken from the generated opcode table, and does nothing else if the cost
+ * does not fit; then it commits or faults.  A dispatch picks the step for
+ * the opcode: step() is a switch, with a case for each opcode of the
+ * generated enumeration and no default; other dispatch strategies call the
+ * same step functions.  A step checks only
  * what depends on data: admission has established that the PC is an
  * instruction start, that every operand slot lies in the frame, that
  * every branch lands on an instruction start of the function and that no
  * path leaves its code.
+ *
+ * Block fuel charging (design section 9, "Block fuel charging") pays for a
+ * run of steps at once.  Code admitted with advances is run from check
+ * points: where the call begins, and after each step that is not plain.
+ * There check_point() reads the advance at the PC, and if one is kept and
+ * fits the fuel left, it subtracts it and paid_run() runs the steps of the
+ * run with no fuel work; otherwise listing() runs the listing up to the
+ * next check point.  A run whose advance is kept but does not fit never
+ * reaches it: the call ends first, out of fuel or at a fault.  A run whose
+ * advance is not kept costs more than SMLM_ADVANCE_MAX, so under quanta no
+ * larger it ends the call in the same way.  The two paths are separate
+ * loops, each calling the steps with a constant payment, so a step of a
+ * paid run tests neither the mode nor the fuel.  Inside a paid run the
+ * fuel left is lower than the listing's by the prices of the run's steps
+ * not yet run; a fault, the one way out of a run before its end, gives
+ * them back (paid_run()), so every call returns the listing's figure.
+ * Code admitted without advances runs the listing alone, in a loop of its
+ * own that goes on through check points.
  */
 
 #include <stdbool.h>
@@ -74,29 +93,44 @@ _Static_assert(_Alignof(smlm_process_t) <= _Alignof(smlm_process_storage_t),
     "smlm_process_storage_t is too weakly aligned for a process");
 
 /*
- * What a step tells the dispatch: go on to the next step, or end the call
- * out of fuel, yielded, or at the end of the process.
+ * What a step tells the dispatch: go on to the next step of the same run
+ * (after a plain step), go on to a check point (after a step that is not
+ * plain and did not end the call), or end the call out of fuel, yielded,
+ * or at the end of the process.
  */
 typedef enum smlm_step_next {
 	SMLM_STEP_GO_ON = 1,
+	SMLM_STEP_CHECK_POINT,
 	SMLM_STEP_OUT_OF_FUEL,
 	SMLM_STEP_YIELDED,
 	SMLM_STEP_ENDED,
 } smlm_step_next_t;
 
 /*
+ * How a step is paid for: by its own charge, as the listing pays, or by the
+ * advance of its run, which the check point before it has paid.  The
+ * dispatch passes a constant, so each step is compiled for each payment.
+ */
+typedef enum smlm_payment {
+	SMLM_PAY_STEP = 1,
+	SMLM_PAY_RUN,
+} smlm_payment_t;
+
+/*
  * The hot state of a call, which the dispatch keeps in locals and the
- * steps update: the code bytes, the slot base, the PC, the fuel left, and
- * the fuel the pending step needs when it does not fit.
+ * steps update: the code bytes, the slot base, the PC, the fuel left, the
+ * fuel the pending step needs when it does not fit, and the fuel work of
+ * the call, which only the host test build counts (count_work()).
  */
 typedef struct smlm_hot smlm_hot_t;
 
 struct smlm_hot {
-	const uint8_t	*code;
-	uint32_t	*slots;
-	uint32_t	 pc;
-	uint32_t	 left;
-	uint32_t	 need;
+	const uint8_t		*code;
+	uint32_t		*slots;
+	uint32_t		 pc;
+	uint32_t		 left;
+	uint32_t		 need;
+	smlm_fuel_work_t	 work;
 };
 
 /*
@@ -113,8 +147,12 @@ struct smlm_operands {
 };
 
 static uint32_t	branch(uint32_t end, uint32_t delta);
-static inline bool charge(smlm_hot_t *r, smlm_isa_opcode_t op);
+static inline bool charge(smlm_payment_t pay, smlm_hot_t *r,
+    smlm_isa_opcode_t op);
+static smlm_step_next_t check_point(smlm_process_t *process, smlm_hot_t *r,
+    const smlm_advance_t *advances);
 static smlm_process_t *cleared(smlm_process_storage_t *storage);
+static inline void count_work(smlm_hot_t *r, smlm_payment_t pay);
 static inline uint32_t cost(smlm_isa_opcode_t op);
 static inline smlm_isa_opcode_t decode(const uint8_t *code, uint32_t pc,
     smlm_operands_t *o);
@@ -122,46 +160,51 @@ static smlm_call_t ended(const smlm_process_t *process, smlm_fuel_t left);
 static inline smlm_step_next_t fault(smlm_process_t *process,
     smlm_isa_fault_t f);
 static inline uint32_t length(smlm_isa_opcode_t op);
-static inline smlm_step_next_t step(smlm_isa_opcode_t op,
+static smlm_step_next_t listing(smlm_process_t *process, smlm_hot_t *r);
+static smlm_step_next_t paid_run(smlm_process_t *process, smlm_hot_t *r,
+    const smlm_advance_t *advances);
+static inline smlm_step_next_t step(smlm_payment_t pay, smlm_isa_opcode_t op,
     smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o);
 static inline uint32_t trailing(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static const uint8_t *readable(const smlm_process_t *process, uint32_t owner,
     uint32_t *count);
-static inline smlm_step_next_t step_nop(smlm_hot_t *r,
+static inline smlm_step_next_t step_nop(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_li(smlm_hot_t *r,
+static inline smlm_step_next_t step_li(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_mov(smlm_hot_t *r,
+static inline smlm_step_next_t step_mov(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_add(smlm_hot_t *r,
+static inline smlm_step_next_t step_add(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_sub(smlm_hot_t *r,
+static inline smlm_step_next_t step_sub(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_jnz(smlm_hot_t *r,
+static inline smlm_step_next_t step_jnz(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_jmp(smlm_hot_t *r,
+static inline smlm_step_next_t step_jmp(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_halt(smlm_process_t *process,
-    smlm_hot_t *r, const smlm_operands_t *o);
-static inline smlm_step_next_t step_yield(smlm_hot_t *r,
+static inline smlm_step_next_t step_halt(smlm_payment_t pay,
+    smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o);
+static inline smlm_step_next_t step_yield(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_enter(smlm_process_t *process,
-    smlm_hot_t *r, const smlm_operands_t *o);
-static inline smlm_step_next_t step_leave(smlm_process_t *process,
-    smlm_hot_t *r, const smlm_operands_t *o);
-static inline smlm_step_next_t step_get8(smlm_process_t *process,
-    smlm_hot_t *r, const smlm_operands_t *o);
-static inline smlm_step_next_t step_eq(smlm_hot_t *r,
+static inline smlm_step_next_t step_enter(smlm_payment_t pay,
+    smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o);
+static inline smlm_step_next_t step_leave(smlm_payment_t pay,
+    smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o);
+static inline smlm_step_next_t step_get8(smlm_payment_t pay,
+    smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o);
+static inline smlm_step_next_t step_eq(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_and(smlm_hot_t *r,
+static inline smlm_step_next_t step_and(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_shr(smlm_hot_t *r,
+static inline smlm_step_next_t step_shr(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
-static inline smlm_step_next_t step_or(smlm_hot_t *r,
+static inline smlm_step_next_t step_or(smlm_payment_t pay, smlm_hot_t *r,
     const smlm_operands_t *o);
 static bool	view_byte(const smlm_process_t *process, const uint32_t *view,
     uint32_t k, uint32_t *byte);
+static inline smlm_step_next_t went_on(smlm_isa_opcode_t op, smlm_hot_t *r,
+    const smlm_operands_t *o);
 
 smlm_start_outcome_t
 smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
@@ -199,7 +242,9 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 smlm_call_t
 smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 {
+	const smlm_advance_t *advances;
 	smlm_operands_t o;
+	smlm_call_t call;
 	smlm_hot_t r;
 	smlm_step_next_t next;
 
@@ -212,10 +257,21 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 		.pc = process->pc.raw,
 		.left = quantum.raw,
 		.need = 0,
+		.work = { .run_charges = 0 },
 	};
-	do
-		next = step(decode(r.code, r.pc, &o), process, &r, &o);
-	while (next == SMLM_STEP_GO_ON);
+	advances = smlm_code_advances(process->code);
+	if (advances == NULL) {
+		/* The listing alone: a check point is one more step. */
+		do
+			next = step(SMLM_PAY_STEP, decode(r.code, r.pc, &o),
+			    process, &r, &o);
+		while (next == SMLM_STEP_GO_ON ||
+		    next == SMLM_STEP_CHECK_POINT);
+	} else {
+		do
+			next = check_point(process, &r, advances);
+		while (next == SMLM_STEP_CHECK_POINT);
+	}
 
 	/*
 	 * Out of fuel, the PC names the pending step; after a YIELD, the
@@ -223,17 +279,81 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 	 */
 	process->pc = smlm_code_units(r.pc);
 	if (next == SMLM_STEP_OUT_OF_FUEL)
-		return ((smlm_call_t){
+		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_OUT_OF_FUEL,
 			.needed = smlm_fuel(r.need),
 			.left = smlm_fuel(r.left),
-		});
-	if (next == SMLM_STEP_YIELDED)
-		return ((smlm_call_t){
+		};
+	else if (next == SMLM_STEP_YIELDED)
+		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_YIELDED,
 			.left = smlm_fuel(r.left),
-		});
-	return (ended(process, smlm_fuel(r.left)));
+		};
+	else
+		call = ended(process, smlm_fuel(r.left));
+	call.work = r.work;
+	return (call);
+}
+
+/*
+ * A check point of code with advances: pays the run at the PC and runs it
+ * when its advance is kept and fits the fuel left, and otherwise runs the
+ * listing.  Zero, which no advance is, means that none is kept there.
+ */
+static smlm_step_next_t
+check_point(smlm_process_t *process, smlm_hot_t *r,
+    const smlm_advance_t *advances)
+{
+	uint32_t advance;
+
+	advance = advances[r->pc];
+	if (advance == 0 || advance > r->left)
+		return (listing(process, r));
+	r->left -= advance;
+	count_work(r, SMLM_PAY_RUN);
+	return (paid_run(process, r, advances));
+}
+
+/*
+ * The listing, from the PC up to the next check point: each step is charged
+ * its own cost before it has any effect, and runs only if the cost fits.
+ */
+static smlm_step_next_t
+listing(smlm_process_t *process, smlm_hot_t *r)
+{
+	smlm_operands_t o;
+	smlm_step_next_t next;
+
+	do
+		next = step(SMLM_PAY_STEP, decode(r->code, r->pc, &o), process,
+		    r, &o);
+	while (next == SMLM_STEP_GO_ON);
+	return (next);
+}
+
+/*
+ * The steps of a run that the check point has paid for, with no fuel work,
+ * up to the step that is not plain.  A step that ends the process inside
+ * the run, which only a fault can do before the run's end, leaves the PC
+ * at itself: it has run, so the advance there less its price is what the
+ * run holds for its steps not run, and that goes back to the fuel left.  At
+ * the run's last step that is zero.
+ */
+static smlm_step_next_t
+paid_run(smlm_process_t *process, smlm_hot_t *r,
+    const smlm_advance_t *advances)
+{
+	smlm_isa_opcode_t op;
+	smlm_operands_t o;
+	smlm_step_next_t next;
+
+	do {
+		op = decode(r->code, r->pc, &o);
+		next = step(SMLM_PAY_RUN, op, process, r, &o);
+	} while (next == SMLM_STEP_GO_ON);
+	if (next == SMLM_STEP_ENDED)
+		r->left += advances[r->pc] - cost(op);
+	return (next);
 }
 
 /*
@@ -242,43 +362,43 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
  * other opcode through, and the build's -Wswitch-enum makes a missing case
  * an error.
  */
-static inline smlm_step_next_t
-step(smlm_isa_opcode_t op, smlm_process_t *process, smlm_hot_t *r,
-    const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step(smlm_payment_t pay, smlm_isa_opcode_t op, smlm_process_t *process,
+    smlm_hot_t *r, const smlm_operands_t *o)
 {
 	switch (op) {
 	case SMLM_ISA_OPCODE_NOP:
-		return (step_nop(r, o));
+		return (step_nop(pay, r, o));
 	case SMLM_ISA_OPCODE_LI:
-		return (step_li(r, o));
+		return (step_li(pay, r, o));
 	case SMLM_ISA_OPCODE_MOV:
-		return (step_mov(r, o));
+		return (step_mov(pay, r, o));
 	case SMLM_ISA_OPCODE_ADD:
-		return (step_add(r, o));
+		return (step_add(pay, r, o));
 	case SMLM_ISA_OPCODE_SUB:
-		return (step_sub(r, o));
+		return (step_sub(pay, r, o));
 	case SMLM_ISA_OPCODE_JNZ:
-		return (step_jnz(r, o));
+		return (step_jnz(pay, r, o));
 	case SMLM_ISA_OPCODE_JMP:
-		return (step_jmp(r, o));
+		return (step_jmp(pay, r, o));
 	case SMLM_ISA_OPCODE_HALT:
-		return (step_halt(process, r, o));
+		return (step_halt(pay, process, r, o));
 	case SMLM_ISA_OPCODE_YIELD:
-		return (step_yield(r, o));
+		return (step_yield(pay, r, o));
 	case SMLM_ISA_OPCODE_ENTER:
-		return (step_enter(process, r, o));
+		return (step_enter(pay, process, r, o));
 	case SMLM_ISA_OPCODE_LEAVE:
-		return (step_leave(process, r, o));
+		return (step_leave(pay, process, r, o));
 	case SMLM_ISA_OPCODE_GET8:
-		return (step_get8(process, r, o));
+		return (step_get8(pay, process, r, o));
 	case SMLM_ISA_OPCODE_EQ:
-		return (step_eq(r, o));
+		return (step_eq(pay, r, o));
 	case SMLM_ISA_OPCODE_AND:
-		return (step_and(r, o));
+		return (step_and(pay, r, o));
 	case SMLM_ISA_OPCODE_SHR:
-		return (step_shr(r, o));
+		return (step_shr(pay, r, o));
 	case SMLM_ISA_OPCODE_OR:
-		return (step_or(r, o));
+		return (step_or(pay, r, o));
 	}
 	/*
 	 * Not reached: admission admits no opcode outside the enumeration, and
@@ -290,92 +410,93 @@ step(smlm_isa_opcode_t op, smlm_process_t *process, smlm_hot_t *r,
 }
 
 /*
- * The steps, one function each.  A step charges the cost of its own opcode
- * first and does nothing else if it does not fit; then it commits, moving
- * the PC, or ends the process, leaving the PC at the instruction.  Its
- * operands are those decode() found at the PC.  A dispatch calls a step
- * only for the opcode it is named after.
+ * The steps, one function each.  Paid by itself, a step charges the cost of
+ * its own opcode first and does nothing else if it does not fit; paid by
+ * its run, it charges nothing.  Then it commits, moving the PC, or ends the
+ * process, leaving the PC at the instruction.  Its operands are those
+ * decode() found at the PC.  A dispatch calls a step only for the opcode it
+ * is named after.  The steps, step() and charge() are always inlined, so
+ * the payment that listing() and paid_run() pass is a constant in each of
+ * the two loops, and a step of a paid run tests neither the payment nor
+ * the fuel (design section 9, "Costs"); an inlining hint would leave that
+ * to the optimizer.
  */
 
-static inline smlm_step_next_t
-step_nop(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_nop(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_NOP))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_NOP))
 		return (SMLM_STEP_OUT_OF_FUEL);
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_NOP);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_NOP, r, o));
 }
 
 /* LI A,k: A becomes k, zero-extended. */
-static inline smlm_step_next_t
-step_li(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_li(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_LI))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_LI))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] = trailing(r, o);
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_LI);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_LI, r, o));
 }
 
-static inline smlm_step_next_t
-step_mov(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_mov(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_MOV))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_MOV))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] = r->slots[o->b];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_MOV);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_MOV, r, o));
 }
 
 /* ADD, SUB, AND, OR: A becomes A op B, modulo 2^32. */
-static inline smlm_step_next_t
-step_add(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_add(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_ADD))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_ADD))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] += r->slots[o->b];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_ADD);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_ADD, r, o));
 }
 
-static inline smlm_step_next_t
-step_sub(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_sub(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_SUB))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_SUB))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] -= r->slots[o->b];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_SUB);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_SUB, r, o));
 }
 
 /* JNZ A,s: to s past the instruction if A is not zero, else past it. */
-static inline smlm_step_next_t
-step_jnz(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_jnz(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
 	uint32_t end;
 
-	if (!charge(r, SMLM_ISA_OPCODE_JNZ))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_JNZ))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	end = o->word_at + length(SMLM_ISA_OPCODE_JNZ);
 	r->pc = r->slots[o->a] != 0 ? branch(end, trailing(r, o)) : end;
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_JNZ, r, o));
 }
 
-static inline smlm_step_next_t
-step_jmp(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_jmp(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_JMP))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_JMP))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->pc = branch(o->word_at + length(SMLM_ISA_OPCODE_JMP),
 	    trailing(r, o));
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_JMP, r, o));
 }
 
 /* HALT A: the process ends with the value of A. */
-static inline smlm_step_next_t
-step_halt(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_halt(smlm_payment_t pay, smlm_process_t *process, smlm_hot_t *r,
+    const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_HALT))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_HALT))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	process->status = SMLM_ISA_STATUS_HALTED;
 	process->value = r->slots[o->a];
@@ -383,10 +504,10 @@ step_halt(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
 }
 
 /* YIELD: past it, and the call returns. */
-static inline smlm_step_next_t
-step_yield(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_yield(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_YIELD))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_YIELD))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->pc = o->word_at + length(SMLM_ISA_OPCODE_YIELD);
 	return (SMLM_STEP_YIELDED);
@@ -399,12 +520,13 @@ step_yield(smlm_hot_t *r, const smlm_operands_t *o)
  * smaller of k and the room left, and no sum wraps.  RegionLimit when
  * every mark is in use.
  */
-static inline smlm_step_next_t
-step_enter(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_enter(smlm_payment_t pay, smlm_process_t *process, smlm_hot_t *r,
+    const smlm_operands_t *o)
 {
 	uint32_t k, room;
 
-	if (!charge(r, SMLM_ISA_OPCODE_ENTER))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_ENTER))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	if (process->depth >= SMLM_ISA_REGION_MARKS)
 		return (fault(process, SMLM_ISA_FAULT_REGION_LIMIT));
@@ -413,8 +535,7 @@ step_enter(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
 	process->depth++;
 	room = process->region.ceiling - process->region.bump;
 	process->region.ceiling = process->region.bump + (k < room ? k : room);
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_ENTER);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_ENTER, r, o));
 }
 
 /*
@@ -422,77 +543,73 @@ step_enter(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
  * RegionLimit when no mark is in use; in the slice every mark is a
  * region's.
  */
-static inline smlm_step_next_t
-step_leave(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_leave(smlm_payment_t pay, smlm_process_t *process, smlm_hot_t *r,
+    const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_LEAVE))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_LEAVE))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	if (process->depth == 0)
 		return (fault(process, SMLM_ISA_FAULT_REGION_LIMIT));
 	process->depth--;
 	process->region = process->marks[process->depth];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_LEAVE);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_LEAVE, r, o));
 }
 
 /*
  * GET8 A,B,k: A becomes byte k of the view in B, B+1 and B+2, which lie in
  * the frame; Bounds when the view has no byte k.
  */
-static inline smlm_step_next_t
-step_get8(smlm_process_t *process, smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_get8(smlm_payment_t pay, smlm_process_t *process, smlm_hot_t *r,
+    const smlm_operands_t *o)
 {
 	uint32_t byte;
 
-	if (!charge(r, SMLM_ISA_OPCODE_GET8))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_GET8))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	if (!view_byte(process, &r->slots[o->b], trailing(r, o), &byte))
 		return (fault(process, SMLM_ISA_FAULT_BOUNDS));
 	r->slots[o->a] = byte;
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_GET8);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_GET8, r, o));
 }
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */
-static inline smlm_step_next_t
-step_eq(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_eq(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_EQ))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_EQ))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] = r->slots[o->a] == r->slots[o->b] ? 1 : 0;
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_EQ);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_EQ, r, o));
 }
 
-static inline smlm_step_next_t
-step_and(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_and(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_AND))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_AND))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] &= r->slots[o->b];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_AND);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_AND, r, o));
 }
 
 /* SHR A,k: admission refuses a k of 32 or more. */
-static inline smlm_step_next_t
-step_shr(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_shr(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_SHR))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_SHR))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] >>= trailing(r, o);
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_SHR);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_SHR, r, o));
 }
 
-static inline smlm_step_next_t
-step_or(smlm_hot_t *r, const smlm_operands_t *o)
+[[gnu::always_inline]] static inline smlm_step_next_t
+step_or(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 {
-	if (!charge(r, SMLM_ISA_OPCODE_OR))
+	if (!charge(pay, r, SMLM_ISA_OPCODE_OR))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	r->slots[o->a] |= r->slots[o->b];
-	r->pc = o->word_at + length(SMLM_ISA_OPCODE_OR);
-	return (SMLM_STEP_GO_ON);
+	return (went_on(SMLM_ISA_OPCODE_OR, r, o));
 }
 
 /*
@@ -529,13 +646,17 @@ decode(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 /*
  * Charges the cost of op, a constant where op is one, and returns true if
  * it fits the fuel left; otherwise returns false with the cost as the fuel
- * needed and charges nothing.
+ * needed and charges nothing.  A step of a paid run is charged nothing
+ * here: its run's advance paid for it.
  */
-static inline bool
-charge(smlm_hot_t *r, smlm_isa_opcode_t op)
+[[gnu::always_inline]] static inline bool
+charge(smlm_payment_t pay, smlm_hot_t *r, smlm_isa_opcode_t op)
 {
 	uint32_t need;
 
+	if (pay == SMLM_PAY_RUN)
+		return (true);
+	count_work(r, SMLM_PAY_STEP);
 	need = cost(op);
 	if (need > r->left) {
 		r->need = need;
@@ -543,6 +664,42 @@ charge(smlm_hot_t *r, smlm_isa_opcode_t op)
 	}
 	r->left -= need;
 	return (true);
+}
+
+/*
+ * The end of a step of op that commits and goes on.  A plain step goes on
+ * to the next instruction, and this is the one place that moves its PC
+ * there: a paid run follows exactly the instructions whose prices its
+ * advance summed, so a plain step cannot lead it anywhere else.  The step
+ * stays in the same run.  A step that is not plain has moved the PC
+ * itself, and the dispatch goes on to a check point.
+ */
+static inline smlm_step_next_t
+went_on(smlm_isa_opcode_t op, smlm_hot_t *r, const smlm_operands_t *o)
+{
+	if (!smlm_plain(op))
+		return (SMLM_STEP_CHECK_POINT);
+	r->pc = o->word_at + length(op);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * Counts one piece of fuel work in a build that counts it (design section
+ * 9, "Tests"): the charge of a run, or the fuel check of a step that pays
+ * for itself.  Elsewhere it is nothing.
+ */
+static inline void
+count_work(smlm_hot_t *r, smlm_payment_t pay)
+{
+#ifdef SMLM_COUNT_FUEL_WORK
+	if (pay == SMLM_PAY_RUN)
+		r->work.run_charges++;
+	else
+		r->work.step_checks++;
+#else
+	(void)r;
+	(void)pay;
+#endif
 }
 
 /* The trailing unit k of the step: the unit after its instruction word. */

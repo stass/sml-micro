@@ -19,6 +19,10 @@
  * Every stack is an allocation of exactly its words, so a write past it is
  * a sanitizer report, and is filled with a pattern before the start, so a
  * word the start fails to clear shows.
+ *
+ * Every test runs twice, with block fuel charging off and on (design
+ * section 9, "The off switch"): lend() admits the code with advances when
+ * block_charging is set, and the model's calls are the same in both modes.
  */
 
 #include <stdbool.h>
@@ -42,9 +46,13 @@
 #define	PATTERN		0xA5
 #define	PATTERN_WORD	0xA5A5A5A5u
 
+/* Whether lend() admits code with advances; main() sets it. */
+static bool	block_charging;
+
 /*
- * A process and the storage lent to it: the admitted code with its storage,
- * the process storage, and a stack of stack_words words.
+ * A process and the storage lent to it: the admitted code with its storage
+ * and its advances (NULL when block charging is off), the process storage,
+ * and a stack of stack_words words.
  */
 typedef struct lent lent_t;
 
@@ -52,6 +60,7 @@ struct lent {
 	smlm_code_storage_t	 code_storage;
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
+	smlm_advance_t		*advances;
 	smlm_process_t		*process;
 	uint32_t		*stack;
 	uint32_t		 stack_words;
@@ -88,7 +97,7 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
 	uint8_t *scratch;
-	size_t scratch_bytes;
+	size_t count, scratch_bytes;
 
 	sections = (smlm_sections_t){
 		.table = v->table,
@@ -100,8 +109,16 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	scratch = malloc(scratch_bytes + (scratch_bytes == 0));
 	if (scratch == NULL)
 		out_of_memory();
+	count = smlm_admission_advance_count(v->code_bytes);
+	out->advances = NULL;
+	if (block_charging) {
+		out->advances = malloc(count * sizeof(*out->advances) +
+		    (count == 0));
+		if (out->advances == NULL)
+			out_of_memory();
+	}
 	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes,
-	    &out->code_storage, &out->code, &refusal);
+	    out->advances, count, &out->code_storage, &out->code, &refusal);
 	free(scratch);
 	if (outcome != SMLM_ADMITTED) {
 		fprintf(stderr, "test_process: %s is not admitted\n", v->name);
@@ -121,6 +138,7 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 static void
 release(lent_t *l)
 {
+	free(l->advances);
 	free(l->stack);
 }
 
@@ -598,6 +616,15 @@ static const smlm_unit_case_t cases[] = {
 int
 main(int argc, char *argv[])
 {
-	return (smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
-	    argv));
+	int off, on;
+
+	printf("block charging off\n");
+	block_charging = false;
+	off = smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv);
+	printf("block charging on\n");
+	block_charging = true;
+	on = smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv);
+	return (off != 0 ? off : on);
 }

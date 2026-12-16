@@ -35,11 +35,16 @@
  * readers of interp.h; the bytes of a process's storage are compared, never
  * written, where the note asks that a call leave them byte-identical.  So a
  * build of the runtime that dispatches steps another way runs these tests
- * unchanged.  Code is admitted only by open_process(), the one place to
- * extend when admission derives the advances of block fuel charging and a
- * run chooses whether to use them (design section 9, "Block fuel
- * charging", "The off switch"); the single-step reference runs no paid run
- * in either mode, so it serves both.
+ * unchanged.
+ *
+ * Every test runs twice, with block fuel charging off and on (design
+ * section 9, "Block fuel charging", "The off switch"): code is admitted
+ * only by open_process(), which derives the advances when block_charging
+ * is set.  The single-step reference never gives a call more than one
+ * step's price, so it pays no run of more than one step and gives the
+ * listing's figures in either mode; comparing a run with it compares the
+ * two modes call by call.  With block charging on, the reference
+ * comparison also checks the fuel work that the host test build counts.
  *
  * The random tests run a fixed range of seeds.  A failure prints its seed,
  * and SMLM_SEED=<seed> in the environment runs that seed alone.
@@ -76,8 +81,11 @@
 #define	MAX_FUEL	4096
 #define	SEEDS		2000
 
-/* The code units a program of this file can hold, and the largest frame. */
-#define	CODE_ROOM	128
+/*
+ * The code units a program of this file can hold, room for a run longer
+ * than an entry of the advances holds, and the largest frame.
+ */
+#define	CODE_ROOM	512
 #define	MAX_FRAME	256
 
 /*
@@ -89,6 +97,9 @@
 #define	SCRATCH		64
 
 #define	COUNT(array)	(sizeof(array) / sizeof((array)[0]))
+
+/* Whether open_process() admits code with advances; main() sets it. */
+static bool	block_charging;
 
 static void
 out_of_memory(void)
@@ -288,9 +299,11 @@ sections_of(const program_t *p)
 
 /*
  * A process and what it is lent: the storage of its admitted code, which
- * this file keeps to read instructions from, its process storage and a
- * stack of exactly its entry function's frame, an allocation of its own so
- * that an access past it is a sanitizer report.
+ * this file keeps to read instructions from, the advances of that code when
+ * block charging is on (else NULL), its process storage and a stack of
+ * exactly its entry function's frame.  The advances and the stack are
+ * allocations of exactly their size, so that an access past one is a
+ * sanitizer report.
  */
 typedef struct process process_t;
 
@@ -298,6 +311,7 @@ struct process {
 	smlm_code_storage_t	 code_storage;
 	smlm_process_storage_t	 storage;
 	const smlm_code_t	*code;
+	smlm_advance_t		*advances;
 	smlm_process_t		*process;
 	uint32_t		*stack;
 	uint32_t		 words;
@@ -307,7 +321,9 @@ struct process {
 static void
 close_process(process_t *p)
 {
+	free(p->advances);
 	free(p->stack);
+	p->advances = NULL;
 	p->stack = NULL;
 }
 
@@ -326,22 +342,32 @@ open_process(smlm_role_t role, const smlm_sections_t *sections,
 	smlm_function_t function;
 	smlm_refusal_t refusal;
 	uint8_t *map;
-	size_t map_bytes;
+	size_t count, map_bytes;
 	bool admitted;
 
 	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
 	map = malloc(map_bytes + 1);
 	if (map == NULL)
 		out_of_memory();
-	admitted = smlm_admit(role, sections, map, map_bytes, &p->code_storage,
-	    &p->code, &refusal) == SMLM_ADMITTED;
+	p->advances = NULL;
+	count = smlm_admission_advance_count(sections->code_bytes);
+	if (block_charging) {
+		p->advances = malloc(count * sizeof(*p->advances) +
+		    (count == 0));
+		if (p->advances == NULL)
+			out_of_memory();
+	}
+	admitted = smlm_admit(role, sections, map, map_bytes, p->advances,
+	    count, &p->code_storage, &p->code, &refusal) == SMLM_ADMITTED;
 	free(map);
 	p->stack = NULL;
 	p->process = NULL;
 	/* A snapshot_t holds a frame of at most MAX_FRAME words. */
 	if (!admitted || !smlm_code_function(p->code, smlm_function_id(entry),
-	    &function) || function.last_slot.raw >= MAX_FRAME)
+	    &function) || function.last_slot.raw >= MAX_FRAME) {
+		close_process(p);
 		return (false);
+	}
 	p->words = function.last_slot.raw + 1;
 	p->stack = malloc(p->words * sizeof(uint32_t));
 	if (p->stack == NULL)
@@ -1330,6 +1356,29 @@ check_call(const process_t *p, const costs_t *costs, uint32_t quantum,
 	return (NULL);
 }
 
+/*
+ * The fuel work of one call (design section 9, "Tests"), which the host
+ * test build counts.  Without advances no run is paid.  With them, an
+ * advance that is not kept exceeds SMLM_ADVANCE_MAX, so a call whose
+ * quantum is no more than that runs the listing only for a run it cannot
+ * pay, which is its last: the listing then meets a step that does not fit
+ * or a step that faults before the run's end.  Such a call checks the fuel
+ * of a single step only if it ends out of fuel or faulted.
+ */
+static const char *
+check_work(uint32_t quantum, const smlm_call_t *got)
+{
+	if (!block_charging)
+		return (got->work.run_charges == 0 ? NULL :
+		    "a call paid a run of code without advances");
+	if (quantum <= SMLM_ADVANCE_MAX && got->work.step_checks != 0 &&
+	    got->result != SMLM_ISA_RESULT_OUT_OF_FUEL &&
+	    got->result != SMLM_ISA_RESULT_FAULTED)
+		return ("a call checked a single step's fuel outside the last "
+		    "run");
+	return (NULL);
+}
+
 /* The promise that the comparison with the reference checks. */
 static const char not_the_reference[] =
     "the state at the fuel spent is not the reference's";
@@ -1379,6 +1428,8 @@ run_against_reference(interp_t *in, const smlm_sections_t *sections,
 		got = call(in, &p, q);
 		v.broken = check_call(&p, &costs, q, cost, v.ended ? &end : NULL,
 		    &got);
+		if (v.broken == NULL)
+			v.broken = check_work(q, &got);
 		if (v.broken == NULL && !v.ended && q < cost &&
 		    !unchanged(&p, &before))
 			v.broken = "a quantum below the pending step's cost "
@@ -1995,6 +2046,198 @@ test_hostile_owner(smlm_unit_t *unit)
 	SMLM_CHECK(unit, first == last || (read_seen && fault_seen));
 }
 
+/*
+ * The counting test of block fuel charging (design section 9, "Costs" and
+ * "Tests"): the golden program, run with one quantum of 13, halts with 6.
+ * With advances it pays 6 at PC 0, 3 at PC 6 twice and 1 at PC 10, four
+ * charges, and checks the fuel of no single step; without them it checks
+ * each of its thirteen steps and pays no run.
+ */
+static void
+test_fuel_work(smlm_unit_t *unit)
+{
+	const smlm_process_vector_t *v;
+	smlm_test_object_t object;
+	smlm_call_t got;
+	process_t p;
+
+	v = vector_named("isa/golden/golden");
+	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	got = smlm_interpret(p.process, smlm_fuel(13));
+	close_process(&p);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, got.value, 6);
+	SMLM_CHECK_EQ(unit, got.left.raw, 0);
+	SMLM_CHECK_EQ(unit, got.work.run_charges, block_charging ? 4 : 0);
+	SMLM_CHECK_EQ(unit, got.work.step_checks, block_charging ? 0 : 13);
+}
+
+/*
+ * One call of quantum q on a fresh process of the program; the program is
+ * admitted in the test role, started with no object and no scratch.
+ */
+static bool
+one_call(const program_t *program, uint32_t q, smlm_call_t *got)
+{
+	smlm_sections_t sections;
+	process_t p;
+
+	sections = sections_of(program);
+	if (!open_process(SMLM_ROLE_TEST, &sections, 0, 0, NULL, &p))
+		return (false);
+	*got = smlm_interpret(p.process, smlm_fuel(q));
+	close_process(&p);
+	return (true);
+}
+
+/*
+ * A quantum below a run's advance but at least the price of its first step
+ * (design section 9, "What follows"): LEAVE then HALT, with no region
+ * open, has an advance of 3.  Quanta of 0 and 1 are out of fuel needing 2;
+ * quanta of 2, 3 and 4 fault with RegionLimit, leaving 0, 1 and 2.  A check
+ * point that answered out of fuel with the advance as the need would fail
+ * at a quantum of 2.
+ */
+static void
+test_run_that_does_not_fit(smlm_unit_t *unit)
+{
+	program_t program;
+	smlm_call_t got;
+	uint32_t q;
+
+	begin(&program, 0);
+	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+	for (q = 0; q <= 4; q++) {
+		SMLM_CHECK(unit, one_call(&program, q, &got));
+		if (q < 2) {
+			SMLM_CHECK_EQ(unit, got.result,
+			    SMLM_ISA_RESULT_OUT_OF_FUEL);
+			SMLM_CHECK_EQ(unit, got.needed.raw, 2);
+			SMLM_CHECK_EQ(unit, got.left.raw, q);
+		} else {
+			SMLM_CHECK_EQ(unit, got.result,
+			    SMLM_ISA_RESULT_FAULTED);
+			SMLM_CHECK_EQ(unit, got.fault,
+			    SMLM_ISA_FAULT_REGION_LIMIT);
+			SMLM_CHECK_EQ(unit, got.left.raw, q - 2);
+		}
+	}
+}
+
+/*
+ * A fault at each position of a run (design section 9, "Tests"): a run of
+ * four steps, one of which faults, the others NOP, then HALT.  The step
+ * that faults is LEAVE with no region open, GET8 of a view with a null
+ * owner, or ENTER with every mark in use: a prefix of REGION_MARKS ENTERs
+ * and a JMP to the next instruction, which ends the prefix's run, fills
+ * them, and the first call pays exactly the prefix.  Under every second
+ * quantum from below the run's advance to above it, then quanta of
+ * MAXSTEP, every call agrees with the single-step reference, the fuel left
+ * at the fault included.  A give-back that also returned the faulting
+ * step's price would leave that much more.
+ */
+static void
+test_fault_in_run(smlm_unit_t *unit)
+{
+	static const uint32_t faulting[] = {
+		SMLM_ISA_OPCODE_LEAVE, SMLM_ISA_OPCODE_GET8,
+		SMLM_ISA_OPCODE_ENTER,
+	};
+	interp_t in = { .run = honest };
+	smlm_sections_t sections;
+	program_t program;
+	verdict_t v;
+	uint32_t at, f, i, prefix, q, quanta[5], view;
+
+	for (f = 0; f < COUNT(faulting); f++) {
+		/* GET8 reads the view in slots 1 to 3, all zero. */
+		view = faulting[f] == SMLM_ISA_OPCODE_GET8 ? 1 : 0;
+		for (at = 0; at < 4; at++) {
+			begin(&program, 3);
+			prefix = 0;
+			if (faulting[f] == SMLM_ISA_OPCODE_ENTER) {
+				for (i = 0; i < SMLM_ISA_REGION_MARKS; i++)
+					emit(&program, SMLM_ISA_OPCODE_ENTER, 0,
+					    0, 0);
+				emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
+				prefix = 2 * SMLM_ISA_REGION_MARKS + 1;
+			}
+			for (i = 0; i < 4; i++)
+				if (i != at)
+					emit(&program, SMLM_ISA_OPCODE_NOP,
+					    0, 0, 0);
+				else
+					emit(&program, faulting[f], 0, view, 0);
+			emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+			sections = sections_of(&program);
+			for (q = 0; q <= 8; q++) {
+				quanta[0] = prefix;
+				quanta[1] = q;
+				for (i = 2; i < COUNT(quanta); i++)
+					quanta[i] = SMLM_ISA_MAXSTEP;
+				v = run_against_reference(&in, &sections, 0,
+				    NULL, quanta, COUNT(quanta));
+				SMLM_CHECK(unit, v.broken == NULL && v.ended);
+			}
+		}
+	}
+}
+
+/*
+ * A run whose advance exceeds what an entry holds (design section 9, "What
+ * an entry holds"): 44 NOPs, ENTER 0 and LEAVE (2 each), 252 NOPs and a
+ * HALT cost 301.  The advance at the LEAVE is 255, the most an entry
+ * holds, and is kept; none before it is: the one at the ENTER would be
+ * 257.  A call of 1,000 halts leaving 699, and one of 300 runs out of fuel
+ * at the HALT, needing 1 with none left.  An entry that saturated at 255,
+ * or wrapped (257 is 1 modulo 256), would charge the run less than its
+ * price.  A call of 46 stops at the LEAVE, needing 2; from there a call of
+ * 255 pays the kept advance at once and halts with nothing left, and one of
+ * 254 runs the listing to the HALT, needing 1.
+ */
+static void
+test_advance_beyond_entry(smlm_unit_t *unit)
+{
+	program_t program;
+	smlm_sections_t sections;
+	smlm_call_t got;
+	process_t p;
+	uint32_t i, q;
+
+	begin(&program, 0);
+	for (i = 0; i < 44; i++)
+		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_ENTER, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_LEAVE, 0, 0, 0);
+	for (i = 0; i < 252; i++)
+		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+	SMLM_CHECK(unit, one_call(&program, 1000, &got));
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, got.left.raw, 699);
+	SMLM_CHECK(unit, one_call(&program, 300, &got));
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_OUT_OF_FUEL);
+	SMLM_CHECK_EQ(unit, got.needed.raw, 1);
+	SMLM_CHECK_EQ(unit, got.left.raw, 0);
+
+	sections = sections_of(&program);
+	for (q = 254; q <= 255; q++) {
+		SMLM_CHECK(unit, open_process(SMLM_ROLE_TEST, &sections, 0, 0,
+		    NULL, &p));
+		got = smlm_interpret(p.process, smlm_fuel(46));
+		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    got.needed.raw == 2 && got.left.raw == 0);
+		got = smlm_interpret(p.process, smlm_fuel(q));
+		close_process(&p);
+		SMLM_CHECK_EQ(unit, got.result, q == 255 ?
+		    SMLM_ISA_RESULT_HALTED : SMLM_ISA_RESULT_OUT_OF_FUEL);
+		SMLM_CHECK_EQ(unit, got.left.raw, 0);
+		SMLM_CHECK_EQ(unit, got.work.run_charges,
+		    block_charging && q == 255 ? 1 : 0);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_single_step),
 	SMLM_UNIT_CASE(test_single_step_seeded_failures),
@@ -2007,11 +2250,22 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_equal_prefixes),
 	SMLM_UNIT_CASE(test_equal_prefixes_seeded_failure),
 	SMLM_UNIT_CASE(test_hostile_owner),
+	SMLM_UNIT_CASE(test_fuel_work),
+	SMLM_UNIT_CASE(test_run_that_does_not_fit),
+	SMLM_UNIT_CASE(test_fault_in_run),
+	SMLM_UNIT_CASE(test_advance_beyond_entry),
 };
 
 int
 main(int argc, char *argv[])
 {
-	return (smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
-	    argv));
+	int off, on;
+
+	printf("block charging off\n");
+	block_charging = false;
+	off = smlm_unit_main(cases, COUNT(cases), argc, argv);
+	printf("block charging on\n");
+	block_charging = true;
+	on = smlm_unit_main(cases, COUNT(cases), argc, argv);
+	return (off != 0 ? off : on);
 }

@@ -31,7 +31,9 @@ Imported code keeps upstream style. No formatter.
   keywords; `[[nodiscard]]`, `[[maybe_unused]]`; checked arithmetic via
   `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`); `unreachable()` from
   `<stddef.h>`. `<stdckdint.h>` + `unreachable()` come w/ the compiler, so
-  `-nostdlibinc` leaves them visible.
+  `-nostdlibinc` leaves them visible. `[[gnu::always_inline]]` only where a
+  cost property rests on inlining (interp: steps, `step()`, `charge()`, so
+  a paid run's payment is a constant), on the definition; clang-only RT.
 * C23 avoided: `<stdbit.h>` (a C library header; no library checked ships
   it, RT sees compiler headers only); `_BitInt` (GCC 14 lacks it on Arm32,
   Xtensa, RISC-V, so never in host-compiled code; no RT consumer);
