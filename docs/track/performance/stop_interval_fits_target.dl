@@ -7,6 +7,8 @@ item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval m
        verdict: :untested, evidence: "").
   idea(name: :cost_floor_from_cycles, claim: "If every path of every instruction costs at least its worst E8 cycles divided by R, with POLL times R plus the state save within 2,000 cycles, the poll-to-poll interval fits the target by construction (records:studies/2026-12-16-fuel-accounting.md@e6a4038); B1.3's per-instruction worst-cycle table compared with the cost profile settles it",
        verdict: :untested, evidence: "").
+  idea(name: :message_step_fits, claim: "The longest message step of G6 (an atomic send or receive decoding up to 128 words, at most L + 8 codec actions) fits the service target on the E8; the board measurement of that step settles it, and a failure reopens private_decode on g6_messaging",
+       verdict: :untested, evidence: "").
   body(text: """
     Design section 16 targets a stop within about 10 microseconds on the E8. The third review shows
     the design's own illustration does not bound it: three cost-10 steps fit between polls, and at

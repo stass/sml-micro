@@ -5,6 +5,8 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
        verdict: :untested, evidence: "").
   idea(name: :progress_per_class, claim: "The health policy names a process class per required function for its progress counter; the scenario of a busy sibling hiding a stalled parser settles whether that is enough",
        verdict: :untested, evidence: "").
+  idea(name: :lateness_without_receive, claim: "Measuring a process's lateness as time without a receive, instead of the age of its oldest item, deletes the arrival word of every message record, the per-slot time, the health scan and the 49.7-day wrap limit, at the price of a per-item bound; G8b's health policy decides, with docs/gates/g6-messaging.md for the current mechanism",
+       verdict: :untested, evidence: "").
   body(text: """
     Gate G8b, before M9c. Settles the inbound queue and when a service is resolved, the health
     policy with progress by process class, wake sources including transport reservations and driver
@@ -12,5 +14,7 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     fault and recovery from an engine invariant failure, publication of the crash record, and the
     unit of work of the workload report with the measurements that come from production builds
     (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 sections 2f and 2g).
+    From the G6 note: the engine fault classes messaging raises; C endpoints use the engine codec;
+    the health age wraps at 2^32 ms (about 49.7 days).
     """).
 }

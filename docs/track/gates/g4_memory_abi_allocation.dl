@@ -11,5 +11,7 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     object: 22 initialization chunks, 17 evacuation chunks). Adds array, closure and descriptor
     layouts to spec/layout. Counterexample to reject, from
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding B3: RESERVE 8 followed by a loop of ALLOC 4.
+    From the G6 note: a receive's reservation of the largest decoded message stays open across
+    the wait, and the verifier debits that figure.
     """).
 }

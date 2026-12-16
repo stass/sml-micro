@@ -15,5 +15,7 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     the function table gives an entry offset and no end, so function code ranges and the rule that
     branches stay inside a function are undefined; the first two-function image needs them (M2.4's
     one-function images use the whole code section).
+    From the G6 note: a spawned process's start step writes the entry frame's argument slots from
+    the first ring record; the width of a message in slots.
     """).
 }

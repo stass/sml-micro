@@ -1,0 +1,12 @@
+item(id: :design_text_after_g6, title: "Design and plan text outside G6's sections that its decisions change", severity: :medium) {
+  needs(on: :g6_messaging).
+  tag(name: :design).
+  body(text: """
+    Once the owner accepts the G6 note: section 11's cost rows (dead marker 1, empty step 1, the
+    same send cost for every outcome, the start step, register, cancel) and its Event acceptance
+    wording; section 4's Quota row; plan M8.5 (generated encoders and decoders become one engine
+    codec over schema tables) and M8.6 (reserve-then-dequeue becomes a reservation for the
+    largest decoded message). Also unstated: whether abstract types such as Time.instant are
+    sendable.
+    """).
+}

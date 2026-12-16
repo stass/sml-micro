@@ -9,5 +9,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     sizes exist. Aligns spec/budget on policy. Case from
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding F5: a required app whose route is bound to an optional
     app that was left out.
+    From the G6 note: catalog numbering of sender identities for in-app peers, and where the
+    mailbox-against-type and spawn-argument admission checks run.
     """).
 }
