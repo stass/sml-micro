@@ -10,4 +10,5 @@ item(id: :schedule_tests_soak, title: "make soak does not run the random schedul
     (each failing seed printed, reproduced with SMLM_SEED and pinned as a regression), beside the
     fuzz targets of fuzz_engine_for_soak and asm_dis_fuzz_soak.
     """).
+  closed(as: :done, note: "make soak runs every case of test_schedules in the fuzzing build with SMLM_SEED=<first>-<last>, a range test_schedules takes beside one seed (the coverage checks of its random tests hold for the gate's fixed range alone): SOAK_SEEDS seeds (default 100,000) from the run's printed seed, each failure naming its seed for SMLM_SEED. Mac, 100,000 seeds from 1325697177 under ASan and UBSan: no failure.").
 }

@@ -6,11 +6,12 @@
 
 /*
  * The fuzz target of admission and of the interpreter in the gate.  Its
- * corpus is the admission vectors, encoded in the target's input format with
- * one schedule: each gives the verdict of its specification through the
- * target, together they reach every rule the target can reach, and the
- * admitted ones run, reaching every result of a call.  The two bounds on
- * counts need more input than the target takes and are test_admission's.
+ * corpus is the seed corpus of fuzz_seeds.h, the one make soak starts its
+ * fuzzing engine from: each seed gives the verdict of its specification
+ * through the target, together they reach every rule the target can reach,
+ * and the admitted ones run, reaching every result of a call.  The two
+ * bounds on counts need more input than the target takes and are
+ * test_admission's.
  * Findings of a fuzzing run are committed under fuzz/admission/ and
  * replayed here.
  */
@@ -27,47 +28,8 @@
 
 #include "admission.h"
 #include "fuzz_admission.h"
-#include "smlm_admission_vectors.h"
+#include "fuzz_seeds.h"
 #include "unit.h"
-
-#define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
-
-/*
- * The schedule of every vector: quanta of 2, 1 and 0 in turn, so that a step
- * of cost 2 runs out of fuel under 1 and every step under 0, and every
- * process of spec/isa still ends or yields within the calls the target
- * makes.
- */
-static const uint8_t schedule[] = { 2, 1, 0 };
-
-/*
- * The vector as an input of the target, in input, or false when its table
- * or its size is beyond what the target takes.
- */
-static bool
-encode(const smlm_vector_t *v, uint8_t input[SMLM_FUZZ_MAX_INPUT],
-    size_t *size)
-{
-	size_t at;
-
-	if (v->table_bytes > SMLM_FUZZ_MAX_TABLE ||
-	    v->code_bytes > SMLM_FUZZ_MAX_INPUT - 3 - v->table_bytes -
-	    sizeof(schedule))
-		return (false);
-	input[0] = v->role == SMLM_ISA_ROLE_TEST ? 1 : 0;
-	input[1] = (uint8_t)v->table_bytes;
-	input[2] = sizeof(schedule);
-	at = 3;
-	if (v->table_bytes > 0)
-		memcpy(input + at, v->table, v->table_bytes);
-	at += v->table_bytes;
-	memcpy(input + at, schedule, sizeof(schedule));
-	at += sizeof(schedule);
-	if (v->code_bytes > 0)
-		memcpy(input + at, v->code, v->code_bytes);
-	*size = at + v->code_bytes;
-	return (true);
-}
 
 static bool
 same_refusal(const smlm_refusal_t *got, const smlm_refusal_t *want)
@@ -103,9 +65,9 @@ test_corpus_is_the_vectors(smlm_unit_t *unit)
 	const smlm_vector_t *v;
 	size_t i, size;
 
-	for (i = 0; i < VECTOR_COUNT; i++) {
+	for (i = 0; i < SMLM_FUZZ_SEED_COUNT; i++) {
 		v = &smlm_vectors[i];
-		SMLM_CHECK(unit, encode(v, input, &size));
+		SMLM_CHECK(unit, smlm_fuzz_seed(v, input, &size));
 		outcome = smlm_fuzz_admission(input, size, &report);
 		refusal = &report.refusal;
 		for (size_t r = 1; r <= SMLM_ISA_RESULT_COUNT; r++)

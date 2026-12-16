@@ -1,0 +1,12 @@
+item(id: :test_link_duplicate_libraries, title: "Linking test_fuzz_admission warns of duplicate libraries on macOS", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Every host-test build on the Mac prints "ld: warning: ignoring duplicate libraries:
+    'libsmlmicro.a', 'test/libsmlm_support.a'" when it links test_fuzz_admission: the test
+    target links smlm_unit, smlm_support and smlmicro first (runtime/test/CMakeLists.txt, the
+    loop over test_*.c), then smlm_fuzz_admission, whose own dependencies on smlm_support and
+    smlmicro CMake repeats after it. Harmless, but a warning nobody acts on hides the next one.
+    Fix in the link lists (link smlm_fuzz_admission in the loop's order, or give the test its
+    libraries in one list), not by silencing the linker.
+    """).
+}

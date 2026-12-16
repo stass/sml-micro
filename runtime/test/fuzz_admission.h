@@ -41,6 +41,8 @@
 #include "interp.h"
 #include "smlm_isa.h"
 
+/* The header's bytes: bytes 0 to 2 above. */
+#define	SMLM_FUZZ_HEADER	3
 #define	SMLM_FUZZ_MAX_INPUT	4096
 #define	SMLM_FUZZ_MAX_TABLE	32
 #define	SMLM_FUZZ_MAX_CALLS	256

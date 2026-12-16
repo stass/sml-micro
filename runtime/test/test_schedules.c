@@ -53,7 +53,8 @@
  * the test, naming the program, the seed, the mode and the call.
  *
  * The random tests run a fixed range of seeds.  A failure prints its seed,
- * and SMLM_SEED=<seed> in the environment runs that seed alone.
+ * and SMLM_SEED=<seed> in the environment runs that seed alone;
+ * SMLM_SEED=<first>-<last> runs that range instead, as make soak does.
  */
 
 #include <stdbool.h>
@@ -110,31 +111,50 @@
 #define	COUNT(array)	(sizeof(array) / sizeof((array)[0]))
 
 /*
- * The seeds a random test runs: 1 to SEEDS, or the one that SMLM_SEED
- * names, a decimal number below 2^32.  The test stops on any other value.
+ * The decimal number below 2^32 at the start of text, with *end at the
+ * first character after it; or false when there is none or it is too large.
  */
-static void
+static bool
+seed_at(const char *text, const char **end, uint64_t *seed)
+{
+	const char *p;
+
+	*seed = 0;
+	for (p = text; *p >= '0' && *p <= '9' && *seed <= UINT32_MAX; p++)
+		*seed = 10 * *seed + (uint64_t)(*p - '0');
+	*end = p;
+	return (p != text && *seed <= UINT32_MAX);
+}
+
+/*
+ * The seeds a random test runs: 1 to SEEDS, or what SMLM_SEED names: one
+ * seed, or a range <first>-<last> with first <= last, each a decimal number
+ * below 2^32.  The test stops on any other value.  Returns true for the
+ * fixed range alone: its seeds are known to reach every outcome a test
+ * checks it reached, which a range SMLM_SEED names need not.
+ */
+static bool
 seed_range(uint64_t *first, uint64_t *last)
 {
 	const char *named, *p;
-	uint64_t seed;
 
 	named = getenv("SMLM_SEED");
 	if (named == NULL) {
 		*first = 1;
 		*last = SEEDS;
-		return;
+		return (true);
 	}
-	seed = 0;
-	for (p = named; *p >= '0' && *p <= '9' && seed <= UINT32_MAX; p++)
-		seed = 10 * seed + (uint64_t)(*p - '0');
-	if (p == named || *p != '\0' || seed > UINT32_MAX) {
-		fprintf(stderr, "test_schedules: SMLM_SEED is not a number "
-		    "below 2^32\n");
-		exit(2);
+	if (seed_at(named, &p, first)) {
+		*last = *first;
+		if (*p == '\0')
+			return (false);
+		if (*p == '-' && seed_at(p + 1, &p, last) && *p == '\0' &&
+		    *first <= *last)
+			return (false);
 	}
-	*first = seed;
-	*last = seed;
+	fprintf(stderr, "test_schedules: SMLM_SEED is neither a number below "
+	    "2^32 nor a range <first>-<last> of them\n");
+	exit(2);
 }
 
 /* A stream of numbers from a seed: splitmix64. */
@@ -1616,7 +1636,7 @@ test_equal_prefixes(smlm_unit_t *unit)
 	uint64_t first, last, seed;
 	uint32_t count, i, quanta[MAX_CALLS + MAX_UNITS], reads, results;
 	uint8_t *bytes;
-	bool loops;
+	bool fixed, loops;
 
 	bytes = smlm_unit_alloc(OBJECT_BYTES);
 	object_bytes(bytes);
@@ -1627,7 +1647,7 @@ test_equal_prefixes(smlm_unit_t *unit)
 	};
 	reads = 0;
 	results = 0;
-	seed_range(&first, &last);
+	fixed = seed_range(&first, &last);
 	for (seed = first; seed <= last; seed++) {
 		r = (rng_t){ .state = seed };
 		loops = seed % 2 == 1;
@@ -1655,7 +1675,7 @@ test_equal_prefixes(smlm_unit_t *unit)
 		results |= v.results;
 	}
 	free(bytes);
-	SMLM_CHECK(unit, first == last || (reads > 0 && results == (1u <<
+	SMLM_CHECK(unit, !fixed || (reads > 0 && results == (1u <<
 	    SMLM_ISA_RESULT_OUT_OF_FUEL | 1u << SMLM_ISA_RESULT_YIELDED |
 	    1u << SMLM_ISA_RESULT_HALTED | 1u << SMLM_ISA_RESULT_FAULTED)));
 }
@@ -2162,7 +2182,7 @@ test_hostile_owner(smlm_unit_t *unit)
 	uint64_t first, last, seed;
 	breach_t b;
 	uint8_t *bytes;
-	bool reads, read_seen, fault_seen;
+	bool fixed, reads, read_seen, fault_seen;
 
 	bytes = smlm_unit_alloc(OBJECT_BYTES);
 	object_bytes(bytes);
@@ -2184,7 +2204,7 @@ test_hostile_owner(smlm_unit_t *unit)
 
 	read_seen = false;
 	fault_seen = false;
-	seed_range(&first, &last);
+	fixed = seed_range(&first, &last);
 	for (seed = first; seed <= last; seed++) {
 		r = (rng_t){ .state = seed };
 		view.owner = draw(&r, 2) == 0 ?
@@ -2211,7 +2231,7 @@ test_hostile_owner(smlm_unit_t *unit)
 		fault_seen = fault_seen || !reads;
 	}
 	free(bytes);
-	SMLM_CHECK(unit, first == last || (read_seen && fault_seen));
+	SMLM_CHECK(unit, !fixed || (read_seen && fault_seen));
 }
 
 /*

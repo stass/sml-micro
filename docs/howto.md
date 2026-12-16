@@ -161,7 +161,7 @@ M0 in progress (repo + skeletons). Today:
   block charging's own cases (counting test, run that does not fit,
   fault in a run, advance past an entry) + `check_work()` per call;
   random tests = seeds 1-2000, failure prints its seed + mode,
-  `SMLM_SEED=<n>` reruns one),
+  `SMLM_SEED=<n>` reruns one, `SMLM_SEED=<a>-<b>` a range: `make soak`),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format + schedule in header; admits, then runs function 0 under the
   input's quanta, one process per strategy side by side (code w/
@@ -169,7 +169,8 @@ M0 in progress (repo + skeletons). Today:
   advances, reference mode) given their fuel in as few calls as its
   yields allow (cross-mode check);
   promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
-  (vectors as corpus w/ one schedule, reaching every call result;
+  (seed corpus `fuzz_seeds.{h,c}` = vectors w/ one schedule, reaching
+  every call result; `fuzz_admission_seeds.c` writes it out for soak;
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
   alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +
   C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
@@ -268,15 +269,22 @@ Run from repo root.
   failing `runtime/cmake/c23_probe.c`; c-style.md "Language and
   compiler"); generated
   headers `DIR/runtime/<build>/gen/c/`.
-* Fuzz engine (no make target yet: tracker `fuzz_engine_for_soak`):
-  configure `runtime/` w/ `CC=` a clang w/ libFuzzer,
-  `-DSMLM_HOST_TESTS=ON -DSMLM_SANITIZE=ON
-  -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link`; build targets `smlmicro
-  smlm_support smlm_fuzz_admission`; link `clang
-  -fsanitize=fuzzer,address,undefined test/libsmlm_fuzz_admission.a
-  test/libsmlm_support.a libsmlmicro.a`. Seeds = admission
-  vectors in the target's input format (no writer in tree yet). Crash ->
-  minimize (`-minimize_crash=1`) -> `runtime/test/fuzz/admission/`.
+* Soak: `make soak CC=<clang w/ libFuzzer> BUILD=DIR` (Mac: Homebrew
+  `/usr/local/opt/llvm/bin/clang`; FreeBSD: `clang23`; Apple clang
+  refused at configure; CC change -> remove `DIR/runtime/soak`).
+  Fuzzing build `DIR/runtime/soak` (`SMLM_FUZZER=ON`: sanitizer build,
+  all objects `-fsanitize=fuzzer-no-link`, libFuzzer binary
+  `test/fuzz_admission`); CMake target `soak` runs
+  `runtime/test/soak.rb`: seeds afresh -> `test/soak/seeds/`, libFuzzer
+  `SOAK_TIME` s (default 600) w/ grown corpus `test/soak/corpus/`, then
+  `test_schedules` over `SOAK_SEEDS` seeds (default 100000) from the
+  seed. Seed = `SOAK_SEED` or random, printed first w/ rerun command.
+  Exit 1 on finding, failure, missing summary, deadline hit. Finding ->
+  `test/soak/findings/`, report prints replay + minimize commands
+  (w/ the run's ASan + UBSan options); one run per DIR at a time;
+  minimize, fix, commit minimized file to `runtime/test/fuzz/admission/`
+  (gate replays it) w/ fix, by hand. Schedules failure -> rerun
+  `SMLM_SEED=<seed>`, pin as regression.
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR
   owned, marked by its `.gitignore`: other files deleted; refuses a

@@ -36,7 +36,9 @@ help:
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
-	@echo 'make soak                  long random and fuzz runs'
+	@echo 'make soak                  long random and fuzz runs (CC= a clang'
+	@echo '                           with libFuzzer; SOAK_TIME= seconds,'
+	@echo '                           SOAK_SEEDS= count, SOAK_SEED= seed)'
 	@echo 'make board                 the suite on the reference board'
 	@echo 'Build output: $(BUILD) (set BUILD= to move it)'
 
@@ -90,8 +92,21 @@ $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 	$(CTEST) --test-dir '$(BUILD)/runtime/$*' --output-on-failure \
 	    --no-tests=error --timeout 120
 
+# The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
+# set to a clang with libFuzzer): the admission fuzz target under libFuzzer
+# for SOAK_TIME seconds, then test_schedules over SOAK_SEEDS seeds, both from
+# SOAK_SEED, or a random seed when it is empty (runtime/test/soak.rb).
+SOAK_TIME ?= 600
+SOAK_SEEDS ?= 100000
+SOAK_SEED ?=
+
 soak:
-	@echo 'make soak: no soak suite exists yet' >&2; exit 2
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/soak' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_HOST_TESTS=ON \
+	    -DSMLM_SANITIZE=ON -DSMLM_FUZZER=ON '-DSMLM_RUBY:STRING=$(RUBY)'
+	SOAK_TIME='$(SOAK_TIME)' SOAK_SEEDS='$(SOAK_SEEDS)' \
+	    SOAK_SEED='$(SOAK_SEED)' \
+	    $(CMAKE) --build '$(BUILD)/runtime/soak' --target soak
 
 board:
 	@echo 'make board: no board suite exists yet (plan item B1.2)' >&2; exit 2

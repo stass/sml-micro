@@ -16,4 +16,5 @@ item(id: :fuzz_engine_for_soak, title: "No fuzzing engine runs the admission fuz
     2 with its minimum version. docs/howto.md "Commands" has the hand build until the target
     exists.
     """).
+  closed(as: :done, note: "make soak configures the fuzzing build (SMLM_FUZZER: the sanitizer build with every object built -fsanitize=fuzzer-no-link, refused at configure when the compiler cannot link a libFuzzer binary) and runs runtime/test/soak.rb: the seed corpus written afresh by fuzz_admission_seeds from fuzz_seeds.c, the encoder test_fuzz_admission also uses, then libFuzzer for SOAK_TIME seconds from a printed seed, each finding reported with its replay and minimize commands and a nonzero exit. Toolchain row in plan section 2 (clang 20 or later with libFuzzer). Mac, Homebrew clang 23.1.7, 60 s: 996,605 inputs at 16,337 a second under the strict ASan options (26,864 a second without detect_stack_use_after_return), 561 edges, no finding; a planted abort was found within the minute and reported with its replay line, which reproduced it.").
 }

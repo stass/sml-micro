@@ -199,16 +199,48 @@ foreach(source IN LISTS unit_tests)
 	endif()
 endforeach()
 
-# The fuzz target of admission (fuzz_admission.h), for a fuzzing engine and
-# for test_fuzz_admission, which runs its corpus and its committed findings.
-add_library(smlm_fuzz_admission STATIC fuzz_admission.c)
+# The fuzz target of admission (fuzz_admission.h) and its seed corpus
+# (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the
+# committed findings, and for fuzz_admission_seeds, which writes the corpus
+# out for a fuzzing engine.
+add_library(smlm_fuzz_admission STATIC fuzz_admission.c fuzz_seeds.c)
 target_include_directories(smlm_fuzz_admission PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_fuzz_admission PRIVATE smlm_support smlmicro
-    smlm_tables)
+    smlm_tables smlm_vectors)
 target_link_libraries(test_fuzz_admission PRIVATE smlm_fuzz_admission)
 target_compile_definitions(test_fuzz_admission PRIVATE
     "SMLM_FUZZ_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/admission\"")
+add_executable(fuzz_admission_seeds fuzz_admission_seeds.c)
+target_include_directories(fuzz_admission_seeds PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
+    smlm_support smlmicro smlm_tables smlm_vectors)
+
+# The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
+# libFuzzer binary, compiled from its own source since libFuzzer supplies
+# main, and the soak run, soak.rb, which make soak starts.  The run takes
+# the strict sanitizer options of the tests, and its bounds from make soak
+# through the environment.
+if(SMLM_FUZZER)
+	add_executable(fuzz_admission fuzz_admission.c)
+	target_include_directories(fuzz_admission PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_admission PRIVATE smlm_support smlmicro
+	    smlm_tables)
+	target_compile_definitions(fuzz_admission PRIVATE SMLM_EVERY_DISPATCH)
+	target_link_options(fuzz_admission PRIVATE -fsanitize=fuzzer)
+
+	add_custom_target(soak
+	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
+	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
+	        --fuzzer $<TARGET_FILE:fuzz_admission>
+	        --seeds $<TARGET_FILE:fuzz_admission_seeds>
+	        --schedules $<TARGET_FILE:test_schedules>
+	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
+	    USES_TERMINAL VERBATIM)
+	add_dependencies(soak fuzz_admission fuzz_admission_seeds test_schedules)
+endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with
 # SMLM_EVERY_DISPATCH, which the runtime defines for itself.  The targets

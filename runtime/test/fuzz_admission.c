@@ -134,7 +134,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	if (table_bytes > SMLM_FUZZ_MAX_TABLE)
 		table_bytes = SMLM_FUZZ_MAX_TABLE;
 	schedule.count = size > 2 ? data[2] : 0;
-	header = size < 3 ? size : 3;
+	header = size < SMLM_FUZZ_HEADER ? size : SMLM_FUZZ_HEADER;
 	if (table_bytes > size - header)
 		table_bytes = size - header;
 	if (schedule.count > size - header - table_bytes)

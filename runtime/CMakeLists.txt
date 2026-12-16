@@ -2,7 +2,8 @@
 #
 # The portable runtime and its host tests.  The top-level Makefile drives two
 # builds of this project with SMLM_HOST_TESTS=ON: plain, and SMLM_SANITIZE=ON
-# (ASan and UBSan).  A firmware build takes the library alone.
+# (ASan and UBSan); make soak drives a third, the sanitizer build with
+# SMLM_FUZZER=ON.  A firmware build takes the library alone.
 
 # 3.20: ctest --test-dir, which the Makefile uses.
 cmake_minimum_required(VERSION 3.20)
@@ -10,6 +11,7 @@ project(smlmicro LANGUAGES C)
 
 option(SMLM_HOST_TESTS "Build the host tests (needs a hosted C library and objdump)" OFF)
 option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
+option(SMLM_FUZZER "Build the libFuzzer binary and the soak run" OFF)
 
 # The runtime is C23, built with clang 20 or later and with no other compiler
 # (docs/c-style.md "Language and compiler"): the owner chose clang for the
@@ -40,6 +42,32 @@ if(SMLM_SANITIZE)
 	add_compile_options(-fsanitize=address,undefined
 	    -fno-sanitize-recover=all -fno-omit-frame-pointer)
 	add_link_options(-fsanitize=address,undefined)
+endif()
+
+# The fuzzing build, which make soak alone configures: the host tests'
+# sanitizer build with every object instrumented for libFuzzer, and the
+# libFuzzer binary of the admission fuzz target (test/CMakeLists.txt).  A
+# compiler without libFuzzer (Apple's clang has none) is refused here, so
+# make soak never runs without its engine.
+if(SMLM_FUZZER)
+	if(NOT SMLM_HOST_TESTS OR NOT SMLM_SANITIZE)
+		message(FATAL_ERROR "SMLM_FUZZER needs SMLM_HOST_TESTS and "
+		    "SMLM_SANITIZE: the fuzz target is a host test, run under "
+		    "ASan and UBSan")
+	endif()
+	try_compile(smlm_has_libfuzzer ${CMAKE_CURRENT_BINARY_DIR}/fuzzer_probe
+	    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/fuzzer_probe.c
+	    COMPILE_DEFINITIONS -fsanitize=fuzzer
+	    LINK_OPTIONS -fsanitize=fuzzer
+	    OUTPUT_VARIABLE output)
+	if(NOT smlm_has_libfuzzer)
+		message(FATAL_ERROR "${CMAKE_C_COMPILER} cannot build a libFuzzer "
+		    "binary (-fsanitize=fuzzer), which make soak needs.  Set CC "
+		    "to a clang that ships libFuzzer, such as LLVM's own clang "
+		    "(Apple's has none), and configure a fresh build directory: "
+		    "remove this one first.  The compiler said:\n${output}")
+	endif()
+	add_compile_options(-fsanitize=fuzzer-no-link)
 endif()
 
 # The runtime is freestanding, in host builds too: the compiler's own headers
