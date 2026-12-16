@@ -14,7 +14,6 @@ Goal: <one sentence: what exists or holds when the item is done>
 
 Governing sources:
 - docs/design/<NN-name>.md (section <n>, lines a-b): <what it decides for this item>
-- docs/gates/<note>.md: <the decisions this item implements>
 - spec/<name>/: <relations or cases the tests derive from>
 
 Files to read: <path:line, one per line, with why>

@@ -16,7 +16,7 @@ Plan 0.5 follows the third external review, which approved starting M0, and M1 o
 ## 1 Principles
 
 1. **Highest risk first.** The interpreter, fuel accounting and preemption are proven with hand-assembled images before the compiler can emit anything.
-2. **A gate before its subsystem.** A subsystem whose interface is still open has a design gate. The gate's note, its model and its cases are reviewed before the first line of that subsystem is written.
+2. **A gate before its subsystem.** A subsystem whose interface is still open has a design gate: the decisions its design file makes, with the model and cases they need, are reviewed before the first line of that subsystem is written.
 3. **Specification before code.** A rule or protocol that has a specification is specified and reviewed before its implementation starts, and the implementation's tests are derived from it.
 4. **Two tracks that meet at the image format.** The runtime (C11) and the compiler (OCaml) are developed in parallel. Until milestone M4 they share only the specifications.
 5. **One source of truth.** The instruction table, the image layout and every other exact table are Strata facts. Generators and tests read them. Nothing is typed twice.
@@ -29,7 +29,7 @@ Plan 0.5 follows the third external review, which approved starting M0, and M1 o
 
 ```text
 smlmicro/
-  docs/            design/, implementation-plan.md, gates/ (design gate notes),
+  docs/            design/ (one file per subsystem), implementation-plan.md,
                    track/ (the work tracker's facts), language/ (reference notes)
   spec/            Strata specifications, tla/ (TLA+ models and their runner),
                    and data files for byte-level examples
@@ -105,7 +105,7 @@ Size is a rough guide: **S** is a few hours of focused work, **M** about a day, 
 
 ### Design gates
 
-A gate produces a note in `docs/gates/`, the model or specification changes it needs, and the edits to the design that record its decisions. The project owner reviews each note. A gate with a model also delivers ordered witness traces in a form the implementation's tests can replay. The questions each gate must settle, with the review findings behind them, are listed in design §20; the table below is a summary in the order the gates fall due.
+A gate is a set of decisions a subsystem's design file makes before that subsystem is built: each decision with its reasons and the options rejected, plus the model or specification changes it needs. Measurements a gate rests on go to the records repository. The project owner reviews the design file. A gate with a model also delivers ordered witness traces in a form the implementation's tests can replay. The questions each gate must settle, with the review findings behind them, are listed in design §20; the table below is a summary in the order the gates fall due.
 
 | ID | Gate | Before | Size |
 |---|---|---|---|
@@ -352,11 +352,11 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 **One item, one commit.** An item is implemented, tested, reviewed and committed before the next item that depends on it starts. An L item is split first, in a commit that updates this plan. An item that grows past its size during work is split the same way.
 
-**A written brief per item.** Each item is handed over with: the goal in one sentence; the design sections, gate notes and specifications that govern it; the files to read, as file and line; what is out of scope; the tests to run while developing; and the condition that ends the work. The brief template lives in `docs/` from M0.1.
+**A written brief per item.** Each item is handed over with: the goal in one sentence; the design files and specifications that govern it; the files to read, as file and line; what is out of scope; the tests to run while developing; and the condition that ends the work. The brief template lives in `docs/` from M0.1.
 
 **Tests.** While developing, run only the tests the change can affect (`make check`). Run `make gate` once when the change is complete. If the gate fails, fix and rerun what failed; repeat the whole gate only if the fix could affect other suites. When several items land together, the gate runs once on the combined tree.
 
-**Review.** Every commit is reviewed against the design section, the gate note and the specification it implements, and the rules of this section, before it is accepted. A reviewer looks at one commit.
+**Review.** Every commit is reviewed against the design file and the specification it implements, and the rules of this section, before it is accepted. A reviewer looks at one commit.
 
 **A new instruction family or image section** lands with its facts in `spec/isa` or `spec/image`, its verifier rules, its assembler and disassembler support, a byte fixture, an independent decoder check and an entry in the fuzz corpus, in the commit that first emits it.
 
@@ -381,7 +381,7 @@ Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-C
 | The E8-AK board's revision, memory map and toolchain, read from the board and Alif's documents (tracker item `reference_board_details`) | B1.1 |
 | The release of Alif's Zephyr SDK for the E8 to pin (`alif_zephyr_sdk_version`) | B1.5 |
 | Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
-| Review of each gate note | Each gate |
+| Review of each gate's decisions in its design file | Each gate |
 
 ## 7 After 0.1
 

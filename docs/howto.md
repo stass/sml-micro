@@ -172,9 +172,11 @@ Run from repo root.
   in `run.sh` `CHECKS`.
 * **File tracker work.** Search first; `docs/track/AREA/ID.dl` = one item
   block; run `tools/track`; same commit as the work.
-* **Close a gate.** Note in `docs/gates/`, model + cases, design edited
-  from it (design 20 lists what the gate settles), specs aligned once,
-  external review, tracker item closed w/ note.
+* **Close a gate.** Decisions in the subsystem's design file (alternatives
+  considered; design 20 lists what the gate settles), model + cases where
+  needed, specs aligned once, one external review, owner accepts, tracker
+  item closed w/ note. `docs/gates/` notes are legacy: each is folded into
+  its subsystem file, then deleted.
 * **Update imported Strata/strata-track.** Both together: `git archive`
   of the paths `ORIGIN.md` lists, replace dir, rerun all specs +
   `tools/track`, rewrite both `ORIGIN.md` (revision, archive SHA-256,
