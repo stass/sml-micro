@@ -8,3 +8,6 @@
 _build/
 
 .DS_Store
+
+# Agent worktrees.
+/.claude/worktrees/

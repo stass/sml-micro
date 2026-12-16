@@ -599,9 +599,11 @@ Later: a host session that keeps types and symbol IDs, links immutable snippets 
 
 The interpreter is register-style: operands name frame-relative slots. This avoids pushing, popping and redispatching through an operand stack for each field access. The risk is larger code and more flash reads. 0.1 uses 16-bit code units and short operand forms. A compact stack encoding is a later experiment; results from desktop interpreters do not predict the M55 winner. [V1] [V2]
 
-Each function declares 1 to 256 slots, its argument and result widths, its type layout and its entry offset. Narrow instruction forms name slots 0 to 15. A `WIDE` prefix extends the indices. Operands are slots, never hardware registers. A multiword value occupies consecutive slots and does not overlap an unrelated live slot. No C recursion implements a SMLMicro call.
+Each function declares 1 to 256 slots, its argument and result widths, its type layout and its entry offset. A frame is exactly the declared slots, numbered from zero. Narrow instruction forms name slots 0 to 15. A `WIDE` prefix extends the indices to all 256. Operands are slots, never hardware registers. A multiword value occupies consecutive slots and does not overlap an unrelated live slot. An operand names the first slot of its value, and the verifier rejects an operand any of whose slots lies outside the frame. No C recursion implements a SMLMicro call.
 
-The instruction set is defined once, in the Strata specification `spec/isa`, which lists each opcode's number, mnemonic, operand form, the fuel cost of each of its paths, and whether it is a collection point. Today it holds the sixteen instructions of the first interpreter slice; each later family is added there before it is implemented. The interpreter's dispatch enumeration, the compiler's encoder, the disassembler and the verifier's decoder are all generated from that table. The encoding is versioned with the compiler and is frozen only at the 0.1 release.
+A function's code is a run of at least one code unit that begins at its entry offset, and the entry is an instruction start. Code units are numbered consecutively from zero, so a PC is a count of code units and is never negative. When a process starts, the frame of its entry function holds the argument words from slot 0 upward and zero in every other slot. A zero slot is the integer zero or the null reference, and three zero slots are an empty view. What a frame created by a call holds outside its arguments is settled with the frame record (section 20).
+
+The instruction set is defined once, in the Strata specification `spec/isa`, which lists each opcode's number, mnemonic, operand form, the fuel cost of each of its paths, and whether it is a collection point. Today it holds the sixteen instructions of the first interpreter slice. Each later family enters the table in the change that implements it, specification first. The interpreter's dispatch enumeration, the compiler's encoder, the disassembler and the verifier's decoder are all generated from that table, and each of the four is exhaustive over the generated enumeration: a build in which one of them lacks an instruction of the table fails. The table therefore never lists an instruction that one of them cannot handle. The encoding is versioned with the compiler and is frozen only at the 0.1 release.
 
 ### Call and return
 
@@ -617,6 +619,44 @@ The engine can pause a process at any step boundary (section 11). At every step 
 
 `CALL` and `RET` are atomic steps, so a call has exactly two observable states. Before it, the caller is at the call instruction and still owns the argument slots. After it, the callee's frame exists with its arguments in place, its environment in the hidden slot, and the caller's frame record holding the continuation PC. The caller's result slots are dead until `RET` has written them. Root maps of suspended callers are keyed by that continuation PC (section 6).
 
+### Execution contract
+
+The interpreter runs admitted code only. Code reaches it through one type that only admission constructs: the verifier in the interpreter's own tests, and on a device the loader, for an image the catalog lists (section 10). Admission establishes once everything a step relies on: every PC that execution can reach is an instruction start, every operand lies inside the frame, and no path leaves the code. A step therefore checks only what depends on data.
+
+The contract below is complete for the bring-up slice. Later instruction families add to the saved state and to the results, for example a process that waits or one that is collecting, each at its gate. They keep its rule: there is one pending step, and it runs only when its whole cost has been paid.
+
+```text
+interpret(process, quantum) -> (result, left)      // 0 <= left <= quantum
+    left = quantum
+    if the process has ended: return (its result, left)
+    loop:
+        c = cost of the instruction at the PC      // the pending step; from the opcode table
+        if c > left: return (out of fuel, needed = c, left)
+        left -= c
+        run the instruction:
+            it faults with f  -> the process ends;  return (faulted f, left)
+            HALT A            -> the process ends;  return (halted with slot A, left)
+            YIELD             -> the PC advances;   return (yielded, left)
+            any other         -> it commits, and the PC advances or branches
+```
+
+The interpreter is a function of the saved state of the process and of the quantum, and has no other input. In the slice the saved state is the PC, the slots, the region marks and whether the process is ready or has ended, and every call returns one of four results.
+
+| Result | When | The process afterwards |
+|---|---|---|
+| Out of fuel, with the fuel needed | The pending step costs more than the fuel that is left | Ready, and exactly as the last committed step left it. The fuel needed is the cost of the pending step, from 1 to `MAXSTEP`. |
+| Yielded | A `YIELD` committed | Ready, with the PC after the `YIELD` |
+| Halted, with a value | A `HALT` committed | Ended |
+| Faulted, with the fault | The pending step was paid for and could not commit | Ended. The PC stays at the faulting instruction, and the slots and regions are as they were before it. |
+
+- **A quantum too small is not a separate result.** It is the out-of-fuel result of a call that spent nothing. The process is unchanged, bit for bit, and the caller learns how much the pending step needs. A quantum of zero is allowed and asks exactly that question.
+- **A fault is paid for.** The step's cost is taken before the step can fault, so a fault is never reported from a quantum that could not have run the step, and it falls at the same fuel count however the fuel is divided.
+- **No fuel is kept between calls.** What a call leaves unspent goes back to the caller. Two quanta of one fuel do not run a step that costs two.
+- **Resuming is calling again.** There is no resume operation, and a quantum, a turn or a host grant leaves no trace in the process. A process that has ended returns the same result to every later call, which spends nothing.
+- **Unsupported is a refusal, not a result.** An opcode that the table does not define is refused at admission as `undefined_opcode` and never reaches the interpreter. The table in turn never lists an instruction that the interpreter does not implement ("A slot machine" above), so no call meets an instruction it cannot run.
+
+No instruction of the slice takes anything from outside the process. It follows that the state of a process is a function of what it started with (its code, its arguments and the bytes its views reach) and of the fuel it has spent. The steps a process commits under any sequence of quanta are a prefix of the one sequence of steps it commits when run without interruption, in the same order, and two runs that have spent the same fuel are in the same state. A call whose quantum is at least the fuel needed runs at least one step, so a sequence of quanta that keeps offering `MAXSTEP` reaches every step of the run. A harness pauses a process at every step boundary by giving each call exactly the fuel the previous call reported as needed; that is a sequence of quanta, not a mode of the interpreter.
+
 ### Bring-up instruction slice
 
 The first word of an instruction is `(op << 8) | (A << 4) | B`. Opcodes are in hex. A trailing `k` is one more 16-bit code unit and `s` is its signed reading. Slots are numbered from zero. Unused nibbles and reserved bits must be zero. A destination is written only after all sources are read. Costs are those of cost profile 1 and are independent of elapsed cycles.
@@ -630,17 +670,42 @@ The first word of an instruction is `(op << 8) | (A << 4) | B`. Opcodes are in h
 | 04 | SUB A,B | A ← A − B modulo 2³² | 1 |
 | 05 | JNZ A,s | If u32 A ≠ 0, jump by s | 1 |
 | 06 | JMP s | Unconditional branch | 1 |
-| 07 | HALT A | Test harness only: return u32 A | 1 |
-| 08 | YIELD | Advance, then end the turn. The process stays ready and the unspent credit returns to its app. | 1 |
-| 09 | ENTER k | Push a region ceiling of k bytes | 2 |
-| 0A | LEAVE | Restore the previous bump offset | 2 |
-| 0B | GET8 A,B,k | Load byte k of checked byte view B into u32 A, fault on bounds | 2 |
+| 07 | HALT A | Test harness only: end the process with the result u32 A | 1 |
+| 08 | YIELD | Advance, then end the call of the interpreter and with it the turn. The process stays ready and the unspent credit returns to its app. | 1 |
+| 09 | ENTER k | Open a region with a ceiling of k bytes above the bump offset. `RegionLimit` fault if every region mark is in use. | 2 |
+| 0A | LEAVE | Close the innermost region: restore the bump offset and the ceiling. `RegionLimit` fault if the function has no region open. | 2 |
+| 0B | GET8 A,B,k | Load byte k of the byte view in slots B to B+2 into u32 A. `Bounds` fault if the view has no byte k. | 2 |
 | 0C | EQ A,B | A ← 1 if u32 A equals u32 B, otherwise 0 | 1 |
 | 0D | AND A,B | Bitwise conjunction into A | 1 |
 | 0E | SHR A,k | A ← A shifted right by k, filling with zeros. k is a trailing unit below 32, and the verifier rejects a larger one. | 1 |
 | 0F | OR A,B | Bitwise disjunction into A | 1 |
 
-Branch offsets are signed deltas in code units from the end of the instruction. `HALT` cannot appear in an installed app. The `WIDE` prefix is the unit `FF AB`, whose A and B nibbles are the high nibbles of the following instruction's operands. Double prefixes, redundant prefixes and branches that land between a prefix and its instruction are rejected. A branch to a prefixed instruction targets the prefix. Every branch target is the start of an instruction, and the position just past the last instruction is not one. `HALT` is the only test-only opcode outside the range 70–7F. Every instruction of this slice has a single path and so a single cost. An unconditional loop is legal because every executed instruction costs positive fuel.
+**Encoding.** Branch offsets are signed deltas in code units from the end of the instruction. `WIDE` is the only prefix. It is the unit `FF AB`, whose A and B nibbles are the high nibbles of the following instruction's operands, so an operand is an index from 0 to 255. A prefix and the instruction after it are one instruction and one step: it starts at the prefix, its length counts the prefix, its cost is the instruction's, and a branch to it targets the prefix. Every instruction has exactly one encoding. It carries a prefix exactly when one of its operands is above 15, so a prefix whose nibbles are both zero is rejected as redundant, and a prefix nibble for an operand the instruction does not have is rejected like any other nonzero unused field. Every branch target is the start of an instruction, and the position just past the last instruction is not one.
+
+**Admission.** Code is admitted for a test or for an app, with a slot count and a sequence of code units. `HALT` cannot appear in an installed app, and it is the only test-only opcode outside the range 70–7F. The verifier (section 10) makes one pass over the units in order, ignoring control flow, and decodes one instruction after another; that pass fixes the instruction starts. A second pass checks every branch and every fall-through, including those of unreachable code. Code is refused for the first rule that fails: at the lowest PC of the first pass, in the order of the table, or else at the lowest PC of the second. The PC reported is that of the instruction, which is its prefix when it has one. Bounds are checked by subtraction and a branch target is computed without wrapping.
+
+| Rule | Code is refused when |
+|---|---|
+| `slot_count_out_of_range` | The function declares no slot, or more than 256 |
+| `empty_code` | The function has no code unit |
+| `prefix_without_instruction` | A prefix is the last unit |
+| `double_prefix` | A prefix follows a prefix |
+| `redundant_prefix` | Both nibbles of a prefix are zero |
+| `undefined_opcode` | The opcode is not in the table |
+| `reserved_a_nonzero`, `reserved_b_nonzero` | An operand field that the instruction does not use is not zero, the prefix nibble included |
+| `truncated_instruction` | The trailing unit is missing |
+| `slot_out_of_frame` | A slot of an operand lies outside the frame |
+| `shift_amount_not_below_32` | `SHR` has a k of 32 or more |
+| `test_only_in_app` | A test-only instruction appears in an app |
+| `branch_between_prefix_and_instruction` | A branch lands on the instruction word that follows a prefix |
+| `branch_target_not_start` | A branch lands anywhere else that is not an instruction start: inside an instruction, before the first unit, or at or past the end of the code |
+| `runs_off_end` | The last instruction can fall through. Only `JMP` and `HALT` cannot. |
+
+Every instruction of this slice has a single path and so a single cost, which a step that faults pays too. An unconditional loop is legal because every executed instruction costs positive fuel.
+
+**Regions and views.** A process starts with no region open, a bump offset of zero and a ceiling equal to its scratch reservation. `ENTER k` takes one of the process's region marks, saves the bump offset and the ceiling in it, and sets the ceiling to the smaller of the old ceiling and the bump offset plus k, where k is a u16 count of bytes. `LEAVE` restores both from the innermost mark and frees the mark. Both ends of the mark stack are `RegionLimit` faults: an `ENTER` when every mark is in use, and a `LEAVE` when the function has no region open, which compiled code never executes. No instruction of the slice allocates, so the bump offset does not move.
+
+`GET8` reads its view as owner, bit offset and bit length in three consecutive slots (section 6). The view has a byte k when its bit offset is a multiple of eight, 8k + 8 is at most its bit length, and the owner holds a byte at index offset / 8 + k. The interpreter reaches the bytes of an owner through one function, which returns the bytes and their count, or nothing for a word that is not a reference to a byte object. No value of the three slots can therefore make `GET8` read outside an object, and the view of three zero slots has no byte.
 
 ### Golden test · sum down from three
 
@@ -654,7 +719,7 @@ Branch offsets are signed deltas in code units from the end of the instruction. 
 | 8 | `0500 FFFC` | JNZ r0,−4 | next PC = 6 |
 | 10 | `0710` | HALT r1 | reached once, with r0 = 0 and r1 = 6; returns 6 |
 
-The program is eleven units, 22 bytes. Three loads, nine loop instructions and the halt cost 13 fuel. Run through the interpreter with quanta of four fuel, it stops with the next PC at 7, 8 and 10, and a final quantum of one completes it. The conformance test checks the exact trace, every quantum size from 1 to 16 and the little-endian byte representation. The final state must be identical for every way of partitioning the fuel. This test drives the interpreter directly. Section 11 defines how the engine treats host grants.
+The program is eleven units, 22 bytes. Three loads, nine loop instructions and the halt cost 13 fuel. Run through the interpreter with quanta of four fuel, it stops with the next PC at 7, 8 and 10, each time out of fuel with one fuel needed, and a final quantum of one completes it. The conformance test checks the exact trace, every quantum size from 1 to 16 and the little-endian byte representation. The final state must be identical for every way of partitioning the fuel. This test drives the interpreter directly. Section 11 defines how the engine treats host grants.
 
 ### Instruction families
 
@@ -707,7 +772,7 @@ Code offsets count code units from the start of the code section. Static tables 
 
 Two checks exist and they do different jobs.
 
-**The verifier** is a C11 library, independent of the OCaml compiler. It decodes an image and checks structure: instruction boundaries, branch targets, fall-through, slot indices against each function's frame, table IDs, shape sizes, root map placement and stack maxima. It first builds an instruction-start map and then checks every control-flow edge, including those of unreachable code. `smlmc` runs it on every image it emits. Because it is plain C it can also be linked into firmware; that is optional in 0.1.
+**The verifier** is a C11 library, independent of the OCaml compiler. It decodes an image and checks structure: instruction boundaries, branch targets, fall-through, the slots of every operand against its function's frame, table IDs, shape sizes, root map placement and stack maxima. Section 9 lists the rules for code, each with its name, and a refusal names the rule and the PC. It first builds an instruction-start map and then checks every control-flow edge, including those of unreachable code. `smlmc` runs it on every image it emits. Because it is plain C it can also be linked into firmware; that is optional in 0.1.
 
 **The loader** always runs on the device. It checks the magic, version, features, sizes, section table, CRC, cost profile and import ABI, compares the requested quotas with policy, and resolves imports. It rejects an image that the firmware catalog does not list. The catalog is generated at build time and records each verified image's length and digest. Execute-in-place storage that is writable or replaceable without platform integrity guarantees is rejected. A CRC alone never authorizes execution.
 
@@ -733,18 +798,21 @@ The design keeps three ideas apart. Resumability and collection are instruction 
 run_turn(process, credit):                     // credit >= MAXSTEP when a turn is dispatched
     while process is runnable:
         quantum = min(credit, POLL)            // POLL = 32, MAXSTEP = 16
-        left = interpret(process, quantum)     // runs steps while cost(next step) <= left
+        result, left = interpret(process, quantum)   // runs steps while cost(next step) <= left
         credit -= quantum - left
+        if result is not out of fuel: break    // the process yielded or has ended
         if stop requested or process canceled: break
-        if left == quantum: break              // the next step does not fit in the credit
+        if result.needed > credit: break       // the next step does not fit in the credit
     return credit
 ```
 
+- Three amounts of fuel are kept apart. A *grant* is what the host passes to `smlm_run`. A *credit* is what a turn holds. The fuel handed to one call of `interpret` is that call's *quantum*, which is never more than the credit, `POLL` or what remains of the grant. The interpreter knows only its quantum, and section 9 gives its contract: its results, and the fuel needed that it reports when the next step does not fit.
+
 - The complete charge for a step is taken before any observable effect. A step costs between 1 and `MAXSTEP` = 16 fuel. The cost of a step is known from its operands or from a bounded scan, before the step begins.
 - The stop poll costs nothing per instruction: the interpreter is simply given at most `POLL` fuel at a time, and the check happens when that runs out. The distance between polls is at most `POLL` fuel on every path, with no reliance on where branches or calls fall. The bound is for bytecode steps. Service work is done in bounded tranches, and an import has a declared maximum duration.
-- A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. Within a turn, with the observations and the pending step costs fixed, where the quanta fall does not change the committed prefix: a turn that is cut off and resumed commits the steps of an uncut one, in the same order. A cutoff that observes something can change what follows (next subsection). At most `MAXSTEP` − 1 fuel is left unspent.
+- A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. A `YIELD` ends it as well, and so does the end of the process; neither depends on where the quanta fall. Within a turn, with the observations and the pending step costs fixed, where the quanta fall does not change the committed prefix: a turn that is cut off and resumed commits the steps of an uncut one, in the same order. A cutoff that observes something can change what follows (next subsection). At most `MAXSTEP` − 1 fuel is left unspent.
 - The engine gives `run_turn` the smaller of the turn's credit and what remains of the host's grant, and keeps the rest of the turn.
-- `spent + remaining = grant` always holds, including on faults. A grant smaller than `MAXSTEP` may make no progress, and the engine then returns the amount it needs. Budgets cannot wrap into credit. Lifetime statistics saturate at 64 bits.
+- `spent + remaining = grant` always holds, including on faults. A grant smaller than `MAXSTEP` may make no progress, and the engine then returns the amount it needs. For a step that does not fit, that amount starts from the fuel needed that the interpreter reports; the scheduling gate settles the rest (section 20). Budgets cannot wrap into credit. Lifetime statistics saturate at 64 bits.
 - The stop flag is set by `smlm_request_stop` from any context and is cleared only by the host thread before it calls `smlm_run`. A request made while the engine runs is therefore never lost.
 - The engine reads the clock when it is entered and between turns. A deadline that falls inside a turn, such as a loan's, is signaled by a host timer that sets the stop flag, and the engine reads the clock when a stop poll finds the flag set.
 - A resumable step stores its progress after each commit. A write that was submitted is never repeated because fuel ran out.
