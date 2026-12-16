@@ -139,7 +139,7 @@ Fuel is charged per the cost profile of section 11. A message is copied twice: t
 
 ## Alternatives considered
 
-Gate G6 makes the decisions below, before M8. Adjacent gates decide the edges: G2 who pays for clearing, marks and cleanup, and the halt's tranches ([decision record](../gates/g2-engine-ports-scheduling.md)); G3 the entry frame and clearing at every start ([record](../gates/g3-memory-abi-calls.md)); G5 the `local` message parameter and non-sendable capabilities ([section 5](05-regions-and-locality.md)); G9 the range test of a view in the sizing walk ([section 7](07-binary-data.md), "Two bounds"); G7b, G8a and G8b the parts under "Risks and open questions".
+Gate G6 makes the decisions below, before M8. Adjacent gates decide the edges: G2 who pays for clearing, marks and cleanup, and the halt's tranches ([section 11](11-fuel-and-scheduling.md), "Alternatives considered"); G3 the entry frame and clearing at every start ([record](../gates/g3-memory-abi-calls.md)); G5 the `local` message parameter and non-sendable capabilities ([section 5](05-regions-and-locality.md)); G9 the range test of a view in the sizing walk ([section 7](07-binary-data.md), "Two bounds"); G7b, G8a and G8b the parts under "Risks and open questions".
 
 **Wire form and schema**
 

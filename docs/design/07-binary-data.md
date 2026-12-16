@@ -202,7 +202,7 @@ The least possible is one read per field that has a value and one copy per byte,
 
 ## Alternatives considered
 
-Gate G9 makes the decisions below, before M7. Adjacent gates decide the edges: G1 the per-load rule of `GET8` that every binary load shares ([decision record](../gates/g1-execution-contract.md)); G3 the scoped call and its closing instruction ([record](../gates/g3-memory-abi-calls.md)); G5 the writer as a `local` capability and the global result of a callback ([record](../gates/g5-locality.md)); G4, G6 and G7b the parts under "Risks and open questions". The owner has decided that a builder's operands may be any expression, that a size uses `+`, `-`, `*`, `div` and `mod` on `int` with no call and no conversion, and that a builder reaches a region only through a build function (section 20, Decisions recorded).
+Gate G9 makes the decisions below, before M7. Adjacent gates decide the edges: G1 the per-load rule of `GET8` that every binary load shares ([decision record](../gates/g1-execution-contract.md)); G3 the scoped call and its closing instruction ([record](../gates/g3-memory-abi-calls.md)); G5 the writer as a `local` capability and the global result of a callback ([section 5](05-regions-and-locality.md)); G4, G6 and G7b the parts under "Risks and open questions". The owner has decided that a builder's operands may be any expression, that a size uses `+`, `-`, `*`, `div` and `mod` on `int` with no call and no conversion, and that a builder reaches a region only through a build function (section 20, Decisions recorded).
 
 **Parsing**
 
