@@ -76,7 +76,17 @@ M0 in progress (repo + skeletons). Today:
   generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
-  of `spec/isa`, the two start rules, GET8's null owner),
+  of `spec/isa`, the two start rules, GET8's null owner;
+  `test_schedules.c` = M1.4: the fuel contract under quanta, G1 note's
+  interpreter rows (single step + table costs, below-cost calls,
+  random programs under random quanta vs a single-step reference
+  process, GET8 edits, hostile owner; expected-call tables =
+  `case_run_t`); seeded failures = edited programs or adapters
+  (`interp_t`) around `smlm_interpret`, never runtime options; code
+  admitted only by `open_process()` = the place M1.6 extends for
+  advances on/off; M1.7 dispatch builds rerun it unchanged; random
+  tests = seeds 1-2000, failure prints its seed, `SMLM_SEED=<n>` reruns
+  one),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format + schedule in header; admits, then runs function 0 under the
   input's quanta beside a reference process given the same fuel at once;

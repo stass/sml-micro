@@ -1,0 +1,13 @@
+item(id: :schedule_tests_soak, title: "make soak does not run the random schedule tests over many seeds", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :wide_sweep_by_hand, claim: "Running test_equal_prefixes and test_hostile_owner of runtime/test/test_schedules.c over 300,000 seeds finds a failure the gate's 2,000 miss",
+    verdict: :refuted, evidence: "300,000 seeds of each by hand (SEEDS edited, plain build, Mac), 8 s, no failure").
+  body(text: """
+    runtime/test/test_schedules.c runs its random programs and schedules over the fixed seeds 1
+    to 2,000 in make check and make gate (about 3 s under ASan and UBSan), and SMLM_SEED=<n>
+    reruns one seed. CLAUDE.md wants make soak to run random tests long; make soak has no suite
+    yet. Wanted with the first soak suite: a seed range the soak run passes to test_schedules
+    (each failing seed printed, reproduced with SMLM_SEED and pinned as a regression), beside the
+    fuzz targets of fuzz_engine_for_soak and asm_dis_fuzz_soak.
+    """).
+}

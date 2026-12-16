@@ -16,6 +16,7 @@ item(id: :plan_wording_after_g1, title: "Plan wording M1 needs after G1's second
     The M1.1 and M1.5 rows take the note's wording with the commit that builds them, and the
     M1.2 rows took it when M1.2 was split (start rules, sixteen marks, an opaque process, the
     object bound at the start); design section 9 "A slot machine" states the cost-constant
-    sentence with M1.2c; the rest remains.
+    sentence with M1.2c; the M1.4 row took it with the commit that built M1.4; the rest
+    remains.
     """).
 }
