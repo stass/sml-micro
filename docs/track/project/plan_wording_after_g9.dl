@@ -1,0 +1,8 @@
+item(id: :plan_wording_after_g9, title: "The plan's G9 row and M7 items name less than the gate settles", severity: :low) {
+  needs(on: :g9_binary_data_writers).
+  tag(name: :design).
+  body(text: """
+    Reword the G9 row and M7.1, M7.4, M7.5 and M7.7 after the owner accepts docs/gates/g9-binary-data-writers.md: the legal term
+    and format table, the work bound per step, the writer invariants, the view tests.
+    """).
+}

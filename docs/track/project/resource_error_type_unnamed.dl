@@ -5,4 +5,5 @@ item(id: :resource_error_type_unnamed, title: "Design section 4 gives the resour
     no type; the G9 note writes error as a stand-in in the types of Buffer.buildInto and of a
     writer callback. Settled when section 4 names the type and the note and section 7 use it.
     """).
+  closed(as: :done, note: "G9 follows section 12's per-operation error datatypes and names Buffer.buildError.").
 }

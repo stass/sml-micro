@@ -7,4 +7,5 @@ item(id: :bounds_fault_row_builders, title: "The Bounds row of the fault table d
     describes Bounds without builders. Settled by one clause in that row once the owner accepts
     the note.
     """).
+  closed(as: :done, note: "The revised G9 names the builder checks in section 4's Bounds row.").
 }

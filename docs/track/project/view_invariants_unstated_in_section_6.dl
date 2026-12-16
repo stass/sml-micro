@@ -1,0 +1,8 @@
+item(id: :view_invariants_unstated_in_section_6, title: "Section 6 does not state two view invariants that section 7 relies on", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :design).
+  body(text: """
+    A view lies inside its owner, and a bytes value lies on its owner's byte boundaries. G9 relies
+    on both (docs/gates/g9-binary-data-writers.md); G4 states them where section 6 defines views.
+    """).
+}

@@ -1,0 +1,8 @@
+item(id: :transport_reassembly_bound_for_need, title: "A transport must bound reassembly before waiting on Need", severity: :medium) {
+  needs(on: :g7b_asynchronous_ownership).
+  body(text: """
+    A parser's Need can name billions of bits (docs/gates/g9-binary-data-writers.md). The transport compares it with a declared
+    longest frame before reserving or waiting, and discards or resynchronizes within a bound;
+    repeated parsing is charged to the receiving app.
+    """).
+}

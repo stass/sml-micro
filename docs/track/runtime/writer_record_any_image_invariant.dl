@@ -1,0 +1,12 @@
+item(id: :writer_record_any_image_invariant, title: "The writer record must keep G9's invariants for any admitted image", severity: :high) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :security).
+  body(text: """
+    docs/gates/g9-binary-data-writers.md states three properties that hold for every admitted image, not only for compiled
+    programs: a writer's count only covers bytes written by appends that succeeded, and so on.
+    G3, G4 and M7.5 must give the writer record and the builder instructions a representation that
+    keeps them: one defined outcome for every departure from the compiler's instruction sequence,
+    negative verifier cases for bypassed checks and bad continuation state, and an append stopped
+    at every chunk. A count over unwritten bytes would disclose earlier contents of the block.
+    """).
+}

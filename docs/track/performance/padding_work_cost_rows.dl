@@ -1,0 +1,8 @@
+item(id: :padding_work_cost_rows, title: "The cost profile has no rows for padding scans and zero fills", severity: :low) {
+  needs(on: :g2_engine_ports_scheduling).
+  tag(name: :design).
+  body(text: """
+    G9 runs padding scans and zero fills in charged chunks of at most 64 bytes (docs/gates/g9-binary-data-writers.md); section
+    11's cost profile names only bulk movement. G2 and M7.5 add the rows.
+    """).
+}

@@ -1,0 +1,8 @@
+item(id: :loan_expired_row_names_loans_only, title: "Section 4's LoanExpired row omits writers", severity: :low) {
+  needs(on: :g7b_asynchronous_ownership).
+  tag(name: :design).
+  body(text: """
+    A writer used after its scope faults LoanExpired (sections 7 and 13), but section 4's row names
+    loans only. G7b rewords it.
+    """).
+}

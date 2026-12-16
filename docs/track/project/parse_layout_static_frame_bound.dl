@@ -1,0 +1,8 @@
+item(id: :parse_layout_static_frame_bound, title: "A parse layout with max on every size has a compile-time longest frame", severity: :low) {
+  idea(name: :static_longest_frame, claim: "Most transport layouts put max on every size, so the compiler can give the longest frame and the transport's reassembly bound needs no declaration; counting M9b corpus layouts without max settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Would remove the declared reassembly bound of transport_reassembly_bound_for_need for most
+    layouts.
+    """).
+}

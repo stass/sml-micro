@@ -1,0 +1,9 @@
+item(id: :writer_escape_through_callback_error, title: "G5 owes negative cases for a writer escaping through a callback's error", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :spec).
+  body(text: """
+    fn w => Err w, and an error holding a closure over w, must be rejected; the rule that a
+    scoped callback's result is global already rejects both (docs/gates/g9-binary-data-writers.md). spec/locality gains both
+    cases, with both writer representations.
+    """).
+}
