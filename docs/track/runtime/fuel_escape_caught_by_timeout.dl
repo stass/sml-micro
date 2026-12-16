@@ -1,4 +1,5 @@
 item(id: :fuel_escape_caught_by_timeout, title: "A run that escapes its fuel is caught only by the ctest timeout", severity: :medium) {
+  closed(as: :done, note: "Every test call of the interpreter goes through smlm_watched_interpret (runtime/test/support.h): a SIGVTALRM timer of the program's CPU time ticks every second, and a call still running with no call begun since the previous tick aborts, naming the test, seed, strategy, charging setting and call. M1.7's seeded failure re-planted (tail step functions hand JMP and JNZ to the next step of the same table, skipping the check point): test_schedules aborts after 2.0 s with \"watchdog: isa/jump_forward_after_jmp/jmps: call 2 under the tail strategy with block charging on has run for a second of CPU time without returning\", and test_equal_prefixes with SMLM_SEED=19 with \"equal prefixes, seed 19: call 2 under the tail strategy ... rerun with SMLM_SEED=19\".").
   body(text: """
     M1.7's seeded failure "the tail strategy's hand-off after a branch skips the check point" made
     test_schedules loop forever: the paid loop ran free and only ctest's 120 s timeout ended it. A

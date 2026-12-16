@@ -1,0 +1,11 @@
+item(id: :fuzz_replay_names_no_input, title: "A failure while test_fuzz_admission replays a finding does not name the finding", severity: :low) {
+  body(text: """
+    test_fuzz_admission replays the committed findings of runtime/test/fuzz/admission/ through
+    smlm_fuzz_admission without printing which file it is on, and the fuzz target names its
+    calls for the watchdog only as "a fuzz input under its schedule" (fuzz_admission.c,
+    scheduled_watch). A broken promise or a watchdog abort during the replay then says what
+    broke but not which finding broke it; rerunning each file by hand finds it. Print the file
+    name before each replay, or pass it to the target for its watch. Review of the change that
+    added the watchdog (support.h).
+    """).
+}

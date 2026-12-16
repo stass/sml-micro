@@ -1,15 +1,16 @@
 item(id: :runtime_test_support_module, title: "Runtime test helpers are copied across files", severity: :low) {
   tag(name: :simplify).
   body(text: """
-    vector_named (3 copies), out_of_memory and edit_unit (2 each), observe/same_state/same_end
-    (test_schedules.c and fuzz_admission.c), and two single-step reference runners. Move them into
-    one test-support source linked like smlm_unit. runtime/test/modes.{h,c}, in smlm_unit,
-    is the start of it: the modes every interpreter suite runs under and the interpreter as
-    the suites call it. Drift review of ccae9a0^..master,
-    records:reviews/2026-12-16-opus-drift-review-1.md.
-    Simplicity review at the M1 exit: also the strategy inventory and saved-state comparison
-    shared with the fuzz target (fuzz_reference_once_per_input). Simplicity review at the M1 exit:
-    records:reviews/2026-12-16-opus-simplicity-m1.md and
+    runtime/test/support.{h,c} (lib smlm_support, linked by smlm_unit, the suites and the fuzz
+    target) holds what the interpreter's tests and the fuzz target share: the strategy list, the
+    modes, the answer and saved-state comparisons (observe, same_state, same_end) and the watched
+    call of the interpreter. Still copied: vector_named (test_admission.c and test_process.c over
+    the admission vectors, test_schedules.c over the process vectors), out_of_memory
+    (test_process.c, test_schedules.c) and edit_unit (test_process.c, test_schedules.c, with
+    different contracts). The two reference runners differ by purpose and stay: the single-step
+    stepper of test_schedules.c and the all-fuel replay across yields of fuzz_admission.c.
+    Drift review of ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
+    Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
 }

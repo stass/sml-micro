@@ -20,10 +20,11 @@
  * a sanitizer report, and is filled with a pattern before the start, so a
  * word the start fails to clear shows.
  *
- * Every test runs under each dispatch strategy, with block fuel charging
- * off and on (modes.h; design section 9, "The off switch"): lend() admits
- * the code with advances when block_charging is set, and the model's calls
- * are the same in every mode.
+ * The tests that interpret code run in each mode, each dispatch strategy
+ * with block fuel charging off and on (modes.h; design section 9, "The off
+ * switch"): lend() admits the code with advances when the mode has block
+ * charging on, and the model's calls are the same in every mode.  The
+ * start's rules, which interpret no code, and the seeded failure run once.
  */
 
 #include <stdbool.h>
@@ -48,13 +49,11 @@
 #define	PATTERN		0xA5
 #define	PATTERN_WORD	0xA5A5A5A5u
 
-/* Whether lend() admits code with advances; main() sets it. */
-static bool	block_charging;
-
 /*
  * A process and the storage lent to it: the admitted code with its storage
  * and its advances (NULL when block charging is off), the process storage,
- * and a stack of stack_words words.
+ * and a stack of stack_words words; watch holds the mode it was lent in
+ * and names its calls for the watchdog (support.h).
  */
 typedef struct lent lent_t;
 
@@ -66,6 +65,7 @@ struct lent {
 	smlm_process_t		*process;
 	uint32_t		*stack;
 	uint32_t		 stack_words;
+	smlm_watch_t		 watch;
 };
 
 static void
@@ -112,8 +112,9 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 	if (scratch == NULL)
 		out_of_memory();
 	count = smlm_admission_advance_count(v->code_bytes);
+	out->watch = (smlm_watch_t){ .what = v->name, .mode = smlm_mode() };
 	out->advances = NULL;
-	if (block_charging) {
+	if (out->watch.mode.block_charging) {
 		out->advances = malloc(count * sizeof(*out->advances) +
 		    (count == 0));
 		if (out->advances == NULL)
@@ -436,7 +437,9 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	spent = 0;
 	for (i = 0; i < schedule->count && i < r->call_count; i++) {
 		quantum = schedule->quanta[i];
-		got = smlm_modes_interpret(l.process, smlm_fuel(quantum));
+		l.watch.call = (uint32_t)i;
+		got = smlm_watched_interpret(&l.watch, l.process,
+		    smlm_fuel(quantum));
 		if (got.left.raw > quantum)
 			break;
 		spent += quantum - got.left.raw;
@@ -591,7 +594,8 @@ test_get8_bounds(smlm_unit_t *unit)
 		/* A stack of the frame's five slots, r0 to r4. */
 		lend(&edited, 5, &l);
 		SMLM_CHECK_EQ(unit, start(&l, 0, 0, &object), SMLM_STARTED);
-		got = smlm_modes_interpret(l.process, smlm_fuel(64));
+		got = smlm_watched_interpret(&l.watch, l.process,
+		    smlm_fuel(64));
 		if (got.result != edits[i].result || got.left.raw !=
 		    edits[i].left || smlm_process_pc(l.process).raw !=
 		    edits[i].pc || (got.result == SMLM_ISA_RESULT_HALTED ?
@@ -604,11 +608,16 @@ test_get8_bounds(smlm_unit_t *unit)
 	}
 }
 
-static const smlm_unit_case_t cases[] = {
-	SMLM_UNIT_CASE(test_vectors),
+/* The cases that interpret code, run in each mode. */
+static const smlm_unit_case_t each_mode[] = {
 	SMLM_UNIT_CASE(test_runs),
-	SMLM_UNIT_CASE(test_runs_seed),
 	SMLM_UNIT_CASE(test_get8_bounds),
+};
+
+/* The start's rules and the seeded failure, run once. */
+static const smlm_unit_case_t once[] = {
+	SMLM_UNIT_CASE(test_vectors),
+	SMLM_UNIT_CASE(test_runs_seed),
 	SMLM_UNIT_CASE(test_entry_function_missing),
 	SMLM_UNIT_CASE(test_entry_frame_exceeds_stack),
 	SMLM_UNIT_CASE(test_region_state),
@@ -618,6 +627,7 @@ static const smlm_unit_case_t cases[] = {
 int
 main(int argc, char *argv[])
 {
-	return (smlm_modes_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
-	    argv, &block_charging));
+	return (smlm_modes_main(each_mode, sizeof(each_mode) /
+	    sizeof(each_mode[0]), once, sizeof(once) / sizeof(once[0]), argc,
+	    argv));
 }

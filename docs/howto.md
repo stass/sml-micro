@@ -103,17 +103,25 @@ M0 in progress (repo + skeletons). Today:
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one, default switch
   everywhere until B1.6) names as `smlm_interpret`; host test build
-  (`SMLM_EVERY_DISPATCH`) compiles all three + `smlm_interpret_by()`)
+  (`SMLM_EVERY_DISPATCH`, PRIVATE on `smlmicro` + each test target that
+  names a strategy, list at the end of `test/CMakeLists.txt`) compiles
+  all three + `smlm_interpret_by()`)
   + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
   flags, for negative compile tests); `CMakeLists.txt` runs
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
   interface lib `smlm_tables` carries include dir + dependency; Ruby
-  required for every build); `test/` hosted: `unit.{h,c}` runner +
-  `modes.{h,c}` (`smlm_modes_main()` runs a suite's cases under each
-  strategy w/ block charging off + on, six passes;
-  `smlm_modes_interpret()` = the interpreter as suites call it), each
+  required for every build); `test/` hosted: `support.{h,c}` (lib
+  `smlm_support`, shared by suites + fuzz target: strategy list,
+  `smlm_mode_t` = strategy x block charging, `smlm_mode_number()` the
+  six, `smlm_reference_mode` = switch w/o advances, answer + saved-state
+  comparisons, `smlm_watched_interpret()` = the one way tests call the
+  interpreter: CPU-time watchdog aborts a call after 1-2 s, naming
+  what/seed/mode/call) + `unit.{h,c}` runner + `modes.{h,c}`
+  (`smlm_modes_main()` takes two case lists: each-mode list run in all
+  six modes, once list run once in the first mode; `smlm_mode()` = the
+  mode being run), each
   `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
   opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
   generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
@@ -121,26 +129,32 @@ M0 in progress (repo + skeletons). Today:
   the pattern, advances = a forward sum per run;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
-  of `spec/isa`, the two start rules, GET8's null owner; `main()` runs
-  every case in the six modes (`modes.h`; `lend()`);
+  of `spec/isa`, the two start rules, GET8's null owner; calls + GET8 run
+  in each mode, start rules + seeded failure once (`modes.h`; `lend()`);
   `test_schedules.c` = M1.4: design 9's fuel contract under quanta
   (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
   process, GET8 edits, hostile owner; expected-call tables =
-  `case_run_t`); seeded failures = edited programs or adapters
-  (`interp_t`) around `smlm_interpret`, never runtime options; code
-  admitted only by `open_process()`, w/ advances when the mode sets
-  `block_charging`; `test_strategies_agree` = the three strategies call
-  by call on the random programs (`smlm_interpret_by`); block charging's own cases (counting
-  test, run that does not fit, fault in a run, advance past an entry)
-  + `check_work()` per reference call; random
-  tests = seeds 1-2000, failure prints its seed, `SMLM_SEED=<n>` reruns
-  one),
+  `case_run_t`); `lineup_t` = one process per mode under the same
+  quanta + one reference in `smlm_reference_mode` under the single-step
+  schedule; `lineup_call()` checks every call (answer = first process's,
+  fuel work = first of same charging, state = reference's at the fuel
+  spent), a failure = `breach_t` (promise + mode named); random
+  programs, expected-call cases, hostile owner, fault in a run =
+  lineups, run once; one-process tests run in each mode; seeded
+  failures = edited programs or adapters (`interp_t`) around
+  `smlm_watched_interpret`, never runtime options; code admitted only by
+  `open_process()`, w/ advances when its mode has block charging;
+  block charging's own cases (counting test, run that does not fit,
+  fault in a run, advance past an entry) + `check_work()` per call;
+  random tests = seeds 1-2000, failure prints its seed + mode,
+  `SMLM_SEED=<n>` reruns one),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format + schedule in header; admits, then runs function 0 under the
-  input's quanta beside a reference process given the same fuel at once;
-  scheduled run = code admitted w/ advances, under each strategy in
-  turn, reference = w/o (cross-mode check);
+  input's quanta, one process per strategy side by side (code w/
+  advances; compared call by call), then one reference process (code w/o
+  advances, reference mode) given their fuel in as few calls as its
+  yields allow (cross-mode check);
   promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
   (vectors as corpus w/ one schedule, reaching every call result;
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
@@ -242,8 +256,9 @@ Run from repo root.
   configure `runtime/` w/ `CC=` a clang w/ libFuzzer,
   `-DSMLM_HOST_TESTS=ON -DSMLM_SANITIZE=ON
   -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link`; build targets `smlmicro
-  smlm_fuzz_admission`; link `clang -fsanitize=fuzzer,address,undefined
-  test/libsmlm_fuzz_admission.a libsmlmicro.a`. Seeds = admission
+  smlm_support smlm_fuzz_admission`; link `clang
+  -fsanitize=fuzzer,address,undefined test/libsmlm_fuzz_admission.a
+  test/libsmlm_support.a libsmlmicro.a`. Seeds = admission
   vectors in the target's input format (no writer in tree yet). Crash ->
   minimize (`-minimize_crash=1`) -> `runtime/test/fuzz/admission/`.
 * Generated tables: each build regenerates its own on spec, generator or

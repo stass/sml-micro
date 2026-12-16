@@ -1,4 +1,5 @@
 item(id: :mode_independent_cases_run_six_times, title: "Tests that do not interpret code run under all six modes", severity: :low) {
+  closed(as: :done, note: "smlm_modes_main takes two lists: cases run in each mode and cases run once (in the first mode). Once: the lineup tests and the harness's seeded failures of test_schedules.c; test_process.c's start rules, test_vectors and seeded failure. test_hostile_owner runs once as a lineup, so its six modes cost one pass. test_process under ASan: 0.24 s before, 0.22 s after.").
   tag(name: :simplify).
   body(text: """
     Opus L2, Astra (what I would keep): smlm_modes_main runs every case six times, including

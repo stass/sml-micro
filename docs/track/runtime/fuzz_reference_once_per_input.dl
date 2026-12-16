@@ -1,4 +1,5 @@
 item(id: :fuzz_reference_once_per_input, title: "The fuzz target runs the same reference once per strategy", severity: :medium) {
+  closed(as: :done, note: "fuzz_admission.c runs the three strategies side by side on the code with advances, compares each call's answer, fuel work and saved state with the first, then replays their spent fuel once in the reference mode. Strategy list, modes and answer and saved-state comparisons come from runtime/test/support.{h,c} (lib smlm_support), shared with test_schedules.c. Exact-size allocations, both admission verdicts, the freed code copy and the bounded replay across yields stay. 60 s libFuzzer run: 545,077 inputs, no finding.").
   tag(name: :simplify).
   body(text: """
     Both reviews (Opus L9, Astra M8): fuzz_admission recreates its no-advances reference for each

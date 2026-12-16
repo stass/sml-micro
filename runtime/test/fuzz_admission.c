@@ -17,24 +17,26 @@
  * - the start: it starts function 0 on a stack of exactly its frame, and
  *   refuses code with no function 0 with entry_function_missing;
  * - every call: it leaves at most its quantum; its result agrees with the
- *   status; the PC is an instruction start of the entry function; out of
- *   fuel names the cost of the pending step, which is more than the fuel
- *   left;
+ *   status; the readers of the region marks agree with the depth; the PC is
+ *   an instruction start of the entry function; out of fuel names the cost
+ *   of the pending step, which is more than the fuel left;
+ * - the dispatch strategies (design section 9, "Dispatch strategies"): the
+ *   code admitted with advances runs under the schedule once for each,
+ *   side by side, and every call gives the same answer and fuel work under
+ *   each and leaves the same saved state, slots included;
  * - an ended process: a call returns the same end and spends nothing;
- * - the fuel a call spends, its quantum less the fuel it left: a second
- *   process of the same code, given the fuel the first spent under the
- *   schedule in as few calls as its yields allow, spends exactly that and
- *   stops in the same state, slots included.  The scheduled process runs
- *   the code admitted with advances, so with block charging on, and the
- *   second the code admitted without them, so the per-step path alone: the two
- *   modes must agree.  The scheduled process runs under each dispatch
- *   strategy in turn (design section 9, "Dispatch strategies"), and each
- *   must agree with the reference.
+ * - the fuel the scheduled runs spend, each call's quantum less the fuel
+ *   it left: one more process, of the code admitted without advances and
+ *   so in the reference mode of support.h, given that fuel in as few calls
+ *   as its yields allow, spends exactly that and stops in the same state,
+ *   slots included, and at the same end.  Block charging and the per-step
+ *   path must agree.
  *
  * Each process lives in allocations of exactly its size, so a read or write
  * outside its stack or storage is a sanitizer report, and it is started from
  * a copy of the admitted code in storage freed right after the start, so a
- * process that kept a pointer to it reads freed memory.
+ * process that kept a pointer to it reads freed memory.  Every call of the
+ * interpreter is watched (support.h).
  */
 
 #include <stdbool.h>
@@ -47,6 +49,7 @@
 #include "admission.h"
 #include "fuzz_admission.h"
 #include "interp.h"
+#include "support.h"
 #include "units.h"
 
 /* A process with the stack and the storage the target lends it. */
@@ -56,17 +59,6 @@ struct fuzz_process {
 	smlm_process_storage_t	*storage;
 	smlm_process_t		*process;
 	uint32_t		*stack;
-};
-
-/* The saved state of a process, as its readers give it. */
-typedef struct fuzz_state fuzz_state_t;
-
-struct fuzz_state {
-	smlm_region_state_t	marks[SMLM_ISA_REGION_MARKS];
-	smlm_region_state_t	region;
-	smlm_code_units_t	pc;
-	smlm_isa_status_t	status;
-	uint32_t		depth;
 };
 
 /* The schedule's bytes and their count. */
@@ -85,31 +77,26 @@ static void	 check_call(const smlm_code_t *code,
     const smlm_process_t *process, smlm_fuel_t given,
     const smlm_call_t *call);
 static uint8_t	*copy(const uint8_t *bytes, size_t n);
-static bool	 ended(const smlm_call_t *call);
 static bool	 instructions_hold(const smlm_code_t *code,
     const smlm_function_t *function, bool *starts);
 static smlm_start_outcome_t lend(fuzz_process_t *p, const smlm_code_t *code,
     const smlm_test_object_t *object, uint32_t words);
-static void	 observe(const smlm_process_t *process, fuzz_state_t *state);
 static smlm_fuel_t quantum(const fuzz_schedule_t *schedule, uint32_t call);
 static void	 release(fuzz_process_t *p);
 static void	 require(bool holds, const char *broken);
-static void	 run(const smlm_code_t *charged, const smlm_code_t *per_step,
-    const bool *starts, const fuzz_schedule_t *schedule,
-    const smlm_test_object_t *object, smlm_fuzz_report_t *report);
-static void	 run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
+static void	 run_entry_function(const smlm_code_t *charged,
     const smlm_code_t *per_step, const bool *starts,
     const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
     smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
     smlm_call_t *last);
-static uint32_t	 run_scheduled(smlm_dispatch_t dispatch,
-    const smlm_code_t *code, const smlm_function_t *entry, const bool *starts,
-    smlm_process_t *process, const fuzz_schedule_t *schedule,
-    smlm_fuzz_report_t *report, smlm_call_t *last);
-static bool	 same_end(const smlm_call_t *a, const smlm_call_t *b);
+static uint32_t	 run_scheduled(const smlm_code_t *code,
+    const smlm_function_t *entry, const bool *starts,
+    fuzz_process_t *scheduled, uint32_t words,
+    const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
+    smlm_call_t *last);
 static bool	 same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b);
-static bool	 same_state(const fuzz_state_t *a, const fuzz_state_t *b);
+static smlm_watch_t scheduled_watch(size_t i, uint32_t call);
 static bool	 walk_admitted(const smlm_code_t *code, bool *starts);
 
 /* The scratch size of every process, a number with no memory behind it. */
@@ -204,7 +191,8 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 			.count = (uint32_t)code_bytes,
 			.owner = SMLM_FUZZ_OWNER,
 		};
-		run(charged, code, starts, &schedule, &object, report);
+		run_entry_function(charged, code, starts, &schedule, &object,
+		    report);
 		free(starts);
 	}
 	free(advances);
@@ -351,71 +339,60 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 	return (true);
 }
 
-/* Runs the admitted code under each dispatch strategy (run_under). */
+/*
+ * Starts function 0 of the admitted code once for each dispatch strategy,
+ * from the code admitted with advances, and runs those processes side by
+ * side under the schedule (run_scheduled); then starts it once more, from
+ * the code admitted without them, as the reference that checks the fuel
+ * they spent.  All are given the same test byte object, whose bytes none
+ * writes, so that GET8 reads the same in each.
+ */
 static void
-run(const smlm_code_t *charged, const smlm_code_t *per_step,
+run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
     const bool *starts, const fuzz_schedule_t *schedule,
     const smlm_test_object_t *object, smlm_fuzz_report_t *report)
 {
-	static const smlm_dispatch_t strategies[] = {
-		SMLM_DISPATCH_SWITCH,
-		SMLM_DISPATCH_GOTO,
-		SMLM_DISPATCH_TAIL,
-	};
-	size_t i;
-
-	for (i = 0; i < sizeof(strategies) / sizeof(strategies[0]); i++)
-		run_under(strategies[i], charged, per_step, starts, schedule,
-		    object, report);
-}
-
-/*
- * Starts function 0 of the admitted code twice: once to run under the
- * schedule with the dispatch strategy dispatch, and once as the reference
- * that checks the fuel the first spent.  Both are given the same test byte
- * object, whose bytes neither writes, so that GET8 reads the same in both.
- */
-static void
-run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
-    const smlm_code_t *per_step, const bool *starts,
-    const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
-    smlm_fuzz_report_t *report)
-{
 	smlm_call_t last, reference_last;
 	smlm_function_t entry;
-	fuzz_state_t state, reference_state;
-	fuzz_process_t reference, scheduled;
+	fuzz_process_t reference, scheduled[SMLM_STRATEGIES];
 	uint32_t spent, words;
+	size_t i, started;
 	bool has_entry;
 
 	has_entry = smlm_code_function(per_step, smlm_function_id(0), &entry);
 	/* With no function 0 the start refuses before it looks at the stack. */
 	words = has_entry ? entry.last_slot.raw + 1 : 1;
-	report->start = lend(&scheduled, charged, object, words);
-	require(report->start == (has_entry ? SMLM_STARTED :
-	    SMLM_ENTRY_FUNCTION_MISSING), "the start broke its rules");
-	if (report->start != SMLM_STARTED) {
-		release(&scheduled);
-		return;
+	for (started = 0; started < SMLM_STRATEGIES; started++) {
+		report->start = lend(&scheduled[started], charged, object,
+		    words);
+		require(report->start == (has_entry ? SMLM_STARTED :
+		    SMLM_ENTRY_FUNCTION_MISSING), "the start broke its rules");
+		if (report->start != SMLM_STARTED) {
+			release(&scheduled[started]);
+			break;
+		}
 	}
-	require(lend(&reference, per_step, object, words) == SMLM_STARTED,
-	    "a second start of the same code was refused");
-
-	spent = run_scheduled(dispatch, charged, &entry, starts,
-	    scheduled.process, schedule, report, &last);
-	require(run_reference(reference.process, spent, &reference_last) ==
-	    spent, "the reference spent other fuel than the scheduled run");
-	observe(scheduled.process, &state);
-	observe(reference.process, &reference_state);
-	require(same_state(&state, &reference_state) &&
-	    bcmp(scheduled.stack, reference.stack,
-	    words * sizeof(*scheduled.stack)) == 0,
-	    "the reference stopped in another state than the scheduled run");
-	require(!ended(&last) || same_end(&last, &reference_last),
-	    "the reference ended otherwise than the scheduled run");
-
-	release(&reference);
-	release(&scheduled);
+	if (started == SMLM_STRATEGIES) {
+		require(lend(&reference, per_step, object, words) ==
+		    SMLM_STARTED,
+		    "a second start of the same code was refused");
+		spent = run_scheduled(charged, &entry, starts, scheduled, words,
+		    schedule, report, &last);
+		require(run_reference(reference.process, spent,
+		    &reference_last) == spent,
+		    "the reference spent other fuel than the scheduled runs");
+		require(smlm_same_state(scheduled[0].process,
+		    scheduled[0].stack, reference.process, reference.stack,
+		    words),
+		    "the reference stopped in another state than the scheduled "
+		    "runs");
+		require(!smlm_is_end(last.result) ||
+		    smlm_same_end(&last, &reference_last),
+		    "the reference ended otherwise than the scheduled runs");
+		release(&reference);
+	}
+	for (i = 0; i < started; i++)
+		release(&scheduled[i]);
 }
 
 /*
@@ -456,39 +433,76 @@ release(fuzz_process_t *p)
 }
 
 /*
- * Runs the process under the schedule, with the dispatch strategy
- * dispatch, until a call ends it or the calls run out, checking each call,
- * and a call more on an ended process.  Returns the fuel spent, with the
- * last call before the extra one in *last.
+ * Runs the processes of scheduled, one for each strategy in the order of
+ * smlm_strategies, side by side under the schedule until a call ends them
+ * or the calls run out: each call is made on each process with the same
+ * quantum and checked, and every process must give the first one's answer
+ * and fuel work and be in its saved state, words slots included.  After an
+ * end, a call more on each must return that end and spend nothing.  Returns
+ * the fuel spent, with the first process's last call before the extra one
+ * in *last.
  */
 static uint32_t
-run_scheduled(smlm_dispatch_t dispatch, const smlm_code_t *code,
-    const smlm_function_t *entry, const bool *starts, smlm_process_t *process,
+run_scheduled(const smlm_code_t *code, const smlm_function_t *entry,
+    const bool *starts, fuzz_process_t *scheduled, uint32_t words,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last)
 {
-	smlm_call_t again;
+	smlm_call_t again, got[SMLM_STRATEGIES];
+	smlm_watch_t watch;
 	smlm_fuel_t q;
 	uint32_t call, spent;
+	size_t i;
 
 	spent = 0;
 	for (call = 0; call < SMLM_FUZZ_MAX_CALLS; call++) {
 		q = quantum(schedule, call);
-		*last = smlm_interpret_by(dispatch, process, q);
-		check_call(code, entry, starts, process, q, last);
+		for (i = 0; i < SMLM_STRATEGIES; i++) {
+			watch = scheduled_watch(i, call);
+			got[i] = smlm_watched_interpret(&watch,
+			    scheduled[i].process, q);
+			check_call(code, entry, starts, scheduled[i].process, q,
+			    &got[i]);
+			require(smlm_same_answer(&got[i], &got[0]) &&
+			    smlm_same_work(&got[i], &got[0]),
+			    "the strategies answer differently");
+			require(smlm_same_state(scheduled[i].process,
+			    scheduled[i].stack, scheduled[0].process,
+			    scheduled[0].stack, words),
+			    "the strategies leave different saved states");
+		}
+		*last = got[0];
 		report->results[last->result] = true;
 		spent += q.raw - last->left.raw;
-		if (ended(last)) {
+		if (smlm_is_end(last->result)) {
 			q = quantum(schedule, call + 1);
-			again = smlm_interpret_by(dispatch, process, q);
-			require(same_end(&again, last) &&
-			    again.left.raw == q.raw,
-			    "a call on an ended process did not return its "
-			    "end or spent fuel");
+			for (i = 0; i < SMLM_STRATEGIES; i++) {
+				watch = scheduled_watch(i, call + 1);
+				again = smlm_watched_interpret(&watch,
+				    scheduled[i].process, q);
+				require(smlm_same_end(&again, last) &&
+				    again.left.raw == q.raw,
+				    "a call on an ended process did not return "
+				    "its end or spent fuel");
+			}
 			break;
 		}
 	}
 	return (spent);
+}
+
+/* What call number call of the scheduled process of strategy i is for. */
+static smlm_watch_t
+scheduled_watch(size_t i, uint32_t call)
+{
+	return ((smlm_watch_t){
+		.what = "a fuzz input under its schedule",
+		.call = call,
+		.mode = {
+			.strategy = smlm_strategies[i],
+			.block_charging = true,
+		},
+	});
 }
 
 /*
@@ -502,6 +516,7 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 {
 	smlm_isa_opcode_info_t opcode;
 	smlm_isa_status_t status, want;
+	smlm_saved_t saved;
 	smlm_instr_t instr;
 	uint32_t pc;
 
@@ -524,6 +539,8 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 	}
 	status = smlm_process_status(process);
 	require(status == want, "a call's result disagrees with the status");
+	require(smlm_read_saved(process, &saved),
+	    "the region marks read otherwise than the depth says");
 	pc = smlm_process_pc(process).raw;
 	require(pc >= entry->entry.raw && pc < entry->end.raw && starts[pc],
 	    "the PC is not an instruction start of the entry function");
@@ -538,24 +555,30 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 }
 
 /*
- * Runs the process on fuel, in one call or more where it yields, and
- * returns the fuel it spent, with the last call in *last.  The fuel is
- * what a run under some schedule spent, so the process stops where that
- * run did: the saved state is a function of the fuel spent alone, whatever
- * the quanta (spec/isa, relations call and point; design section 9
- * "Execution contract"), because every step costs at least one, is paid
- * whole before it commits, and no call keeps fuel.
+ * Runs the process on fuel, in one call or more where it yields, in the
+ * reference mode (support.h), and returns the fuel it spent, with the last
+ * call in *last.  The fuel is what a run under some schedule spent, so the
+ * process stops where that run did: the saved state is a function of the
+ * fuel spent alone, whatever the quanta (spec/isa, relations call and
+ * point; design section 9 "Execution contract"), because every step costs
+ * at least one, is paid whole before it commits, and no call keeps fuel.
  */
 static uint32_t
 run_reference(smlm_process_t *process, uint32_t fuel, smlm_call_t *last)
 {
+	smlm_watch_t watch;
 	smlm_fuel_t q;
 	uint32_t spent;
 
+	watch = (smlm_watch_t){
+		.what = "the reference of a fuzz input",
+		.mode = smlm_reference_mode,
+	};
 	spent = 0;
 	do {
 		q = smlm_fuel(fuel - spent);
-		*last = smlm_interpret(process, q);
+		*last = smlm_watched_interpret(&watch, process, q);
+		watch.call++;
 		require(last->left.raw <= q.raw,
 		    "a call left more fuel than its quantum");
 		spent += q.raw - last->left.raw;
@@ -563,26 +586,6 @@ run_reference(smlm_process_t *process, uint32_t fuel, smlm_call_t *last)
 	} while (last->result == SMLM_ISA_RESULT_YIELDED &&
 	    last->left.raw < q.raw);
 	return (spent);
-}
-
-/* The saved state, every mark in use and none past the depth. */
-static void
-observe(const smlm_process_t *process, fuzz_state_t *state)
-{
-	uint32_t level;
-
-	bzero(state, sizeof(*state));
-	state->status = smlm_process_status(process);
-	state->pc = smlm_process_pc(process);
-	state->region = smlm_process_region(process);
-	state->depth = smlm_process_depth(process);
-	require(state->depth <= SMLM_ISA_REGION_MARKS,
-	    "more region marks in use than there are");
-	for (level = 1; level <= state->depth; level++)
-		require(smlm_process_mark(process, level,
-		    &state->marks[level - 1]), "a mark in use reads as none");
-	require(!smlm_process_mark(process, state->depth + 1,
-	    &(smlm_region_state_t){ 0 }), "a mark past the depth reads");
 }
 
 /*
@@ -598,24 +601,6 @@ quantum(const fuzz_schedule_t *schedule, uint32_t call)
 	    (SMLM_FUZZ_MAX_QUANTUM + 1)));
 }
 
-static bool
-ended(const smlm_call_t *call)
-{
-	return (call->result == SMLM_ISA_RESULT_HALTED ||
-	    call->result == SMLM_ISA_RESULT_FAULTED);
-}
-
-/* Both calls end with the same result and payload. */
-static bool
-same_end(const smlm_call_t *a, const smlm_call_t *b)
-{
-	if (a->result != b->result)
-		return (false);
-	if (a->result == SMLM_ISA_RESULT_HALTED)
-		return (a->value == b->value);
-	return (a->result == SMLM_ISA_RESULT_FAULTED && a->fault == b->fault);
-}
-
 /* The same rule and the same place. */
 static bool
 same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b)
@@ -629,21 +614,4 @@ same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b)
 	return (a->instruction.rule == b->instruction.rule &&
 	    a->instruction.function.raw == b->instruction.function.raw &&
 	    a->instruction.pc.raw == b->instruction.pc.raw);
-}
-
-/* The same saved state, the marks in use included. */
-static bool
-same_state(const fuzz_state_t *a, const fuzz_state_t *b)
-{
-	uint32_t i;
-
-	if (a->status != b->status || a->pc.raw != b->pc.raw ||
-	    a->depth != b->depth || a->region.bump != b->region.bump ||
-	    a->region.ceiling != b->region.ceiling)
-		return (false);
-	for (i = 0; i < a->depth; i++)
-		if (a->marks[i].bump != b->marks[i].bump ||
-		    a->marks[i].ceiling != b->marks[i].ceiling)
-			return (false);
-	return (true);
 }

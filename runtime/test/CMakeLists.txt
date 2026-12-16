@@ -130,10 +130,14 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
-# The test runner, and the modes the interpreter suites run under.
+# What the interpreter's tests and the fuzz target share (support.h), and
+# the test runner with the modes the interpreter suites run under.
+add_library(smlm_support STATIC support.c)
+target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_support PRIVATE smlmicro smlm_tables)
 add_library(smlm_unit STATIC unit.c modes.c)
 target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_unit PRIVATE smlmicro smlm_tables)
+target_link_libraries(smlm_unit PRIVATE smlm_support smlmicro smlm_tables)
 
 if(SMLM_SANITIZE)
 	# Strict: stack use after return and initialization order are errors,
@@ -177,8 +181,8 @@ foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
 	add_executable(${name} ${source})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(${name} PRIVATE smlm_unit smlmicro smlm_tables
-	    smlm_vectors)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_support smlmicro
+	    smlm_tables smlm_vectors)
 	add_test(NAME ${name} COMMAND ${name})
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
@@ -191,10 +195,21 @@ endforeach()
 add_library(smlm_fuzz_admission STATIC fuzz_admission.c)
 target_include_directories(smlm_fuzz_admission PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_fuzz_admission PRIVATE smlmicro smlm_tables)
+target_link_libraries(smlm_fuzz_admission PRIVATE smlm_support smlmicro
+    smlm_tables)
 target_link_libraries(test_fuzz_admission PRIVATE smlm_fuzz_admission)
 target_compile_definitions(test_fuzz_admission PRIVATE
     "SMLM_FUZZ_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/admission\"")
+
+# interp.h declares smlm_interpret_by and the strategies only with
+# SMLM_EVERY_DISPATCH, which the runtime defines for itself.  The targets
+# whose sources name a strategy define it too, each for itself, so that no
+# other target linking the runtime or the test support sees interp.h
+# declare them (owner's decision); one missing here fails to compile.
+foreach(target IN ITEMS smlm_support smlm_unit smlm_fuzz_admission
+    test_process test_schedules)
+	target_compile_definitions(${target} PRIVATE SMLM_EVERY_DISPATCH)
+endforeach()
 
 # The link rules hold for the runtime as it ships; sanitizer instrumentation
 # adds writable data of its own, so they are checked on the plain build.

@@ -5,41 +5,35 @@
  */
 
 /*
- * The modes every interpreter suite runs under (design section 9, "Block
- * fuel charging" and "Dispatch strategies", their tests): each of the three
- * dispatch strategies, with block fuel charging off and on.  A suite's
- * main() passes its cases to smlm_modes_main(), which runs them six times,
- * and its calls of the interpreter go through smlm_modes_interpret(), which
- * runs them under the strategy of the mode being run.  Block charging is
- * the suite's own: code admitted with advances runs with it on, so the
- * suite admits code with or without them as *block_charging says.
+ * The runner of the interpreter suites (design section 9, "Block fuel
+ * charging" and "Dispatch strategies", their tests).  A suite's main()
+ * passes smlm_modes_main() two lists of cases: those that interpret code in
+ * the mode being run, which it runs in each of the six modes of support.h,
+ * and those it runs once, in the first mode: cases that interpret no code,
+ * seeded failures of the harness, and cases that run their code in every
+ * mode themselves.  A suite reads the mode being run with smlm_mode(): it
+ * admits code with advances when the mode has block charging on, and calls
+ * the interpreter with smlm_watched_interpret() in that mode.
  */
 
 #ifndef SMLM_MODES_H
 #define SMLM_MODES_H
 
-#include <stdbool.h>
 #include <stddef.h>
 
-#include "interp.h"
+#include "support.h"
 #include "unit.h"
 
-/* The strategies, in the order the modes run them. */
-extern const smlm_dispatch_t	smlm_modes_strategies[3];
-
 /*
- * Runs cases, as smlm_unit_main() does, under each strategy with
- * *block_charging false and then true, and returns the first nonzero
- * status, else 0.
+ * Runs, as smlm_unit_main() does, each case of each_mode in every mode and
+ * then each case of once; with names on the command line, the cases of
+ * either list so named.  Returns the first nonzero status, else 0.
  */
-int		smlm_modes_main(const smlm_unit_case_t cases[], size_t count,
-    int argc, char *argv[], bool *block_charging);
+int		smlm_modes_main(const smlm_unit_case_t each_mode[],
+    size_t each_count, const smlm_unit_case_t once[], size_t once_count,
+    int argc, char *argv[]);
 
-/* The strategy of the mode being run. */
-smlm_dispatch_t	smlm_modes_strategy(void);
-
-/* smlm_interpret, under the strategy of the mode being run. */
-smlm_call_t	smlm_modes_interpret(smlm_process_t *process,
-    smlm_fuel_t quantum);
+/* The mode being run: the first while the cases of once run. */
+smlm_mode_t	smlm_mode(void);
 
 #endif /* !SMLM_MODES_H */
