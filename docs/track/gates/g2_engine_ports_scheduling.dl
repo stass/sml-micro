@@ -1,8 +1,6 @@
 item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, with the TLA+ scheduler model", severity: :high) {
   serves(criterion: "gates before M2").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "The G2 note (docs/gates/g2-engine-ports-scheduling.md) is ready for your review; the external review follows. Two questions: (1) what never deferred promises for mandatory work: (A) never skipped, never overtaken, paid from grants, left pending across a return when the grant is used up (recommended; the design text already carries it because M2 needs a rule) or (B) a declared overdraw beyond the grant; (2) replay traces start only at smlm_init in 0.1: (A) checkpoint start is later work (recommended) or (B) define an address-free snapshot at G8b. Three interface changes for your eye: the engine clears the stop flag (the host no longer does), smlm_post_isr names its queue by number and smlm_port_queue_t is deleted, and service turns alternate with app turns instead of service work at every entry").
   idea(name: :emergency_allowance, claim: "Mandatory service at an exhausted grant is paid from a separately reserved and accounted emergency allowance; the scheduler model with a 16-fuel grant whose last step faults settles whether conservation and progress both hold",
        verdict: :refuted, evidence: "docs/gates/g2-engine-ports-scheduling.md: mandatory work is paid from grants like any unit and waits only for the host's fuel; a separate allowance is not needed for conservation or progress (the scheduler model checks both)").
   idea(name: :detach_then_meter, claim: "Mandatory teardown is split into an immediate bounded detachment and a guaranteed metered cleanup in later grants; the same model case settles it",
@@ -33,5 +31,10 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     set by the host request and the alarm; a posted event is not a stop source) and the cost floor;
     they stay untested until the scheduler model (sched_tla_model) and B1.3 run. Plan wording: M2.9's
     debt arithmetic goes, since no debt exists; the note lists the rest.
+    External review records:reviews/2026-12-16-gpt-6.3-astra-g2.md@47a49e9: another draft; keep
+    grants, turn credit, quanta, charging before execution. C1: arena abandonment lets an old DMA
+    transfer reach reused memory; eighteen high, with counterexamples to progress, partition
+    independence, exact replay and the window guarantee. H1, H7, H14 and H15 bear on the owner's
+    two questions, so the revision reworks them.
     """).
 }
