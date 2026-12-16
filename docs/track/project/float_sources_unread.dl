@@ -1,20 +1,30 @@
-item(id: :float_sources_unread, title: "Floating-point facts the design takes from memory: double rounding, FPSCR and FPCCR fields, the lazy-stacking frame", severity: :low) {
+item(id: :float_sources_unread, title: "Floating-point facts the design takes from memory: FPSCR and FPCCR fields, the extended frame, RISC-V letters", severity: :low) {
   tag(name: :design).
   idea(name: :f32_through_binary64, claim: "Rounding OCaml's binary64 result of an addition, subtraction, multiplication, division or square root of binary32 operands once to binary32 gives the correctly rounded binary32 result (design reference L5); the float vectors of M4.13, the evaluator against the runtime's binary32 hardware results, test it, and reading L5 confirms it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "Read by the external review of the floating-point design (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883): Figueroa's NYU dissertation of January 2000, section 6.2, Table 6.1 (SHA-256 a1aed4ef...cbed), and Roux, JFR 7(1) 2014, sections 2 to 5, with gradual underflow (SHA-256 5dda9421...7ea0): add and subtract need 49 bits, multiply and divide 48, square root 50; binary64 has 53. Neither covers 64-bit integers or decimal literals, which round once by their own routines. Design appendix C, L5, updated. The M4.13 vectors still test it.").
   body(text: """
     Read at the pinned sources and cited (design appendix C, H1, H10, H11): the Cortex-M55 TRM
-    r0p2 on the FPU, its reset values and enabling; the ESP32 datasheets' FPUs. Not read, and
-    marked unverified where the design uses them:
-    - L5, Figueroa 1995, on which the evaluator's f32 arithmetic rests (design section 8).
-    - The Armv8-M Architecture Reference Manual: the fields of FPSCR (rounding mode, flush-to-zero,
-      default NaN) behind the TRM's reset value 0x00040000, of FPCCR (automatic and lazy state
-      preservation) behind 0xC0000004, and the size of the extended exception frame (design
-      section 15). The bare-metal port writes the fields it relies on, so nothing depends on the
-      reset values; the frame size matters to native stack sizing.
-    - The RISC-V unprivileged ISA manual, for the meaning of F and D in RV32IMAFC (reference H11).
-    - clang's handling of -mfpmath=sse and FLT_EVAL_METHOD on 32-bit x86 (docs/c-style.md).
-    Fetch each at a pinned version before the code that relies on it: L5 and clang's x86 behavior
-    before M4.12, the architecture manual before the bare-metal port enables the FPU (M4.12).
+    r0p2 on the FPU, its reset values and enabling; the ESP32 datasheets' FPUs. Read by the
+    external review of the floating-point design and cited with its pins (appendix C, L5, L9,
+    H12, H13, H14): the double-rounding results, the SML Basis top-level overloading, Arm's
+    run-time ABI floating-point model, the Intel SDM's x87 precision control, Arm's exception
+    model guide on which FP registers automatic preservation stacks. The review also read the
+    Armv8-M ARM DDI0553B.w, section D1.2.102, on the sticky behavior of the FPSCR exception flags
+    (SHA-256 66e599ca...b9b6), and the RISC-V F and D chapters at 20240411, which specify
+    canonical NaNs for ordinary arithmetic (f-st-ext.adoc lines 168 to 182, SHA-256
+    4d8f49ed...60cd; d-st-ext.adoc, SHA-256 62e6fb13...638c); neither is yet cited by the design.
+    The compiler behavior the design states (64-bit conversion helpers on a hard-float M55, x87
+    code for them on i386, square root as an instruction under -fno-math-errno) was seen in
+    clang 23.1.7's assembly by the review and again here.
+    Not read, and marked unverified where the design uses them:
+    - The Armv8-M Architecture Reference Manual on the fields of FPSCR (rounding mode,
+      flush-to-zero, default NaN) behind the TRM's reset value 0x00040000, of FPCCR (automatic
+      and lazy state preservation) behind 0xC0000004, and the size of the extended exception
+      frame (design section 15). The bare-metal port writes the fields it relies on, so nothing
+      depends on the reset values; the frame size matters to native stack sizing.
+    - The RISC-V unprivileged ISA manual, for the meaning of F and D in RV32IMAFC (reference
+      H11); the review's read of the F and D chapters covers it once cited.
+    Fetch each at a pinned version before the code that relies on it: the architecture manual
+    before the bare-metal port enables the FPU (M4.12).
     """).
 }

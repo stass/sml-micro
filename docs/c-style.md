@@ -247,13 +247,25 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   `.data`/`.bss`, asserted at link); everything via the engine context +
   memory the host passes in. Ports may hold statics (an interrupt handler
   has no argument to carry a pointer).
-* RT uses scalar FP only in the float steps (design 9 "Floating point"):
-  each op in its declared type, rounded once. `-ffp-contract=off`; no
-  fast-math; `FLT_EVAL_METHOD == 0` static-asserted (32-bit x86 host:
-  `-msse2 -mfpmath=sse`, unverified here); no `<math.h>` calls (no libm).
-  RT never reads/writes the FP control/status register (port's, design
-  14). No MVE state; the flag that keeps MVE out is chosen per toolchain
-  w/ the first port (unverified here).
+* RT uses scalar FP only in the arithmetic float steps (design 9
+  "Floating point"): each op in its declared type, rounded once; a NaN
+  result -> canonical NaN by an integer test of the result pattern. Bit
+  ops (sign ops, moves) = integer ops on the words, never a float type
+  (an x87 load quiets a signaling NaN). `-ffp-contract=off`; no
+  fast-math; `-fno-math-errno` (`__builtin_sqrt`/`__builtin_sqrtf` =
+  the core's instruction, not a `sqrt` call: clang 23 on M55 + i386);
+  `FLT_EVAL_METHOD == 0` static-asserted (32-bit x86 host: `-msse2
+  -mfpmath=sse`), which covers arithmetic only. Float <-> 64-bit integer
+  conversions = RT's own integer routine on every build, never a C cast
+  (a cast calls `__aeabi_` helpers on the M55 even w/ its FPU, x87 code
+  on i386). No `<math.h>` calls (no libm); a float helper links only if
+  its build qualified it (design 14). RT code never reads/writes the FP
+  control/status register (port's, design 14); a compiler-generated
+  save + restore around one instruction is allowed only where the
+  generated-code inspection (design 16) finds it restoring within the
+  step w/ a result independent of the saved modes. No MVE state; the
+  flag that keeps MVE out is chosen per toolchain w/ the first port
+  (unverified here).
 * **Recursion only via a tail call marked `__attribute__((musttail))`**,
   which the compiler turns into a jump or rejects (state machine / dispatch
   as state functions tail-calling one another is one of three dispatch

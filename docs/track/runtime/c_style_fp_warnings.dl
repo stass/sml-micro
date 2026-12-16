@@ -5,8 +5,9 @@ item(id: :c_style_fp_warnings, title: "The C warning set still says the runtime 
     with the reason "RT has no floating point", which design section 9 "Floating point" makes
     false. -Wdouble-promotion catches an f32 operation silently computed in binary64, which changes
     a result when two operations share an expression; enable it in runtime/cmake/warnings.cmake
-    and the guide with plan item M4.12. -Wfloat-equal: keep it off with a new reason, or enable it
-    and write the NaN test with __builtin_isnan; decide in M4.12. The runtime's FP rule in the
-    guide (the line on scalar FP, contraction and evaluation method) is current.
+    and the guide with plan item M4.12. -Wfloat-equal: keep it off with a new reason, or enable it;
+    the NaN test is an integer test of the result pattern (design 9), so only the comparison
+    steps would need it silenced; decide in M4.12. The runtime's FP rule in the guide (the line
+    on scalar FP, contraction and evaluation method) is current.
     """).
 }

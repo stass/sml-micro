@@ -1,16 +1,24 @@
-item(id: :fp_step_fits_maxstep, title: "A floating-point step may cost more than MAXSTEP x R cycles where a helper routine computes it", severity: :medium) {
+item(id: :fp_step_fits_maxstep, title: "A floating-point step computed in software may cost more than MAXSTEP x R cycles", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :fp_steps_fit_on_e8, claim: "Every floating-point step on the E8, at its worst operands (subnormal, NaN, infinite) and under each offered dispatch strategy, costs at most MAXSTEP x R cycles at the measured R; B2.2's cycle table settles it",
+  idea(name: :fp_steps_fit_on_e8, claim: "Every floating-point step on the E8, at its worst operands (subnormal, NaN, infinite) and under each offered dispatch strategy, the runtime's 64-bit conversion routine included, costs at most MAXSTEP x R cycles at the measured R; B2.2's cycle table settles it",
        verdict: :untested, evidence: "").
-  idea(name: :raise_r_before_splitting, claim: "If a step does not fit, raising R (and lowering POLL) keeps the stop target of section 16 with less cost than splitting one arithmetic operation into resumable steps; the stop bound computed both ways from B2.2's figures settles it",
+  idea(name: :raise_r_before_splitting, claim: "If a step does not fit, raising R (and lowering POLL) keeps the stop target of section 16 with less cost than splitting one arithmetic operation into resumable steps, provided MAXSTEP <= POLL <= floor((T - B - E) / R) still has a solution; the stop bound computed both ways from B2.2's figures settles it",
        verdict: :untested, evidence: "").
   body(text: """
-    Design sections 9 and 11: a floating-point step is one indivisible unit priced by its opcode
-    alone, and the cost floor measures it at its worst operands. On a Cortex-M55 configured with
-    its FPU, double precision is in hardware (design reference H1, page 2-39), so on the E8 the
-    concern is a core without the FPU, whose f32 and real steps run in the compiler's helper
-    routines (unmeasured cycles; section 16's hypotheses put MAXSTEP x R at 896 cycles). Whether
-    the E8's cores have the FPU is e8_documents_unread. The later targets compute every real step
-    in software (cost_profile_reference_core).
+    Design sections 9 and 11: a floating-point step is one operation priced by its opcode alone,
+    and the cost floor measures it at its worst operands. A step computed in software costs far
+    more cycles than one in hardware. On a Cortex-M55 configured with its FPU, double precision
+    is in hardware (design reference H1, page 2-39), but conversions between floats and 64-bit
+    integers are software on every 32-bit core: the runtime's own integer routine (design
+    section 9). A core without the FPU computes every step in qualified helpers or the runtime's
+    own routines; whether the E8's cores have the FPU is e8_documents_unread. The later targets
+    compute every real step in software (cost_profile_reference_core).
+    Feasibility (design section 11, "POLL and the cost floor"): every path of worst cycles C and
+    price p has C <= p x R and p <= MAXSTEP, and MAXSTEP <= POLL <= floor((T - B - E) / R).
+    Raising R lowers the largest POLL. At section 16's illustration (T = 2,000, B + E = 200) a
+    1,024-cycle step at price 16 needs R = 64 and leaves POLL <= 28; a 1,800-cycle step needs
+    R = 113 and leaves POLL <= 15, below MAXSTEP = 16: no feasible POLL, so the bound reported
+    is the larger one (section 16) or the step's implementation changes. External review of
+    the floating-point design, finding H3 (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     """).
 }

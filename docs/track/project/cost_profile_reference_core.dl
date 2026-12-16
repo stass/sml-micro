@@ -19,11 +19,18 @@ item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor
     Floating point (design sections 9 and 11) is the widest known spread between cores: both
     ESP32 FPUs are single precision (design references H10 page 3, H11 page 40), so every real
     step runs in a helper routine there, while the M55 with its FPU computes it in hardware
-    (H1 page 2-39). A float step is priced by its opcode alone and never split, so under one
-    profile either the later core's R grows until its slowest real step fits MAXSTEP x R, and its
-    stop bound with it, or the profile prices real steps for the slowest core and overcharges
-    them on the M55. The float results themselves are the same on every core by construction
-    (design section 9), so this is a question of prices only. fp_step_fits_maxstep holds the
-    E8's measurement.
+    (H1 page 2-39). A float step is priced by its opcode alone, so under one profile either the
+    later core's R grows until its slowest real step fits MAXSTEP x R, which lowers its largest
+    POLL and may leave none of at least MAXSTEP (design section 11, the feasibility inequality),
+    or the profile prices real steps for the slowest core and overcharges them on the M55. The
+    float results themselves are the same on every core by construction (design section 9), so
+    this is a question of prices only. fp_step_fits_maxstep holds the E8's measurement.
+    Replay with a POLL per core: a board polling every 28 fuel records a stop at fuel 28 that a
+    simulator polling every 32 never meets, and replay requests a stop at the exact poll the
+    trace records (design section 17, "stop" record and "Replaying"). So under one profile with
+    per-core POLL, the trace's configuration must name the recording engine's POLL and the
+    replaying simulator must poll at it; decide with the profile question. External review of
+    the floating-point design, security pass
+    (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     """).
 }

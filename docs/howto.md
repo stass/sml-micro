@@ -212,6 +212,12 @@ Run from repo root.
 * developer.arm.com answers 403 to a scripted fetch; Arm's PDFs come from
   `documentation-service.arm.com/static/<id>` (Cortex-M55 TRM: design
   appendix C, H1).
+* FP lowering is not what the C says: a C cast float <-> 64-bit int =
+  `__aeabi_` call on a hard-float M55, x87 code on i386 even w/ SSE
+  flags; `__builtin_sqrt` = libm call w/o `-fno-math-errno`. Check by
+  `clang -S` w/ `-target thumbv8.1m.main-none-eabihf -mcpu=cortex-m55
+  -mfloat-abi=hard` and `-target i386-linux-gnu -msse2 -mfpmath=sse`
+  (design 9 "Every implementation gives these results").
 * `dune` on PATH w/o opam env = Homebrew's; sees not all opam packages
   (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
 * `dune` w/o `--build-dir` writes `_build` in tree (ignored, but wrong

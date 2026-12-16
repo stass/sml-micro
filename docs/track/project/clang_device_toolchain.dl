@@ -1,4 +1,4 @@
-item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Cortex-M55 are named but unverified", severity: :medium) {
+item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Cortex-M55 are named but unverified, and its floating-point helpers unqualified", severity: :high) {
   tag(name: :tooling).
   body(text: """
     The plan's toolchain table (section 2, "Device") builds the runtime and the bare-metal ports
@@ -8,10 +8,25 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
     for the target, or the linking toolchain's libgcc); where a bare-metal port gets memcpy,
     memmove, memset and memcmp; the flag that keeps MVE state out of the runtime, which uses
     scalar floating point in its float steps only (docs/c-style.md, design section 9 "Floating
-    point"); whether the soft-float helpers of a core without an FPU (compiler-rt's or libgcc's,
-    whichever the final link takes) are correctly rounded with subnormals, which the float vectors
-    on the board check; and, for later targets, esp-clang for Xtensa and upstream clang
-    for RISC-V. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from
+    point"); and, for later targets, esp-clang for Xtensa and upstream clang
+    for RISC-V.
+    Floating-point helpers (design 9 "Every implementation gives these results", design 14
+    "Building the runtime"): every helper a build links must give SMLMicro's numerical results,
+    subnormals kept and a NaN recognized from its whole pattern; Arm's run-time ABI permits
+    helpers that flush subnormals, lack NaN support or recognize a binary64 NaN from its upper
+    word (design reference H12), so ABI conformance proves nothing (f32 00000001 + 0 must be
+    00000001; real 7ff0000000000001 + 1.0 must be the canonical NaN). Each supported build (port,
+    core configuration, final-link toolchain) runs the float vectors on its firmware as linked;
+    an operation whose helper fails gets the runtime's own correctly rounded C, selected when the
+    runtime is built; the runtime's symbol check admits only the helpers its build qualified, and
+    no sqrt or sqrtf (-fno-math-errno makes __builtin_sqrt the FPU instruction; a soft-float
+    build needs the runtime's own square root). A hard-float M55 build must link no float helper:
+    clang 23.1.7 calls __aeabi_ul2f, __aeabi_l2d, __aeabi_d2lz, __aeabi_d2ulz and __aeabi_f2lz for
+    C casts between floats and 64-bit integers even with the FPU, which is why those conversions
+    are the runtime's own integer routine (design 9). External review of the floating-point
+    design, finding H2 (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
+    Settled for bare metal by M4.12 and M2.6's first Arm build, for Zephyr's final link (GCC
+    12.2's libgcc) by Z1.1; a core without the FPU is qualified when a supported build has one. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from
     Alif's SDK: the ABI conditions of design 14 "Building the runtime" hold only if the
     runtime's clang is given the same CPU and float ABI flags as Zephyr's build. Settled by the
     first Arm build (M2.6), and for Zephyr by Z1.1. Review finding: the port glue a host
@@ -21,5 +36,7 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
     carries the runtime prebuilt per core and ABI; M10.4 (packaging) decides which.
     """).
   idea(name: :zephyr_links_clang_runtime, claim: "a runtime static library built by clang 20 or later for -mcpu=cortex-m55 with Zephyr's float ABI links into a Zephyr 4.1 firmware built by GCC 12.2 and passes the board suite; settled by Z1.1 and Z1.4",
+       verdict: :untested, evidence: "").
+  idea(name: :softfloat_for_failed_helpers, claim: "Where a build's float helper fails the vectors, importing Berkeley SoftFloat 3e (BSD-3-Clause from memory, to confirm when fetched; as source under the import rules) gives the runtime's own correctly rounded routines with less work and risk than writing them; settled when the first helper fails",
        verdict: :untested, evidence: "").
 }

@@ -8,6 +8,20 @@ item(id: :runtime_32bit_host_build, title: "make gate has no 32-bit host build o
     and tested on the macOS host where the skeleton was built; it is due before the first code
     whose behavior depends on word size (M1.1 decoder). From plan M4.12 the build also computes
     floats with SSE, not the x87 unit (docs/c-style.md; design section 9 "Floating point"), and
-    runs the float vectors, whose x87 seeded failure needs this build.
+    runs the float vectors, whose x87 seeded failures need this build.
+    FLT_EVAL_METHOD == 0 under -msse2 -mfpmath=sse covers arithmetic only. clang 23.1.7 for
+    i386 still lowers casts between floats and 64-bit integers to x87 code: fildll, fadds, fstps
+    for u64 to f32, and fnstcw, fldcw, fistpll, fldcw for float to i64 and u64 (external review
+    of the floating-point design, finding H4, records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883,
+    and reproduced here). The fadds depends on the x87 precision control: u64 0x8000008000000001
+    to f32 is 5f000001 correctly rounded and 5f000000 at 53-bit precision (design reference H13).
+    Design section 9 makes those conversions the runtime's own integer routine on every build;
+    this build carries the vector with the precision control set to 53 bits and the seeded
+    failure that replaces the routine by a C cast. Seen in the same probe: the i386 ABI returns
+    a float in an x87 register (flds or fldl ends each float-returning function), and an x87
+    load quiets a signaling NaN (from memory), harmless only because bit operations never use a
+    float type (docs/c-style.md). And FreeBSD's i386 environment is said to default the x87 precision
+    control to 53 bits (from memory), which would make the counterexample live on a FreeBSD
+    -m32 build without the runtime's routine.
     """).
 }

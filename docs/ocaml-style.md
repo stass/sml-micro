@@ -190,9 +190,14 @@ definition), then exception + types, small helpers, walk. Inside `let rec
   owning their semantics. `Int64` w/ unsigned ops for 64-bit unsigned.
 * SM floats (`f32`, `real`): bit patterns (`Int32`, `Int64`), computed
   only by the one module owning their semantics (design 4 "Floating
-  point", 8); OCaml `float` nowhere else. Each op rounded once into its
-  format, NaN results canonical. No `Float.fma`; literals via the
-  compiler's own decimal conversion, never `float_of_string`.
+  point", 8, 9); OCaml `float` nowhere else; evaluator + constant
+  folding both call it. Arithmetic steps rounded once into their format,
+  NaN results canonical. Bit ops (negation, abs, copy sign) on the
+  `Int32`/`Int64` pattern, never via `float` (widening the `f32` pattern
+  `7f800001` gives `7fc00001`). 64-bit integer -> `f32` by the module's
+  own routine, never through binary64. No `Float.fma`; no `Float.round`
+  for SML `round` (ties away from zero; SML's ties to even); literals
+  via the compiler's own decimal conversion, never `float_of_string`.
 * Binary output: `Buffer.add_int*_le`-style helpers, in the byte order
   `spec/image` states.
 

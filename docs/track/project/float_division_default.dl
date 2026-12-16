@@ -1,0 +1,22 @@
+item(id: :float_division_default, title: "What type does an otherwise unconstrained / take?", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Arithmetic operators default to int, but / divides floats only, so fun ratio (x, y) = x / y has no int instance. Should an otherwise unconstrained / (a) default to real * real -> real, as the SML Basis does, or (b) need an annotation, with a diagnostic naming real and f32? Recommended: (a).").
+  body(text: """
+    Design section 4, "Static and dynamic rules": arithmetic and ordering operators are
+    overloaded over the integer and float types and default to int, and / divides floats only,
+    so the blanket default gives / no legal instance; design section 20, open question 3.
+    External review of the floating-point design, finding M5
+    (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883). The SML Basis
+    top-level environment defaults / to real * real -> real (design appendix C, L9).
+    (a) Default to real. A ported SML program compiles unchanged; an f32 operand or annotation
+        still selects f32; one more defaulting rule in the type checker beside the int default;
+        no new construct.
+    (b) No default. The declaration is refused until annotated; the diagnostic names real and
+        f32. Familiar SML code needs an edit, with no gain in safety, since real is the only
+        format a ported program can mean.
+    It decides which programs the type checker accepts, a language question, so it is the
+    owner's. It parks only the defaulting of / in M4.11 (float typing); the rest of M4.11
+    proceeds. Whichever is chosen lands with a test: (a) the declaration above typed
+    real * real -> real; (b) the refusal as a negative test.
+    """).
+}
