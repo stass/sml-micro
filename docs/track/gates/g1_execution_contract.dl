@@ -1,8 +1,7 @@
 item(id: :g1_execution_contract, title: "G1: the execution contract of the interpreter slice", severity: :high) {
   serves(criterion: "gates before M1").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "The G1 note (docs/gates/g1-execution-contract.md) answers its second external review (records:reviews/2026-12-16-gpt-6.3-astra-g1-round2.md@2db4690, ready after the listed fixes) and is ready for your review. It has no questions. Nine decisions for your eye: (1, 2) the two you accepted, the first completed by: an instruction's admission rules land in the same change as its row and step; (3) the role (test or app) is the caller's, no image states it, and a catalog entry stands for admission as an app only; (4) M1.1 builds admission of a function table with G3's three form rules in full, on bytes; (5) the call family's facts and its two admission rules enter with M4.2; (6) the storage loans are host and test obligations nothing checks, now covering a process's storage between calls; (7) the code and data sections are read as bytes through one load function each, so no alignment or host byte order matters, and the cost on the target is measured; (8) the spec derives a process's run once and applies a schedule to it, checked on the C code by M1's Specification runs test; (9) entry_function_missing is the start's own refusal").
+  closed(as: :done, note: "Accepted by the owner with its nine listed decisions (no questions were open); M1 starts. spec/isa is aligned in the same landing (isa_spec_lags_g1).").
   body(text: """
     Gate G1 of the plan, before M1. Settles an outcome for every program and schedule (halt, yield,
     fault, quantum too small, unsupported), host grants and resumed turns, the complete prefix
