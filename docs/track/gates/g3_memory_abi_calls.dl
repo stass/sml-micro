@@ -8,5 +8,12 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     environment slot, tail-call replacement, and the activation that carries cleanup records with
     the boundary that protects it (records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 findings B4 and
     E7).
+    From the G1 note: what a CALL frame holds outside its arguments. Zero-filling up to 256 slots
+    does not fit one step of at most MAXSTEP; options are charged chunks, leaving slots as the
+    stack holds them (deterministic if the stack starts zeroed) or a verifier proof that every
+    slot is written before it is read; also the charge for the entry frame at start and spawn. And
+    the function table gives an entry offset and no end, so function code ranges and the rule that
+    branches stay inside a function are undefined; the first two-function image needs them (M2.4's
+    one-function images use the whole code section).
     """).
 }

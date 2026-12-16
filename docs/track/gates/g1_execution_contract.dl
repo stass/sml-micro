@@ -1,6 +1,8 @@
 item(id: :g1_execution_contract, title: "G1: the execution contract of the interpreter slice", severity: :high) {
   serves(criterion: "gates before M1").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G1 note (docs/gates/g1-execution-contract.md) is ready for your review after a revision pass; the external review is running. Two of its decisions change working rules, listed in the note: (1) an instruction's row enters the opcode table in the change that implements its step, so 'unsupported' is an admission refusal and never a run-time result (design said rows are added before implementation); (2) pause-at-every-step is a schedule of one-step quanta every interpreter suite runs, not a build option (plan principle 8 and M1.2 say build option). Recommended: accept both; the plan wording then changes as the note's Plan wording section lists").
   body(text: """
     Gate G1 of the plan, before M1. Settles an outcome for every program and schedule (halt, yield,
     fault, quantum too small, unsupported), host grants and resumed turns, the complete prefix
@@ -12,5 +14,7 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     Left for this gate by the refactoring of spec/isa: terminators and the SHR check name
     opcodes by number, not by mnemonic; the constants u32_modulus and code_unit_bytes are stated
     but the rules use literals; the broken-resume test does not assert its complete findings.
+    The note (docs/gates/g1-execution-contract.md) settles these; spec/isa is aligned by
+    isa_spec_lags_g1 once the owner accepts it.
     """).
 }

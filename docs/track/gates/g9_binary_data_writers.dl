@@ -14,5 +14,7 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     docs/gates/g9-binary-data-writers.md answers these and how Need is counted (per known extent);
     the owner answered its three questions as it recommended (design section 20, Decisions
     recorded); the note waits for the owner's review and the external review.
+    From the G1 note: GET8 on a view with an unaligned offset faults Bounds; if G9 makes
+    alignment statically known, that run-time test can go.
     """).
 }

@@ -1,0 +1,9 @@
+item(id: :static_region_depth_in_verifier, title: "A static region depth in the verifier would remove LEAVE's run-time test", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :region_depth_per_start, claim: "A region depth computed per instruction start at admission refuses LEAVE with no region open and the 17th ENTER, so the interpreter needs no RegionLimit test at either; settled by writing the rule into the G1 admission table and checking every M1 program still admits",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Under G1, LEAVE with no region open and a 17th ENTER fault RegionLimit at run time. Until a
+    static rule exists, section 4's RegionLimit row says nothing about LEAVE with nothing open.
+    """).
+}

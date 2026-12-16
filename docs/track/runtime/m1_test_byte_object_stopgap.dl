@@ -1,0 +1,8 @@
+item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object behind GET8's owner function", severity: :low) {
+  tag(name: :stopgap).
+  body(text: """
+    M1 reads bytes through one test byte object that GET8's owner function returns
+    (docs/gates/g1-execution-contract.md). Replace it with real byte objects when G4 and M5 define
+    their layout.
+    """).
+}

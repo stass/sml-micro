@@ -1,0 +1,15 @@
+item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", severity: :high) {
+  needs(on: :g1_execution_contract).
+  tag(name: :spec).
+  body(text: """
+    Align spec/isa (isa.dl, cases, test_isa.rb, README) with the section Changes to spec/isa of
+    docs/gates/g1-execution-contract.md: refusal as a derived relation over a closed reason domain
+    reported by one constraint, admitted by negation, one result per program and schedule, first
+    refusal by a min fold, a negative PC as a Misfit, operand slot counts as columns of form, a
+    whole schedule that repeats its quantum. Closes the refactoring leftovers listed on
+    g1_execution_contract (opcodes named by number, literals instead of the stated constants, the
+    broken-resume test's incomplete findings). Rewrite the spec/isa row of design section 18 in
+    the same commit. The generators of tools/gen then also emit refusal reasons, fault names,
+    operand slot counts and fall-through (the note's Plan wording).
+    """).
+}
