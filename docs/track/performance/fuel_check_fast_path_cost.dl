@@ -9,7 +9,7 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     and one branch (Chez s/arm32.ss, BEAM jit/arm/instr_common.cpp). Reading a step's cost from
     the opcode table costs about four instructions per step (an estimate). G1's contract is
     unchanged: the cost stays the table's value, compiled into the generated step. Design section
-    9 A slot machine states it when M1.2 lands.
+    9 A slot machine states it when M1.2c lands.
     Section 16 optimization item 4 now states block charging (block_fuel_charging); this item's
     immediate-cost idea applies to the per-step loop, which is block charging's fallback path and
     its off switch.

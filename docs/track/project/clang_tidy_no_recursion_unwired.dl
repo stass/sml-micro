@@ -7,6 +7,6 @@ item(id: :clang_tidy_no_recursion_unwired, title: "clang-tidy misc-no-recursion 
     errors, a seeded recursive function that the check must reject, and clang-tidy in the plan's
     toolchain table. On the macOS development host clang-tidy comes with Homebrew's keg-only
     llvm and is not on PATH, so the build must be told where it is. Due before the interpreter
-    loop (M1.2).
+    loop: it is M1.2b.
     """).
 }

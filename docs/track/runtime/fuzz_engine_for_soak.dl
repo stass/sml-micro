@@ -11,6 +11,6 @@ item(id: :fuzz_engine_for_soak, title: "No fuzzing engine runs the admission fuz
     can yet be produced. The engine is a tool outside the tree and goes into the toolchain table
     of plan section 2 with its minimum version. The run part of the target (starting admitted
     code and running it under a schedule from the input's hash, with the code in read-only
-    storage) lands with M1.2's interpreter.
+    storage) is M1.2d.
     """).
 }
