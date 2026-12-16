@@ -1,16 +1,19 @@
 item(id: :fuzz_engine_for_soak, title: "No fuzzing engine runs the admission fuzz target", severity: :medium) {
   tag(name: :tooling).
+  idea(name: :libfuzzer_by_hand, claim: "Homebrew llvm's libFuzzer builds and runs the target on the Mac by hand, with ASan and UBSan; a 60 s run from the vectors settles it",
+    verdict: :confirmed, evidence: "60 s, 6.7 million inputs at about 110,000 a second, 272 edges, no finding; the corpus it grew covers 99.4% of the lines of runtime/src/interp.c (all but the frame-exceeds-stack refusal, which the target never asks for, and the unreachable trap)").
   body(text: """
     Owner's answer: (A) libFuzzer, from Homebrew's llvm (installed on the Mac under /usr/local, with
     libclang_rt.fuzzer_osx.a; Homebrew's prefix is /usr/local there, not /opt/homebrew); long
     campaigns may run on the FreeBSD build host, whose clang has libFuzzer. Remaining work: a
-    separate CMake target only make soak needs, and the toolchain-table entry.
-    M1.5's target, runtime/test/fuzz_admission.c, exists and the gate runs its corpus (the
-    admission vectors) and replays runtime/test/fuzz/admission/ under ASan and UBSan, but no
-    engine on the development host mutates inputs, so make soak has no fuzz run and no finding
-    can yet be produced. The engine is a tool outside the tree and goes into the toolchain table
-    of plan section 2 with its minimum version. The run part of the target (starting admitted
-    code and running it under a schedule from the input's hash, with the code in read-only
-    storage) is M1.2d.
+    separate CMake target only make soak needs, a writer of the seed corpus (the admission
+    vectors in the target's input format, which today exist only inside test_fuzz_admission),
+    and the toolchain-table entry.
+    The target, runtime/test/fuzz_admission.c, admits its input and runs the admitted code
+    under quanta from the input (M1.5, M1.2d); the gate runs its corpus (the admission vectors)
+    and replays runtime/test/fuzz/admission/ under ASan and UBSan, but make soak has no fuzz run
+    yet. The engine is a tool outside the tree and goes into the toolchain table of plan section
+    2 with its minimum version. docs/howto.md "Commands" has the hand build until the target
+    exists.
     """).
 }

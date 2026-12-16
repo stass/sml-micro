@@ -5,39 +5,69 @@
  */
 
 /*
- * The fuzz target of admission.  An input of any length decodes to one
- * call of smlm_admit:
+ * The fuzz target of admission and of the interpreter.  An input of any
+ * length decodes to one call of smlm_admit and, when the code is admitted,
+ * a run of its function 0:
  *
  *   byte 0, bit 0   the role: set for a test, clear for an app
  *   byte 1          the byte count of the function table, capped at 32
+ *   byte 2          the byte count of the schedule
  *   then            the function table: that many bytes, cut to those present
- *   then            the code section: every byte after the table
+ *   then            the schedule: that many bytes, cut to those present
+ *   then            the code section: every byte after the schedule
  *
  * A header byte the input does not have reads as zero, and an input is cut
  * to its first SMLM_FUZZ_MAX_INPUT bytes.  Each section is copied into an
  * allocation of exactly its size, and the scratch is one of its own, so a
  * read outside them is a sanitizer report.
+ *
+ * The run starts function 0 with a stack of exactly its frame and makes at
+ * most SMLM_FUZZ_MAX_CALLS calls of the interpreter, stopping after the
+ * first that ends the process.  Call i has the quantum of schedule byte
+ * i modulo the schedule's length, taken modulo SMLM_FUZZ_MAX_QUANTUM + 1;
+ * with no schedule every call has SMLM_FUZZ_MAX_QUANTUM.  The process is
+ * given one test byte object: the bytes of the code section, under owner
+ * word SMLM_FUZZ_OWNER.
  */
 
 #ifndef SMLM_FUZZ_ADMISSION_H
 #define SMLM_FUZZ_ADMISSION_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "admission.h"
+#include "interp.h"
+#include "smlm_isa.h"
 
 #define	SMLM_FUZZ_MAX_INPUT	4096
 #define	SMLM_FUZZ_MAX_TABLE	32
+#define	SMLM_FUZZ_MAX_CALLS	256
+#define	SMLM_FUZZ_MAX_QUANTUM	64
+#define	SMLM_FUZZ_OWNER		1
 
 /*
- * Admits the input as above and checks what admission promises of admitted
- * code: every instruction, walked from each function's entry by its length,
- * decodes and the walk ends at the function's end.  Aborts when it does
- * not.  Returns the outcome and fills *refusal when the input is refused.
+ * What an input reached: the refusal, when admission refused it; the
+ * outcome of the start, when it admitted it (zero otherwise); and each
+ * result some call of the run returned.
+ */
+typedef struct smlm_fuzz_report smlm_fuzz_report_t;
+
+struct smlm_fuzz_report {
+	smlm_refusal_t		refusal;
+	smlm_start_outcome_t	start;
+	bool			results[SMLM_ISA_RESULT_COUNT + 1];
+};
+
+/*
+ * Admits the input and runs the admitted code as above, and aborts where
+ * admission or the interpreter breaks a promise the target checks (the
+ * comment of fuzz_admission.c lists them).  Returns the outcome of
+ * admission and fills *report.
  */
 smlm_admission_outcome_t smlm_fuzz_admission(const uint8_t *data,
-    size_t size, smlm_refusal_t *refusal);
+    size_t size, smlm_fuzz_report_t *report);
 
 /* The entry point of libFuzzer and compatible engines. */
 int	LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);

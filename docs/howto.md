@@ -78,7 +78,10 @@ M0 in progress (repo + skeletons). Today:
   `smlm_process_vectors.h`, its calls + saved state under every schedule
   of `spec/isa`, the two start rules, GET8's null owner),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
-  format in header) + `test_fuzz_admission.c` (vectors as corpus,
+  format + schedule in header; admits, then runs function 0 under the
+  input's quanta beside a reference process given the same fuel at once;
+  promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
+  (vectors as corpus w/ one schedule, reaching every call result;
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
   alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +
   C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
@@ -166,6 +169,14 @@ Run from repo root.
   failing `runtime/cmake/c23_probe.c`; c-style.md "Language and
   compiler"); generated
   headers `DIR/runtime/<build>/gen/c/`.
+* Fuzz engine (no make target yet: tracker `fuzz_engine_for_soak`):
+  configure `runtime/` w/ `CC=` a clang w/ libFuzzer,
+  `-DSMLM_HOST_TESTS=ON -DSMLM_SANITIZE=ON
+  -DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link`; build targets `smlmicro
+  smlm_fuzz_admission`; link `clang -fsanitize=fuzzer,address,undefined
+  test/libsmlm_fuzz_admission.a libsmlmicro.a`. Seeds = admission
+  vectors in the target's input format (no writer in tree yet). Crash ->
+  minimize (`-minimize_crash=1`) -> `runtime/test/fuzz/admission/`.
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR
   owned, marked by its `.gitignore`: other files deleted; refuses a
