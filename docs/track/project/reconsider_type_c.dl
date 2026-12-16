@@ -1,0 +1,18 @@
+item(id: :reconsider_type_c, title: "Reconsider writing the runtime in Type-C at the end of M1", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Type-C (the owner's C dialect: distinct types, variants with exhaustive match, errors as
+    values with try and defer; typec emits C and hands it to clang) was evaluated for the runtime
+    on 16 December 2026 against Type-C c505344d. Verdict: not now. Findings for Type-C, with
+    reproducers: /Volumes/Optaine/typec-eval/smlmicro-findings.md (blockers: musttail statement
+    attributes refused; a second try in one block breaks -Wdeclaration-after-statement; no
+    compiler-launcher mode for CMake and Zephyr builds). The gain on today's runtime is small:
+    refusals are already a tagged union, the opcode switch is checked by -Wswitch-enum, and
+    distinct types forbid same-type arithmetic, so counts look as noisy as one-member structs.
+    Release model if adopted: a precompiled typec ships beside smlmc (owner, 2026-12-16), never
+    typec's generated C. Adoption would move the whole runtime at once, not parts.
+    Reconsider at M1's exit, once the interpreter loop shows how much variant-shaped state the
+    runtime has, if the Type-C blockers are fixed. Adoption needs the owner's OK on CLAUDE.md
+    (languages, firmware users needing typec, warning set, emitted C as intermediate).
+    """).
+}
