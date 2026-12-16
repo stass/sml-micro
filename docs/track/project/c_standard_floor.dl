@@ -1,0 +1,25 @@
+item(id: :c_standard_floor, title: "Choose the runtime's C standard: C17, or C23 with a GCC 14.3 / clang 20 floor", severity: :low) {
+  tag(name: :tooling).
+  asks(question: "Which C standard does the runtime use? (A) C17 (-std=c17) everywhere now: builds with every toolchain in scope, including Alif's tested Zephyr SDK 0.17.0 (GCC 12.2); checked arithmetic through our own wrapper over __builtin_*_overflow; revisit C23 when Alif's SDK moves to Zephyr 4.4 or later (Zephyr SDK 1.0.x, GCC 14.3) (recommended). (B) C23 now with a GCC 14.3 / clang 20 floor: gains enums with a fixed underlying type, constexpr, typeof, nullptr, <stdckdint.h>, unreachable(), [[nodiscard]]; needs an untested toolchain for Alif's Zephyr 4.1 port (Arm GNU via gnuarmemb, or Zephyr SDK 1.0.x on Zephyr 4.1, which the SDK compatibility table does not cover). (C) the C23 subset GCC 12 accepts under -std=c2x (C17 plus [[nodiscard]], [[fallthrough]], [[maybe_unused]], static_assert without message): small gain, spelled -std=c2x, deprecated by GCC 14.").
+  body(text: """
+    Toolchain facts, from sources pinned with SHA-256 in
+    /Volumes/Optaine/smlmicro-refs/c23-toolchains/NOTES.md (checked 2026-12-16):
+    Alif's Zephyr SDK v2.4.0 (89c99e75) is based on Zephyr 4.1.0; its release notes list only
+    Zephyr SDK 0.17.0 (GCC 12.2.0, picolibc 1.8.8) as tested. GCC 12 accepts -std=c2x, not
+    -std=c23, and lacks fixed-type enums, constexpr, typeof, nullptr, the bool keywords,
+    <stdckdint.h> and unreachable(). Zephyr 4.5.0 requires Zephyr SDK 1.0.1 (GCC 14.3.0 for all
+    targets including xtensa esp32s3 and riscv; LLVM 19.1.7 for Arm and RISC-V only). ESP-IDF
+    6.1.1: GCC esp-15.2.0 for esp32s3 (xtensa) and esp32p4 (riscv32), esp-clang 21.1.3, builds
+    with -std=gnu23 by default; ESP-IDF 5.5.7: GCC esp-14.4.0, gnu17 default. Zephyr's
+    CONFIG_STD_C23 exists from 3.7.0 and maps to -std=c2x. ESP32-P4 enters Zephyr in 4.5.0.
+    No toolchain checked ships <stdbit.h> (picolibc 1.8.10 lacks it and <stdckdint.h>, which come
+    from the compiler); #embed needs GCC 15 / clang 19; _BitInt is unavailable on Arm32, Xtensa
+    and RISC-V in GCC 14. Hosts: Homebrew clang 23.1.7, gcc 16.2.0 and Apple clang 21 compile a
+    freestanding C23 test of the whole set.
+    Open probes: whether a Zephyr module can override the global -std per target; Arm GNU
+    toolchain versions; whether ESP-IDF officially supports clang builds; FreeBSD clang23 (expected
+    to match Homebrew 23).
+    Whatever the answer, the plan's toolchain table records the minimum C compiler versions and
+    their reasons.
+    """).
+}
