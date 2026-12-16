@@ -30,7 +30,7 @@ module Gen
   def self.files(language, root:)
     renderer = RENDERERS.fetch(language)
     SOURCES.map do |source|
-      program = Strata.program(files: [File.join(root, source.path)])
+      program = source.program(root)
       renderer.render(Reader.read(source, program))
     end.reduce({}, :merge)
   end

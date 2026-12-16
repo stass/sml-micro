@@ -8,13 +8,15 @@ require "strata"
 class TestImage < Minitest::Test
   DIR = __dir__
   RULES = File.join(DIR, "image.dl")
+  CODE_UNIT = File.join(DIR, "..", "isa", "code_unit.dl")
+  PROGRAM = Strata.program(files: [CODE_UNIT, RULES])
 
   def case_file(name) = File.join(DIR, "cases", "#{name}.dl")
 
-  # Cases state image, image_header and record, which image.dl does not state,
-  # so they are loaded as facts sources.
+  # Cases state image, image_header, record and function_word, which image.dl
+  # does not state, so they are loaded as facts sources.
   def db(*names, patch: nil)
-    program = patch ? Strata.program(text: patch.call(File.read(RULES))) : Strata.program(files: [RULES])
+    program = patch ? Strata.program(files: [CODE_UNIT], text: patch.call(File.read(RULES))) : PROGRAM
     program.database(files: names.map { case_file(_1) })
   end
 
@@ -27,7 +29,7 @@ class TestImage < Minitest::Test
 
       text = text.sub(from, to)
     end
-    Strata.program(files: [RULES]).database(text: text, name: "base+#{id}")
+    PROGRAM.database(text: text, name: "base+#{id}")
   end
 
   def derived_findings(id, *edits) = derived(id, *edits).check.findings.map { summary(_1) }
@@ -139,9 +141,16 @@ class TestImage < Minitest::Test
   # ---- part 2: images -----------------------------------------------------
   # Cases that are a small edit of cases/base.dl are derived (see `derived`).
 
+  # A file case's images are also admitted by the form rules.
+  def assert_admitted(model, *images)
+    assert_equal images.sort, model.rows(:well_formed).map(&:image).sort
+    assert_equal [], model.rows(:breach).to_a
+  end
+
   def test_valid_image
     assert_equal [], findings("valid")
     m = db("valid").check!
+    assert_admitted m, :valid
     assert_equal [[:valid, 224]], m.rows(:expected_total).map { [_1.image, _1.bytes] }
     assert_equal 128, m.fetch(:dir_end, image: :valid).offset
   end
@@ -150,6 +159,7 @@ class TestImage < Minitest::Test
   def test_valid_empty_image
     assert_equal [], findings("valid_empty")
     m = db("valid_empty").check!
+    assert_admitted m, :empty
     assert_equal [[:empty, 116]], m.rows(:expected_total).map { [_1.image, _1.bytes] }
   end
 
@@ -157,13 +167,16 @@ class TestImage < Minitest::Test
   def test_valid_kinds_in_any_order
     assert_equal [], findings("valid_shuffled")
     m = db("valid_shuffled").check!
+    assert_admitted m, :shuffled
     assert_equal [5, 3, 7, 1, 2, 6, 4], m.rows(:record).sort_by(&:index).map(&:kind)
     assert_equal [[:shuffled, 188]], m.rows(:expected_total).map { [_1.image, _1.bytes] }
   end
 
   def test_base_image
     assert_equal [], derived_findings(:base)
-    assert_equal [[:base, 188]], derived(:base).check!.rows(:expected_total).map { [_1.image, _1.bytes] }
+    m = derived(:base).check!
+    assert_equal [[:base, 188]], m.rows(:expected_total).map { [_1.image, _1.bytes] }
+    assert_admitted m, :base
   end
 
   def test_header_without_undeclared_image
@@ -208,16 +221,16 @@ class TestImage < Minitest::Test
   end
 
   def test_misaligned
-    assert_derived [[:violation, :misaligned_section, { i: :misaligned, x: 1, o: 130, a: 4 }]], :misaligned,
-                   ["kind: 2, flags: 0, offset: 128, bytes: 12", "kind: 2, flags: 0, offset: 130, bytes: 8"]
+    assert_derived [[:violation, :misaligned_section, { i: :misaligned, x: 2, o: 142, a: 4 }]], :misaligned,
+                   ["kind: 3, flags: 0, offset: 140, bytes: 4", "kind: 3, flags: 0, offset: 142, bytes: 2"]
   end
 
-  # Records 0 and 1 swapped: 128 then 116.
+  # The offsets of records 0 and 1 swapped: 128 then 116.
   def test_not_ascending
     assert_derived [[:violation, :sections_not_ascending, { i: :not_ascending, x: 0, o1: 128, y: 1, o2: 116 }]],
                    :not_ascending,
-                   ["index: 0, kind: 1, flags: 0, offset: 116, bytes: 10", "index: 0, kind: 1, flags: 0, offset: 128, bytes: 12"],
-                   ["index: 1, kind: 2, flags: 0, offset: 128, bytes: 12", "index: 1, kind: 2, flags: 0, offset: 116, bytes: 10"]
+                   ["index: 0, kind: 1, flags: 0, offset: 116", "index: 0, kind: 1, flags: 0, offset: 128"],
+                   ["index: 1, kind: 2, flags: 0, offset: 128", "index: 1, kind: 2, flags: 0, offset: 116"]
   end
 
   # Section 1 is 116..132 and section 2 starts at 128.
@@ -271,5 +284,191 @@ class TestImage < Minitest::Test
   def test_record_index_gap
     assert_derived [[:violation, :record_index_gap, { i: :index_gap, x: 7, y: 6 }]],
                    :index_gap, ["index: 6, kind: 7", "index: 7, kind: 7"]
+  end
+
+  # ---- part 3: the code section and the function table ---------------------
+
+  def test_function_word
+    m = db.check!
+    assert_equal [[:function, 4]], m.rows(:word).map { [_1.name, _1.bytes] }
+    assert_equal [[:entry, 0, 24], [:last_slot, 24, 8]],
+                 m.rows(:word_field, word: :function).sort_by(&:shift).map { [_1.name, _1.shift, _1.width] }
+  end
+
+  # The bounds are derived: 2^24 code units from the width of the entry, and
+  # 65,536 functions from the size of a code unit (spec/isa/code_unit.dl).
+  def test_bounds
+    m = db.check!
+    assert_equal({ alignment: 4, max_sections: 32, max_code_units: 16_777_216, max_functions: 65_536 },
+                 m.rows(:constant).to_h { [_1.name, _1.value] })
+  end
+
+  def test_form_rules
+    m = db.check!
+    assert_equal [[1, :code_section_size, :section], [2, :function_table_size, :section],
+                  [3, :functions_do_not_tile, :function]],
+                 m.rows(:form_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
+  end
+
+  # Seeded faults of the function word: each patch breaks one constraint.
+  def test_word_field_outside_word
+    patch = ->(t) { t.sub("name: :last_slot, word: :function, shift: 24", "name: :last_slot, word: :function, shift: 25") }
+    assert_findings [[:violation, :word_field_outside_word, { w: :function, f: :last_slot, s: 25, n: 8, b: 4 }]],
+                    patch: patch
+  end
+
+  def test_word_fields_overlap
+    patch = lambda { |t|
+      t.sub("shift: 0, width: 24", "shift: 0, width: 25").sub("shift: 24, width: 8", "shift: 24, width: 7")
+    }
+    assert_findings [[:violation, :word_fields_overlap,
+                      { w: :function, f: :entry, s1: 0, n1: 25, g: :last_slot, s2: 24, n2: 7 }]],
+                    patch: patch
+  end
+
+  def test_word_bits_not_covered
+    patch = ->(t) { t.sub("shift: 0, width: 24", "shift: 0, width: 23") }
+    assert_findings [[:violation, :word_bits_not_covered, { w: :function, b: 4, t: 31 }]], patch: patch
+  end
+
+  # The cases of the form rules are images whose only nonempty sections are
+  # the function table and then the code section, so that sections of any
+  # size break no container rule. words are [entry, last slot] pairs; the
+  # table holds them unless table_bytes says otherwise.
+  def form_image(id, code_bytes:, words: [], table_bytes: 4 * words.size)
+    code_at = DIR_END + align(table_bytes)
+    records = (3..7).each_with_index.map do |kind, x|
+      "  record(index: #{x}, kind: #{kind}, flags: 0, offset: #{DIR_END}, bytes: 0).\n"
+    end
+    rows = words.each_with_index.map do |(entry, last_slot), f|
+      "  function_word(fn: #{f}, value: #{(last_slot << 24) | entry}).\n"
+    end
+    "image(id: :#{id}) {\n" \
+      "  image_header(header_bytes: 32, total_bytes: #{code_at + align(code_bytes)}, directory_offset: 32, " \
+      "section_count: 7).\n" \
+      "#{records.join}" \
+      "  record(index: 5, kind: 2, flags: 0, offset: #{DIR_END}, bytes: #{table_bytes}).\n" \
+      "  record(index: 6, kind: 1, flags: 0, offset: #{code_at}, bytes: #{code_bytes}).\n" \
+      "#{rows.join}}\n"
+  end
+
+  # The end of a directory of seven records: header, then 12 bytes a record.
+  DIR_END = 32 + 7 * 12
+
+  def align(bytes) = (bytes + 3) / 4 * 4
+
+  def form_db(**image) = PROGRAM.database(text: form_image(:f, **image), name: "form")
+
+  # [the first refusal: its rule, then its function if it names one;
+  #  every rule the image breaks; every [rule, function] broken at a
+  #  function]. check! asserts that the case has no finding.
+  def form(**image) = verdict(form_db(**image).check!)
+
+  def verdict(model)
+    [model.rows(:first_refusal).map(&:rule) + model.rows(:first_refusal_function).map(&:fn),
+     model.rows(:breach).map(&:rule).sort, model.rows(:breach_at).map { [_1.rule, _1.fn] }.sort]
+  end
+
+  def assert_well_formed(**image)
+    m = form_db(**image).check!
+    assert_equal [[], [], []], verdict(m)
+    assert_equal [:f], m.rows(:well_formed).map(&:image)
+  end
+
+  # G3: "M1's single function is a table of one word with entry 0."
+  def test_one_function
+    assert_well_formed(code_bytes: 2, words: [[0, 0]])
+    m = form_db(code_bytes: 2, words: [[0, 255]]).check!
+    assert_equal [[:entry, 0], [:last_slot, 255]],
+                 m.rows(:function_field, fn: 0).sort_by(&:field).map { [_1.field, _1.value] }
+  end
+
+  # An image with no function and no code is admitted; no process can be made from it.
+  def test_no_function_no_code
+    assert_well_formed(code_bytes: 0)
+  end
+
+  def test_entry_field_is_24_bits
+    m = form_db(code_bytes: 2 * 0x1000000, words: [[0, 1], [0xFFFFFF, 2]]).check!
+    assert_equal [[0, :entry, 0], [0, :last_slot, 1], [1, :entry, 0xFFFFFF], [1, :last_slot, 2]],
+                 m.rows(:function_field).map { [_1.fn, _1.field, _1.value] }.sort_by(&:to_s)
+    assert_equal [], m.rows(:breach).to_a
+  end
+
+  def test_code_section_odd
+    assert_equal [[:code_section_size], [:code_section_size], []], form(code_bytes: 3, words: [[0, 0]])
+  end
+
+  # 2^24 units are admitted; one more is refused.
+  def test_code_section_bound
+    assert_well_formed(code_bytes: 2 * 0x1000000, words: [[0, 0]])
+    assert_equal [[:code_section_size], [:code_section_size], []],
+                 form(code_bytes: 2 * 0x1000000 + 2, words: [[0, 0]])
+  end
+
+  # G1 "What a refusal names": a function table of five bytes.
+  def test_function_table_partial_word
+    assert_equal [[:function_table_size], [:function_table_size], []],
+                 form(code_bytes: 2, words: [[0, 0]], table_bytes: 5)
+  end
+
+  # 65,536 words are admitted, and one more is refused. The refused table
+  # states no word: the rule judges its size before any word is read.
+  def test_function_table_bound
+    words = (0...65_536).map { [_1, 0] }
+    assert_well_formed(code_bytes: 2 * 65_536, words: words)
+    assert_equal [[:function_table_size], [:function_table_size], []],
+                 form(code_bytes: 2 * 65_537, table_bytes: 4 * 65_537)
+  end
+
+  def test_first_entry_not_zero
+    assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
+                 form(code_bytes: 4, words: [[1, 0]])
+  end
+
+  # G1: two equal entries name function 1.
+  def test_equal_entries
+    assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile], [[:functions_do_not_tile, 1]]],
+                 form(code_bytes: 4, words: [[0, 0], [0, 0]])
+  end
+
+  # G1: entries 0, 5 and 3 over four units name function 1, whose entry is
+  # not below the count; function 2 is not above the one before it.
+  def test_entries_tested_in_table_order
+    assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile],
+                  [[:functions_do_not_tile, 1], [:functions_do_not_tile, 2]]],
+                 form(code_bytes: 8, words: [[0, 0], [5, 0], [3, 0]])
+  end
+
+  # G1: one word over no code names function 0, which has no code unit.
+  def test_function_over_no_code
+    assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
+                 form(code_bytes: 0, words: [[0, 0]])
+  end
+
+  # Code and no function: the refusal names no function.
+  def test_code_without_function
+    assert_equal [[:functions_do_not_tile], [:functions_do_not_tile], []], form(code_bytes: 2)
+  end
+
+  # The rules are tried in rank order: each image breaks two of them.
+  def test_order_of_form_rules
+    assert_equal [[:code_section_size], %i[code_section_size function_table_size], []],
+                 form(code_bytes: 3, words: [[0, 0]], table_bytes: 5)
+    assert_equal [[:function_table_size], %i[function_table_size functions_do_not_tile],
+                  [[:functions_do_not_tile, 0]]],
+                 form(code_bytes: 2, words: [[1, 0]], table_bytes: 5)
+  end
+
+  # A case states the words of its table, so the tiling it is judged by is
+  # the one its bytes hold.
+  def test_function_word_outside_table
+    assert_equal [[:violation, :function_word_outside_table, { i: :f, f: 1, b: 5, z: 4 }]],
+                 form_db(code_bytes: 4, words: [[0, 0], [1, 0]], table_bytes: 5).check.findings.map { summary(_1) }
+  end
+
+  def test_function_words_not_stated
+    assert_equal [[:violation, :function_words_not_stated, { i: :f, n: 2, c: 1 }]],
+                 form_db(code_bytes: 4, words: [[0, 0]], table_bytes: 8).check.findings.map { summary(_1) }
   end
 end

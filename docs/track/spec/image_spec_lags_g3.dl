@@ -4,15 +4,16 @@ item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and cod
   body(text: """
     docs/gates/g3-memory-abi-calls.md: one 32-bit word per function (entry in 24 bits, last slot in 8), no count field;
     functions tile the code section; new image rules code_section_size, function_table_size,
-    functions_do_not_tile, function_id_out_of_range, word_count_above_limit. spec/image needs bit
-    fields inside a word, which it does not model today.
-    Revised G3: one rule renamed, no empty_code, the function count held wider than an ID, the
-    entry-frame rules (their home is G8a's).
-    M1.1 needs the function word layout, functions_do_not_tile and the two count bounds, so that
-    part precedes M1.
-    From G3's round-2 fixes: class admission order and the entry-ID rule; with the root-map section,
-    the key and bound of each kind of map.
-    From G1's round-2 fixes: sections are bytes, so M1.1 builds the byte-count halves of the two size
-    rules; the function functions_do_not_tile names is a fact of the rule.
+    functions_do_not_tile, function_id_out_of_range, word_count_above_limit.
+    Done, the part M1.1 needs: the function word as word and word_field facts; the bounds of
+    2^24 code units and 65,536 functions, derived; the code section and the function table as
+    byte counts; code_section_size, function_table_size and functions_do_not_tile as form_rule
+    rows with their rank and the place each refusal names, derived as data with the first
+    refusal by rank and its function, a case for each rule, each bound on both sides and the
+    order. The function the tiling rule names is G1's proposal until G3 states it (spec/image
+    README, finding 1). The code unit size is spec/isa/code_unit.dl, loaded by both programs.
+    Remains: from G3's round-2 fixes, the admission order of process classes and the rule on a
+    class's entry function (function_id_out_of_range for a class; the entry-frame rules are
+    G8a's); with the root-map section, the key and bound of each kind of map.
     """).
 }

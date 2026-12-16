@@ -1,7 +1,12 @@
 # spec/image: the SMLMicro image container, version 1.
 # Design section 10 "Container version 1". Part 1 is the format (header
 # fields, directory record, section kinds); part 2 describes one concrete
-# image as a list of directory records and checks the rules of the text.
+# image as a list of directory records and checks the rules of the text;
+# part 3 is the form of the code section and the function table (the
+# function word, their bounds, and the three rules on their form). Gate
+# notes: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
+# docs/gates/g1-execution-contract.md, "What a refusal names".
+# The program is spec/isa/code_unit.dl, then this file.
 
 # ---------------------------------------------------------------------------
 # Part 1: the format
@@ -162,3 +167,160 @@ forbid total_unaligned if
   image_header(image: i, total_bytes: t), constant(name: :alignment, value: a), t mod a != 0.
 forbid trailing_data if
   image_header(image: i, total_bytes: t), expected_total(image: i, bytes: e), t > e.
+
+# ---------------------------------------------------------------------------
+# Part 3: the code section and the function table (design 10 "Container
+# version 1"; G3 "Functions and the code section"; G1 "What a refusal
+# names"). Both sections are runs of bytes. Neither has a count field: the
+# count is the size of the section divided by the size of an entry.
+# ---------------------------------------------------------------------------
+
+# A word: an unsigned little-endian integer of `bytes` bytes whose bits are
+# split into fields. A field is `width` bits starting at bit `shift`. The
+# rules below and the generators read these rows, so no tool restates a
+# position or a width. A field is named first, so that a column typed by
+# `word_field` names a field; field names are therefore unique across
+# words, and each is one member of an enumeration.
+relation word(name: symbol, bytes: 1..4) lone per name.
+relation word_field(name: symbol, word: word, shift: 0..31, width: 1..32,
+                    meaning: string)
+  lone per name.
+
+# 10: the function table is one 32-bit word for each function.
+word(name: :function, bytes: 4).
+word_field(name: :entry, word: :function, shift: 0, width: 24,
+           meaning: "The PC of the first code unit of the function.").
+word_field(name: :last_slot, word: :function, shift: 24, width: 8,
+           meaning: "The number of the last slot of the function. Its frame has that many slots plus one.").
+
+# A field lies inside its word, no two fields share a bit, and every bit
+# belongs to a field. A bit that no field holds is read by no rule, so two
+# different words would decode to the same function: two encodings of one.
+forbid word_field_outside_word if
+  word_field(word: w, name: f, shift: s, width: n), word(name: w, bytes: b),
+  s + n > 8 * b.
+forbid word_fields_overlap if
+  word_field(word: w, name: f, shift: s1, width: n1),
+  word_field(word: w, name: g, shift: s2, width: n2),
+  f < g, s1 < s2 + n2, s2 < s1 + n1.
+forbid word_bits_not_covered if
+  word(name: w, bytes: b), t = sum(n) { word_field(word: w, width: n) }, t != 8 * b.
+
+# 10: at most 2^24 code units, so that a PC fits in the entry of a function
+# word; at most 65,536 functions, so that a function ID fits in one code
+# unit. The count of functions is one more than the greatest ID, so it is
+# held in a type wider than an ID.
+constant(name: :max_code_units, value: shl(1, n)) if
+  word_field(word: :function, name: :entry, width: n).
+constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
+
+# G1 "What a refusal names": the place a refusal names is fixed by its rule.
+# :section is the section the rule itself names; :function is a function,
+# or none where there is none (code and no function).
+relation place(name: symbol).
+place(name: :section). place(name: :function).
+
+# 10: the three rules on the form of the code section and the function
+# table, tried in the order of `rank` before any function is admitted
+# (spec/isa admits the functions), each with the place its refusal names.
+relation form_rule(name: symbol, rank: 1..3, place: place)
+  lone per name, lone per rank.
+form_rule(name: :code_section_size,     rank: 1, place: :section).
+form_rule(name: :function_table_size,   rank: 2, place: :section).
+form_rule(name: :functions_do_not_tile, rank: 3, place: :function).
+
+# The words of an image's function table in table order; fn is the function
+# ID, typed as an ID is.
+relation function_word(image: image, fn: 0..65535, value: 0..4294967295)
+  lone per (image, fn).
+
+relation code_section(image: image, bytes: integer).
+code_section(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Code").
+relation function_table(image: image, bytes: integer).
+function_table(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Functions").
+
+# Whole entries only: a partial entry is refused by the size rules below.
+relation code_units(image: image, count: integer).
+code_units(image: i, count: b / u) if
+  code_section(image: i, bytes: b), code_unit(bytes: u).
+relation function_count(image: image, count: integer).
+function_count(image: i, count: b / z) if
+  function_table(image: i, bytes: b), word(name: :function, bytes: z).
+
+# Every field of every function word. The `field` column is typed by
+# `word_field`, so a misspelled field does not build.
+relation function_field(image: image, fn: integer, field: word_field, value: integer).
+function_field(image: i, fn: f, field: n, value: band(shr(v, s), shl(1, w) - 1)) if
+  function_word(image: i, fn: f, value: v),
+  word_field(word: :function, name: n, shift: s, width: w).
+
+# The entry of the function before fn. Keyed by fn, so that the tiling rule
+# below joins on it: Strata binds a computed value (f - 1) only after every
+# atom of a rule, so a join on one is a scan.
+relation entry_before(image: image, fn: integer, entry: integer).
+entry_before(image: i, fn: f + 1, entry: e) if
+  function_field(image: i, fn: f, field: :entry, value: e).
+
+# A case states the words of its table: none past its end and, when
+# function_table_size admits the table, one for each of its words.
+forbid function_word_outside_table if
+  function_word(image: i, fn: f), function_table(image: i, bytes: b),
+  word(name: :function, bytes: z), (f + 1) * z > b.
+forbid function_words_not_stated if
+  function_count(image: i, count: n), not breach(image: i, rule: :function_table_size),
+  c = count { function_word(image: i) }, c != n.
+
+# Admission of the form. A breach is one rule broken by an image, and
+# breach_at one broken at a function; a breach_at counts only for a rule
+# whose place is a function, so the two cannot disagree silently. Breaches are data, not findings, as in
+# spec/isa: a refused image is a database with no finding and rows here.
+relation breach(image: image, rule: form_rule).
+relation breach_at(image: image, rule: form_rule, fn: integer).
+breach(image: i, rule: r) if
+  breach_at(image: i, rule: r), form_rule(name: r, place: :function).
+
+# Half a code unit, or a PC that a function word cannot hold.
+breach(image: i, rule: :code_section_size) if
+  code_section(image: i, bytes: b), code_unit(bytes: u), b mod u != 0.
+breach(image: i, rule: :code_section_size) if
+  code_units(image: i, count: n), constant(name: :max_code_units, value: m), n > m.
+# Part of a function word, or a function that no ID can name.
+breach(image: i, rule: :function_table_size) if
+  function_table(image: i, bytes: b), word(name: :function, bytes: z), b mod z != 0.
+breach(image: i, rule: :function_table_size) if
+  function_count(image: i, count: n), constant(name: :max_functions, value: m), n > m.
+# Code that belongs to no function or to two, and a function with no code.
+# Each entry is tested in table order: entry 0 against zero, every later
+# entry against the one before it, and each against the count of code
+# units (README, finding 1).
+breach_at(image: i, rule: :functions_do_not_tile, fn: 0) if
+  function_field(image: i, fn: 0, field: :entry, value: e), e != 0.
+breach_at(image: i, rule: :functions_do_not_tile, fn: f) if
+  function_field(image: i, fn: f, field: :entry, value: e),
+  entry_before(image: i, fn: f, entry: d), e <= d.
+breach_at(image: i, rule: :functions_do_not_tile, fn: f) if
+  function_field(image: i, fn: f, field: :entry, value: e),
+  code_units(image: i, count: n), e >= n.
+# Code and no function: this refusal names no function.
+breach(image: i, rule: :functions_do_not_tile) if
+  code_units(image: i, count: n), n > 0, function_count(image: i, count: 0).
+
+relation refusal(image: image, rank: integer, rule: form_rule).
+refusal(image: i, rank: r, rule: n) if
+  breach(image: i, rule: n), form_rule(name: n, rank: r).
+
+# What admission reports: the first rule broken, by rank, and for a rule
+# whose place is a function the least function that breaks it, if any.
+relation first_refusal(image: image, rule: form_rule) lone per image.
+first_refusal(image: i, rule: n) if
+  image(id: i), r = min(x) { refusal(image: i, rank: x) }, form_rule(name: n, rank: r).
+relation first_refusal_function(image: image, fn: integer) lone per image.
+first_refusal_function(image: i, fn: f) if
+  first_refusal(image: i, rule: n), form_rule(name: n, place: :function),
+  f = min(g) { breach_at(image: i, rule: n, fn: g) }.
+
+# The functions of a well-formed image go on to admission, one by one.
+relation well_formed(image: image).
+well_formed(image: i) if image(id: i), not breach(image: i).

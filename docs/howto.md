@@ -62,6 +62,9 @@ M0 in progress (repo + skeletons). Today:
 * `spec/tla/`: `run.sh` runner, smoke models only so far.
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
+* `spec/isa/code_unit.dl`: code-unit size, loaded first by both `isa`
+  and `image` programs (tests, `tools/gen` `Source#uses`); load it too
+  when building either program by hand.
 * `tools/gen/`: table generator. `tables.rb` reads `spec/isa` +
   `spec/image` models (`SOURCES`: which relations are constants,
   enumerations, layouts; columns + types from declarations; an

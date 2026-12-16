@@ -1,0 +1,15 @@
+item(id: :function_table_reader_obligations, title: "What a C reader of the function table must do that the generated tables do not enforce", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    For M1.1 admission, from spec/image's generated tables. (1) The count of functions is up to
+    65,536 (SMLM_IMAGE_MAX_FUNCTIONS), one more than an ID: a count held in uint16_t turns a
+    table of 65,537 words into 1 and passes the bound, so it is held in a wider type, with a
+    test of that table. (2) word_field widths may be up to 32: a field extractor written
+    (w >> shift) & ((1u << width) - 1u) is undefined at width 32, so the extractor handles it or
+    the generator emits a mask. (3) The shifts and widths reach C through the word_field lookup
+    function, not as constants; admission reads them there instead of writing 0xFFFFFF or 24.
+    (4) Both section sizes are byte counts from the image: odd and partial-word sizes and the
+    unit and word bounds are checked by division and comparison before any entry is read. From
+    the review of the spec/image function-table change.
+    """).
+}

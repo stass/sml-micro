@@ -1,0 +1,15 @@
+item(id: :strata_computed_keys_join_late, title: "Strata binds a computed value after every atom, so a join on it scans", severity: :low) {
+  tag(name: :tooling).
+  idea(name: :bind_assignments_early, claim: "Strata's planner can schedule an assignment as soon as the variables it reads are bound, before the remaining atoms, so a join on f - 1 is an index lookup; spec/image with its tiling rule written as g = f - 1 checking 4,096 functions in under a second settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    tools/strata/lib/strata/plan.rb (schedule) places every atom of a rule before any assignment,
+    so an atom whose key is a computed value (function_field(fn: g) after g = f - 1) is scanned
+    in full for every row of the atoms before it, and spec/image's tiling rule written that way
+    grows with the square of the count of functions (an unrecorded probe: tens of seconds for
+    4,096). spec/image carries the computed key in the head of a relation instead
+    (entry_before), which grows linearly. spec/isa joins on x + 1 and f - 1 the same way over
+    small programs. Strata is the owner's; the change is upstream, then a re-import. spec/image
+    README, finding 7.
+    """).
+}

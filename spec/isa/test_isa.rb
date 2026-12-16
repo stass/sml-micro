@@ -8,7 +8,8 @@ require "strata"
 class TestIsa < Minitest::Test
   DIR = __dir__
   RULES = File.join(DIR, "isa.dl")
-  PROGRAM = Strata.program(files: [RULES])
+  CODE_UNIT = File.join(DIR, "code_unit.dl")
+  PROGRAM = Strata.program(files: [CODE_UNIT, RULES])
   MODELS = {}
 
   # A case is a facts file. The table cases add rows to `opcode`; the program
@@ -57,7 +58,7 @@ class TestIsa < Minitest::Test
 
       t.sub(old) { new }
     end
-    Strata.program(text: text, name: "isa.dl (patched)")
+    Strata.program(files: [CODE_UNIT], text: text, name: "isa.dl (patched)")
   end
 
   # isa.dl without the one rule whose text begins with start (which holds

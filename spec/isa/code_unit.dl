@@ -1,0 +1,11 @@
+# spec/isa/code_unit.dl: the size of a code unit, the one fact that both
+# spec/isa and spec/image rest on. Design 9 "Bring-up instruction slice"
+# ("16-bit code units") and 10 "Container version 1" ("The code section is a
+# sequence of 16-bit code units"). Each of the two programs loads this file
+# before its own, so neither states the size again: spec/isa decodes units
+# of this size, and spec/image measures the code section and the range of a
+# function ID in them.
+# The ASCII-only rule of spec/README.md applies to this file.
+
+relation code_unit(bytes: 1..4).
+code_unit(bytes: 2).

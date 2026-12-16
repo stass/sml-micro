@@ -8,4 +8,8 @@ image(id: :shuffled) {
   record(index: 4, kind: 2, flags: 0, offset: 148, bytes: 12).
   record(index: 5, kind: 6, flags: 0, offset: 160, bytes: 20).
   record(index: 6, kind: 4, flags: 0, offset: 180, bytes: 6).
+  # Functions as in base.dl.
+  function_word(fn: 0, value: 0x02000000).
+  function_word(fn: 1, value: 0x00000002).
+  function_word(fn: 2, value: 0x01000004).
 }

@@ -11,4 +11,8 @@ image(id: :base) {
   record(index: 4, kind: 5, flags: 0, offset: 152, bytes: 4).
   record(index: 5, kind: 6, flags: 0, offset: 156, bytes: 20).
   record(index: 6, kind: 7, flags: 0, offset: 176, bytes: 12).
+  # Three functions over five code units: entries 0, 2, 4; last slots 2, 0, 1.
+  function_word(fn: 0, value: 0x02000000).
+  function_word(fn: 1, value: 0x00000002).
+  function_word(fn: 2, value: 0x01000004).
 }

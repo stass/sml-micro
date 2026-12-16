@@ -74,10 +74,12 @@ module Gen
   Layout = Data.define(:name, :size, :fields)
   Tables = Data.define(:spec, :path, :constants, :enums, :layouts)
 
-  # Where a specification's tables are. constants: a relation of (name,
-  # value) rows; enums: relations whose rows become an enumeration, named
-  # by the `name` column and encoded by the `key` column; layouts: whether
-  # the spec has `layout` and `field` relations of fixed-size records.
+  # Where a specification's tables are. path: its file; uses: files of
+  # facts it shares with another specification, which its program loads
+  # before path; constants: a relation of (name, value) rows; enums:
+  # relations whose rows become an enumeration, named by the `name` column
+  # and encoded by the `key` column; layouts: whether the spec has `layout`
+  # and `field` relations of fixed-size records.
   #
   # An enumeration's details are relations with one row per member, whose
   # first column is typed by the enumeration's relation: their other
@@ -87,11 +89,20 @@ module Gen
       super
     end
   end
-  Source = Data.define(:spec, :path, :constants, :enums, :layouts)
+  Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts) do
+    # The Strata program of the specification in the tree at root: its
+    # uses, then the file at path, or text read in place of that file.
+    def program(root, text: nil)
+      files = [*uses, *(path unless text)].map { File.join(root, _1) }
+      text ? Strata.program(files:, text:, name: path) : Strata.program(files:)
+    end
+  end
+
+  CODE_UNIT = "spec/isa/code_unit.dl"
 
   SOURCES = [
     Source.new(
-      spec: :isa, path: "spec/isa/isa.dl",
+      spec: :isa, path: "spec/isa/isa.dl", uses: [CODE_UNIT],
       constants: :constant,
       enums: [EnumSource.new(relation: :word_field, name: :name),
               EnumSource.new(relation: :trailing, name: :name),
@@ -106,9 +117,13 @@ module Gen
       layouts: false
     ),
     Source.new(
-      spec: :image, path: "spec/image/image.dl",
+      spec: :image, path: "spec/image/image.dl", uses: [CODE_UNIT],
       constants: :constant,
-      enums: [EnumSource.new(relation: :section_kind, name: :name, key: :id)],
+      enums: [EnumSource.new(relation: :section_kind, name: :name, key: :id),
+              EnumSource.new(relation: :word, name: :name),
+              EnumSource.new(relation: :word_field, name: :name),
+              EnumSource.new(relation: :place, name: :name),
+              EnumSource.new(relation: :form_rule, name: :name, key: :rank)],
       layouts: true
     )
   ].freeze

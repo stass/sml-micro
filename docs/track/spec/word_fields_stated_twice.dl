@@ -1,0 +1,17 @@
+item(id: :word_fields_stated_twice, title: "spec/isa and spec/image each state bit fields of a word, with different checks", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :spec).
+  idea(name: :shared_word_fields, claim: "word and word_field with their three constraints move to a file both programs load (as code_unit.dl), spec/isa states its instruction word as a word of one code unit, and one generator shape serves both; spec/isa gaining word_bits_not_covered with a patched variant that fires it, and the generated tables of both specs unchanged but for the shared shape, settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    spec/isa/isa.dl states word_field(name, shift 0..15, width 1..16) for the instruction word
+    with word_field_outside_unit and word_fields_overlap. spec/image/image.dl states word and
+    word_field(name, word, shift, width, meaning) for the function word with those two checks
+    and word_bits_not_covered. A bit no isa field holds would give an instruction two encodings
+    and nothing refuses it. The generated C has smlm_isa_word_field_t and
+    smlm_image_word_field_t for one concept. Related: Strata has no include, so which files make
+    a program is stated in tools/gen SOURCES (uses) and again in test_isa.rb, test_image.rb and
+    test_bytes.rb, and the generated banners name only the spec's own file, not its uses. From
+    the review of the spec/image function-table change.
+    """).
+}

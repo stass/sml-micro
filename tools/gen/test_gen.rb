@@ -29,7 +29,7 @@ class TestGen < Minitest::Test
 
   def specs
     @specs ||= Gen::SOURCES.map do |source|
-      program = Strata.program(files: [File.join(ROOT, source.path)])
+      program = source.program(ROOT)
       Spec.new(source:, program:, model: program.database.check!)
     end
   end
@@ -396,7 +396,7 @@ class TestGen < Minitest::Test
     patched = stated.sub('meaning: "Zero in version 1."',
                          'meaning: "Zero */ in version 1."')
     refute_equal stated, patched
-    program = Strata.program(text: patched, name: source.path)
+    program = source.program(ROOT, text: patched)
     error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
     assert_match(/\Afield directory_record flags: /, error.message)
   end
@@ -412,7 +412,7 @@ class TestGen < Minitest::Test
     refute_equal stated, lone
     patched = lone.sub(%(sem(mnemonic: "OR",    flow: :seq,   writes: 1).\n), "")
     refute_equal lone, patched
-    program = Strata.program(text: patched, name: source.path)
+    program = source.program(ROOT, text: patched)
     error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
     assert_equal 'sem has 0 rows for "OR"; a detail needs one', error.message
   end

@@ -2,6 +2,8 @@
 
 The bring-up instruction table, the instruction word, admission function by function, and the execution contract of design section 9: the run of a process and the result of every call of the interpreter under a finite sequence of quanta. The gate note is [docs/gates/g1-execution-contract.md](../../docs/gates/g1-execution-contract.md). Run with `ruby -I tools/strata/lib spec/isa/test_isa.rb`.
 
+The program is [`code_unit.dl`](code_unit.dl), then `isa.dl`. `code_unit.dl` states the size of a code unit once for this specification and `spec/image`, which measures the code section and the range of a function ID in units; `isa.dl` derives its constant `code_unit_bytes` from it.
+
 ## Relations and the design they come from
 
 | Relation | Design | Content |
@@ -32,7 +34,7 @@ Constraints (`forbid`): cost above MAXSTEP, cost below 1, HALT not test-only, WI
 
 ## What generators should read
 
-`tools/gen` reads, from the checked model of `isa.dl` alone: `constant`, and as enumerations `word_field`, `trailing`, `form`, `flow`, `opcode` (with the columns of `sem` joined to each opcode's info), `reason` (keyed by `rank`, so the C value is the place in the order), `fault`, `result` and `status`. Read columns by name. Everything from `role` on, apart from those four closed sets, is verification and test material, and `bound` is an exploration bound, not a design constant.
+`tools/gen` reads, from the checked model of `code_unit.dl` and `isa.dl`: `constant`, and as enumerations `word_field`, `trailing`, `form`, `flow`, `opcode` (with the columns of `sem` joined to each opcode's info), `reason` (keyed by `rank`, so the C value is the place in the order), `fault`, `result` and `status`. Read columns by name. Everything from `role` on, apart from those four closed sets, is verification and test material, and `bound` is an exploration bound, not a design constant.
 
 ## Cases
 

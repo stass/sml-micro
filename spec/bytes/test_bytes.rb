@@ -137,7 +137,7 @@ class TestBytes < Minitest::Test
   end
 
   def image_model
-    Strata.program(files: [File.join(IMAGE, "image.dl")])
+    Strata.program(files: [File.join(DIR, "..", "isa", "code_unit.dl"), File.join(IMAGE, "image.dl")])
           .database(files: [File.join(IMAGE, "cases", "valid_empty.dl")])
           .check!
   end
