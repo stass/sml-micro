@@ -1,0 +1,15 @@
+item(id: :tla_tools_jar_unpinned, title: "The TLA+ tools jar is not pinned: the Mac and the FreeBSD host run different ones", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    spec/tla/run.sh takes whatever tla2tools.jar TLA_TOOLS_JAR names (default: the TLA+ Toolbox's
+    on macOS), and nothing pins its version or hash, against CLAUDE.md's rule that fetched inputs
+    are verified by a pinned SHA-256 and each tool has a minimum version in plan section 2. The
+    Mac's Toolbox jar hashes to 7a081106...73f6; the FreeBSD host has the TLA+ 1.7.4 release jar
+    (https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar, SHA-256
+    936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88, MIT), as erXos pins it.
+    Pin one release in the toolchain table, have run.sh refuse a jar with another hash, fetch it
+    in the explicit fetch step, and use it on both hosts. Its JVM on the FreeBSD host is the port
+    tree's bootstrap OpenJDK 21.0.9 (the java/openjdk21 port does not build there: a package's
+    /usr/local/include/safe_math.h shadows OpenJDK's own).
+    """).
+}
