@@ -1,0 +1,5 @@
+# Malformed: a constructor component names a type that is not declared.
+
+datatype(id: :wrapper) {
+  constructor(id: :Wrap, ord: 0) { arg(ord: 0, type: :missing). }
+}

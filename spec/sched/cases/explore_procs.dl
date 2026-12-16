@@ -1,0 +1,29 @@
+# Exploration: processes that wait, end and wake. App :a has two processes
+# and app :b one; a running process may wait or end at any step, a waiting
+# one may become ready between turns, and the process of a saved turn may end
+# while the host has control. No period caps (explore_procs_cap.dl has one).
+# Constants scaled as in README.md ("Scaling").
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 2) {
+  boot().
+  step_cost(fuel: 6).
+  step_cost(fuel: 16).
+  blocks().
+  wakes().
+}
+app(id: :b, weight: 2, procs: 1) {
+  step_cost(fuel: 16).
+  blocks().
+  wakes().
+}
+
+allow(event: :cutoff).
+allow(event: :kill).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).

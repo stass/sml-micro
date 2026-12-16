@@ -1,0 +1,7 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It drops the three-slot limit of step 3. The constraints flat_too_wide
+# and two_representations must then fire, and the keys of `tag`: each
+# constructor number gets two roles.
+
+unboxed(datatype: d) if agreed(datatype: d).

@@ -1,0 +1,39 @@
+# D5 rule 3: "the environment stands for what the called closure captured,
+# a recursive closure counting itself among its captures". `walk` captures
+# nothing but itself and returns itself, so the result of `walk ()` borrows
+# from `walk`, which belongs to `r`. Rejected by rule 5.
+#
+#   datatype walker = Walker of unit -> walker      (* one constructor, no box *)
+#
+#   fun f () =
+#     region r limit 64 in
+#       let val rec walk = (fn () => Walker walk) at r
+#       in walk () end
+#     end
+
+# The body of `fn () => Walker walk`. `walk` is read from the environment.
+fn(id: :walk_code) {
+  value(id: :self_e) { env_read(). return(). }
+}
+
+fn(id: :f) {
+  block(id: :r) {
+    tail().
+    block_result(value: :got, out: :res).
+  }
+  value(id: :walk) {
+    closure(code: :walk_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :walk).
+  }
+  call(id: :c_walk) {
+    direct(callee: :walk_code).
+    call_env(value: :walk).
+    call_result(value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(). }
+}

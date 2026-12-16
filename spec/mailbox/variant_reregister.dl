@@ -1,0 +1,23 @@
+# Not a broken rule: a behaviour the design allows and the model leaves out.
+# The process cancels its repeating registration while a firing is pending
+# and registers it again at once, in the same slot. Each round throws away a
+# sequence number, so the numbers move away from that of an item the process
+# has not received. README, open point 3.
+#
+# Loaded after mailbox.dl. It replaces nothing. It adds the cancellation and
+# the new registration as one step.
+#
+# Expected: span_exceeded (the items outstanding span more than capacity
+# plus registrations) and undrained (two numbers half the modulus apart:
+# neither is the lower). One arrival further than the exhaustive bounds go,
+# in cases/stop_overtaken.dl, also arrival_order and oldest_changed (the new
+# firing compares as the earlier of the two).
+
+kind(name: :recycle, fired: 0, delivered: 0, discards: 1, owner: 1).
+
+next(from: s, kind: :recycle, src: :r1, stamp: a1, count: c1,
+     e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1: 0, c1: 0, q1: 0, a1: 0, x2:, c2:, q2:, a2:, lo:, lm:, disc:) if
+  st(id: s, e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1: 0, c1:, a1:, x2:, c2:, q2:, a2:, lo:, lm:, disc:),
+  c1 > 0, registration(id: :r1).

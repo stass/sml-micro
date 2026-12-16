@@ -1,0 +1,5 @@
+# Malformed: a constructor and a type share a name.
+
+datatype(id: :point) {
+  constructor(id: :point, ord: 0) { arg(ord: 0, type: :u32). }
+}

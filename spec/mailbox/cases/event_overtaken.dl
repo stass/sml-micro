@@ -1,0 +1,7 @@
+# r1 fires, and then a steady stream of messages arrives.
+script(at: 1, event: :r1).
+script(at: 2, event: :send).
+script(at: 3, event: :send).
+script(at: 4, event: :send).
+script(at: 5, event: :send).
+script(at: 6, event: :send).

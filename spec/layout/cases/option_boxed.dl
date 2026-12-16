@@ -1,0 +1,18 @@
+# datatype entry = Empty | Pair of bytes * u32   (boxed, table row 5;
+# empty_pair.dl declares it)
+# entry option: a boxed value is one non-nullable reference, so the option
+# is a nullable reference (step 5).
+# entry option option: the payload is a nullable reference, so step 5 does
+# not apply again: tag, reference.
+
+datatype(id: :entry_option) {
+  option().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :entry). }
+}
+
+datatype(id: :entry_option_option) {
+  option().
+  constructor(id: :NONE2, ord: 0).
+  constructor(id: :SOME2, ord: 1) { arg(ord: 0, type: :entry_option). }
+}

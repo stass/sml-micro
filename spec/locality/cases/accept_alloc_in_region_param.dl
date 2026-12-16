@@ -1,0 +1,27 @@
+# D5 "Placing an allocation" and rule 3: a function allocates in its region
+# parameter and returns the result. Its borrow set is the region parameter,
+# so at the call the result has the origin of the region passed.
+#
+#   fun mk (rp : region, n) = Array.newIn (rp, n, 0)
+#
+#   fun use () =
+#     region r limit 128 in
+#       let val a = mk (r, 8) in Array.length a end
+#     end
+
+fn(id: :mk) {
+  region_param(id: :rp).
+  # No block of `mk` is open here, so the innermost region is `rp`.
+  value(id: :arr) { region_alloc(region: :rp). return(). }
+}
+
+fn(id: :use) {
+  block(id: :r) { tail(). }
+  call(id: :c_mk) {
+    direct(callee: :mk).
+    call_region(region: :r).
+    call_result(value: :a).
+    within(block: :r).
+  }
+  value(id: :a).
+}

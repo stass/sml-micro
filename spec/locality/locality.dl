@@ -1,0 +1,496 @@
+# SMLMicro locality: the normative form of the region and locality rules.
+#
+# Design section 5 "Regions and locality" states the rules in prose. This
+# program derives, from facts about one lowered program, the provenance of
+# every value, a summary of every function, and one violation for every rule
+# the program breaks. README.md beside this file documents the fact schema
+# and lists what the design text left open.
+#
+# In the comments "D5" is design section 5, followed by the subsection, and
+# "rule N" is the numbered rule of "What a value may borrow from".
+
+# ---------------------------------------------------------------------------
+# Vocabulary. Stated here; a case cannot add to it.
+# ---------------------------------------------------------------------------
+
+# D5 rule 4, rule 8: the `local` mark of a parameter or a result. An unmarked
+# one is :plain.
+relation mark(id: symbol).
+mark(id: :local).
+mark(id: :plain).
+
+# D5 "What a value may borrow from", the table of origins: a `region` block,
+# the region parameter, "a parameter marked `local`" (:local_param), "an
+# unmarked parameter" (:param) and the environment.
+relation kind(id: symbol).
+kind(id: :block).
+kind(id: :region_param).
+kind(id: :local_param).
+kind(id: :param).
+kind(id: :env).
+
+# The Kind column of that table. "A value with a strict origin in its
+# provenance is local. An open origin stands for something the caller
+# supplies, which may be global or local." An operation that needs a global
+# value is a violation for a local value; for a value with open origins it
+# becomes `retains` in the summary (see `sink`).
+relation strict(kind: kind).
+strict(kind: :block).
+strict(kind: :region_param).
+strict(kind: :local_param).
+
+# ---------------------------------------------------------------------------
+# Input facts: one lowered, monomorphic program (rule 8). The compiler emits
+# these. A value of scalar type has no provenance and needs no flow facts.
+#
+# The parent clauses (`in`) say how a case nests its facts: values, blocks
+# and calls under their function, and a parameter, a result and the flows
+# into a value under that value. Every other fact nests under the row its
+# first column names.
+# ---------------------------------------------------------------------------
+
+# A function body: a `fun`, the code of a `fn` expression, or a function that
+# is only declared (an import, or a name behind an opaque signature).
+relation fn(id: symbol).
+
+# D5 rule 4: a function type with its `local` marks. Every parameter and the
+# result are stated.
+relation fntype(id: symbol).
+relation type_param(type: fntype, index: integer, mark: mark) lone per (type, index).
+relation type_result(type: fntype, mark: mark) one per type.
+
+# D5 rule 8: a function known only by its signature. Its summary is read
+# from the marks of `type`.
+relation declared(fn: fn, type: fntype) lone per fn.
+
+# D5 "A loan is a region": `type` is the callback type of a loan interface
+# and `view` the index of the parameter that receives the loaned view.
+relation loan(type: fntype, view: integer) lone per type.
+
+# A value of a function, in single-assignment form.
+relation value(id: symbol, fn: fn) lone per id, in fn(fn).
+
+# Parameter `index` (from 1) of a defined function is `value`, which is a
+# value of that function.
+relation param(fn: fn, index: integer, value: value, mark: mark)
+  lone per (fn, index), lone per value, in value(value, fn).
+
+# D5 "Placing an allocation": a function has at most one region parameter.
+relation region_param(fn: fn, id: symbol) lone per fn, lone per id.
+
+# A `region` block of a function.
+relation block(id: symbol, fn: fn) lone per id, in fn(fn).
+
+# Lexical nesting: the nearest `region` block of the same function body that
+# encloses a site. A site is a block, a region allocation (named by its
+# value) or a call. No fact when no block of the function encloses the site.
+# D5 "Placing an allocation": "The body of a `fn` is a function body of its
+# own and does not see the regions of the function that contains it."
+relation within(site: symbol, block: block) lone per site.
+
+# D5 "Tail calls and loops": the site, a block or a call, is the last thing
+# its enclosing block does, or the last thing the function does when no
+# block encloses it.
+relation tail(site: symbol).
+
+# D5 "Placing an allocation": `value` is an object allocated in the collected
+# heap, or in the region the source names (`e at r`, or an `...In (r, ...)`
+# primitive of the basis). A value with neither fact is not an allocation.
+relation heap_alloc(value: value).
+relation region_alloc(value: value, region: region) lone per value.
+
+# Construction: `part` is stored in an immutable field of `whole`. `whole` is
+# an allocated object, or an aggregate the compiler spreads over slots.
+relation part(whole: value, part: value).
+
+# D5 rule 6: `value` is written to a mutable field of `target` (an array
+# element, the contents of a ref), at construction or later.
+relation store(target: value, value: value).
+
+# D5 rule 2: `value` is a closure built from a `fn` expression whose body is
+# `code`. With a region_alloc fact it is a region closure, otherwise a heap
+# closure. Rule 3: "a recursive closure counting itself among its captures",
+# so a recursive closure has a capture fact that names the closure itself.
+relation closure(value: value, code: fn) lone per value.
+relation capture(closure: closure, value: value).
+
+# D5 "A region is not a value": the `fn` expression mentions a region name of
+# its context. Always a violation; stated so that it can be reported.
+relation capture_region(closure: closure, region: region).
+
+# D5 origins: `value`, in the body of a closure, is read from the
+# environment of the closure being executed.
+relation env_read(value: value).
+
+# D5 "Provenance belongs to a value": `to` is `from`, a projection of it, a
+# pattern binding of it, or a join that `from` reaches. A read of a mutable
+# field is not a flow: by rule 6 what it reads is global.
+relation flow(from: value, to: value) in value(to).
+
+# A call made by `fn`. It is direct, to a known function, or indirect,
+# through a value of function type `type`.
+relation call(id: symbol, fn: fn) lone per id, in fn(fn).
+relation direct(call: call, callee: fn) lone per call.
+relation indirect(call: call, target: value, type: fntype) lone per call.
+relation call_arg(call: call, index: integer, value: value) lone per (call, index).
+# A direct call of the code of a closure: `value` is that closure. In the
+# body of a recursive closure that calls itself, `value` is the closure as
+# read from the environment.
+relation call_env(call: call, value: value) lone per call.
+relation call_region(call: call, region: region) lone per call.
+relation call_result(call: call, value: value) lone per call.
+
+# D5 rule 5: `value` is the result computed inside the block and `out` is the
+# value of the block expression in the code around it.
+relation block_result(block: block, value: value, out: value) lone per block.
+
+# D5 rule 5: `value` is a result of the function, and a value of it.
+relation return(fn: fn, value: value) in value(value, fn).
+
+# D5 rule 7: `value` is sent in a message. No rule reads this relation:
+# sending is a copy and never a violation.
+relation send(value: value).
+
+# D5 rule 4, rule 8: the function `code` is used as a value of function type
+# `type`, or is ascribed a signature that gives it that type.
+relation use_at(code: fn, type: fntype).
+
+# ---------------------------------------------------------------------------
+# Regions and origins.
+# ---------------------------------------------------------------------------
+
+# A region name: a block or a region parameter of `fn`.
+relation region(id: symbol, fn: fn) lone per id.
+region(id: b, fn: f) if block(id: b, fn: f).
+region(id: r, fn: f) if region_param(fn: f, id: r).
+
+# D5 "What a value may borrow from", the table. An origin is named by the
+# block, by the region parameter, by the value of the parameter, or, for the
+# environment, by the function itself. `lone per id` keeps the four kinds of
+# name apart.
+relation origin(id: symbol, fn: fn, kind: kind) lone per id.
+origin(id: b, fn: f, kind: :block) if block(id: b, fn: f).
+origin(id: r, fn: f, kind: :region_param) if region_param(fn: f, id: r).
+origin(id: v, fn: f, kind: :local_param) if param(fn: f, value: v, mark: :local).
+origin(id: v, fn: f, kind: :param) if param(fn: f, value: v, mark: :plain).
+origin(id: f, fn: f, kind: :env) if fn(id: f).
+
+# `inner` is `outer` or a block nested in it.
+relation encloses(outer: block, inner: block).
+encloses(outer: b, inner: b) if block(id: b).
+encloses(outer: a, inner: c) if block(id: c), within(site: c, block: p), encloses(outer: a, inner: p).
+
+# The code of a closure that captures a region name. The capture is itself
+# the violation (closure_captures_region); the two rules that read this
+# relation only keep that one mistake from being reported twice more.
+relation captured_region(code: fn, region: region).
+captured_region(code: g, region: r) if closure(value: c, code: g), capture_region(closure: c, region: r).
+
+# The origin a region name stands for in a function: itself in the function
+# that owns it, the environment in a closure body that captured it.
+relation region_origin(fn: fn, region: region, origin: origin).
+region_origin(fn: f, region: r, origin: r) if region(id: r, fn: f).
+region_origin(fn: f, region: r, origin: f) if captured_region(code: f, region: r).
+
+# ---------------------------------------------------------------------------
+# D5 "Placing an allocation": the innermost rule.
+# ---------------------------------------------------------------------------
+
+# A site that names a region: a region allocation, or a call that passes one.
+relation names_region(site: symbol, fn: fn, region: region).
+names_region(site: v, fn: f, region: r) if region_alloc(value: v, region: r), value(id: v, fn: f).
+names_region(site: c, fn: f, region: r) if call_region(call: c, region: r), call(id: c, fn: f).
+
+# The innermost region open at such a site: the nearest enclosing block, or
+# the region parameter when no block is open. A site may have none.
+relation innermost(site: symbol, region: region).
+innermost(site: s, region: b) if names_region(site: s), within(site: s, block: b).
+innermost(site: s, region: r) if names_region(site: s, fn: f), not within(site: s), region_param(fn: f, id: r).
+
+# "The region named in an allocation must be the innermost region open at
+# that point" and "a region passed in a call must be the caller's innermost
+# region by the same rule".
+forbid region_not_innermost if
+  names_region(site: s, fn: f, region: r),
+  not innermost(site: s, region: r),
+  not captured_region(code: f, region: r).
+
+# D5 "A region is not a value": no closure captures a region name, wherever
+# the closure lives.
+forbid closure_captures_region if
+  capture_region(closure: c, region: r).
+
+# ---------------------------------------------------------------------------
+# D5 "What a value may borrow from": provenance.
+# ---------------------------------------------------------------------------
+
+relation provenance(value: value, origin: origin).
+
+# What the environment of a called closure stands for at a direct call
+# (rule 3): the provenances of its captures. When a recursive closure calls
+# itself, the closure it calls is the one being executed, and what that one
+# captured is the caller's own environment. A heap closure captures global
+# values only (rule 2), so its environment stands for nothing.
+relation env_stands_for(closure: value, origin: origin).
+env_stands_for(closure: e, origin: o) if
+  capture(closure: e, value: v), region_alloc(value: e), provenance(value: v, origin: o).
+env_stands_for(closure: e, origin: o) if call_env(value: e), not closure(value: e), provenance(value: e, origin: o).
+
+# "Every parameter is an origin, so that a summary can say which arguments a
+# result points into."
+provenance(value: v, origin: v) if param(value: v, fn: f), fn(id: f).
+
+# A value read from the environment borrows from the environment.
+provenance(value: v, origin: f) if env_read(value: v), value(id: v, fn: f).
+
+# Rule 1 and rule 2: a value built in a region has the origin of the region.
+provenance(value: v, origin: o) if
+  region_alloc(value: v, region: r), value(id: v, fn: f), region_origin(fn: f, region: r, origin: o).
+
+# Rule 1 and "a tuple, record or flat sum ... has the union of the
+# provenances of its parts". A heap object takes nothing: its parts must be
+# global, which the sink rules below enforce.
+provenance(value: w, origin: o) if
+  part(whole: w, part: p), provenance(value: p, origin: o), not heap_alloc(value: w).
+
+# Rule 2: a region closure has the provenance of everything it captures. A
+# heap closure takes nothing, for the same reason as a heap object.
+provenance(value: c, origin: o) if
+  capture(closure: c, value: v), region_alloc(value: c), provenance(value: v, origin: o).
+
+# "A field projection or a pattern binding has the provenance of the whole
+# value. Where control-flow paths join, the provenances are united."
+provenance(value: w, origin: o) if flow(from: v, to: w), provenance(value: v, origin: o).
+
+# Rule 3: "The result of a call has the provenances of the arguments in the
+# borrow set, where the environment stands for what the called closure
+# captured, a recursive closure counting itself among its captures, and the
+# region parameter for the region passed." The origin of the region a
+# closure is built in is not part of what it captured.
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), direct(call: c, callee: g),
+  borrows(fn: g, index: i), call_arg(call: c, index: i, value: a), provenance(value: a, origin: o).
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), direct(call: c, callee: g),
+  borrows_env(fn: g), call_env(call: c, value: e), env_stands_for(closure: e, origin: o).
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), direct(call: c, callee: g),
+  borrows_region(fn: g), call_region(call: c, region: r), call(id: c, fn: f),
+  region_origin(fn: f, region: r, origin: o).
+
+# Rule 4: a `local` result of an indirect call borrows from every local
+# argument, from the closure itself and from the region argument. An
+# argument at an unmarked parameter must be global (local_argument_retained)
+# and adds nothing.
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), indirect(call: c, type: t), type_result(type: t, mark: :local),
+  type_param(type: t, index: i, mark: :local), call_arg(call: c, index: i, value: a),
+  provenance(value: a, origin: o).
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), indirect(call: c, target: g, type: t),
+  type_result(type: t, mark: :local), provenance(value: g, origin: o).
+provenance(value: x, origin: o) if
+  call_result(call: c, value: x), indirect(call: c, type: t), type_result(type: t, mark: :local),
+  call_region(call: c, region: r), call(id: c, fn: f), region_origin(fn: f, region: r, origin: o).
+
+# Rule 5: what leaves a `region` block. The value of the block expression
+# keeps every origin that is still alive after the exit. An origin that is
+# not is reported once, by block_result_borrows_block, and does not travel
+# on to be reported again: "An escape is reported once, at the innermost
+# block that the value would outlive."
+provenance(value: w, origin: o) if
+  block_result(block: b, value: v, out: w), provenance(value: v, origin: o),
+  not encloses(outer: b, inner: o).
+
+# A value that is local wherever its function is called: it borrows from a
+# block, from the region parameter or from a parameter marked `local`.
+relation local_by(value: value, origin: origin).
+local_by(value: v, origin: o) if provenance(value: v, origin: o), origin(id: o, kind: k), strict(kind: k).
+
+# ---------------------------------------------------------------------------
+# Uses that need a global value, and the summaries (rule 3).
+# ---------------------------------------------------------------------------
+
+# A parameter position of a call that retains its argument: by the callee's
+# summary for a direct call (rule 3), by the absence of a `local` mark for
+# an indirect one (rule 4).
+relation arg_retained(call: call, index: integer).
+arg_retained(call: c, index: i) if direct(call: c, callee: g), retains(fn: g, index: i).
+arg_retained(call: c, index: i) if indirect(call: c, type: t), type_param(type: t, index: i, mark: :plain).
+
+# A sink is a value that is put where only a global value may be. "Several
+# operations need a global value: storing into the heap or into any mutable
+# field, capture by a heap closure, and passing to a parameter that is
+# retained. Given a local value, such an operation is rejected. Given a
+# value whose provenance holds only open origins, it is allowed, and the
+# function's summary records that it retains those parameters, or the
+# environment."
+relation sink(value: value).
+# Rule 1: "An object allocated in the heap may contain global values only."
+sink(value: p) if part(whole: w, part: p), heap_alloc(value: w).
+# Rule 2: "A heap closure captures global values only."
+sink(value: v) if capture(closure: c, value: v), not region_alloc(value: c).
+# Rule 2: "The summary of a closure's body says whether a call may retain
+# something from the environment. If it may, every capture must be global
+# wherever the closure is built."
+sink(value: v) if capture(closure: c, value: v), closure(value: c, code: g), retains_env(fn: g).
+# Rule 6: "A mutable field ... holds global values only, wherever the object
+# lives. This rule, not rule 1, decides what a ref or an array may hold."
+sink(value: v) if store(value: v).
+# Rule 3: an argument at a retained parameter.
+sink(value: a) if call_arg(call: c, index: i, value: a), arg_retained(call: c, index: i).
+
+# Rule 3: "for each parameter and for the environment, whether the function
+# may retain it, in the sense just defined": a value that borrows from it is
+# put in a sink. Derived for unmarked parameters only: "A `local` mark on a
+# parameter of a function definition makes the parameter strict", so
+# retaining it is a violation in the body, and callers rely on the mark.
+relation retains(fn: fn, index: integer).
+retains(fn: f, index: i) if
+  sink(value: v), provenance(value: v, origin: o), param(fn: f, index: i, value: o, mark: :plain).
+# Rule 8: "an unmarked parameter is taken as retained".
+retains(fn: d, index: i) if declared(fn: d, type: t), type_param(type: t, index: i, mark: :plain).
+
+relation retains_env(fn: fn).
+retains_env(fn: f) if sink(value: v), provenance(value: v, origin: f), origin(id: f, kind: :env).
+
+# Rule 3 and rule 5: the borrow set of the result, "the parameters, the
+# environment and the region parameter that the result may point into".
+relation borrows(fn: fn, index: integer).
+borrows(fn: f, index: i) if
+  return(fn: f, value: v), provenance(value: v, origin: o), param(fn: f, index: i, value: o).
+# Rule 8 with rule 4: a declared `local` result borrows from every local
+# argument, from the closure and from the region argument.
+borrows(fn: d, index: i) if
+  declared(fn: d, type: t), type_result(type: t, mark: :local), type_param(type: t, index: i, mark: :local).
+
+relation borrows_env(fn: fn).
+borrows_env(fn: f) if return(fn: f, value: v), provenance(value: v, origin: f), origin(id: f, kind: :env).
+borrows_env(fn: d) if declared(fn: d, type: t), type_result(type: t, mark: :local).
+
+relation borrows_region(fn: fn).
+borrows_region(fn: f) if return(fn: f, value: v), provenance(value: v, origin: r), region_param(fn: f, id: r).
+borrows_region(fn: d) if declared(fn: d, type: t), type_result(type: t, mark: :local).
+
+# ---------------------------------------------------------------------------
+# Violations of rules 1 to 6. Each reports the value, the operation that
+# retains it and the origin that makes it local ("A violation is reported
+# with the origin of the value, the operation that retains it").
+# ---------------------------------------------------------------------------
+
+# Rule 1: a local value stored in a heap object.
+forbid local_in_heap_object if
+  part(whole: w, part: p), heap_alloc(value: w), local_by(value: p, origin: o).
+
+# Rule 2: a heap closure captures a local value.
+forbid heap_closure_captures_local if
+  capture(closure: c, value: v), not region_alloc(value: c), local_by(value: v, origin: o).
+
+# Rule 2: "If it may, every capture must be global wherever the closure is
+# built." For a heap closure the constraint above says so already; this one
+# is the region closure whose code retains its environment.
+forbid closure_retains_local_capture if
+  capture(closure: c, value: v), region_alloc(value: c), closure(value: c, code: g),
+  retains_env(fn: g), local_by(value: v, origin: o).
+
+# Rule 3: "A local argument may be passed only to a parameter that is not
+# retained", and rule 4 for a parameter the function type does not mark.
+forbid local_argument_retained if
+  call_arg(call: c, index: i, value: a), arg_retained(call: c, index: i), local_by(value: a, origin: o).
+
+# Rule 6: a local value stored into a mutable field, in the heap or in any
+# region.
+forbid local_in_mutable_field if
+  store(target: t, value: v), local_by(value: v, origin: o).
+
+# Rule 5: "The result of a `region` block must not have that block in its
+# provenance."
+forbid block_result_borrows_block if
+  block_result(block: b, value: v), provenance(value: v, origin: b).
+
+# A guard on the facts, not a rule of D5. With lexical scoping a value of a
+# nested block reaches this block only as the nested block's result, where
+# the constraint above reports it and the origin is removed. A lowering that
+# names such a value outside its block is caught here.
+forbid block_result_borrows_nested_block if
+  block_result(block: b, value: v), provenance(value: v, origin: o),
+  encloses(outer: b, inner: o), o != b.
+
+# Rule 5: "The result of a function may have only parameters, the
+# environment and the region parameter in its provenance." A guard of the
+# same kind: in a source program the block's own result is reported first.
+forbid result_borrows_block if
+  return(fn: f, value: v), provenance(value: v, origin: o), origin(id: o, kind: :block).
+
+# ---------------------------------------------------------------------------
+# Rule 4 and rule 8: a function used at a function type.
+# ---------------------------------------------------------------------------
+
+# "It retains no parameter that the type marks local."
+forbid fn_use_retains_local_param if
+  use_at(code: g, type: t), type_param(type: t, index: i, mark: :local), retains(fn: g, index: i).
+
+# "If its result can borrow from a parameter that the type marks `local`,
+# from an environment that holds a local value or a value with an open
+# origin, or from the region parameter, the type marks the result `local`. A
+# parameter that the type leaves unmarked receives global values only, so a
+# result that borrows from it is still global." local_borrow is the
+# condition of the first sentence. An environment holds such a value when a
+# capture has a provenance, of either kind, and nothing has already made
+# every capture global: the captures of a heap closure, and of a closure
+# whose code retains its environment, are sinks (rule 2), so a local one is
+# reported there and an open one is retained (README, open point N1).
+relation local_borrow(code: fn, type: fntype).
+local_borrow(code: g, type: t) if
+  use_at(code: g, type: t), borrows(fn: g, index: i), type_param(type: t, index: i, mark: :local).
+local_borrow(code: g, type: t) if use_at(code: g, type: t), borrows_region(fn: g).
+local_borrow(code: g, type: t) if
+  use_at(code: g, type: t), borrows_env(fn: g), closure(value: c, code: g), region_alloc(value: c),
+  not retains_env(fn: g), capture(closure: c, value: v), provenance(value: v).
+
+forbid fn_use_result_borrows if
+  use_at(code: g, type: t), type_result(type: t, mark: :plain), not loan(type: t),
+  local_borrow(code: g, type: t).
+
+# ---------------------------------------------------------------------------
+# D5 "A loan is a region".
+# ---------------------------------------------------------------------------
+
+# "Every loan interface declares a callback whose result is global or
+# scalar, so by rule 4 a callback that returns something borrowed from the
+# loan does not fit the interface." The same test as fn_use_result_borrows,
+# under its own label and whatever the mark of the type's result.
+forbid loan_result_not_global if
+  use_at(code: g, type: t), loan(type: t), local_borrow(code: g, type: t).
+
+# "The loaned view is a local parameter of the callback." A loan interface
+# that left the view unmarked would let a callback retain it.
+forbid loan_view_not_local if
+  loan(type: t, view: i), not type_param(type: t, index: i, mark: :local).
+
+# ---------------------------------------------------------------------------
+# D5 "Tail calls and loops": the build error.
+# ---------------------------------------------------------------------------
+
+# "The build error covers cycles of direct calls." The call graph of direct
+# calls, calls of known closures included.
+relation calls(from: fn, to: fn).
+calls(from: f, to: g) if call(id: c, fn: f), direct(call: c, callee: g).
+
+relation reaches(from: fn, to: fn).
+reaches(from: a, to: b) if calls(from: a, to: b).
+reaches(from: a, to: c) if calls(from: a, to: b), reaches(from: b, to: c).
+
+# A block that is the last thing its function does, directly or as the last
+# thing of such a block.
+relation last_block(block: block).
+last_block(block: b) if block(id: b), tail(site: b), not within(site: b).
+last_block(block: b) if block(id: b), tail(site: b), within(site: b, block: p), last_block(block: p).
+
+# "A recursive cycle in which the recursive call is the last thing a
+# `region` block does, and the block is the last thing the function does,
+# directly or through further blocks that are each last, never leaves its
+# regions."
+forbid region_never_left if
+  call(id: c, fn: f), tail(site: c), within(site: c, block: b), last_block(block: b),
+  direct(call: c, callee: g), reaches(from: g, to: f).

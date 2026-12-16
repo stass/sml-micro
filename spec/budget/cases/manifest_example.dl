@@ -1,0 +1,117 @@
+# The manifest example of design section 12 "Manifest": app sensor with a
+# parser started at admission, a spawned worker class of two slots and the
+# route samples. A key the example leaves out has the default the design
+# states (worker: memory normal, registrations 0, on_exit stop; parser:
+# slots 1). The worker does not restart and has no heartbeat, so it has no
+# restart_bound and no heartbeat row. A second app, logger, receives the
+# route. Every broken case of test_budget.rb is this file with one edit.
+# Expected: no findings.
+
+# --- Board ---------------------------------------------------------------
+
+engine_abi(version: 1).
+
+arena(memory: :fast, bytes: 16384).
+arena(memory: :normal, bytes: 32768).
+arena(memory: :dma, bytes: 4096).
+
+reservation(kind: :engine_tables, bytes: 4096).
+reservation(kind: :diagnostics, bytes: 2048).
+reservation(kind: :loader_scratch, bytes: 1024).
+
+engine_config(name: :region_marks, value: 16).
+engine_config(name: :guard_reserve, value: 512).
+
+pool_class(id: :small, block_bytes: 256, blocks: 8).
+
+driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+
+board_import(id: "sensor.rx", shared: :false).
+board_import(id: "clock.monotonic", shared: :true).
+driver_import(import: "sensor.rx", driver: :sensor_bus).
+
+board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
+               readable: 0xff, writable: 0xff, effect: :none).
+board_register(id: "irq", resource: :gpio_a, offset: 0x1c, width: 32,
+               readable: 0xffff, writable: 0xffff, effect: :write_one_to_clear).
+
+# --- Structure sizes -------------------------------------------------------
+
+size(name: :region_mark, bytes: 12).
+size(name: :process_control_base, bytes: 256).
+size(name: :registration_header, bytes: 16).
+size(name: :heap_reserve, bytes: 4).
+size(name: :object_header, bytes: 4).
+size(name: :max_object, bytes: 1024).
+size(name: :app_control_base, bytes: 1280).
+size(name: :handle, bytes: 32).
+size(name: :process_entry, bytes: 64).
+size(name: :request_record, bytes: 256).
+size(name: :transfer_record, bytes: 32).
+size(name: :doorbell_record, bytes: 16).
+size(name: :pool_class_header, bytes: 32).
+size(name: :pool_block_meta, bytes: 48).
+
+# --- App sensor ------------------------------------------------------------
+
+app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
+    pending_io: 2, required: :true) {
+  app_import(import: "sensor.rx").
+  app_import(import: "clock.monotonic").
+  app_pool_quota(pool_class: :small, blocks: 2).
+  process(id: :sensor_parser, name: :parser, entry: "Parser.main",
+          start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 1000).
+  }
+  process(id: :sensor_worker, name: :worker, entry: "Worker.main",
+          start: 0, slots: 2, memory: :normal, heap_space_bytes: 1024,
+          stack_bytes: 512, scratch_bytes: 256, mailbox_bytes: 128,
+          registrations: 0, on_fault: :stop, on_exit: :stop).
+  route(id: :sensor_samples, name: :samples).
+}
+
+# --- App logger ------------------------------------------------------------
+
+app(id: :logger, abi: 1, weight: 1, fuel_per_10ms: 1024, max_message_bytes: 64,
+    pending_io: 1, required: :false) {
+  app_import(import: "clock.monotonic").
+  app_import(import: "led.write").
+  app_pool_quota(pool_class: :small, blocks: 1).
+  process(id: :logger_main, name: :main, entry: "Logger.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 2048,
+          stack_bytes: 1024, scratch_bytes: 512, mailbox_bytes: 256,
+          registrations: 2, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+  }
+}
+
+# --- Host policy -----------------------------------------------------------
+
+grant(app: :sensor, import: "sensor.rx").
+grant(app: :sensor, import: "clock.monotonic").
+grant(app: :logger, import: "clock.monotonic").
+grant(app: :logger, import: "led.write").
+
+binding(route: :sensor_samples, service: :logger_main).
+
+host_reachable(service: :logger_main).
+
+# --- Message schemas, from the schema sections of the images ---------------
+
+schema(id: :sample_in_sensor, type_name: "Logger.sample", digest: "5d41a0c2",
+       max_encoded_bytes: 24).
+schema(id: :sample_in_logger, type_name: "Logger.sample", digest: "5d41a0c2",
+       max_encoded_bytes: 24).
+schema(id: :parser_event, type_name: "Parser.event", digest: "b05e1d72",
+       max_encoded_bytes: 40).
+schema(id: :worker_job, type_name: "Worker.job", digest: "19c4f7a3",
+       max_encoded_bytes: 16).
+
+route_message(route: :sensor_samples, schema: :sample_in_sensor).
+
+mailbox_message(process: :sensor_parser, schema: :parser_event).
+mailbox_message(process: :sensor_worker, schema: :worker_job).
+mailbox_message(process: :logger_main, schema: :sample_in_logger).

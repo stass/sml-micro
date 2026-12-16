@@ -1,0 +1,11 @@
+# @replaces loop
+#
+# Broken variant: the interpreter is given the whole credit of the turn, not
+# at most POLL of it, so no stop poll falls inside a turn. The turn runs the
+# same steps. The rule for a step that fits in the quantum is that of
+# sched.dl, outside the section.
+#
+# Fires: poll_distance.
+
+runs(cr:, lf:, c:, nlf: cr - c) if at_step(cr:, lf:, c:), c > lf, c <= cr.
+ends(cr:, lf:, c:) if at_step(cr:, lf:, c:), c > lf, c > cr.

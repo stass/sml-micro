@@ -1,0 +1,22 @@
+# D5 "Tail calls and loops", the build error, with two blocks: "the block is
+# the last thing the function does, directly or through further blocks that
+# are each last". The recursive call is the last thing `inner` does, `inner`
+# is the last thing `outer` does and `outer` is the last thing the function
+# does. Neither block is ever left.
+#
+#   fun drain n =
+#     region outer limit 256 in
+#       region inner limit 64 in
+#         if n = 0 then 0 else drain (n - 1)
+#       end
+#     end
+
+fn(id: :drain) {
+  block(id: :outer) { tail(). }
+  block(id: :inner) { within(block: :outer). tail(). }
+  call(id: :c_drain) {
+    direct(callee: :drain).
+    within(block: :inner).
+    tail().
+  }
+}

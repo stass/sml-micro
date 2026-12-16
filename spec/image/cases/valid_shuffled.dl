@@ -1,0 +1,11 @@
+# Valid: the records list the kinds in any order; offsets ascend. Total 188.
+image(id: :shuffled) {
+  image_header(header_bytes: 32, total_bytes: 188, directory_offset: 32, section_count: 7).
+  record(index: 0, kind: 5, flags: 0, offset: 116, bytes: 4).
+  record(index: 1, kind: 3, flags: 0, offset: 120, bytes: 4).
+  record(index: 2, kind: 7, flags: 0, offset: 124, bytes: 12).
+  record(index: 3, kind: 1, flags: 0, offset: 136, bytes: 10).
+  record(index: 4, kind: 2, flags: 0, offset: 148, bytes: 12).
+  record(index: 5, kind: 6, flags: 0, offset: 160, bytes: 20).
+  record(index: 6, kind: 4, flags: 0, offset: 180, bytes: 6).
+}

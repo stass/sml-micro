@@ -1,0 +1,19 @@
+# Worked example, section 11: "Two continuously running apps with weights 1
+# and 2 spend 128 and 256 fuel per round on unit-cost steps". The design's
+# own constants.
+
+quantum(fuel: 128).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 1) {
+  boot().
+  step_cost(fuel: 1).
+  expect_round(spent: 128, carry: 0).
+}
+app(id: :b, weight: 2, procs: 1) {
+  step_cost(fuel: 1).
+  expect_round(spent: 256, carry: 0).
+}
+observe(what: :rounds).

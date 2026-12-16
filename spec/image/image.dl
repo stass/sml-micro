@@ -1,0 +1,164 @@
+# spec/image: the SMLMicro image container, version 1.
+# Design section 10 "Container version 1". Part 1 is the format (header
+# fields, directory record, section kinds); part 2 describes one concrete
+# image as a list of directory records and checks the rules of the text.
+
+# ---------------------------------------------------------------------------
+# Part 1: the format
+# ---------------------------------------------------------------------------
+
+relation constant(name: symbol, value: integer) lone per name.
+constant(name: :alignment, value: 4).       # sections are four-byte aligned
+constant(name: :max_sections, value: 32).   # at most 32 sections
+
+# A fixed-size record layout: the header and the directory record.
+relation layout(name: symbol, bytes: integer) lone per name.
+
+# Scalar field types and their sizes; :bytes has a free size.
+relation scalar(type: symbol, size: integer) lone per type.
+scalar(type: :u8, size: 1).
+scalar(type: :u16, size: 2).
+scalar(type: :u32, size: 4).
+
+# Fields of a layout. All multibyte integers are little-endian.
+relation field(layout: layout, name: symbol, offset: integer, size: integer,
+               type: symbol, meaning: string)
+  lone per (layout, name), lone per (layout, offset).
+
+layout(name: :header, bytes: 32) {   # "header bytes: u16, 32 in version 1"
+  field(name: :magic, offset: 0, size: 4, type: :bytes, meaning: "ASCII SMLM. A format identifier only.").
+  field(name: :major, offset: 4, size: 1, type: :u8, meaning: "Format major version. Unsupported versions are rejected.").
+  field(name: :minor, offset: 5, size: 1, type: :u8, meaning: "Format minor version. Unsupported versions are rejected.").
+  field(name: :header_bytes, offset: 6, size: 2, type: :u16, meaning: "Header size, 32 in version 1.").
+  field(name: :total_bytes, offset: 8, size: 4, type: :u32, meaning: "Total image size including directory and padding.").
+  field(name: :required_features, offset: 12, size: 4, type: :u32, meaning: "Bit set. An unknown set bit rejects the image.").
+  field(name: :directory_offset, offset: 16, size: 4, type: :u32, meaning: "Offset of the directory, 32 in version 1.").
+  field(name: :section_count, offset: 20, size: 2, type: :u16, meaning: "Number of directory records, at most 32.").
+  field(name: :cost_profile, offset: 22, size: 2, type: :u16, meaning: "Cost profile number.").
+  field(name: :process_class_count, offset: 24, size: 2, type: :u16, meaning: "Number of process classes; they are listed in the quota section.").
+  field(name: :import_abi, offset: 26, size: 2, type: :u16, meaning: "Import ABI number.").
+  field(name: :crc32, offset: 28, size: 4, type: :u32, meaning: "IEEE reflected CRC-32 of the whole image with this field zero. Detects accidental corruption only.").
+}
+
+layout(name: :directory_record, bytes: 12) {   # "A directory record is 12 bytes"
+  field(name: :kind, offset: 0, size: 2, type: :u16, meaning: "Section kind, see section_kind.").
+  field(name: :flags, offset: 2, size: 2, type: :u16, meaning: "Zero in version 1.").
+  field(name: :offset, offset: 4, size: 4, type: :u32, meaning: "Section offset from the start of the image.").
+  field(name: :bytes, offset: 8, size: 4, type: :u32, meaning: "Section size in bytes.").
+}
+
+# A field of a scalar type has that type's size.
+forbid field_size_not_type_size if
+  field(layout: l, name: n, type: t, size: s), scalar(type: t, size: z), s != z.
+# Fields start at 0, follow each other with no gap and no overlap, and fill
+# the layout exactly.
+forbid layout_not_from_zero if layout(name: l), not field(layout: l, offset: 0).
+forbid field_overlap if
+  field(layout: l, name: a, offset: oa, size: sa),
+  field(layout: l, name: b, offset: ob),
+  ob > oa, ob < oa + sa.
+forbid field_gap if
+  field(layout: l, name: a, offset: oa, size: sa), e = oa + sa,
+  layout(name: l, bytes: n), e < n, not field(layout: l, offset: e).
+forbid layout_size_mismatch if
+  layout(name: l, bytes: n), t = sum(s) { field(layout: l, size: s) }, t != n.
+
+# Section kinds.
+relation section_kind(id: integer, name: string, optional: 0..1)
+  lone per id, lone per name.
+section_kind(id: 1, name: "Code", optional: 0).
+section_kind(id: 2, name: "Functions", optional: 0).
+section_kind(id: 3, name: "Shapes", optional: 0).
+section_kind(id: 4, name: "Constants", optional: 0).
+section_kind(id: 5, name: "Message schemas", optional: 0).
+section_kind(id: 6, name: "Imports, quotas and process classes", optional: 0).
+section_kind(id: 7, name: "Root maps", optional: 0).
+section_kind(id: 8, name: "Debug metadata", optional: 1).
+
+forbid kinds_not_from_one if not section_kind(id: 1).
+forbid kind_gap if section_kind(id: k), k > 1, j = k - 1, not section_kind(id: j).
+forbid optional_kind_count if n = count { section_kind(optional: 1) }, n != 1.
+forbid optional_kind_not_debug if
+  section_kind(id: k, name: m, optional: 1), m != "Debug metadata".
+
+# ---------------------------------------------------------------------------
+# Part 2: one concrete image
+# ---------------------------------------------------------------------------
+
+relation image(id: symbol).
+# The header fields the rules need.
+relation image_header(image: image, header_bytes: 0..65535,
+                      total_bytes: 0..4294967295, directory_offset: 0..4294967295,
+                      section_count: 0..65535) one per image.
+# Directory records in directory order; index counts from 0.
+relation record(image: image, index: integer, kind: section_kind,
+                flags: 0..65535, offset: 0..4294967295, bytes: 0..4294967295)
+  lone per (image, index).
+
+# A header row for an undeclared image is a Dangling finding on the typed
+# column `image`; a declared image with no header is a Missing finding
+# (`one per image`), and no constraint is needed for either.
+
+# The directory occupies directory_offset .. directory_offset + 12 * records.
+relation dir_end(image: image, offset: integer).
+dir_end(image: i, offset: d + z * n) if
+  image_header(image: i, directory_offset: d),
+  layout(name: :directory_record, bytes: z),
+  n = count { record(image: i) }.
+
+# Where the content ends: after the directory or after any section.
+relation extent(image: image, finish: integer).
+extent(image: i, finish: d) if dir_end(image: i, offset: d).
+extent(image: i, finish: o + b) if record(image: i, offset: o, bytes: b).
+
+# No trailing data: the total is the end of the last section (or of the
+# directory) rounded up to the alignment, and the header's total says exactly
+# that. Sections are ascending, so the last section ends the content.
+relation expected_total(image: image, bytes: integer).
+expected_total(image: i, bytes: ((m + a - 1) / a) * a) if
+  image(id: i), constant(name: :alignment, value: a),
+  m = max(e) { extent(image: i, finish: e) }.
+
+# Kinds 1 to 7 are always present (a table with no entries has a zero count);
+# kind 8 is optional.
+forbid missing_required_kind if
+  image(id: i), section_kind(id: k, optional: 0), not record(image: i, kind: k).
+
+# Second review F02: record indexes start at 0.
+forbid record_index_negative if
+  record(image: i, index: x), x < 0.
+
+forbid header_bytes_not_header_size if
+  image_header(image: i, header_bytes: h), layout(name: :header, bytes: n), h != n.
+forbid directory_not_after_header if
+  image_header(image: i, directory_offset: d), layout(name: :header, bytes: n), d != n.
+forbid too_many_sections if
+  image_header(image: i, section_count: c), constant(name: :max_sections, value: m), c > m.
+forbid section_count_mismatch if
+  image_header(image: i, section_count: c), n = count { record(image: i) }, n != c.
+forbid record_index_gap if
+  record(image: i, index: x), x > 0, y = x - 1, not record(image: i, index: y).
+forbid duplicate_kind if
+  record(image: i, index: x, kind: k), record(image: i, index: y, kind: k), x < y.
+forbid nonzero_flags if record(image: i, index: x, flags: f), f != 0.
+forbid misaligned_section if
+  record(image: i, index: x, offset: o), constant(name: :alignment, value: a),
+  o mod a != 0.
+forbid section_in_header_or_directory if
+  record(image: i, index: x, offset: o), dir_end(image: i, offset: d), o < d.
+forbid sections_not_ascending if
+  record(image: i, index: x, offset: o1), y = x + 1,
+  record(image: i, index: y, offset: o2), o2 < o1.
+forbid sections_overlap if
+  record(image: i, index: x, offset: o1, bytes: b1), y = x + 1,
+  record(image: i, index: y, offset: o2), o2 >= o1, o2 < o1 + b1.
+forbid section_past_end if
+  image_header(image: i, total_bytes: t), record(image: i, index: x, offset: o, bytes: b),
+  o + b > t.
+# With a total below the rounded end, only an unaligned total is left to check:
+# an aligned total of at least the end of the last section is at least the
+# rounded end, and a smaller one is section_past_end.
+forbid total_unaligned if
+  image_header(image: i, total_bytes: t), constant(name: :alignment, value: a), t mod a != 0.
+forbid trailing_data if
+  image_header(image: i, total_bytes: t), expected_total(image: i, bytes: e), t > e.

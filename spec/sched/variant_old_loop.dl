@@ -1,0 +1,23 @@
+# @replaces loop
+#
+# Broken variant: run_turn as it stood before design draft 0.4,
+#
+#     while credit >= MAXSTEP and process is runnable:
+#         quantum = min(credit, POLL)
+#         left = interpret(process, quantum)
+#         credit -= quantum - left
+#
+# A turn ends at the first poll that finds less than MAXSTEP of credit, even
+# if the next step fits. Where the polls fall then decides what the turn
+# spends, and a resumed turn starts a new quantum: a 128-unit turn on
+# unit-cost steps spends 128, and 120 when the host cuts it after 88.
+#
+# The rule for a step that fits in the quantum is that of sched.dl, outside
+# the section.
+#
+# Fires: cut_invariance_less, turn_ends_early, and where the host cuts at
+# every step boundary also cut_invariance_more.
+
+runs(cr:, lf:, c:, nlf: min(cr, p) - c) if
+  at_step(cr:, lf:, c:), c > lf, maxstep(fuel: m), cr >= m, poll(fuel: p).
+ends(cr:, lf:, c:) if at_step(cr:, lf:, c:), c > lf, maxstep(fuel: m), cr < m.

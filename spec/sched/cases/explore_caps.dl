@@ -1,0 +1,26 @@
+# Exploration: a period cap. App :a has a cap just above MAXSTEP and draws
+# step costs 5 and 16; app :b has no cap and runs MAXSTEP steps only. A period boundary may pass between
+# any two turns and while the host holds a saved turn; the host may cut a
+# turn at every step boundary.
+# Constants scaled as in README.md ("Scaling").
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 1) {
+  boot().
+  cap(fuel: 21).
+  step_cost(fuel: 5).
+  step_cost(fuel: 16).
+}
+app(id: :b, weight: 2, procs: 1) {
+  step_cost(fuel: 16).
+}
+
+allow(event: :cutoff).
+allow(event: :period).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).

@@ -1,0 +1,27 @@
+# Broken variant: a cancellation stops later firings and leaves a pending
+# firing where it is, so the message of a cancelled registration is still
+# delivered.
+#
+# Loaded after mailbox.dl. It replaces the cancellation rule ("a
+# cancellation discards a pending firing").
+#
+# Expected: closed_registration_active (a delivery after the cancellation,
+# and for the repeating registration, which that delivery makes idle again,
+# firings after it), firing_miscounted (a count that no firing is owed for)
+# and discard_miscounted (the end counts an item that was cancelled).
+
+replaced(rule: :cancel).
+
+next(from: s, kind: :cancel, src: :r1, stamp: a1, count: c1,
+     e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1: 1, c1:, q1:, a1:, x2:, c2:, q2:, a2:, lo:, lm:, disc:) if
+  st(id: s, e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1: 0, c1:, q1:, a1:, x2:, c2:, q2:, a2:, lo:, lm:, disc:),
+  registration(id: :r1).
+
+next(from: s, kind: :cancel, src: :r2, stamp: a2, count: c2,
+     e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1:, c1:, q1:, a1:, x2: 1, c2:, q2:, a2:, lo:, lm:, disc:) if
+  st(id: s, e: 0, n:, seq:, hg:, hs:, tg:, ts:,
+     x1:, c1:, q1:, a1:, x2: 0, c2:, q2:, a2:, lo:, lm:, disc:),
+  registration(id: :r2).

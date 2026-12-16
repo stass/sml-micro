@@ -1,0 +1,10 @@
+# D5 "Placing an allocation": "a function has at most one region
+# parameter." The schema states it as `lone per fn`, so the finding is a
+# Duplicate, not a violation.
+#
+#   fun f (r1 : region, r2 : region) = ...
+
+fn(id: :f) {
+  region_param(id: :r1).
+  region_param(id: :r2).
+}

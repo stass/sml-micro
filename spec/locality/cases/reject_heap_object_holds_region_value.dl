@@ -1,0 +1,25 @@
+# D5 rule 1: "An object allocated in the heap may contain global values
+# only." Rejected: a heap tuple holds a region object.
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val boxed = (tmp, 1)            (* heap *)
+#       in
+#         #2 boxed
+#       end
+#     end
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :boxed) {
+    heap_alloc().
+    part(part: :tmp).
+  }
+}

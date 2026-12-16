@@ -1,0 +1,833 @@
+# spec/ownership: requests, transfers, pool blocks, loans and process
+# restarts, explored together over small bounds.
+#
+# Design sources (docs/design.md, draft 0.4; the block quota as draft 0.5
+# states it):
+#   12 "Failure and supervision"            what ending a process does
+#   13 "Scoped resources"                   loans, writers, slots and quotas
+#   13 "Requests and transfers"             the two state machines, identity,
+#                                           admission
+#   13 "Buffers and loans"                  block states and loan expiry
+#   13 "Races that must have one outcome"   one result per request
+#
+# A state of the world is one row of `reach`. Each rule with the head `reach`
+# is one atomic transition. The constraints at the end are the invariants.
+# README.md in this directory explains the encoding and lists the findings.
+
+# ---------------------------------------------------------------------------
+# Bounds. A case file (cases/*.dl) states them and nothing else.
+# ---------------------------------------------------------------------------
+
+relation request_slot(id: 0..1) some.        # request slots of the one app
+relation buffer(id: 0..1) some.              # pool blocks
+relation transfer_records(n: 1..2) one.      # records of the one driver adapter
+relation proc_gen_max(n: 0..3) one.          # last process generation; the slot then retires
+relation req_gen_modulus(n: 1..4) one.       # request generations are 0..n-1 and wrap
+relation loan_quota(n: 0..1) one.            # loans the manifest grants
+relation block_quota(n: 0..2) one.           # the app's block quota
+relation rx_queue_depth(n: 0..2) one.        # receive queue depth of the driver
+
+relation position(id: 0..1).                 # the two columns reach has per kind
+position(id: 0).
+position(id: 1).
+
+relation pgen(id: 0..3).                     # process generations in use
+pgen(id: 0).
+pgen(id: h) if pgen(id: g), proc_gen_max(n: m), g < m, h = g + 1.
+
+relation rgen(id: 0..3).                     # request generations in use
+rgen(id: 0).
+rgen(id: h) if rgen(id: g), req_gen_modulus(n: m), h = g + 1, h < m.
+
+# 13 "Quarantine is not a separate pool": what admission checks. A case that
+# admission would refuse is not a configuration of the design.
+forbid records_not_covered if
+  transfer_records(n:), s = count { request_slot() }, n < s.
+forbid blocks_not_covered if
+  block_quota(n: q), rx_queue_depth(n: d), k = count { buffer() }, k < q + d.
+
+# 13 "Identity": the skip rule needs a generation that no outstanding record
+# of the slot names. With 32 bits there always is one. With a small modulus
+# there is one when the modulus exceeds the number of transfer records.
+forbid generations_too_few if
+  req_gen_modulus(n: m), transfer_records(n:), m <= n.
+
+# ---------------------------------------------------------------------------
+# Variants. A rule that a broken variant replaces is guarded by
+# faithful(rule: ...). A variant file states replaced(rule: ...) and gives its
+# own rule. With no variant file loaded every design rule is faithful.
+# ---------------------------------------------------------------------------
+
+relation design_rule(id: symbol).
+design_rule(id: :match).        # the engine's test before it publishes a completion
+design_rule(id: :advance).      # a completion that is not published still retires its transfer
+design_rule(id: :timeout).      # a timeout abandons the transfer and keeps the block
+design_rule(id: :expiry).       # loan expiry ends the borrower
+design_rule(id: :skip).         # a request generation skips values that records still name
+design_rule(id: :quarantine).   # an abandoned transfer stays in its own record
+design_rule(id: :charge).       # which blocks count against the app's block quota
+design_rule(id: :outstanding).  # a transfer's block counts until it is back in the pool
+
+relation replaced(rule: design_rule).
+relation faithful(rule: design_rule).
+faithful(rule: r) if design_rule(id: r), not replaced(rule: r).
+
+# ---------------------------------------------------------------------------
+# Component states.
+# ---------------------------------------------------------------------------
+
+# Process slot. 12 "Failure and supervision"; 13 "Identity": a process slot
+# whose generation would wrap is retired (`exhausted`). It stays retired
+# because the app level that could re-admit it is not modelled.
+relation pstate(id: symbol).
+pstate(id: :live).
+pstate(id: :dead).
+pstate(id: :exhausted).
+
+# Logical request. 13 "Requests and transfers", left column of the table.
+# `reserved` exists only while the writer callback of an output request runs.
+# The two submitted states record the direction, which decides where the
+# block goes on completion. `double` and `misdelivered` are error states that
+# record a broken publication; no faithful rule produces them. `absent` is a
+# slot the case does not have.
+relation rstate(id: symbol).
+rstate(id: :absent).
+rstate(id: :free).
+rstate(id: :reserved).
+rstate(id: :submitted_in).
+rstate(id: :submitted_out).
+rstate(id: :completed).
+rstate(id: :timed_out).
+rstate(id: :cancelled).
+rstate(id: :observed).
+rstate(id: :double).
+rstate(id: :misdelivered).
+
+relation submitted(st: rstate).
+submitted(st: :submitted_in).
+submitted(st: :submitted_out).
+
+# Physical transfer. 13 "Requests and transfers", right column of the table.
+# `late` is a transfer that is both abandoned and done: its request went
+# first and its interrupt came afterwards. The engine cannot see the
+# difference between `done` and `late`; it sees the done flag and the stored
+# identity. The model keeps them apart so that misdelivery can be stated.
+# The table's row Retired is not a state: the step that retires a transfer
+# also frees its record ("retires the transfer and frees the record").
+relation xstate(id: symbol).
+xstate(id: :absent).
+xstate(id: :free).
+xstate(id: :reserved).
+xstate(id: :active).
+xstate(id: :done).
+xstate(id: :abandoned).
+xstate(id: :late).
+
+# Pool block, as the pool records it. 13 "Buffers and loans". `held` covers
+# Writer and Sealed (a reserved transfer holds the block) and `device` covers
+# DeviceRx and DeviceTx. The design's Ready is two states here, by who holds
+# the block: `ready` is the block of a completed input request and `queued`
+# is a block the receiving driver has filled and nobody has taken. The
+# design's Borrowed is `borrowed` (a loan of a request's block) and `lent`
+# (a loan of a block from the driver's receive queue).
+relation bstate(id: symbol).
+bstate(id: :absent).
+bstate(id: :free).
+bstate(id: :held).
+bstate(id: :device).
+bstate(id: :ready).
+bstate(id: :borrowed).
+bstate(id: :owned).
+bstate(id: :queued).
+bstate(id: :lent).
+
+# A request slot's value: its state, its generation and, for a completed
+# input request, the block that stays with it until it is observed
+# (13 "Requests and transfers"). rb is -1 when the request holds no block.
+relation rval(id: string, st: rstate, g: 0..3, rb: -1..1) lone per id.
+rval(id: "absent", st: :absent, g: 0, rb: -1).
+rval(id: cat(string(st), " g", string(g)), st:, g:, rb: -1) if
+  rstate(id: st), st != :absent, rgen(id: g).
+rval(id: cat("completed g", string(g), " b", string(b)), st: :completed, g:, rb: b) if
+  rgen(id: g), buffer(id: b).
+
+# A transfer record's value: its state and, while it is in use, the immutable
+# identity of its submission (13 "Identity": process generation, request
+# slot, request generation; the app levels and the process slot are not
+# modelled) and its block.
+relation xval(id: string, st: xstate, pg: 0..3, rs: 0..1, rg: 0..3, b: 0..1) lone per id.
+xval(id: "absent", st: :absent, pg: 0, rs: 0, rg: 0, b: 0).
+xval(id: "free", st: :free, pg: 0, rs: 0, rg: 0, b: 0).
+xval(id: cat(string(st), " p", string(pg), " s", string(rs), " g", string(rg), " b", string(b)),
+     st:, pg:, rs:, rg:, b:) if
+  in_use(st:), pgen(id: pg), request_slot(id: rs), rgen(id: rg), buffer(id: b).
+
+relation in_use(st: xstate).                 # the record holds a submission
+in_use(st: :reserved).
+in_use(st: :active).
+in_use(st: :done).
+in_use(st: :abandoned).
+in_use(st: :late).
+
+# The pool's record of both blocks.
+relation bval(id: string, b0: bstate, b1: bstate) lone per id.
+bval(id: cat(string(b0), ",", string(b1)), b0:, b1:) if bstate(id: b0), bstate(id: b1).
+
+# ---------------------------------------------------------------------------
+# Lookup tables over the component values. They state no design rule; they
+# let a transition name "request slot i", "the same record in another state"
+# or "block b" without one copy of the rule per position.
+# ---------------------------------------------------------------------------
+
+# Request slot i has the value sel and the other slot has oth.
+relation rpick(i: 0..1, r0: rval, r1: rval, sel: rval, oth: rval).
+rpick(i: 0, r0: a, r1: b, sel: a, oth: b) if request_slot(id: 0), rval(id: a), rval(id: b).
+rpick(i: 1, r0: a, r1: b, sel: b, oth: a) if request_slot(id: 1), rval(id: a), rval(id: b).
+
+# The same request, generation unchanged, in another state and with no block.
+relation rmove(from: rval, was: rstate, to: rval, now: rstate).
+rmove(from:, was:, to:, now:) if
+  rval(id: from, st: was, g:), was != :absent,
+  rval(id: to, st: now, g:, rb: -1), now != :absent.
+
+# The same transfer record, identity and block unchanged, in another state.
+relation xmove(from: xval, to: xval, now: xstate).
+xmove(from:, to:, now:) if
+  xval(id: from, st:, pg:, rs:, rg:, b:), in_use(st:),
+  in_use(st: now), xval(id: to, st: now, pg:, rs:, rg:, b:).
+
+# The pool records block b as o.
+relation bown(bf: bval, b: 0..1, o: bstate).
+bown(bf:, b: 0, o:) if bval(id: bf, b0: o).
+bown(bf:, b: 1, o:) if bval(id: bf, b1: o).
+
+# Block b changes from `was` to `now`; the other block keeps its state.
+relation bset(from: bval, b: 0..1, was: bstate, to: bval, now: bstate).
+bset(from:, b: 0, was:, to:, now:) if
+  buffer(id: 0), bval(id: from, b0: was, b1: k), bstate(id: now), bval(id: to, b0: now, b1: k).
+bset(from:, b: 1, was:, to:, now:) if
+  buffer(id: 1), bval(id: from, b0: k, b1: was), bstate(id: now), bval(id: to, b0: k, b1: now).
+
+# ---------------------------------------------------------------------------
+# Request generations. 13 "Identity": "A request generation advances when its
+# slot is released. It ... wraps ... When it advances it skips every value
+# still named by an outstanding transfer record of that slot".
+# ---------------------------------------------------------------------------
+
+relation gname(id: -1..3).                   # a generation a record names, or -1 for none
+gname(id: -1).
+gname(id: g) if rgen(id: g).
+
+# The generation that record x names for request slot i, or -1.
+relation xnamed(x: xval, i: 0..1, g: -1..3).
+xnamed(x:, i:, g: rg) if xval(id: x, st:, rs: i, rg:), in_use(st:).
+xnamed(x:, i:, g: -1) if xval(id: x, st:, rs:), in_use(st:), position(id: i), rs != i.
+xnamed(x:, i:, g: -1) if xval(id: x, st:), not in_use(st:), position(id: i).
+
+relation either(c: 0..3, a: -1..3, b: -1..3).   # c is one of the two named values
+either(c: a, a:, b:) if rgen(id: a), gname(id: b).
+either(c: b, a:, b:) if gname(id: a), rgen(id: b).
+
+# The generation after g when the two transfer records name a and b: the
+# first of g+1, g+2, g+3 (modulo the modulus) that neither names.
+relation gstep(g: 0..3, a: -1..3, b: -1..3, h: 0..3).
+gstep(g:, a:, b:, h:) if
+  faithful(rule: :skip),
+  rgen(id: g), gname(id: a), gname(id: b), req_gen_modulus(n: m),
+  h = (g + 1) mod m, h != a, h != b.
+gstep(g:, a:, b:, h:) if
+  faithful(rule: :skip),
+  rgen(id: g), req_gen_modulus(n: m),
+  either(c: c1, a:, b:), c1 = (g + 1) mod m,
+  h = (g + 2) mod m, h != a, h != b.
+gstep(g:, a:, b:, h:) if
+  faithful(rule: :skip),
+  rgen(id: g), req_gen_modulus(n: m),
+  either(c: c1, a:, b:), c1 = (g + 1) mod m,
+  either(c: c2, a:, b:), c2 = (g + 2) mod m,
+  h = (g + 3) mod m, h != a, h != b.
+
+# ---------------------------------------------------------------------------
+# The block quota. 13 "Scoped resources": owned blocks have a quota per app.
+# 13 "Requests and transfers": "A block that a request holds counts against
+# the app's quota from the moment it is taken until it is back in the pool:
+# through the writer callback and the transfer for output, through the
+# transfer and the observation for input, and through the abandoned state if
+# the request goes away."
+#
+# The engine's count, which the guards of begin and take use, has two parts.
+# By pool state: a writer's block, a completed input block, a block on loan
+# from its request, an owned block. By transfer record: the block of every
+# transfer the hardware has seen and the engine has not retired, whether its
+# request still waits for it or has gone.
+# ---------------------------------------------------------------------------
+
+relation app_holds(o: bstate).               # pool states of a block the app holds
+app_holds(o: :held).
+app_holds(o: :ready).
+app_holds(o: :borrowed).
+app_holds(o: :owned).
+
+relation charged(o: bstate).                 # pool states the engine counts
+charged(o:) if faithful(rule: :charge), app_holds(o:).
+
+relation bcharge(bf: bval, n: 0..2).         # blocks the engine counts, by pool state
+bcharge(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), charged(o:) }.
+
+# A transfer's block is the device's in the pool's record from the moment the
+# transfer is submitted until the step that retires it, and it is not back in
+# the pool before that step: also not when the request has timed out, was
+# cancelled or lost its process (`abandoned`), and not when the interrupt has
+# then come and the engine has yet to process it (`late`). The block of a
+# `reserved` transfer is `held` and is counted by pool state.
+relation off_pool(st: xstate).
+off_pool(st: :active).
+off_pool(st: :done).
+off_pool(st: :abandoned).
+off_pool(st: :late).
+
+relation xcharged(st: xstate).               # transfer states the engine counts
+xcharged(st:) if faithful(rule: :outstanding), off_pool(st:).
+
+# The charge is the app's and is read from the record alone. The record
+# stores the identity of its submission, and that identity names the app
+# (13 "Identity"); with one app every record in use is the app's. No request
+# slot and no process state enters, so the charge outlives the release of
+# the slot and the end of the process.
+relation xcharge(x: xval, n: 0..1).
+xcharge(x:, n: 1) if xval(id: x, st:), xcharged(st:).
+xcharge(x:, n: 0) if xval(id: x, st:), not xcharged(st:).
+
+# The ledger: what the pool's own record says the app has, with no reference
+# to a request, a transfer record or the engine's count above. A block that
+# is not in the pool was taken for the app unless it is in the driver's
+# receive queue or on loan from it. `device` is the app's here because the
+# model has no block that a receiving driver is still filling: every
+# `device` block was taken by a submission of the app. The invariant
+# over_quota uses this count, so an error in the engine's count shows.
+relation taken(o: bstate).                   # out of the pool on the app's behalf
+taken(o: :held).
+taken(o: :device).
+taken(o: :ready).
+taken(o: :borrowed).
+taken(o: :owned).
+
+relation ledger(bf: bval, n: 0..2).          # blocks taken for the app and not returned
+ledger(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), taken(o:) }.
+
+# Blocks that count against the receive queue depth: filled and not taken,
+# or taken and not yet returned.
+relation in_queue(o: bstate).
+in_queue(o: :queued).
+in_queue(o: :lent).
+
+relation rxload(bf: bval, n: 0..2).
+rxload(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), in_queue(o:) }.
+
+# ---------------------------------------------------------------------------
+# The state.
+#   p, pg    process slot: state and generation
+#   r0, r1   request slots (rval)
+#   x0, x1   transfer records (xval)
+#   bf       the pool's record of the blocks (bval)
+#   lb       the block the process views through a loan, or -1 for no loan
+# ---------------------------------------------------------------------------
+
+relation reach(p: pstate, pg: 0..3, r0: rval, r1: rval, x0: xval, x1: xval, bf: bval, lb: -1..1).
+
+relation rinit(i: 0..1, r: rval).
+rinit(i:, r:) if request_slot(id: i), rval(id: r, st: :free, g: 0).
+rinit(i:, r:) if position(id: i), not request_slot(id: i), rval(id: r, st: :absent).
+
+relation xinit(i: 0..1, x: xval).
+xinit(i: 0, x:) if xval(id: x, st: :free).
+xinit(i: 1, x:) if transfer_records(n: 2), xval(id: x, st: :free).
+xinit(i: 1, x:) if transfer_records(n: 1), xval(id: x, st: :absent).
+
+relation binit(b: 0..1, o: bstate).
+binit(b:, o: :free) if buffer(id: b).
+binit(b:, o: :absent) if position(id: b), not buffer(id: b).
+
+# Initial state: a live process of generation 0, everything free.
+reach(p: :live, pg: 0, r0:, r1:, x0: min(xi, xj), x1: max(xi, xj), bf:, lb: -1) if
+  rinit(i: 0, r: r0), rinit(i: 1, r: r1), xinit(i: 0, x: xi), xinit(i: 1, x: xj),
+  binit(b: 0, o: o0), binit(b: 1, o: o1), bval(id: bf, b0: o0, b1: o1).
+
+# Transfer records are interchangeable and nothing refers to one by its
+# position. A state lists the two values in order (x0 <= x1 as strings), so
+# exchanging the records gives the same state. `xsel` names either one xa,
+# "the record" of a transition or a constraint, and the other xb. A
+# transition writes the pair back in order with min and max.
+relation xsel(x0: xval, x1: xval, xa: xval, xb: xval).
+xsel(x0:, x1:, xa: x0, xb: x1) if xval(id: x0), xval(id: x1), x0 <= x1.
+xsel(x0:, x1:, xa: x1, xb: x0) if xval(id: x0), xval(id: x1), x0 < x1.
+
+# ---------------------------------------------------------------------------
+# Transitions of the process: submitting.
+# ---------------------------------------------------------------------------
+
+# How a submission begins. 13 "Requests and transfers": "The reserved state
+# lasts only while the writer callback of Tx.send runs: the slot, the record
+# and the block are taken before the callback ... An input request is
+# reserved and submitted in one step."
+relation begins(req: rstate, xfer: xstate, blk: bstate).
+begins(req: :reserved, xfer: :reserved, blk: :held).
+begins(req: :submitted_in, xfer: :active, blk: :device).
+
+# begin. The request slot, the transfer record and the block are taken
+# together, and the block is charged to the app's quota. When the slot, the
+# record, the quota or a free block is missing no rule applies: the
+# submission "takes nothing and returns Busy". The record stores the identity
+# of the submission (13 "Identity"). xa is free, so xb is the only record
+# that can hold a charged block.
+reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st: :free),
+  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :free, g:),
+  bcharge(bf:, n: c), xcharge(x: xb, n: c1), block_quota(n: q), c + c1 < q,
+  begins(req:, xfer:, blk:),
+  bset(from: bf, b:, was: :free, to: nf, now: blk),
+  rval(id: nr, st: req, g:, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
+  xval(id: nx, st: xfer, pg:, rs: i, rg: g, b:).
+
+# start. 13 "Output": the writer callback returns Ok, the block is sealed
+# and "the transfer is submitted when it returns".
+reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st: :reserved, rs: i, b:), xmove(from: xa, to: nx, now: :active),
+  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was: :reserved, to: nr, now: :submitted_out),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
+  bset(from: bf, b:, was: :held, to: nf, now: :device).
+
+# unreserve. 13 "Output": the writer callback returns Err, the block goes
+# back to the pool and nothing was handed to the hardware. The record is free
+# and the slot is released, so its generation advances.
+reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st: :reserved, rs: i, b:), xval(id: nx, st: :free),
+  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :reserved, g:),
+  xnamed(x: xb, i:, g: other), gstep(g:, a: -1, b: other, h:),
+  rval(id: nr, st: :free, g: h, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
+  bset(from: bf, b:, was: :held, to: nf, now: :free).
+
+# ---------------------------------------------------------------------------
+# Transitions of the hardware and the driver.
+# ---------------------------------------------------------------------------
+
+# interrupt. 13 "Completion storage": the handler writes the status into the
+# transfer record and sets its done flag. It looks at no request and no
+# process, so it can come after a timeout, after the process has ended or
+# restarted and after the request slot has been reused. 13 "Reset during a
+# transfer" (the driver marks the transfer done) is the same transition.
+relation interrupt(st: xstate, to: xstate).
+interrupt(st: :active, to: :done).
+interrupt(st: :abandoned, to: :late).
+
+reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st:), interrupt(st:, to:), xmove(from: xa, to: nx, now: to).
+
+# quiet. 13 "Requests and transfers": an abandoned transfer is retired "when
+# the driver has cancelled it and confirms that the hardware is quiet". The
+# record is free and only now does the block return to the pool. "That
+# confirmation is the driver's promise that no later interrupt will write to
+# the record": no interrupt transition exists for a free record.
+reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st: :abandoned, b:), xval(id: nx, st: :free),
+  bset(from: bf, b:, was: :device, to: nf, now: :free).
+
+# fill. 13 "Requests and transfers": "Blocks that a receiving driver has
+# filled and that nobody has taken yet belong to the driver, up to the queue
+# depth in the board manifest." The driver needs no process for it.
+reach(p:, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  rxload(bf:, n:), rx_queue_depth(n: d), n < d,
+  bset(from: bf, was: :free, to: nf, now: :queued).
+
+# ---------------------------------------------------------------------------
+# Transitions of the engine: completions, timeouts, cancellation.
+# ---------------------------------------------------------------------------
+
+relation pending(st: xstate).                # the done flag is set, not yet processed
+pending(st: :done).
+pending(st: :late).
+
+# The engine's test. 13 "Requests and transfers": "It publishes a result only
+# if three things hold together: the identity in the record equals the
+# current identity of the request slot, the request is still submitted, and
+# its process is alive." A request slot records the process that holds it
+# (13 "Scoped resources"); with one process slot, the holder of a submitted
+# request is the live process in its current generation.
+relation matched(p: pstate, pg: 0..3, r: rval, x: xval).
+matched(p: :live, pg:, r:, x:) if
+  faithful(rule: :match),
+  xval(id: x, st:, pg:, rg: g), pending(st:), rval(id: r, st: rs, g:), submitted(st: rs).
+
+# What a publication does to the request it reaches, given the state the
+# request was in and whether the transfer still belonged to it, and where the
+# block goes. Only the first two rows are correct publications.
+# 13 "Requests and transfers", last table row: "The buffer returns to the
+# pool or, for completed input, stays with the request until it is observed."
+relation outcome(req: rstate, xfer: xstate, res: rstate, blk: bstate).
+outcome(req: :submitted_out, xfer: :done, res: :completed, blk: :free).
+outcome(req: :submitted_in, xfer: :done, res: :completed, blk: :ready).
+outcome(req:, xfer: :late, res: :misdelivered, blk: :free) if submitted(st: req).
+outcome(req:, xfer:, res: :double, blk: :free) if had_result(st: req), pending(st: xfer).
+outcome(req:, xfer:, res: :misdelivered, blk: :free) if no_request(st: req), pending(st: xfer).
+
+relation has_result(st: rstate).             # one result is published and unread
+has_result(st: :completed).
+has_result(st: :timed_out).
+has_result(st: :cancelled).
+
+relation had_result(st: rstate).             # a result was published
+had_result(st:) if has_result(st:).
+had_result(st: :observed).
+had_result(st: :double).
+
+relation no_request(st: rstate).             # nothing is waiting for a result
+no_request(st: :free).
+no_request(st: :reserved).
+no_request(st: :misdelivered).
+
+# The block a request holds after a publication: the transfer's block if it
+# became ready, none otherwise.
+relation keeps(blk: bstate, b: 0..1, rb: -1..1).
+keeps(blk: :ready, b:, rb: b) if buffer(id: b).
+keeps(blk: :free, b:, rb: -1) if buffer(id: b).
+
+# complete. 13 "Requests and transfers": "The engine processes a done
+# transfer in one step." The test holds, so the step publishes the result;
+# 13 "Races": the first transition out of submitted publishes the single
+# result. "In every case it then retires the transfer and frees the record."
+reach(p:, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st: xs, rs: i, b:), pending(st: xs),
+  rpick(i:, r0:, r1:, sel: r, oth:), matched(p:, pg:, r:, x: xa),
+  rval(id: r, st: was, g:), outcome(req: was, xfer: xs, res:, blk:),
+  keeps(blk:, b:, rb:), rval(id: nr, st: res, g:, rb:),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
+  xval(id: nx, st: :free),
+  bset(from: bf, b:, was: :device, to: nf, now: blk).
+
+# advance. The test fails, so nothing is published (13 "Races": "a
+# completion that arrives second only advances the transfer"). The step
+# still retires the transfer and frees the record, and the block returns to
+# the pool. This is also how an abandoned transfer is retired "when its
+# completion interrupt arrives".
+reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf: nf, lb:) if
+  faithful(rule: :advance),
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st:, rs: i, b:), pending(st:),
+  rpick(i:, r0:, r1:, sel: r), not matched(p:, pg:, r:, x: xa),
+  xval(id: nx, st: :free),
+  bset(from: bf, b:, was: :device, to: nf, now: :free).
+
+# The request lets go of its transfer. Table row "abandoned: the request is
+# gone and the hardware is not yet known to be quiet".
+relation unlink(st: xstate, to: xstate).
+unlink(st: :active, to: :abandoned).
+unlink(st: :done, to: :late).
+
+# timeout. 13 "Races": it publishes the single result if the request is still
+# submitted. 13 "Requests and transfers": the transfer is not touched beyond
+# becoming abandoned, and the block stays with it.
+reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
+  faithful(rule: :timeout),
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st:, rs: i), unlink(st:, to:), xmove(from: xa, to: nx, now: to),
+  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :timed_out),
+  submitted(st: was),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
+
+# cancel. As timeout, with the result `cancelled`.
+reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st:, rs: i), unlink(st:, to:), xmove(from: xa, to: nx, now: to),
+  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :cancelled),
+  submitted(st: was),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
+
+# ---------------------------------------------------------------------------
+# Transitions of the process: reading results and releasing slots.
+# ---------------------------------------------------------------------------
+
+# observe a result that carries no block. Table row "Observed: the process
+# has read the status".
+reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf:, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st:, rb: -1), has_result(st:),
+  rmove(from: r, to: nr, now: :observed),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
+
+# observe a completed input request. 13 "Requests and transfers": "Observing
+# is a scoped call that lends the block and returns it to the pool
+# afterwards." It opens a loan, so it needs one of the loans the manifest
+# grants (13 "Scoped resources").
+reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf: nf, lb: b) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb: -1), loan_quota(n: 1),
+  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :completed, rb: b), b >= 0,
+  rmove(from: r, to: nr, now: :observed),
+  rpick(i:, r0: n0, r1: n1, sel: nr, oth:),
+  bset(from: bf, b:, was: :ready, to: nf, now: :borrowed).
+
+# release. Table row "Slot reusable". 13 "Identity": the generation advances
+# and skips every value that an outstanding transfer record of the slot
+# still names.
+reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf:, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  rpick(i:, r0:, r1:, sel: r, oth:), rval(id: r, st: :observed, g:),
+  xnamed(x: x0, i:, g: a), xnamed(x: x1, i:, g: b), gstep(g:, a:, b:, h:),
+  rval(id: nr, st: :free, g: h, rb: -1), rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
+
+# ---------------------------------------------------------------------------
+# Transitions of the process: owned blocks and loans.
+# ---------------------------------------------------------------------------
+
+# take a block. 13 "Scoped resources", slotted: owned blocks have a quota
+# per app. 13 "Buffers and loans": a sealed block can be Owned by a process.
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  bcharge(bf:, n: c), xcharge(x: x0, n: c0), xcharge(x: x1, n: c1),
+  block_quota(n: q), c + c0 + c1 < q,
+  bset(from: bf, was: :free, to: nf, now: :owned).
+
+# drop a block: the explicit release of a slotted resource.
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  bset(from: bf, was: :owned, to: nf, now: :free).
+
+# take a received block. 19: `Rx.take` hands the next frame of the driver's
+# receive queue to a callback as a loan.
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb: b) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb: -1), loan_quota(n: 1),
+  bset(from: bf, b:, was: :queued, to: nf, now: :lent).
+
+relation on_loan(o: bstate).
+on_loan(o: :borrowed).
+on_loan(o: :lent).
+
+# return. 13 "Scoped resources": returning through the marked frame releases
+# the resource. Borrowed -> Free. 13 "Buffers and loans": after a return a
+# passed deadline has nothing to act on ("If the callback has already
+# returned the loan by then, nothing happens").
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb: -1) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:), lb >= 0,
+  bset(from: bf, b: lb, was:, to: nf, now: :free), on_loan(o: was).
+
+# ---------------------------------------------------------------------------
+# The process ends, and restarts.
+# ---------------------------------------------------------------------------
+
+# A process can end in every state in which it is live: by returning or by a
+# fault. 13 "Loan expiry does not depend on the borrower running": while a
+# loan is open the engine can also end it for a passed deadline, a paused
+# borrower where it stands and a running one at its next stop poll. Until
+# then the borrower is an ordinary live process.
+relation may_end(lb: -1..1, why: symbol).
+may_end(lb: -1, why: :exit_or_fault).
+may_end(lb:, why: :exit_or_fault) if buffer(id: lb).
+may_end(lb:, why: :loan_expired) if faithful(rule: :expiry), buffer(id: lb).
+
+# The process slot afterwards. 12 "Failure and supervision": the engine
+# advances the generation. 13 "Identity": process generations do not wrap; "a
+# process slot whose generation would wrap is retired".
+relation pnext(pg: 0..3, p: pstate, to: 0..3).
+pnext(pg:, p: :dead, to: pg + 1) if pgen(id: pg), proc_gen_max(n: m), pg < m.
+pnext(pg:, p: :exhausted, to: pg) if proc_gen_max(n: pg).
+
+# Its transfers are handed to quarantine: each stays in its own record, as
+# abandoned. 13 "Requests and transfers": "A process that ends in the
+# reserved state frees the record and the block at once, because the hardware
+# never saw them."
+relation xend(from: xval, to: xval).
+xend(from:, to:) if xval(id: from, st: :reserved), xval(id: to, st: :free).
+xend(from:, to:) if xval(id: from, st:), unlink(st:, to: us), xmove(from:, to:, now: us).
+xend(from:, to: from) if xval(id: from, st:), no_request_side(st:).
+
+relation no_request_side(st: xstate).        # states a process end leaves alone
+no_request_side(st: :absent).
+no_request_side(st: :free).
+no_request_side(st: :abandoned).
+no_request_side(st: :late).
+
+# Its requests are cancelled and their slots released. The request table is
+# the app's (13 "Scoped resources"), so a slot keeps its generation across a
+# restart: a free slot is untouched, and a slot the process held advances
+# past every value that the records still name once the process has gone.
+relation rend(from: rval, a: -1..3, b: -1..3, to: rval).
+rend(from:, a:, b:, to: from) if rval(id: from, st: :absent), gname(id: a), gname(id: b).
+rend(from:, a:, b:, to: from) if rval(id: from, st: :free), gname(id: a), gname(id: b).
+rend(from:, a:, b:, to:) if
+  rval(id: from, st:, g:), st != :absent, st != :free,
+  gstep(g:, a:, b:, h:), rval(id: to, st: :free, g: h, rb: -1).
+
+# Its blocks are returned: the block of a reserved transfer, a completed
+# input block it had not observed ("it returns to the pool if the process
+# ends first"), its loan and its owned blocks. A block the hardware owns
+# stays where it is, and so does a block in the driver's receive queue.
+relation bafter(o: bstate, to: bstate).
+bafter(o: :absent, to: :absent).
+bafter(o: :free, to: :free).
+bafter(o: :held, to: :free).
+bafter(o: :device, to: :device).
+bafter(o: :ready, to: :free).
+bafter(o: :borrowed, to: :free).
+bafter(o: :owned, to: :free).
+bafter(o: :queued, to: :queued).
+bafter(o: :lent, to: :free).
+
+relation bend(from: bval, to: bval).
+bend(from:, to:) if
+  bval(id: from, b0: a, b1: b), bafter(o: a, to: na), bafter(o: b, to: nb),
+  bval(id: to, b0: na, b1: nb).
+
+# end. 12 "Failure and supervision", all of it in one step.
+reach(p: np, pg: ng, r0: n0, r1: n1, x0: min(nx0, nx1), x1: max(nx0, nx1), bf: nf, lb: -1) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:), may_end(lb:),
+  pnext(pg:, p: np, to: ng),
+  xend(from: x0, to: nx0), xend(from: x1, to: nx1),
+  xnamed(x: nx0, i: 0, g: a0), xnamed(x: nx1, i: 0, g: b0), rend(from: r0, a: a0, b: b0, to: n0),
+  xnamed(x: nx0, i: 1, g: a1), xnamed(x: nx1, i: 1, g: b1), rend(from: r1, a: a1, b: b1, to: n1),
+  bend(from: bf, to: nf).
+
+# restart. 12 "Failure and supervision": a restarted process begins with no
+# inherited handle. The generation advanced when the process ended.
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:) if
+  reach(p: :dead, pg:, r0:, r1:, x0:, x1:, bf:, lb:).
+
+# ---------------------------------------------------------------------------
+# Invariants.
+# ---------------------------------------------------------------------------
+
+# No double delivery. 13 "Races": one result is published per request.
+forbid double_delivery if
+  reach(r0:, r1:), rpick(r0:, r1:, sel: r), rval(id: r, st: :double).
+
+# No misdelivery. 13 "Races": no completion is applied to a different
+# submission.
+forbid misdelivery if
+  reach(r0:, r1:), rpick(r0:, r1:, sel: r), rval(id: r, st: :misdelivered).
+
+# Unique identity. 13 "Identity": "An identity is therefore unique among
+# everything in the engine and the drivers that can still refer to it." A
+# request that is reserved or submitted is a new submission; its own record
+# is reserved, active or done. No record that a request has let go of stores
+# the same process generation, slot and request generation.
+relation waiting(st: rstate).
+waiting(st: :reserved).
+waiting(st:) if submitted(st:).
+
+forbid identity_not_unique if
+  reach(pg:, r0:, r1:, x0:, x1:), xsel(x0:, x1:, xa:),
+  xval(id: xa, st: xs, pg:, rs: i, rg: g), unlink(to: xs),
+  rpick(i:, r0:, r1:, sel: r), rval(id: r, st:, g:), waiting(st:).
+
+# No use after release. While the hardware may still write a block (its
+# transfer is active or abandoned) the pool records it as the device's, and
+# while the process views a block through a loan the pool records it as on
+# loan.
+relation hardware_may_write(st: xstate).
+hardware_may_write(st: :active).
+hardware_may_write(st: :abandoned).
+
+forbid use_after_release if                  # the hardware
+  reach(x0:, x1:, bf:, lb:), xsel(x0:, x1:, xa:), xval(id: xa, st:, b:), hardware_may_write(st:),
+  bown(bf:, b:, o:), o != :device.
+forbid use_after_release if                  # the borrower
+  reach(x0:, x1:, bf:, lb:), lb >= 0, bown(bf:, b: lb, o:), not on_loan(o:).
+
+# Single owner. Every block has exactly one claimant: the pool's free list,
+# the driver's receive queue, one transfer record, one request (a completed
+# input block), the loan, or the live process (an owned block). Each table
+# gives 1 when its component claims block b.
+relation pool_claims(o: bstate).
+pool_claims(o: :free).
+pool_claims(o: :queued).
+
+relation bclaim(p: pstate, bf: bval, b: 0..1, n: 0..1).
+bclaim(p:, bf:, b:, n: 1) if pstate(id: p), bown(bf:, b:, o:), pool_claims(o:).
+bclaim(p: :live, bf:, b:, n: 1) if bown(bf:, b:, o: :owned).
+bclaim(p:, bf:, b:, n: 0) if pstate(id: p), p != :live, bown(bf:, b:, o: :owned).
+bclaim(p:, bf:, b:, n: 0) if
+  pstate(id: p), bown(bf:, b:, o:), not pool_claims(o:), o != :owned.
+
+relation xclaim(x: xval, b: 0..1, n: 0..1).
+xclaim(x:, b:, n: 1) if xval(id: x, st:, b:), in_use(st:).
+xclaim(x:, b:, n: 0) if xval(id: x, st:, b: xb), in_use(st:), position(id: b), b != xb.
+xclaim(x:, b:, n: 0) if xval(id: x, st:), not in_use(st:), position(id: b).
+
+relation rclaim(r: rval, b: 0..1, n: 0..1).
+rclaim(r:, b:, n: 1) if rval(id: r, rb: b), b >= 0.
+rclaim(r:, b:, n: 0) if rval(id: r, rb:), position(id: b), b != rb.
+
+relation lclaim(lb: -1..1, b: 0..1, n: 0..1).
+lclaim(lb: b, b:, n: 1) if position(id: b).
+lclaim(lb:, b:, n: 0) if position(id: lb), position(id: b), lb != b.
+lclaim(lb: -1, b:, n: 0) if position(id: b).
+
+forbid not_one_owner if
+  reach(p:, r0:, r1:, x0:, x1:, bf:, lb:), buffer(id: b),
+  bclaim(p:, bf:, b:, n: pool), xclaim(x: x0, b:, n: rec0), xclaim(x: x1, b:, n: rec1),
+  rclaim(r: r0, b:, n: req0), rclaim(r: r1, b:, n: req1), lclaim(lb:, b:, n: loan),
+  pool + rec0 + rec1 + req0 + req1 + loan != 1.
+
+# No leak at quiescence. 13 "Races": every buffer is "returned once the
+# hardware is quiet and the engine has processed the pending completions".
+# Quiescent: no live process, no loan, no transfer the hardware may still
+# write and no completion the engine has yet to process. Then every block is
+# free or in the driver's receive queue, and every record is reusable.
+relation no_work(st: xstate).
+no_work(st: :absent).
+no_work(st: :free).
+no_work(st: :reserved).
+
+relation quiescent(x0: xval, x1: xval, bf: bval).
+quiescent(x0:, x1:, bf:) if
+  reach(p:, x0:, x1:, bf:, lb: -1), p != :live,
+  xval(id: x0, st: s0), no_work(st: s0), xval(id: x1, st: s1), no_work(st: s1).
+
+forbid leak_at_quiescence if                 # a block
+  quiescent(x0:, x1:, bf:), buffer(id: b), bown(bf:, b:, o:), not pool_claims(o:).
+forbid leak_at_quiescence if                 # a record
+  quiescent(x0:, x1:, bf:), xsel(x0:, x1:, xa:), xval(id: xa, st: :reserved).
+
+# Reserved capacity. 13 "Quarantine is not a separate pool": the capacity for
+# an abandoned transfer was reserved at submission, so ending the process
+# never needs an allocation. In every state in which a process can end, the
+# transfers that are or would become abandoned fit in the capacity that
+# holds abandoned transfers, which is the transfer records themselves.
+relation quarantine_capacity(n: 0..2).
+quarantine_capacity(n:) if faithful(rule: :quarantine), transfer_records(n:).
+
+relation needs_quarantine(st: xstate).
+needs_quarantine(st: :active).
+needs_quarantine(st: :done).
+needs_quarantine(st: :abandoned).
+needs_quarantine(st: :late).
+
+relation xload(x: xval, n: 0..1).
+xload(x:, n: 1) if xval(id: x, st:), needs_quarantine(st:).
+xload(x:, n: 0) if xval(id: x, st:), not needs_quarantine(st:).
+
+forbid capacity_not_reserved if
+  reach(p: :live, x0:, x1:), xload(x: x0, n: a), xload(x: x1, n: b),
+  quarantine_capacity(n: c), a + b > c.
+
+# Block quota. 13 "Scoped resources" and "Requests and transfers": the blocks
+# taken for the app and not yet back in the pool never exceed its quota. The
+# count is the ledger, taken from the pool's record of the blocks alone. It
+# shares nothing with the count that the guards of begin and take use
+# (`bcharge` and `xcharge`), so a mistake in that count is not hidden here.
+forbid over_quota if
+  reach(x0:, x1:, bf:), ledger(bf:, n:), block_quota(n: q), n > q.

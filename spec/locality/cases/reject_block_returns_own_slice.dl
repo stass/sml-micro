@@ -1,0 +1,51 @@
+# D5 rule 5 and verdict table: "A region block returns a slice of its own
+# allocation. Rejected. Copy first."
+#
+#   val slice : local bytes * int * int -> local bytes
+#
+#   fun head (input : local bytes) =
+#     let
+#       val s = region r limit 64 in
+#                 let val buf = Bytes.copyIn (r, input) in Bytes.slice (buf, 0, 4) end
+#               end
+#     in
+#       Bytes.length s
+#     end
+
+fntype(id: :slice_t) {
+  type_param(index: 1, mark: :local).
+  type_param(index: 2, mark: :plain).
+  type_param(index: 3, mark: :plain).
+  type_result(mark: :local).
+}
+fn(id: :slice) { declared(type: :slice_t). }
+
+# val length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :length) { declared(type: :length_t). }
+
+fn(id: :head) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { block_result(value: :piece, out: :s). }
+  value(id: :buf) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_slice) {
+    direct(callee: :slice).
+    call_arg(index: 1, value: :buf).
+    call_result(value: :piece).
+    within(block: :r).
+    tail().
+  }
+  value(id: :piece).
+  value(id: :s).
+  call(id: :c_len) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :s).
+    tail().
+  }
+}

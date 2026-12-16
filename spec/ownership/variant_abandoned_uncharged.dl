@@ -1,0 +1,16 @@
+# Broken variant: the block of a transfer counts against the app's block
+# quota only while its request still waits for it (`active`, `done`). When
+# the request times out, is cancelled or loses its process, the charge ends
+# although the block is still the device's. A process can then submit, time
+# out, release the slot and submit again, and has two blocks out of the pool
+# with a quota of one.
+# Expected: over_quota.
+#
+# Replaces the rule of `xcharged` in ownership.dl (13 "Requests and
+# transfers": a block counts "until it is back in the pool ... and through
+# the abandoned state if the request goes away").
+
+replaced(rule: :outstanding).
+
+xcharged(st: :active).
+xcharged(st: :done).

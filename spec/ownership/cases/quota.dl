@@ -1,0 +1,14 @@
+# The block quota at its smallest: cases/small.dl with a block quota of one
+# and two blocks. The app can never have two blocks out of the pool, so a
+# second submission is refused for the quota while a free request slot, a
+# free transfer record and a free block all exist. The two broken variants
+# about the quota run on this case.
+request_slot(id: 0).
+buffer(id: 0).
+buffer(id: 1).
+transfer_records(n: 2).
+proc_gen_max(n: 1).
+req_gen_modulus(n: 3).
+loan_quota(n: 1).
+block_quota(n: 1).
+rx_queue_depth(n: 0).

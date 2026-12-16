@@ -1,0 +1,447 @@
+# spec/isa: the SMLMicro bytecode instruction table (bring-up slice), the
+# decoder, a small executable semantics and the fuel-partition invariant.
+# Design sections: 9 "Bring-up instruction slice", "Golden test", "Instruction
+# families"; 11 "Engine loop", "Cost profile 1", "Scheduling across apps".
+# The ASCII-only rule of spec/README.md applies to this file.
+
+# ---------------------------------------------------------------------------
+# Constants of the engine loop (design 11 "Engine loop", 11 "Scheduling").
+# These are design constants. Exploration bounds are in `bound`.
+# ---------------------------------------------------------------------------
+
+relation constant(name: symbol, value: integer) lone per name.
+
+constant(name: :maxstep, value: 16).        # 11: a step costs 1..MAXSTEP
+constant(name: :poll, value: 32).           # 11: POLL, fuel between stop polls
+constant(name: :turn_size, value: 128).     # 11: base quantum Q of a turn
+constant(name: :narrow_slots, value: 16).   # 9: narrow forms name slots 0..15
+constant(name: :code_unit_bytes, value: 2). # 9: 16-bit code units
+constant(name: :u32_modulus, value: 4294967296). # 9: ADD/SUB are modulo 2^32
+
+# Exploration bounds of the executable semantics (spec/README.md rule).
+relation bound(name: symbol, value: integer) lone per name.
+bound(name: :fuel, value: 64).              # no run spends more than this
+
+# 11: the poll quantum and the turn must each hold at least one maximal step.
+forbid poll_below_maxstep if
+  constant(name: :poll, value: p), constant(name: :maxstep, value: m), p < m.
+forbid turn_below_maxstep if
+  constant(name: :turn_size, value: t), constant(name: :maxstep, value: m), t < m.
+
+# ---------------------------------------------------------------------------
+# Operand forms (design 9: first word is (op << 8) | (A << 4) | B; a trailing
+# `k` or `s` is one more 16-bit code unit; unused nibbles must be zero).
+# trailing: :none, :k (zero-extended u16) or :s (the same unit read signed,
+# a branch delta in code units from the end of the instruction).
+# `trailing` and `form` are stated here only, so both are closed domains: a
+# rule naming another trailing kind or form does not build.
+# ---------------------------------------------------------------------------
+
+relation trailing(name: symbol).
+trailing(name: :none). trailing(name: :k). trailing(name: :s).
+
+relation form(name: symbol, syntax: string, units: 1..2, uses_a: 0..1,
+              uses_b: 0..1, trailing: trailing) lone per name.
+
+form(name: :none, syntax: "",      units: 1, uses_a: 0, uses_b: 0, trailing: :none).
+form(name: :ab,   syntax: "A,B",   units: 1, uses_a: 1, uses_b: 1, trailing: :none).
+form(name: :a,    syntax: "A",     units: 1, uses_a: 1, uses_b: 0, trailing: :none).
+form(name: :ak,   syntax: "A,k",   units: 2, uses_a: 1, uses_b: 0, trailing: :k).
+form(name: :as,   syntax: "A,s",   units: 2, uses_a: 1, uses_b: 0, trailing: :s).
+form(name: :s,    syntax: "s",     units: 2, uses_a: 0, uses_b: 0, trailing: :s).
+form(name: :k,    syntax: "k",     units: 2, uses_a: 0, uses_b: 0, trailing: :k).
+form(name: :abk,  syntax: "A,B,k", units: 2, uses_a: 1, uses_b: 1, trailing: :k).
+
+# A form with a trailing unit occupies two units, otherwise one.
+forbid form_units_mismatch if form(name: f, units: u, trailing: t), t = :none, u != 1.
+forbid form_units_mismatch if form(name: f, units: u, trailing: t), t != :none, u != 2.
+
+# ---------------------------------------------------------------------------
+# Opcode table (design 9 "Bring-up instruction slice").
+# collection_point: 1 for a RESERVE-like instruction (11 "Three kinds of
+# point"). test_only: 1 if production images reject it.
+# mnemonic is the first column, so `opcode` is the closed domain of the
+# mnemonics stated here: a column typed `opcode` holds a mnemonic, and a rule
+# naming a mnemonic this table lacks does not build. The facts keep the
+# design table's column order.
+# ---------------------------------------------------------------------------
+
+relation opcode(mnemonic: string, number: 0..255, form: form, cost: integer,
+                collection_point: 0..1, test_only: 0..1)
+  lone per number, lone per mnemonic.
+
+opcode(number: 0x00, mnemonic: "NOP",   form: :none, cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x01, mnemonic: "LI",    form: :ak,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x02, mnemonic: "MOV",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x03, mnemonic: "ADD",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x04, mnemonic: "SUB",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x05, mnemonic: "JNZ",   form: :as,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x06, mnemonic: "JMP",   form: :s,    cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x07, mnemonic: "HALT",  form: :a,    cost: 1, collection_point: 0, test_only: 1).
+opcode(number: 0x08, mnemonic: "YIELD", form: :none, cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x09, mnemonic: "ENTER", form: :k,    cost: 2, collection_point: 0, test_only: 0).
+opcode(number: 0x0A, mnemonic: "LEAVE", form: :none, cost: 2, collection_point: 0, test_only: 0).
+opcode(number: 0x0B, mnemonic: "GET8",  form: :abk,  cost: 2, collection_point: 0, test_only: 0).
+opcode(number: 0x0C, mnemonic: "EQ",    form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x0D, mnemonic: "AND",   form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x0E, mnemonic: "SHR",   form: :ak,   cost: 1, collection_point: 0, test_only: 0).
+opcode(number: 0x0F, mnemonic: "OR",    form: :ab,   cost: 1, collection_point: 0, test_only: 0).
+
+# 11: a step costs between 1 and MAXSTEP fuel.
+forbid cost_above_maxstep if
+  opcode(number: n, cost: c), constant(name: :maxstep, value: m), c > m.
+forbid cost_below_one if opcode(number: n, cost: c), c < 1.
+
+# 9: HALT is for the test harness only and cannot appear in an installed app.
+forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
+
+# 9: the WIDE prefix unit has high byte FF; that is a prefix, not an opcode.
+relation wide_prefix(byte: 0..255).
+wide_prefix(byte: 0xFF).
+forbid wide_prefix_is_opcode if opcode(number: n), wide_prefix(byte: n).
+
+# ---------------------------------------------------------------------------
+# Instruction families (design 9 "Instruction families"; the bring-up range
+# 00-0F is the slice above). All other opcodes are rejected.
+# ---------------------------------------------------------------------------
+
+relation family(name: symbol, lo: 0..255, hi: 0..255, behaviour: string) lone per name.
+
+family(name: :bringup, lo: 0x00, hi: 0x0F, behaviour: "Bring-up slice").
+family(name: :arithmetic, lo: 0x10, hi: 0x1F, behaviour: "Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result.").
+family(name: :calls, lo: 0x20, hi: 0x2F, behaviour: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
+family(name: :memory, lo: 0x30, hi: 0x3F, behaviour: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
+family(name: :matching, lo: 0x40, hi: 0x4F, behaviour: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
+family(name: :builders, lo: 0x50, hi: 0x5F, behaviour: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
+family(name: :processes, lo: 0x60, hi: 0x6F, behaviour: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
+family(name: :poll_profile, lo: 0x70, hi: 0x7F, behaviour: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
+
+forbid families_overlap if
+  family(name: a, lo: l1, hi: h1), family(name: b, lo: l2, hi: h2),
+  a < b, l2 <= h1, l1 <= h2.
+
+relation family_of(number: 0..255, family: family).
+family_of(number: n, family: f) if
+  opcode(number: n), family(name: f, lo: lo, hi: hi), n >= lo, n <= hi.
+
+forbid opcode_outside_ranges if opcode(number: n), not family_of(number: n).
+
+# 9: HALT is the only test-only opcode outside the range 70-7F.
+forbid test_only_outside_70_7f if
+  opcode(number: n, mnemonic: m, test_only: 1), m != "HALT",
+  not family_of(number: n, family: :poll_profile).
+
+# ---------------------------------------------------------------------------
+# Programs: code units as facts, then a decoder in rules.
+# role :test may use test-only instructions, role :app may not (9, 10).
+# ---------------------------------------------------------------------------
+
+# A program whose role is no row of `role` is a Dangling finding.
+relation role(name: symbol).
+role(name: :test). role(name: :app).
+
+relation program(id: symbol, role: role) lone per id.
+relation unit(prog: program, pc: integer, value: 0..65535) lone per (prog, pc).
+
+# Units must be numbered 0..n-1 with no gap.
+forbid unit_gap if
+  unit(prog: p, pc: pc), pc > 0, q = pc - 1, not unit(prog: p, pc: q).
+
+relation code_length(prog: program, units: integer).
+code_length(prog: p, units: n) if program(id: p), n = count { unit(prog: p) }.
+
+# 11 conformance test: little-endian byte representation of the code units.
+relation code_byte(prog: program, offset: integer, value: 0..255).
+code_byte(prog: p, offset: pc * 2, value: band(u, 255)) if
+  unit(prog: p, pc: pc, value: u).
+code_byte(prog: p, offset: pc * 2 + 1, value: shr(u, 8)) if
+  unit(prog: p, pc: pc, value: u).
+
+# Instructions that end the fall-through path: JMP and HALT.
+relation terminator(op: 0..255).
+terminator(op: 0x06).
+terminator(op: 0x07).
+
+# Decoder. Starts come from one sequential pass over the code units: the next
+# start is the current start plus its length, for every instruction including
+# terminators, regardless of control flow (branch targets and fall-through are
+# checked separately). A start is a position a branch may target: a plain instruction or
+# a WIDE prefix (9: a branch to a prefixed instruction targets the prefix).
+# The unit after a prefix is the prefixed instruction's opcode word; it is an
+# opstart but not a start. wa and wb are the prefix's high nibbles (0 without
+# a prefix) and pre is 1 for a prefixed instruction.
+relation start(prog: program, pc: integer).
+relation prefix(prog: program, pc: integer, pa: integer, pb: integer).
+relation opstart(prog: program, at: integer, pc: integer, wa: integer,
+                 wb: integer, pre: integer).
+relation head(prog: program, pc: integer, at: integer, op: integer, a: integer,
+              b: integer, units: integer, trailing: trailing).
+
+start(prog: p, pc: 0) if program(id: p).
+start(prog: p, pc: pc + n) if
+  head(prog: p, pc: pc, units: n),
+  code_length(prog: p, units: len), pc + n < len.
+
+prefix(prog: p, pc: pc, pa: band(shr(u, 4), 15), pb: band(u, 15)) if
+  start(prog: p, pc: pc), unit(prog: p, pc: pc, value: u), shr(u, 8) = 0xFF.
+opstart(prog: p, at: pc, pc: pc, wa: 0, wb: 0, pre: 0) if
+  start(prog: p, pc: pc), unit(prog: p, pc: pc, value: u), shr(u, 8) != 0xFF.
+opstart(prog: p, at: at, pc: pc, wa: pa, wb: pb, pre: 1) if
+  prefix(prog: p, pc: pc, pa: pa, pb: pb), at = pc + 1, unit(prog: p, pc: at).
+
+# units counts the prefix unit too.
+head(prog: p, pc: pc, at: at, op: op, a: wa * 16 + band(shr(u, 4), 15),
+     b: wb * 16 + band(u, 15), units: n + pre, trailing: t) if
+  opstart(prog: p, at: at, pc: pc, wa: wa, wb: wb, pre: pre),
+  unit(prog: p, pc: at, value: u), op = shr(u, 8),
+  opcode(number: op, form: f), form(name: f, units: n, trailing: t).
+
+# A decoded instruction; imm is 0 without a trailing unit, k for :k and the
+# two's complement reading for :s.
+relation instr(prog: program, pc: integer, op: integer, a: integer, b: integer,
+               imm: integer, units: integer).
+
+instr(prog: p, pc: pc, op: op, a: a, b: b, imm: 0, units: n) if
+  head(prog: p, pc: pc, op: op, a: a, b: b, units: n, trailing: :none).
+instr(prog: p, pc: pc, op: op, a: a, b: b, imm: k, units: n) if
+  head(prog: p, pc: pc, at: at, op: op, a: a, b: b, units: n, trailing: :k),
+  q = at + 1, unit(prog: p, pc: q, value: k).
+instr(prog: p, pc: pc, op: op, a: a, b: b, imm: k, units: n) if
+  head(prog: p, pc: pc, at: at, op: op, a: a, b: b, units: n, trailing: :s),
+  q = at + 1, unit(prog: p, pc: q, value: k), k < 32768.
+instr(prog: p, pc: pc, op: op, a: a, b: b, imm: k - 65536, units: n) if
+  head(prog: p, pc: pc, at: at, op: op, a: a, b: b, units: n, trailing: :s),
+  q = at + 1, unit(prog: p, pc: q, value: k), k >= 32768.
+
+# Branches: delta from the end of the instruction (9).
+relation branch(prog: program, pc: integer, target: integer).
+branch(prog: p, pc: pc, target: pc + n + imm) if
+  instr(prog: p, pc: pc, op: op, units: n, imm: imm),
+  opcode(number: op, form: f), form(name: f, trailing: :s).
+
+# Structural checks of the verifier's decoder (10 "Verification").
+forbid undefined_opcode if
+  opstart(prog: p, at: pc), unit(prog: p, pc: pc, value: u),
+  op = shr(u, 8), not opcode(number: op), not wide_prefix(byte: op).
+forbid truncated_instruction if
+  head(prog: p, at: at, trailing: t), t != :none, q = at + 1,
+  not unit(prog: p, pc: q).
+# 9: fall-through off the end of the code is rejected. A branch there is
+# rejected as branch_target_not_start (the position past the last instruction
+# is not a target).
+forbid runs_off_end if
+  head(prog: p, pc: pc, op: op, units: n), not terminator(op: op),
+  code_length(prog: p, units: len), pc + n >= len.
+forbid branch_target_not_start if
+  branch(prog: p, pc: pc, target: t), not start(prog: p, pc: t),
+  not opstart(prog: p, at: t, pre: 1).
+# 9: a branch that lands between a prefix and its instruction is rejected.
+forbid branch_between_prefix_and_instruction if
+  branch(prog: p, pc: pc, target: t), opstart(prog: p, at: t, pre: 1).
+# 9: WIDE prefix rules. A prefix with no following unit, a prefix followed by
+# a prefix, and a prefix whose nibbles are both zero are rejected.
+forbid prefix_without_instruction if
+  prefix(prog: p, pc: pc), q = pc + 1, not unit(prog: p, pc: q).
+forbid double_prefix if
+  prefix(prog: p, pc: pc), q = pc + 1, unit(prog: p, pc: q, value: u),
+  shr(u, 8) = 0xFF.
+forbid redundant_prefix if prefix(prog: p, pc: pc, pa: 0, pb: 0).
+# 9: unused nibbles must be zero (a prefix supplies the high nibbles).
+forbid reserved_a_nonzero if
+  head(prog: p, pc: pc, op: op, a: a), a != 0,
+  opcode(number: op, form: f), form(name: f, uses_a: 0).
+forbid reserved_b_nonzero if
+  head(prog: p, pc: pc, op: op, b: b), b != 0,
+  opcode(number: op, form: f), form(name: f, uses_b: 0).
+# 9: SHR's k is a trailing unit below 32.
+forbid shift_amount_not_below_32 if
+  instr(prog: p, pc: pc, op: 0x0E, imm: k), k >= 32.
+# 9, 10: a test-only instruction cannot appear in an installed app.
+forbid test_only_in_app if
+  program(id: p, role: :app), instr(prog: p, pc: pc, op: op),
+  opcode(number: op, mnemonic: m, test_only: 1).
+
+# ---------------------------------------------------------------------------
+# Executable semantics of the register instructions. ENTER, LEAVE, GET8 and
+# YIELD have no semantics here (README Open). flow: :seq falls through, :cond
+# is JNZ, :jump is JMP, :halt ends. writes: 1 if the instruction writes slot A.
+# A step (`ex`) carries its mnemonic, and the rules below name instructions by
+# it; `flow` and `opcode` are closed domains, so a misspelt name does not build.
+# ---------------------------------------------------------------------------
+
+relation flow(name: symbol).
+flow(name: :seq). flow(name: :cond). flow(name: :jump). flow(name: :halt).
+
+relation sem(mnemonic: opcode, flow: flow, writes: 0..1) lone per mnemonic.
+sem(mnemonic: "NOP",  flow: :seq,  writes: 0).
+sem(mnemonic: "LI",   flow: :seq,  writes: 1).
+sem(mnemonic: "MOV",  flow: :seq,  writes: 1).
+sem(mnemonic: "ADD",  flow: :seq,  writes: 1).
+sem(mnemonic: "SUB",  flow: :seq,  writes: 1).
+sem(mnemonic: "JNZ",  flow: :cond, writes: 0).
+sem(mnemonic: "JMP",  flow: :jump, writes: 0).
+sem(mnemonic: "HALT", flow: :halt, writes: 0).
+sem(mnemonic: "EQ",   flow: :seq,  writes: 1).
+sem(mnemonic: "AND",  flow: :seq,  writes: 1).
+sem(mnemonic: "SHR",  flow: :seq,  writes: 1).
+sem(mnemonic: "OR",   flow: :seq,  writes: 1).
+
+# Grant schedules. A run is a sequence of grants; an instruction executes only
+# if its cost fits what is left of the current grant (11 "Engine loop").
+# "whole" is one big grant, "u1".."u16" repeat one size, "four_then_one" is
+# the golden test's partition.
+relation sched(name: string).
+relation grant(sched: sched, index: integer, size: integer).
+relation uniform_size(size: integer).
+relation grant_index(i: integer).
+relation slot_index(i: integer).
+
+sched(name: "whole") { grant(index: 1, size: 64). }
+sched(name: "four_then_one") {
+  grant(index: 1, size: 4). grant(index: 2, size: 4).
+  grant(index: 3, size: 4). grant(index: 4, size: 1).
+}
+
+uniform_size(size: 1).
+uniform_size(size: s + 1) if
+  uniform_size(size: s), constant(name: :maxstep, value: m), s < m.
+grant_index(i: 1).
+grant_index(i: i + 1) if grant_index(i: i), bound(name: :fuel, value: m), i < m.
+slot_index(i: 0).
+slot_index(i: i + 1) if
+  slot_index(i: i), constant(name: :narrow_slots, value: m), i + 1 < m.
+
+sched(name: cat("u", string(g))) if uniform_size(size: g).
+grant(sched: cat("u", string(g)), index: i, size: g) if
+  uniform_size(size: g), grant_index(i: i).
+
+# State before attempting the next instruction: pc, fuel spent so far, grant
+# number and fuel left in it. Slot values are keyed by fuel spent.
+relation mstate(prog: program, sched: sched, spent: integer, gi: integer,
+                left: integer, pc: integer).
+relation mslot(prog: program, sched: sched, spent: integer, slot: integer,
+               value: integer).
+relation ex(prog: program, sched: sched, spent: integer, gi: integer,
+            left: integer, pc: integer, op: integer, mnemonic: opcode,
+            a: integer, b: integer, imm: integer, units: integer, cost: integer).
+relation ex_next(prog: program, sched: sched, spent: integer, pc: integer).
+relation ex_write(prog: program, sched: sched, spent: integer, slot: integer,
+                  value: integer).
+relation stop(prog: program, sched: sched, gi: integer, pc: integer, spent: integer).
+relation outcome(prog: program, sched: sched, result: integer, fuel: integer).
+
+mstate(prog: p, sched: s, spent: 0, gi: 1, left: z, pc: 0) if
+  program(id: p), grant(sched: s, index: 1, size: z).
+mslot(prog: p, sched: s, spent: 0, slot: i, value: 0) if
+  program(id: p), sched(name: s), slot_index(i: i).
+
+# A step executes if its whole cost fits the rest of the grant.
+ex(prog: p, sched: s, spent: sp, gi: gi, left: l, pc: pc, op: op, mnemonic: name,
+   a: a, b: b, imm: imm, units: n, cost: c) if
+  mstate(prog: p, sched: s, spent: sp, gi: gi, left: l, pc: pc),
+  instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
+  opcode(number: op, mnemonic: name, cost: c), c <= l,
+  bound(name: :fuel, value: m), sp + c <= m.
+
+# A grant ends when the next instruction does not fit; the next grant starts
+# at the same pc with the same slots.
+stop(prog: p, sched: s, gi: gi, pc: pc, spent: sp) if
+  mstate(prog: p, sched: s, spent: sp, gi: gi, left: l, pc: pc),
+  instr(prog: p, pc: pc, op: op), opcode(number: op, cost: c), c > l,
+  g2 = gi + 1, grant(sched: s, index: g2).
+mstate(prog: p, sched: s, spent: sp, gi: g2, left: z, pc: pc) if
+  stop(prog: p, sched: s, gi: gi, pc: pc, spent: sp),
+  g2 = gi + 1, grant(sched: s, index: g2, size: z).
+
+mstate(prog: p, sched: s, spent: sp + c, gi: gi, left: l - c, pc: npc) if
+  ex(prog: p, sched: s, spent: sp, gi: gi, left: l, cost: c),
+  ex_next(prog: p, sched: s, spent: sp, pc: npc).
+
+# Next pc.
+ex_next(prog: p, sched: s, spent: sp, pc: pc + n) if
+  ex(prog: p, sched: s, spent: sp, pc: pc, mnemonic: m, units: n),
+  sem(mnemonic: m, flow: :seq).
+ex_next(prog: p, sched: s, spent: sp, pc: pc + n + imm) if
+  ex(prog: p, sched: s, spent: sp, pc: pc, mnemonic: m, imm: imm, units: n),
+  sem(mnemonic: m, flow: :jump).
+ex_next(prog: p, sched: s, spent: sp, pc: pc + n + imm) if
+  ex(prog: p, sched: s, spent: sp, pc: pc, mnemonic: m, a: a, imm: imm, units: n),
+  sem(mnemonic: m, flow: :cond),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: v), v != 0.
+ex_next(prog: p, sched: s, spent: sp, pc: pc + n) if
+  ex(prog: p, sched: s, spent: sp, pc: pc, mnemonic: m, a: a, units: n),
+  sem(mnemonic: m, flow: :cond),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: v), v = 0.
+
+# Result of HALT.
+outcome(prog: p, sched: s, result: v, fuel: sp + c) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: m, a: a, cost: c),
+  sem(mnemonic: m, flow: :halt),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: v).
+
+# Destination writes. All sources are read from the state before the step.
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: imm) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "LI", a: a, imm: imm).
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: v) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "MOV", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: v).
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: (x + y) mod 4294967296) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "ADD", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y).
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: (x + 4294967296 - y) mod 4294967296) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "SUB", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y).
+# 9: EQ sets A to 1 if u32 A equals u32 B, otherwise 0. AND and OR are
+# bitwise. SHR shifts A right by the trailing unit k (below 32), filling with
+# zeros.
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: 1) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "EQ", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y), x = y.
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: 0) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "EQ", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y), x != y.
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: band(x, y)) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "AND", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y).
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: bor(x, y)) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "OR", a: a, b: b),
+  mslot(prog: p, sched: s, spent: sp, slot: a, value: x),
+  mslot(prog: p, sched: s, spent: sp, slot: b, value: y).
+ex_write(prog: p, sched: s, spent: sp, slot: a, value: shr(x, k)) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: "SHR", a: a, imm: k),
+  k < 32, mslot(prog: p, sched: s, spent: sp, slot: a, value: x).
+
+mslot(prog: p, sched: s, spent: sp + c, slot: i, value: w) if
+  ex(prog: p, sched: s, spent: sp, cost: c),
+  ex_write(prog: p, sched: s, spent: sp, slot: i, value: w).
+mslot(prog: p, sched: s, spent: sp + c, slot: i, value: v) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: m, cost: c), sem(mnemonic: m, writes: 0),
+  mslot(prog: p, sched: s, spent: sp, slot: i, value: v).
+mslot(prog: p, sched: s, spent: sp + c, slot: i, value: v) if
+  ex(prog: p, sched: s, spent: sp, mnemonic: m, a: a, cost: c), sem(mnemonic: m, writes: 1),
+  mslot(prog: p, sched: s, spent: sp, slot: i, value: v), i != a.
+
+# The trace: one row for each executed step, with the state before it, in an
+# unpartitioned run. n counts the steps before it.
+relation trace(prog: program, n: integer, pc: integer, op: integer,
+               r0: integer, r1: integer, r2: integer, fuel: integer).
+trace(prog: p, n: n, pc: pc, op: op, r0: x0, r1: x1, r2: x2, fuel: sp) if
+  ex(prog: p, sched: "whole", spent: sp, pc: pc, op: op),
+  mslot(prog: p, sched: "whole", spent: sp, slot: 0, value: x0),
+  mslot(prog: p, sched: "whole", spent: sp, slot: 1, value: x1),
+  mslot(prog: p, sched: "whole", spent: sp, slot: 2, value: x2),
+  n = count { ex(prog: p, sched: "whole", spent: s2), s2 < sp }.
+
+# 11 Determinism and the golden test: the final result and the total fuel do
+# not depend on how the fuel is partitioned into grants.
+forbid partition_dependent_result if
+  outcome(prog: p, sched: s1, result: r1), outcome(prog: p, sched: s2, result: r2),
+  s1 < s2, r1 != r2.
+forbid partition_dependent_fuel if
+  outcome(prog: p, sched: s1, fuel: f1), outcome(prog: p, sched: s2, fuel: f2),
+  s1 < s2, f1 != f2.

@@ -1,0 +1,49 @@
+# D5 rule 4: "`fn x => x` fits `bytes -> bytes`." The `fn` expression takes
+# its marks from the type expected of it, so `x` is unmarked. Its result
+# borrows from `x`, the type leaves that parameter unmarked, and the result
+# of the call through the type is global: `keep` may store it.
+#
+#   fun through (f : bytes -> bytes, x : bytes) = f x
+#
+#   fun keep (cell : bytes ref, config : bytes) =
+#     cell := through (fn x => x, config)
+
+# bytes -> bytes
+fntype(id: :bytes_to_bytes) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+}
+
+fn(id: :through) {
+  value(id: :f) { param(index: 1, mark: :plain). }
+  value(id: :arg) { param(index: 2, mark: :plain). }
+  call(id: :c_f) {
+    indirect(target: :f, type: :bytes_to_bytes).
+    call_arg(index: 1, value: :arg).
+    call_result(value: :applied).
+    tail().
+  }
+  value(id: :applied) { return(). }
+}
+
+# The body of `fn x => x`.
+fn(id: :id_code) {
+  use_at(type: :bytes_to_bytes).
+  value(id: :x) { param(index: 1, mark: :plain). return(). }
+}
+
+fn(id: :keep) {
+  value(id: :cell) { param(index: 1, mark: :plain). store(value: :same). }
+  value(id: :config) { param(index: 2, mark: :plain). }
+  value(id: :ident) {
+    closure(code: :id_code).
+    heap_alloc().
+  }
+  call(id: :c_through) {
+    direct(callee: :through).
+    call_arg(index: 1, value: :ident).
+    call_arg(index: 2, value: :config).
+    call_result(value: :same).
+  }
+  value(id: :same).
+}

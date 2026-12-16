@@ -1,0 +1,43 @@
+# Review counterexample R2, and D5 verdict table: "A closure captures the
+# name of a region. Rejected." The closure is created under `outer` and
+# called while `inner` is open, where its allocation would land above the
+# mark of `inner`. D5 "A region is not a value" stops it at the capture.
+#
+#   fun run (input : local bytes) =
+#     region outer limit 256 in
+#       let val mk = (fn () => Bytes.copyIn (outer, input)) at outer in
+#         region inner limit 64 in
+#           let val copy = mk () in Bytes.length copy end
+#         end
+#       end
+#     end
+#
+# Exactly one violation: the allocation in the closure body names a region
+# that is not the innermost region of that body, but it got there by the
+# capture and region_not_innermost does not repeat the report.
+
+fn(id: :run) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :outer) { tail(). }
+  block(id: :inner) { within(block: :outer). tail(). }
+  value(id: :mk) {
+    closure(code: :mk_code).
+    region_alloc(region: :outer).
+    within(block: :outer).
+    capture(value: :input).
+    capture_region(region: :outer).
+  }
+  call(id: :c_mk) {
+    direct(callee: :mk_code).
+    call_env(value: :mk).
+    call_result(value: :copy).
+    within(block: :inner).
+  }
+  value(id: :copy).
+}
+
+# The body of `fn () => Bytes.copyIn (outer, input)`.
+fn(id: :mk_code) {
+  value(id: :input_e) { env_read(). }
+  value(id: :made) { region_alloc(region: :outer). return(). }
+}

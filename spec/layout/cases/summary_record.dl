@@ -1,0 +1,14 @@
+# datatype summary = Summary of {flags : u8, t : i16, peak : u32}
+# One constructor: no tag. Three scalars: flat and scalar-only, so a
+# summary is received as a message without allocation (section 12).
+# Record fields are in sorted label order (Slots): flags, peak, t.
+
+product(id: :summary_fields) {
+  field(ord: 0, type: :u8).     # flags
+  field(ord: 1, type: :u32).    # peak
+  field(ord: 2, type: :i16).    # t
+}
+
+datatype(id: :summary) {
+  constructor(id: :Summary, ord: 0) { arg(ord: 0, type: :summary_fields). }
+}

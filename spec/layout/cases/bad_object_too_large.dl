@@ -1,0 +1,14 @@
+# Malformed: a constructor of a boxed datatype with 384 payload words.
+# Object layout allows 256, and eight bitmap words; this shape needs twelve.
+# Checked with bitmap_words.dl, which declares w32, a tuple of 32 scalar slots.
+
+product(id: :w128) {
+  field(ord: 0, type: :w32). field(ord: 1, type: :w32).
+  field(ord: 2, type: :w32). field(ord: 3, type: :w32).
+}
+
+datatype(id: :huge) {
+  constructor(id: :Huge, ord: 0) {
+    arg(ord: 0, type: :w128). arg(ord: 1, type: :w128). arg(ord: 2, type: :w128).
+  }
+}

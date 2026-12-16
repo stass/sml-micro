@@ -1,0 +1,70 @@
+# D5 rule 2 and rule 4: a closure allocated `at r` that captures a region
+# value is passed to a function parameter marked `local` and called there.
+# Accepted: `apply` does not retain `f`, and the result is a scalar.
+#
+#   fun apply (f : local (int -> int), x) = f x
+#
+#   fun g (input : local bytes) =
+#     region r limit 128 in
+#       let
+#         val buf = Bytes.copyIn (r, input)
+#         val add = (fn n => n + Bytes.length buf) at r
+#       in
+#         apply (add, 1)
+#       end
+#     end
+
+# int -> int
+fntype(id: :int_to_int) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+}
+
+# val length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :length) { declared(type: :length_t). }
+
+fn(id: :apply) {
+  value(id: :f) { param(index: 1, mark: :local). }
+  value(id: :x) { param(index: 2, mark: :plain). }
+  call(id: :c_f) {
+    indirect(target: :f, type: :int_to_int).
+    call_arg(index: 1, value: :x).
+    tail().
+  }
+}
+
+# The body of `fn n => n + Bytes.length buf`.
+fn(id: :add_code) {
+  use_at(type: :int_to_int).
+  value(id: :n) { param(index: 1, mark: :plain). }
+  value(id: :buf_e) { env_read(). }
+  call(id: :c_len) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :buf_e).
+  }
+}
+
+fn(id: :g) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :buf) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :add) {
+    closure(code: :add_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :buf).
+  }
+  call(id: :c_apply) {
+    direct(callee: :apply).
+    call_arg(index: 1, value: :add).
+    within(block: :r).
+    tail().
+  }
+}

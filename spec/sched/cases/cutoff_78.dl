@@ -1,0 +1,33 @@
+# Worked example, section 11: "a 128-unit turn is interrupted after 50 units;
+# the same process resumes with at most 78, even if the host now offers 512."
+# One app on steps of 5 units (app :b has no process); the host cuts the turn
+# after ten steps, when 78 of credit are left, or not at all. The saved turn
+# has 78 of credit whatever the next grant; of a grant of 8 or 16 the engine
+# gives run_turn that much and keeps the rest of the turn. The app has weight
+# 2, so that a second turn's worth of deficit is left while the first turn is
+# saved: a scheduler that treated the resumption as a new turn would have 128
+# to offer. The round count is on: the test removes the cut_at fact, so that
+# the host cuts at every step boundary, and checks that the rounds are those
+# of the same case without cutoffs. The design's own constants.
+
+quantum(fuel: 128).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 2, procs: 1) {
+  boot().
+  step_cost(fuel: 5).
+}
+app(id: :b, weight: 1, procs: 0).
+observe(what: :rounds).
+
+allow(event: :cutoff).
+cut_at(credit: 78).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).
+
+expect_resume(saved: 78, grant: 8, credit: 78, given: 8).
+expect_resume(saved: 78, grant: 16, credit: 78, given: 16).
+expect_resume(saved: 78, grant: 512, credit: 78, given: 78).

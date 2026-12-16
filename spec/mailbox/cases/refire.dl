@@ -1,0 +1,4 @@
+# r1 fires twice: merged if nothing is received between the firings, and a
+# pending state of its own if the first is delivered before the second.
+script(at: 1, event: :r1).
+script(at: 2, event: :r1).

@@ -1,0 +1,21 @@
+# TLC model-checker working artifacts (run.sh uses a temp metadir; these only
+# appear from a manual in-tree `tlc2.TLC` run without -metadir).
+states/
+.tlacache/
+*_TTrace_*.tla
+*_TTrace_*.bin
+MC.out
+*.dot
+
+# pcal.trans writes a <Model>.old backup of the .tla each time it regenerates
+# the PlusCal translation; run.sh deletes it, but ignore it for safety.
+*.old
+
+# run.sh's per-check verdict cache: a check whose module, config, expectation,
+# tool and flags are byte-identical to one that already met its expectation is
+# not run again.  TLA_CACHE_DIR moves it.
+.cache/
+
+# run.sh stages a regenerated PlusCal translation here for the instant before
+# it is renamed over the model.
+.*.tla.*

@@ -1,0 +1,59 @@
+# Review counterexample R1, and D5 verdict table: "A closure built in a
+# region captures a region value and returns it when called with an older
+# argument. Rejected: the result borrows from what the closure captured,
+# which belongs to the region."
+#
+#   fun escape (outer : local bytes) =
+#     region r limit 128 in
+#       let
+#         val younger = Bytes.copyIn (r, outer)
+#         val choose = (fn (x : local bytes) =>
+#                         if Bytes.length x = 0 then x else younger) at r
+#       in
+#         choose outer
+#       end
+#     end
+#
+# The borrow set of the closure body is its parameter and its environment
+# (rule 3), so `choose outer` has the provenance of `outer` and of what
+# `choose` captured, and `younger` belongs to `r`.
+
+# The body of the `fn` expression.
+fn(id: :choose_code) {
+  value(id: :x) { param(index: 1, mark: :local). }
+  value(id: :younger_e) { env_read(). }
+  # The join of the two branches of the `if`.
+  value(id: :chosen_in) {
+    flow(from: :x).
+    flow(from: :younger_e).
+    return().
+  }
+}
+
+fn(id: :escape) {
+  value(id: :outer) { param(index: 1, mark: :local). }
+  block(id: :r) {
+    tail().
+    block_result(value: :chosen, out: :res).
+  }
+  value(id: :younger) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :choose) {
+    closure(code: :choose_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :younger).
+  }
+  call(id: :c_choose) {
+    direct(callee: :choose_code).
+    call_env(value: :choose).
+    call_arg(index: 1, value: :outer).
+    call_result(value: :chosen).
+    within(block: :r).
+    tail().
+  }
+  value(id: :chosen).
+  value(id: :res) { return(). }
+}

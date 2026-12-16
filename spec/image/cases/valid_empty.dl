@@ -1,0 +1,11 @@
+# Valid: kinds 1 to 7 are always present, here all with a zero count (zero bytes). Directory 32..116.
+image(id: :empty) {
+  image_header(header_bytes: 32, total_bytes: 116, directory_offset: 32, section_count: 7).
+  record(index: 0, kind: 1, flags: 0, offset: 116, bytes: 0).
+  record(index: 1, kind: 2, flags: 0, offset: 116, bytes: 0).
+  record(index: 2, kind: 3, flags: 0, offset: 116, bytes: 0).
+  record(index: 3, kind: 4, flags: 0, offset: 116, bytes: 0).
+  record(index: 4, kind: 5, flags: 0, offset: 116, bytes: 0).
+  record(index: 5, kind: 6, flags: 0, offset: 116, bytes: 0).
+  record(index: 6, kind: 7, flags: 0, offset: 116, bytes: 0).
+}

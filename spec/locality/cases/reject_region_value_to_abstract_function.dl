@@ -1,0 +1,32 @@
+# D5 verdict table: "A heap ref or heap closure retains a region object.
+# Rejected, including through ... abstract functions." By rule 8 an unmarked
+# parameter of a signature is taken as retained, and by rule 3 a local
+# argument may not be passed to it.
+#
+#   val add : bytes -> unit               (* Registry.add, known by signature *)
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let val tmp = Bytes.copyIn (r, input) in Registry.add tmp end
+#     end
+
+fntype(id: :add_t) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+}
+fn(id: :add) { declared(type: :add_t). }
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_add) {
+    direct(callee: :add).
+    call_arg(index: 1, value: :tmp).
+    within(block: :r).
+    tail().
+  }
+}

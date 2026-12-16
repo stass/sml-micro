@@ -1,0 +1,5 @@
+# Malformed: a datatype named like a built-in type.
+
+datatype(id: :u32) {
+  constructor(id: :Mk, ord: 0).
+}

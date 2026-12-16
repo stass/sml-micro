@@ -1,0 +1,235 @@
+# The illustration of design section 16 "RAM": four resident apps of two
+# processes each in a 128 KiB envelope. Every process has the numbers of the
+# first ledger table and every app those of the second. The structure sizes
+# are stand-ins chosen so that the lines the design gives only as totals
+# (process control 448, registration 80, app control 1,536, request
+# metadata 2 x 256, pool metadata 1,024) come out as printed: "The control
+# lines of the illustration stand in for structure sizes that do not exist
+# yet." Expected: no findings.
+
+# --- Board ---------------------------------------------------------------
+
+engine_abi(version: 1).
+
+# "That total is the sum over the arenas of section 14." The three
+# capacities are the three requirements, so the sum is 131,072.
+arena(memory: :fast, bytes: 48128).
+arena(memory: :normal, bytes: 75392).
+arena(memory: :dma, bytes: 7552).
+
+# "Engine tables, transfer records and the event doorbells take 8 KiB":
+# 7,424 + 12 x 32 + 24 x 16.
+reservation(kind: :engine_tables, bytes: 7424).
+# "diagnostics plus bounded loader scratch 8 KiB".
+reservation(kind: :diagnostics, bytes: 6144).
+reservation(kind: :loader_scratch, bytes: 2048).
+
+engine_config(name: :region_marks, value: 16).
+engine_config(name: :guard_reserve, value: 512).
+
+# "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata". The
+# quotas and receive queues below take every block: small 8 + 8, large 2 + 2.
+pool_class(id: :small, block_bytes: 256, blocks: 16).
+pool_class(id: :large, block_bytes: 768, blocks: 4).
+
+driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+driver(id: :uart, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+driver(id: :radio, transfer_records: 4, receive_queue: 2, doorbell_slots: 8, pool_class: :large).
+
+board_import(id: "clock.monotonic", shared: :true).
+board_import(id: "sensor.rx", shared: :false).
+board_import(id: "actuator.set", shared: :false).
+board_import(id: "radio.tx", shared: :false).
+board_import(id: "radio.rx", shared: :false).
+board_import(id: "uart.tx", shared: :false).
+board_import(id: "uart.rx", shared: :false).
+driver_import(import: "sensor.rx", driver: :sensor_bus).
+driver_import(import: "radio.tx", driver: :radio).
+driver_import(import: "radio.rx", driver: :radio).
+driver_import(import: "uart.tx", driver: :uart).
+driver_import(import: "uart.rx", driver: :uart).
+
+board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
+               readable: 0xff, writable: 0xff, effect: :none).
+
+# --- Structure sizes -------------------------------------------------------
+
+size(name: :region_mark, bytes: 12).            # 16 x 12 + 256 = 448
+size(name: :process_control_base, bytes: 256).
+size(name: :registration_header, bytes: 16).    # 16 + 64 = 80
+size(name: :heap_reserve, bytes: 4).            # 4,096 - 4 = 4,092 usable
+size(name: :object_header, bytes: 4).
+size(name: :max_object, bytes: 1024).
+size(name: :app_control_base, bytes: 1280).     # 1,280 + 4 x 32 + 2 x 64 = 1,536
+size(name: :handle, bytes: 32).
+size(name: :process_entry, bytes: 64).
+size(name: :request_record, bytes: 256).
+size(name: :transfer_record, bytes: 32).
+size(name: :doorbell_record, bytes: 16).
+size(name: :pool_class_header, bytes: 32).      # 2 x 32 + 20 x 48 = 1,024
+size(name: :pool_block_meta, bytes: 48).
+
+# --- App sensor ------------------------------------------------------------
+
+app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
+    pending_io: 2, required: :true) {
+  app_pool_quota(pool_class: :small, blocks: 2).
+  app_import(import: "sensor.rx").
+  app_import(import: "clock.monotonic").
+  app_import(import: "led.write").
+  process(id: :sensor_acquire, name: :acquire, entry: "Acquire.main",
+          start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 1000).
+  }
+  process(id: :sensor_parser, name: :parser, entry: "Parser.main",
+          start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 1000).
+  }
+  route(id: :sensor_samples, name: :samples).
+}
+
+# --- App control -----------------------------------------------------------
+
+app(id: :control, abi: 1, weight: 4, fuel_per_10ms: 8192, max_message_bytes: 64,
+    pending_io: 2, required: :true) {
+  app_pool_quota(pool_class: :small, blocks: 2).
+  app_import(import: "actuator.set").
+  app_import(import: "clock.monotonic").
+  process(id: :control_loop, name: :loop, entry: "Loop.main",
+          start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart_app, on_exit: :stop) {
+    restart_bound(limit: 3, window_ms: 60000).
+    heartbeat(ms: 100).
+  }
+  process(id: :control_planner, name: :planner, entry: "Planner.main",
+          start: 1, slots: 1, memory: :fast, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 1000).
+  }
+  route(id: :control_status, name: :status).
+  route(id: :control_log, name: :log).
+}
+
+# --- App telemetry ---------------------------------------------------------
+
+app(id: :telemetry, abi: 1, weight: 1, fuel_per_10ms: 2048, max_message_bytes: 64,
+    pending_io: 2, required: :false) {
+  app_pool_quota(pool_class: :small, blocks: 2).
+  app_pool_quota(pool_class: :large, blocks: 2).
+  app_import(import: "radio.tx").
+  app_import(import: "radio.rx").
+  app_import(import: "clock.monotonic").
+  process(id: :telemetry_uplink, name: :uplink, entry: "Uplink.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 5000).
+  }
+  process(id: :telemetry_downlink, name: :downlink, entry: "Downlink.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 5000).
+  }
+  route(id: :telemetry_commands, name: :commands).
+}
+
+# --- App console -----------------------------------------------------------
+
+app(id: :console, abi: 1, weight: 1, fuel_per_10ms: 1024, max_message_bytes: 64,
+    pending_io: 2, required: :false) {
+  app_pool_quota(pool_class: :small, blocks: 2).
+  app_import(import: "uart.tx").
+  app_import(import: "uart.rx").
+  app_import(import: "clock.monotonic").
+  process(id: :console_shell, name: :shell, entry: "Shell.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+  }
+  process(id: :console_logger, name: :logger, entry: "Logger.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 4096,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+  }
+  route(id: :console_commands, name: :commands).
+}
+
+# --- Host policy -----------------------------------------------------------
+
+grant(app: :sensor, import: "sensor.rx").
+grant(app: :sensor, import: "clock.monotonic").
+grant(app: :sensor, import: "led.write").
+grant(app: :control, import: "actuator.set").
+grant(app: :control, import: "clock.monotonic").
+grant(app: :telemetry, import: "radio.tx").
+grant(app: :telemetry, import: "radio.rx").
+grant(app: :telemetry, import: "clock.monotonic").
+grant(app: :console, import: "uart.tx").
+grant(app: :console, import: "uart.rx").
+grant(app: :console, import: "clock.monotonic").
+
+binding(route: :sensor_samples, service: :control_loop).
+binding(route: :control_status, service: :telemetry_uplink).
+binding(route: :control_log, service: :console_logger).
+binding(route: :telemetry_commands, service: :control_planner).
+binding(route: :console_commands, service: :control_planner).
+
+host_reachable(service: :console_shell).
+
+# --- Message schemas, one row per image that carries the type ----------------
+
+schema(id: :loop_input_in_control, type_name: "Control.Loop.input",
+       digest: "6c1f09ab", max_encoded_bytes: 24).
+schema(id: :loop_input_in_sensor, type_name: "Control.Loop.input",
+       digest: "6c1f09ab", max_encoded_bytes: 24).
+schema(id: :command_in_control, type_name: "Control.Planner.command",
+       digest: "e2907d15", max_encoded_bytes: 32).
+schema(id: :command_in_telemetry, type_name: "Control.Planner.command",
+       digest: "e2907d15", max_encoded_bytes: 32).
+schema(id: :command_in_console, type_name: "Control.Planner.command",
+       digest: "e2907d15", max_encoded_bytes: 32).
+schema(id: :report_in_telemetry, type_name: "Telemetry.Uplink.report",
+       digest: "41b8c3f0", max_encoded_bytes: 48).
+schema(id: :report_in_control, type_name: "Telemetry.Uplink.report",
+       digest: "41b8c3f0", max_encoded_bytes: 48).
+schema(id: :line_in_console, type_name: "Console.Logger.line",
+       digest: "0d77a2e4", max_encoded_bytes: 64).
+schema(id: :line_in_control, type_name: "Console.Logger.line",
+       digest: "0d77a2e4", max_encoded_bytes: 64).
+schema(id: :acquire_event, type_name: "Sensor.Acquire.event",
+       digest: "93aa5c06", max_encoded_bytes: 16).
+schema(id: :parser_event, type_name: "Sensor.Parser.event",
+       digest: "b05e1d72", max_encoded_bytes: 40).
+schema(id: :downlink_event, type_name: "Telemetry.Downlink.event",
+       digest: "2f6410c9", max_encoded_bytes: 16).
+schema(id: :shell_event, type_name: "Console.Shell.event",
+       digest: "7ac3e851", max_encoded_bytes: 32).
+
+route_message(route: :sensor_samples, schema: :loop_input_in_sensor).
+route_message(route: :control_status, schema: :report_in_control).
+route_message(route: :control_log, schema: :line_in_control).
+route_message(route: :telemetry_commands, schema: :command_in_telemetry).
+route_message(route: :console_commands, schema: :command_in_console).
+
+mailbox_message(process: :sensor_acquire, schema: :acquire_event).
+mailbox_message(process: :sensor_parser, schema: :parser_event).
+mailbox_message(process: :control_loop, schema: :loop_input_in_control).
+mailbox_message(process: :control_planner, schema: :command_in_control).
+mailbox_message(process: :telemetry_uplink, schema: :report_in_telemetry).
+mailbox_message(process: :telemetry_downlink, schema: :downlink_event).
+mailbox_message(process: :console_shell, schema: :shell_event).
+mailbox_message(process: :console_logger, schema: :line_in_console).

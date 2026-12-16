@@ -1,0 +1,29 @@
+# D5 rule 4: a call through a function type treats an unmarked parameter as
+# retained. Rejected: a region object is passed to `k : bytes -> unit`.
+#
+#   fun feed (k : bytes -> unit, input : local bytes) =
+#     region r limit 64 in
+#       let val tmp = Bytes.copyIn (r, input) in k tmp end
+#     end
+
+# bytes -> unit
+fntype(id: :bytes_to_unit) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+}
+
+fn(id: :feed) {
+  value(id: :k) { param(index: 1, mark: :plain). }
+  value(id: :input) { param(index: 2, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_k) {
+    indirect(target: :k, type: :bytes_to_unit).
+    call_arg(index: 1, value: :tmp).
+    within(block: :r).
+    tail().
+  }
+}

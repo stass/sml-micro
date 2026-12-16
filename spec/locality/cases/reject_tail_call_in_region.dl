@@ -1,0 +1,33 @@
+# D5 "Tail calls and loops", the build error: "A recursive cycle in which
+# the recursive call is the last thing a region block does, and the block is
+# the last thing the function does, never leaves its regions." The cycle
+# here has two functions. The call in `pump` closes it from inside a block;
+# the call in `again` is a proper tail call and is not reported.
+#
+#   fun pump (q, n) =
+#     region r limit 64 in
+#       let val tmp = Array.newIn (r, 4, 0w0 : u32) in
+#         if n = 0 then 0 else again (q, n - 1)
+#       end
+#     end
+#   and again (q, n) = pump (q, n)
+
+fn(id: :pump) {
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_again) {
+    direct(callee: :again).
+    within(block: :r).
+    tail().
+  }
+}
+
+fn(id: :again) {
+  call(id: :c_pump) {
+    direct(callee: :pump).
+    tail().
+  }
+}

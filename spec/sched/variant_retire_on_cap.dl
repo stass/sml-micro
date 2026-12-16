@@ -1,0 +1,12 @@
+# @replaces offer_short
+#
+# Broken variant: rule 2 without its last sentence. An offer below MAXSTEP
+# always retires the app for the round, also when the period allowance is
+# what is short; the app then carries its whole remaining deficit. The
+# dispatch rule is that of sched.dl.
+#
+# Fires: carry_over_limit, retired_with_a_step_left.
+
+verdict(app: me, d: dx, al: ax, act: :retire, offer: o) if
+  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
+  o = min(min(t, dx), ax), o < m.

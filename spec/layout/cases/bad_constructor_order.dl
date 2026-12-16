@@ -1,0 +1,6 @@
+# Malformed: the constructors of a datatype are numbered 1 and 2.
+
+datatype(id: :late) {
+  constructor(id: :First, ord: 1).
+  constructor(id: :Second, ord: 2).
+}

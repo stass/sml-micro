@@ -1,0 +1,55 @@
+# D5 rule 4: the result of a region closure borrows from its environment,
+# and the function type it is used at leaves the result unmarked. Rejected:
+# whoever calls `get` through `unit -> bytes` would take a region object for
+# a global value. (The same closure built in the heap may not capture `tmp`
+# at all, by rule 2.)
+#
+#   val later : local (unit -> bytes) -> unit         (* Sched.later *)
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val get = (fn () => tmp) at r
+#       in
+#         Sched.later get
+#       end
+#     end
+
+# unit -> bytes
+fntype(id: :unit_to_bytes) {
+  type_result(mark: :plain).
+}
+
+fntype(id: :later_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :later) { declared(type: :later_t). }
+
+# The body of `fn () => tmp`.
+fn(id: :get_code) {
+  use_at(type: :unit_to_bytes).
+  value(id: :tmp_e) { env_read(). return(). }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :get) {
+    closure(code: :get_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :tmp).
+  }
+  call(id: :c_later) {
+    direct(callee: :later).
+    call_arg(index: 1, value: :get).
+    within(block: :r).
+    tail().
+  }
+}

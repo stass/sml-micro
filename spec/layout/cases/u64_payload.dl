@@ -1,0 +1,19 @@
+# datatype stamp = Never | At of u64
+# A 64-bit integer is two scalar slots.
+
+datatype(id: :stamp) {
+  constructor(id: :Never, ord: 0).
+  constructor(id: :At, ord: 1) { arg(ord: 0, type: :u64). }
+}
+
+# datatype span = Span of u64 * u64
+# Four payload slots: boxed by step 3, although it holds no reference and
+# the bare tuple u64 * u64 is four unboxed slots. Step 4 describes a
+# datatype with one constructor that step 3 found flat; it does not undo
+# step 3. See the README, Open 2.
+
+product(id: :u64_pair) { field(ord: 0, type: :u64). field(ord: 1, type: :u64). }
+
+datatype(id: :span) {
+  constructor(id: :Span, ord: 0) { arg(ord: 0, type: :u64_pair). }
+}

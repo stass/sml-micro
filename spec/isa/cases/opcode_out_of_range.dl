@@ -1,0 +1,2 @@
+# Negative: 0x80 is in no declared family range.
+opcode(number: 0x80, mnemonic: "ODD", form: :none, cost: 1, collection_point: 0, test_only: 0).

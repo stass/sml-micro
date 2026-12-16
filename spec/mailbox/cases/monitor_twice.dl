@@ -1,0 +1,5 @@
+# The monitor r2 fires twice. A registration that fires once delivers one
+# message: the second firing is merged if the first is still pending, and
+# ignored if it has been delivered.
+script(at: 1, event: :r2).
+script(at: 2, event: :r2).

@@ -1,0 +1,2 @@
+# Negative: a step must cost at least 1.
+opcode(number: 0x11, mnemonic: "FREE", form: :ab, cost: 0, collection_point: 0, test_only: 0).

@@ -1,0 +1,13 @@
+# D5 "A loan is a region": "The loaned view is a local parameter of the
+# callback." Rejected: a loan interface whose callback type leaves the view
+# unmarked. By rule 8 an unmarked parameter is retained, so a callback could
+# store the loaned frame.
+#
+#   val withFrame : rx * (bytes -> int) -> int        (* a loan interface *)
+
+# bytes -> int
+fntype(id: :frame_cb) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+  loan(view: 1).
+}

@@ -1,0 +1,10 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It lets the walk of step 3 accept a constructor that is no wider than the
+# constructors before it without comparing its slot kinds with theirs. The
+# constraints position_of_two_kinds and two_representations must then fire,
+# and the keys of `tag`: each constructor number gets two roles.
+
+merge(datatype: d, n: k + 1, weak: a) if
+  merge(datatype: d, n: k, weak: a), constructor(id: c, datatype: d, ord: k),
+  weak(ctor: c, slots: b), length(b) <= length(a).

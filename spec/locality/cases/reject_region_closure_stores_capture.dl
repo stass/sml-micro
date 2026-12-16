@@ -1,0 +1,65 @@
+# D5 rule 2: "If it may, every capture must be global wherever the closure
+# is built. Otherwise `(fn () => cell := tmp) at r` could be passed to a
+# parameter that promises not to retain it, and would still store `tmp` in
+# the heap when called." A region closure stores a captured region object
+# into a captured heap ref. `run` does not retain `f`, the closure is used
+# at a type its parameters and result satisfy, and without the rule `cell`
+# would point into freed scratch after `r` exits.
+#
+#   fun run (f : local (unit -> unit)) = f ()
+#
+#   fun leak (cell : bytes ref, input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val put = (fn () => cell := tmp) at r
+#       in
+#         run put
+#       end
+#     end
+#
+# Rejected where the closure is built: the code of `put` retains its
+# environment, so `put` may capture global values only.
+
+# unit -> unit
+fntype(id: :unit_to_unit) {
+  type_result(mark: :plain).
+}
+
+fn(id: :run) {
+  value(id: :f) { param(index: 1, mark: :local). }
+  call(id: :c_f) {
+    indirect(target: :f, type: :unit_to_unit).
+    tail().
+  }
+}
+
+# The body of `fn () => cell := tmp`.
+fn(id: :put_code) {
+  use_at(type: :unit_to_unit).
+  value(id: :cell_e) { env_read(). store(value: :tmp_e). }
+  value(id: :tmp_e) { env_read(). }
+}
+
+fn(id: :leak) {
+  value(id: :cell) { param(index: 1, mark: :plain). }
+  value(id: :input) { param(index: 2, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :put) {
+    closure(code: :put_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :cell).
+    capture(value: :tmp).
+  }
+  call(id: :c_run) {
+    direct(callee: :run).
+    call_arg(index: 1, value: :put).
+    within(block: :r).
+    tail().
+  }
+}

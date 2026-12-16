@@ -1,0 +1,15 @@
+# Broken variant: when a loan expires the engine reclaims the block but does
+# not end the borrower, which stays resumable with its view of the block.
+# Expected: use_after_release (and not_one_owner: the pool and the loan both
+# claim the block).
+#
+# Replaces the loan-expiry rule of `may_end` in ownership.dl
+# (13 "Loan expiry does not depend on the borrower running": "The engine ends
+# the process there ... No resumable state survives that could touch the
+# block").
+
+replaced(rule: :expiry).
+
+reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf: nf, lb:) if
+  reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:), lb >= 0,
+  bset(from: bf, b: lb, was:, to: nf, now: :free), on_loan(o: was).

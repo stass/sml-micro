@@ -1,0 +1,5 @@
+# Malformed: the components of a constructor are numbered 0 and 2.
+
+datatype(id: :gap) {
+  constructor(id: :Gap, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 2, type: :u32). }
+}

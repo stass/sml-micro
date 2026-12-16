@@ -1,0 +1,26 @@
+# The bounds of the exploration. Every test loads this file; a scenario adds a
+# script to it.
+
+# Ring capacity, in messages.
+capacity(n: 2).
+
+# Two registrations: one that repeats and one that fires once.
+registration(id: :r1, source: :timer_every).
+registration(id: :r2, source: :monitor).
+
+# The most arrivals (successful sends and firings taken in) on one path when
+# there is no script. A scenario runs to the end of its script.
+arrivals(n: 5).
+
+# A registration's count saturates at 3 (65,535 in the design).
+saturation(n: 3).
+
+# The sequence counter counts modulo 8 (2^32 in the design). Serial
+# comparison is exact while any two waiting items are less than half the
+# modulus apart, that is while capacity + registrations is at most half of
+# it: 4 of 8, the narrowest counter that serves this mailbox.
+modulus(n: 8).
+
+# The counter has reached 6 when the exploration starts, so the numbers taken
+# on a path are 7, 8, 1, 2, 3: the wrap falls in the middle.
+counter_start(n: 6).

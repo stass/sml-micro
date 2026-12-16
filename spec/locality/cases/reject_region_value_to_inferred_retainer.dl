@@ -1,0 +1,41 @@
+# D5 rule 3: a function retains a parameter when it stores it in the heap
+# "or pass[es] it to something that retains it". `relay` retains `y` only
+# through `stash`. Rejected: a region object is passed to `relay`.
+#
+#   val last : bytes ref                  (* a heap ref *)
+#   fun stash x = last := x
+#   fun relay y = stash y
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let val tmp = Bytes.copyIn (r, input) in relay tmp end
+#     end
+
+fn(id: :stash) {
+  value(id: :x) { param(index: 1, mark: :plain). }
+  value(id: :last) { store(value: :x). }
+}
+
+fn(id: :relay) {
+  value(id: :y) { param(index: 1, mark: :plain). }
+  call(id: :c_stash) {
+    direct(callee: :stash).
+    call_arg(index: 1, value: :y).
+    tail().
+  }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_relay) {
+    direct(callee: :relay).
+    call_arg(index: 1, value: :tmp).
+    within(block: :r).
+    tail().
+  }
+}

@@ -1,0 +1,545 @@
+# frozen_string_literal: true
+
+# Tests of spec/layout, the representation of datatypes (design section 6).
+#
+#   ruby -I tools/strata/lib spec/layout/test_layout.rb
+#
+# Every file in cases/ has one expectation here: either the exact rows of
+# the result relations (and then no finding at all), or the complete list
+# of findings. The expected rows were checked by hand against the design;
+# they are the layout vectors.
+
+require "minitest/autorun"
+require "strata"
+
+class TestLayout < Minitest::Test
+  DIR = __dir__
+  RULES = File.join(DIR, "layout.dl")
+  PROGRAM = Strata.program(files: [RULES])
+
+  # The relations a vector lists, besides scalar_only.
+  RESULTS = %i[
+    repr layout slot expansion inactive boxed wide mixed box singleton box_ref bitmap tag
+  ].freeze
+
+  # Cases that use types another case declares. That case's file is loaded
+  # before theirs, and its vector holds the rows of its datatypes.
+  USES = {
+    "nested_option" => %w[u32_option],
+    "nested_tag" => %w[u32_option],
+    "option_boxed" => %w[empty_pair],
+    "option_flat" => %w[left_right data_retry],
+    "bad_object_too_large" => %w[bitmap_words]
+  }.freeze
+
+  # Well-formed cases: the rows of RESULTS and the scalar_only rows of the
+  # types the case declares, as facts. A block states its head, and each
+  # fact inside takes its first column from the head: the datatype under a
+  # `repr` row, the constructor under an `expansion` row.
+  VECTORS = {
+    "u32_option" => <<~DL,
+      repr(datatype: :u32_option, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "s"). scalar_only(). slot(pos: 1, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE, slots: "") {
+        tag(datatype: :u32_option, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+      }
+      expansion(ctor: :SOME, slots: "s") { tag(datatype: :u32_option, value: 1, role: :tag). }
+    DL
+    "result_unit_send_error" => <<~DL,
+      repr(datatype: :sendError, shape: :scalar) { layout(tag: 1, width: 0, kinds: ""). scalar_only(). }
+      expansion(ctor: :Full, slots: "") { tag(datatype: :sendError, value: 0, role: :value). }
+      expansion(ctor: :Closed, slots: "") { tag(datatype: :sendError, value: 1, role: :value). }
+      expansion(ctor: :TooLarge, slots: "") { tag(datatype: :sendError, value: 2, role: :value). }
+      repr(datatype: :send_result, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "s"). scalar_only(). slot(pos: 1, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Ok, slots: "") {
+        tag(datatype: :send_result, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+      }
+      expansion(ctor: :Err, slots: "s") { tag(datatype: :send_result, value: 1, role: :tag). }
+    DL
+    "left_right" => <<~DL,
+      repr(datatype: :either, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Left, slots: "s") {
+        tag(datatype: :either, value: 0, role: :tag). inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :Right, slots: "ss") { tag(datatype: :either, value: 1, role: :tag). }
+    DL
+    "data_retry" => <<~DL,
+      repr(datatype: :packet, shape: :flat) {
+        layout(tag: 1, width: 3, kinds: "nss").
+        slot(pos: 1, kind: :reference, nullable: 1). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Data, slots: "rss") { tag(datatype: :packet, value: 0, role: :tag). }
+      expansion(ctor: :Retry, slots: "rss") { tag(datatype: :packet, value: 1, role: :tag). }
+    DL
+    "empty_pair" => <<~DL,
+      repr(datatype: :entry, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Empty, slots: "") { tag(datatype: :entry, value: 0, role: :shape). singleton(). }
+      expansion(ctor: :Pair, slots: "rsss") {
+        tag(datatype: :entry, value: 1, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). box_ref(word: 0). bitmap(index: 0, bits: 1).
+      }
+    DL
+    "value_error" => <<~DL,
+      repr(datatype: :outcome, shape: :boxed) { boxed(why: :mixed). mixed(pos: 1). }
+      expansion(ctor: :Value, slots: "rss") {
+        tag(datatype: :outcome, value: 0, role: :shape).
+        box(words: 3, bytes: 16). box_ref(word: 0). bitmap(index: 0, bits: 1).
+      }
+      expansion(ctor: :Error, slots: "s") {
+        tag(datatype: :outcome, value: 1, role: :shape). box(words: 1, bytes: 8). bitmap(index: 0, bits: 0).
+      }
+    DL
+    "end_next" => <<~DL,
+      repr(datatype: :c, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :End, slots: "") { tag(datatype: :c, value: 0, role: :shape). singleton(). }
+      expansion(ctor: :Next, slots: "r") {
+        tag(datatype: :c, value: 1, role: :shape).
+        box(words: 1, bytes: 8). box_ref(word: 0). bitmap(index: 0, bits: 1).
+      }
+    DL
+    "nested_option" => <<~DL,
+      repr(datatype: :u32_option_option, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE2, slots: "") {
+        tag(datatype: :u32_option_option, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :SOME2, slots: "ss") { tag(datatype: :u32_option_option, value: 1, role: :tag). }
+    DL
+    "bytes_option" => <<~DL,
+      repr(datatype: :bytes_option, shape: :flat) {
+        layout(tag: 1, width: 3, kinds: "nss").
+        slot(pos: 1, kind: :reference, nullable: 1). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE, slots: "") {
+        tag(datatype: :bytes_option, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+        inactive(pos: 2, fill: :zero). inactive(pos: 3, fill: :zero).
+      }
+      expansion(ctor: :SOME, slots: "rss") { tag(datatype: :bytes_option, value: 1, role: :tag). }
+    DL
+    "summary_record" => <<~DL,
+      scalar_only(type: :summary_fields).
+      repr(datatype: :summary, shape: :flat) {
+        layout(tag: 0, width: 3, kinds: "sss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Summary, slots: "sss").
+    DL
+    "enum" => <<~DL,
+      repr(datatype: :level, shape: :scalar) { layout(tag: 1, width: 0, kinds: ""). scalar_only(). }
+      expansion(ctor: :Low, slots: "") { tag(datatype: :level, value: 0, role: :value). }
+      expansion(ctor: :Mid, slots: "") { tag(datatype: :level, value: 1, role: :value). }
+      expansion(ctor: :High, slots: "") { tag(datatype: :level, value: 2, role: :value). }
+    DL
+    "mutual_recursion" => <<~DL,
+      repr(datatype: :a, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Stop, slots: "") { tag(datatype: :a, value: 0, role: :shape). singleton(). }
+      expansion(ctor: :Go, slots: "sr") {
+        tag(datatype: :a, value: 1, role: :shape).
+        box(words: 2, bytes: 12). box_ref(word: 1). bitmap(index: 0, bits: 2).
+      }
+      repr(datatype: :b, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Back, slots: "r") {
+        tag(datatype: :b, value: 0, role: :shape).
+        box(words: 1, bytes: 8). box_ref(word: 0). bitmap(index: 0, bits: 1).
+      }
+    DL
+    "u64_payload" => <<~DL,
+      repr(datatype: :stamp, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Never, slots: "") {
+        tag(datatype: :stamp, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :At, slots: "ss") { tag(datatype: :stamp, value: 1, role: :tag). }
+      scalar_only(type: :u64_pair).
+      repr(datatype: :span, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Span, slots: "ssss") {
+        tag(datatype: :span, value: 0, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). bitmap(index: 0, bits: 0).
+      }
+    DL
+    "span_point" => <<~DL,
+      repr(datatype: :extent, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Span, slots: "ssss") {
+        tag(datatype: :extent, value: 0, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). bitmap(index: 0, bits: 0).
+      }
+      expansion(ctor: :Point, slots: "s") {
+        tag(datatype: :extent, value: 1, role: :shape). box(words: 1, bytes: 8). bitmap(index: 0, bits: 0).
+      }
+    DL
+    "nested_tag" => <<~DL,
+      repr(datatype: :reading, shape: :flat) {
+        layout(tag: 1, width: 3, kinds: "sss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Idle, slots: "") {
+        tag(datatype: :reading, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero). inactive(pos: 3, fill: :zero).
+      }
+      expansion(ctor: :Reading, slots: "sss") { tag(datatype: :reading, value: 1, role: :tag). }
+      repr(datatype: :both, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Both, slots: "ssss") {
+        tag(datatype: :both, value: 0, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). bitmap(index: 0, bits: 0).
+      }
+    DL
+    "option_boxed" => <<~DL,
+      repr(datatype: :entry_option, shape: :nullable) {
+        layout(tag: 0, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE, slots: "") { inactive(pos: 1, fill: :null). }
+      expansion(ctor: :SOME, slots: "r").
+      repr(datatype: :entry_option_option, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE2, slots: "") {
+        tag(datatype: :entry_option_option, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+      }
+      expansion(ctor: :SOME2, slots: "n") { tag(datatype: :entry_option_option, value: 1, role: :tag). }
+    DL
+    "option_flat" => <<~DL,
+      repr(datatype: :either_option, shape: :flat) {
+        layout(tag: 1, width: 3, kinds: "sss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE, slots: "") {
+        tag(datatype: :either_option, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero). inactive(pos: 3, fill: :zero).
+      }
+      expansion(ctor: :SOME, slots: "sss") { tag(datatype: :either_option, value: 1, role: :tag). }
+      repr(datatype: :packet_option, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :NONE_p, slots: "") {
+        tag(datatype: :packet_option, value: 0, role: :shape). singleton().
+      }
+      expansion(ctor: :SOME_p, slots: "snss") {
+        tag(datatype: :packet_option, value: 1, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). box_ref(word: 1). bitmap(index: 0, bits: 2).
+      }
+    DL
+    "list_cell" => <<~DL,
+      repr(datatype: :list, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Nil, slots: "") { tag(datatype: :list, value: 0, role: :shape). singleton(). }
+      expansion(ctor: :Cons, slots: "sr") {
+        tag(datatype: :list, value: 1, role: :shape).
+        box(words: 2, bytes: 12). box_ref(word: 1). bitmap(index: 0, bits: 2).
+      }
+    DL
+    "recursive_option" => <<~DL,
+      repr(datatype: :node, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Node, slots: "sn") {
+        tag(datatype: :node, value: 0, role: :shape).
+        box(words: 2, bytes: 12). box_ref(word: 1). bitmap(index: 0, bits: 2).
+      }
+      repr(datatype: :node_option, shape: :nullable) {
+        layout(tag: 0, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE, slots: "") { inactive(pos: 1, fill: :null). }
+      expansion(ctor: :SOME, slots: "r").
+    DL
+    "option_in_cycle" => <<~DL,
+      repr(datatype: :queue_pair_option, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ns").
+        slot(pos: 1, kind: :reference, nullable: 1). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE_q, slots: "") {
+        tag(datatype: :queue_pair_option, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+        inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :SOME_q, slots: "rs") { tag(datatype: :queue_pair_option, value: 1, role: :tag). }
+      repr(datatype: :queue, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Queue, slots: "ssns") {
+        tag(datatype: :queue, value: 0, role: :shape).
+        box(words: 4, bytes: 20). box_ref(word: 2). bitmap(index: 0, bits: 4).
+      }
+      repr(datatype: :chunk_pair_option, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :NONE_c, slots: "") {
+        tag(datatype: :chunk_pair_option, value: 0, role: :shape). singleton().
+      }
+      expansion(ctor: :SOME_c, slots: "rrss") {
+        tag(datatype: :chunk_pair_option, value: 1, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). box_ref(word: 0). box_ref(word: 1). bitmap(index: 0, bits: 3).
+      }
+      repr(datatype: :chunk, shape: :boxed) { boxed(why: :recursive). }
+      expansion(ctor: :Chunk, slots: "r") {
+        tag(datatype: :chunk, value: 0, role: :shape).
+        box(words: 1, bytes: 8). box_ref(word: 0). bitmap(index: 0, bits: 1).
+      }
+    DL
+    "single_nullary" => <<~DL,
+      repr(datatype: :token, shape: :flat) { layout(tag: 0, width: 0, kinds: ""). scalar_only(). }
+      expansion(ctor: :Token, slots: "").
+      repr(datatype: :token_option, shape: :scalar) { layout(tag: 1, width: 0, kinds: ""). scalar_only(). }
+      expansion(ctor: :NONE, slots: "") { tag(datatype: :token_option, value: 0, role: :value). }
+      expansion(ctor: :SOME, slots: "") { tag(datatype: :token_option, value: 1, role: :value). }
+    DL
+    "reference_wrappers" => <<~DL,
+      repr(datatype: :ref_option, shape: :nullable) {
+        layout(tag: 0, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE, slots: "") { inactive(pos: 1, fill: :null). }
+      expansion(ctor: :SOME, slots: "r").
+      repr(datatype: :handle, shape: :flat) {
+        layout(tag: 0, width: 1, kinds: "r"). slot(pos: 1, kind: :reference, nullable: 0).
+      }
+      expansion(ctor: :Handle, slots: "r").
+      repr(datatype: :handle_option, shape: :nullable) {
+        layout(tag: 0, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE_h, slots: "") { inactive(pos: 1, fill: :null). }
+      expansion(ctor: :SOME_h, slots: "r").
+      repr(datatype: :link, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :Nil, slots: "") {
+        tag(datatype: :link, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+      }
+      expansion(ctor: :Box, slots: "r") { tag(datatype: :link, value: 1, role: :tag). }
+      repr(datatype: :cursor, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ns").
+        slot(pos: 1, kind: :reference, nullable: 1). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Start, slots: "") {
+        tag(datatype: :cursor, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+        inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :At, slots: "rs") { tag(datatype: :cursor, value: 1, role: :tag). }
+      expansion(ctor: :Shared, slots: "r") {
+        tag(datatype: :cursor, value: 2, role: :tag). inactive(pos: 2, fill: :zero).
+      }
+      repr(datatype: :shelf, shape: :flat) {
+        layout(tag: 0, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :Shelf, slots: "n").
+      repr(datatype: :shelf_option, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :NONE_s, slots: "") {
+        tag(datatype: :shelf_option, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+      }
+      expansion(ctor: :SOME_s, slots: "n") { tag(datatype: :shelf_option, value: 1, role: :tag). }
+    DL
+    "reference_cycle" => <<~DL,
+      repr(datatype: :tree, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "n"). slot(pos: 1, kind: :reference, nullable: 1).
+      }
+      expansion(ctor: :Leaf, slots: "") {
+        tag(datatype: :tree, value: 0, role: :tag). inactive(pos: 1, fill: :null).
+      }
+      expansion(ctor: :Node, slots: "r") { tag(datatype: :tree, value: 1, role: :tag). }
+      repr(datatype: :stream, shape: :flat) {
+        layout(tag: 0, width: 1, kinds: "r"). slot(pos: 1, kind: :reference, nullable: 0).
+      }
+      expansion(ctor: :Stream, slots: "r").
+    DL
+    "bitmap_words" => <<~DL,
+      scalar_only(type: :w8).
+      scalar_only(type: :w32).
+      repr(datatype: :big, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Big, slots: "rssssssssssssssssssssssssssssssssrsr") {
+        tag(datatype: :big, value: 0, role: :shape). wide(width: 36).
+        box(words: 36, bytes: 148). box_ref(word: 0). box_ref(word: 33). box_ref(word: 35).
+        bitmap(index: 0, bits: 1). bitmap(index: 1, bits: 10).
+      }
+    DL
+  }.freeze
+
+  # Malformed cases: the complete list of findings.
+  MALFORMED = {
+    "bad_undeclared_type" => [
+      [:dangling, "arg(ctor: :Wrap, ord: 0, type: :missing).", [:type], :type]
+    ],
+    "bad_option" => [
+      [:violation, :malformed_option, { d: :triple }]
+    ],
+    "bad_component_order" => [
+      [:violation, :component_order, { o: :Gap, k: 2, m: 1 }],
+      [:violation, :no_representation, { d: :gap }]
+    ],
+    "bad_constructor_order" => [
+      [:violation, :constructor_order, { c: :First, d: :late, k: 1, m: 0 }],
+      [:violation, :constructor_order, { c: :Second, d: :late, k: 2, m: 1 }],
+      [:violation, :no_representation, { d: :late }]
+    ],
+    "bad_product_cycle" => [
+      [:violation, :infinite_type, { p: :knot }]
+    ],
+    "bad_option_cycle" => [
+      [:violation, :infinite_type, { p: :loop }],
+      [:violation, :infinite_type, { p: :loop_pair }],
+      [:violation, :no_representation, { d: :loop }]
+    ],
+    "bad_name_clash" => [
+      [:violation, :name_clash, { x: :point }]
+    ],
+    "bad_no_constructors" => [
+      [:missing, :constructor, { datatype: :void }]
+    ],
+    "bad_redeclared" => [
+      [:duplicate, :type, { id: :u32 }]
+    ],
+    "bad_object_too_large" => [
+      [:violation, :object_too_large, { c: :Huge, w: 384, b: 256 }],
+      [:violation, :bitmap_too_long, { c: :Huge, n: 12, b: 8 }]
+    ]
+  }.freeze
+
+  # Deliberately wrong additions to the rules: [rules file, case, findings].
+  # Each shows that the consistency constraints it names do fire. A datatype
+  # with two representations also gets two roles for each constructor
+  # number, which the keys of `tag` report.
+  BROKEN = [
+    ["broken_merge", "value_error", [
+      [:duplicate, :tag, { ctor: :Error }],
+      [:duplicate, :tag, { ctor: :Value }],
+      [:duplicate, :tag, { datatype: :outcome, value: 0 }],
+      [:duplicate, :tag, { datatype: :outcome, value: 1 }],
+      [:violation, :two_representations, { d: :outcome, a: :boxed, b: :flat }],
+      [:violation, :position_of_two_kinds,
+       { d: :outcome, p: 1, k: :reference, c: :Error, t: "s", l: "s", j: :scalar }]
+    ]],
+    ["broken_width", "empty_pair", [
+      [:duplicate, :tag, { ctor: :Empty }],
+      [:duplicate, :tag, { ctor: :Pair }],
+      [:duplicate, :tag, { datatype: :entry, value: 0 }],
+      [:duplicate, :tag, { datatype: :entry, value: 1 }],
+      [:violation, :two_representations, { d: :entry, a: :boxed, b: :flat }],
+      [:violation, :flat_too_wide, { d: :entry, w: 4, b: 3 }]
+    ]],
+    ["broken_tag", "bytes_option", [
+      [:violation, :tag_missing, { d: :bytes_option, n: 2 }],
+      [:violation, :null_in_nonnullable, { c: :NONE, p: 1, d: :bytes_option }]
+    ]]
+  ].freeze
+
+  # A finding as plain data, so an expectation names no engine class.
+  def self.plain(finding)
+    case finding
+    in Strata::Violation[label:, bindings:] then [:violation, label, bindings]
+    in Strata::Dangling[row:, columns:, target:] then [:dangling, Strata.dump([row]).chomp, columns, target]
+    in Strata::Missing[relation:, key:] then [:missing, relation, key]
+    in Strata::Duplicate[relation:, key:] then [:duplicate, relation, key]
+    else [:other, finding.to_s]
+    end
+  end
+
+  # The case's file after the files of the cases it uses.
+  def database(name, program = PROGRAM)
+    program.database(files: [*USES[name], name].map { File.join(DIR, "cases", "#{_1}.dl") })
+  end
+
+  def findings(database) = database.check.findings.map { self.class.plain(_1) }
+
+  # The vector is stated on top of the case as an edit from text, and the
+  # derived rows are then removed again. Removing a row that is not stated
+  # raises RowError, so the vector holds every derived row; and the
+  # database left states as many rows as the case does, by the count of its
+  # check, only if every row of the vector was derived.
+  VECTORS.each_key do |name|
+    define_method("test_vector_#{name}") do
+      database = database(name)
+      assert_equal [], findings(database)
+      model = database.check!
+      builtin = model.rows(:builtin).map(&:id)
+      derived = RESULTS.flat_map { model.rows(_1).to_a }
+      derived += model.rows(:scalar_only).reject { builtin.include?(_1.type) }
+      names = [*USES[name], name]
+      rest = database.with(text: VECTORS.values_at(*names), name: names).without(*derived)
+      assert_equal database.check.stats.stated, rest.check.stats.stated,
+                   "the vector has a row that is no derived result"
+    end
+  end
+
+  MALFORMED.each do |name, expected|
+    define_method("test_malformed_#{name}") do
+      assert_equal expected, findings(database(name))
+    end
+  end
+
+  BROKEN.each do |rules, name, expected|
+    define_method("test_#{rules}_on_#{name}") do
+      program = Strata.program(files: [RULES, File.join(DIR, "#{rules}.dl")])
+      assert_equal expected, findings(database(name, program))
+    end
+  end
+
+  # No case file is left without an expectation, and none is expected twice.
+  def test_every_case_has_one_expectation
+    files = Dir[File.join(DIR, "cases", "*.dl")].map { File.basename(_1, ".dl") }.sort
+    assert_equal files, (VECTORS.keys + MALFORMED.keys).sort
+  end
+
+  # Every constraint of the specification fires in some test above.
+  def test_every_constraint_fires
+    labels = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).sort
+    expected = MALFORMED.values + BROKEN.map(&:last)
+    fired = expected.flatten(1).select { _1.first == :violation }.map { _1[1] }.uniq.sort
+    assert_equal labels, fired
+  end
+
+  # Design section 6: the ten rows of the table of representations, in the
+  # table's order. A row is [case, datatype, shape, rest]: for a flat
+  # datatype `rest` is the tag slot and the payload kinds, for a boxed one
+  # the reasons it is boxed.
+  DESIGN_TABLE = [
+    ["u32_option", :u32_option, :flat, 1, "s"],
+    ["result_unit_send_error", :send_result, :flat, 1, "s"],
+    ["left_right", :either, :flat, 1, "ss"],
+    ["data_retry", :packet, :flat, 1, "nss"],
+    ["empty_pair", :entry, :boxed, :wide],
+    ["value_error", :outcome, :boxed, :mixed],
+    ["end_next", :c, :boxed, :recursive],
+    ["recursive_option", :node, :boxed, :recursive],
+    ["recursive_option", :node_option, :nullable],
+    ["nested_option", :u32_option_option, :flat, 1, "ss"],
+    ["span_point", :extent, :boxed, :wide]
+  ].freeze
+
+  def test_design_table
+    DESIGN_TABLE.each do |name, datatype, shape, *rest|
+      model = database(name).check!
+      assert_equal shape, model.fetch(:repr, datatype:).shape, name
+      case shape
+      when :flat
+        layout = model.fetch(:layout, datatype:)
+        assert_equal rest, [layout.tag, layout.kinds], name
+      when :boxed
+        assert_equal rest, model.rows(:boxed, datatype:).map(&:why), name
+      end
+    end
+  end
+
+  # Table row 9, "Flat: tag, tag, scalar": the first payload slot of
+  # `u32 option option` is the tag of the inner option.
+  def test_nested_tag_is_a_payload_slot
+    model = database("nested_option").check!
+    assert_equal [1, "s"], model.fetch(:layout, datatype: :u32_option).then { [_1.tag, _1.kinds] }
+    assert_equal "ss", model.fetch(:expansion, ctor: :SOME2).slots
+  end
+
+  # Table row 10, "although every field is a scalar": both field types are
+  # scalar-only and the datatype is not.
+  def test_boxed_datatype_of_scalars
+    model = database("span_point").check!
+    scalar_only = model.rows(:scalar_only).map(&:type)
+    assert_includes scalar_only, :u64
+    assert_includes scalar_only, :u32
+    refute_includes scalar_only, :extent
+  end
+end

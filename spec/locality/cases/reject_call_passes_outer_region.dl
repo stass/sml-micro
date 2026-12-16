@@ -1,0 +1,27 @@
+# D5 "Placing an allocation": "A region passed in a call must be the
+# caller's innermost region by the same rule." Rejected: the region
+# parameter is passed while a block is open.
+#
+#   fun mk (rp : region, n) = Array.newIn (rp, n, 0)
+#
+#   fun f (frp : region) =
+#     region inner limit 64 in
+#       let val a = mk (frp, 4) in Array.length a end
+#     end
+
+fn(id: :mk) {
+  region_param(id: :rp).
+  value(id: :arr) { region_alloc(region: :rp). return(). }
+}
+
+fn(id: :f) {
+  region_param(id: :frp).
+  block(id: :inner) { tail(). }
+  call(id: :c_mk) {
+    direct(callee: :mk).
+    call_region(region: :frp).
+    call_result(value: :a).
+    within(block: :inner).
+  }
+  value(id: :a).
+}

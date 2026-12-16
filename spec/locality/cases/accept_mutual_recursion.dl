@@ -1,0 +1,61 @@
+# D5 rule 3: "The compiler infers a summary for every function, as a
+# fixpoint over the whole program." `pong` has no store and no result of its
+# own: it retains `keep` and borrows `pick` only because `ping` does, and
+# `ping` returns what `pong` returns. One pass over either function gives
+# the wrong summary.
+#
+#   val log : bytes ref                                 (* a heap ref *)
+#
+#   fun ping (keep, pick, n) =
+#     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1)
+#   and pong (keep, pick, n) = ping (keep, pick, n - 1)
+#
+#   fun use (saved : bytes, outer : local bytes) = pong (saved, outer, 3)
+#
+# Accepted: `saved` is global and the result borrows from `outer` only.
+
+fn(id: :ping) {
+  value(id: :ping_keep) { param(index: 1, mark: :plain). }
+  value(id: :ping_pick) { param(index: 2, mark: :plain). }
+  value(id: :ping_log) { store(value: :ping_keep). }
+  call(id: :c_pong) {
+    direct(callee: :pong).
+    call_arg(index: 1, value: :ping_keep).
+    call_arg(index: 2, value: :ping_pick).
+    call_result(value: :ping_rec).
+    tail().
+  }
+  value(id: :ping_rec).
+  # The join of the two branches of the `if`.
+  value(id: :ping_out) {
+    flow(from: :ping_pick).
+    flow(from: :ping_rec).
+    return().
+  }
+}
+
+fn(id: :pong) {
+  value(id: :pong_keep) { param(index: 1, mark: :plain). }
+  value(id: :pong_pick) { param(index: 2, mark: :plain). }
+  call(id: :c_ping) {
+    direct(callee: :ping).
+    call_arg(index: 1, value: :pong_keep).
+    call_arg(index: 2, value: :pong_pick).
+    call_result(value: :pong_out).
+    tail().
+  }
+  value(id: :pong_out) { return(). }
+}
+
+fn(id: :use) {
+  value(id: :saved) { param(index: 1, mark: :plain). }
+  value(id: :outer) { param(index: 2, mark: :local). }
+  call(id: :c_use) {
+    direct(callee: :pong).
+    call_arg(index: 1, value: :saved).
+    call_arg(index: 2, value: :outer).
+    call_result(value: :got).
+    tail().
+  }
+  value(id: :got) { return(). }
+}

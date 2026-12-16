@@ -1,0 +1,58 @@
+# Review counterexample R3, and D5 verdict table: "A loan callback returns a
+# slice of the loaned frame. Rejected: every loan interface gives its
+# callback a global result." (D5 "A loan is a region"; section 13 "Scoped
+# resources".)
+#
+#   val withFrame : rx * (local bytes -> bytes) -> bytes     (* a loan interface *)
+#   val slice : local bytes * int * int -> local bytes
+#
+#   fun peek rx = Rx.withFrame (rx, fn frame => Bytes.slice (frame, 0, 4))
+
+# The callback type of the loan interface: local bytes -> bytes.
+fntype(id: :frame_cb) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+  loan(view: 1).
+}
+
+fntype(id: :withFrame_t) {
+  type_param(index: 1, mark: :plain).
+  type_param(index: 2, mark: :plain).
+  type_result(mark: :plain).
+}
+fn(id: :withFrame) { declared(type: :withFrame_t). }
+
+fntype(id: :slice_t) {
+  type_param(index: 1, mark: :local).
+  type_param(index: 2, mark: :plain).
+  type_param(index: 3, mark: :plain).
+  type_result(mark: :local).
+}
+fn(id: :slice) { declared(type: :slice_t). }
+
+# The body of `fn frame => Bytes.slice (frame, 0, 4)`.
+fn(id: :cb) {
+  use_at(type: :frame_cb).
+  value(id: :frame) { param(index: 1, mark: :local). }
+  call(id: :c_slice) {
+    direct(callee: :slice).
+    call_arg(index: 1, value: :frame).
+    call_result(value: :piece).
+    tail().
+  }
+  value(id: :piece) { return(). }
+}
+
+fn(id: :peek) {
+  value(id: :rx) { param(index: 1, mark: :plain). }
+  value(id: :k) {
+    closure(code: :cb).
+    heap_alloc().
+  }
+  call(id: :c_with) {
+    direct(callee: :withFrame).
+    call_arg(index: 1, value: :rx).
+    call_arg(index: 2, value: :k).
+    tail().
+  }
+}

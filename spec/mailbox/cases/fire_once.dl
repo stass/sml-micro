@@ -1,0 +1,3 @@
+# One firing of the repeating registration r1, to be received, cancelled or
+# left pending when the process ends.
+script(at: 1, event: :r1).

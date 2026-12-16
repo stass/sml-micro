@@ -1,0 +1,14 @@
+# Broken variant: when the process ends its ring is freed without counting
+# what it held, and its registrations are left as they are.
+#
+# Loaded after mailbox.dl. It replaces the rule for the end of the process.
+#
+# Expected: discard_miscounted, and waiting_after_end (a pending event stays
+# in the mailbox of a process that no longer exists).
+
+replaced(rule: :end).
+
+next(from: s, kind: :end, src: :none, stamp: 0, count: 0,
+     e: 1, n:, seq:, hg: 0, hs: 0, tg: 0, ts: 0,
+     x1:, c1:, q1:, a1:, x2:, c2:, q2:, a2:, lo: 0, lm: 0, disc: 0) if
+  st(id: s, e: 0, n:, seq:, x1:, c1:, q1:, a1:, x2:, c2:, q2:, a2:).

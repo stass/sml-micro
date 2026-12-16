@@ -1,0 +1,28 @@
+# Exploration: processes that wait, end and wake, under a period cap. App :a
+# has two processes and a cap of 40; app :b is inert (no process). A running
+# process may wait or end at any step, a waiting one may become ready between
+# turns, the process of a saved turn may end while the host has control, and
+# a period boundary may pass between any two turns.
+# Constants scaled as in README.md ("Scaling").
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 2) {
+  boot().
+  cap(fuel: 40).
+  step_cost(fuel: 4).
+  step_cost(fuel: 16).
+  blocks().
+  wakes().
+}
+app(id: :b, weight: 2, procs: 0).
+
+allow(event: :cutoff).
+allow(event: :kill).
+allow(event: :period).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).

@@ -1,0 +1,2 @@
+# Negative: a header row for an image that is not declared.
+image_header(image: :ghost, header_bytes: 32, total_bytes: 32, directory_offset: 32, section_count: 0).

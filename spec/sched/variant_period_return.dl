@@ -1,0 +1,21 @@
+# @replaces settle
+#
+# Broken variant: what a turn leaves unspent returns to the period allowance
+# also when the turn was dispatched in an earlier period and the allowance is
+# already that of the new one. The allowance then stands above the cap, more
+# than the cap is dispatched in the period, and what is left depends on where
+# the host cut (README.md, open finding 1).
+#
+# Fires: allowance_over_cap, period_overdispatch, period_cut_invariance,
+# period_conservation.
+
+reach(ph: :adv, me:, fst:,
+      dx: dx + cr, ax: ax + cr * k, sx:, mx:, px: np, bx:, qx:, ux:,
+      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
+      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old:, ex: 0) if
+  reach(ph: :run, me:, fst:,
+        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
+        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
+        cr:, lf:, pr:, old:),
+  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:),
+  conf(app: me, capped: k), after_turn(ready: mx, cur: px, ran: pr, nxt: np).

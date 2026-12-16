@@ -1,0 +1,92 @@
+# The variant of design section 16 "RAM", Sensitivity: "An app that runs as
+# a single process with a 16 KiB heap pair uses about 22.7 KiB of the same
+# envelope, a little less than the sum of the lines because app control
+# loses one process entry." Board and structure sizes are those of
+# demo_four_apps.dl; the app holds four handles, as each demo app does.
+#
+# The process block is 20,224 bytes. The sum of the lines of the
+# illustration would be 22,784; the app total derived here is 22,720, one
+# process entry (64 bytes with these sizes) less. That is 22.2 KiB, or 22.7
+# thousand bytes (README.md, Open). Expected: no findings.
+
+# --- Board ---------------------------------------------------------------
+
+engine_abi(version: 1).
+
+arena(memory: :fast, bytes: 48128).
+arena(memory: :normal, bytes: 75392).
+arena(memory: :dma, bytes: 7552).
+
+reservation(kind: :engine_tables, bytes: 7424).
+reservation(kind: :diagnostics, bytes: 6144).
+reservation(kind: :loader_scratch, bytes: 2048).
+
+engine_config(name: :region_marks, value: 16).
+engine_config(name: :guard_reserve, value: 512).
+
+pool_class(id: :small, block_bytes: 256, blocks: 16).
+pool_class(id: :large, block_bytes: 768, blocks: 4).
+
+driver(id: :sensor_bus, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+driver(id: :uart, transfer_records: 4, receive_queue: 4, doorbell_slots: 8, pool_class: :small).
+driver(id: :radio, transfer_records: 4, receive_queue: 2, doorbell_slots: 8, pool_class: :large).
+
+board_import(id: "clock.monotonic", shared: :true).
+board_import(id: "sensor.rx", shared: :false).
+board_import(id: "uart.tx", shared: :false).
+driver_import(import: "sensor.rx", driver: :sensor_bus).
+driver_import(import: "uart.tx", driver: :uart).
+
+board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
+               readable: 0xff, writable: 0xff, effect: :none).
+
+# --- Structure sizes -------------------------------------------------------
+
+size(name: :region_mark, bytes: 12).
+size(name: :process_control_base, bytes: 256).
+size(name: :registration_header, bytes: 16).
+size(name: :heap_reserve, bytes: 4).
+size(name: :object_header, bytes: 4).
+size(name: :max_object, bytes: 1024).
+size(name: :app_control_base, bytes: 1280).
+size(name: :handle, bytes: 32).
+size(name: :process_entry, bytes: 64).
+size(name: :request_record, bytes: 256).
+size(name: :transfer_record, bytes: 32).
+size(name: :doorbell_record, bytes: 16).
+size(name: :pool_class_header, bytes: 32).
+size(name: :pool_block_meta, bytes: 48).
+
+# --- App sensor, as one process --------------------------------------------
+
+app(id: :sensor, abi: 1, weight: 2, fuel_per_10ms: 4096, max_message_bytes: 64,
+    pending_io: 2, required: :true) {
+  app_pool_quota(pool_class: :small, blocks: 2).
+  app_import(import: "sensor.rx").
+  app_import(import: "uart.tx").
+  app_import(import: "clock.monotonic").
+  app_import(import: "led.write").
+  process(id: :sensor_main, name: :main, entry: "Sensor.main",
+          start: 1, slots: 1, memory: :normal, heap_space_bytes: 8192,
+          stack_bytes: 1536, scratch_bytes: 1024, mailbox_bytes: 512,
+          registrations: 4, on_fault: :restart, on_exit: :stop) {
+    restart_bound(limit: 5, window_ms: 60000).
+    heartbeat(ms: 1000).
+  }
+}
+
+# --- Host policy -----------------------------------------------------------
+
+grant(app: :sensor, import: "sensor.rx").
+grant(app: :sensor, import: "uart.tx").
+grant(app: :sensor, import: "clock.monotonic").
+grant(app: :sensor, import: "led.write").
+
+host_reachable(service: :sensor_main).
+
+# --- Message schemas -------------------------------------------------------
+
+schema(id: :sensor_event, type_name: "Sensor.event", digest: "93aa5c06",
+       max_encoded_bytes: 40).
+
+mailbox_message(process: :sensor_main, schema: :sensor_event).

@@ -1,0 +1,37 @@
+# D5 verdict table: "`first (outer, tmp)` returns its first argument, and
+# `tmp` is in the current region. Allowed to leave the region: the borrow set
+# of `first` is its first parameter only."
+#
+#   fun first (a, b) = a
+#
+#   fun pick (outer : local bytes) =
+#     region r limit 128 in
+#       let val tmp = Bytes.copyIn (r, outer) in first (outer, tmp) end
+#     end
+
+fn(id: :first) {
+  value(id: :a) { param(index: 1, mark: :plain). return(). }
+  value(id: :b) { param(index: 2, mark: :plain). }
+}
+
+fn(id: :pick) {
+  value(id: :outer) { param(index: 1, mark: :local). }
+  block(id: :r) {
+    tail().
+    block_result(value: :picked, out: :res).
+  }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_first) {
+    direct(callee: :first).
+    call_arg(index: 1, value: :outer).
+    call_arg(index: 2, value: :tmp).
+    call_result(value: :picked).
+    within(block: :r).
+    tail().
+  }
+  value(id: :picked).
+  value(id: :res) { return(). }
+}

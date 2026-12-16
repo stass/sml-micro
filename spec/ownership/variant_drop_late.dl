@@ -1,0 +1,17 @@
+# Broken variant: a completion that is not published is dropped and its
+# transfer record forgotten. The record goes straight back to free and nobody
+# returns the block, which the pool still records as the device's.
+# Expected: leak_at_quiescence (and not_one_owner: the block has no claimant).
+#
+# Replaces the rule "advance" of ownership.dl
+# (13 "Requests and transfers": "In every case it then retires the transfer
+# and frees the record").
+
+replaced(rule: :advance).
+
+reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
+  reach(p:, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
+  xsel(x0:, x1:, xa:, xb:),
+  xval(id: xa, st:, rs: i), pending(st:),
+  rpick(i:, r0:, r1:, sel: r), not matched(p:, pg:, r:, x: xa),
+  xval(id: nx, st: :free).

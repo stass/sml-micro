@@ -1,0 +1,23 @@
+# The case an external review found in the previous version of the rules:
+# period cap 17, the first step costs 16, the remaining allowance is 1, the
+# next step needs 16 and the deficit is still 112. Under the current rule 2
+# the offer of 1 is not dispatched and the app sleeps until the next period.
+# variant_no_maxstep_rule.dl dispatches it for ever. App :b has no process.
+# The design's own constants.
+
+quantum(fuel: 128).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 1) {
+  boot().
+  cap(fuel: 17).
+  step_cost(fuel: 16).
+  expect_verdict(d: 128, al: 17, act: :dispatch).
+  expect_verdict(d: 112, al: 1, act: :sleep).
+}
+app(id: :b, weight: 1, procs: 0).
+
+allow(event: :period).
+host_grant(fuel: 512).

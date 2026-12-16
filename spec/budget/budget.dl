@@ -1,0 +1,630 @@
+# spec/budget: the memory ledger and the configuration checks of one
+# firmware build (design sections 12, 13, 14 and 16).
+#
+# The facts of a build are the board description, the structure sizes the C
+# build reports, the app manifests, the host policy and the message schemas
+# the images carry. From them the rules derive the ledger of section 16
+# "RAM", and the declarations and constraints reject a configuration that
+# cannot work. README.md gives the fact schema column by column, the design
+# sentence behind each rule the design decided in draft 0.4, and every
+# choice made where the design is still silent.
+
+# ---------------------------------------------------------------------------
+# Vocabulary. Stated here, so a facts file cannot add to it.
+# ---------------------------------------------------------------------------
+
+# Section 14 "C11 interface", Memory classes: one arena per class.
+relation memory_class(id: symbol).
+memory_class(id: :fast).
+memory_class(id: :normal).
+memory_class(id: :dma).
+
+# Section 16 "RAM": "A process block is in the arena of its class. Pool
+# blocks and transfer records are in `dma`." A class is `fast` or `normal`.
+relation process_memory(id: memory_class).
+process_memory(id: :fast).
+process_memory(id: :normal).
+
+relation boolean(id: symbol).
+boolean(id: :true).
+boolean(id: :false).
+
+# Section 12 "Manifest": on_fault is "restart", "restart-app" or "stop".
+relation fault_policy(id: symbol).
+fault_policy(id: :restart).
+fault_policy(id: :restart_app).
+fault_policy(id: :stop).
+
+# Section 12 "Manifest": on_exit is "stop" or "restart".
+relation exit_policy(id: symbol).
+exit_policy(id: :stop).
+exit_policy(id: :restart).
+
+# Section 13 "Imports", Registers: access width and side effects.
+relation register_width(bits: 8..32).
+register_width(bits: 8).
+register_width(bits: 16).
+register_width(bits: 32).
+
+relation register_effect(id: symbol).
+register_effect(id: :none).
+register_effect(id: :write_one_to_clear).
+register_effect(id: :clear_on_read).
+
+# The structure sizes the ledger needs. Section 16 "RAM": every line is
+# derived from "the structure sizes reported by the C build".
+relation size_name(id: symbol).
+size_name(id: :region_mark).            # one region mark of a process
+size_name(id: :process_control_base).   # process control without its region marks
+size_name(id: :registration_header).    # registration state without its message
+size_name(id: :heap_reserve).           # offset-zero reservation of a heap space
+size_name(id: :object_header).          # header of one heap object
+size_name(id: :max_object).             # largest heap object without its header
+size_name(id: :app_control_base).       # app control without handles and process table
+size_name(id: :handle).                 # one import or route handle of an app
+size_name(id: :process_entry).          # one slot of an app's process table
+size_name(id: :request_record).         # metadata of one request slot
+size_name(id: :transfer_record).        # one transfer record of a driver
+size_name(id: :doorbell_record).        # one record of a driver's event ring
+size_name(id: :pool_class_header).      # pool metadata of one size class
+size_name(id: :pool_block_meta).        # pool metadata of one block
+
+# Section 16 "RAM": "The guard reserve and the number of region marks are
+# engine configuration."
+relation engine_config_name(id: symbol).
+engine_config_name(id: :region_marks).   # region marks of every process
+engine_config_name(id: :guard_reserve).  # alignment and guard reserve of an app, bytes
+
+# Section 16 "RAM": the engine-wide reservations the board states in bytes.
+relation reservation_kind(id: symbol).
+reservation_kind(id: :engine_tables).
+reservation_kind(id: :diagnostics).
+reservation_kind(id: :loader_scratch).
+
+# Where each ledger line other than a process block is placed, and which
+# part of the section 16 summary it belongs to ("Engine tables, transfer
+# records and the event doorbells", "pools", "diagnostics plus bounded
+# loader scratch", and the per-app table). Section 16 "RAM": "Pool blocks
+# and transfer records are in `dma`. Everything else, including app
+# control, request metadata, pool metadata, doorbells, diagnostics and
+# loader scratch, is in `normal`."
+relation placement(line: symbol, memory: memory_class, part: symbol) lone per line.
+placement(line: :app_control, memory: :normal, part: :app).
+placement(line: :request_metadata, memory: :normal, part: :app).
+placement(line: :guard, memory: :normal, part: :app).
+placement(line: :engine_tables, memory: :normal, part: :engine).
+placement(line: :doorbells, memory: :normal, part: :engine).
+placement(line: :transfer_records, memory: :dma, part: :engine).
+placement(line: :pool_blocks, memory: :dma, part: :pools).
+placement(line: :pool_metadata, memory: :normal, part: :pools).
+placement(line: :diagnostics, memory: :normal, part: :diagnostics).
+placement(line: :loader_scratch, memory: :normal, part: :diagnostics).
+
+# Constants the design fixes: MAXSTEP of cost profile 1 (section 11), the
+# least fuel cap that lets an app take one step; the alignment of a heap
+# space in bytes; and the framing of a message in a mailbox ring (section
+# 12 "Messages": "In the ring each message has 8 more bytes of framing"); and
+# the largest heap object, 256 payload words (section 6 "Object layout").
+# Section 12 "Arrival order": "Ring space for one marker per registration is
+# set aside when the registration is made", one 4-byte marker each.
+relation design_constant(name: symbol, value: integer) lone per name.
+design_constant(name: :MAXSTEP, value: 16).
+design_constant(name: :heap_align, value: 4).
+design_constant(name: :message_framing, value: 8).
+design_constant(name: :marker_bytes, value: 4).
+design_constant(name: :max_object_words, value: 256).
+
+# ---------------------------------------------------------------------------
+# Board description.
+# ---------------------------------------------------------------------------
+
+# Section 14 "Boot and update", Compatibility: the import ABI of the engine.
+relation engine_abi(version: 1..255) one.
+
+# Section 14, Memory classes: "The host supplies one arena per memory class".
+relation arena(memory: memory_class, bytes: 0..4294967295) one per memory.
+
+# Section 16 "RAM": no table without an explicit maximum.
+relation reservation(kind: reservation_kind, bytes: 0..4294967295) one per kind.
+relation engine_config(name: engine_config_name, value: 0..4294967295)
+  one per name.
+
+# Section 16 "RAM": structure sizes reported by the C build.
+relation size(name: size_name, bytes: 0..65535) one per name.
+
+# Section 16 "RAM", the example pool: one pool class of the board.
+relation pool_class(id: symbol, block_bytes: 1..65535, blocks: 1..65535)
+  lone per id.
+
+# Section 13 "Requests and transfers": "The board manifest names the driver
+# of each asynchronous import and, for each driver, its transfer records,
+# its receive queue depth and the pool class it draws from." The capacity
+# of the driver's event ring (Completion storage) is a choice of this
+# specification (README, Open).
+relation driver(id: symbol, transfer_records: 1..65535,
+                receive_queue: 0..65535, doorbell_slots: 1..65535,
+                pool_class: pool_class) lone per id.
+
+# Section 13 "Imports": a native operation of the board manifest, and
+# whether its device is shared between apps.
+relation board_import(id: string, shared: boolean) lone per id.
+
+# The driver of an asynchronous import. An import without a row is not
+# asynchronous.
+relation driver_import(import: board_import, driver: driver) lone per import.
+
+# Section 13 "Imports", Registers.
+relation board_register(id: string, resource: symbol, offset: 0..0xffffffff,
+                        width: register_width, readable: 0..0xffffffff,
+                        writable: 0..0xffffffff, effect: register_effect)
+  lone per id.
+
+# Every import the board offers: its native operations and the typed
+# imports the build generates for each register. A masked update reads and
+# writes, and is not generated for a register with side effects.
+relation offered(import: string, source: symbol) lone per import.
+
+offered(import: i, source: :native) if board_import(id: i).
+offered(import: cat(r, ".read"), source: :register) if
+  board_register(id: r, readable: m), m != 0.
+offered(import: cat(r, ".write"), source: :register) if
+  board_register(id: r, writable: m), m != 0.
+offered(import: cat(r, ".update"), source: :register) if
+  board_register(id: r, readable: m, writable: w, effect: :none),
+  m != 0, w != 0.
+
+# ---------------------------------------------------------------------------
+# App manifests (section 12 "Manifest"), one relation per table.
+# ---------------------------------------------------------------------------
+
+# [app]. `abi` must be the engine's; "An encoded message is at most 256
+# bytes" (section 12 "Messages").
+# `pending_io` is "request slots, shared by the app's processes".
+relation app(id: symbol, abi: engine_abi, weight: 1..8,
+             fuel_per_10ms: 1..4294967295, max_message_bytes: 1..256,
+             pending_io: 0..65535, required: boolean)
+  lone per id.
+
+# [app] imports: one row per entry. An import the board does not offer is
+# a dangling reference.
+relation app_import(app: app, import: offered).
+
+# [app] pool_blocks: "owned blocks, per pool class of the board". One row
+# per entry of the table. A class the board lacks is a dangling reference.
+relation app_pool_quota(app: app, pool_class: pool_class, blocks: 0..65535)
+  lone per (app, pool_class).
+
+# [[process]]. "Sizes have no defaults. `memory` defaults to `normal`,
+# `registrations` to 0, `slots` to `start` and `on_exit` to `stop`. ...
+# `on_fault` is always written". Each column holds the value in force: the
+# tool that reads a manifest writes the default of a key that is left out.
+# `memory` cannot be `dma`. A class is written inside the block of its app.
+relation process(id: symbol, app: app, name: symbol, entry: string,
+                 start: 0..65535, slots: 1..65535, memory: process_memory,
+                 heap_space_bytes: 1..4294967295, stack_bytes: 1..4294967295,
+                 scratch_bytes: 0..4294967295, mailbox_bytes: 1..4294967295,
+                 registrations: 0..65535, on_fault: fault_policy,
+                 on_exit: exit_policy)
+  lone per id, lone per (app, name), in app(app).
+
+# [[process]] restart_limit and restart_window_ms. These two keys and
+# heartbeat_ms have no default, so each is a row that is there or not.
+relation restart_bound(process: process, limit: 0..65535,
+                       window_ms: 0..4294967295) lone per process.
+
+# [[process]] heartbeat_ms. "A class without `heartbeat_ms` has no health
+# deadline."
+relation heartbeat(process: process, ms: 1..4294967295) lone per process.
+
+# [[route]], written inside the block of its app.
+relation route(id: symbol, app: app, name: symbol)
+  lone per id, lone per (app, name), in app(app).
+
+# ---------------------------------------------------------------------------
+# Host policy (section 12 "Manifest": "A request is not a grant. Host
+# policy decides what each app receives.").
+# ---------------------------------------------------------------------------
+
+# Section 12 "Manifest": "An app whose requested import is not granted, or
+# whose route is not bound, is not admitted, so neither is discovered at
+# run time." So every request has its grant: a request without one is a
+# missing row. Section 12 "Routes between apps": "the rights of an app are
+# exactly its routes and imports", so policy grants nothing the manifest
+# does not name: a grant without its request is a dangling reference.
+relation grant(app: symbol, import: string)
+  some per (app, import), in app_import(app, import).
+
+# Section 12 "Services and addresses": a class with exactly one process
+# started at admission has a service.
+relation service(process: process, app: app) lone per process.
+service(process: p, app: a) if process(id: p, app: a, start: 1).
+
+# Section 12 "Manifest": "An app ... whose route is not bound, is not
+# admitted". Every route is bound, and to a service that exists.
+relation binding(route: route, service: service) one per route.
+
+relation host_reachable(service: service).
+
+# ---------------------------------------------------------------------------
+# Message schemas (section 12 "Routes between apps"), as each image
+# carries them. Section 12 "Manifest": "Message types and their maximum
+# encoded sizes are not in the manifest. They come from the schema section
+# of the image."
+# ---------------------------------------------------------------------------
+
+relation schema(id: symbol, type_name: string, digest: string,
+                max_encoded_bytes: 1..256) lone per id.
+
+# The type a route sends, from the sender's image.
+relation route_message(route: route, schema: schema) one per route.
+
+# The type a class's mailbox takes, from its own image.
+relation mailbox_message(process: process, schema: schema) one per process.
+
+# ---------------------------------------------------------------------------
+# Ledger: one process block (section 16 "RAM", first table).
+# ---------------------------------------------------------------------------
+
+relation process_line(process: process, line: symbol, bytes: integer)
+  lone per (process, line).
+
+# "heap_space_bytes: one of two equal spaces".
+process_line(process: p, line: :heap_pair, bytes: 2 * h) if
+  process(id: p, heap_space_bytes: h).
+process_line(process: p, line: :stack, bytes: n) if
+  process(id: p, stack_bytes: n).
+process_line(process: p, line: :scratch, bytes: n) if
+  process(id: p, scratch_bytes: n).
+process_line(process: p, line: :mailbox, bytes: n) if
+  process(id: p, mailbox_bytes: n).
+# "Four x 80: state plus an encoded message of at most 64 bytes".
+process_line(process: p, line: :registrations, bytes: r * (h + m)) if
+  process(id: p, app: a, registrations: r),
+  app(id: a, max_message_bytes: m),
+  size(name: :registration_header, bytes: h).
+# "Sixteen region marks, collector state, turn and wait state, high-water
+# marks".
+process_line(process: p, line: :control, bytes: c + k * s) if
+  process(id: p),
+  size(name: :process_control_base, bytes: c),
+  engine_config(name: :region_marks, value: k),
+  size(name: :region_mark, bytes: s).
+
+# The block of one process, and the reservation of its class: "one more
+# slot in a spawned class reserves that class's whole block".
+relation process_block(process: process, app: app, memory: memory_class,
+                       slots: integer, block_bytes: integer,
+                       reserved_bytes: integer) lone per process.
+
+process_block(process: p, app: a, memory: m, slots: s, block_bytes: b,
+              reserved_bytes: b * s) if
+  process(id: p, app: a, memory: m, slots: s),
+  b = sum(n) { process_line(process: p, bytes: n) }.
+
+# ---------------------------------------------------------------------------
+# Ledger: one app (section 16 "RAM", second table).
+# ---------------------------------------------------------------------------
+
+# Section 12 "Manifest": "For each authorized import and bound route the
+# host issues an opaque, typed, generation-checked handle".
+relation app_handles(app: app, handles: integer) lone per app.
+app_handles(app: a, handles: g + r) if
+  app(id: a), g = count { grant(app: a) }, r = count { route(app: a) }.
+
+relation app_slots(app: app, slots: integer) lone per app.
+app_slots(app: a, slots: n) if
+  app(id: a), n = sum(s) { process(app: a, slots: s) }.
+
+relation app_line(app: app, line: symbol, memory: memory_class,
+                  bytes: integer) lone per (app, line, memory).
+
+# The process blocks of the app in one memory class.
+app_line(app: a, line: :processes, memory: m, bytes: n) if
+  app(id: a), process_memory(id: m),
+  n = sum(b) { process_block(app: a, memory: m, reserved_bytes: b) },
+  n > 0.
+# "App control is a base plus one entry per handle and per process." A
+# process is counted as a slot of its class, started or not.
+app_line(app: a, line: :app_control, memory: m, bytes: c + h * hb + s * eb) if
+  placement(line: :app_control, memory: m),
+  app_handles(app: a, handles: h), app_slots(app: a, slots: s),
+  size(name: :app_control_base, bytes: c),
+  size(name: :handle, bytes: hb),
+  size(name: :process_entry, bytes: eb).
+# "Request metadata is one record per `pending_io` slot."
+app_line(app: a, line: :request_metadata, memory: m, bytes: q * rb) if
+  placement(line: :request_metadata, memory: m),
+  app(id: a, pending_io: q),
+  size(name: :request_record, bytes: rb).
+# "Alignment and guard reserve", from the engine configuration.
+app_line(app: a, line: :guard, memory: m, bytes: g) if
+  placement(line: :guard, memory: m),
+  app(id: a),
+  engine_config(name: :guard_reserve, value: g).
+
+# Section 16 "Planning report": the reservation per app and memory class.
+relation app_memory(app: app, memory: memory_class, bytes: integer)
+  lone per (app, memory).
+app_memory(app: a, memory: m, bytes: n) if
+  app(id: a), memory_class(id: m),
+  n = sum(b) { app_line(app: a, memory: m, bytes: b) },
+  n > 0.
+
+relation app_total(app: app, bytes: integer) lone per app.
+app_total(app: a, bytes: n) if
+  app(id: a), n = sum(b) { app_line(app: a, bytes: b) }.
+
+# ---------------------------------------------------------------------------
+# Ledger: the engine (section 16 "RAM", the paragraph after the tables).
+# ---------------------------------------------------------------------------
+
+relation engine_line(line: symbol, memory: memory_class, bytes: integer)
+  lone per line.
+
+engine_line(line: k, memory: m, bytes: n) if
+  reservation(kind: k, bytes: n), placement(line: k, memory: m).
+engine_line(line: :transfer_records, memory: m, bytes: n * rb) if
+  placement(line: :transfer_records, memory: m),
+  size(name: :transfer_record, bytes: rb),
+  n = sum(t) { driver(transfer_records: t) }.
+# Section 13, Completion storage: "Each producer has its own ring".
+engine_line(line: :doorbells, memory: m, bytes: n * rb) if
+  placement(line: :doorbells, memory: m),
+  size(name: :doorbell_record, bytes: rb),
+  n = sum(d) { driver(doorbell_slots: d) }.
+
+relation pool_class_bytes(pool_class: pool_class, bytes: integer)
+  lone per pool_class.
+pool_class_bytes(pool_class: k, bytes: b * n) if
+  pool_class(id: k, block_bytes: b, blocks: n).
+
+engine_line(line: :pool_blocks, memory: m, bytes: n) if
+  placement(line: :pool_blocks, memory: m),
+  n = sum(b) { pool_class_bytes(bytes: b) }.
+engine_line(line: :pool_metadata, memory: m, bytes: c * hb + k * mb) if
+  placement(line: :pool_metadata, memory: m),
+  size(name: :pool_class_header, bytes: hb),
+  size(name: :pool_block_meta, bytes: mb),
+  c = count { pool_class() },
+  k = sum(b) { pool_class(blocks: b) }.
+
+# The three engine-wide figures of the section 16 summary.
+relation engine_part(part: symbol, bytes: integer) lone per part.
+engine_part(part: g, bytes: n) if
+  placement(part: g), g != :app,
+  n = sum(b) { placement(line: l, part: g), engine_line(line: l, bytes: b) }.
+
+# ---------------------------------------------------------------------------
+# Ledger: arenas and the whole engine. Section 16 "RAM": "That total is the
+# sum over the arenas of section 14."
+# ---------------------------------------------------------------------------
+
+# What the engine cannot start without, per arena: the engine-wide lines
+# (`engine`), and those together with the lines of the required apps
+# (`required`).
+relation arena_base(memory: memory_class, capacity: integer, engine: integer,
+                    required: integer) lone per memory.
+arena_base(memory: m, capacity: c, engine: y, required: x + y) if
+  arena(memory: m, bytes: c),
+  y = sum(b) { engine_line(memory: m, bytes: b) },
+  x = sum(b) { app(id: a, required: :true),
+               app_line(app: a, memory: m, bytes: b) }.
+
+# Section 16 "RAM": "A required app that does not fit is an error. An
+# optional app that does not fit is reported and left out." A required app
+# does not fit an arena in which it has a share when the engine-wide lines
+# and the required apps together exceed it. An optional app does not fit
+# when its own share, beside those, exceeds it. Optional apps are tested
+# one by one, so the result does not depend on an order of admission.
+relation unfit(app: app, memory: memory_class, need: integer,
+               capacity: integer) lone per (app, memory).
+unfit(app: a, memory: m, need: n, capacity: c) if
+  app(id: a, required: :true), app_memory(app: a, memory: m),
+  arena_base(memory: m, capacity: c, required: n), n > c.
+unfit(app: a, memory: m, need: n + s, capacity: c) if
+  app(id: a, required: :false), app_memory(app: a, memory: m, bytes: s),
+  arena_base(memory: m, capacity: c, required: n), n + s > c.
+
+# An error: the engine does not start.
+forbid required_app_does_not_fit if
+  app(id: a, required: :true),
+  unfit(app: a, memory: m, need: n, capacity: c).
+
+# A report, not an error: the engine starts without the app.
+forbid optional_app_left_out if
+  app(id: a, required: :false),
+  unfit(app: a, memory: m, need: n, capacity: c).
+
+# The apps that fit. The ledger of an arena counts these only.
+relation fitting(app: app).
+fitting(app: a) if app(id: a), not unfit(app: a).
+
+relation arena_ledger(memory: memory_class, capacity: integer, apps: integer,
+                      engine: integer, reserved: integer) lone per memory.
+arena_ledger(memory: m, capacity: c, apps: x, engine: y, reserved: x + y) if
+  arena_base(memory: m, capacity: c, engine: y),
+  x = sum(b) { fitting(app: a), app_line(app: a, memory: m, bytes: b) }.
+
+relation ledger_total(capacity: integer, reserved: integer) lone.
+ledger_total(capacity: c, reserved: n) if
+  c = sum(x) { arena(bytes: x) },
+  n = sum(y) { arena_ledger(reserved: y) }.
+
+# Section 16 "RAM": a configuration is rejected when "any arena is
+# overcommitted". The apps that do not fit are named by the two constraints
+# above and set aside here, so this one holds for what is left: engine-wide
+# lines that exceed an arena by themselves, or optional apps that each fit
+# beside the required ones and do not fit together. The design gives no
+# order in which one of those would be left out (README, Open).
+forbid arena_overcommitted if
+  arena_ledger(memory: m, capacity: c, reserved: n), n > c.
+
+# ---------------------------------------------------------------------------
+# Drivers and pools (section 13 "Requests and transfers": "Admission
+# checks, per driver, that its transfer records cover the request slots of
+# every app that is granted one of its imports. Per pool class it checks
+# that the blocks cover the apps' quotas together with the drivers' receive
+# queues. The check is a worst case, because `pending_io` is not divided
+# between drivers.").
+# ---------------------------------------------------------------------------
+
+# An app can submit to a driver when it holds a grant for one of the
+# driver's imports.
+relation driver_app(driver: driver, app: app).
+driver_app(driver: d, app: a) if
+  grant(app: a, import: i), driver_import(import: i, driver: d).
+
+# The whole `pending_io` of every such app counts against each driver.
+relation driver_ledger(driver: driver, requests: integer,
+                       transfer_records: integer) lone per driver.
+driver_ledger(driver: d, requests: n, transfer_records: t) if
+  driver(id: d, transfer_records: t),
+  n = sum(q) { driver_app(driver: d, app: a), app(id: a, pending_io: q) }.
+
+forbid driver_records_short if
+  driver_ledger(driver: d, requests: n, transfer_records: t), n > t.
+
+# Per pool class: the quotas of all apps, the receive queues of the drivers
+# that draw from the class, and its blocks.
+relation pool_ledger(pool_class: pool_class, quotas: integer,
+                     receive_queues: integer, blocks: integer)
+  lone per pool_class.
+pool_ledger(pool_class: k, quotas: q, receive_queues: r, blocks: b) if
+  pool_class(id: k, blocks: b),
+  q = sum(n) { app_pool_quota(pool_class: k, blocks: n) },
+  r = sum(n) { driver(pool_class: k, receive_queue: n) }.
+
+forbid pool_blocks_short if
+  pool_ledger(pool_class: k, quotas: q, receive_queues: r, blocks: b),
+  q + r > b.
+
+# ---------------------------------------------------------------------------
+# Imports (section 12 "Manifest"; section 13 "Imports").
+# ---------------------------------------------------------------------------
+
+# Requests and grants agree row for row, by the declaration of `grant`.
+
+# Section 13 "Imports": "whether a device is shared between apps".
+forbid exclusive_import_shared if
+  board_import(id: i, shared: :false),
+  grant(app: a, import: i), grant(app: b, import: i), a < b.
+
+# ---------------------------------------------------------------------------
+# Scheduling caps (section 12 "Manifest"; MAXSTEP from section 11).
+# ---------------------------------------------------------------------------
+
+forbid fuel_cap_below_maxstep if
+  app(id: a, fuel_per_10ms: f),
+  design_constant(name: :MAXSTEP, value: s), f < s.
+
+# ---------------------------------------------------------------------------
+# Process classes (section 12 "Manifest" and "Failure and supervision").
+# ---------------------------------------------------------------------------
+
+# Section 12 "Manifest": "A class is either started at admission, with
+# `start` processes and no further slots, or spawned, with `start = 0`."
+forbid class_started_and_spawned if
+  process(id: p, start: s, slots: n), s > 0, n != s.
+
+# Section 12 "Failure and supervision": "A class whose processes are
+# created by `spawn` cannot be restarted, because the runtime does not keep
+# the argument: both `on_fault` and `on_exit` must be `stop` for it."
+# One label for the one sentence; a finding of the first constraint names
+# the `on_fault` value.
+forbid spawned_class_restarts if
+  process(id: p, start: 0, on_fault: f), f != :stop.
+forbid spawned_class_restarts if
+  process(id: p, start: 0, on_exit: :restart).
+
+# Section 12 "Manifest": "the restart limit and window are written for any
+# class that restarts". A class restarts when `on_fault` is "restart" or
+# "restart-app", or `on_exit` is "restart".
+relation restarts(process: process).
+restarts(process: p) if process(id: p, on_fault: f), f != :stop.
+restarts(process: p) if process(id: p, on_exit: :restart).
+
+forbid restart_bound_missing if
+  restarts(process: p), not restart_bound(process: p).
+
+# Section 6 "Object layout" and section 16 "RAM": "A heap space may be
+# smaller than the largest heap object; an allocation that does not fit it is
+# a `HeapLimit` fault." So no constraint relates the space to the largest
+# object. The largest object a class's space can hold is the space less the
+# offset-zero reservation, at most the largest object with its header; the
+# planning report prints it.
+relation heap_object_ledger(process: process, largest_object_bytes: integer)
+  lone per process.
+heap_object_ledger(process: p, largest_object_bytes: u) if
+  process(id: p, heap_space_bytes: h),
+  size(name: :heap_reserve, bytes: r),
+  size(name: :object_header, bytes: o),
+  size(name: :max_object, bytes: x),
+  u = min(h - r, o + x).
+
+forbid heap_space_misaligned if
+  process(id: p, heap_space_bytes: h),
+  design_constant(name: :heap_align, value: a), h mod a != 0.
+
+# ---------------------------------------------------------------------------
+# Routes (section 12 "Routes between apps").
+# ---------------------------------------------------------------------------
+
+# One bound route with both schemas.
+relation route_link(route: route, sender: app, receiver: app,
+                    process: process, sent: schema, accepted: schema)
+  lone per route.
+route_link(route: r, sender: a, receiver: b, process: p, sent: s,
+           accepted: t) if
+  route(id: r, app: a), binding(route: r, service: p),
+  service(process: p, app: b),
+  route_message(route: r, schema: s), mailbox_message(process: p, schema: t).
+
+# "The build report lists every route with both schemas and both limits."
+# Section 12 "Messages": the framing is 8 bytes, and "The limit does not
+# count the framing." The usable ring of a class is its mailbox less one
+# marker per registration (section 12 "Arrival order").
+relation route_ledger(route: route, encoded_bytes: integer,
+                      framed_bytes: integer, receiver_limit: integer,
+                      receiver_mailbox: integer) lone per route.
+route_ledger(route: r, encoded_bytes: n, framed_bytes: n + f,
+             receiver_limit: m, receiver_mailbox: b) if
+  route_link(route: r, receiver: a, process: p, sent: s),
+  schema(id: s, max_encoded_bytes: n),
+  app(id: a, max_message_bytes: m),
+  process(id: p, mailbox_bytes: mb, registrations: g),
+  design_constant(name: :message_framing, value: f),
+  design_constant(name: :marker_bytes, value: k),
+  b = mb - k * g.
+
+# "host policy binds it to a service of another app".
+forbid route_bound_within_app if
+  route_link(route: r, sender: a, receiver: a).
+
+# "Binding succeeds only if the two sides agree on all of it": the
+# qualified type name, the structure (its digest) and the maximum encoded
+# size.
+relation route_schema_conflict(route: route, field: symbol).
+route_schema_conflict(route: r, field: :type_name) if
+  route_link(route: r, sent: s, accepted: t),
+  schema(id: s, type_name: x), schema(id: t, type_name: y), x != y.
+route_schema_conflict(route: r, field: :digest) if
+  route_link(route: r, sent: s, accepted: t),
+  schema(id: s, digest: x), schema(id: t, digest: y), x != y.
+route_schema_conflict(route: r, field: :max_encoded_bytes) if
+  route_link(route: r, sent: s, accepted: t),
+  schema(id: s, max_encoded_bytes: x), schema(id: t, max_encoded_bytes: y),
+  x != y.
+
+forbid route_schema_mismatch if
+  route_schema_conflict(route: r, field: f).
+
+# "only if the sender's maximum encoded size, with framing, fits the
+# receiver's message limit and mailbox". The limit bounds the encoded
+# message; the mailbox ring holds the message with its framing, so "A
+# message that passes binding can therefore always be delivered to an
+# empty mailbox."
+forbid route_message_exceeds_limit if
+  route_ledger(route: r, encoded_bytes: n, receiver_limit: m), n > m.
+
+forbid route_message_exceeds_mailbox if
+  route_ledger(route: r, framed_bytes: n, receiver_mailbox: b), n > b.

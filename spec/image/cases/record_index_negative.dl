@@ -1,0 +1,11 @@
+# Negative: record indexes start at -1 instead of 0.
+image(id: :negidx) {
+  image_header(header_bytes: 32, total_bytes: 116, directory_offset: 32, section_count: 7).
+  record(index: -1, kind: 1, flags: 0, offset: 116, bytes: 0).
+  record(index: 0, kind: 2, flags: 0, offset: 116, bytes: 0).
+  record(index: 1, kind: 3, flags: 0, offset: 116, bytes: 0).
+  record(index: 2, kind: 4, flags: 0, offset: 116, bytes: 0).
+  record(index: 3, kind: 5, flags: 0, offset: 116, bytes: 0).
+  record(index: 4, kind: 6, flags: 0, offset: 116, bytes: 0).
+  record(index: 5, kind: 7, flags: 0, offset: 116, bytes: 0).
+}

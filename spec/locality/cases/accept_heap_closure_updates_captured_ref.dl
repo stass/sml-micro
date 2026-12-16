@@ -1,0 +1,34 @@
+# D5 rule 2: "The summary of a closure's body says whether a call may retain
+# something from the environment. If it may, every capture must be global
+# wherever the closure is built." A heap closure stores one captured value
+# into another captured ref. Accepted: the code retains its environment, and
+# a heap closure captures global values only, so `remember` retains both
+# parameters. The environment is an open origin: the store is allowed and
+# recorded in the summary.
+#
+#   fun remember (cache : bytes ref, config : bytes) =
+#     fn () => cache := config            (* a heap closure *)
+
+# unit -> unit
+fntype(id: :unit_to_unit) {
+  type_result(mark: :plain).
+}
+
+fn(id: :remember) {
+  value(id: :cache) { param(index: 1, mark: :plain). }
+  value(id: :config) { param(index: 2, mark: :plain). }
+  value(id: :k) {
+    closure(code: :set_code).
+    heap_alloc().
+    capture(value: :cache).
+    capture(value: :config).
+    return().
+  }
+}
+
+# The body of `fn () => cache := config`.
+fn(id: :set_code) {
+  use_at(type: :unit_to_unit).
+  value(id: :cache_e) { env_read(). store(value: :config_e). }
+  value(id: :config_e) { env_read(). }
+}

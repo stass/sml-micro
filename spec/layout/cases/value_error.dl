@@ -1,0 +1,7 @@
+# datatype outcome = Value of bytes | Error of u32
+# Design section 6, table row 6.
+
+datatype(id: :outcome) {
+  constructor(id: :Value, ord: 0) { arg(ord: 0, type: :bytes). }
+  constructor(id: :Error, ord: 1) { arg(ord: 0, type: :u32). }
+}

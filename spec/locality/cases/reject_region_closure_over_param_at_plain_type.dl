@@ -1,0 +1,47 @@
+# D5 rule 4: "if its result can borrow ... from an environment that holds a
+# local value or a value with an open origin ... the type marks the result
+# `local`." `get` returns what it captured and is used at `unit -> bytes`.
+# The capture `msg` is an unmarked parameter of `show`: a caller may pass a
+# local value for it, and whoever calls `get` through the type would take
+# that value for a global one. Rejected in `show`, whatever its callers do.
+#
+#   val later : local (unit -> bytes) -> unit         (* Sched.later *)
+#
+#   fun show msg =
+#     region r limit 64 in
+#       Sched.later ((fn () => msg) at r)
+#     end
+
+# unit -> bytes
+fntype(id: :unit_to_bytes) {
+  type_result(mark: :plain).
+}
+
+fntype(id: :later_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :later) { declared(type: :later_t). }
+
+# The body of `fn () => msg`.
+fn(id: :get_code) {
+  use_at(type: :unit_to_bytes).
+  value(id: :msg_e) { env_read(). return(). }
+}
+
+fn(id: :show) {
+  value(id: :msg) { param(index: 1, mark: :plain). }
+  block(id: :r) { tail(). }
+  value(id: :get) {
+    closure(code: :get_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :msg).
+  }
+  call(id: :c_later) {
+    direct(callee: :later).
+    call_arg(index: 1, value: :get).
+    within(block: :r).
+    tail().
+  }
+}

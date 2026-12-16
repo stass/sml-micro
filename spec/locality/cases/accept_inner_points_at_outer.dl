@@ -1,0 +1,28 @@
+# D5 verdict table: "An inner object points at an object of an enclosing
+# region. Allowed." `b` borrows from both regions and leaves neither.
+#
+#   fun f (input : local bytes) =
+#     region outer limit 256 in
+#       let val a = Bytes.copyIn (outer, input) in
+#         region inner limit 64 in
+#           let val b = (a, 1) at inner in #2 b end
+#         end
+#       end
+#     end
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :outer) { tail(). }
+  block(id: :inner) { within(block: :outer). tail(). }
+
+  # Bytes.copyIn copies flat data: the copy holds no part of `input`.
+  value(id: :a) {
+    region_alloc(region: :outer).
+    within(block: :outer).
+  }
+  value(id: :b) {
+    region_alloc(region: :inner).
+    within(block: :inner).
+    part(part: :a).
+  }
+}

@@ -1,0 +1,21 @@
+# D5 verdict table: "A region object points at a heap object. Allowed."
+#
+#   fun f () =
+#     region r limit 64 in
+#       let
+#         val h = (1, 2)              (* heap *)
+#         val p = (h, 3) at r
+#       in
+#         #2 p
+#       end
+#     end
+
+fn(id: :f) {
+  block(id: :r) { tail(). }
+  value(id: :h) { heap_alloc(). }
+  value(id: :p) {
+    region_alloc(region: :r).
+    within(block: :r).
+    part(part: :h).
+  }
+}

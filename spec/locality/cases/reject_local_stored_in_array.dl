@@ -1,0 +1,31 @@
+# D5 rule 6 and verdict table: "A local value is stored into an array, in
+# any region. Rejected." One store is into an array in the same region as
+# the value, the other into a heap array ("including through arrays").
+#
+#   fun f (table : bytes array, input : local bytes) =
+#     region r limit 256 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val scratch = Array.newIn (r, 4, Bytes.empty)
+#       in
+#         Array.update (scratch, 0, tmp);
+#         Array.update (table, 0, tmp)
+#       end
+#     end
+
+fn(id: :f) {
+  value(id: :table) { param(index: 1, mark: :plain). store(value: :tmp). }
+  value(id: :input) { param(index: 2, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+
+  # The initial element, Bytes.empty, is a global constant.
+  value(id: :scratch) {
+    region_alloc(region: :r).
+    within(block: :r).
+    store(value: :tmp).
+  }
+}

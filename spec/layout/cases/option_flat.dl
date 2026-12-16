@@ -1,0 +1,19 @@
+# datatype either = Left of u32 | Right of u32 * u32   (tag, scalar, scalar;
+# left_right.dl declares it)
+# either option: SOME carries the three slots of either: flat, four slots.
+
+datatype(id: :either_option) {
+  option().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :either). }
+}
+
+# datatype packet = Data of bytes | Retry of bytes   (tag, reference, scalar,
+# scalar; data_retry.dl declares it)
+# packet option: SOME carries four slots: boxed.
+
+datatype(id: :packet_option) {
+  option().
+  constructor(id: :NONE_p, ord: 0).
+  constructor(id: :SOME_p, ord: 1) { arg(ord: 0, type: :packet). }
+}

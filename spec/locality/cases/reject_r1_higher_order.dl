@@ -1,0 +1,76 @@
+# Review counterexample R1 in higher-order form: the closure is passed
+# through another function before it is called. By rule 4 the `local`
+# result of `f x` borrows from the argument and from the closure itself, so
+# the borrow set of `apply` is both parameters, and `apply (choose, outer)`
+# still has the provenance of `choose`, which belongs to `r`.
+#
+#   fun apply (f : local (local bytes -> local bytes), x : local bytes) = f x
+#
+#   fun escape (outer : local bytes) =
+#     region r limit 128 in
+#       let
+#         val younger = Bytes.copyIn (r, outer)
+#         val choose = (fn (x : local bytes) =>
+#                         if Bytes.length x = 0 then x else younger) at r
+#       in
+#         apply (choose, outer)
+#       end
+#     end
+
+# local bytes -> local bytes
+fntype(id: :choose_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :local).
+}
+
+fn(id: :apply) {
+  value(id: :f) { param(index: 1, mark: :local). }
+  value(id: :arg) { param(index: 2, mark: :local). }
+  call(id: :c_f) {
+    indirect(target: :f, type: :choose_t).
+    call_arg(index: 1, value: :arg).
+    call_result(value: :applied).
+    tail().
+  }
+  value(id: :applied) { return(). }
+}
+
+# The body of the `fn` expression.
+fn(id: :choose_code) {
+  use_at(type: :choose_t).
+  value(id: :x) { param(index: 1, mark: :local). }
+  value(id: :younger_e) { env_read(). }
+  value(id: :chosen_in) {
+    flow(from: :x).
+    flow(from: :younger_e).
+    return().
+  }
+}
+
+fn(id: :escape) {
+  value(id: :outer) { param(index: 1, mark: :local). }
+  block(id: :r) {
+    tail().
+    block_result(value: :chosen, out: :res).
+  }
+  value(id: :younger) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :choose) {
+    closure(code: :choose_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :younger).
+  }
+  call(id: :c_apply) {
+    direct(callee: :apply).
+    call_arg(index: 1, value: :choose).
+    call_arg(index: 2, value: :outer).
+    call_result(value: :chosen).
+    within(block: :r).
+    tail().
+  }
+  value(id: :chosen).
+  value(id: :res) { return(). }
+}

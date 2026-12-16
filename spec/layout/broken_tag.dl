@@ -1,0 +1,7 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It drops the tag of step 4 from a datatype with several constructors, so
+# each constructor's payload becomes a layout of its own. The constraints
+# tag_missing and null_in_nonnullable must then fire.
+
+untagged(datatype: d) if unboxed(datatype: d).

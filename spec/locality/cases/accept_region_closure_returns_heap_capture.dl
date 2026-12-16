@@ -1,0 +1,54 @@
+# D5 rule 4: the type must mark the result `local` when the result can
+# borrow "from an environment that holds a local value". The environment of
+# `get` holds a heap value only, so `get` fits `unit -> bytes` although it
+# is built in a region. Accepted. (reject_region_closure_result_at_plain_type
+# is the same closure over a region value.)
+#
+#   val later : local (unit -> bytes) -> unit         (* Sched.later *)
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val banner = Bytes.copyHeap input
+#         val get = (fn () => banner) at r
+#       in
+#         Sched.later get
+#       end
+#     end
+
+# unit -> bytes
+fntype(id: :unit_to_bytes) {
+  type_result(mark: :plain).
+}
+
+fntype(id: :later_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :later) { declared(type: :later_t). }
+
+# The body of `fn () => banner`.
+fn(id: :get_code) {
+  use_at(type: :unit_to_bytes).
+  value(id: :banner_e) { env_read(). return(). }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+
+  # Bytes.copyHeap copies flat data: the copy holds no part of `input`.
+  value(id: :banner) { heap_alloc(). }
+  value(id: :get) {
+    closure(code: :get_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :banner).
+  }
+  call(id: :c_later) {
+    direct(callee: :later).
+    call_arg(index: 1, value: :get).
+    within(block: :r).
+    tail().
+  }
+}

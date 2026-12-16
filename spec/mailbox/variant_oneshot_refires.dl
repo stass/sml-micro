@@ -1,0 +1,14 @@
+# Broken variant: a registration that fires once is not released when its
+# message is delivered. It becomes idle, as the table alone says, and a
+# second firing of its source is delivered as a second message. This is
+# what the model did before the design said that such a registration "is
+# released when its message is delivered".
+#
+# Loaded after mailbox.dl. It replaces the release rule.
+#
+# Expected: closed_registration_active (the monitor takes in a firing, and
+# delivers, after its one delivery).
+
+replaced(rule: :release).
+
+after_delivery(reg: r, x: 0) if registration(id: r).

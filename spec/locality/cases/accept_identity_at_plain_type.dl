@@ -1,0 +1,18 @@
+# D5 rule 4: "A parameter that the type leaves unmarked receives global
+# values only, so a result that borrows from it is still global." The
+# identity function, here a `fun`, is used at an unmarked function type.
+# Accepted. accept_fn_identity_at_plain_type is the `fn` form.
+#
+#   fun ident x = x
+#   val ys = List.map ident xs          (* ident used at  bytes -> bytes *)
+
+# bytes -> bytes
+fntype(id: :bytes_to_bytes) {
+  type_param(index: 1, mark: :plain).
+  type_result(mark: :plain).
+}
+
+fn(id: :ident) {
+  use_at(type: :bytes_to_bytes).
+  value(id: :x) { param(index: 1, mark: :plain). return(). }
+}

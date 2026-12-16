@@ -1,0 +1,19 @@
+# D5 rule 4: "if its result can borrow from a parameter that the type marks
+# `local` ... the type marks the result `local`." Rejected: the result of
+# `same` borrows from a parameter that the type marks `local`, and the
+# type's result is unmarked, so a caller would take a view of a local value
+# for a global one.
+#
+#   fun same (x : local bytes) = x
+#   (* used at  local bytes -> bytes *)
+
+# local bytes -> bytes
+fntype(id: :view_to_bytes) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+
+fn(id: :same) {
+  use_at(type: :view_to_bytes).
+  value(id: :x) { param(index: 1, mark: :local). return(). }
+}

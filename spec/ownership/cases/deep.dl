@@ -1,0 +1,15 @@
+# Requests, transfers and restarts in depth: two request slots, three process
+# generations (0..2) and three request generations (0..2, then they wrap),
+# with a block quota of two and without loans, so a completed input block
+# stays with its request until the slot's process ends. The test runs this
+# case only when OWNERSHIP_DEEP is set.
+request_slot(id: 0).
+request_slot(id: 1).
+buffer(id: 0).
+buffer(id: 1).
+transfer_records(n: 2).
+proc_gen_max(n: 2).
+req_gen_modulus(n: 3).
+loan_quota(n: 0).
+block_quota(n: 2).
+rx_queue_depth(n: 0).

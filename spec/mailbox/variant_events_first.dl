@@ -1,0 +1,16 @@
+# Broken variant: pending bits again, and receive takes pending events before
+# it looks at the ring.
+#
+# Loaded after mailbox.dl. It replaces the selection rule of "Arrival order".
+#
+# Expected: arrival_order, starved and span_exceeded (a registration that
+# fires again after every delivery keeps a Stop message in the ring for as
+# long as it goes on, cases/stop_overtaken.dl), and oldest_changed (a firing
+# puts an event ahead of a waiting message).
+
+replaced(rule: :pick).
+
+pick(hs:, q1:, q2:, src: :r1) if
+  number_or_none(i: hs), number(i: q1), number_or_none(i: q2).
+pick(hs:, q1: 0, q2:, src: :r2) if number_or_none(i: hs), number(i: q2).
+pick(hs:, q1: 0, q2: 0, src: :ring) if number(i: hs).

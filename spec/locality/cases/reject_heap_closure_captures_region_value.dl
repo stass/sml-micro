@@ -1,0 +1,49 @@
+# D5 rule 2 and verdict table: "A ... heap closure retains a region object.
+# Rejected."
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val k = fn () => Bytes.length tmp        (* a heap closure *)
+#       in
+#         k ()
+#       end
+#     end
+
+# val length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+fn(id: :length) { declared(type: :length_t). }
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) { tail(). }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  value(id: :k) {
+    closure(code: :k_code).
+    heap_alloc().
+    capture(value: :tmp).
+  }
+  call(id: :c_k) {
+    direct(callee: :k_code).
+    call_env(value: :k).
+    within(block: :r).
+    tail().
+  }
+}
+
+# The body of `fn () => Bytes.length tmp`.
+fn(id: :k_code) {
+  value(id: :tmp_e) { env_read(). }
+  call(id: :c_len) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :tmp_e).
+    tail().
+  }
+}

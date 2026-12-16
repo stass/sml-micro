@@ -1,0 +1,12 @@
+# Malformed: an instance of `option` that contains itself through a tuple,
+# without a declared datatype in between. No type expression denotes it:
+# it would be t = (u32 * t) option. Step 1 boxes no instance of `option`,
+# so the type has no finite size and no representation.
+
+product(id: :loop_pair) { field(ord: 0, type: :u32). field(ord: 1, type: :loop). }
+
+datatype(id: :loop) {
+  option().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :loop_pair). }
+}

@@ -1,0 +1,13 @@
+# A valid image: all eight kinds. Directory 32..128, then sections in order,
+# each four-byte aligned, total = 224 with one byte of padding at the end.
+image(id: :valid) {
+  image_header(header_bytes: 32, total_bytes: 224, directory_offset: 32, section_count: 8).
+  record(index: 0, kind: 1, flags: 0, offset: 128, bytes: 22).
+  record(index: 1, kind: 2, flags: 0, offset: 152, bytes: 16).
+  record(index: 2, kind: 3, flags: 0, offset: 168, bytes: 8).
+  record(index: 3, kind: 4, flags: 0, offset: 176, bytes: 6).
+  record(index: 4, kind: 5, flags: 0, offset: 184, bytes: 4).
+  record(index: 5, kind: 6, flags: 0, offset: 188, bytes: 20).
+  record(index: 6, kind: 7, flags: 0, offset: 208, bytes: 12).
+  record(index: 7, kind: 8, flags: 0, offset: 220, bytes: 3).
+}

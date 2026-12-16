@@ -1,0 +1,24 @@
+# Exploration: app :a draws step costs 6 and 16 and app :b 10 and 16 at
+# every step, so that both carry fragments at the same time. No period caps, one process each, host
+# cutoffs at every step boundary.
+# Constants scaled as in README.md ("Scaling").
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 1) {
+  boot().
+  step_cost(fuel: 6).
+  step_cost(fuel: 16).
+}
+app(id: :b, weight: 2, procs: 1) {
+  step_cost(fuel: 10).
+  step_cost(fuel: 16).
+}
+
+allow(event: :cutoff).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).

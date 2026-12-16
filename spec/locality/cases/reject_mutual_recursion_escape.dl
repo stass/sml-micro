@@ -1,0 +1,70 @@
+# D5 rule 3: the summaries of a recursive pair are a fixpoint (see
+# accept_mutual_recursion for the functions). `pong` retains its first
+# parameter and borrows its second only through `ping`. Rejected twice: a
+# region object is passed to the retained parameter, and the result, which
+# borrows from the second argument, leaves the region.
+#
+#   val log : bytes ref
+#
+#   fun ping (keep, pick, n) =
+#     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1)
+#   and pong (keep, pick, n) = ping (keep, pick, n - 1)
+#
+#   fun use (outer : local bytes) =
+#     region r limit 128 in
+#       let val tmp = Bytes.copyIn (r, outer) in pong (tmp, tmp, 3) end
+#     end
+
+fn(id: :ping) {
+  value(id: :ping_keep) { param(index: 1, mark: :plain). }
+  value(id: :ping_pick) { param(index: 2, mark: :plain). }
+  value(id: :ping_log) { store(value: :ping_keep). }
+  call(id: :c_pong) {
+    direct(callee: :pong).
+    call_arg(index: 1, value: :ping_keep).
+    call_arg(index: 2, value: :ping_pick).
+    call_result(value: :ping_rec).
+    tail().
+  }
+  value(id: :ping_rec).
+  value(id: :ping_out) {
+    flow(from: :ping_pick).
+    flow(from: :ping_rec).
+    return().
+  }
+}
+
+fn(id: :pong) {
+  value(id: :pong_keep) { param(index: 1, mark: :plain). }
+  value(id: :pong_pick) { param(index: 2, mark: :plain). }
+  call(id: :c_ping) {
+    direct(callee: :ping).
+    call_arg(index: 1, value: :pong_keep).
+    call_arg(index: 2, value: :pong_pick).
+    call_result(value: :pong_out).
+    tail().
+  }
+  value(id: :pong_out) { return(). }
+}
+
+fn(id: :use) {
+  value(id: :outer) { param(index: 1, mark: :local). }
+  block(id: :r) {
+    tail().
+    block_result(value: :got, out: :res).
+  }
+  value(id: :tmp) {
+    region_alloc(region: :r).
+    within(block: :r).
+  }
+  call(id: :c_use) {
+    direct(callee: :pong).
+    call_arg(index: 1, value: :tmp).
+    call_arg(index: 2, value: :tmp).
+    call_result(value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(). }
+}

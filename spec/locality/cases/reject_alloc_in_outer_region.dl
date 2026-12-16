@@ -1,0 +1,20 @@
+# D5 "Placing an allocation", the innermost rule: "an object placed in an
+# outer region while an inner region is open would sit above the inner mark
+# and be freed with it." This is also how the verdict table's "the reverse
+# cannot be constructed" is enforced.
+#
+#   fun f () =
+#     region outer limit 256 in
+#       region inner limit 64 in
+#         let val a = (1, 2) at outer in #1 a end
+#       end
+#     end
+
+fn(id: :f) {
+  block(id: :outer) { tail(). }
+  block(id: :inner) { within(block: :outer). tail(). }
+  value(id: :a) {
+    region_alloc(region: :outer).
+    within(block: :inner).
+  }
+}

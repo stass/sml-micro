@@ -1,0 +1,11 @@
+# Negative: the directory starts at 40, not 32 (sections moved after it).
+image(id: :dir_off) {
+  image_header(header_bytes: 32, total_bytes: 196, directory_offset: 40, section_count: 7).
+  record(index: 0, kind: 1, flags: 0, offset: 124, bytes: 10).
+  record(index: 1, kind: 2, flags: 0, offset: 136, bytes: 12).
+  record(index: 2, kind: 3, flags: 0, offset: 148, bytes: 4).
+  record(index: 3, kind: 4, flags: 0, offset: 152, bytes: 6).
+  record(index: 4, kind: 5, flags: 0, offset: 160, bytes: 4).
+  record(index: 5, kind: 6, flags: 0, offset: 164, bytes: 20).
+  record(index: 6, kind: 7, flags: 0, offset: 184, bytes: 12).
+}

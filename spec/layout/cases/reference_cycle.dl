@@ -1,0 +1,21 @@
+# datatype tree = Leaf | Node of tree array
+# The array is a managed reference: one slot whatever its elements are.
+# Step 1: "An occurrence under `ref`, an array or a function type is
+# already a reference and makes no cycle", so tree is not recursive.
+
+reference(id: :tree_array).
+
+datatype(id: :tree) {
+  constructor(id: :Leaf, ord: 0).
+  constructor(id: :Node, ord: 1) { arg(ord: 0, type: :tree_array). }
+}
+
+# datatype stream = Stream of unit -> stream
+# The same under a function type. One constructor: the closure reference
+# itself, never null.
+
+reference(id: :stream_fn).
+
+datatype(id: :stream) {
+  constructor(id: :Stream, ord: 0) { arg(ord: 0, type: :stream_fn). }
+}

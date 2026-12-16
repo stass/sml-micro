@@ -1,0 +1,16 @@
+# The smallest world in which every transition of a request can happen and
+# the ABA case fits: one request slot, two transfer records, two blocks, one
+# loan, a block quota of two, two process generations (0 and 1) and three
+# request generations (0..2, then they wrap). The quota is two because the
+# ABA case needs two transfers outstanding at once, and the block of an
+# abandoned transfer counts against the quota. The broken variants run on
+# this case, except the two about the quota (cases/quota.dl).
+request_slot(id: 0).
+buffer(id: 0).
+buffer(id: 1).
+transfer_records(n: 2).
+proc_gen_max(n: 1).
+req_gen_modulus(n: 3).
+loan_quota(n: 1).
+block_quota(n: 2).
+rx_queue_depth(n: 0).

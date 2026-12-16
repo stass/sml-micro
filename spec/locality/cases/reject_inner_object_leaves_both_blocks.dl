@@ -1,0 +1,38 @@
+# D5 rule 5: "The result of a `region` block must not have that block in
+# its provenance. An escape is reported once, at the innermost block that
+# the value would outlive." `b` lives in `inner` and holds `a`, which lives
+# in `outer`, and is the result of both blocks. The specification counts
+# one escape for each block the value borrows from: `inner` is reported at
+# `inner` and removed, and what leaves `outer` still borrows from `outer`
+# (README, open point N3).
+#
+#   fun f (input : local bytes) =
+#     region outer limit 256 in
+#       let val a = Bytes.copyIn (outer, input) in
+#         region inner limit 64 in (a, 1) at inner end
+#       end
+#     end
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :outer) {
+    tail().
+    block_result(value: :x, out: :res).
+  }
+  block(id: :inner) {
+    within(block: :outer).
+    tail().
+    block_result(value: :b, out: :x).
+  }
+  value(id: :a) {
+    region_alloc(region: :outer).
+    within(block: :outer).
+  }
+  value(id: :b) {
+    region_alloc(region: :inner).
+    within(block: :inner).
+    part(part: :a).
+  }
+  value(id: :x).
+  value(id: :res) { return(). }
+}

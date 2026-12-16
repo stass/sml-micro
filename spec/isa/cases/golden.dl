@@ -1,0 +1,14 @@
+# Design 9 "Golden test: sum down from three". Eleven units, 22 bytes.
+program(id: :golden, role: :test) {
+  unit(pc: 0,  value: 0x0100).  # LI r0,3
+  unit(pc: 1,  value: 0x0003).
+  unit(pc: 2,  value: 0x0110).  # LI r1,0
+  unit(pc: 3,  value: 0x0000).
+  unit(pc: 4,  value: 0x0120).  # LI r2,1
+  unit(pc: 5,  value: 0x0001).
+  unit(pc: 6,  value: 0x0310).  # ADD r1,r0
+  unit(pc: 7,  value: 0x0402).  # SUB r0,r2
+  unit(pc: 8,  value: 0x0500).  # JNZ r0,-4
+  unit(pc: 9,  value: 0xFFFC).
+  unit(pc: 10, value: 0x0710).  # HALT r1
+}

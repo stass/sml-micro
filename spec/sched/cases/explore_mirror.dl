@@ -1,0 +1,24 @@
+# Exploration: explore_basic.dl the other way round. App :b (weight 2) draws
+# every step cost at every step; app :a runs MAXSTEP steps only. App :b is
+# first in the first round.
+# Constants scaled as in README.md ("Scaling").
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+carry_max(fuel: 15).
+
+app(id: :a, weight: 1, procs: 1) {
+  step_cost(fuel: 16).
+}
+app(id: :b, weight: 2, procs: 1) {
+  boot().
+  step_cost(fuel: 1).
+  step_cost(fuel: 6).
+  step_cost(fuel: 16).
+}
+
+allow(event: :cutoff).
+host_grant(fuel: 8).
+host_grant(fuel: 16).
+host_grant(fuel: 512).

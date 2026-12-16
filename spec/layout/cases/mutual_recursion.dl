@@ -1,0 +1,12 @@
+# datatype a = Stop | Go of u32 * b
+# and      b = Back of a
+# Both take part in one cycle, so both are boxed (step 1).
+
+datatype(id: :a) {
+  constructor(id: :Stop, ord: 0).
+  constructor(id: :Go, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :b). }
+}
+
+datatype(id: :b) {
+  constructor(id: :Back, ord: 0) { arg(ord: 0, type: :a). }
+}

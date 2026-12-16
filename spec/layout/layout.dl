@@ -1,0 +1,528 @@
+# spec/layout: the representation of datatypes.
+#
+# Normative form of the algorithm in design section 6, "Representation of
+# datatypes" (called "steps 1 to 7" below), with the parts of "Slots",
+# "References and views" and "Object layout" it needs.
+#
+# A slot sequence is written as a string with one letter for each slot:
+#
+#   s   a scalar slot
+#   r   a reference slot that is never null
+#   n   a reference slot that may be null
+#
+# The weak form of a sequence is the sequence with every r replaced by n.
+# It is what the slots become inside a datatype with a tag, where step 4
+# makes every reference slot nullable, and it is the form step 3 compares,
+# because r and n are one kind (reference).
+#
+# The rules below the input section are written without negation of
+# anything they derive, because the representation of a datatype depends on
+# the representation of the datatypes inside it. "Every constructor agrees"
+# is therefore stated as a walk over the constructors in order (`merge`),
+# and "some constructors disagree" independently as a pair of constructors
+# (`mixed`). The constraints at the end tie the two together.
+
+# ---------------------------------------------------------------- bounds
+
+relation bound(id: symbol, n: integer) lone per id.
+
+bound(id: :flat_payload_slots, n: 3).       # step 3: "no payload needs more than three slots"
+bound(id: :object_payload_words, n: 256).   # Object layout: "at most 256 payload words"
+bound(id: :header_words, n: 1).             # Object layout: one header word
+bound(id: :word_bytes, n: 4).               # Slots: 32-bit slots; Object layout: four-byte alignment
+bound(id: :bitmap_word_bits, n: 32).        # Object layout: "bit i mod 32 of bitmap word i div 32"
+bound(id: :bitmap_words, n: 8).             # Object layout: "The largest object needs eight bitmap words"
+
+# Positions 1 .. object_payload_words. Step 4: "The tag is slot 0 and the
+# payload starts at slot 1", so position 1 is the first payload slot.
+relation pos(n: integer).
+
+pos(n: 1).
+pos(n: k + 1) if pos(n: k), bound(id: :object_payload_words, n: b), k < b.
+
+# ---------------------------------------------------------------- vocabulary
+
+relation form(id: symbol).
+
+form(id: :scalar).      # one slot, not a reference
+form(id: :wide).        # a 64-bit integer
+form(id: :view).        # owner reference, bit offset, bit length
+form(id: :reference).   # a managed reference: ref, array, string, closure
+form(id: :product).     # a tuple or a record
+form(id: :datatype).
+
+# Step 2: "a scalar is one slot, a reference one slot, a 64-bit integer two,
+# a view three". References and views: a view is an owner reference, a bit
+# offset and a bit length, in that order.
+relation basic(form: form, slots: string) lone per form.
+
+basic(form: :scalar, slots: "s").
+basic(form: :wide, slots: "ss").
+basic(form: :reference, slots: "r").
+basic(form: :view, slots: "rss").
+
+# Step 4: an unused slot is "zero if scalar and null if reference".
+relation kind(id: symbol, fill: symbol) lone per id.
+
+kind(id: :scalar, fill: :zero).
+kind(id: :reference, fill: :null).
+
+relation letter(id: string, kind: kind, nullable: 0..1) lone per id.
+
+letter(id: "s", kind: :scalar, nullable: 0).
+letter(id: "r", kind: :reference, nullable: 0).
+letter(id: "n", kind: :reference, nullable: 1).
+
+# The four representations of a datatype.
+relation shape(id: symbol).
+
+shape(id: :scalar).     # step 5: two or more constructors, all nullary; the value is the tag
+shape(id: :nullable).   # step 5: option of one non-nullable reference
+shape(id: :flat).       # steps 3 and 4; with one constructor, exactly its payload
+shape(id: :boxed).      # steps 1 and 6
+
+# Types every program has. Step 2 gives `unit` no slot ("`unit` none"; Slots:
+# "`unit` occupies no slot"): here it is the product without a component.
+# A case declares further one-slot scalar types with `scalar`.
+relation builtin(id: symbol, form: form) lone per id.
+
+builtin(id: :u8, form: :scalar).
+builtin(id: :u16, form: :scalar).
+builtin(id: :u32, form: :scalar).
+builtin(id: :i8, form: :scalar).
+builtin(id: :i16, form: :scalar).
+builtin(id: :i32, form: :scalar).
+builtin(id: :u64, form: :wide).
+builtin(id: :i64, form: :wide).
+builtin(id: :bytes, form: :view).
+builtin(id: :unit, form: :product).
+
+# ---------------------------------------------------------------- input
+#
+# A case states the monomorphic type declarations of a program. Abstract
+# types and abbreviations are already replaced by their implementations
+# ("an abstract type is represented as its implementation is"). A `type`
+# column refers to `type`: a component of an undeclared type is a finding.
+
+# A further one-slot type that is not a reference (bool, char, a host handle).
+relation scalar(id: symbol).
+
+# A managed reference type: a ref, an array, a string or a function type.
+# What it refers to is not an input: a reference is one slot whatever it
+# refers to, and step 1 says an occurrence under one "is already a
+# reference and makes no cycle".
+relation reference(id: symbol).
+
+# A tuple or record type and its components, `ord` counting from 0. Slots:
+# "Tuple components are in position order and record fields in sorted label
+# order, so one record type has one layout." The facts state the components
+# in that order: `ord` is the position in the layout. Labels are not an
+# input, so this specification cannot check the order of a record.
+relation product(id: symbol).
+relation field(product: product, ord: integer, type: type) lone per (product, ord).
+
+# A datatype, its constructors, and each constructor's payload components
+# in order. A constructor declared without a payload has no `arg`. Step 7:
+# "Constructors are numbered from zero in declaration order", and `ord` is
+# that number. A constructor has its name in the program (`:SOME`); a case
+# states it inside its datatype's block and its components inside its own.
+relation datatype(id: symbol).
+relation constructor(id: symbol, datatype: datatype, ord: integer)
+  lone per id, lone per (datatype, ord), some per datatype, in datatype(datatype).
+relation arg(ctor: constructor, ord: integer, type: type) lone per (ctor, ord).
+
+# Marks a datatype as an instance of the Basis `option`: constructor 0 is
+# NONE, constructor 1 is SOME of one component.
+relation option(id: datatype).
+
+# ---------------------------------------------------------------- types
+
+relation type(id: symbol, form: form) lone per id.
+
+type(id: t, form: f) if builtin(id: t, form: f).
+type(id: t, form: :scalar) if scalar(id: t).
+type(id: t, form: :reference) if reference(id: t).
+type(id: t, form: :product) if product(id: t).
+type(id: t, form: :datatype) if datatype(id: t).
+
+# Marks a type whose values hold their components in line when nothing
+# boxes it: a product, and an instance of `option`, which step 1 never
+# boxes.
+relation transparent(id: symbol).
+
+transparent(id: p) if product(id: p).
+transparent(id: d) if option(id: d).
+
+# A product and a constructor are both an ordered sequence of components.
+relation owner(id: symbol).
+
+owner(id: p) if type(id: p, form: :product).
+owner(id: c) if constructor(id: c).
+
+relation part(owner: symbol, ord: integer, type: symbol).
+
+part(owner: p, ord: k, type: t) if field(product: p, ord: k, type: t).
+part(owner: c, ord: k, type: t) if arg(ctor: c, ord: k, type: t).
+
+relation arity(owner: symbol, n: integer).
+
+arity(owner: o, n: n) if owner(id: o), n = count { part(owner: o) }.
+
+relation ctor_count(datatype: datatype, n: integer).
+
+ctor_count(datatype: d, n: n) if datatype(id: d), n = count { constructor(datatype: d) }.
+
+# The layout dependency graph: a type depends on the types of its
+# components. Step 1: "A cycle runs through constructor payloads, tuples and
+# records. An occurrence under `ref`, an array or a function type is already
+# a reference and makes no cycle." A reference type has no component here.
+relation inside(outer: symbol, inner: symbol).
+
+inside(outer: p, inner: t) if field(product: p, type: t).
+inside(outer: d, inner: t) if constructor(id: c, datatype: d), arg(ctor: c, type: t).
+
+# ---------------------------------------------------------------- malformed input
+
+# Constructors and types share one name space in the facts.
+forbid name_clash if constructor(id: x), type(id: x).
+
+# Components are numbered 0, 1, 2, ... without a gap.
+forbid component_order if
+  part(owner: o, ord: k), m = count { part(owner: o, ord: j), j < k }, m != k.
+
+forbid constructor_order if
+  constructor(id: c, datatype: d, ord: k),
+  m = count { constructor(datatype: d, ord: j), j < k }, m != k.
+
+relation option_shaped(datatype: datatype).
+
+option_shaped(datatype: d) if
+  ctor_count(datatype: d, n: 2),
+  constructor(id: a, datatype: d, ord: 0), arity(owner: a, n: 0),
+  constructor(id: b, datatype: d, ord: 1), arity(owner: b, n: 1).
+
+forbid malformed_option if option(id: d), not option_shaped(datatype: d).
+
+# A cycle that passes through tuples, records and instances of `option`
+# alone. Step 1 boxes none of these, so the type would have no finite size.
+# No declaration produces such a cycle: a type expression is finite, and
+# only a declared datatype can name itself. Every cycle of a well-formed
+# program therefore passes through a declared datatype, which step 1 boxes.
+relation nests(outer: symbol, inner: symbol).
+
+nests(outer: a, inner: b) if
+  transparent(id: a), inside(outer: a, inner: b), transparent(id: b).
+nests(outer: a, inner: c) if
+  nests(outer: a, inner: b), inside(outer: b, inner: c), transparent(id: c).
+
+forbid infinite_type if nests(outer: p, inner: p).
+
+# ---------------------------------------------------------------- step 1
+#
+# "A datatype that takes part in a recursive cycle is boxed." The cycle is a
+# cycle of `inside`, so it may pass through an instance of `option`, but
+# "An instance of `option` is never boxed by this step. It is represented
+# by the later steps": in `datatype node = Node of u32 * node option` the
+# cycle is node, node option, node; `node` is boxed and `node option` is
+# left to step 5.
+
+relation reaches(from: symbol, to: symbol).
+
+reaches(from: a, to: b) if inside(outer: a, inner: b).
+reaches(from: a, to: c) if reaches(from: a, to: b), inside(outer: b, inner: c).
+
+relation recursive(datatype: datatype).
+
+recursive(datatype: d) if datatype(id: d), reaches(from: d, to: d), not option(id: d).
+
+# ---------------------------------------------------------------- step 2
+#
+# `expand` is the slot sequence of a value of a type wherever it is stored.
+# `seq` is the slot sequence of a product or of a constructor's payload:
+# "a tuple, record or flat datatype contributes its own slots in order, a
+# nested tag slot included".
+
+relation expand(type: symbol, slots: string).
+relation prefix(owner: symbol, n: integer, slots: string).
+relation seq(owner: symbol, slots: string).
+
+expand(type: t, slots: s) if type(id: t, form: f), basic(form: f, slots: s).
+expand(type: t, slots: s) if type(id: t, form: :product), seq(owner: t, slots: s).
+
+# The first n components of a sequence.
+prefix(owner: o, n: 0, slots: "") if owner(id: o).
+prefix(owner: o, n: k + 1, slots: cat(a, s)) if
+  prefix(owner: o, n: k, slots: a), part(owner: o, ord: k, type: t), expand(type: t, slots: s).
+
+seq(owner: o, slots: s) if prefix(owner: o, n: n, slots: s), arity(owner: o, n: n).
+
+# The weak form of a constructor's payload.
+relation weak(ctor: constructor, slots: string).
+
+weak(ctor: c, slots: replace(s, "r", "n")) if constructor(id: c), seq(owner: c, slots: s).
+
+# "A constructor whose payload has no slots counts as nullary": one declared
+# without a payload, and one whose payload is `unit` or another type
+# without a slot.
+relation nullary(ctor: constructor).
+
+nullary(ctor: c) if constructor(id: c), seq(owner: c, slots: "").
+
+# ---------------------------------------------------------------- step 3
+#
+# `merge(d, n, w)`: the first n constructors of the non-recursive datatype d
+# agree on the kind of every slot position they share, and w is the widest
+# of their payloads. A constructor uses the positions 1 to its width, so
+# two payloads agree exactly when one is a prefix of the other. Nothing is
+# reordered.
+
+relation merge(datatype: datatype, n: integer, weak: string).
+
+merge(datatype: d, n: 0, weak: "") if datatype(id: d), not recursive(datatype: d).
+merge(datatype: d, n: k + 1, weak: a) if
+  merge(datatype: d, n: k, weak: a), constructor(id: c, datatype: d, ord: k),
+  weak(ctor: c, slots: b), length(b) <= length(a), substr(a, 1, length(b)) = b.
+merge(datatype: d, n: k + 1, weak: b) if
+  merge(datatype: d, n: k, weak: a), constructor(id: c, datatype: d, ord: k),
+  weak(ctor: c, slots: b), length(b) > length(a), substr(b, 1, length(a)) = a.
+
+# All constructors agree: w is the payload of the datatype.
+relation agreed(datatype: datatype, weak: string).
+
+agreed(datatype: d, weak: w) if merge(datatype: d, n: n, weak: w), ctor_count(datatype: d, n: n).
+
+# "The datatype is flat when no payload needs more than three slots and
+# every slot position holds the same kind under every constructor that
+# uses it."
+relation unboxed(datatype: datatype).
+
+unboxed(datatype: d) if
+  agreed(datatype: d, weak: w), bound(id: :flat_payload_slots, n: b), length(w) <= b.
+
+# The two ways a non-recursive datatype fails step 3, each with its witness.
+relation wide(ctor: constructor, width: integer).
+
+wide(ctor: c, width: n) if
+  constructor(id: c, datatype: d), not recursive(datatype: d),
+  weak(ctor: c, slots: w), n = length(w), bound(id: :flat_payload_slots, n: b), n > b.
+
+relation mixed(datatype: datatype, pos: integer).
+
+mixed(datatype: d, pos: p) if
+  constructor(id: c1, datatype: d, ord: i), constructor(id: c2, datatype: d, ord: j), i < j,
+  not recursive(datatype: d),
+  weak(ctor: c1, slots: a), weak(ctor: c2, slots: b),
+  pos(n: p), p <= length(a), p <= length(b), substr(a, p, 1) != substr(b, p, 1).
+
+# ---------------------------------------------------------------- steps 1 and 6
+
+relation boxed(datatype: datatype, why: symbol).
+
+boxed(datatype: d, why: :recursive) if recursive(datatype: d).
+boxed(datatype: d, why: :wide) if wide(ctor: c), constructor(id: c, datatype: d).
+boxed(datatype: d, why: :mixed) if mixed(datatype: d).
+
+# A boxed value is one reference. It is never null: step 6 gives the
+# nullary constructors image singletons, and step 1 calls `node option` a
+# nullable reference, which step 5 allows only when `node` is a
+# non-nullable one.
+expand(type: d, slots: "r") if boxed(datatype: d).
+
+# ---------------------------------------------------------------- steps 4 and 5
+
+# Step 5: "`option` of a type represented as one non-nullable reference is
+# a nullable reference. Only `option` is treated this way: a user datatype
+# of the same form is a tag and a reference, and so is `option` of a
+# nullable reference."
+relation niche(datatype: datatype).
+
+niche(datatype: d) if
+  option(id: d), unboxed(datatype: d),
+  constructor(id: c, datatype: d, ord: 1), seq(owner: c, slots: "r").
+
+# Step 4: "A flat datatype is a tag slot followed by as many payload slots
+# as its widest constructor. [...] A datatype with one constructor has no
+# tag slot: it is represented exactly as its payload, nullability included,
+# and occupies no slot when that constructor is nullary."
+relation tagged(datatype: datatype).
+
+tagged(datatype: d) if
+  unboxed(datatype: d), ctor_count(datatype: d, n: n), n >= 2, not option(id: d).
+tagged(datatype: d) if
+  unboxed(datatype: d), option(id: d),
+  constructor(id: c, datatype: d, ord: 1), seq(owner: c, slots: s), s != "r".
+
+relation untagged(datatype: datatype).
+
+untagged(datatype: d) if unboxed(datatype: d), ctor_count(datatype: d, n: 1).
+
+# The slots of an unboxed datatype as a component of something else.
+# With a tag: the tag, a scalar, then the payload with every reference
+# nullable ("the collector treats reference slots of a flat datatype as
+# nullable"). With one constructor: exactly the constructor's slots.
+expand(type: d, slots: cat("s", w)) if tagged(datatype: d), agreed(datatype: d, weak: w).
+expand(type: d, slots: "n") if niche(datatype: d).
+expand(type: d, slots: s) if
+  untagged(datatype: d), constructor(id: c, datatype: d), seq(owner: c, slots: s).
+
+# ---------------------------------------------------------------- results
+
+# The representation of each datatype. Step 5: "A datatype with two or more
+# constructors, all nullary, is a scalar": it has a tag (two or more
+# constructors) and no payload slot (every constructor is nullary).
+relation repr(datatype: datatype, shape: shape).
+
+repr(datatype: d, shape: :boxed) if boxed(datatype: d).
+repr(datatype: d, shape: :nullable) if niche(datatype: d).
+repr(datatype: d, shape: :scalar) if tagged(datatype: d), agreed(datatype: d, weak: "").
+repr(datatype: d, shape: :flat) if tagged(datatype: d), agreed(datatype: d, weak: w), w != "".
+repr(datatype: d, shape: :flat) if untagged(datatype: d).
+
+# Step 2 for each constructor: its expanded payload.
+relation expansion(ctor: constructor, slots: string).
+
+expansion(ctor: c, slots: s) if constructor(id: c), seq(owner: c, slots: s).
+
+# Step 4: the layout of a datatype that is not boxed. `tag` is 1 when slot 0
+# is a tag; `width` is the number of payload slots, which are the positions
+# 1 to width; `kinds` has one letter for each payload slot.
+relation layout(datatype: datatype, tag: 0..1, width: integer, kinds: string).
+
+layout(datatype: d, tag: 1, width: length(w), kinds: w) if
+  tagged(datatype: d), agreed(datatype: d, weak: w).
+layout(datatype: d, tag: 0, width: 1, kinds: "n") if niche(datatype: d).
+layout(datatype: d, tag: 0, width: length(s), kinds: s) if
+  untagged(datatype: d), constructor(id: c, datatype: d), seq(owner: c, slots: s).
+
+relation slot(datatype: datatype, pos: integer, kind: kind, nullable: 0..1).
+
+slot(datatype: d, pos: p, kind: k, nullable: z) if
+  layout(datatype: d, kinds: s), pos(n: p), p <= length(s),
+  l = substr(s, p, 1), letter(id: l, kind: k, nullable: z).
+
+# Step 4: "Constructing a value writes every slot: slots a constructor does
+# not use are zero if scalar and null if reference."
+relation inactive(ctor: constructor, pos: integer, fill: symbol).
+
+inactive(ctor: c, pos: p, fill: f) if
+  slot(datatype: d, pos: p, kind: k), kind(id: k, fill: f),
+  constructor(id: c, datatype: d), expansion(ctor: c, slots: t), p > length(t).
+
+# Step 7: "Constructors are numbered from zero in declaration order. That
+# number is the tag of a flat datatype, the value of a scalar one and the
+# tag in the shape of a boxed one." `role` says which of the three. A
+# datatype without a tag slot (one constructor, or the nullable reference
+# of step 5) stores no number and has no row.
+relation role(id: symbol).
+
+role(id: :tag).      # slot 0 of a flat datatype
+role(id: :value).    # the one slot of a scalar datatype
+role(id: :shape).    # the tag of the constructor's shape table entry
+
+relation tag(ctor: constructor, datatype: datatype, value: integer, role: role)
+  lone per ctor, lone per (datatype, value).
+
+tag(ctor: c, datatype: d, value: k, role: :tag) if
+  repr(datatype: d, shape: :flat), tagged(datatype: d), constructor(id: c, datatype: d, ord: k).
+tag(ctor: c, datatype: d, value: k, role: :value) if
+  repr(datatype: d, shape: :scalar), constructor(id: c, datatype: d, ord: k).
+tag(ctor: c, datatype: d, value: k, role: :shape) if
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d, ord: k).
+
+# Step 6 and Object layout: the object of each constructor of a boxed
+# datatype. The tag is in the shape table entry, not in the payload, so the
+# payload words are the constructor's expanded slots. A nullary constructor
+# is an image singleton.
+relation box(ctor: constructor, words: integer, bytes: integer).
+
+box(ctor: c, words: n, bytes: (h + n) * z) if
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d),
+  expansion(ctor: c, slots: s), n = length(s), n > 0,
+  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
+
+relation singleton(ctor: constructor).
+
+singleton(ctor: c) if
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c).
+
+# Object layout: "The bitmap has one bit per payload word, bit i mod 32 of
+# bitmap word i div 32, set where that word holds a reference." Payload
+# words are numbered from 0 here: 256 words fit in eight bitmap words only
+# then. Payload word i holds the slot at position i + 1.
+#
+# The payload words that hold a reference ...
+relation box_ref(ctor: constructor, word: integer).
+
+box_ref(ctor: c, word: p - 1) if
+  box(ctor: c), expansion(ctor: c, slots: s), pos(n: p), p <= length(s),
+  l = substr(s, p, 1), letter(id: l, kind: :reference).
+
+# ... the number of bitmap words of the shape, one bit for each payload
+# word ...
+relation bitmap_length(ctor: constructor, n: integer).
+
+bitmap_length(ctor: c, n: (w + z - 1) / z) if
+  box(ctor: c, words: w), bound(id: :bitmap_word_bits, n: z).
+
+# ... and each bitmap word as an integer.
+relation bitmap_index(n: integer).
+
+bitmap_index(n: 0).
+bitmap_index(n: k + 1) if bitmap_index(n: k), bound(id: :bitmap_words, n: b), k + 1 < b.
+
+relation ref_bit(ctor: constructor, word: integer, index: integer, bit: integer).
+
+ref_bit(ctor: c, word: i, index: i / z, bit: shl(1, i mod z)) if
+  box_ref(ctor: c, word: i), bound(id: :bitmap_word_bits, n: z).
+
+relation bitmap(ctor: constructor, index: integer, bits: integer).
+
+bitmap(ctor: c, index: k, bits: b) if
+  bitmap_length(ctor: c, n: n), bitmap_index(n: k), k < n,
+  b = sum(x) { ref_bit(ctor: c, index: k, bit: x) }.
+
+# Section 12, Messages: "A message whose representation holds no reference
+# (section 6) is received into slots and allocates nothing." A type is
+# scalar-only when its representation has no reference slot. A boxed
+# datatype is a reference, so it is not scalar-only whatever its payload
+# holds.
+relation scalar_only(type: type).
+
+scalar_only(type: t) if expand(type: t, slots: s), index(s, "r") = 0, index(s, "n") = 0.
+
+# ---------------------------------------------------------------- consistency
+
+# Steps 1 to 6 give every datatype exactly one representation.
+forbid no_representation if datatype(id: d), not repr(datatype: d).
+forbid two_representations if repr(datatype: d, shape: a), repr(datatype: d, shape: b), a < b.
+
+# Step 3: a slot position of a datatype that is not boxed has one kind
+# under every constructor that uses it.
+forbid position_of_two_kinds if
+  slot(datatype: d, pos: p, kind: k), constructor(id: c, datatype: d),
+  expansion(ctor: c, slots: t), p <= length(t),
+  l = substr(t, p, 1), letter(id: l, kind: j), j != k.
+
+# Step 3: no payload of a datatype that is not boxed has more than three slots.
+forbid flat_too_wide if
+  layout(datatype: d, width: w), bound(id: :flat_payload_slots, n: b), w > b.
+
+# Step 4: only a datatype with one constructor, or the option of step 5,
+# has no tag.
+forbid tag_missing if
+  layout(datatype: d, tag: 0), ctor_count(datatype: d, n: n), n >= 2,
+  not repr(datatype: d, shape: :nullable).
+
+# References and views: "Null appears only in slots declared nullable."
+forbid null_in_nonnullable if
+  inactive(ctor: c, pos: p, fill: :null), constructor(id: c, datatype: d),
+  slot(datatype: d, pos: p, nullable: 0).
+
+# Object layout: "A heap object has at most 256 payload words"; a larger
+# object of static size is rejected at compile time.
+forbid object_too_large if
+  box(ctor: c, words: w), bound(id: :object_payload_words, n: b), w > b.
+
+# Object layout: "The largest object needs eight bitmap words."
+forbid bitmap_too_long if
+  bitmap_length(ctor: c, n: n), bound(id: :bitmap_words, n: b), n > b.

@@ -1,0 +1,46 @@
+# D5 rule 3: "The result of a call has the provenances of the arguments in
+# the borrow set, where the environment stands for what the called closure
+# captured ... So a call of `(fn () => banner) at r` with a global `banner`
+# gives a global result." `get` belongs to `r`, but what it captured does
+# not, so the result of `get ()` may leave the block. Accepted.
+#
+#   fun f (input : local bytes) =
+#     region r limit 64 in
+#       let
+#         val banner = Bytes.copyHeap input
+#         val get = (fn () => banner) at r
+#       in
+#         get ()
+#       end
+#     end
+
+# The body of `fn () => banner`.
+fn(id: :get_code) {
+  value(id: :banner_e) { env_read(). return(). }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :local). }
+  block(id: :r) {
+    tail().
+    block_result(value: :got, out: :res).
+  }
+
+  # Bytes.copyHeap copies flat data: the copy holds no part of `input`.
+  value(id: :banner) { heap_alloc(). }
+  value(id: :get) {
+    closure(code: :get_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :banner).
+  }
+  call(id: :c_get) {
+    direct(callee: :get_code).
+    call_env(value: :get).
+    call_result(value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(). }
+}

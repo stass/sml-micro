@@ -1,0 +1,8 @@
+# datatype level = Low | Mid | High
+# Step 5: only nullary constructors, so the value is one scalar.
+
+datatype(id: :level) {
+  constructor(id: :Low, ord: 0).
+  constructor(id: :Mid, ord: 1).
+  constructor(id: :High, ord: 2).
+}

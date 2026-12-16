@@ -1,0 +1,4 @@
+# Malformed: a record that contains itself without a declared datatype in
+# between. No type expression denotes it.
+
+product(id: :knot) { field(ord: 0, type: :u32). field(ord: 1, type: :knot). }

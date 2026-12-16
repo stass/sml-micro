@@ -1,0 +1,21 @@
+# D5 rule 4: "A function may be used at a function type only when ... it
+# retains no parameter that the type marks local." Rule 8 applies the same
+# test when a signature is ascribed. Rejected: `stash` retains its
+# parameter and is used where a function that does not is expected.
+#
+#   val last : bytes ref                              (* a heap ref *)
+#   fun stash x = last := x
+#   val each : (local bytes -> unit) -> unit          (* Frames.each *)
+#   val () = Frames.each stash
+
+# local bytes -> unit
+fntype(id: :view_to_unit) {
+  type_param(index: 1, mark: :local).
+  type_result(mark: :plain).
+}
+
+fn(id: :stash) {
+  use_at(type: :view_to_unit).
+  value(id: :x) { param(index: 1, mark: :plain). }
+  value(id: :last) { store(value: :x). }
+}

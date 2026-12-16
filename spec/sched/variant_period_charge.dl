@@ -1,0 +1,15 @@
+# @replaces period
+#
+# Broken variant: the rule of an earlier text. A saved turn that crosses
+# a period boundary is charged to the new period: its credit, cut to the cap
+# if larger, is taken out of the new allowance. An uncut turn that straddles
+# the same boundary is not charged, so the allowance left for the period
+# depends on where the host cut: with a cap of 144 and a boundary inside the
+# first 128-unit turn, the app is next offered 128, and 126 if the host cut
+# the turn with 18 left.
+#
+# Fires: period_cut_invariance, period_conservation.
+
+crosses(app: me, d: dx, cr:, nd: dx + cr - n, nal: cx - n, ncr: n) if
+  allow(event: :period), reach(ph: :host, me:, dx:, cr:), cr > 0,
+  conf(app: me, cap: cx), n = min(cr, cx).

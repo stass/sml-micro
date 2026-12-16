@@ -1,0 +1,7 @@
+# datatype list = Nil | Cons of u32 * list
+# Object layout: "A list cell with one scalar and one link occupies 12 bytes."
+
+datatype(id: :list) {
+  constructor(id: :Nil, ord: 0).
+  constructor(id: :Cons, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :list). }
+}

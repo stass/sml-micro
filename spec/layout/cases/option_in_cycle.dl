@@ -1,0 +1,36 @@
+# Instances of `option` on a recursive cycle. Step 1 never boxes them; the
+# later steps represent them like any other datatype.
+
+# datatype queue = Queue of u32 * (queue * u32) option
+# queue is boxed. `(queue * u32) option` is flat: tag, reference, scalar.
+# It contributes three slots to Queue, the reference now nullable.
+
+product(id: :queue_pair) { field(ord: 0, type: :queue). field(ord: 1, type: :u32). }
+
+datatype(id: :queue_pair_option) {
+  option().
+  constructor(id: :NONE_q, ord: 0).
+  constructor(id: :SOME_q, ord: 1) { arg(ord: 0, type: :queue_pair). }
+}
+
+datatype(id: :queue) {
+  constructor(id: :Queue, ord: 0) {
+    arg(ord: 0, type: :u32). arg(ord: 1, type: :queue_pair_option).
+  }
+}
+
+# datatype chunk = Chunk of (chunk * bytes) option
+# chunk is boxed by step 1. SOME of `(chunk * bytes) option` has four
+# slots, so step 6 boxes the option: not step 1, and for another reason.
+
+product(id: :chunk_pair) { field(ord: 0, type: :chunk). field(ord: 1, type: :bytes). }
+
+datatype(id: :chunk_pair_option) {
+  option().
+  constructor(id: :NONE_c, ord: 0).
+  constructor(id: :SOME_c, ord: 1) { arg(ord: 0, type: :chunk_pair). }
+}
+
+datatype(id: :chunk) {
+  constructor(id: :Chunk, ord: 0) { arg(ord: 0, type: :chunk_pair_option). }
+}

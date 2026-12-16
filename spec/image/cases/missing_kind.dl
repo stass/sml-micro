@@ -1,0 +1,10 @@
+# Negative: kind 5 (message schemas) has no record.
+image(id: :missing_kind) {
+  image_header(header_bytes: 32, total_bytes: 188, directory_offset: 32, section_count: 6).
+  record(index: 0, kind: 1, flags: 0, offset: 116, bytes: 10).
+  record(index: 1, kind: 2, flags: 0, offset: 128, bytes: 12).
+  record(index: 2, kind: 3, flags: 0, offset: 140, bytes: 4).
+  record(index: 3, kind: 4, flags: 0, offset: 144, bytes: 6).
+  record(index: 4, kind: 6, flags: 0, offset: 156, bytes: 20).
+  record(index: 5, kind: 7, flags: 0, offset: 176, bytes: 12).
+}

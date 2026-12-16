@@ -1,0 +1,15 @@
+# Broken variant: a completed input block does not count against the app's
+# block quota. The engine counts only a writer's block, the block of a
+# transfer whose request is submitted, and owned blocks. A process can then
+# complete an input request, leave it unobserved and take an owned block, and
+# holds more blocks than its quota.
+# Expected: over_quota.
+#
+# Replaces the rule of `charged` in ownership.dl (13 "Requests and
+# transfers": "The block counts against the app's quota from submission until
+# then").
+
+replaced(rule: :charge).
+
+charged(o: :held).
+charged(o: :owned).

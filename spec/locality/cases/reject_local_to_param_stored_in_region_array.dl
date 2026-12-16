@@ -1,0 +1,44 @@
+# D5 rule 6 with an unmarked parameter: "A mutable field ... holds global
+# values only, wherever the object lives." `put` stores `x` into an array
+# that may live in a region. "Storing into the heap or into any mutable
+# field" needs a global value, `x` has an open origin only, so the store is
+# allowed and `put` retains `x`. Rejected at the call: it would leave an
+# element of `slots` dangling when `inner` exits.
+#
+#   fun put (slots : local bytes array, x) = Array.update (slots, 0, x)
+#
+#   fun g (input : bytes) =
+#     region outer limit 256 in
+#       let val slots = Array.newIn (outer, 4, input) in
+#         region inner limit 64 in
+#           put (slots, Bytes.copyIn (inner, input))
+#         end
+#       end
+#     end
+
+fn(id: :put) {
+  value(id: :arr) { param(index: 1, mark: :local). store(value: :x). }
+  value(id: :x) { param(index: 2, mark: :plain). }
+}
+
+fn(id: :g) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :outer) { tail(). }
+  block(id: :inner) { within(block: :outer). tail(). }
+  value(id: :slots) {
+    region_alloc(region: :outer).
+    within(block: :outer).
+    store(value: :input).
+  }
+  value(id: :tmp) {
+    region_alloc(region: :inner).
+    within(block: :inner).
+  }
+  call(id: :c_put) {
+    direct(callee: :put).
+    call_arg(index: 1, value: :slots).
+    call_arg(index: 2, value: :tmp).
+    within(block: :inner).
+    tail().
+  }
+}

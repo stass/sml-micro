@@ -1,0 +1,8 @@
+# Positive: a forward jump to a valid instruction after an unconditional jump.
+# JMP +0 at 0 targets 2; JMP -2 at 2 targets 2 (loop on itself).
+program(id: :jmps, role: :test) {
+  unit(pc: 0, value: 0x0600).  # JMP +0
+  unit(pc: 1, value: 0x0000).
+  unit(pc: 2, value: 0x0600).  # JMP -2
+  unit(pc: 3, value: 0xFFFE).
+}

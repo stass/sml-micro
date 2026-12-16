@@ -1,0 +1,46 @@
+# D5 rule 2 with a recursive closure: "If it may [retain something from the
+# environment], every capture must be global wherever the closure is built",
+# and by rule 3 a recursive closure counts itself among its captures. `loop`
+# stores a captured heap value into a captured heap ref, which is harmless,
+# but the environment is one origin and `loop` itself is in it, and `loop`
+# belongs to `r`. Rejected: a recursive region closure may retain nothing
+# from its environment (README, open point N2).
+#
+#   fun f (cell : bytes ref, banner : bytes) =
+#     region r limit 64 in
+#       let val rec loop = (fn n => (cell := banner;
+#                                    if n = 0 then () else loop (n - 1))) at r
+#       in loop 3 end
+#     end
+
+# The body of the `fn` expression. `n` is a scalar.
+fn(id: :loop_code) {
+  value(id: :cell_e) { env_read(). store(value: :banner_e). }
+  value(id: :banner_e) { env_read(). }
+  value(id: :self_e) { env_read(). }
+  call(id: :c_self) {
+    direct(callee: :loop_code).
+    call_env(value: :self_e).
+    tail().
+  }
+}
+
+fn(id: :f) {
+  value(id: :cell) { param(index: 1, mark: :plain). }
+  value(id: :banner) { param(index: 2, mark: :plain). }
+  block(id: :r) { tail(). }
+  value(id: :loop) {
+    closure(code: :loop_code).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(value: :cell).
+    capture(value: :banner).
+    capture(value: :loop).
+  }
+  call(id: :c_loop) {
+    direct(callee: :loop_code).
+    call_env(value: :loop).
+    within(block: :r).
+    tail().
+  }
+}

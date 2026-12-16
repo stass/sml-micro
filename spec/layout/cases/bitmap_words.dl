@@ -1,0 +1,23 @@
+# datatype big = Big of u32 ref * w32 * u32 ref * u32 * u32 ref
+# where w32 is a tuple of 32 scalar slots. An object of 36 payload words:
+# its reference bitmap has two words. Payload words count from 0; word i is
+# bit i mod 32 of bitmap word i div 32 (Object layout). The references are
+# words 0, 33 and 35: bitmap word 0 is 1, bitmap word 1 is 2 + 8 = 10.
+
+reference(id: :u32_ref).
+
+product(id: :w8) {
+  field(ord: 0, type: :u64). field(ord: 1, type: :u64).
+  field(ord: 2, type: :u64). field(ord: 3, type: :u64).
+}
+product(id: :w32) {
+  field(ord: 0, type: :w8). field(ord: 1, type: :w8).
+  field(ord: 2, type: :w8). field(ord: 3, type: :w8).
+}
+
+datatype(id: :big) {
+  constructor(id: :Big, ord: 0) {
+    arg(ord: 0, type: :u32_ref). arg(ord: 1, type: :w32). arg(ord: 2, type: :u32_ref).
+    arg(ord: 3, type: :u32). arg(ord: 4, type: :u32_ref).
+  }
+}
