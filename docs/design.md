@@ -1668,6 +1668,7 @@ Made by the project owner on 15 December 2026.
 - The first release is numbered 0.1. Third-party OCaml packages of good quality may be used. Source files end in `.smlm` and images in `.smlb`.
 - Accepted as limits of 0.1: processes are spawned only from declared classes with fixed sizes and slot counts, because the arenas are static; top-level bindings are constants, and a per-process instance of module state is designed only if ported code needs it.
 - Binary data (gate G9): the operands of a bit builder may be any expression; a size uses `+`, `-`, `*`, `div` and `mod` on `int`; a builder reaches a region only through a build function, so `at` does not apply to a bit builder.
+- Interpreter slice (gate G1): an instruction's row enters the opcode table in the change that implements its step, so an unimplemented instruction is refused at admission and never reaches the interpreter; pausing at every step boundary is a schedule of quanta that every interpreter suite runs, not a build option.
 - The measured targets of section 16 bind the bare-metal build. The Zephyr build passes the functional gates and has its figures reported beside the bare-metal ones.
 
 ### Open questions

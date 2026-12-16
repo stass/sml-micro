@@ -22,7 +22,7 @@ Plan 0.5 follows the third external review, which approved starting M0, and M1 o
 5. **One source of truth.** The instruction table, the image layout and every other exact table are Strata facts. Generators and tests read them. Nothing is typed twice.
 6. **The oracle comes before the optimizer.** The reference evaluator gains each language feature before the compiler does, so every compiled feature arrives with a differential test.
 7. **Vertical slices.** Each language feature lands as parser, typing, evaluator, lowering, VM support and tests, in that order, inside one milestone.
-8. **Stress modes from the start.** Pausing at every step boundary and collecting at every reservation are build options of the first interpreter and the first collector.
+8. **Stress modes from the start.** Every interpreter suite also runs under the single-step schedule, in which each call is granted exactly the fuel the previous call reported as needed, so the interpreter pauses at every step boundary with nothing to build for it. Collecting at every reservation is a build option of the first collector.
 9. **Evidence from the board, early and repeated.** `make board` exists from the first board checkpoint and gains tests at every later one. The release milestone repeats measurements; it does not make them for the first time.
 
 ## 2 Repository and toolchain
@@ -138,10 +138,10 @@ M1 is interpreter-level only. Nothing in it needs the engine.
 
 | ID | Item | Size |
 |---|---|---|
-| M1.1 | Checked code-unit decoder. The instruction-start map is built by one sequential pass that ignores control flow; edges and fall-through are checked in a second pass. Reserved bits, the `WIDE` prefix rules, operand spans, `HALT` policy (design §9, §10). | M |
-| M1.2 | Interpreter loop for the sixteen instructions: slot frame, fuel charged before commit, a step runs only if its cost fits the quantum, saved and resumed state, `YIELD`, the region mark stack for `ENTER` and `LEAVE`, `GET8` on a test view. Include the pause-at-every-step build option. | L |
+| M1.1 | Checked code-unit decoder. It takes a function's code units, slot count and role, and returns admitted code or one refusal, a rule and a PC, by the admission rules of the G1 note. The instruction-start map is built by one sequential pass that ignores control flow; edges and fall-through are checked in a second pass. Reserved bits, the `WIDE` prefix rules, operand spans, `HALT` policy (design §9, §10). | M |
+| M1.2 | Interpreter loop for the sixteen instructions: slot frame, fuel charged before commit, a step runs only if its cost fits the quantum, saved and resumed state, `YIELD`, the region mark stack for `ENTER` and `LEAVE`, `GET8` on the one test byte object of the G1 note. Split before work starts, and not by subsets of the sixteen instructions: the interpreter has a step for every row of the table, and a row enters the table in the change that implements its step. | L |
 | M1.3 | `smlmc asm` and `smlmc dis` generated from `spec/isa`. Text to units to text must round-trip. | S |
-| M1.4 | Tests: the golden trace at every quantum from 1 to 16 (all its steps cost one); a quantum smaller than the pending step leaves the state unchanged and reports the fuel needed; random straight-line and loop programs under random quantum schedules, compared on equal committed prefixes by fuel spent and instructions committed, not by waiting for termination; progress under any schedule that eventually funds the pending step; fault and `YIELD` boundaries. Run under ASan and UBSan. | S |
+| M1.4 | Tests: the golden trace at every quantum from 1 to 16 (all its steps cost one); a quantum smaller than the pending step leaves the state unchanged and reports the fuel needed; random straight-line and loop programs under random quantum schedules, compared on equal committed prefixes by fuel spent and instructions committed, not by waiting for termination; progress under any schedule that eventually funds the pending step; fault and `YIELD` boundaries. Every test also runs under the single-step schedule. Run under ASan and UBSan. | S |
 | M1.5 | Fuzz harness for the decoder and verifier with malformed code. | S |
 
 ### M2 · Engine, scheduler, hosts
