@@ -234,8 +234,9 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   ownership, failure paths, interfaces, verification) before impl; open
   interface -> its gate note first. Design revision / gate note: Opus
   design subagent (`high`; `xhigh` complicated/critical; `max`
-  exceptional), then Astra review (read-only, explicit security pass);
-  CRITICAL + HIGH fixed before impl.
+  exceptional; Fable only for very critical + complex designs), then
+  Astra review (read-only, explicit security pass); CRITICAL + HIGH fixed
+  before impl.
 * **Design level, not impl detail.** Design + gate notes state contracts,
   invariants, ownership, failure paths, interfaces between gates, stated
   costs. No code-like listings, step-by-step algorithms, field widths no
@@ -262,12 +263,19 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   previous draft/stopgap, free from a tool, or "matching" something =
   suspect: re-derive or drop. Reviews ask of each costly mechanism: "what
   if we did not need this?"
+* **Familiar only where true.** Construct/API taking an SML or Erlang name
+  (`receive`, `spawn`, monitor, `ref`, exceptions) behaves as that name
+  promises to its programmer: what they'd try works or is refused w/ clear
+  diagnostic. Model differs -> own name + shape. Design + drift reviews ask
+  of each familiar surface: "what does this promise that it does not do?"
 * **No wasted work, by design.** Design states cost of common operations
   (copies, allocations, passes, instructions + fuel, recomputation) vs
   least needed. Work done once (verified section, resolved name, parsed
   header kept); no early flatten/copy; isolation-required copy stated
   where it happens. Each stated cost has a **counting test** (host/QEMU;
   counts copies/allocations/instructions; fails above figure; in gate).
+  Design, code + drift reviews ask of each common path: "how many copies,
+  allocations, passes does this take; least it could take?"
 * **Checks stay few and earn their place.** Derive, don't declare. Each
   rule names the failure it prevents; rule only its own test needs ->
   delete; unbuilt feature gets none. Authority = allow-list. Fix finding
@@ -282,9 +290,10 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   use the mechanism design gives; missing -> bring q to design (to me if
   architectural). Every instruction + img section declared in `spec/isa` /
   `spec/image`; undeclared = doesn't exist. **Drift review** ~daily of
-  active landing or ~15 landings: Fable pass over diff since last: new
-  concepts, duplicates/contradictions of design, deletable, checks added +
-  failure each prevents -> to me as conform / generalize / delete.
+  active landing or ~15 landings: Opus (`high`) pass over diff since last:
+  new concepts, duplicates/contradictions of design, deletable, checks
+  added + failure each prevents, subcommands/options/public functions
+  added + job each serves -> to me as conform / generalize / delete.
 * **Common path first; long tail -> tracker.** Build what the milestone's
   cases need; rare failure modes, in-place recovery, hostile-program
   protection beyond design = items, not designed now; prefer existing
@@ -541,14 +550,17 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   affected suites.
 * **Simplicity review** at each milestone exit + before any large new
   mechanism (instruction family, img section, protocol, scheduler feature,
-  spec relation family, process kind): Fable (`high`) + Astra (`high`,
+  spec relation family, process kind): Opus (`high`) + Astra (`high`,
   read-only) on design + planned/landed code, not our conclusions. Ask:
   makes sense? what to cut / make simpler, more elegant, more efficient?
   Act on cuts; forks -> "Consult before asking".
 * **External review** for designs + complex changes, after internal
   reviews pass, once per milestone (design revision / gate note ready to
   implement, large branch ready to land). Batch related; skip small or
-  doc-only.
+  doc-only. Not per review round. Gate still w/ CRITICAL/HIGH after its
+  second external round -> no third round: simplicity review, then to me
+  w/ remaining findings split: blocks next milestone / tracker until
+  built.
   - `codex exec -m gpt-6.3-astra -c 'model_reasoning_effort="max"' -s read-only -C <repo> --skip-git-repo-check --color never -o <out.md> "<prompt>" < /dev/null`,
     w/ explicit security pass; docs + code, not our conclusions.
   - W/o `< /dev/null` hangs on stdin. Full design review takes many
