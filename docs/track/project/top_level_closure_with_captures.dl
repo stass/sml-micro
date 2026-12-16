@@ -1,13 +1,14 @@
 item(id: :top_level_closure_with_captures, title: "May a top-level value hold a closure with captured values?", severity: :low) {
-  tag(name: :question).
-  asks(question: "Should 0.1 refuse a top-level value holding a function that captured values of an enclosing function (val smooth = makeFilter 3), with a diagnostic proposing a top-level fun over top-level values? Recommended: yes, refuse; revisit when ported code needs it.").
   body(text: """
-    Design section 4 (refusal table) and section 20 (open question 2). Writing such a closure into
-    the image as a constant needs the instance types of the enclosing polymorphic function, which
-    the evaluator does not track, and a copy of the function's code per value (the function
-    specialized to its captured constants); or a host run of the compiled initializer, the
-    rejected alternative of section 8. A function with an empty environment is accepted either way.
-    The answer parks only this refusal: M4.10 and the rest of M5 do not depend on it. It is a new
-    rejection, so the owner decides (CLAUDE.md, Language scope).
+    Design section 4 (refusal table). Writing such a closure into the image as a constant needs the
+    instance types of the enclosing polymorphic function, which the evaluator does not track, and a
+    copy of the function's code per value (the function specialized to its captured constants); or
+    a host run of the compiled initializer, the rejected alternative of section 8. A function with
+    an empty environment is accepted either way.
+    Owner's answer (16 December 2026): "Sure" to refusing it in 0.1, with a diagnostic proposing a
+    top-level fun over top-level values; revisited when ported code needs it. Recorded in design
+    section 20, Decisions recorded. The refusal's negative test is listed in
+    build_time_evaluation_refusals (M5).
     """).
+  closed(as: :done, note: "Owner: refuse top-level closures with captured values in 0.1 (design sections 4 and 20).").
 }
