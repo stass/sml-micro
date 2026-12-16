@@ -1,0 +1,12 @@
+item(id: :runtime_fuel_unit_type, title: "Fuel has no unit type yet; the first interface that charges it must add one", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    runtime/src/units.h types code units, words and function IDs; docs/c-style.md ("Values that
+    must not be mixed") says fuel gets its type with the first interface that charges it. No
+    runtime interface carries fuel today. The interpreter loop (plan item M1.2c) adds the first
+    fuel arguments and results: it adds smlm_fuel_t to units.h, of the width the design gives
+    fuel, a checked conversion wherever fuel is formed from a cost and a count, and a
+    negative compile seed passing a byte count or a code-unit count where fuel is expected.
+    Raised by the review of the unit types (runtime_count_unit_types).
+    """).
+}

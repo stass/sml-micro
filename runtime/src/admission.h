@@ -29,6 +29,7 @@
 
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "units.h"
 
 /*
  * How the caller will use the code.  Test-only instructions (HALT) are
@@ -102,24 +103,28 @@ struct smlm_refusal {
 		struct {
 			smlm_image_form_rule_t	 rule;
 			bool			 names_function;
-			uint32_t		 function;
+			smlm_function_id_t	 function;
 		} form;
 		/* kind SMLM_REFUSAL_INSTRUCTION */
 		struct {
 			smlm_isa_reason_t	 rule;
-			uint32_t		 function;
-			uint32_t		 pc;
+			smlm_function_id_t	 function;
+			smlm_code_units_t	 pc;
 		} instruction;
 	};
 };
 
-/* A function of admitted code, from its word in the function table. */
+/*
+ * A function of admitted code, from its word in the function table: the PC
+ * of its first code unit, the PC just past its last code unit, and its last
+ * slot (its frame is slots 0 to last_slot).
+ */
 typedef struct smlm_function smlm_function_t;
 
 struct smlm_function {
-	uint32_t	entry;		/* the PC of its first code unit */
-	uint32_t	end;		/* the PC just past its last code unit */
-	uint32_t	last_slot;	/* its frame is slots 0 to last_slot */
+	smlm_code_units_t	entry;
+	smlm_code_units_t	end;
+	smlm_words_t		last_slot;
 };
 
 /*
@@ -135,7 +140,7 @@ struct smlm_instr {
 	int32_t			 imm;
 	uint32_t		 a;
 	uint32_t		 b;
-	uint32_t		 units;
+	smlm_code_units_t	 units;
 };
 
 /*
@@ -170,15 +175,15 @@ const smlm_code_t *smlm_code_copy(const smlm_code_t *code,
     smlm_code_storage_t *storage);
 
 smlm_role_t	smlm_code_role(const smlm_code_t *code);
-uint32_t	smlm_code_units(const smlm_code_t *code);
+smlm_code_units_t smlm_code_length(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
 
 /*
  * Fills *function with function id and returns true, or returns false if
  * the code has no function id.
  */
-bool		smlm_code_function(const smlm_code_t *code, uint32_t id,
-    smlm_function_t *function);
+bool		smlm_code_function(const smlm_code_t *code,
+    smlm_function_id_t id, smlm_function_t *function);
 
 /*
  * Fills *instr with the instruction that starts at pc and returns true.
@@ -187,7 +192,7 @@ bool		smlm_code_function(const smlm_code_t *code, uint32_t id,
  * it, the result is false.  At a pc that is no instruction start the result
  * is whatever the units there decode to.
  */
-bool		smlm_code_instr(const smlm_code_t *code, uint32_t pc,
+bool		smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
     smlm_instr_t *instr);
 
 #endif

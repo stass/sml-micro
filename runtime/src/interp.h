@@ -36,6 +36,7 @@
 
 #include "admission.h"
 #include "smlm_isa.h"
+#include "units.h"
 
 typedef struct smlm_process smlm_process_t;
 
@@ -81,8 +82,8 @@ struct smlm_start {
 	const smlm_code_t		*code;
 	const smlm_test_object_t	*object;
 	uint32_t			*stack;
-	uint32_t			 entry;
-	uint32_t			 stack_words;
+	smlm_function_id_t		 entry;
+	smlm_words_t			 stack_words;
 	uint32_t			 scratch_bytes;
 };
 
@@ -128,7 +129,7 @@ smlm_isa_status_t smlm_process_status(const smlm_process_t *process);
  * The PC: that of the pending step of a ready process, and that of the
  * instruction that ended an ended one.
  */
-uint32_t	smlm_process_pc(const smlm_process_t *process);
+smlm_code_units_t smlm_process_pc(const smlm_process_t *process);
 smlm_region_state_t smlm_process_region(const smlm_process_t *process);
 /* The count of region marks in use, from 0 to SMLM_ISA_REGION_MARKS. */
 uint32_t	smlm_process_depth(const smlm_process_t *process);

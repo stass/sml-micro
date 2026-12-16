@@ -40,6 +40,26 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
+# Values of different units are of different types (src/units.h), so one
+# passed or stored where another is expected does not compile.  A bare
+# integer initializing a member of a unit type is valid C (the braces of the
+# one-member struct may be left out); -Wall's -Wmissing-braces, an error in
+# the warning set, refuses it, so the seeds compile with that set.
+# test_process.c and test_admission.c hold the correct calls, which compile.
+list(JOIN SMLM_WARNINGS "|" warning_flags)
+foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
+    "start_words_as_bytes|incompatible type"
+    "function_id_as_pc|incompatible type")
+	string(REPLACE "|" ";" seed_expect "${seed_expect}")
+	list(GET seed_expect 0 seed)
+	list(GET seed_expect 1 expect)
+	add_test(NAME units_${seed}_refused COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${syntax_check}|${warning_flags}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
+	    "-DEXPECT=${expect}"
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+endforeach()
+
 add_library(smlm_unit STATIC unit.c)
 
 if(SMLM_SANITIZE)

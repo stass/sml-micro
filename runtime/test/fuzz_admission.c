@@ -14,6 +14,7 @@
 
 #include "admission.h"
 #include "fuzz_admission.h"
+#include "units.h"
 
 static bool	 branches_land(const smlm_code_t *code,
     const smlm_function_t *function, const bool *starts);
@@ -118,13 +119,15 @@ walk_admitted(const smlm_code_t *code)
 	uint32_t id;
 	bool ok;
 
-	starts = calloc((size_t)smlm_code_units(code) + 1, sizeof(*starts));
+	starts = calloc((size_t)smlm_code_length(code).raw + 1,
+	    sizeof(*starts));
 	if (starts == NULL) {
 		fprintf(stderr, "fuzz_admission: out of memory\n");
 		abort();
 	}
 	ok = true;
-	for (id = 0; ok && smlm_code_function(code, id, &function); id++)
+	for (id = 0; ok &&
+	    smlm_code_function(code, smlm_function_id(id), &function); id++)
 		ok = instructions_hold(code, &function, starts) &&
 		    branches_land(code, &function, starts);
 	free(starts);
@@ -142,22 +145,24 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 	smlm_instr_t instr;
 	uint32_t pc;
 
-	for (pc = function->entry; pc < function->end; pc += instr.units) {
-		if (!smlm_code_instr(code, pc, &instr) ||
-		    instr.units > function->end - pc ||
+	for (pc = function->entry.raw; pc < function->end.raw;
+	    pc += instr.units.raw) {
+		if (!smlm_code_instr(code, smlm_code_units(pc), &instr) ||
+		    instr.units.raw > function->end.raw - pc ||
 		    !smlm_isa_opcode_lookup((uint8_t)instr.op, &opcode) ||
 		    !smlm_isa_form_lookup(opcode.form, &form) ||
 		    !smlm_isa_flow_lookup(opcode.flow, &flow))
 			return (false);
 		if ((form.slots_a > 0 &&
-		    instr.a + form.slots_a - 1 > function->last_slot) ||
+		    instr.a + form.slots_a - 1 > function->last_slot.raw) ||
 		    (form.slots_b > 0 &&
-		    instr.b + form.slots_b - 1 > function->last_slot))
+		    instr.b + form.slots_b - 1 > function->last_slot.raw))
 			return (false);
 		if (opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ROLE_TEST)
 			return (false);
-		if (pc + instr.units == function->end && flow.falls_through)
+		if (pc + instr.units.raw == function->end.raw &&
+		    flow.falls_through)
 			return (false);
 		starts[pc] = true;
 	}
@@ -175,15 +180,17 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 	int64_t target;
 	uint32_t pc;
 
-	for (pc = function->entry; pc < function->end; pc += instr.units) {
-		if (!smlm_code_instr(code, pc, &instr) ||
+	for (pc = function->entry.raw; pc < function->end.raw;
+	    pc += instr.units.raw) {
+		if (!smlm_code_instr(code, smlm_code_units(pc), &instr) ||
 		    !smlm_isa_opcode_lookup((uint8_t)instr.op, &opcode) ||
 		    !smlm_isa_form_lookup(opcode.form, &form))
 			return (false);
 		if (form.trailing != SMLM_ISA_TRAILING_S)
 			continue;
-		target = (int64_t)pc + instr.units + instr.imm;
-		if (target < function->entry || target >= function->end ||
+		target = (int64_t)pc + instr.units.raw + instr.imm;
+		if (target < function->entry.raw ||
+		    target >= function->end.raw ||
 		    !starts[target])
 			return (false);
 	}

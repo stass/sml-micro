@@ -74,6 +74,18 @@ struct smlm_ring {
   structs, not bare integers/pointers; conversion = named function):
   heap vs scratch vs img offsets, byte vs word vs code-unit offsets, slot
   index vs id w/ generation, fuel vs byte counts.
+  * Units (`runtime/src/units.h`): one type per unit, for its positions +
+    counts alike (PC + instruction length = code units; frame slot +
+    stack length = words); function IDs. Plain: byte sizes + counts;
+    counts named for what they count (function count, mark depth);
+    instruction operands (unit depends on form). Byte offsets into
+    distinct spaces (heap, scratch, img) + fuel: a type each w/ the first
+    interface carrying one. Width of the integer kept. No struct holds a
+    unit type as its only member (clang's `-Wmissing-braces` skips it).
+  * Wrap at interfaces between RT modules; arithmetic inside a function
+    on `.raw`; checked conversion function only where a conversion can
+    overflow. Generated tables stay plain, wrapped at the one lookup per
+    column. `include/smlmicro.h` stays plain C (design 14): convert there.
 
 ```c
 typedef struct smlm_heap_off smlm_heap_off_t;	/* offset in a heap space */
@@ -246,7 +258,10 @@ gcc).
 * Why the less obvious: `-Wconversion` (sign conversions too) = 32-bit
   target vs 64-bit hosts; `-Wswitch-enum` = new enumerator revisits every
   switch, `default` or not; `-Walloca`, `-Wvla` = static stack bound;
-  `-Wdeclaration-after-statement`, `-Wnested-externs` = rules above.
+  `-Wdeclaration-after-statement`, `-Wnested-externs` = rules above;
+  `-Wmissing-braces` (in `-Wall`) = a bare integer initializing a
+  one-member struct (C elides its braces) is refused, so a distinct type
+  holds in initializers too.
 
 Not enabled:
 

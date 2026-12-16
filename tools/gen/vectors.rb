@@ -101,7 +101,8 @@ module Gen
       first = model.rows(:first_refusal, prog:).first
       if first
         [:refused, refusal("SMLM_REFUSAL_INSTRUCTION", "instruction",
-                           rule: c_name("smlm_isa_reason", first.reason), function: first.fn, pc: first.pc)]
+                           rule: c_name("smlm_isa_reason", first.reason), function: braced(first.fn),
+                           pc: braced(first.pc))]
       else
         instrs = model.rows(:instr, prog:).sort_by(&:pc).map do
           [_1.pc, c_name("smlm_isa_opcode", _1.mnemonic), _1.a, _1.b, _1.imm, _1.units]
@@ -129,8 +130,12 @@ module Gen
       function = model.rows(:first_refusal_function, image: :f).first
       [:refused, refusal("SMLM_REFUSAL_FORM", "form",
                          rule: c_name("smlm_image_form_rule", first.rule),
-                         names_function: function ? "true" : "false", function: function ? function.fn : 0)]
+                         names_function: function ? "true" : "false", function: braced(function ? function.fn : 0))]
     end
+
+    # The initializer of a member of one of the runtime's unit types
+    # (runtime/src/units.h), a struct of one integer: the value in braces.
+    def braced(value) = "{ #{value} }"
 
     # The initializer of an expected smlm_refusal_t, inside a vector's row.
     def refusal(kind, member, **fields)
@@ -303,7 +308,7 @@ module Gen
       out << bytes_array("code", index, vector.code) unless vector.code.empty?
       if vector.verdict.first == :admitted
         lines = vector.verdict.last.map do |pc, op, a, b, imm, units|
-          "\t{ #{pc}, { .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{units} } },\n"
+          "\t{ #{pc}, { .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{braced(units)} } },\n"
         end
         out << "static const smlm_vector_instr_t smlm_vector_#{index}_instrs[] = {\n#{lines.join}};\n"
       end

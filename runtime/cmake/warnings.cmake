@@ -10,7 +10,10 @@ if(NOT CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$")
 	    "${CMAKE_C_COMPILER_ID}")
 endif()
 
-add_compile_options(
+# SMLM_WARNINGS is the set itself, as plain flags (the compiler is checked
+# above, so no generator expression is needed), for the negative compile
+# tests that must see the flags the build compiles with.
+set(SMLM_WARNINGS
 	-Werror
 	-Wall
 	-Wextra
@@ -32,10 +35,16 @@ add_compile_options(
 	-Wundef
 	-Wvla
 	-Wwrite-strings
-	$<$<C_COMPILER_ID:AppleClang,Clang>:-Wcast-align>
-	$<$<C_COMPILER_ID:GNU>:-Wcast-align=strict>
-	$<$<C_COMPILER_ID:GNU>:-Wduplicated-branches>
-	$<$<C_COMPILER_ID:GNU>:-Wduplicated-cond>
-	$<$<C_COMPILER_ID:GNU>:-Wlogical-op>
-	$<$<C_COMPILER_ID:GNU>:-Wshift-overflow=2>
 )
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	list(APPEND SMLM_WARNINGS
+		-Wcast-align=strict
+		-Wduplicated-branches
+		-Wduplicated-cond
+		-Wlogical-op
+		-Wshift-overflow=2
+	)
+else()
+	list(APPEND SMLM_WARNINGS -Wcast-align)
+endif()
+add_compile_options(${SMLM_WARNINGS})

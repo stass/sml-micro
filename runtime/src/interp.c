@@ -25,6 +25,7 @@
 #include "admission.h"
 #include "interp.h"
 #include "smlm_isa.h"
+#include "units.h"
 
 /*
  * A process.  What it started with: its code, a copy of the caller's
@@ -41,9 +42,9 @@ struct smlm_process {
 	smlm_test_object_t	 object;
 	smlm_region_state_t	 marks[SMLM_ISA_REGION_MARKS];
 	smlm_region_state_t	 region;
-	uint32_t		 stack_words;
+	smlm_words_t		 stack_words;
 	uint32_t		 depth;
-	uint32_t		 pc;
+	smlm_code_units_t	 pc;
 	smlm_isa_status_t	 status;
 };
 
@@ -67,11 +68,11 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	if (!smlm_code_function(request.code, request.entry, &entry))
 		return (SMLM_ENTRY_FUNCTION_MISSING);
 	/* The frame is slots 0 to last_slot, and last_slot is below 256. */
-	if (entry.last_slot >= request.stack_words)
+	if (entry.last_slot.raw >= request.stack_words.raw)
 		return (SMLM_ENTRY_FRAME_EXCEEDS_STACK);
 
 	/* The stack holds no argument word, so all of it is zero. */
-	for (i = 0; i < request.stack_words; i++)
+	for (i = 0; i < request.stack_words.raw; i++)
 		request.stack[i] = 0;
 
 	p = cleared(storage);
@@ -93,7 +94,7 @@ smlm_process_status(const smlm_process_t *process)
 	return (process->status);
 }
 
-uint32_t
+smlm_code_units_t
 smlm_process_pc(const smlm_process_t *process)
 {
 	return (process->pc);

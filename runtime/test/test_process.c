@@ -28,6 +28,7 @@
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
 #include "unit.h"
+#include "units.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
 #define	PROCESS_COUNT \
@@ -129,8 +130,8 @@ start(lent_t *l, uint32_t entry, uint32_t scratch_bytes,
 		.code = l->code,
 		.object = object,
 		.stack = l->stack,
-		.entry = entry,
-		.stack_words = l->stack_words,
+		.entry = smlm_function_id(entry),
+		.stack_words = smlm_words(l->stack_words),
 		.scratch_bytes = scratch_bytes,
 	};
 	return (smlm_process_start(&request, &l->storage, &l->process));
@@ -170,7 +171,7 @@ state_is(const lent_t *l, const smlm_vector_point_t *want)
 	smlm_region_state_t region, saved;
 	size_t i;
 
-	if (smlm_process_pc(l->process) != want->pc ||
+	if (smlm_process_pc(l->process).raw != want->pc ||
 	    smlm_process_status(l->process) != want->status ||
 	    smlm_process_depth(l->process) != want->depth)
 		return (false);
@@ -325,7 +326,7 @@ test_start_again(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, start(&l, 1, 16, NULL), SMLM_STARTED);
 	l.stack[0] = PATTERN_WORD;
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
-	SMLM_CHECK_EQ(unit, smlm_process_pc(l.process), 0);
+	SMLM_CHECK_EQ(unit, smlm_process_pc(l.process).raw, 0);
 	SMLM_CHECK_EQ(unit, smlm_process_region(l.process).ceiling, 0);
 	SMLM_CHECK_EQ(unit, l.stack[0], 0);
 	release(&l);

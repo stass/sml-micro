@@ -25,6 +25,7 @@
 #include "admission.h"
 #include "smlm_admission_vectors.h"
 #include "unit.h"
+#include "units.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
 
@@ -132,13 +133,13 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		return (got->form.rule == want->form.rule &&
 		    got->form.names_function ==
 		    want->form.names_function &&
-		    got->form.function == want->form.function);
+		    got->form.function.raw == want->form.function.raw);
 	case SMLM_REFUSAL_INSTRUCTION:
 		return (got->instruction.rule ==
 		    want->instruction.rule &&
-		    got->instruction.function ==
-		    want->instruction.function &&
-		    got->instruction.pc == want->instruction.pc);
+		    got->instruction.function.raw ==
+		    want->instruction.function.raw &&
+		    got->instruction.pc.raw == want->instruction.pc.raw);
 	default:
 		return (false);
 	}
@@ -159,18 +160,19 @@ instrs_are(const smlm_code_t *code, const smlm_vector_t *v)
 	size_t n;
 
 	n = 0;
-	for (id = 0; smlm_code_function(code, id, &function); id++) {
-		for (pc = function.entry; pc < function.end;
-		    pc += instr.units) {
+	for (id = 0; smlm_code_function(code, smlm_function_id(id), &function);
+	    id++) {
+		for (pc = function.entry.raw; pc < function.end.raw;
+		    pc += instr.units.raw) {
 			if (n == v->instr_count ||
-			    !smlm_code_instr(code, pc, &instr))
+			    !smlm_code_instr(code, smlm_code_units(pc), &instr))
 				return (false);
 			want = &v->instrs[n++];
 			if (want->pc != pc || want->instr.op != instr.op ||
 			    want->instr.a != instr.a ||
 			    want->instr.b != instr.b ||
 			    want->instr.imm != instr.imm ||
-			    want->instr.units != instr.units)
+			    want->instr.units.raw != instr.units.raw)
 				return (false);
 		}
 	}
@@ -189,7 +191,7 @@ verdict_holds(const smlm_vector_t *v, size_t offset)
 	case SMLM_VECTOR_ADMITTED:
 		holds = a.outcome == SMLM_ADMITTED &&
 		    smlm_code_role(a.code) == v->role &&
-		    smlm_code_units(a.code) * SMLM_ISA_CODE_UNIT_BYTES ==
+		    smlm_code_length(a.code).raw * SMLM_ISA_CODE_UNIT_BYTES ==
 		    v->code_bytes && instrs_are(a.code, v);
 		break;
 	case SMLM_VECTOR_REFUSED:
@@ -365,7 +367,7 @@ test_bounds(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
 	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
 	    SMLM_ISA_REASON_RUNS_OFF_END);
-	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc,
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc.raw,
 	    SMLM_IMAGE_MAX_CODE_UNITS - 1);
 
 	/* Refused by its size alone, it needs no scratch for its map. */
@@ -381,8 +383,8 @@ test_bounds(smlm_unit_t *unit)
 	    &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
-	SMLM_CHECK_EQ(unit, a.refusal.instruction.function, 0);
-	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc, 0);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.function.raw, 0);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc.raw, 0);
 	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
 	    SMLM_ISA_REASON_RUNS_OFF_END);
 
@@ -436,22 +438,24 @@ test_code_queries(smlm_unit_t *unit)
 	admit_vector(v, 0, &a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
 	SMLM_CHECK_EQ(unit, smlm_code_role(a.code), SMLM_ROLE_TEST);
-	SMLM_CHECK_EQ(unit, smlm_code_units(a.code), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(a.code).raw, 6);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(a.code), 2);
-	SMLM_CHECK(unit, smlm_code_function(a.code, 1, &function));
-	SMLM_CHECK_EQ(unit, function.entry, 3);
-	SMLM_CHECK_EQ(unit, function.end, 6);
-	SMLM_CHECK_EQ(unit, function.last_slot, 1);
-	SMLM_CHECK(unit, !smlm_code_function(a.code, 2, &function));
-	SMLM_CHECK(unit, smlm_code_instr(a.code, 4, &instr));
+	SMLM_CHECK(unit, smlm_code_function(a.code, smlm_function_id(1),
+	    &function));
+	SMLM_CHECK_EQ(unit, function.entry.raw, 3);
+	SMLM_CHECK_EQ(unit, function.end.raw, 6);
+	SMLM_CHECK_EQ(unit, function.last_slot.raw, 1);
+	SMLM_CHECK(unit, !smlm_code_function(a.code, smlm_function_id(2),
+	    &function));
+	SMLM_CHECK(unit, smlm_code_instr(a.code, smlm_code_units(4), &instr));
 	SMLM_CHECK_EQ(unit, instr.op, SMLM_ISA_OPCODE_JMP);
 	SMLM_CHECK_EQ(unit, instr.imm, -3);
 	/*
 	 * Unit 5, the JMP's trailing unit FFFD, read as an instruction is a
 	 * prefix at the end of the code; past the code there is none.
 	 */
-	SMLM_CHECK(unit, !smlm_code_instr(a.code, 5, &instr));
-	SMLM_CHECK(unit, !smlm_code_instr(a.code, 6, &instr));
+	SMLM_CHECK(unit, !smlm_code_instr(a.code, smlm_code_units(5), &instr));
+	SMLM_CHECK(unit, !smlm_code_instr(a.code, smlm_code_units(6), &instr));
 	release(&a);
 }
 
@@ -474,16 +478,17 @@ test_code_copy(smlm_unit_t *unit)
 	copy = smlm_code_copy(a.code, &storage);
 	memset(&a.storage, 0, sizeof(a.storage));
 	SMLM_CHECK_EQ(unit, smlm_code_role(copy), SMLM_ROLE_TEST);
-	SMLM_CHECK_EQ(unit, smlm_code_units(copy), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 6);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
-	SMLM_CHECK(unit, smlm_code_function(copy, 1, &function));
-	SMLM_CHECK_EQ(unit, function.entry, 3);
-	SMLM_CHECK_EQ(unit, function.last_slot, 1);
-	SMLM_CHECK(unit, smlm_code_instr(copy, 4, &instr));
+	SMLM_CHECK(unit, smlm_code_function(copy, smlm_function_id(1),
+	    &function));
+	SMLM_CHECK_EQ(unit, function.entry.raw, 3);
+	SMLM_CHECK_EQ(unit, function.last_slot.raw, 1);
+	SMLM_CHECK(unit, smlm_code_instr(copy, smlm_code_units(4), &instr));
 	SMLM_CHECK_EQ(unit, instr.op, SMLM_ISA_OPCODE_JMP);
 
 	copy = smlm_code_copy(copy, &storage);
-	SMLM_CHECK_EQ(unit, smlm_code_units(copy), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_length(copy).raw, 6);
 	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
 	release(&a);
 }

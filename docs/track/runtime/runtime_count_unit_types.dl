@@ -1,5 +1,6 @@
 item(id: :runtime_count_unit_types, title: "Counts of bytes, words and code units are bare integers in the runtime's interfaces", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "runtime/src/units.h: one type per unit for its positions and counts alike: smlm_code_units_t (code units: PCs and lengths), smlm_words_t (stack length, frame slot), smlm_function_id_t; bytes stay plain integers, fuel gets its type with M1.2c's first fuel interface (runtime_fuel_unit_type). Typed in admission.h and interp.h only, not in include/smlmicro.h; seeds start_bytes_as_words, start_words_as_bytes and function_id_as_pc; docs/c-style.md states the set.").
   body(text: """
     docs/c-style.md asks that values which must not be mixed get distinct types: byte, word and
     code-unit offsets, fuel and byte counts. The runtime's interfaces use bare uint32_t for all

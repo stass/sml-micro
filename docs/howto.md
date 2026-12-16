@@ -41,7 +41,10 @@ M0 in progress (repo + skeletons). Today:
   `lib/{syntax,...}` dirs arrive w/ their first module.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
-  (freestanding; `defs.h` private defs; calls w/ `smlm_err` return
+  (freestanding; `defs.h` private defs; `units.h` = unit types of RT
+  interfaces (`smlm_code_units_t` code units: PCs + lengths, `smlm_words_t`,
+  `smlm_function_id_t`; bytes plain; wrap w/ `smlm_code_units()` etc., read
+  `.raw`; c-style "Values that must not be mixed"); calls w/ `smlm_err` return
   `SMLM_ERR_UNSUPPORTED`, the rest undefined; `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
@@ -54,7 +57,8 @@ M0 in progress (repo + skeletons). Today:
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
   `smlm_test_object_t`, GET8's stopgap) + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
-  the warning set (c-style "Compiler warnings"); `CMakeLists.txt` runs
+  the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
+  flags, for negative compile tests); `CMakeLists.txt` runs
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
   interface lib `smlm_tables` carries include dir + dependency; Ruby
   required for every build); `test/` hosted: `unit.{h,c}` runner, each
@@ -72,7 +76,9 @@ M0 in progress (repo + skeletons). Today:
   `compile_seeds/` (negative compile tests: a compile command run on a
   seed must fail w/ a substring; `code_*.c` = admitted code made or
   written outside admission, `process_*.c` = a process made or written
-  outside `interp.c`).
+  outside `interp.c`, `start_*_as_*.c` + `function_id_as_pc.c` = units
+  mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
+  integer in an initializer)).
 
 * `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +

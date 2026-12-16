@@ -34,6 +34,7 @@
 #include "admission.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "units.h"
 
 /*
  * Admitted code.  Its counts were judged by the rules on form, so the count
@@ -106,9 +107,11 @@ static void	map_set(uint8_t *map, uint32_t pc);
 static uint32_t	operand_breaches(const smlm_decoded_t *decoded,
     uint32_t last_slot, smlm_role_t role);
 static void	refuse_form(smlm_refusal_t *refusal,
-    smlm_image_form_rule_t rule, bool names_function, uint32_t function);
+    smlm_image_form_rule_t rule, bool names_function,
+    smlm_function_id_t function);
 static void	refuse_instruction(smlm_refusal_t *refusal,
-    smlm_isa_reason_t rule, uint32_t function, uint32_t pc);
+    smlm_isa_reason_t rule, smlm_function_id_t function,
+    smlm_code_units_t pc);
 static bool	second_pass(const smlm_code_t *code,
     const smlm_function_t *function, const uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
@@ -158,11 +161,13 @@ smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
 	for (id = 0; id < candidate.functions; id++) {
 		function_of(&candidate, id, &function);
 		if (!first_pass(&candidate, &function, map, &pc, &rule)) {
-			refuse_instruction(refusal, rule, id, pc);
+			refuse_instruction(refusal, rule, smlm_function_id(id),
+			    smlm_code_units(pc));
 			return (SMLM_REFUSED);
 		}
 		if (!second_pass(&candidate, &function, map, &pc, &rule)) {
-			refuse_instruction(refusal, rule, id, pc);
+			refuse_instruction(refusal, rule, smlm_function_id(id),
+			    smlm_code_units(pc));
 			return (SMLM_REFUSED);
 		}
 	}
@@ -187,10 +192,10 @@ smlm_code_role(const smlm_code_t *code)
 	return (code->role);
 }
 
-uint32_t
-smlm_code_units(const smlm_code_t *code)
+smlm_code_units_t
+smlm_code_length(const smlm_code_t *code)
 {
-	return (code->units);
+	return (smlm_code_units(code->units));
 }
 
 uint32_t
@@ -200,22 +205,23 @@ smlm_code_function_count(const smlm_code_t *code)
 }
 
 bool
-smlm_code_function(const smlm_code_t *code, uint32_t id,
+smlm_code_function(const smlm_code_t *code, smlm_function_id_t id,
     smlm_function_t *function)
 {
-	if (id >= code->functions)
+	if (id.raw >= code->functions)
 		return (false);
-	function_of(code, id, function);
+	function_of(code, id.raw, function);
 	return (true);
 }
 
 bool
-smlm_code_instr(const smlm_code_t *code, uint32_t pc, smlm_instr_t *instr)
+smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
+    smlm_instr_t *instr)
 {
 	smlm_decoded_t decoded;
 	smlm_isa_reason_t rule;
 
-	if (!decode(code, pc, code->units, &decoded, &rule))
+	if (!decode(code, pc.raw, code->units, &decoded, &rule))
 		return (false);
 	*instr = decoded.instr;
 	return (true);
@@ -239,7 +245,7 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 	if (sections->code_bytes % SMLM_ISA_CODE_UNIT_BYTES != 0 ||
 	    units > SMLM_IMAGE_MAX_CODE_UNITS) {
 		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_CODE_SECTION_SIZE,
-		    false, 0);
+		    false, smlm_function_id(0));
 		return (false);
 	}
 
@@ -249,7 +255,7 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 	if (word_bytes == 0 || sections->table_bytes % word_bytes != 0 ||
 	    functions > SMLM_IMAGE_MAX_FUNCTIONS) {
 		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_FUNCTION_TABLE_SIZE,
-		    false, 0);
+		    false, smlm_function_id(0));
 		return (false);
 	}
 
@@ -264,7 +270,7 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 	/* Code with no function names no function. */
 	if (code->functions == 0 && code->units > 0) {
 		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE,
-		    false, 0);
+		    false, smlm_function_id(0));
 		return (false);
 	}
 	previous = 0;
@@ -272,7 +278,8 @@ form_admitted(smlm_role_t role, const smlm_sections_t *sections,
 		entry = function_field(code, id, SMLM_IMAGE_WORD_FIELD_ENTRY);
 		if (!entry_tiles(id, entry, previous, code->units)) {
 			refuse_form(refusal,
-			    SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE, true, id);
+			    SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE, true,
+			    smlm_function_id(id));
 			return (false);
 		}
 		previous = entry;
@@ -309,12 +316,12 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 	uint32_t at, breaches;
 
 	/* Every instruction is at least one unit long, so the loop ends. */
-	for (at = function->entry; at < function->end;
-	    at += decoded.instr.units) {
+	for (at = function->entry.raw; at < function->end.raw;
+	    at += decoded.instr.units.raw) {
 		*pc = at;
-		if (!decode(code, at, function->end, &decoded, rule))
+		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
-		breaches = operand_breaches(&decoded, function->last_slot,
+		breaches = operand_breaches(&decoded, function->last_slot.raw,
 		    code->role);
 		if (breaches != 0) {
 			*rule = first_breach(breaches);
@@ -338,16 +345,16 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 	smlm_decoded_t decoded;
 	uint32_t at, breaches;
 
-	for (at = function->entry; at < function->end;
-	    at += decoded.instr.units) {
+	for (at = function->entry.raw; at < function->end.raw;
+	    at += decoded.instr.units.raw) {
 		*pc = at;
 		/* The first pass decoded this instruction; it decodes again. */
-		if (!decode(code, at, function->end, &decoded, rule))
+		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
 		breaches = 0;
 		if (!branch_lands(function, map, at, &decoded))
 			breaches |= breach(SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
-		if (at + decoded.instr.units == function->end &&
+		if (at + decoded.instr.units.raw == function->end.raw &&
 		    falls_through(&decoded))
 			breaches |= breach(SMLM_ISA_REASON_RUNS_OFF_END);
 		if (breaches != 0) {
@@ -371,8 +378,8 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
 
 	if (decoded->form.trailing != SMLM_ISA_TRAILING_S)
 		return (true);
-	target = (int64_t)pc + decoded->instr.units + decoded->instr.imm;
-	return (target >= function->entry && target < function->end &&
+	target = (int64_t)pc + decoded->instr.units.raw + decoded->instr.imm;
+	return (target >= function->entry.raw && target < function->end.raw &&
 	    map_has(map, (uint32_t)target));
 }
 
@@ -446,8 +453,8 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	decoded->instr.b = decoded->prefix_b <<
 	    field_width(SMLM_ISA_WORD_FIELD_B) |
 	    unit_field(word, SMLM_ISA_WORD_FIELD_B);
-	decoded->instr.units = decoded->form.units +
-	    (decoded->prefixed ? 1u : 0u);
+	decoded->instr.units = smlm_code_units(decoded->form.units +
+	    (decoded->prefixed ? 1u : 0u));
 
 	unit_bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
 	switch (decoded->form.trailing) {
@@ -563,7 +570,7 @@ store(smlm_code_storage_t *storage, const smlm_code_t *code)
 
 static void
 refuse_form(smlm_refusal_t *refusal, smlm_image_form_rule_t rule,
-    bool names_function, uint32_t function)
+    bool names_function, smlm_function_id_t function)
 {
 	*refusal = (smlm_refusal_t){
 		.kind = SMLM_REFUSAL_FORM,
@@ -577,7 +584,7 @@ refuse_form(smlm_refusal_t *refusal, smlm_image_form_rule_t rule,
 
 static void
 refuse_instruction(smlm_refusal_t *refusal, smlm_isa_reason_t rule,
-    uint32_t function, uint32_t pc)
+    smlm_function_id_t function, smlm_code_units_t pc)
 {
 	*refusal = (smlm_refusal_t){
 		.kind = SMLM_REFUSAL_INSTRUCTION,
@@ -598,12 +605,13 @@ refuse_instruction(smlm_refusal_t *refusal, smlm_isa_reason_t rule,
 static void
 function_of(const smlm_code_t *code, uint32_t id, smlm_function_t *function)
 {
-	function->entry = function_field(code, id,
-	    SMLM_IMAGE_WORD_FIELD_ENTRY);
-	function->end = id + 1 < code->functions ? function_field(code, id + 1,
-	    SMLM_IMAGE_WORD_FIELD_ENTRY) : code->units;
-	function->last_slot = function_field(code, id,
-	    SMLM_IMAGE_WORD_FIELD_LAST_SLOT);
+	function->entry = smlm_code_units(function_field(code, id,
+	    SMLM_IMAGE_WORD_FIELD_ENTRY));
+	function->end = smlm_code_units(id + 1 < code->functions ?
+	    function_field(code, id + 1, SMLM_IMAGE_WORD_FIELD_ENTRY) :
+	    code->units);
+	function->last_slot = smlm_words(function_field(code, id,
+	    SMLM_IMAGE_WORD_FIELD_LAST_SLOT));
 }
 
 /* A field of the word of function id, which is below the count. */

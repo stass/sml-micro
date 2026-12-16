@@ -60,11 +60,11 @@ same_refusal(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		return (got->form.rule == want->form.rule &&
 		    got->form.names_function ==
 		    want->form.names_function &&
-		    got->form.function == want->form.function);
+		    got->form.function.raw == want->form.function.raw);
 	return (got->instruction.rule == want->instruction.rule &&
-	    got->instruction.function ==
-	    want->instruction.function &&
-	    got->instruction.pc == want->instruction.pc);
+	    got->instruction.function.raw ==
+	    want->instruction.function.raw &&
+	    got->instruction.pc.raw == want->instruction.pc.raw);
 }
 
 /*
