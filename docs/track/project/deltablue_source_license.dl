@@ -1,6 +1,4 @@
 item(id: :deltablue_source_license, title: "Choose a source for the DeltaBlue benchmark whose license permits a port", severity: :low) {
-  tag(name: :question).
-  asks(question: "DeltaBlue: port the SML/NJ suite's BSD-3-Clause SML version (recommended), write SMLMicro and C from the 1990 paper alone, or drop DeltaBlue from the set?").
   body(text: """
     The owner asked for DeltaBlue in the benchmark set (bench/README.md, tier 1). No available
     text of it has a verified permissive license:
@@ -12,14 +10,13 @@ item(id: :deltablue_source_license, title: "Choose a source for the DeltaBlue be
       Wolczko" under GPL-2.0 or later.
     - The SML/NJ suite (commit 29ccea5) holds Maloney's and Wolczko's C, C++ and Java versions in
       delta-blue/other with no license, and its own SML implementation under the suite's
-      BSD-3-Clause. That SML version is marked broken upstream and follows the Java structure
-      (planner.sml line 84 refers to "the Java implementation").
-    Options: (a) port the SML/NJ SML version, fix what is broken, write the C version from it,
-    and record the lineage in ORIGIN.md: permissive by its holder's license, and the chain and
-    projection tests keep the benchmark recognizable; (b) write both from Freeman-Benson and
-    Maloney's 1990 CACM paper only: clean, but the workload is ours and less comparable;
-    (c) drop DeltaBlue. Richards does not have this problem: it is ported from Octane's
-    BSD-3-Clause richards.js, and Martin Richards invites re-implementation.
-    Recommendation: (a).
+      BSD-3-Clause, marked broken upstream.
+    Options put to the owner: (a) port the SML/NJ SML version; (b) write both from the 1990 CACM
+    paper; (c) drop DeltaBlue.
+    Owner's answer (16 December 2026): "Just adopt the deltablue, everybody uses it." The port is
+    written from AWFY's version, the one cross-language comparisons use, with the owner accepting
+    its referenced terms unread. Octane's GPL copy is not used as a source, so no copyleft text
+    enters the repository.
     """).
+  closed(as: :done, note: "Owner: adopt DeltaBlue; ported from AWFY's version (bench/README.md), not from Octane's GPL copy.").
 }

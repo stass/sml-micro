@@ -57,7 +57,7 @@ language, so a result compares across languages and implementations.
 | Benchmark | Source | License | Needs | Status | C version |
 |---|---|---|---|---|---|
 | Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | M5 | Written from `richards.js` |
-| DeltaBlue | See below | Unsettled | Records, mutable fields, object identity, growable vectors | license | See below |
+| DeltaBlue | AWFY [P1] | Refers to Wolczko's terms (see below) | Records, mutable fields, object identity, growable vectors | M5 | Written from AWFY's ports |
 | Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
 | Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |
 | CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | float | Written from AWFY's ports |
@@ -85,14 +85,12 @@ check counts consistent with one algorithm (queue 2322 and hold 928 at
 1,000 iterations; 23246 and 9297 at AWFY's size), which is not proof that
 they are identical; the port checks AWFY's counts.
 
-**DeltaBlue** waits on the owner (tracker `deltablue_source_license`). No
-available text of it has a verified permissive license: AWFY's version and
-the C, C++ and Java versions in the SML/NJ suite's `delta-blue/other`
-derive from Maloney's and Wolczko's 1996 versions, whose terms sit behind a
-click-through that was not accepted; Octane's `deltablue.js` carries
-"Copyright 1996 John Maloney and Mario Wolczko" under GPL-2.0 or later. The
-SML/NJ suite's own SML implementation is BSD-3-Clause, marked broken
-upstream, and follows the Java structure.
+**DeltaBlue** is ported from AWFY's version, the one cross-language
+comparisons use, by the owner's decision (tracker
+`deltablue_source_license`). Its header refers to Maloney's and Wolczko's
+1996 terms, which sit behind a click-through that was not accepted; the
+owner accepted adopting it with those terms unread. Octane's
+`deltablue.js` is GPL-2.0 or later and is not a source of the port.
 
 ## Tier 2: allocation and collection
 
