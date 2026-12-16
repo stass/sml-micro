@@ -1,0 +1,47 @@
+(** An instruction in its one normal form, and its encoding as code units. *)
+
+(** An instruction: its opcode, the slot operands [a] and [b], and the
+    immediate [imm] of its trailing unit, zero-extended for k and signed for
+    s.  Every operand is within its range and every field that the opcode's
+    form does not use is 0.  Only [make] and [decode] build one, so [encode]
+    is total. *)
+type t = private { opcode : Isa.opcode; a : int; b : int; imm : int }
+
+(** The operands an instruction's form names: slot A, slot B, a trailing
+    constant k (zero-extended), a trailing branch delta s (signed, in code
+    units from the end of the instruction). *)
+type operand =
+  | Slot_a
+  | Slot_b
+  | Constant
+  | Delta
+
+(** [operands opcode] is the operands of the opcode's form, in the order an
+    instruction is written: A, B, then the trailing unit. *)
+val operands : Isa.opcode -> operand list
+
+(** The values an operand can take, from [low] to [high]. *)
+type range = { low : int; high : int }
+
+val range : operand -> range
+
+(** [make opcode value] is the instruction whose operands take the values
+    [value o], for each operand [o] of the opcode's form, or [Error o] for
+    the first operand whose value is outside its range.  [value] is asked
+    only for those operands. *)
+val make : Isa.opcode -> (operand -> int) -> (t, operand) result
+
+(** [encode t] is the code units of [t]: a WIDE prefix exactly when an
+    operand is above what its field holds, the instruction word, and the
+    trailing unit when the form has one. *)
+val encode : t -> int list
+
+(** An instruction read from code, and its length in units, its prefix
+    included. *)
+type decoded = { instruction : t; length : int }
+
+(** [decode units ~pc] reads the instruction that starts at [pc], which is
+    below [Code_units.count units], or the first rule, in rank order, that
+    its units break among the four rules on encoding: undefined_opcode,
+    truncated_instruction, redundant_prefix, unused_field_nonzero. *)
+val decode : Code_units.t -> pc:int -> (decoded, Isa.reason) result

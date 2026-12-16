@@ -1,0 +1,11 @@
+item(id: :form_syntax_restates_columns, title: "form.syntax in spec/isa restates slots_a, slots_b and trailing", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  idea(name: :drop_form_syntax, claim: "Removing the syntax column of form loses nothing: smlmc asm and dis derive each form's operands (A if slots_a > 0, B if slots_b > 0, then k or s by trailing) and no generated consumer reads syntax; spec/isa, make check C=gen and make check C=compiler passing without it settle it", verdict: :untested, evidence: "").
+  body(text: """
+    spec/isa/isa.dl states each operand form twice: as the string syntax ("A,B,k") and as the
+    columns slots_a, slots_b and trailing. No constraint ties them, so a form could say "A,k" and
+    trailing :s. The assembler and disassembler (compiler/lib/code, Instruction.operands) read the
+    columns, and nothing else reads syntax, which the generators still emit into C and OCaml.
+    """).
+}

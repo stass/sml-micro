@@ -1,0 +1,11 @@
+item(id: :asm_dis_fuzz_soak, title: "make soak does not run the asm and dis fuzz targets long", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    compiler/test/fuzz_code.ml holds the fuzz targets of smlmc's two untrusted-input readers (dis
+    over bytes, asm over text) as QCheck properties with fixed seeds and 20,000 inputs each, run by
+    make check C=compiler and make gate. CLAUDE.md wants make soak to run fuzz targets long and
+    their findings committed and replayed in the gate; make soak has no suite yet. Wanted with the
+    first soak suite: run fuzz_code with a larger count and a seed per run that is printed, and a
+    committed corpus of any finding, replayed by the gate run.
+    """).
+}

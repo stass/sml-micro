@@ -17,13 +17,28 @@ M0 in progress (repo + skeletons). Today:
   `dune` = the one flag set (env stanza).
 * `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
-  sandbox scratch dir, copies modules out. `bin/cli.ml` = pure argv ->
-  answer (exit status, stderr), its table = every `smlmc` subcommand +
-  plan item providing it (stubs exit 2); `bin/smlmc.ml` = executable edge;
-  `test/test_cli.ml` = Alcotest + QCheck (fixed seed); `test/test_isa.ml`
-  = opcode lookup via `Isa`; `test/smlmc.t` = cram golden of binary
-  (stderr, exit status). `lib/{syntax,...}` dirs arrive w/ their first
-  module.
+  sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,
+  unwrapped, pure) = `Instruction` (normal form, private record; only
+  `make` + `decode` build one; `encode`; decode checks the 4 encoding
+  rules in rank order), `Code_units` (code section bytes, little-endian,
+  bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
+  "Development loop"), `Dis` (code -> text; spelling in its header).
+  `bin/cli.ml` = argv -> answer (file to write, stdout, stderr, exit
+  status; reads only via the `read` it is handed), its table = every
+  `smlmc` subcommand: `asm SOURCE CODE`, `dis CODE`, stubs naming their
+  plan item (exit 2); input refused = exit 1; `bin/smlmc.ml` = executable
+  edge, the only I/O (Unix read w/ limit; output via `CODE.partial`,
+  created w/ `O_EXCL`, renamed when closed; a failed write = exit 1).
+  `test/test_cli.ml` =
+  Alcotest + QCheck (fixed seed, fake reader); `test/test_isa.ml` = opcode
+  lookup via `Isa`; `test/test_code.ml` = programs of design 9 + G1, one
+  encoding, every first unit vs encoder-built oracle, refusals, asm
+  errors, round-trip property; `test/fuzz_code.ml` = asm + dis fuzz
+  targets (QCheck, fixed seeds); `test/negative/` = negative compile
+  tests (`expect_error.sh` compiles each sample w/ the build's `ocamlc`,
+  needs `(* expect-error: TEXT *)` first line); `test/smlmc.t` = cram
+  golden of binary (files, stdout, stderr, exit status).
+  `lib/{syntax,...}` dirs arrive w/ their first module.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; calls w/ `smlm_err` return
@@ -91,7 +106,8 @@ Run from repo root.
   macOS Toolbox path).
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
-  `$BUILD/compiler/default/compiler/bin/smlmc.exe`; generated modules
+  `$BUILD/compiler/default/compiler/bin/smlmc.exe` (hand assembly:
+  `smlmc.exe asm prog.s prog.bin`, `smlmc.exe dis prog.bin`); generated modules
   `$BUILD/compiler/default/compiler/lib/tables/`. Needs opam env: `eval
   $(opam env)` first, or `DUNE='opam exec -- dune'`.
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo

@@ -1,0 +1,182 @@
+(* Instruction: an instruction of the bring-up slice in its one normal form,
+   and its encoding as code units.
+
+   The normal form is an opcode, slot operands A and B and an immediate,
+   with 0 in every field the opcode's form does not use.  The word is
+   (op << 8) | (A << 4) | B and the WIDE prefix is the unit FF AB, but no
+   position, width or byte is written here: each comes from the generated
+   tables of spec/isa (Isa.word_field_info, Isa.wide_prefix,
+   Isa.code_unit_bytes).  A prefix holds the high part of each operand in
+   the same field that holds the low part in the word, so an operand of a
+   w-bit field ranges over 2w bits: 16a + A for the 4-bit fields.
+
+   One encoding.  [encode] writes a prefix exactly when an operand is above
+   what its field holds, so it never writes a prefix whose nibbles are both
+   zero.  [decode] checks the rules of the first pass that the units alone
+   decide, in rank order: undefined_opcode, truncated_instruction,
+   redundant_prefix, unused_field_nonzero.  So decode (encode t) is t, and
+   every run of units that decodes is the encoding of what it decodes to.
+   The other rules belong to admission: slot_out_of_frame, test_only_in_app
+   and the second pass need a frame, a role or the whole function, and
+   shift_amount_not_below_32 refuses an instruction that has an encoding,
+   so a test can write SHR r0,40 to be refused.
+
+   Entry points: [make], [encode], [decode].  Callers: Asm, Dis. *)
+
+type t = { opcode : Isa.opcode; a : int; b : int; imm : int }
+
+type operand =
+  | Slot_a
+  | Slot_b
+  | Constant
+  | Delta
+
+type range = { low : int; high : int }
+
+type decoded = { instruction : t; length : int }
+
+exception Refused of Isa.reason
+
+let unit_bits = 8 * Isa.code_unit_bytes
+
+let shift field = (Isa.word_field_info field).shift
+
+let width field = (Isa.word_field_info field).width
+
+(* The largest value a field holds. *)
+let field_max field = (1 lsl width field) - 1
+
+let field_of unit field = (unit lsr shift field) land field_max field
+
+let pack ~op ~a ~b =
+  (op lsl shift Word_field_op)
+  lor (a lsl shift Word_field_a)
+  lor (b lsl shift Word_field_b)
+
+let form_of opcode = Isa.form_info (Isa.opcode_info opcode).form
+
+let trailing_operand (trailing : Isa.trailing) =
+  match trailing with
+  | Trailing_none -> []
+  | Trailing_k -> [ Constant ]
+  | Trailing_s -> [ Delta ]
+
+let operands opcode =
+  let form = form_of opcode in
+  let slot slots operand = if slots > 0 then [ operand ] else [] in
+  slot form.slots_a Slot_a
+  @ slot form.slots_b Slot_b
+  @ trailing_operand form.trailing
+
+(* A slot operand: its low part in the word's field, its high part in the
+   prefix's. *)
+let slot_range field = { low = 0; high = (1 lsl (2 * width field)) - 1 }
+
+let range = function
+  | Slot_a -> slot_range Word_field_a
+  | Slot_b -> slot_range Word_field_b
+  | Constant -> { low = 0; high = (1 lsl unit_bits) - 1 }
+  | Delta ->
+    let half = 1 lsl (unit_bits - 1) in
+    { low = -half; high = half - 1 }
+
+let within operand value =
+  let { low; high } = range operand in
+  low <= value && value <= high
+
+let with_operand t (operand, value) =
+  match operand with
+  | Slot_a -> { t with a = value }
+  | Slot_b -> { t with b = value }
+  | Constant | Delta -> { t with imm = value }
+
+(* Each operand's value is asked once, so the value checked is the value
+   kept. *)
+let make opcode value =
+  let given = List.map (fun o -> (o, value o)) (operands opcode) in
+  let out_of_range (operand, v) = not (within operand v) in
+  match List.find_opt out_of_range given with
+  | Some (operand, _) -> Error operand
+  | None ->
+    let unused = { opcode; a = 0; b = 0; imm = 0 } in
+    Ok (List.fold_left with_operand unused given)
+
+let needs_prefix t =
+  t.a > field_max Word_field_a || t.b > field_max Word_field_b
+
+let trailing_units (trailing : Isa.trailing) imm =
+  match trailing with
+  | Trailing_none -> []
+  | Trailing_k -> [ imm ]
+  | Trailing_s -> [ imm land ((1 lsl unit_bits) - 1) ]
+
+let encode t =
+  let low field value = value land field_max field in
+  let high field value = value lsr width field in
+  let word =
+    pack
+      ~op:(Isa.opcode_info t.opcode).number
+      ~a:(low Word_field_a t.a)
+      ~b:(low Word_field_b t.b)
+  in
+  let prefix =
+    if needs_prefix t then
+      [ pack
+          ~op:Isa.wide_prefix
+          ~a:(high Word_field_a t.a)
+          ~b:(high Word_field_b t.b) ]
+    else []
+  in
+  prefix @ [ word ] @ trailing_units (form_of t.opcode).trailing t.imm
+
+(* The two's complement reading of a unit. *)
+let signed unit =
+  if unit < 1 lsl (unit_bits - 1) then unit else unit - (1 lsl unit_bits)
+
+let read_imm units (trailing : Isa.trailing) ~at =
+  match trailing with
+  | Trailing_none -> 0
+  | Trailing_k -> Code_units.get units at
+  | Trailing_s -> signed (Code_units.get units at)
+
+let opcode_of_word word =
+  match Isa.opcode_of_number (field_of word Word_field_op) with
+  | None -> raise (Refused Undefined_opcode)
+  | Some opcode -> opcode
+
+(* A prefix whose nibbles are both zero: the word alone encodes the same
+   instruction. *)
+let redundant prefix =
+  field_of prefix Word_field_a = 0 && field_of prefix Word_field_b = 0
+
+(* An operand: its prefix nibble above its field in the word. *)
+let operand_of ~prefix ~word field =
+  (field_of prefix field lsl width field) + field_of word field
+
+(* The instruction at pc, with its prefix when the unit there is one.  The
+   checks run in the rank order of the rules. *)
+let decode_at units ~pc =
+  let count = Code_units.count units in
+  let first = Code_units.get units pc in
+  let prefixed = field_of first Word_field_op = Isa.wide_prefix in
+  let at = if prefixed then pc + 1 else pc in
+  if at >= count then raise (Refused Truncated_instruction);
+  let word = Code_units.get units at in
+  let opcode = opcode_of_word word in
+  let form = form_of opcode in
+  let length = form.units + (at - pc) in
+  if pc + length > count then raise (Refused Truncated_instruction);
+  (* Without a prefix, the high parts of the operands are 0. *)
+  let prefix = if prefixed then first else 0 in
+  if prefixed && redundant first then raise (Refused Redundant_prefix);
+  let a = operand_of ~prefix ~word Word_field_a in
+  let b = operand_of ~prefix ~word Word_field_b in
+  if (form.slots_a = 0 && a <> 0) || (form.slots_b = 0 && b <> 0) then
+    raise (Refused Unused_field_nonzero);
+  let imm = read_imm units form.trailing ~at:(at + 1) in
+  { instruction = { opcode; a; b; imm }; length }
+
+let decode units ~pc =
+  match decode_at units ~pc with
+  | exception Refused reason -> Error reason
+  | decoded -> Ok decoded

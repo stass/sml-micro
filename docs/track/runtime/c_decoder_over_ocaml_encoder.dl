@@ -1,0 +1,12 @@
+item(id: :c_decoder_over_ocaml_encoder, title: "The C decoder is not yet tested over the OCaml encoder's output", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    CLAUDE.md asks encoders and decoders for a cross test, the C decoder over OCaml encoder output.
+    The OCaml encoder (compiler/lib/code, Instruction.encode, behind smlmc asm) exists; the checked
+    C decoder of M1.1 does not. Wanted, when it lands: the code that smlmc asm makes for every
+    instruction of test_code's one-encoding set (every opcode, operands 0, 15, 16 and 255, view
+    bases 15, 253 and 254, the ends of each immediate's range) and for random programs from a fixed
+    seed, admitted by the C decoder in role test with a frame of 256 slots, with the instruction
+    starts the encoder laid down and the operands it encoded. A disagreement is a bug of one side.
+    """).
+}

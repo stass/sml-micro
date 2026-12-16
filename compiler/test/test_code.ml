@@ -1,0 +1,393 @@
+(* Tests of the encoder, the decoder, the assembler and the disassembler.
+
+   Code is written here as lists of code units in hex, as the design and
+   the G1 note write it, and packed into little-endian bytes with
+   Buffer.add_uint16_le, independently of Code_units.
+
+   - Programs of the design and the G1 note: their text assembles to their
+     units and their units disassemble to their text.
+   - One encoding (G1 "Admission, start, assembler and disassembler"):
+     for every opcode, with operands 0, 15, 16 and 255, view bases 15, 253
+     and 254, and the ends of each immediate's range, make, encode and
+     decode agree, and so do the text and the bytes.
+   - Every first unit: the 65,536 values as the first unit, alone and after
+     the prefixes FF11, FF00, FFF0 and FF0F, decode exactly when they begin
+     the encoding of an instruction, and to that instruction.  The oracle
+     is the encoder run over every opcode and every pair of slot operands:
+     it checks the decoder's rules and their order against the encoder,
+     but shares the field layout with it, which the hex programs above pin.
+   - Refusals of the decoder, in rank order at one PC, and the errors of
+     the assembler, each with its line and column.
+   - The bound on the source admits the text of any code section: every
+     slot value, and both ends of each immediate's range.
+   - A property over random programs: text to units to text is the
+     identity, and so is units to text to units.  Fixed seed. *)
+
+module Gen = QCheck2.Gen
+
+let units_bytes units =
+  let bytes = Buffer.create 16 in
+  List.iter (Buffer.add_uint16_le bytes) units;
+  Buffer.contents bytes
+
+let instruction =
+  Alcotest.testable
+    (fun formatter t -> Format.pp_print_string formatter (Dis.line t))
+    ( = )
+
+let printed describe = Alcotest.of_pp (fun formatter value ->
+    Format.pp_print_string formatter (describe value))
+
+let code_result = Alcotest.(result string (printed Asm.describe))
+
+let text_result = Alcotest.(result string (printed Dis.describe))
+
+let hex units = String.concat " " (List.map (Printf.sprintf "%04X") units)
+
+let check_program ~name ~text ~units =
+  let bytes = units_bytes units in
+  Alcotest.check
+    code_result
+    (name ^ ": assembled")
+    (Ok bytes)
+    (Asm.assemble text);
+  Alcotest.check
+    text_result
+    (name ^ ": disassembled")
+    (Ok text)
+    (Dis.disassemble bytes)
+
+let golden_program () =
+  check_program
+    ~name:"sum down from three"
+    ~text:
+      "LI r0,3\nLI r1,0\nLI r2,1\nADD r1,r0\nSUB r0,r2\nJNZ r0,-4\nHALT r1\n"
+    ~units:
+      [ 0x0100; 0x0003; 0x0110; 0x0000; 0x0120; 0x0001; 0x0310; 0x0402;
+        0x0500; 0xFFFC; 0x0710 ]
+
+let wide_programs () =
+  check_program
+    ~name:"wide_frame"
+    ~text:
+      "LI r255,5\nMOV r200,r255\nADD r16,r200\nJNZ r16,+1\nNOP\nHALT r16\n"
+    ~units:
+      [ 0xFFF0; 0x01F0; 0x0005; 0xFFCF; 0x028F; 0xFF1C; 0x0308; 0xFF10;
+        0x0500; 0x0001; 0x0000; 0xFF10; 0x0700 ];
+  check_program
+    ~name:"GET8 over r253"
+    ~text:"GET8 r0,r253,0\nHALT r0\n"
+    ~units:[ 0xFF0F; 0x0B0D; 0x0000; 0x0700 ];
+  check_program
+    ~name:"GET8 over r15"
+    ~text:"GET8 r0,r15,0\nHALT r0\n"
+    ~units:[ 0x0B0F; 0x0000; 0x0700 ];
+  check_program
+    ~name:"the finite-run programs"
+    ~text:"ENTER 64\nLEAVE\nLI r0,7\nYIELD\nJMP +0\n"
+    ~units:
+      [ 0x0900; 0x0040; 0x0A00; 0x0100; 0x0007; 0x0800; 0x0600; 0x0000 ]
+
+(* The values each operand takes in the one-encoding test. *)
+let sample_values (operand : Instruction.operand) =
+  match operand with
+  | Slot_a -> [ 0; 15; 16; 255 ]
+  | Slot_b -> [ 0; 15; 16; 253; 254; 255 ]
+  | Constant -> [ 0; 1; 31; 32; 65535 ]
+  | Delta -> [ -32768; -1; 0; 1; 32767 ]
+
+(* Every assignment of [values o] to each operand o of an opcode. *)
+let assignments_over values opcode =
+  let extend partial operand =
+    List.concat_map
+      (fun value -> List.map (fun rest -> (operand, value) :: rest) partial)
+      (values operand)
+  in
+  List.fold_left extend [ [] ] (Instruction.operands opcode)
+
+let make_exn opcode assignment =
+  let value operand =
+    match List.assoc_opt operand assignment with
+    | Some value -> value
+    | None -> Alcotest.fail "make asked for an operand the form lacks"
+  in
+  match Instruction.make opcode value with
+  | Ok t -> t
+  | Error _ -> Alcotest.fail "a sample value is out of range"
+
+let code_of units =
+  match Code_units.of_bytes (units_bytes units) with
+  | Some code -> code
+  | None -> Alcotest.failf "%s: not a code section" (hex units)
+
+let check_decodes ~name units expected =
+  match Instruction.decode (code_of units) ~pc:0 with
+  | Ok { instruction = decoded; length } ->
+    Alcotest.check instruction name expected decoded;
+    Alcotest.(check int) (name ^ ": length") (List.length units) length
+  | Error reason ->
+    Alcotest.failf "%s: refused with %s" name (Isa.reason_info reason).name
+
+let check_one_encoding t =
+  let units = Instruction.encode t in
+  let bytes = units_bytes units in
+  let line = Dis.line t in
+  check_decodes ~name:line units t;
+  Alcotest.check code_result line (Ok bytes) (Asm.assemble line);
+  Alcotest.check text_result line (Ok (line ^ "\n")) (Dis.disassemble bytes)
+
+let one_encoding () =
+  List.iter
+    (fun opcode ->
+      List.iter
+        (fun assignment -> check_one_encoding (make_exn opcode assignment))
+        (assignments_over sample_values opcode))
+    Isa.opcode_list
+
+let all_slots operand_used =
+  if operand_used then List.init 256 Fun.id else [ 0 ]
+
+let has_trailing opcode =
+  match (Isa.form_info (Isa.opcode_info opcode).form).trailing with
+  | Trailing_none -> false
+  | Trailing_k | Trailing_s -> true
+
+(* The units of an encoding before its trailing unit. *)
+let leading_units opcode units =
+  let kept = List.length units - if has_trailing opcode then 1 else 0 in
+  List.filteri (fun i _ -> i < kept) units
+
+(* Every instruction with an immediate of 0, keyed by its leading units. *)
+let leading_units_table () =
+  let table = Hashtbl.create 1_200_000 in
+  let add opcode a b =
+    let t =
+      make_exn
+        opcode
+        [ (Instruction.Slot_a, a); (Slot_b, b); (Constant, 0); (Delta, 0) ]
+    in
+    let units = Instruction.encode t in
+    Hashtbl.replace table (leading_units opcode units) (t, List.length units)
+  in
+  let add_opcode opcode =
+    let operands = Instruction.operands opcode in
+    let slots operand = all_slots (List.mem operand operands) in
+    List.iter
+      (fun a -> List.iter (fun b -> add opcode a b) (slots Slot_b))
+      (slots Slot_a)
+  in
+  List.iter add_opcode Isa.opcode_list;
+  table
+
+let check_first_unit table leading =
+  let code = code_of (leading @ [ 0x0000 ]) in
+  let name = hex leading in
+  match (Hashtbl.find_opt table leading, Instruction.decode code ~pc:0) with
+  | Some (t, length), Ok decoded ->
+    Alcotest.check instruction name t decoded.instruction;
+    Alcotest.(check int) (name ^ ": length") length decoded.length
+  | None, Error _ -> ()
+  | Some _, Error reason ->
+    Alcotest.failf "%s: refused with %s" name (Isa.reason_info reason).name
+  | None, Ok decoded ->
+    Alcotest.failf "%s: decoded as %s" name (Dis.line decoded.instruction)
+
+let every_first_unit () =
+  let table = leading_units_table () in
+  let prefixes = [ []; [ 0xFF11 ]; [ 0xFF00 ]; [ 0xFFF0 ]; [ 0xFF0F ] ] in
+  for unit = 0 to 0xFFFF do
+    List.iter
+      (fun prefix -> check_first_unit table (prefix @ [ unit ]))
+      prefixes
+  done
+
+let refused ~units ~reason ~pc =
+  let expected = Dis.Instruction { pc; reason } in
+  Alcotest.check
+    text_result
+    (hex units)
+    (Error expected)
+    (Dis.disassemble (units_bytes units))
+
+let decoder_refusals () =
+  (* The G1 note's seeded case, and the same code without the prefix. *)
+  refused ~units:[ 0xFF00; 0x0310; 0x0700 ] ~reason:Redundant_prefix ~pc:0;
+  check_program
+    ~name:"ADD, HALT"
+    ~text:"ADD r1,r0\nHALT r0\n"
+    ~units:[ 0x0310; 0x0700 ];
+  refused ~units:[ 0xFF11 ] ~reason:Truncated_instruction ~pc:0;
+  refused ~units:[ 0xFF11; 0xFF11; 0x0700 ] ~reason:Undefined_opcode ~pc:0;
+  refused ~units:[ 0x1000 ] ~reason:Undefined_opcode ~pc:0;
+  refused ~units:[ 0x0100 ] ~reason:Truncated_instruction ~pc:0;
+  refused ~units:[ 0x0000; 0x0100 ] ~reason:Truncated_instruction ~pc:1;
+  (* Two rules at one PC: the lower rank is reported. *)
+  refused ~units:[ 0xFF00; 0x0100 ] ~reason:Truncated_instruction ~pc:0;
+  refused ~units:[ 0xFF00; 0x0001 ] ~reason:Redundant_prefix ~pc:0;
+  refused ~units:[ 0x0001 ] ~reason:Unused_field_nonzero ~pc:0;
+  refused ~units:[ 0xFF01; 0x0700 ] ~reason:Unused_field_nonzero ~pc:0;
+  refused ~units:[ 0x0610; 0x0000 ] ~reason:Unused_field_nonzero ~pc:0;
+  Alcotest.check text_result "no units" (Ok "") (Dis.disassemble "");
+  Alcotest.check
+    text_result
+    "half a unit"
+    (Error Dis.Code_section_size)
+    (Dis.disassemble "\x00\x07\x00")
+
+let asm_error ~text ~line ~column problem =
+  let expected : (string, Asm.error) result =
+    Error { at = { line; column }; problem }
+  in
+  Alcotest.check code_result (String.escaped text) expected (Asm.assemble text)
+
+let assembler_errors () =
+  asm_error ~text:"FROB r0" ~line:1 ~column:1 Expected_mnemonic;
+  asm_error ~text:"li r0,1" ~line:1 ~column:1 Expected_mnemonic;
+  asm_error ~text:"NOP\n, NOP" ~line:2 ~column:1 Expected_mnemonic;
+  asm_error ~text:"LI r0,\xC3\xA9" ~line:1 ~column:7 Unexpected_character;
+  asm_error ~text:"NOP\r\n" ~line:1 ~column:4 Unexpected_character;
+  asm_error ~text:"LI" ~line:1 ~column:3 (Expected Slot_a);
+  asm_error ~text:"LI r0" ~line:1 ~column:6 (Expected Constant);
+  asm_error ~text:"LI r0 ; k" ~line:1 ~column:7 (Expected Constant);
+  asm_error ~text:"LI r0 3" ~line:1 ~column:7 Expected_comma;
+  asm_error ~text:"LI r0,,3" ~line:1 ~column:7 (Expected Constant);
+  asm_error ~text:"LI x0,3" ~line:1 ~column:4 (Expected Slot_a);
+  asm_error ~text:"LI r,3" ~line:1 ~column:4 (Expected Slot_a);
+  asm_error ~text:"LI r01,3" ~line:1 ~column:4 (Expected Slot_a);
+  asm_error ~text:"LI r256,3" ~line:1 ~column:4 (Out_of_range Slot_a);
+  asm_error ~text:"LI r0,65536" ~line:1 ~column:7 (Out_of_range Constant);
+  asm_error ~text:"LI r0,1234567890" ~line:1 ~column:7 (Out_of_range Constant);
+  asm_error ~text:"LI r0,+3" ~line:1 ~column:7 (Expected Constant);
+  asm_error ~text:"JMP 4" ~line:1 ~column:5 (Expected Delta);
+  asm_error ~text:"JMP -0" ~line:1 ~column:5 (Expected Delta);
+  asm_error ~text:"JMP +-1" ~line:1 ~column:5 (Expected Delta);
+  asm_error ~text:"JMP +32768" ~line:1 ~column:5 (Out_of_range Delta);
+  asm_error ~text:"JMP -32769" ~line:1 ~column:5 (Out_of_range Delta);
+  asm_error ~text:"MOV r1,r2,r3" ~line:1 ~column:10 Expected_end_of_line;
+  asm_error ~text:"NOP r0" ~line:1 ~column:5 Expected_end_of_line;
+  asm_error ~text:"GET8 r0,r300,0" ~line:1 ~column:9 (Out_of_range Slot_b);
+  (* The leftmost error is reported, whatever its kind. *)
+  asm_error ~text:"MOV r999,x" ~line:1 ~column:5 (Out_of_range Slot_a);
+  asm_error ~text:"MOV r9999999999,x" ~line:1 ~column:5 (Out_of_range Slot_a);
+  asm_error
+    ~text:("NOP" ^ String.make 100_000 ',')
+    ~line:1
+    ~column:4
+    Expected_end_of_line;
+  asm_error ~text:"NOP\nNOP x \x01" ~line:2 ~column:5 Expected_end_of_line
+
+let blanks_and_comments () =
+  let text = "  LI\tr0 , 3 ; load\n\t; a comment alone\n\nHALT r0;end" in
+  Alcotest.check
+    code_result
+    "blanks and comments"
+    (Ok (units_bytes [ 0x0100; 0x0003; 0x0700 ]))
+    (Asm.assemble text)
+
+let error_messages () =
+  let message text =
+    match Asm.assemble text with
+    | Ok _ -> Alcotest.fail "assembled"
+    | Error error -> Asm.describe error
+  in
+  Alcotest.(check string)
+    "slot"
+    "line 1, column 4: out of range: expected a slot, r0 to r255"
+    (message "LI r256,3");
+  Alcotest.(check string)
+    "delta"
+    "line 1, column 5: expected a delta with its sign, -32768 to +32767"
+    (message "JMP 4");
+  Alcotest.(check string)
+    "constant"
+    "line 1, column 6: expected a constant, 0 to 65535"
+    (message "LI r0");
+  Alcotest.(check string)
+    "refusal"
+    "redundant_prefix at PC 0"
+    (Dis.describe (Instruction { pc = 0; reason = Redundant_prefix }))
+
+(* Every slot, and both ends of an immediate's range: the line of an
+   instruction is longest for one of them, among those of its length in
+   units. *)
+let bound_values (operand : Instruction.operand) =
+  let { Instruction.low; high } = Instruction.range operand in
+  match operand with
+  | Slot_a | Slot_b -> List.init (high - low + 1) (fun i -> low + i)
+  | Constant | Delta -> [ low; high ]
+
+let check_line_fits ~per_unit_limit t =
+  let line_bytes = String.length (Dis.line t) + 1 in
+  let units = List.length (Instruction.encode t) in
+  if line_bytes > per_unit_limit * units then
+    Alcotest.failf
+      "%s takes %d bytes for %d units"
+      (Dis.line t)
+      line_bytes
+      units
+
+let source_bound_admits_any_listing () =
+  let per_unit_limit = Asm.max_source_bytes / Image.max_code_units in
+  List.iter
+    (fun opcode ->
+      List.iter
+        (fun assignment ->
+          check_line_fits ~per_unit_limit (make_exn opcode assignment))
+        (assignments_over bound_values opcode))
+    Isa.opcode_list
+
+(* Random instructions, with operands drawn often from the ends of their
+   ranges and the edge of the WIDE prefix. *)
+let operand_gen (operand : Instruction.operand) =
+  let { Instruction.low; high } = Instruction.range operand in
+  let edges = [ low; low + 1; 0; 15; 16; high - 1; high ] in
+  Gen.map
+    (fun value -> (operand, value))
+    (Gen.oneof [ Gen.int_range low high; Gen.oneof_list edges ])
+
+let instruction_of_opcode opcode =
+  Gen.map
+    (make_exn opcode)
+    (Gen.flatten_list (List.map operand_gen (Instruction.operands opcode)))
+
+let instruction_gen =
+  Gen.bind (Gen.oneof_list Isa.opcode_list) instruction_of_opcode
+
+let program_gen = Gen.list_size (Gen.int_range 0 40) instruction_gen
+
+let listing program =
+  String.concat "" (List.map (fun t -> Dis.line t ^ "\n") program)
+
+let round_trip =
+  QCheck2.Test.make
+    ~name:"text to units to text, and units to text to units"
+    ~count:2000
+    ~print:listing
+    program_gen
+    (fun program ->
+      let text = listing program in
+      let units = units_bytes (List.concat_map Instruction.encode program) in
+      Asm.assemble text = Ok units && Dis.disassemble units = Ok text)
+
+let () =
+  Alcotest.run
+    "code"
+    [ ( "programs",
+        [ Alcotest.test_case "the golden program" `Quick golden_program;
+          Alcotest.test_case "the G1 note's programs" `Quick wide_programs ] );
+      ( "encoding",
+        [ Alcotest.test_case "one encoding" `Quick one_encoding;
+          Alcotest.test_case "every first unit" `Quick every_first_unit;
+          Alcotest.test_case "decoder refusals" `Quick decoder_refusals ] );
+      ( "assembler",
+        [ Alcotest.test_case "errors" `Quick assembler_errors;
+          Alcotest.test_case "blanks and comments" `Quick blanks_and_comments;
+          Alcotest.test_case "messages" `Quick error_messages;
+          Alcotest.test_case
+            "the source bound admits any listing"
+            `Quick
+            source_bound_admits_any_listing ] );
+      ( "round trip",
+        [ QCheck_alcotest.to_alcotest
+            ~rand:(Random.State.make [| 13 |])
+            round_trip ] ) ]
