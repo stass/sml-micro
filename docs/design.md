@@ -157,7 +157,7 @@ end
 
 ### Failure model
 
-Expected failures are values. `option` and `('ok, 'err) result` with `Ok` and `Err` carry them, and resource operations return `Busy`, `Timeout`, `TooLarge`, `Full`, `Closed` or `Stale` as appropriate. A handle that has gone stale or been revoked is an ordinary error, because recovering a device is normal operation.
+Expected failures are values. `option` and `('ok, 'err) result` with `Ok` and `Err` carry them, and resource operations return `Busy`, `Timeout`, `TooLarge`, `Full`, `Closed` or `Stale` as appropriate. There is no one error type. The signature of each operation declares a datatype that lists exactly the errors the operation returns, such as `sendError` (section 12) and `Buffer.buildError` (section 7), so a match on a result names that operation's cases and no others. A handle that has gone stale or been revoked is an ordinary error, because recovering a device is normal operation.
 
 Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It stops the process, records a report and hands control to the supervisor policy of section 12, which may restart the process or its whole app. This is Erlang's "let it crash" discipline.
 
@@ -165,7 +165,7 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 |---|---|
 | `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1 and a shift count outside the width. |
 | `DivideByZero` | Zero divisor |
-| `Bounds` | Index or slice outside an array, buffer or view |
+| `Bounds` | Index or slice outside an array, buffer or view. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a field or a whole value that is off a byte boundary (section 7). |
 | `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
 | `HeapLimit` | Live data plus the request exceeds the heap space after a collection |
 | `ObjectTooLarge` | A heap object would exceed the object size cap (section 6) |
@@ -490,23 +490,38 @@ format   ::= ("u" | "i") width ["be" | "le"]
 term     ::= binder | "_" | literal | "(" expression ")"
 ```
 
-A pattern term is a binder, a wildcard or a literal. A builder term is a variable, a literal or a parenthesized expression. A builder binds nothing: every name in it is a variable of the enclosing scope. The term of an integer field has the type that the same field binds in a pattern, so a builder puts a frame together from values of the types a pattern takes it apart into. Builder terms and sizes are evaluated once, in source order.
+A segment pairs a term with a format. The table lists every legal pair, and any other pair is a compile error that names the form to write instead.
 
-**Sizes.** A size is written with names, integer literals, parentheses and the checked operators `+`, `-`, `*`, `div` and `mod` of `int`. It contains no function call and no conversion. In a pattern a name is an earlier binder of the same pattern or a constant, and a forward reference is a compile error; every size that can fail at run time therefore has a length field to point at. In a builder a name is a variable in scope. A name of any integer type stands for its value, and the size is computed in `int`, whatever the types of the names. A size is **valid** when the value of every name fits `int`, no operation fails, and the result is neither negative nor above its `max`. A `max` is a constant. An invalid size is a `Length` error in a pattern (Parsing a prefix) and a fault in a builder (Construction). A size that names no run-time value is checked when the program is compiled.
+| Format | Term in a pattern | Term in a builder |
+|---|---|---|
+| `uN` or `iN`, with an optional `be` or `le` | A binder, which gets the value of the field in the smallest type among 8, 16, 32 and 64 bits that contains N bits, with the signedness of the field. `_`, which skips the field unread. An integer literal, which the field must equal. | A variable or a parenthesized expression of the type that the same field binds in a pattern. An integer literal. |
+| `bytes(size)` or `bits(size)`, with an optional `max` | A binder, which gets a `bytes` or a `bits` view of that size. `_`, which skips the field unread. | A variable or a parenthesized expression of type `bytes` or `bits`, whose length must equal the size |
+| `bytes` or `bits` without a size, in the last segment only | A binder, which gets the rest of the subject. `_`. | A variable or a parenthesized expression of type `bytes` or `bits`, which is written whole |
+| `pad(size)` | `_` only | `_` only |
+
+A literal is an integer literal. The subject of a pattern is a `bytes` or a `bits` value. A pattern contains no expression, and its binders are distinct. A builder binds nothing: every name in it is a variable of the enclosing scope, and `_` occurs in it only with `pad`, because every other field needs a value to write. A term has the same type in a builder as the binder of the same field has in a pattern, so a builder puts a frame together from the values that a pattern of the same text takes it apart into.
+
+**Sizes.** A size is written with names, integer literals, parentheses and the checked operators `+`, `-`, `*`, `div` and `mod` of `int`. It contains no function call and no conversion. In a pattern a name is an earlier binder of the same pattern or a constant, and a forward reference is a compile error; every size that can fail at run time therefore has a length field to point at. In a builder a name is a variable in scope. A name of any integer type stands for its value, and the size is computed in `int`, whatever the types of the names. A size is **valid** when the value of every name fits `int`, no operation overflows or divides by zero, and the result is neither negative nor above its `max`. A `max` is a constant. An invalid size is a `Length` error in a pattern (Parsing a prefix) and a fault in a builder (Construction).
+
+**Static checks.** A **constant** is an integer literal or the name of a top-level `val` of an integer type (section 4). A check is **static** when everything it depends on is a constant: a size that names only constants, a literal term, the place of a field that no size taken from data can move. A static check is made when the program is compiled, and one that fails is a compile error: a constant size that is negative or above its `max`, a literal outside the range of its field, a `bytes` field that can never start on a byte boundary. Every other check is made when the program runs, whatever the compiler can work out about the values: a variable that always holds 40 is still checked against its 5-bit field at run time. The compiler may warn about a run-time check that it can show to fail, and may leave out one that it can show to pass. Neither changes which programs compile or what a compiled program does.
 
 | Form | Wire semantics |
 |---|---|
-| `x:u3`, `y:i13` | Bits are taken from bit 7 down to bit 0 of each byte, most significant first. Signed fields are two's complement. The binder gets the smallest containing type among 8, 16, 32 and 64 bits. |
-| `n:u16be`, `t:i16le` | Constant width from 1 to 64. Big endian is the default. Little endian requires a multiple of 8 bits and a byte-aligned cursor. A layout whose alignment cannot be decided statically is checked at run time and fails the match. |
-| `p:bytes(n)` | Requires byte alignment and borrows exactly n bytes as a view. `p:bits(n)` permits any bit offset. `max c` adds an upper bound on n that is tested before the input length. A final unsized `bytes` or `bits` field takes the remainder. |
+| `x:u3`, `y:i13` | Bits are taken from bit 7 down to bit 0 of each byte, most significant first. Signed fields are two's complement. |
+| `n:u16be`, `t:i16le` | Constant width from 1 to 64. Big endian is the default. Little endian requires a width that is a multiple of 8 bits and a start on a byte boundary. |
+| `p:bytes(n)` | Requires a start on a byte boundary and borrows exactly n bytes as a view. `p:bits(n)` permits any bit offset. `max c` adds an upper bound on n that is tested before the input length. A final unsized `bytes` or `bits` field takes the remainder when matching and writes its whole value when building. |
 | `_:pad(n)` | Requires n zero bits when matching and writes zeros when building. `_:bits(n)` skips input without inspecting it. |
 | `0xA7:u8` | Matches the literal or emits the constant. An out-of-range literal is a compile error. |
 
-A pattern with no remainder field must consume the whole subject. A `bits` value records its logical bit length. An independently built bit string has zero in the unused low bits of its last byte; a view is defined by its offset and length alone (section 6). Converting bits to bytes requires exact alignment or explicit padding. Binary floats, UTF segments, variable-width integer codecs and implicit native endianness are outside 0.1.
+**Byte boundaries.** Positions are counted in bits from the first bit of the subject, or of the value being built, and a byte boundary is a position that is a multiple of eight. Where a field starts and where a built value ends, modulo eight, depends only on the integer fields and the `bits` and `pad` fields before that point, because a `bytes` field holds whole bytes. A check of a byte boundary is therefore static, unless one of those `bits` or `pad` fields has a size that is not constant or is the unsized last field of a builder; only then is it made at run time.
+
+A `bytes` value lies on the byte boundaries of its owner: its bit offset and its bit length (section 6) are multiples of eight. Every operation that yields a `bytes` value keeps this, so a copy, a driver or a native kernel can take a `bytes` value as an address and a count of bytes. A `bits` value has any offset and any length, and records its logical bit length. An independently built bit string has zero in the unused low bits of its last byte; a view is defined by its offset and length alone (section 6). Converting bits to bytes requires exact alignment or explicit padding.
+
+In a `case`, a pattern with no remainder field must consume the whole subject. Binary floats, UTF segments, variable-width integer codecs and implicit native endianness are outside 0.1.
 
 ### Matching a complete value
 
-In a `case`, short input, a failed literal, nonzero padding, an invalid length, a misplaced field and trailing input each reject the current clause. The checks are those of `parse` (below), and a pattern with no remainder field also requires that no input is left. Whichever check fails, the clause is rejected, so the order of the checks cannot be observed here. The cursor returns to the start and the next clause is tried. Matching has no side effects: a failed clause consumes nothing, allocates nothing and exposes no bindings. Running out of fuel pauses a match. It never selects another clause.
+In a `case`, short input, a failed literal, nonzero padding, an invalid length, a misplaced field and trailing input each reject the current clause. The checks are those of `parse` (below), and a pattern with no remainder field also requires that no input is left, so the empty pattern `<<>>` matches the empty subject and nothing else. Whichever check fails, the clause is rejected, so the order of the checks cannot be observed here. The cursor returns to the start and the next clause is tried. Matching has no side effects: a failed clause consumes nothing, allocates nothing and exposes no bindings. Running out of fuel pauses a match. It never selects another clause.
 
 ### Parsing a prefix
 
@@ -520,26 +535,40 @@ parse input of
 | Bad (reason, offset)                  => resync (reason, offset)
 ```
 
-`Done` binds the fields and the number of bits consumed. `Need k` says that the layout cannot complete with fewer than k more bits. `Bad` gives a reason (`Literal`, `Length`, `Padding` or `Alignment`) and the bit offset of the field at fault. No result object is built: the three arms are continuations.
+`Done` binds the fields and the number of bits consumed. `Need k` says that the layout cannot complete with fewer than k more bits. `Bad (reason, offset)` says that no input that extends this one can match: it gives a reason (`Literal`, `Length`, `Padding` or `Alignment`) and the bit offset of the field whose value settles that. No result object is built: the three arms are continuations.
 
-**Checks.** A **field** is the run of input bits that one segment covers. A field has up to four checks, and each check reads certain fields.
+**Checks.** A **field** is the run of input bits that one segment covers. Positions are counted in bits from the first bit of the input, and a field starts where the field before it ends. A field has up to five checks, and each check reads certain fields: those whose values it needs.
 
-| Check | Passes when | Reads | Result when it fails |
-|---|---|---|---|
-| Size | The size of the field is valid (Syntax) | The fields its size names | `Bad (Length, o)`, where o is the start of the last field the check reads |
-| Place | The field starts on a byte boundary, if it is a little-endian integer or `bytes`. Its end, counted in bits, fits `int`. | The fields named by the sizes of this field and of every field before it | `Bad (Alignment, o)`, where o is the start of this field. For the end, `Bad (Length, o)` as for a size. |
-| Presence | The input reaches the end of the field | The field itself | `Need` |
-| Content | A literal equals its bits. Padding is zero. A final unsized `bytes` holds whole bytes. | The field itself | `Bad (Literal, o)`, `Bad (Padding, o)` or `Bad (Alignment, o)`, where o is the start of this field |
+| Check | Fields that have it | Passes when | Reads | Result when it fails |
+|---|---|---|---|---|
+| Size | `bytes`, `bits` and `pad` with a size | The size is valid (Syntax) | The fields that the size names | `Bad (Length, o)` |
+| Start | Little-endian integers and `bytes` | The field starts on a byte boundary (Syntax) | The fields named by the sizes of the `bits` and `pad` fields before it | `Bad (Alignment, o)` |
+| End | Every field except a final unsized one | The end of the field, counted in bits, fits `int` | The fields named by the sizes of this field and of every field before it | `Bad (Length, o)` |
+| Presence | Every field | The input reaches the end of the field | The field itself | `Need` |
+| Content | Literals and `pad` | A literal equals its bits. Padding is zero. | The field itself | `Bad (Literal, o)` or `Bad (Padding, o)` |
 
-**Order.** The parser takes the fields in source order. Before the first field and after each field it takes, it makes every size and place check that reads only fields already taken and has not been made yet. It goes through the later fields in source order for that, size before place. Then it turns to the next field. If the input does not reach that field's end, the result is `Need`. Otherwise the content is checked and the field is taken. When no field is left, the result is `Done`. The first check that fails gives the result. There is no ranking among the reasons: the order of the checks is the whole rule. A check that reads no field is made when the program is compiled, and its failure is a compile error.
+In each of these, o is the start of the last field that the failed check reads. That is the field whose value settles the failure: the length field of an invalid size, the width that moves a later field off a byte boundary, the literal that differs. The parser has taken that field, so o lies inside the input. The end of a field is computed without overflow: a field of n units of u bits that starts at s passes its end check when n ≤ (M − s) div u. Here M is the largest `int`, and u is 8 for `bytes`, 1 for `bits` and `pad`, and the width for an integer, which is one unit.
 
-**Known extent.** A field is placed when its place check has passed. The known extent is the end of the last field in the unbroken run of placed fields from the start of the layout: the shortest frame that the fields taken so far allow. `Need k` reports the known extent less the length of the input. A final unsized field takes what is left of the input, so it is always present, and `Done` then consumes all of it.
+**Order.** A check that reads no field is static (Syntax). Every other size, start and end check has a **due field**: the last field it reads, in source order. The parser takes the fields in source order.
+
+1. To take a field, it tests presence. If the input does not reach the end of the field, the result is `Need`. Otherwise it checks the content of the field and gives the binder its value. The end of the field is known by then, because its end check reads only fields before it.
+2. After it has taken a field, it makes every check that is due at that field. It makes them in the source order of the fields they belong to, and for one field in the order size, start, end.
+3. When no field is left, the result is `Done` with the end of the last field, which is 0 for a layout with no field.
+
+The first check that fails gives the result. There is no ranking among the reasons: this order is the whole rule. Three consequences are easy to get wrong. A size, start or end check comes before the presence and the content of every field after its due field, even of a field that lies before the one it belongs to; so a bad length is reported before the fields between it and its payload are awaited, and before a wrong literal that has not been reached. Content checks are made in field order. Among the checks due at one field, the start of an earlier field is tested before the size of a later one.
+
+**Known extent.** A field is placed when its end check has passed. The placed fields are always a run from the start of the layout, because the end check of a field reads everything that the end checks before it read. The known extent is the end of the last placed field, and `Need k` reports the known extent less the length of the input. It is a lower bound and not the length of the shortest frame: a field whose size is known can lie behind one whose size is not, and it is then not counted.
+
+**Remainder.** A final unsized field takes what is left of the input, and `Done` then consumes all of it. An unsized `bits` field is always present. An unsized `bytes` field takes whole bytes: it is present when the input ends on a byte boundary, and otherwise the result is `Need` with the bits that are missing to the next one.
+
+**The input.** A `bytes` field is borrowed as whole bytes of the owner of the input (Syntax), so a layout that has one needs an input that starts on a byte boundary of its owner. A `bytes` input always does. A `bits` input that does not gives `Bad (Alignment, 0)` before any field is taken. Apart from that one fact, the result of `parse` depends only on the bits of the input and their number, and not on the bits that surround them in the owner.
 
 - A field is tested only when it is complete. Four bits that already differ from an 8-bit literal give `Need`, and the literal fails when its byte is whole.
 - A length is checked as soon as the last length field it names is complete, before any field between that one and the field it sizes is awaited. A length over its `max` is therefore rejected at once, and the bytes it asks for are never requested.
-- `Need` grows when a length field completes, because the fields it sizes join the known extent. A caller that waits for the bits `Need` names parses again only when the known extent has arrived: twice for the telemetry frame below, at the end of its header and at the end of its body. A caller may parse earlier, whenever input arrives, and then sees a `Bad` as soon as the field at fault is complete.
-- For a layout with no final unsized field, the result on a prefix holds for every longer input. `Bad` stays the same `Bad`. `Done` stays the same `Done`. After `Need k`, no input longer by fewer than k bits gives `Done`.
-- A completed zero-length payload still consumes its header. A repeating parser that makes no progress is rejected.
+- `Need` can grow when a length field completes, because the fields it sizes join the known extent. A caller that waits for the bits `Need` names parses again only when the known extent has arrived: twice for the telemetry frame below, at the end of its header and at the end of its body. A caller may parse earlier, whenever input arrives, and then sees a `Bad` as soon as the field at fault is complete.
+- The result on a prefix holds for every longer input. `Bad` stays the same `Bad`. After `Need k`, no input longer by fewer than k bits gives `Done`. For a layout with no final unsized field, `Done` stays the same `Done`. With one, the result on a longer input is that of the final field: `Done` with the whole input, or the `Need` of an unsized `bytes`.
+- A completed zero-length payload still consumes its header. `Done` can consume no bits at all: the layout with no field does, and so does a layout whose fields all have zero width. The language has no repeating parser. A program that loops over a stream advances by `used`, and a layout that can consume nothing needs its own way out of the loop.
+- `Need k` is a fact about the layout, not a promise that k more bits can be held. A 32-bit length with no `max` can ask for more than any transport stores. A size that has a bound states it with `max`, and a transport compares what `Need` asks for with its own bound before it waits (Fragmented input).
 - `parse` reads an immutable view and commits nothing. `used` tells the caller how far the layout reached. A transport has explicit operations to commit, retry or discard its input, and the caller decides when to use them.
 
 For several formats, dispatch on an unambiguous prefix first. If an earlier format needs more bytes, a later alternative does not win unless the source states a disambiguation rule. On malformed input the caller resynchronizes under a byte and work budget. The same untrusted suffix is never rescanned without charge.
@@ -548,11 +577,24 @@ For several formats, dispatch on an unambiguous prefix first. If an earlier form
 
 Contiguous input is a read-only view. For fragmented input the transport provides a bounded ring or a two-span cursor of fixed capacity, and owns the buffered bytes until commit. A refill may change physical addresses, so the parser saves offsets and state, never pointers. An incomplete frame is kept either by copying the needed bytes into an app-owned bounded reassembly slot before waiting or by holding a transport-owned ring reservation with an explicit timeout. A loaned view never crosses a `receive` (section 5).
 
-The result of `parse` depends only on the bits of the input and their number, never on how a transport stores them or where its spans are split.
+Two rules bind every transport, however it stores its input.
+
+- **One result, and views that stay true.** The result of `parse` never depends on how a transport stores the bits or on where its spans are split. A field bound from a transport's input is a view like any other and denotes the same bits for as long as it can be used (section 5). A transport therefore does not commit, discard or refill bytes that a usable view can still reach.
+- **A bound on reassembly.** A transport declares the longest frame that it reassembles. When `Need` asks for more than that, the transport does not wait: the frame is too long for it, and it discards or resynchronizes under the byte and work budget of "Parsing a prefix". Every `parse` is ordinary work of the receiving app and is charged to its fuel.
+
+How a transport lends two spans as one input, and when its input may be committed, are settled with the transport (section 20).
 
 ### Lowering
 
-A match works on a base, a logical length and a bit cursor. The managed owner of the input stays in its typed reference slot. The offset of the base, the length and the cursor are in scalar slots. Before a byte read the generated code checks `pos <= end` and then `n <= (end - pos) / 8`. One comparison of the input length with the known extent stands for the presence checks of every field up to it. The comparisons field by field run only when that one fails, to find the first incomplete field, and every one of them reports the same `Need`. Constant tags compile into a decision tree [L2]. Rollback restores saved scalar cursors. A view is created only if it is used. No list, boxed integer or sub-binary object is created per field. An aligned load may use `memcpy` and a byte reversal. A read never goes past the owner's buffer, even when the next memory happens to be mapped.
+A match works on the subject and a bit cursor. The managed owner of the subject stays in its typed reference slot. The bit offset of the subject in its owner, its bit length and the cursor are in scalar slots, and the cursor is counted from the first bit of the subject.
+
+**Schedule.** The order of the checks is fixed when the layout is compiled. Each size, start and end check is emitted after the code that takes its due field, in the order of "Parsing a prefix", and nothing is sorted or searched at run time. One comparison of the input length with the known extent stands for the presence checks of every field up to it. The comparisons field by field run only when that one fails, to find the first incomplete field, and every one of them reports the same `Need`. Constant tags compile into a decision tree [L2]. Rollback restores saved scalar cursors.
+
+**Two bounds.** Whether a field is there and whether its bytes can be read are separate questions. Presence is counted in bits of the subject: before a field of w bits is read at cursor p, the code has established that w ≤ length − p. The cursor never passes the length, so the subtraction cannot wrap, and for a field of n bytes the test is n ≤ (length − p) div 8, so that no product is formed before it is known to fit. Storage is counted in bytes of the owner: every load goes through the one function that maps an owner to its bytes and their count (section 9), and tests the index of each byte it loads against that count. A view lies inside its owner (section 6), so in a compiled program the second test does not fail; a view that does not lie inside its owner faults with `Bounds`. A read never goes past the owner's buffer, even when the next memory happens to be mapped.
+
+**Extraction.** A field is cut out of the bytes that hold its bits, by shift and mask. A 3-bit field that ends an 11-bit input is read from the second byte of the input, which holds it, and the five bits that follow it in that byte do not reach the result. Neither do the bits of a neighboring field, or the bits of the owner before the first bit of the subject. A field that lies on byte boundaries of the owner may use `memcpy` and a byte reversal. A view is created only if it is used. No list, boxed integer or sub-binary object is created per field.
+
+**Work per step.** No step of a match or of a build does work that grows with a size taken from data. An integer field is read, compared or written in one step of at most 64 bits. A view is made in constant time, whatever its length. Padding is bulk work: a `pad` field is examined when matching, and zeroed when building, in chunks of at most 64 bytes counted from its first bit, and the copy of a `bytes` or `bits` operand moves in the same chunks. Each chunk is one step, charged as bulk work (section 11), with the position reached in a scalar slot, so the engine can pause between any two chunks and the result does not depend on where it does. This holds whether the compiler emits a loop of ordinary instructions or one resumable instruction. Presence comes before content, so padding is examined only when all of it has arrived: a header that announces 131,072 bits of padding costs its sender 16 KiB of input and the receiving app 256 charged steps, and every other app waits for at most one of them.
 
 ### Construction
 
@@ -563,42 +605,56 @@ Every builder names its destination, and a builder occurs only as the argument o
 
 **Evaluate, check, write.** A build runs in three steps, and nothing is reserved or written before the third.
 
-1. **Evaluate.** The terms and sizes are evaluated once into slots, in source order, as the fields of a tuple are. An operand is any expression; it is evaluated before anything is checked or written, so its effects cannot disturb the build. A fault in an operand is the fault of that expression.
-2. **Check.** The fields are checked in source order, each for its size, its place and its value, as in the table below. The first check that fails is a fault. A check that the compiler can decide is a compile error instead. The owners of the views to be copied are pinned.
-3. **Write.** The destination is asked once for room for the whole value, and then the value is written. A region without room faults with `RegionLimit`, and the heap with `ObjectTooLarge` or `HeapLimit` (sections 5 and 6). A writer without room returns an error and is unchanged, because a full block is an expected event. A length known at compile time uses one reservation. A dynamic plan carries an exact bit count and a resumable write position.
+1. **Evaluate.** The destination and then the operands are evaluated once into slots, as the fields of a tuple are: the terms and the sizes in source order, the term of a segment before its size. A size is an `int` expression like any other. A name of another integer type is converted to `int` and faults with `Overflow` when its value does not fit, and the operators are the checked ones, so a size that cannot be computed raises the fault that its expression raises anywhere: `Overflow` or `DivideByZero` (section 4). An operand is any expression, and its effects are its own: they happen in this step, in order, before the build checks or writes anything. A fault in an operand is the fault of that expression.
+2. **Check.** The fields are checked in source order, each for its size, its start, its end and its value, in that order, and then the value as a whole, as in the table below. The first check that fails is a fault. A static check has been made by the compiler and is not repeated (Syntax).
+3. **Write.** The destination is asked once for room for the whole value, and then the value is written. A region without room faults with `RegionLimit`, and the heap with `ObjectTooLarge` or `HeapLimit` (sections 5 and 6). A writer without room returns an error and is left as this step found it, because a full block is an expected event. A length known at compile time uses one reservation. A dynamic plan carries an exact bit count and a resumable write position. The operand views stay in slots of the frame until the write is complete: a write that is paused keeps offsets, never pointers, and reads each source through its owner again when it resumes.
 
 | Check | Passes when | Fault |
 |---|---|---|
-| Size | The size is valid (Syntax). The size of a `bytes` or `bits` field equals the length of its value. | The fault that the arithmetic, or the conversion of a name's value to `int`, raises (section 4). `Bounds` for a negative size, a size above its `max` and a size that differs from the length. |
-| Place | The field starts on a byte boundary, if it is a little-endian integer or `bytes`. Its end, counted in bits, fits `int`. The last field ends on a byte boundary, for every destination except `Bits.buildIn`. | `Bounds`. For an end that does not fit, `Overflow`. |
-| Value | An integer lies in the range of its field, signed bounds included | `Overflow` |
+| Size | The size is not negative and not above its `max` | `Bounds` |
+| Start | The field starts on a byte boundary, if it is a little-endian integer or `bytes` | `Bounds` |
+| End | The end of the field, counted in bits, fits `int` | `Overflow` |
+| Value | An integer lies in the range of its field, signed bounds included. A `bytes` or `bits` value has the length that its size states. | `Overflow` for an integer, `Bounds` for a length |
+| Whole | The value ends on a byte boundary, for every destination except `Bits.buildIn` | `Bounds` |
 
-A builder's own checks fault and never produce an error value. Storing a value in a narrower field is a conversion, and a conversion that does not fit faults, as `fromInt` does (section 4). A protocol length is never wrapped silently; `truncate` is the only opt-in for losing high bits. A program that expects a value to be out of range tests it before it builds, as `emit` below tests its length. The checks come before the request for room, so a build that would fault never reports a full destination. A source view cannot overlap the destination: a value built in a region or the heap is new, and no view of a writer's block exists.
+The order of failures follows from the steps: the fault of an operand, then the first check that fails, then the destination. A builder's own checks fault and never produce an error value. Storing a value in a narrower field is a conversion, and a conversion that does not fit faults, as `fromInt` does (section 4). A protocol length is never wrapped silently; `truncate` is the only opt-in for losing high bits. A program that expects a value to be out of range tests it before it builds, as `emit` below tests its length. The checks come before the request for room, so a build that would fault never reports a full destination. A source view cannot overlap the destination: a value built in a region or the heap is new, and no view of a writer's block exists.
 
-**Atomic visibility.** The write can be resumed across fuel slices, and no reader, driver or second writer observes partial output. A block left unpublished by a fault is discarded and sanitized before another app can reuse it. Physical writes are not rolled back after a hardware fault. Bit packing is separate from bulk byte moves: adjacent narrow constants become shifts and masks, and contiguous payloads use a scalar loop or a library copy.
+**Atomic visibility.** The write is bulk work and can be paused between any two of its chunks (Lowering). No reader, driver or second writer observes partial output. A block left unpublished by a fault is discarded and sanitized before another app can reuse it. Physical writes are not rolled back after a hardware fault. Bit packing is separate from bulk byte moves: adjacent narrow constants become shifts and masks, and contiguous payloads use a scalar loop or a library copy.
 
 **Retention.** A heap view keeps its whole heap owner alive, so the profiler reports retained size as well as slice size, and the compiler warns when a small escaping slice would retain a large owner. For a long-lived 5-byte field of a 1 KiB frame, copy the field.
 
 ### Writers
 
-A **writer** is the destination of `Buffer.buildInto`. It stands for one output block of fixed capacity, which a scoped operation acquired (section 13), and for a count of the bytes written to it. The count starts at zero and is kept in the writer record, which the VM owns. No program value can set it. A writer exists only inside the callback of the operation that acquired the block, and it is local to that callback (section 5), so no stale alias of it can write later.
+A **writer** is the destination of `Buffer.buildInto`. It stands for one output block of fixed capacity, which a scoped operation acquired (section 13), and for a count of the bytes written to it. The capacity and the count are kept in the writer record, which the VM owns. The count starts at zero, it is never negative and never above the capacity, and the capacity fits `int`. No program value can set either. A writer exists only inside the callback of the operation that acquired the block, and it is local to that callback (section 5), so no stale alias of it can write later.
 
 ```sml
-(* val Buffer.buildInto : local writer * <<…>> -> (unit, error) result
+(* datatype Buffer.buildError = TooLarge | Full
+   val Buffer.buildInto : local writer * <<…>> -> (unit, Buffer.buildError) result
    val Buffer.written   : local writer -> int *)
 ```
 
-Here `error` stands for the type of the resource errors of section 4. Each `Buffer.buildInto` is one **append**. It goes through the three steps of a build. With n the length of the built value in bytes, the third step has three outcomes.
+`Buffer.buildError` lists the two errors of an append and no others, as `sendError` lists those of `send` (section 12). Each `Buffer.buildInto` is one **append**. It goes through the three steps of a build. With n the length of the built value in bytes, the third step reads the count as it stands when that step begins, and has exactly one of three outcomes.
 
 | Condition | Result | Writer afterward |
 |---|---|---|
-| n is greater than the capacity of the block | `Err TooLarge`: the value can never fit this block | Unchanged |
-| n is greater than the capacity less the count | `Err Full`: the block has no room at this moment | Unchanged |
-| Otherwise | `Ok ()` | The value lies behind the bytes counted before, and the count has grown by n |
+| n is greater than the capacity | `Err TooLarge`: the value can never fit this block | As the step found it |
+| n is at most the capacity and greater than the capacity less the count | `Err Full`: the block has no room at this moment | As the step found it |
+| n is at most the capacity less the count | `Ok ()` | The value lies behind the bytes counted before, and the count has grown by n |
 
-The distinction between `TooLarge` and `Full` is the one `send` makes (section 12). The count advances once for each append, in one step, when the copy of that append is complete. The bytes counted are therefore, at every moment, exactly the values of the appends that returned `Ok ()`, in order. An append that returns an error leaves nothing behind. An append that faults ends the process, and the block is discarded with its scope. `Buffer.written w` returns the count.
+The distinction between `TooLarge` and `Full` is the one `send` makes (section 12). The count advances once for each append, in one step, when the copy of that append is complete. The bytes counted are therefore, at every moment, exactly the values of the appends that returned `Ok ()`, in the order in which they completed. An append of no bytes returns `Ok ()` on any writer. An append that faults ends the process, and the block is discarded with its scope. `Buffer.written w` returns the count.
 
-The callback of the scoped operation has the result type `(unit, 'e) result`. It never returns a length. `Ok ()` seals the block at the count, which may be zero, and an `Err` discards the block. What the operation then does with a sealed block, and what it returns to its own caller, belong to its signature (section 13). A callback that appends records until one returns `Err Full` and then returns `Ok ()` fills a block. A callback that ignores the error of an append and returns `Ok ()` seals the appends that succeeded and nothing else.
+**What a failed append leaves.** An append that returns an error changes nothing from its second step on. Its first step evaluates the operands, and an operand is any expression, so it can be an append to the same writer. That inner append is complete, and counted, before the outer one tests the room.
+
+```sml
+Buffer.buildInto (w,
+  <<(case Buffer.buildInto (w, <<1:u8>>) of Ok () => 2 | Err _ => 3):u8>>)
+```
+
+On an empty writer of capacity 2 this returns `Ok ()` and leaves `01 02`. With capacity 1 the inner append takes the only byte and the outer one returns `Err Full`: the writer holds `01`, which the append that succeeded wrote, and nothing of the append that failed. With capacity 0 both return `Err TooLarge`.
+
+**What holds for every admitted image.** The rules above describe a compiled program, and the safety of a block does not rest on them. Whatever instructions an admitted image executes (section 9), the VM writes to a block only through its writer record: at the position that the record holds, inside the room that the record reserved for the append in progress, and only while the scope of the writer is open. No instruction supplies a position or a count. The count is only ever set to a position up to which every byte has been written, whole, through this writer since the block was acquired. A block is sealed at the count, so nothing that an earlier holder left in it is sent. A write that resumes finds its writer and its sources again through the record and the slots of its frame, and reads through each owner with the owner's own bounds (section 6). The fields of the record and the instructions that keep these rules are settled with the builder instructions and at the memory gates (section 20).
+
+The callback of the scoped operation has the result type `(unit, 'e) result`. It never returns a length. Its result is global, as the result of every scoped callback is (section 5), so neither the writer nor a value that borrows from it can leave in the error. `Ok ()` seals the block at the count, which may be zero, and an `Err` discards the block. What the operation then does with a sealed block, and what it returns to its own caller, belong to its signature (section 13). A callback that appends records until one returns `Err Full` and then returns `Ok ()` fills a block. A callback that ignores the error of an append and returns `Ok ()` seals the appends that succeeded and nothing else. A writer has a deadline, and a writer held past it ends the process with `LoanExpired`, as a loan does (section 13).
 
 ### Worked example · telemetry frame
 
@@ -621,7 +677,7 @@ fun receive frame =
 fun emit (dst, flags, t, data) =
   let val n = Bytes.length data
   in
-    if n > 512 then Err TooLarge
+    if n > 512 then Err Buffer.TooLarge
     else Buffer.buildInto (dst,
       <<0xA7:u8, 1:u3, flags:u5, (U16.fromInt n):u16be,
         t:i16le, data:bytes(n)>>)
@@ -639,7 +695,7 @@ fun emit (dst, flags, t, data) =
 | `A7 55` | `Bad (Literal, 8)`: the version field. |
 | No bytes | `Need 48`: the header is the known extent. |
 | `A7 35 00 03` | `Need 40`: the length is complete, so the known extent is the whole frame of 72 bits. |
-| `A7 55 02 01` | `Bad (Literal, 8)`. The version is checked before the length, because its field comes first. |
+| `A7 55 02 01` | `Bad (Literal, 8)`. The version is checked when its field is taken; the size of the body is checked only after the length field, two fields later. |
 
 For the first row, construction emits `(1 << 5) OR 21 = 0x35`, and −2 in two's complement is `0xFFFE`, stored as `FE FF`. Split at every bit position, the first row gives `Need 48 − k` for a prefix of k bits below 32, `Need 72 − k` from 32 to 71 bits, and `Done` at 72. These vectors and that split are conformance tests.
 
@@ -1250,7 +1306,7 @@ A handle that owns a host resource cannot be dropped silently, because there are
 
 One rule gives every release: whatever removes a region mark releases what the mark records. A mark is removed by an instruction that leaves its region and by the end of the process, which removes its marks from the innermost outward. Scopes are therefore released in the reverse of the order in which they were opened. No frame and no frame record holds a cleanup obligation, so a call, a tail call and a return have nothing to preserve, and ending a process visits no frame. A mark holds scalars only, and what names its scope is kept where the program cannot write. The descriptor is an object in scratch, which the collector reaches as it reaches every object of an open region. The call of the callback lies inside the region of its scope, so it is not a tail call of the function that makes it (section 5). The instructions of each scoped import, the checks that the opening instruction makes for the host, and how a mark names its scope are settled at the allocation and ownership gates (section 20). Scoped calls nest up to the number of loans the manifest grants. The board manifest marks the callback parameter `nosuspend`, and the compiler checks the closure's effect summary against it.
 
-**Output.** `Tx.send (tx, done, fn w => Buffer.buildInto (w, <<…>>))` acquires a block as a writer and runs the callback. The writer record, which the VM owns, holds the number of bytes written so far, and `Buffer.buildInto` can only append to it (section 7, Writers). The callback has the result type `(unit, 'e) result`: it returns `Ok ()` or an error, and never a length. The result of `Buffer.buildInto` has that shape, so the callback may end with an append. On `Ok ()` the block is sealed at the length the writer recorded, which is the total of the appends that returned `Ok ()`, and submitted to the device, and `done` is delivered when the transfer completes. On an error the block goes back to the pool. Bytes beyond the recorded length are never sent, so a block cannot carry a previous owner's data out. A writer has a deadline, like a loan.
+**Output.** `Tx.send (tx, done, fn w => Buffer.buildInto (w, <<…>>))` acquires a block as a writer and runs the callback. The writer record, which the VM owns, holds the number of bytes written so far, and `Buffer.buildInto` can only append to it (section 7, Writers). The callback has the result type `(unit, 'e) result`: it returns `Ok ()` or an error, and never a length. Its result is global, as the result of every scoped callback is (section 5), so neither the writer nor a value that borrows from it leaves in the error. The result of `Buffer.buildInto` has that shape, so the callback may end with an append. On `Ok ()` the block is sealed at the length the writer recorded, which is the total of the appends that returned `Ok ()`, and submitted to the device, and `done` is delivered when the transfer completes. On an error the block goes back to the pool. Every byte up to the recorded length was written through this writer, and bytes beyond it are never sent, so a block cannot carry a previous owner's data out. A writer has a deadline, like a loan, and a writer held past it ends the process with `LoanExpired` (Buffers and loans).
 
 ### Requests and transfers
 
@@ -1750,7 +1806,7 @@ The second review found the interfaces below incomplete. Each is settled before 
 | G3 Memory ABI, calls | M4 | Frame record and frame states; map keys; the environment slot; tail-call replacement; the activation that carries cleanup records and the boundary that protects it; what a frame made by a call holds; function code ranges and the function table; regions across calls | N06, N08, N25; B4, E7 |
 | G4 Memory ABI, allocation | M5 | The construction state; the reservation balance as the verifier checks it; limits for heap, scratch and image objects; recursive closure groups; cleanup records as the collector sees them; collector sub-steps with exact chunk counts | N07, N09, N10; B2, B3, B5 |
 | G5 Locality | Closure conversion in M5 | The intermediate language that flow facts are derived from, the scope of its values, and the check that the facts are complete; how the check after lowering relates to the verdict; marks at every depth; arrows that pass a region; every arrow of a curried function and the wrappers the compiler generates; result summaries by component; a scoped capability such as a writer as a strict origin whatever its representation; `at` on a constructor that builds no object; a written soundness argument. Note: `docs/gates/g5-locality.md`. | N01–N05, F04; 2c |
-| G9 Binary data and writers | M7 | When the inputs of a size expression are available; the precedence of competing errors and the bit position reported; the free variables of a builder; the result types of `Buffer.buildInto` and of a writer callback; what a failed append leaves behind; what `Need` reports for a prefix that ends inside a field; which failures of a builder are faults and which are error values | N42; E4 |
+| G9 Binary data and writers | M7 | When the inputs of a size expression are available; the order of the checks of a layout, the precedence of competing errors and the bit position reported; which checks are made at compile time; the legal segments of a pattern and of a builder; the free variables of a builder; the order in which the operands and the checks of a builder fail; the result types of `Buffer.buildInto` and of a writer callback; what a failed append leaves behind; what `Need` reports for a prefix that ends inside a field; which failures of a builder are faults and which are error values; byte boundaries and the two bounds of a read; the work of one step; what holds of a writer for every admitted image | N42; E4; the review of the gate note (`records:reviews/2026-12-15-gpt-6.3-astra-g9.md@d813711`) |
 | G8a Admission and activation | M8 | The selected catalog and the rule that a required app depends only on required apps; reservation at load, activation at start and on restart; the admission checks that hold before real structure sizes exist | N38, F08; F5 |
 | G6 Messaging | M8 | Wire encoding and canonical schema; decoded bounds; the marker ring as a physical queue (capacity per configured slot, removal of dead markers and its cost, the marker-present state); the reservation for the complete result of each receive form; how a decoded object above twelve words is built; where arrival time is kept for the health interface; the width and exhaustion of token generations; a receive that returns its origin; spawn preflight; the restart state machine. `spec/mailbox` is rewritten. | N16–N19, N22, N23, F05; 2a, B1, F2 |
 | G7a Devices and handles | M9a | Device identity; exhaustion of handles; arbitration with native clients of a device | N28–N30 |
