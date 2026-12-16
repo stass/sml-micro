@@ -1,9 +1,9 @@
 item(id: :immutable_vector_for_tables, title: "An immutable Vector in 0.1 for tables computed at build time?", severity: :low) {
   tag(name: :question).
-  asks(question: "Should 0.1 add an immutable Vector to the Basis so that build-time evaluation can produce integer tables, or keep Vector later and use byte strings read with section 7's operations? Recommended: keep Vector later.").
+  closed(as: :done, note: "Owner answered on 16 December 2026: \"Add immutable vector.\" 0.1 has 'a vector and SML's Vector without maxLen (design section 4); a vector is a frozen array, laid out as the array of its element under an immutable shape (section 6); build-time evaluation computes vectors (section 8). Recorded in design section 20, Decisions recorded. The literal and the monomorphic structures are asked in vector_literal_and_mono_vectors.").
   body(text: """
     Design section 20, open question 3. Arrays are mutable, so build-time evaluation refuses them
-    (section 4), and Vector is later. In 0.1 a computed table of integers wider than a byte is
+    (section 4), and Vector was later. In 0.1 a computed table of integers wider than a byte was
     therefore a list (linear access), a datatype, or a byte string read with the binary-data
     operations; a byte string computed at build time may be longer than the 1,020-byte largest heap
     byte string, up to the largest image object (section 6). Adding Vector costs a Basis structure

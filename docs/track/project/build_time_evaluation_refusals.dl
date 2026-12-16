@@ -7,7 +7,9 @@ item(id: :build_time_evaluation_refusals, title: "Each refusal of build-time eva
     M4 (M4.10): a language fault (Overflow, DivideByZero, Bounds); the build-time step bound met
     exactly and exceeded by one; a type variable left free in a binding; a refused operation on a
     branch not taken, accepted.
-    M5: creating or updating a ref, an array or a fixed buffer (with M5.2); a closure that captured
+    M5: creating or updating a ref, an array or a fixed buffer (with M5.2), the array's diagnostic
+    proposing Vector.tabulate or Vector.fromList; a vector longer than the largest heap object,
+    accepted; a closure that captured
     values of an enclosing function (with M5.2 and M5.4, pending top_level_closure_with_captures);
     a value the constant section cannot hold.
     M6: a region block, an allocation at r, an ...In function.

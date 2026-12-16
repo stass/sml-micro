@@ -32,7 +32,7 @@ end
 
 - Call by value. Operands and fields are evaluated left to right.
 - Hindley–Milner inference with the SML value restriction, let polymorphism and monomorphic recursion inside a recursive group. Arithmetic and ordering operators are overloaded over the integer and floating-point types and default to `int`; `/` divides floats only, and `div`, `mod`, `quot` and `rem` divide integers only. A numeric overload that stays ambiguous needs an annotation.
-- Algebraic datatypes, tuples, closed records, lists, pattern matching, first-class functions, ref cells, mutable arrays and fixed byte buffers. A match subject is evaluated once and the first successful clause wins. Guards are not part of the language; use `if` in the clause body. Redundant clauses are reported.
+- Algebraic datatypes, tuples, closed records, lists, pattern matching, first-class functions, ref cells, mutable arrays, immutable vectors and fixed byte buffers. A match subject is evaluated once and the first successful clause wins. Guards are not part of the language; use `if` in the clause body. Redundant clauses are reported.
 - Functions are curried as in SML. A call that supplies every argument of a known function compiles to a direct multi-argument call. A partial application allocates a closure in the heap by default, and `@noheap` reports it. To place the closure in a region, it is written as a `fn` with `at r` (section 5). A `fun` declared inside a function builds no closure: the variables of enclosing functions that it uses become arguments of its calls, within the 12 argument words of a call, and a nested `fun` that needs more is rejected with a diagnostic that names the ways out (section 5).
 - Structures, signatures and opaque ascription are elaborated statically and leave no runtime trace. Abstract types hide the constructors of grants, buffers and views, so an app cannot forge them.
 - Deep equality and ordering on variable-sized data are named library routines that charge fuel as they traverse. An apparently constant `=` therefore never hides an unbounded traversal.
@@ -43,13 +43,13 @@ end
 
 | Refused | Why | What the diagnostic proposes |
 |---|---|---|
-| Creating or updating a ref, an array or a fixed buffer | A top-level value is read by every process of the app, so it cannot hold or depend on state that changes | Create the state in the process that uses it |
+| Creating or updating a ref, an array or a fixed buffer | A top-level value is read by every process of the app, so it cannot hold or depend on state that changes | Create the state in the process that uses it; for a table, a vector built by `Vector.tabulate` or `Vector.fromList` |
 | A `region` block, an allocation `at r`, an `…In` function, a builder into a region | A top-level value outlives every region | Build on the heap, as `Bytes.buildHeap` does, or in the process |
 | An operation on processes, mailboxes, timers, the clock, the log, the store, pools or loans, and every import of the board manifest | Its result depends on the device or the moment, which the build does not have | Do it in the process when it starts |
 | A function value that captured values of an enclosing function (open question, section 20) | Such a closure has no constant form in the image | A top-level `fun` that reads top-level values |
 | More steps than the build-time step bound (section 8) | The build must end | Less work, or the computation in the process |
 
-A language fault during evaluation (`Overflow`, `DivideByZero`, `Bounds`) stops the build with the same location, and a binding whose type keeps a type variable needs an annotation. Because nothing that is refused can run, a top-level value holds no mutable object and no region value by construction. User impact: a table computed with an array and a loop is written with recursion, a list or a byte string built on the heap instead, and state that changes stays in processes.
+A language fault during evaluation (`Overflow`, `DivideByZero`, `Bounds`) stops the build with the same location, and a binding whose type keeps a type variable needs an annotation. Because nothing that is refused can run, a top-level value holds no mutable object and no region value by construction. User impact: a table computed with an array and a loop is written as a vector, built by `Vector.tabulate` from a function of the index, and state that changes stays in processes.
 
 ## Failure model
 
@@ -61,7 +61,7 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 |---|---|
 | `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1, a shift count outside the width, and a conversion of a float to an integer type when the float is a NaN or an infinity or its rounded value lies outside the type. |
 | `DivideByZero` | Zero divisor of an integer division |
-| `Bounds` | Index or slice outside an array, buffer or view. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). |
+| `Bounds` | Index or slice outside an array, vector, buffer or view, or a negative length for a new array or vector. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). |
 | `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
 | `HeapLimit` | Live data plus the request exceeds the heap space after a collection |
 | `ObjectTooLarge` | A heap object would exceed the object size cap (section 6) |
@@ -121,11 +121,20 @@ No integer in a program becomes an address. Every hardware effect goes through a
 
 ## Basis
 
-Release 0.1 provides `Int`, `U8` to `U64`, `I8` to `I64`, `Real` (also named `F64`), `F32`, `Fixed.Q15`, `Fixed.Q31`, `Bool`, `Option`, `Result`, `List`, `Array`, `Bytes`, `Bits`, `Buffer`, `CRC`, `Time`, `Timer`, `Process`, `Service`, `Store` and `Log`, plus the structures generated from the board manifest and the app manifest. `Vector` and `Ring` follow later.
+Release 0.1 provides `Int`, `U8` to `U64`, `I8` to `I64`, `Real` (also named `F64`), `F32`, `Fixed.Q15`, `Fixed.Q31`, `Bool`, `Option`, `Result`, `List`, `Array`, `Vector`, `Bytes`, `Bits`, `Buffer`, `CRC`, `Time`, `Timer`, `Process`, `Service`, `Store` and `Log`, plus the structures generated from the board manifest and the app manifest. `Ring` follows later.
 
 `Real` and `F32` hold the operations and conversions above, the constants (infinities, the NaN, the largest and smallest values), classification (`isNan`, `isFinite`, the sign bit), minimum and maximum. A `Math` structure for `real` and `f32` provides `sin`, `cos`, `atan2`, `exp`, `ln` and `pow`, and a float is formatted to text; reading a float from text comes after 0.1 (section 20). Whatever the Basis provides beyond the operations of section 9 is SMLMicro code built on them, so it gives the same bits on every host and in the evaluator, and it costs fuel as any code does.
 
 `Result` and `Option` have the usual combinators (`map`, `bind`, `mapErr`, `withDefault`). The compiler inlines them, so they add no closure and are usable on `@noheap` paths; a use that would allocate is reported like any other. Fixed-point types define saturating addition and subtraction, widening multiplication, multiply-accumulate, explicit rounding modes and saturating narrowing, with reference vectors for the boundary values: Q15 −1 times −1 saturates to the largest positive value.
+
+**Vectors.** `'a vector` is an immutable sequence with constant-time access, as in SML, and `Vector` is SML's `VECTOR` signature without `maxLen` [L7]: `fromList`, `tabulate`, `length`, `sub`, `update`, `concat`, `app`, `appi`, `map`, `mapi`, `foldl`, `foldr`, `foldli`, `foldri`, `find`, `findi`, `exists`, `all` and `collate`, each with SML's meaning, and SML's top-level `vector`, which is `Vector.fromList`. `Vector.tabulateIn` and `Vector.fromListIn` build in a region (section 5). Where SML raises `Subscript`, the operation faults with `Bounds`; where it raises `Size`, a negative length faults with `Bounds`, and a length its destination cannot hold faults with `ObjectTooLarge` on the heap or `RegionLimit` in a region (section 6).
+
+- *Equality.* `=` and `<>` on a vector are compile errors, as on every variable-sized value, although SML '97 makes `'a vector` an equality type when `'a` is one [L7]. The diagnostic names `Vector.collate`, which compares two vectors with a comparison of their elements and charges fuel per element.
+- *No `maxLen`.* The largest vector depends on its element and on where it lives (section 6), so one number would promise lengths that the heap refuses. A use is refused with a diagnostic that names those limits.
+- *One type for every element.* Monomorphization packs a vector at every scalar element, as it packs an array (section 6), so SML's monomorphic vector structures (`Word8Vector`, `IntVector`, `RealVector` and the rest) would only be second names. `bytes` is not `u8 vector`: a byte string is a view, three slots that slice without copying (section 6), where a vector is one reference to a whole object; `bytes` takes the place SML gives `Word8Vector`.
+- *Literals.* `#[e1, …, en]` as an expression and as a pattern is an extension of SML/NJ and MLton, not SML '97 [L8]. Whether 0.1 adds it, and the monomorphic structures as second names, is open (section 20, open question 2); the rest of the design assumes neither. Without it a vector is written `vector [e1, …, en]`.
+
+A top-level vector is a table computed at build time and read in place by every process (section 8), at any element type and longer than the largest heap object.
 
 Text is immutable validated UTF-8. Byte strings are a separate type, and indexing bytes never invokes Unicode processing. Formatting and Unicode tables link only on demand.
 
@@ -142,4 +151,11 @@ The owner decided that 0.1 has floating point in two formats (section 20). The d
 - *Conversions to integers fault or return `option`, by the integer naming rule.* Rejected: saturating conversions that turn a NaN into zero and a large value into the largest integer, which return a wrong value as a right one and add a third convention beside the two of the integer structures.
 - *One canonical NaN, made by the operation that produces it*, decided with the instruction family (section 9).
 - *Whatever is not a correctly rounded operation is Basis code.* Mathematical functions written in SMLMicro give the same bits everywhere, because the steps they are built from do. Rejected: binding them to a C library or a native kernel, whose last bits differ between libraries and hosts, so the evaluator could agree with only one of them. Which functions 0.1 offers is the owner's question (section 20).
+
+The owner added an immutable vector to 0.1 (section 20). The decisions below follow from that one; its representation is decided in section 6.
+
+- *SML's `VECTOR` without `maxLen`.* A ported program finds the names and the meanings it expects, and every function beyond the two constructors, `sub` and `length` is Basis code over them. Rejected: only `fromList`, `tabulate`, `sub` and `length`, which leaves ported code to rewrite maps and folds that cost nothing to provide; `VectorSlice`, which waits until a program needs it.
+- *`=` refused on vectors, with a diagnostic.* Section 4 keeps `=` from every variable-sized value so that no `=` hides a traversal, and a vector is one. Rejected: `=` on vectors alone, as SML '97 allows, which would make one variable-sized type the exception to that rule.
+- *SML's exceptions become the faults of section 4.* `Subscript` is `Bounds` and `Size` is `Bounds` or the resource fault of the destination, as for arrays. Rejected: a `sub` that returns `option`, which SML does not have and which turns every table lookup into a match.
+- *The evaluator computes `fromList`, `tabulate`, `sub` and `length` itself* and holds a vector as a value of its own (section 8). Rejected: running the Basis bodies at build time, which build through an array (section 6) and would need the refusal of arrays relaxed.
 

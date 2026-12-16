@@ -1,0 +1,22 @@
+item(id: :vector_literal_and_mono_vectors, title: "Vector literal #[...] and SML's monomorphic vector structures in 0.1?", severity: :low) {
+  tag(name: :question).
+  asks(question: "Should 0.1 add (a) the vector literal #[e1, ..., en] as an expression and as a pattern, and (b) SML's monomorphic vector structures (Word8Vector, IntVector, RealVector and the rest)? Recommended: neither; a #[ is refused with a diagnostic naming vector [e1, ..., en], and Word8Vector and the others with one naming bytes and t vector.").
+  body(text: """
+    Design section 20, open question 2; section 4, Basis, Vectors.
+    (a) #[...] is not SML '97. It is an SML/NJ extension (compiler/Parse/parse/ml.grm, VECTORSTART,
+    vector expressions and patterns) and a Successor ML feature of MLton, disabled by default
+    (doc/guide/src/SuccessorML.adoc, allowVectorExps, allowVectorPats); design appendix C, L8.
+    It changes the surface syntax, which is the owner's. Without it a vector is written
+    vector [e1, ..., en]: at the top level that is a constant computed at build time and costs
+    nothing at run time; inside a function it builds a list of n cells first, then the vector.
+    With it: a token, a parser rule, a typing rule and a lowering to one allocation filled from
+    slots; patterns add match compilation over a length and indexed loads.
+    (b) MONO_VECTOR (appendix C, L7: Word8Vector and CharVector required, the others optional)
+    exists in SML for compact representations. Monomorphization already packs 'a vector at every
+    scalar element (design section 6), so IntVector and RealVector would be second names for
+    int vector and real vector. Word8Vector's role is bytes's, a three-slot view (section 6),
+    not u8 vector; CharVector's is text's.
+    The answer parks only these two slices: Vector, its layout and the freeze land in M5 without
+    them. Each refusal chosen lands with a negative compile test (vector_refusals_negative_tests).
+    """).
+}

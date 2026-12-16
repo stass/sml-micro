@@ -325,7 +325,7 @@ The least a float operation needs is the operation itself and its operand words.
 |---|---|
 | 10–1F | Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result. |
 | 20–2F | Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable. |
-| 30–3F | Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability. |
+| 30–3F | Reserve, allocate in heap or region, load tag or field, store, index, length, and the freeze that makes an array a vector in place (section 6). Index and length serve arrays and vectors alike. Enforce bounds and mutability: a store refuses an immutable shape, and the freeze refuses any object but a mutable array of its vector shape's element. |
 | 40–4F | Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation. |
 | 50–5F | Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress. |
 | 60–6F | Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication. |

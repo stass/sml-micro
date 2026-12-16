@@ -14,5 +14,11 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     names f32 and real as types of their own, distinct from u32 and u64; a case where routes
     disagreeing on f32 against u32 do not bind, and one where a NaN with a payload and a negative
     zero round-trip unchanged.
+    Vectors (design section 12, Alternatives, and section 6): a vector whose element is sendable
+    and holds no object is sendable; its wire form carries its length and its elements in the
+    element's wire form, its canonical form names the vector and its element, and it decodes into
+    one object of the vector shape; a vector whose element holds an object is refused by the
+    bound of eight objects. Cases: a u16 vector round-trips; routes disagreeing on u16 vector
+    against u16 array or bytes do not bind; a bytes vector is refused.
     """).
 }

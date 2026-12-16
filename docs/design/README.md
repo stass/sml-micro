@@ -90,7 +90,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 
 | Area | 0.1 | Later |
 |---|---|---|
-| Language core | Hindley–Milner core, datatypes, records, patterns, refs, arrays, closures, `while`, floating point (`real`, `f32`), scalar fixed point (`Fixed.Q15`, `Fixed.Q31`) | User `infix` declarations |
+| Language core | Hindley–Milner core, datatypes, records, patterns, refs, arrays, immutable vectors, closures, `while`, floating point (`real`, `f32`), scalar fixed point (`Fixed.Q15`, `Fixed.Q31`) | User `infix` declarations |
 | Modules | Structures, signatures, transparent and opaque ascription | Functors, sharing constraints |
 | Failure | `option`, `result`, uncatchable faults that stop the process | — |
 | Memory | Explicit regions, locality checking, per-process copying collector run in slices | Automatic local placement, nonmoving collector, no-heap profile that links the collector out |

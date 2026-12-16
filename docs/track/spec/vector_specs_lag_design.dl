@@ -1,0 +1,20 @@
+item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know vectors or the freeze", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :spec).
+  body(text: """
+    Design section 6 (Vectors) makes 'a vector a frozen array: the element description of the
+    array of the same element, under a shape that differs only in being immutable; section 9
+    adds one instruction to the 30-3F family, the freeze, which changes the shape in an array's
+    header to the vector shape it names and faults before any effect unless the object is a
+    mutable array of that shape's element. Neither spec states any of it.
+    spec/layout: vector beside ref, array and string among the opaque one-slot managed reference
+    types (README, "The built-in types"), so an occurrence under a vector makes no cycle (step 1),
+    with a case Leaf or Node of t vector (no cycle); with G4's array layouts, the vector shape as
+    the array's element description plus immutability, and a case per element kind (packed
+    scalar, flat product, reference, zero-slot).
+    spec/isa: the freeze row in the object family with its form, price and fault, an admission
+    rule that its shape operand names an immutable shape with an element description, and
+    forbidden samples; the store rows' refusal of an immutable shape.
+    Aligned once, at the end of G4, before M5.1 implements the object family.
+    """).
+}

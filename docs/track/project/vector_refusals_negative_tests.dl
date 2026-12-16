@@ -1,0 +1,15 @@
+item(id: :vector_refusals_negative_tests, title: "Each refusal around vectors needs its diagnostic and negative test", severity: :medium) {
+  body(text: """
+    Design sections 4, 5, 8 and 12 refuse, each with a diagnostic, and section 18 (Methods,
+    Vectors) asks for a negative compile test that fails when the refused program is let through:
+    M5 (M5.9): = and <> on a vector, naming Vector.collate; Vector.maxLen, naming the limits of
+    section 6; an array at build time, proposing Vector.tabulate or Vector.fromList.
+    M6 (M6.8): a vector of local values built by Vector.tabulateIn or fromListIn, with rule 6's
+    diagnostic.
+    M8 (M8.5): a message type holding a vector whose element holds an object (bytes vector, a
+    vector of a boxed datatype), naming the bound of eight objects; a u16 vector accepted.
+    If the owner refuses the literal or the monomorphic structures
+    (vector_literal_and_mono_vectors): #[ naming vector [...], and Word8Vector, IntVector and the
+    others naming bytes and t vector.
+    """).
+}

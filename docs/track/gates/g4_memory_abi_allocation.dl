@@ -40,5 +40,9 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     the table, immutable shapes only, references null where nullable or naming an object start in
     the section, and sharing; the largest image object; spec/image follows
     (image_spec_constant_section).
+    From the immutable vector (design section 6, Vectors): the vector shape of an array's element,
+    which differs from the array's only in being immutable; the freeze instruction, one step that
+    changes an array's shape to it in place, and what it checks; vector constants in the constant
+    section; spec/layout and spec/isa follow (vector_specs_lag_design).
     """).
 }
