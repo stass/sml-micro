@@ -4,6 +4,6 @@ item(id: :declare_datatype_advice_flat, title: "Section 5 advises declaring a da
   body(text: """
     Section 5 tells a programmer to declare a datatype to place a group of values in a region. A
     flat datatype builds no object, so at on its constructor does not place anything; the fix
-    follows the owner's answer to question 2 of the G5 note.
+    follows the owner's answer to question 2 of the retired G5 note (fdda6c8:docs/gates/g5-locality.md).
     """).
 }

@@ -2,7 +2,7 @@ item(id: :native_obligation_tests, title: "Test each native function against the
   needs(on: :g5_locality).
   tag(name: :design).
   body(text: """
-    docs/gates/g5-locality.md states a five-part obligation on every native function (primitive or import): keep
+    the retired G5 note (fdda6c8:docs/gates/g5-locality.md) states a five-part obligation on every native function (primitive or import): keep
     invariant O, leave no reference into a region outside the process's objects and frames, a
     result reaches only what its marks say, change nothing else, run program code only as a
     scoped operation. Nothing checks a native's C body, so each Basis primitive and import needs a

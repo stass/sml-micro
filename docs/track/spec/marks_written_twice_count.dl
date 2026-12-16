@@ -1,9 +1,9 @@
 item(id: :marks_written_twice_count, title: "How many higher-order functions must be written twice for marks", severity: :low) {
   tag(name: :spec).
-  idea(name: :few_twice_written, claim: "If question 3 of the G5 note is answered (a), few higher-order functions in basis/ and examples/ need two versions differing only in marks; counting them when those exist settles whether (b) is needed for 0.1",
+  idea(name: :few_twice_written, claim: "If question 3 of the retired G5 note (fdda6c8:docs/gates/g5-locality.md) is answered (a), few higher-order functions in basis/ and examples/ need two versions differing only in marks; counting them when those exist settles whether (b) is needed for 0.1",
        verdict: :untested, evidence: "").
   body(text: """
-    Only relevant if the owner answers question 3 of docs/gates/g5-locality.md with (a).
+    Only relevant if the owner answers question 3 of the retired G5 note (fdda6c8:docs/gates/g5-locality.md) with (a).
     List.map is the first example under the third G5 revision.
     """).
 }

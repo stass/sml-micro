@@ -4,6 +4,6 @@ item(id: :environment_slot_origins, title: "One origin per environment slot woul
        verdict: :untested, evidence: "").
   body(text: """
     G5 treats a closure's environment as one origin. That is sound but rejects some programs that
-    are safe, such as N04 and N2 in the reviews and the G5 note.
+    are safe, such as N04 and N2 in the reviews and the retired G5 note (fdda6c8:docs/gates/g5-locality.md).
     """).
 }

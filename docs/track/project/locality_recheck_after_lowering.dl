@@ -3,9 +3,9 @@ item(id: :locality_recheck_after_lowering, title: "Does the differential suite c
   idea(name: :seeded_lowering_faults, claim: "Three seeded lowering faults that leak a region reference are each caught by the differential suite with scratch poisoning, so the locality recheck after lowering can be dropped for 0.1; seeding them in M6 settles it",
        verdict: :refuted, evidence: "records:reviews/2026-12-16-gpt-6.3-astra-g5.md@5f69b1d H6: poisoning misses a view whose length is read without touching scratch, a misplaced allocation consumed before exit, and a faulty tail-call decision; H5 reproduced. The seeded faults become tests of the lowering validation instead").
   body(text: """
-    The measurement behind question 4 of the G5 note. Dropping the recheck weakens a promised check
+    The measurement behind question 4 of the retired G5 note (fdda6c8:docs/gates/g5-locality.md). Dropping the recheck weakens a promised check
     and needs the owner's answer as well as this evidence.
-    The decision is now question 4 of the G5 note.
+    The decision is now question 4 of the retired G5 note (fdda6c8:docs/gates/g5-locality.md).
     Round 2 H1 shows validation by position is not enough; option (a) of question 4 is now region
     identity; removing a region allocation is covered by a region-bytes and an off/on test.
     """).

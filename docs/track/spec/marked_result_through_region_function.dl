@@ -4,6 +4,6 @@ item(id: :marked_result_through_region_function, title: "A marked result through
   idea(name: :region_alone_through_type, claim: "Extending the native region reading to calls through a region-passing function type accepts more programs without a dangling reference, once property P is restated with or an older instance; a spec case pair settles it",
        verdict: :untested, evidence: "").
   body(text: """
-    Raised by docs/gates/g5-locality.md: the region reading applies to natives only.
+    Raised by the retired G5 note (fdda6c8:docs/gates/g5-locality.md): the region reading applies to natives only.
     """).
 }

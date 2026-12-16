@@ -2,7 +2,7 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
   needs(on: :g5_locality).
   tag(name: :spec).
   body(text: """
-    Align spec/locality with the section Changes to spec/locality of docs/gates/g5-locality.md:
+    Align spec/locality with the section Changes to spec/locality of the retired G5 note (fdda6c8:docs/gates/g5-locality.md):
     the core program as the source of facts, the fact contract with its named constraints, every
     operand tied to its function, the two scope constraints that replace the guards, cases that
     remove a required fact. Closes README findings N1 to N3 (N3 is already stale: rule 5 says once
