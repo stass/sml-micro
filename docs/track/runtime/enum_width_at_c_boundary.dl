@@ -10,4 +10,5 @@ item(id: :enum_width_at_c_boundary, title: "Enumeration types in the public C in
     names, or a stated build requirement checked by a _Static_assert on sizeof. Gate G2 settles
     the arena descriptor and the port build.
     """).
+  closed(as: :done, note: "G2 makes interface codes uint32_t typedefs, not enumeration types, so the width does not depend on the toolchain.").
 }

@@ -11,5 +11,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     app that was left out.
     From the G6 note: catalog numbering of sender identities for in-app peers, and where the
     mailbox-against-type and spawn-argument admission checks run.
+    From the G2 note: the admission window check needs the window and the grant count as board
+    facts, and a home (spec/budget).
     """).
 }

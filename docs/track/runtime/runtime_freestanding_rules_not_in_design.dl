@@ -15,4 +15,5 @@ item(id: :runtime_freestanding_rules_not_in_design, title: "The design does not 
     core later) and the checks that enforce them (link assertion, clang-tidy misc-no-recursion,
     symbol check). No change to the interface.
     """).
+  closed(as: :done, note: "G2 states the freestanding and no-static-state rules in design section 14, referenced from section 3.").
 }

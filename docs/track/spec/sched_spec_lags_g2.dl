@@ -1,0 +1,11 @@
+item(id: :sched_spec_lags_g2, title: "spec/sched lags the G2 note", severity: :high) {
+  needs(on: :g2_engine_ports_scheduling).
+  tag(name: :spec).
+  body(text: """
+    Per docs/gates/g2-engine-ports-scheduling.md: a turn that ends at a yield, with a case and a broken variant; overshoot of
+    exactly Q allowed, with a case where a boundary falls before the first step; the column given
+    of resume_credit and expect_resume deleted; a single-step mode fact under the cut-invariance
+    twin; constraints that never fire made to fire or deleted; README and design section 18 rows
+    rewritten. Closes sched_forbids_overshoot_of_exactly_q and sched_constraints_never_fire.
+    """).
+}

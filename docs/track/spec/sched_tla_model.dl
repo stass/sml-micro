@@ -1,0 +1,13 @@
+item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies", severity: :high) {
+  needs(on: :g2_engine_ports_scheduling).
+  tag(name: :spec).
+  body(text: """
+    spec/tla/Sched.tla per docs/gates/g2-engine-ports-scheduling.md, section on the model: scaled constants (MAXSTEP 2, Q 4); four
+    groups of variables; a named action vocabulary with Expire, End and Reclaim shared with the G7b
+    model; five environment assumptions apart from the properties; eleven invariants and five
+    liveness properties; six passing configurations including the three review cases and the
+    yield loop; twelve broken configurations each failing one named property; witness traces
+    exported as build outputs. Unverified: whether the installed TLC writes machine-readable
+    counterexamples; check before designing the export.
+    """).
+}

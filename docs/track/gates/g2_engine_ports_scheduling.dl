@@ -1,12 +1,14 @@
 item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, with the TLA+ scheduler model", severity: :high) {
   serves(criterion: "gates before M2").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G2 note (docs/gates/g2-engine-ports-scheduling.md) is ready for your review; the external review follows. Two questions: (1) what never deferred promises for mandatory work: (A) never skipped, never overtaken, paid from grants, left pending across a return when the grant is used up (recommended; the design text already carries it because M2 needs a rule) or (B) a declared overdraw beyond the grant; (2) replay traces start only at smlm_init in 0.1: (A) checkpoint start is later work (recommended) or (B) define an address-free snapshot at G8b. Three interface changes for your eye: the engine clears the stop flag (the host no longer does), smlm_post_isr names its queue by number and smlm_port_queue_t is deleted, and service turns alternate with app turns instead of service work at every entry").
   idea(name: :emergency_allowance, claim: "Mandatory service at an exhausted grant is paid from a separately reserved and accounted emergency allowance; the scheduler model with a 16-fuel grant whose last step faults settles whether conservation and progress both hold",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "docs/gates/g2-engine-ports-scheduling.md: mandatory work is paid from grants like any unit and waits only for the host's fuel; a separate allowance is not needed for conservation or progress (the scheduler model checks both)").
   idea(name: :detach_then_meter, claim: "Mandatory teardown is split into an immediate bounded detachment and a guaranteed metered cleanup in later grants; the same model case settles it",
        verdict: :untested, evidence: "").
   idea(name: :keep_poll_remainder, claim: "An administrative cutoff keeps the remaining logical poll quantum, so later observation points do not move; the model compared with and without the rule settles it",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "docs/gates/g2-engine-ports-scheduling.md: a cutoff is an observation point and replay addresses occurrences by ordinal, so observation points do not move without keeping the remainder").
   idea(name: :one_attention_word, claim: "Every stop source (host stop, alarm, posted event) sets one attention word, so the common poll is one load and one branch, as Chez Scheme's something-pending flag (records:studies/2026-12-16-fuel-accounting.md@e6a4038); the G2 model with the three sources merged and bench/fuel_overhead settle it",
        verdict: :untested, evidence: "").
   idea(name: :zero_to_high_water, claim: "Zeroing a freed process block's frame stack only up to its high-water mark keeps G3's all-zero stack at start for a fraction of the cost; B1 measures zeroing time for typical and largest blocks with and without it",
@@ -27,5 +29,9 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     engine loop (a turn ends at YIELD; POLL >= MAXSTEP).
     From the G3 note: who zeroes the frame stack, since G3 requires it all zero at process start
     (recommended: when a block becomes free); the entry frame is not charged to the new process.
+    The note adopts detach_then_meter and one_attention_word (the attention word is the stop flag,
+    set by the host request and the alarm; a posted event is not a stop source) and the cost floor;
+    they stay untested until the scheduler model (sched_tla_model) and B1.3 run. Plan wording: M2.9's
+    debt arithmetic goes, since no debt exists; the note lists the rest.
     """).
 }

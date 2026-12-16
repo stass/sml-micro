@@ -20,5 +20,8 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     processes, two app generations and the interrupt handoff, and aligns spec/ownership.
     From the G3 note: scoped calls open and close with their own instructions and keep their
     cleanup on the region mark; G7b says how a mark names its scope and the RAM for that field.
+    From the G2 note: review case three (one alarm shared by a host cutoff and a later scope
+    expiry) and the expiry traces cannot be replayed against the engine before scopes exist; the
+    expiry vocabulary (Expire, End, Reclaim) is shared with the scheduler model.
     """).
 }

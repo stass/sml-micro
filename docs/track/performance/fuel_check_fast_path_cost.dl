@@ -8,5 +8,7 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
     the opcode table costs about four instructions per step (an estimate). G1's contract is
     unchanged: the cost stays the table's value, compiled into the generated step. Design section
     9 A slot machine states it when M1.2 lands.
+    G2 does not edit section 9 A slot machine or section 16 optimization item 4, which the fuel
+    study names; they change with M1.2 and block_fuel_charging.
     """).
 }

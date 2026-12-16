@@ -11,4 +11,5 @@ item(id: :arena_descriptor_members, title: "The design names smlm_arena_t but no
     so that a zeroed descriptor names no class. Gate G2, which settles arena placement and
     alignment, confirms these members or replaces them, and writes them into section 14.
     """).
+  closed(as: :done, note: "G2 confirms the arena members as built and states them in design section 14; smlmicro.h follows in M2.1.").
 }
