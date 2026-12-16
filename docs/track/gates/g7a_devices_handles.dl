@@ -7,5 +7,6 @@ item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitra
     clients of a device.
     From the G2 note: the cost floor (every cost at least worst cycles divided by R) applies to
     imports too.
+    Revised G2: the cost floor applies to imports.
     """).
 }

@@ -36,5 +36,8 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     by the note's argument (the first draft wrongly said a spec confirmed it); the spec/mailbox
     rewrite sets both verdicts. Section 11 still lists teardown as mandatory service paid by the
     host; the G2 revision aligns it (design contradicts itself until then).
+    From the revised G2: the note's Detachment and Who pays sentences name the observation as what
+    ends an expired holder; section 11 makes it the paid Expire tranche. The cost of removing a
+    region mark needs a row.
     """).
 }

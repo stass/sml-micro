@@ -9,5 +9,9 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     yield loop; twelve broken configurations each failing one named property; witness traces
     exported as build outputs. Unverified: whether the installed TLC writes machine-readable
     counterexamples; check before designing the export.
+    Revised: a Decide operator, finite time abstraction, the engine's constants divided by 8,
+    EnvOpportunity as the host obligation, 23 properties with a measure per eventuality and a
+    witness row per liveness property, 26 broken configurations, four kinds of exported trace,
+    and G6's cases Sched_churn and Sched_cleanup.
     """).
 }

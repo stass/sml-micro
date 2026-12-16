@@ -1,6 +1,8 @@
 item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, with the TLA+ scheduler model", severity: :high) {
   serves(criterion: "gates before M2").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G2 note (docs/gates/g2-engine-ports-scheduling.md) is revised after its external review and ready for your review. Two reworked questions: (1) what is mandatory work and what never deferred promises: (A) only scope expiry and mark removal are mandatory, cleanup and stack clearing are the app's own turns, and the promise narrows to what another party waits for never waits for an app's fuel (recommended; sections 11 and 12 and the G3 and G6 notes already carry it); (B) the whole end of a process stays mandatory, where an app capped at 4,096 fuel could cause about 190,000 fuel of mandatory work per period and would need a quota of ends; (C) a declared overdraw, not recommended (the review agrees); (2) replay traces start only at smlm_init in 0.1: (A) yes, checkpoints later (recommended, the review agrees), (B) an address-free snapshot at G8b, which must also capture unread external state. Listed for your eye: every return of smlm_run consumes the stop request; the window check is a planning test that promises no capacity; a timeout can be early by the age of the last observation; the deferrable service class is deleted; rotation is a cursor over a fixed order; expiry is a paid mandatory tranche; a port.poll hook in trace builds; a host post makes an observation").
   idea(name: :emergency_allowance, claim: "Mandatory service at an exhausted grant is paid from a separately reserved and accounted emergency allowance; the scheduler model with a 16-fuel grant whose last step faults settles whether conservation and progress both hold",
        verdict: :refuted, evidence: "docs/gates/g2-engine-ports-scheduling.md: mandatory work is paid from grants like any unit and waits only for the host's fuel; a separate allowance is not needed for conservation or progress (the scheduler model checks both)").
   idea(name: :detach_then_meter, claim: "Mandatory teardown is split into an immediate bounded detachment and a guaranteed metered cleanup in later grants; the same model case settles it",
@@ -12,6 +14,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
   idea(name: :zero_to_high_water, claim: "Zeroing a freed process block's frame stack only up to its high-water mark keeps G3's all-zero stack at start for a fraction of the cost; B1 measures zeroing time for typical and largest blocks with and without it",
        verdict: :untested, evidence: "").
   idea(name: :clear_stack_in_own_turns, claim: "Clearing a process's frame stack at its start, in its own turns and fuel, bounds clearing per period under slot reuse and charges it to the app that spawns; the scheduler model with repeated short-lived spawns beside another app settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :stop_consumed_by_return, claim: "Making every return of smlm_run consume the stop request closes the acknowledgment and sleep protocol with no further state; the scheduler model's StopHonored property and its broken configuration settle it",
        verdict: :untested, evidence: "").
   body(text: """
     Gate G2, before M2. Settles the service classes with minimum guarantees, funding of mandatory
@@ -44,5 +48,9 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     From the revised G6 (sent to the G2 revision): cleanup and clearing turns paid by the app,
     only mark removal mandatory, an exhausted allowance, the two model cases, and a host post
     observing the clock.
+    Revised after the review (C1 fixed by one quiet contract for init, reuse, hand-off and sleep;
+    H1 to H18 fixed, a few partly declined with reasons). G3's stack clearing and G6's teardown
+    funding are aligned in section 11. clear_stack_in_own_turns, detach_then_meter and
+    one_attention_word are adopted and stay untested until the model runs.
     """).
 }

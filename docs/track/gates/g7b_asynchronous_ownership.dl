@@ -29,5 +29,8 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     owner looked up by present scope state.
     From the revised G6: three cross-model traces for a registration ending as delivered or
     canceled against a request in flight; marks are removed before cleanup.
+    From the revised G2: intakes for interrupt-written words and device bytes, with the rule; the
+    order a deadline set is armed; arm inside the steps that open or close a scope; the quiet
+    contract confirmed per driver; the expiry traces.
     """).
 }

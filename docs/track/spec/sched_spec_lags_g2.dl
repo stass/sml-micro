@@ -7,5 +7,7 @@ item(id: :sched_spec_lags_g2, title: "spec/sched lags the G2 note", severity: :h
     of resume_credit and expect_resume deleted; a single-step mode fact under the cut-invariance
     twin; constraints that never fire made to fire or deleted; README and design section 18 rows
     rewritten. Closes sched_forbids_overshoot_of_exactly_q and sched_constraints_never_fire.
+    Revised: nine points, among them the books settled at turn end, the remainder rule (including
+    a turn ending on :kill) and cursor rotation; today spec/sched decides sleep at the cursor.
     """).
 }

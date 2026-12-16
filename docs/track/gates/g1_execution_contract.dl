@@ -29,5 +29,7 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     plus code, with a new refusal order (image rules, function, pass, PC, rule); a zero-span
     operand is an unused field; LEAVE removes only a region's mark; moves are defined by their
     result.
+    From the revised G2: a pending step's cost stays fixed while the process is ready, for every
+    family; say the engine loop where the note says run_turn.
     """).
 }

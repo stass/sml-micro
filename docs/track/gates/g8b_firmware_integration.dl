@@ -8,7 +8,7 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
   idea(name: :lateness_without_receive, claim: "Measuring a process's lateness as time without a receive, instead of the age of its oldest item, deletes the arrival word of every message record, the per-slot time, the health scan and the 49.7-day wrap limit, at the price of a per-item bound; G8b's health policy decides, with docs/gates/g6-messaging.md for the current mechanism",
        verdict: :untested, evidence: "").
   idea(name: :drop_deferrable_class, claim: "The deferrable service class of docs/gates/g2-engine-ports-scheduling.md has no consumer; if G8b still finds none, deleting it removes a class and its rule with no behavior lost",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "docs/gates/g2-engine-ports-scheduling.md: the deferrable class is deleted from section 11").
   body(text: """
     Gate G8b, before M9c. Settles the inbound queue and when a service is resolved, the health
     policy with progress by process class, wake sources including transport reservations and driver
@@ -20,5 +20,6 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     the health age wraps at 2^32 ms (about 49.7 days).
     From the revised G6: the two kinds of failure, C endpoints through the engine codec, enqueue
     stamping arrival with the 64-bit clock value.
+    From the revised G2: the event's wire form, the post and take records, health on an idle engine.
     """).
 }

@@ -1,0 +1,9 @@
+item(id: :ring_tla_model, title: "A TLA+ model of the inbound ring's publication and reuse", severity: :medium) {
+  needs(on: :g2_engine_ports_scheduling).
+  tag(name: :spec).
+  body(text: """
+    spec/tla/Ring.tla per docs/gates/g2-engine-ports-scheduling.md: the published index, released index and loss count with their
+    writer, reader and memory orders; one producer at a time across cores; quiet at hand-off.
+    Before M2.6.
+    """).
+}
