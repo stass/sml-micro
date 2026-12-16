@@ -1,4 +1,5 @@
 item(id: :plan_b1_3_poll_interval_both_modes, title: "Plan B1.3 does not say the longest poll-to-poll interval is measured with block charging on and off", severity: :low) {
+  closed(as: :done, note: "Plan B1.3 now measures the worst cycles of every path and the longest poll-to-poll interval in both modes and under each dispatch strategy.").
   body(text: """
     Design sections 11 and 16 require the cost floor and the longest interval between polls to be
     measured in both modes (block charging on and off), so one cost profile covers both. The

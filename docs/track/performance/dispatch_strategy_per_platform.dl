@@ -1,0 +1,20 @@
+item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispatch strategy, by measurement", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :fastest_on_m55_e8, claim: "On the Cortex-M55 of the E8 one of switch, computed goto and musttail tail calls is the fastest over the bring-up workloads, by a margin the record states; bench/ at B1 (B1.3, B1.6) settles which",
+       verdict: :untested, evidence: "").
+  idea(name: :fastest_on_x86_64_and_arm64_hosts, claim: "On x86-64 and arm64 hosts the fastest of the three is settled by bench/ on each host (B1.6), and may differ between them and from the E8",
+       verdict: :untested, evidence: "").
+  idea(name: :fastest_on_esp32_s3_and_p4, claim: "On the ESP32-S3 and the ESP32-P4 the fastest offered strategy is settled by bench/ when their ports exist, after 0.1; musttail may not be offered on the S3 (guaranteed_tail_calls_on_later_targets)",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Owner's decision of 2026-12-16 (design section 20, Decisions recorded): three dispatch
+    strategies built from one definition of each step, a default per platform chosen by
+    measurement and named in the platform's build configuration beside the citation of its
+    record; switch until a platform is measured (design section 9, "Dispatch strategies"; plan
+    M1.7, B1.3, B1.6). Owner evidence, not reproduced here: in the owner's other projects tail
+    calls measured slower than switch and computed goto. Each idea closes with its numbers and
+    the record path; a platform whose fastest strategy changes with the workload states the
+    choice and the trade in its record. Appendix C has no reference yet for computed-goto or
+    tail-call dispatch; add fetched, pinned sources when M1.7 lands.
+    """).
+}

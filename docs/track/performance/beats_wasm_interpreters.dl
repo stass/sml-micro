@@ -4,6 +4,8 @@ item(id: :beats_wasm_interpreters, title: "Measure the interpreter against wasm3
        verdict: :untested, evidence: "").
   idea(name: :clang_faster_than_gcc_for_interp, claim: "clang builds the interpreter loop faster than GCC on the M55; settled by bench/ on the E8 at B1 with both compilers",
        verdict: :untested, evidence: "").
+  idea(name: :host_against_wasm_interpreters, claim: "On each measured x86-64 and arm64 host the same loops, under the host's default dispatch strategy, run faster than the same C compiled to wasm and run by wasm3 and by WAMR's fast interpreter built for that host; B1.6's host runs settle it (design section 16, Host performance)",
+       verdict: :untested, evidence: "").
   body(text: """
     The owner's speed goal (design README goal 6; section 16, baselines): 0.1 beats C compiled to
     wasm under the wasm interpreters; WAMR's ahead-of-time mode is reported as a reference, not a

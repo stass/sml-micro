@@ -60,7 +60,7 @@ Exact byte-level examples that are not rules, such as the telemetry frames of se
 
 ## Methods
 
-- **Differential testing.** Generated well-typed programs run through the reference evaluator and the C VM on the 64-bit host, the 32-bit host build and the emulator. Parser and builder pairs are tested against independent reference functions.
+- **Differential testing.** Generated well-typed programs run through the reference evaluator and the C VM on the 64-bit host, the 32-bit host build and the emulator, under each dispatch strategy that the platform offers (section 9). Parser and builder pairs are tested against independent reference functions.
 - **Fuel-partition invariance.** The requirement is three tests, one for each property of section 11. A replay test runs one schedule twice, with the same observation points and host boundaries, and requires identical results, fuel counts and scheduling decisions. A partition test holds the observations and the pending step costs of a turn fixed, sweeps grants of at least `MAXSTEP`, separately pauses at every step boundary, and requires the same committed prefix. An observation test runs schedules whose observation points differ. It does not require equal outcomes, and each run must still replay identically.
 - **Collection stress.** Suites run with a collection forced at every reservation. A process that waits with regions open is covered by waking it and running it to its next reservation.
 - **Sanitizers and fuzzing.** Host builds run under ASan and UBSan. Malformed images are generated separately from valid programs and fed to the loader and verifier.

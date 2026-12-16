@@ -1,17 +1,20 @@
-item(id: :guaranteed_tail_calls_on_later_targets, title: "The runtime's stack bound rests on guaranteed tail calls, which the later targets' C compilers may not provide", severity: :medium) {
+item(id: :guaranteed_tail_calls_on_later_targets, title: "Whether the later targets' C compilers build musttail: a compiled probe on the ESP32-S3 and the ESP32-P4", severity: :low) {
   tag(name: :portability).
+  idea(name: :musttail_fails_on_esp32_s3, claim: "The ESP32-S3's compilers (esp-clang and Espressif's Xtensa GCC) refuse or do not honor musttail for the tail calls the tail-call dispatch strategy makes; a compiled probe with each settles it",
+       verdict: :untested, evidence: "").
   body(text: """
-    The portable runtime recurses only through tail calls the compiler must turn into jumps
-    (docs/design/14-firmware-integration.md:28), written as __attribute__((musttail))
-    (docs/c-style.md:207), and dispatch may be state functions tail-calling one another. The
-    ESP32-S3 (Xtensa LX7) and the ESP32-P4 (RISC-V) are later targets (design section 3).
-    Unverified: whether the C compilers their ports would use accept musttail on those
-    architectures, in particular under the Xtensa register-window calling convention, where a
-    call that is not a jump keeps a register window and stack. A port to either needs decided,
-    from the compilers' documentation and a compiled probe: that its toolchain accepts musttail
-    for every tail call the runtime makes (then the port's minimum compiler version goes into the
-    plan's toolchain table, as c_toolchain_minimum_versions does for the M55), or, if not, how
-    the runtime keeps a static stack bound there, which is a change to section 14 and the C
-    guide, not a port-local workaround. The plain switch fallback for dispatch already exists.
+    The owner reports (2026-12-16) that musttail does not work on the ESP32-S3; that is owner
+    evidence, not yet reproduced here. The design makes the tail-call dispatch strategy optional
+    per platform (design section 9, "Dispatch strategies"): a strategy a platform's compiler
+    cannot build is off there, and the switch and computed-goto strategies need no musttail. So
+    a missing musttail no longer threatens dispatch or the stack bound on these targets, and this
+    item narrows to the probe: compile the tail-call strategy's shape with esp-clang and with the
+    Xtensa GCC for the ESP32-S3 (whose register-window calling convention keeps a window and
+    stack for a call that is not a jump), and with the RISC-V compiler for the ESP32-P4, and
+    record which accept it and turn every such call into a jump. The result sets which strategies
+    each port offers, and for one that does, its minimum compiler version goes into the plan's
+    toolchain table. The runtime's recursion rule (design section 14, docs/c-style.md) still
+    admits musttail cycles outside dispatch; none is planned, and one added later needs the same
+    probe on these targets or a design change, not a port-local workaround.
     """).
 }
