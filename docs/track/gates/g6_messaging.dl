@@ -13,7 +13,7 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     words is built, where arrival time is kept for the health interface, the width and exhaustion of
     token generations, a receive that returns its origin, spawn preflight and the restart state
     machine. spec/mailbox still models the sequence numbers of draft 0.4 and is rewritten here.
-    Cases from records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 2a: a cancelled marker
+    Cases from records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 section 2a: a canceled marker
     revived by a larger message during collection (A1); a 16-byte mailbox filled before its one
     registration is made (A2); receiveBy of a four-slot message needing a boxed option of 20 bytes
     (A5); hundreds of dead markers ahead of one message (A4).

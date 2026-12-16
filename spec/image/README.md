@@ -52,8 +52,8 @@ Format constraints: fields of a layout have scalar sizes, start at 0, have no ga
 1. **Header table rows with two fields** (offsets 4, 20, 24) give one offset for two fields. Choice: split (`major`, `minor` at 4 and 5; 20 and 22; 24 and 26); the total of 32 then holds with no gap.
 2. **Zero padding.** "With zero padding" cannot be checked: the model has no image bytes, only the directory.
 3. **Unknown kinds.** Not stated whether a kind 9 or above is rejected by the container check or ignored. Choice: a `Dangling` finding, which also hides the `missing_required_kind` check for that image (it depends on `record`).
-4. **Checked by subtraction.** Not expressible: Strata integers are exact, so a C overflow is not modelled.
-5. **Header values not modelled.** Magic, versions, features, CRC32, cost profile, import ABI and the process class count (listed "in the quota section") need bytes or section contents.
-6. **Count mismatch.** A header count different from the number of records is not stated but follows from "section count" and "at most 32"; modelled as `section_count_mismatch`. The too-many case reports two findings.
+4. **Checked by subtraction.** Not expressible: Strata integers are exact, so a C overflow is not modeled.
+5. **Header values not modeled.** Magic, versions, features, CRC32, cost profile, import ABI and the process class count (listed "in the quota section") need bytes or section contents.
+6. **Count mismatch.** A header count different from the number of records is not stated but follows from "section count" and "at most 32"; modeled as `section_count_mismatch`. The too-many case reports two findings.
 7. **Which section is last.** The design says "its last section"; with empty sections at the same offset the model takes the maximum end of any section or the directory. Any such order gives the same total.
 8. **Strata.** A domain type (`kind: section_kind`) makes an unknown kind a `Dangling` finding, which skips the constraints that depend on `record`. Constraints on a layout are written once for the header and the directory record.

@@ -1,6 +1,6 @@
 # Broken variant: the engine matches a completion by the full stored identity
 # but does not check that the request is still submitted. A request that has
-# already timed out or been cancelled keeps its identity until its slot is
+# already timed out or been canceled keeps its identity until its slot is
 # released, so the late completion is published as a second result.
 # Expected: double_delivery.
 #

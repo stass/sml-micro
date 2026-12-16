@@ -45,7 +45,7 @@ FILTER="${1:-}"
 # TLC's own threading cannot use; when one long check is left, it has the whole
 # machine, which is the case that sets the total.
 #
-# Both are overridable: TLA_JOBS=1 restores strictly serial behaviour, which is
+# Both are overridable: TLA_JOBS=1 restores strictly serial behavior, which is
 # what to use when triaging a check that fails only under load.
 _ncpu=$( (getconf _NPROCESSORS_ONLN || sysctl -n hw.ncpu || nproc) 2>/dev/null )
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=4 ;; esac
@@ -60,7 +60,7 @@ WORKERS="${TLA_WORKERS:-auto}"
 #
 # AND THE GARBAGE COLLECTOR TLC ASKS FOR.  TLC prints a warning on every run
 # recommending -XX:+UseParallelGC, because it allocates hard and cares about
-# throughput rather than pause time; the JVM's default collector optimises for
+# throughput rather than pause time; the JVM's default collector optimizes for
 # the opposite.  Taking the tool's own advice changes nothing about what is
 # checked.
 JVM_MEM="${TLA_JVM_MEM:--XX:MaxRAMPercentage=$(( 60 / JOBS ))}"

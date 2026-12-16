@@ -78,7 +78,7 @@ faithful(rule: r) if design_rule(id: r), not replaced(rule: r).
 
 # Process slot. 12 "Failure and supervision"; 13 "Identity": a process slot
 # whose generation would wrap is retired (`exhausted`). It stays retired
-# because the app level that could re-admit it is not modelled.
+# because the app level that could re-admit it is not modeled.
 relation pstate(id: symbol).
 pstate(id: :live).
 pstate(id: :dead).
@@ -98,7 +98,7 @@ rstate(id: :submitted_in).
 rstate(id: :submitted_out).
 rstate(id: :completed).
 rstate(id: :timed_out).
-rstate(id: :cancelled).
+rstate(id: :canceled).
 rstate(id: :observed).
 rstate(id: :double).
 rstate(id: :misdelivered).
@@ -109,7 +109,7 @@ submitted(st: :submitted_out).
 
 # Physical transfer. 13 "Requests and transfers", right column of the table.
 # `late` is a transfer that is both abandoned and done: its request went
-# first and its interrupt came afterwards. The engine cannot see the
+# first and its interrupt came afterward. The engine cannot see the
 # difference between `done` and `late`; it sees the done flag and the stored
 # identity. The model keeps them apart so that misdelivery can be stated.
 # The table's row Retired is not a state: the step that retires a transfer
@@ -154,7 +154,7 @@ rval(id: cat("completed g", string(g), " b", string(b)), st: :completed, g:, rb:
 # A transfer record's value: its state and, while it is in use, the immutable
 # identity of its submission (13 "Identity": process generation, request
 # slot, request generation; the app levels and the process slot are not
-# modelled) and its block.
+# modeled) and its block.
 relation xval(id: string, st: xstate, pg: 0..3, rs: 0..1, rg: 0..3, b: 0..1) lone per id.
 xval(id: "absent", st: :absent, pg: 0, rs: 0, rg: 0, b: 0).
 xval(id: "free", st: :free, pg: 0, rs: 0, rg: 0, b: 0).
@@ -277,7 +277,7 @@ bcharge(bf:, n:) if bval(id: bf), n = count { bown(bf:, o:), charged(o:) }.
 # A transfer's block is the device's in the pool's record from the moment the
 # transfer is submitted until the step that retires it, and it is not back in
 # the pool before that step: also not when the request has timed out, was
-# cancelled or lost its process (`abandoned`), and not when the interrupt has
+# canceled or lost its process (`abandoned`), and not when the interrupt has
 # then come and the engine has yet to process it (`late`). The block of a
 # `reserved` transfer is `held` and is counted by pool state.
 relation off_pool(st: xstate).
@@ -432,7 +432,7 @@ reach(p:, pg:, r0:, r1:, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
   xval(id: xa, st:), interrupt(st:, to:), xmove(from: xa, to: nx, now: to).
 
 # quiet. 13 "Requests and transfers": an abandoned transfer is retired "when
-# the driver has cancelled it and confirms that the hardware is quiet". The
+# the driver has canceled it and confirms that the hardware is quiet". The
 # record is free and only now does the block return to the pool. "That
 # confirmation is the driver's promise that no later interrupt will write to
 # the record": no interrupt transition exists for a free record.
@@ -484,7 +484,7 @@ outcome(req:, xfer:, res: :misdelivered, blk: :free) if no_request(st: req), pen
 relation has_result(st: rstate).             # one result is published and unread
 has_result(st: :completed).
 has_result(st: :timed_out).
-has_result(st: :cancelled).
+has_result(st: :canceled).
 
 relation had_result(st: rstate).             # a result was published
 had_result(st:) if has_result(st:).
@@ -549,12 +549,12 @@ reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:)
   submitted(st: was),
   rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
 
-# cancel. As timeout, with the result `cancelled`.
+# cancel. As timeout, with the result `canceled`.
 reach(p: :live, pg:, r0: n0, r1: n1, x0: min(nx, xb), x1: max(nx, xb), bf:, lb:) if
   reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb:),
   xsel(x0:, x1:, xa:, xb:),
   xval(id: xa, st:, rs: i), unlink(st:, to:), xmove(from: xa, to: nx, now: to),
-  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :cancelled),
+  rpick(i:, r0:, r1:, sel: r, oth:), rmove(from: r, was:, to: nr, now: :canceled),
   submitted(st: was),
   rpick(i:, r0: n0, r1: n1, sel: nr, oth:).
 
@@ -572,7 +572,7 @@ reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf:, lb:) if
 
 # observe a completed input request. 13 "Requests and transfers": "Observing
 # is a scoped call that lends the block and returns it to the pool
-# afterwards." It opens a loan, so it needs one of the loans the manifest
+# afterward." It opens a loan, so it needs one of the loans the manifest
 # grants (13 "Scoped resources").
 reach(p: :live, pg:, r0: n0, r1: n1, x0:, x1:, bf: nf, lb: b) if
   reach(p: :live, pg:, r0:, r1:, x0:, x1:, bf:, lb: -1), loan_quota(n: 1),
@@ -639,7 +639,7 @@ may_end(lb: -1, why: :exit_or_fault).
 may_end(lb:, why: :exit_or_fault) if buffer(id: lb).
 may_end(lb:, why: :loan_expired) if faithful(rule: :expiry), buffer(id: lb).
 
-# The process slot afterwards. 12 "Failure and supervision": the engine
+# The process slot afterward. 12 "Failure and supervision": the engine
 # advances the generation. 13 "Identity": process generations do not wrap; "a
 # process slot whose generation would wrap is retired".
 relation pnext(pg: 0..3, p: pstate, to: 0..3).
@@ -661,7 +661,7 @@ no_request_side(st: :free).
 no_request_side(st: :abandoned).
 no_request_side(st: :late).
 
-# Its requests are cancelled and their slots released. The request table is
+# Its requests are canceled and their slots released. The request table is
 # the app's (13 "Scoped resources"), so a slot keeps its generation across a
 # restart: a free slot is untouched, and a slot the process held advances
 # past every value that the records still name once the process has gone.

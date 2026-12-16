@@ -10,7 +10,7 @@ impl implementation; lib library; dep dependency; w/ with; w/o without; q
 question; interp interpreter; compat compatibility; dev developer; dir
 directory; msg message; info information.
 
-SM = statically typed SML-flavoured language + runtime for MCUs. `smlmc`
+SM = statically typed SML-flavored language + runtime for MCUs. `smlmc`
 (OCaml): FE -> typed tree -> core IR -> SSA -> img (16-bit code units);
 eval = oracle. `smlm-verify` checks every img at build. C11 RT on Arm
 Cortex-M55: many apps, Erlang-style isolated processes (private heaps,
@@ -422,6 +422,9 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **No temporal or campaign marks** in code/comments/docs ("now fixed",
   "as of <date>", "Wave 3", "fixes BUG-12", commit refs). Describe current
   state; why/when -> commit messages.
+* **American English** everywhere ours: docs, comments, identifiers,
+  diagnostics, tracker, commit msgs (`license`, `behavior`, `canceled`,
+  `modeled`, `-ize`). Exempt: imported code, records as written.
 * **ASCII-only sources** (C, asm, OCaml, SM, Ruby, DL, TLA+, configs,
   linker scripts, build files, shell, generated files); gate rejects bytes
   > 0x7f. Ours only. Exempt: Markdown prose; imported code as upstream
@@ -441,7 +444,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   whole gate again only if fix could affect other suites; several items
   landing together -> once on combined tree. Milestone gate: plan's
   evidence + `make soak`; `make spec-deep` where milestone implements a
-  modelled protocol + before release; `make board` at board checkpoints +
+  modeled protocol + before release; `make board` at board checkpoints +
   before release. Soak/deep/board failure: fix forward w/ regression test;
   holds milestone gate only.
 * **Regression test first** for non-trivial bug: fails on unfixed tree ->

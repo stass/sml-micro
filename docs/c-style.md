@@ -181,7 +181,7 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
 * RT: no libc. Memory primitives = `memcpy`, `memmove`, `memset`,
   `memcmp` only (compilers emit calls to them even freestanding; supplied
   by toolchain or port). No stdio; output crosses the port interface.
-* Text labelled w/ its source reaches console/log/host terminal only as
+* Text labeled w/ its source reaches console/log/host terminal only as
   the escaping funnel's output (CLAUDE.md "Text from untrusted sources").
 * Checked arithmetic (project wrappers around `__builtin_add_overflow`,
   `__builtin_mul_overflow`) for every size, offset, count from outside

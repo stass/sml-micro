@@ -98,7 +98,7 @@ class TestOwnership < Minitest::Test
 
   def test_every_component_state_is_reached
     assert_equal %i[dead exhausted live], states("loans.dl", "reach(p: s)", :s)
-    assert_equal %i[cancelled completed free observed reserved submitted_in submitted_out timed_out],
+    assert_equal %i[canceled completed free observed reserved submitted_in submitted_out timed_out],
                  states("loans.dl", "reach(r0:), rval(id: r0, st: s)", :s)
     assert_equal [0, 1, 2, 3], states("loans.dl", "reach(r0:), rval(id: r0, g: s)", :s)
     assert_equal %i[abandoned active done free late reserved],
@@ -342,7 +342,7 @@ class TestOwnership < Minitest::Test
     assert_witness found, :over_quota, { x0: "free", x1: "free", bf: "ready,owned", n: 2, q: 1 }
   end
 
-  # The behaviour before the second review: an abandoned transfer is not
+  # The behavior before the second review: an abandoned transfer is not
   # charged.
   def test_variant_abandoned_uncharged
     found = violations("variant_abandoned_uncharged.dl", "quota.dl")

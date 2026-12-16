@@ -107,7 +107,7 @@ All of section 11.
 | Rule 2, the offer; an offer below `MAXSTEP` is not dispatched; sleep or retire | `verdict` (section `offer`), the dispatch, retire and sleep rules of `:pick` |
 | Rule 3, lent and returned, processes rotate, ring tail, forfeit, ring order | The dispatch rule, the turn-end rule (section `settle`), `after_turn` (section `rotate`), the first two rules of `:adv`, the forfeit rules, `fst` |
 | Rule 3, "Nothing is replenished on a wakeup" | The period-boundary rule and the two wakeup rules |
-| Rule 4, spawning and failed sends are charged | Not modelled apart from step costs |
+| Rule 4, spawning and failed sends are charged | Not modeled apart from step costs |
 | "the app's next ready process continues with the remainder, whatever its size"; such a process "keeps its place in the rotation" | The two rules guarded by `blocks`; `after_turn`, `process_passed_over` |
 | "A process that is collecting spends its turns on the collector" | `collecting`, `code_from`, `pending` |
 | Engine loop, `run_turn`; "A turn ends when the next step costs more than the credit that is left" | `runs`, `ends` (section `loop`), `loop_undecided`, `turn_ends_early` |
@@ -154,13 +154,13 @@ Every group of constraints (progress, the turn loop, cut-invariance, rotation, c
 
 ## Abstractions
 
-- **Step costs have no memory.** Each step draws its cost from the app's set; a step that did not fit is not remembered as the next one. The reachable behaviours are a superset of the real ones.
+- **Step costs have no memory.** Each step draws its cost from the app's set; a step that did not fit is not remembered as the next one. The reachable behaviors are a superset of the real ones.
 - **Processes are interchangeable.** A process is ready or not. Waiting and ending are the same event, and so are waking and spawning. A process leaves only by a step of its own or, while its turn is saved, by `:kill`.
 - **Cutoffs fall at any step boundary** after at least one step since the turn was dispatched or resumed, with credit left. This covers a stop request seen at a poll and a host grant of any size running out: `run_turn` is given the smaller of the credit and the grant, and returns at a step boundary either way. The host allowance is therefore not a column. A turn cut before its first step, and a grant too small for the next step, change no state that is explored. A turn with no credit left is over, not saved.
 - **A period boundary can pass between any two turns** and while the host has control, any number of times. Periods of every length are covered, including ones the real clock would never produce. "The engine reads the clock between turns only": a boundary that passes while a turn is saved is acted on when that turn has ended. The model applies it at once and marks the turn (`old`); no decision falls in between, so no decision can tell the two apart. A boundary inside an uncut turn is a boundary after it.
 - **A cutoff at the poll where a process waits** saves the turn with the next ready process, as if the remainder had passed first.
 - **The collector** takes the first units an app spends in each round, in steps of one fixed cost.
-- **Not modelled:** the service account, timers, events, quotas, the host CPU window, overload, rule 4, weights above 2, a third app, and the contents of a step.
+- **Not modeled:** the service account, timers, events, quotas, the host CPU window, overload, rule 4, weights above 2, a third app, and the contents of a step.
 
 ## Findings
 
@@ -168,7 +168,7 @@ No constraint fails under the rules of the design as it stands. One place in the
 
 ### Resolved in design draft 0.4
 
-The numbers 1 to 15 are those of the findings list written against the earlier text; A to D were found while modelling the first revision of the draft.
+The numbers 1 to 15 are those of the findings list written against the earlier text; A to D were found while modeling the first revision of the draft.
 
 | Finding | Decision | Design sentence |
 |---|---|---|
@@ -196,5 +196,5 @@ With unit-cost code steps `share_collect_fragment` used to alternate between 241
 
 1. **Where the unspent part of a turn of an earlier period returns.** "what the turn leaves unspent returns to both when the turn ends" and, for a saved turn whose process has ended, "its credit returns to the app's deficit and period allowance" do not say which period's allowance. It must be the one the credit was lent from. If an engine takes the boundary when it is entered (the allowance becomes the cap) and then returns the unspent credit of the resumed turn to that allowance, the allowance stands above the cap and depends on the cut. Trace with the design's constants: one app, cap 144, 12-unit steps, a boundary inside the first turn. Uncut: 128 lent (allowance 16), ten steps, 8 returned (24), then the boundary is seen: 144. Cut after five steps with 68 left and resumed after the boundary: five steps, 8 left; returned to the new allowance they make 152, so 152 can be dispatched in a period capped at 144, against "no banking" and "the accounting does not depend on where the host cut". If the saved turn's process has ended, all 68 return: 212. Choice: nothing of a turn of an earlier period returns to the new allowance (the column `old`); this is what an engine that acts on a boundary only between turns does. `variant_period_return` is the literal reading and fires `allowance_over_cap`, `period_overdispatch` and `period_cut_invariance`. Smallest change to the text: "returns to the deficit and to the allowance it was lent from".
 2. **"less than Q" holds only for a turn that has run a step before the boundary.** A boundary that falls after a turn is dispatched and before its first step leaves the whole turn, Q, to be spent in the new period: the bound is cap + Q inclusive. The model does not reach this: a turn is cut only after a step (`period_overspend` is strict).
-3. **The service account is not modelled.** It has a budget per host period and runs when the engine is entered and between turns. Not said: whether the host period is the period of the app caps, and whether service work at entry runs before a saved turn resumes (the model lets a saved turn's process end while the host has control, which covers a teardown at entry). Service work charges no app; its effects (wakeups, an ended process) are observed between turns. An iteration that does only service work is outside the progress sentence.
+3. **The service account is not modeled.** It has a budget per host period and runs when the engine is entered and between turns. Not said: whether the host period is the period of the app caps, and whether service work at entry runs before a saved turn resumes (the model lets a saved turn's process end while the host has control, which covers a teardown at entry). Service work charges no app; its effects (wakeups, an ended process) are observed between turns. An iteration that does only service work is outside the progress sentence.
 4. **Bounds.** Two apps, two processes per app, weights 1 and 2, the step costs of each case. Processes of an app that is waiting in the ring do not end; only a saved turn's process does.

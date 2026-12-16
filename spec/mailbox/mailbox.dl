@@ -41,7 +41,7 @@ relation counter_start(n: 1..15) some.
 
 # How a source fires: repeats is 0 for a registration that fires once
 # (Events are messages: "Timer.after, the completion of a request or a
-# monitor") and 1 for one that lasts until it is cancelled.
+# monitor") and 1 for one that lasts until it is canceled.
 relation source(name: symbol, repeats: 0..1) lone per name.
 source(name: :timer_after, repeats: 0).
 source(name: :timer_every, repeats: 1).
@@ -193,7 +193,7 @@ room(n: c + r) if capacity(n: c), r = count { registration() }.
 #                   seq: the sequence counter: the number taken last
 #   hg hs tg ts     ring head: ghost stamp and sequence number; 0 0 when
 #                   empty. Second ring slot, the same.
-#   x1 c1 q1 a1     registration r1: 1 when it is released or cancelled, its
+#   x1 c1 q1 a1     registration r1: 1 when it is released or canceled, its
 #                   count (0 is idle), its sequence number, and the ghost
 #                   stamp of the firing that made it pending
 #   x2 c2 q2 a2     registration r2, the same
@@ -322,7 +322,7 @@ next(from: s, kind: :merge, src: :r2, stamp: a2, count: min(c + 1, x),
      x1:, c1:, q1:, a1:, x2: 0, c2: c, q2:, a2:, lo:, lm:, disc:),
   c > 0, arrival(n:, at: m, event: :r2), saturation(n: x).
 
-# A firing of a registration that is released or cancelled changes nothing
+# A firing of a registration that is released or canceled changes nothing
 # (README, open point 1). It is not an arrival: it may come at any point.
 next(from: s, kind: :fire_ignored, src: :r1, stamp: 0, count: 0,
      e: 0, n:, seq:, hg:, hs:, tg:, ts:,
@@ -401,7 +401,7 @@ next(from: s, kind: :cancel, src: :r2, stamp: a2, count: c2,
 # --- the end of the process ---------------------------------------------------
 # Messages, "What a successful send means": "Messages still in a mailbox when
 # its process ends are discarded and counted". Events are messages: "When a
-# process ends, its registrations are cancelled, pending ones are discarded
+# process ends, its registrations are canceled, pending ones are discarded
 # and counted with the discarded messages". A pending registration counts as
 # one item, whatever its count (README, open point 4). The counter and what
 # origin and missed reported go with the mailbox.
@@ -420,7 +420,7 @@ next(from: s, kind: :send_closed, src: :ring, stamp: 0, count: 0,
   st(id: s, e: 1, n:, seq:, hg:, hs:, tg:, ts:,
      x1:, c1:, q1:, a1:, x2:, c2:, q2:, a2:, lo:, lm:, disc:).
 
-# Events are messages: "a later firing is recognised by its generation and
+# Events are messages: "a later firing is recognized by its generation and
 # ignored".
 next(from: s, kind: :fire_ignored, src: r, stamp: 0, count: 0,
      e: 1, n:, seq:, hg:, hs:, tg:, ts:,
@@ -511,7 +511,7 @@ queued(id: t, src: x, stamp: g) if
   kind(name: v, delivered: a, discards: b), a + b > 0, d != g.
 
 # closed(id, reg, by): on some path to the state, the registration was
-# released by the delivery of its one message, or cancelled.
+# released by the delivery of its one message, or canceled.
 relation closed(id: string, reg: reg_slot, by: symbol).
 closed(id: t, reg: r, by: :delivery) if
   step(kind: v, src: r, to: t), kind(name: v, delivered: 1),

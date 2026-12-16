@@ -13,7 +13,7 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 | `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints fire. |
 | `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype and each constructor. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, and the ten rows of the design's table. |
 
-## What is modelled
+## What is modeled
 
 - Steps 1 to 7 of "Representation of datatypes" and the ten rows of its table.
 - From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, references, views and `unit`, and which reference slots may be null.
@@ -25,7 +25,7 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 - Types are monomorphic and named. Polymorphism, abbreviations and abstract types are resolved before the facts are written ("an abstract type is represented as its implementation is").
 - A managed reference type (`ref`, array, string, function type) is an opaque one-slot type. What it refers to is not an input, so an occurrence under one makes no cycle (step 1).
 - The components of a product are an input, in layout order: position order for a tuple and sorted label order for a record ("Slots"). The facts supply them in that order. Labels are not an input, so the specification cannot check that a record's fields are sorted.
-- Shape IDs, mutability, array element descriptions and packed objects are not modelled.
+- Shape IDs, mutability, array element descriptions and packed objects are not modeled.
 - The built-in types are `u8 u16 u32 i8 i16 i32` (scalar), `u64 i64`, `bytes` and `unit`. This list was not checked against section 4; a case declares any other one-slot type with `scalar`.
 
 ## Slot sequences

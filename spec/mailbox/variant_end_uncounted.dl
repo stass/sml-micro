@@ -1,5 +1,5 @@
 # Broken variant: when the process ends, its pending registrations are
-# cancelled and dropped, and only the messages in the ring are counted. This
+# canceled and dropped, and only the messages in the ring are counted. This
 # is what the model did before the design said "pending ones are discarded
 # and counted with the discarded messages".
 #

@@ -11,12 +11,12 @@ ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb
 | File | Content |
 |---|---|
 | `mailbox.dl` | The specification: bounds, the transitions the design states, the accounting and the constraints. |
-| `variant_*.dl` | Eleven variants: ten with a broken rule and one with a behaviour the model leaves out. Each is loaded after `mailbox.dl` and replaces or adds one rule. |
+| `variant_*.dl` | Eleven variants: ten with a broken rule and one with a behavior the model leaves out. Each is loaded after `mailbox.dl` and replaces or adds one rule. |
 | `cases/bounds.dl` | The bounds. Every test loads it. |
 | `cases/<scenario>.dl` | A script: which event each arrival is. Loaded with `bounds.dl`. |
 | `test_mailbox.rb` | Asserts the complete findings of the design and of every variant. |
 
-## What is modelled
+## What is modeled
 
 One receiving process with a ring of committed messages, two registrations (one that repeats, one that fires once), a per-mailbox sequence counter that wraps, and what `origin` and `missed` report. Every step is atomic, as on the one engine thread of the design.
 
@@ -26,11 +26,11 @@ One receiving process with a ring of committed messages, two registrations (one 
 | `send_full` | The ring is at capacity: returns `Full`. Nothing changes and no number is taken. | Messages, "Send never waits" |
 | `fire` | An idle registration becomes pending with count 1 and the next sequence number. | Events are messages, table, row Idle |
 | `merge` | A pending registration's count increases, saturating; its number stays. | Events are messages, table, row Pending; Arrival order, "A merged event keeps the place of its first firing" |
-| `fire_ignored` | A firing of a registration that is released or cancelled, or whose process has ended. Nothing changes. | Events are messages, "a later firing is recognised by its generation and ignored"; open point 1 |
+| `fire_ignored` | A firing of a registration that is released or canceled, or whose process has ended. Nothing changes. | Events are messages, "a later firing is recognized by its generation and ignored"; open point 1 |
 | `receive` | Delivers the item with the lowest number, by serial comparison, among the ring head and the pending registrations. A registration's count goes to the delivery; a repeating registration becomes idle and one that fires once is released. `origin` and `missed` become those of the delivered item. | Arrival order; Messages, "Receive"; Events are messages |
 | `timeout` | A `receiveBy` finds nothing waiting and times out. Nothing changes, `origin` and `missed` included. | Events are messages, "A `receiveBy` that times out leaves them unchanged" |
 | `cancel` | The process cancels a registration. A pending firing is discarded and the registration is gone. | Events are messages, "a cancellation discards a pending firing"; open points 2 and 3 |
-| `end` | The process ends: ring messages and pending registrations are discarded and counted together, every registration is cancelled. | Messages, "What a successful send means"; Events are messages, "When a process ends"; Failure and supervision |
+| `end` | The process ends: ring messages and pending registrations are discarded and counted together, every registration is canceled. | Messages, "What a successful send means"; Events are messages, "When a process ends"; Failure and supervision |
 | `send_closed` | A send after the end returns `Closed`. Nothing changes. | Messages, "Send never waits" |
 
 With nothing waiting, `receive` and `receiveIn` have no step: they wait.
@@ -53,12 +53,12 @@ A state is one row of `st`. Strata has no compound values, so a state is a flat 
 |---|---|---|
 | 1 | `e n seq` | `e`: 1 when the process has ended. `n`: arrivals so far (ghost). `seq`: the sequence counter, the number taken last. |
 | 2 | `hg hs tg ts` | Ring head: ghost stamp and sequence number, `0 0` when empty. Second ring slot, the same. |
-| 3 | `x1 c1 q1 a1` | Registration `r1`: 1 when it is released or cancelled, count (0 is idle), sequence number, ghost stamp of the firing that made it pending |
+| 3 | `x1 c1 q1 a1` | Registration `r1`: 1 when it is released or canceled, count (0 is idle), sequence number, ghost stamp of the firing that made it pending |
 | 4 | `x2 c2 q2 a2` | Registration `r2`, the same |
 | 5 | `lo lm` | What `origin` and `missed` report: 0 for a peer, 1 for `r1`, 2 for `r2`; and the count of that delivery minus one |
 | 6 | `disc` | Items discarded at the end |
 
-For example `053-1700-0135-1000-00-0` is a live process after 5 arrivals, counter at 3, ring `[item 1 with number 7]`, `r1` pending with count 1, number 3, item 5, `r2` cancelled or released, and `origin` a peer with `missed` 0, as before the first message.
+For example `053-1700-0135-1000-00-0` is a live process after 5 arrivals, counter at 3, ring `[item 1 with number 7]`, `r1` pending with count 1, number 3, item 5, `r2` canceled or released, and `origin` a peer with `missed` 0, as before the first message.
 
 Sequence numbers are written 1 to `modulus`, and 0 is "no number". After `modulus` comes 1.
 
@@ -71,7 +71,7 @@ The **accounting** relations are derived from the steps alone and are kept out o
 | `waits(id, stamp, k)` | On some path to the state, the item has been passed by k deliveries since it arrived. |
 | `owed(id, reg, k)` | On some path, k firings of the registration are taken in and not yet handed over in a delivery's count. A cancellation settles what it discards. |
 | `queued(id, src, stamp)` | On some path, the item arrived and no step has delivered or discarded it. |
-| `closed(id, reg, by)` | On some path, the registration was released by its one delivery, or cancelled. |
+| `closed(id, reg, by)` | On some path, the registration was released by its one delivery, or canceled. |
 | `last(id, src, missed)` | On some path, the source and merged firings of the delivery made most recently, or a peer and 0 before the first. |
 | `takes(id, stamp)` | The item a `receive` in this state delivers. |
 | `drains(id, k)` | k receives with no arrival between them empty the state. |
@@ -115,7 +115,7 @@ With `arrivals` at 6 and the counter starting at 5 the design reached 6,980 stat
 | `origin_or_missed_wrong` | In every live state `origin` and `missed` are those of the delivery made most recently, or a peer and zero before the first. | `timeout_clears` |
 | `no_effect_changed_state` | A send that returns `Full` or `Closed`, an ignored firing and a timeout leave the state as it was. | `full_overwrites`, `timeout_clears` |
 | `send_not_once` | The ring holds each undelivered message of a successful send exactly once, and a message enters the ring by a successful send only. | `full_overwrites` |
-| `discard_miscounted` | The count taken at the end is the number of items, messages and pending registrations, that arrived and were neither delivered nor cancelled. | `end_forgets`, `end_uncounted`, `full_overwrites`, `cancel_keeps` |
+| `discard_miscounted` | The count taken at the end is the number of items, messages and pending registrations, that arrived and were neither delivered nor canceled. | `end_forgets`, `end_uncounted`, `full_overwrites`, `cancel_keeps` |
 | `waiting_after_end` | Nothing waits in the mailbox of an ended process, so nothing can be delivered after the end. | `end_forgets` |
 
 "After the process ends nothing is delivered" has two parts. No `receive` step leaves an ended state, by the form of the rules. `waiting_after_end` is the part that can fail: an item left waiting would be handed to whoever owns the slot next.
@@ -145,15 +145,15 @@ What the variants show:
 - **Plain comparison fails at the wrap, serial comparison does not.** In `cases/four_waiting.dl` the items take 7, 8, 1, 2, 3. The design delivers them in that order. `seq_wraps` delivers 1 ahead of 7 and 8, and 2 and 3 ahead of 8.
 - **Delivery must be one step.** In `cases/refire.dl` `count_lost` leaves one firing owed and the registration idle.
 - **The reservation of `receive` stays good only under arrival order.** Every variant that delivers out of turn also fires `oldest_changed`: a send or a firing replaced the item that a reserving `receive` had sized its need for.
-- **The span bound depends on a cancelled registration staying cancelled.** See open point 3.
+- **The span bound depends on a canceled registration staying canceled.** See open point 3.
 
 ## Abstractions
 
-- Capacity is counted in messages, not bytes. Message size, `TooLarge`, encoding and decoding are not modelled. A message is its identity only, so "the encoded size of a registration's message is fixed" has nothing to check.
-- There is one receiver. Senders are anonymous and have no state, so a peer's sender identity is not modelled: `origin` is a peer, `r1` or `r2`, and `Peer 0` before the first message is the same value as a peer afterwards. Services, routes and a successor incarnation in the same slot are not modelled: after the end every send is `Closed`.
-- A registration's source says only whether it repeats. Both registrations exist from the start, idle. Registering, the registration's stored message, and the re-check of a level-triggered source are not modelled; a re-check that fires is just another firing. The exhaustive bounds have one registration of each sort, not two of one sort.
+- Capacity is counted in messages, not bytes. Message size, `TooLarge`, encoding and decoding are not modeled. A message is its identity only, so "the encoded size of a registration's message is fixed" has nothing to check.
+- There is one receiver. Senders are anonymous and have no state, so a peer's sender identity is not modeled: `origin` is a peer, `r1` or `r2`, and `Peer 0` before the first message is the same value as a peer afterward. Services, routes and a successor incarnation in the same slot are not modeled: after the end every send is `Closed`.
+- A registration's source says only whether it repeats. Both registrations exist from the start, idle. Registering, the registration's stored message, and the re-check of a level-triggered source are not modeled; a re-check that fires is just another firing. The exhaustive bounds have one registration of each sort, not two of one sort.
 - The sources are free: either may fire at any time and any number of times, also a source that fires once by its nature. The mechanism decides what a firing does.
-- `receive`, `receiveIn` and `receiveBy` are one `receive` step, and `receiveBy` adds the `timeout` step. Reserving and dequeuing are one step: the design says that the reservation cannot go stale between them, and `oldest_changed` checks the part of its reason that the model can state, that no step but the owner's changes the oldest item. The destination of the decoded message is not modelled.
+- `receive`, `receiveIn` and `receiveBy` are one `receive` step, and `receiveBy` adds the `timeout` step. Reserving and dequeuing are one step: the design says that the reservation cannot go stale between them, and `oldest_changed` checks the part of its reason that the model can state, that no step but the owner's changes the oldest item. The destination of the decoded message is not modeled.
 - A cancellation's discard is not counted anywhere; only the end counts.
 - The ring is two slots and the registrations are two groups of columns, so the rules for `r2` repeat those for `r1`. The facts can lower these numbers but not raise them.
 - The accounting relations hold "on some path". A constraint that reads one positively checks every path. `variant_count_lost.dl` and `variant_reregister.dl` each add their two actions as one step, because the state has no place for a delivery in progress or for a slot between two registrations.
@@ -179,9 +179,9 @@ The specification was first written against an earlier text of the design and li
    *Design (Events are messages):* "`origin` and `missed` describe the message received most recently. A `receiveBy` that times out leaves them unchanged. A message from a peer has `missed` zero. Before the first message they are `Peer 0` and zero."
    *Model:* the columns `lo` and `lm`, the `timeout` step, `origin_or_missed_wrong`, `variant_timeout_clears.dl`.
 
-4. **The end of the process said nothing about registrations, and no registration could be cancelled.**
-   *Decision:* the end cancels registrations and counts the pending ones with the messages; a repeating registration can be cancelled.
-   *Design (Events are messages):* "A repeating one lasts until the process cancels it, with `Timer.cancel` or the matching operation of its driver, and a cancellation discards a pending firing. When a process ends, its registrations are cancelled, pending ones are discarded and counted with the discarded messages, and a later firing is recognised by its generation and ignored." *(Failure and supervision):* "the engine advances the generation of the process slot, cancels the process's registrations and requests".
+4. **The end of the process said nothing about registrations, and no registration could be canceled.**
+   *Decision:* the end cancels registrations and counts the pending ones with the messages; a repeating registration can be canceled.
+   *Design (Events are messages):* "A repeating one lasts until the process cancels it, with `Timer.cancel` or the matching operation of its driver, and a cancellation discards a pending firing. When a process ends, its registrations are canceled, pending ones are discarded and counted with the discarded messages, and a later firing is recognized by its generation and ignored." *(Failure and supervision):* "the engine advances the generation of the process slot, cancels the process's registrations and requests".
    *Model:* the `cancel` and `end` steps, `fire_ignored`, `discard_miscounted`, `variant_end_uncounted.dl`, `variant_cancel_keeps.dl`. The earlier model dropped pending registrations uncounted; that is now the variant. Open points 2 and 4 are what remains.
 
 5. **Registrations that fire once had no final state.**
@@ -208,16 +208,16 @@ The specification was first written against an earlier text of the design and li
 
 Places where the text is still ambiguous or incomplete, or where the model found something new, with the choice the model makes.
 
-1. **A firing of a released or cancelled registration, and a second firing of a pending one that fires once** (Events are messages). The design says that a later firing is ignored only for the end of the process, where it is "recognised by its generation". It does not say it for a registration released by its delivery or cancelled by the process, and the table has no exception for a second firing while a monitor or a `Timer.after` is pending. *Choice:* a firing of a released or cancelled registration changes nothing. A second firing of a pending one merges, as the table says, and its one message is delivered with `missed` 1. A source that fires once by its nature never does this, so the invariants hold for it.
+1. **A firing of a released or canceled registration, and a second firing of a pending one that fires once** (Events are messages). The design says that a later firing is ignored only for the end of the process, where it is "recognized by its generation". It does not say it for a registration released by its delivery or canceled by the process, and the table has no exception for a second firing while a monitor or a `Timer.after` is pending. *Choice:* a firing of a released or canceled registration changes nothing. A second firing of a pending one merges, as the table says, and its one message is delivered with `missed` 1. A source that fires once by its nature never does this, so the invariants hold for it.
 
-2. **Cancelling a registration that fires once** (Events are messages). Cancellation is stated for "a repeating one". Nothing says whether `Timer.cancel` applies to a `Timer.after` that has not fired or is pending, or whether a monitor or a request can be cancelled. *Choice:* any registration not yet released can be cancelled, with the same effect. A design that allows it only for repeating ones has a subset of these behaviours.
+2. **Canceling a registration that fires once** (Events are messages). Cancellation is stated for "a repeating one". Nothing says whether `Timer.cancel` applies to a `Timer.after` that has not fired or is pending, or whether a monitor or a request can be canceled. *Choice:* any registration not yet released can be canceled, with the same effect. A design that allows it only for repeating ones has a subset of these behaviors.
 
-3. **New: cancelling a pending registration and registering again makes the span claim false** (Arrival order). "The items outstanding in one mailbox never span more than its capacity plus its registrations" assumes that every number taken belongs to an item still outstanding, or to one delivered ahead of the oldest. A cancellation discards a pending firing together with its number. A process that holds one unreceived item and repeats "register, let it fire, cancel" moves the counter one number further each round, and the count of registrations never exceeds one. After 2^31 rounds without receiving that item, serial comparison puts the newest firing before it. `variant_reregister.dl` does this on the modulus of 8: at the fourth firing the two numbers are half the modulus apart, so `span_exceeded` fires and `receive` has no lowest item (`undrained`), and the fifth firing is delivered ahead of the old message (`arrival_order`, in `cases/stop_overtaken.dl`). The damage is confined to the process's own mailbox, and it needs 2^31 discarded firings while one item waits, so this is a hole in the argument and not a practical risk. The design could say so, or bound the claim ("unless 2^31 pending firings are cancelled while one item waits"). *Choice:* the model does not register again, so a cancelled registration takes no further number and the claim holds on the bounds.
+3. **New: canceling a pending registration and registering again makes the span claim false** (Arrival order). "The items outstanding in one mailbox never span more than its capacity plus its registrations" assumes that every number taken belongs to an item still outstanding, or to one delivered ahead of the oldest. A cancellation discards a pending firing together with its number. A process that holds one unreceived item and repeats "register, let it fire, cancel" moves the counter one number further each round, and the count of registrations never exceeds one. After 2^31 rounds without receiving that item, serial comparison puts the newest firing before it. `variant_reregister.dl` does this on the modulus of 8: at the fourth firing the two numbers are half the modulus apart, so `span_exceeded` fires and `receive` has no lowest item (`undrained`), and the fifth firing is delivered ahead of the old message (`arrival_order`, in `cases/stop_overtaken.dl`). The damage is confined to the process's own mailbox, and it needs 2^31 discarded firings while one item waits, so this is a hole in the argument and not a practical risk. The design could say so, or bound the claim ("unless 2^31 pending firings are canceled while one item waits"). *Choice:* the model does not register again, so a canceled registration takes no further number and the claim holds on the bounds.
 
 4. **What the end counts for a pending registration, and where the count goes** (Events are messages; Messages). "Pending ones are discarded and counted with the discarded messages" does not say whether a pending registration with count 3 adds 1 or 3. The sections read do not say where the count is kept or who reads it. *Choice:* 1. A pending registration is one item, as it is one message when delivered.
 
-5. **What `receive` reserves when the mailbox is empty at the call** (Messages, "Receive"). The argument for the reservation is about the oldest item. With nothing waiting there is no item to size the need for, and the item that arrives later decides it. *Choice:* not modelled; `receive` is one step.
+5. **What `receive` reserves when the mailbox is empty at the call** (Messages, "Receive"). The argument for the reservation is about the oldest item. With nothing waiting there is no item to size the need for, and the item that arrives later decides it. *Choice:* not modeled; `receive` is one step.
 
-6. **`Peer 0` before the first message** (Events are messages). If 0 is also a sender identity that the host can assign, "before the first message" and "a message from peer 0" read the same. *Choice:* not modelled; senders are anonymous.
+6. **`Peer 0` before the first message** (Events are messages). If 0 is also a sender identity that the host can assign, "before the first message" and "a message from peer 0" read the same. *Choice:* not modeled; senders are anonymous.
 
-7. **Carried over, not checked again: `monitor` of a `pid` that has already ended** ("Knowing that a peer has gone"). The earlier text did not say what it does. That subsection was not part of this pass and is no longer modelled apart from the monitor being a registration that fires once.
+7. **Carried over, not checked again: `monitor` of a `pid` that has already ended** ("Knowing that a peer has gone"). The earlier text did not say what it does. That subsection was not part of this pass and is no longer modeled apart from the monitor being a registration that fires once.

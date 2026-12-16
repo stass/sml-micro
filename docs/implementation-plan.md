@@ -57,7 +57,7 @@ Files generated from a specification are build outputs. The build runs the Ruby 
 |---|---|---|
 | `make check C=<component>` | Unit tests of one component, or one specification or model | While developing an item |
 | `make spec` | Every Strata specification with its cases and broken variants, and every TLA+ model with its passing and broken configurations | After changing one |
-| `make spec-deep` | The extended explorations: the opt-in ownership cases and the larger model configurations | At the gate of a milestone that implements a modelled protocol, and before a release |
+| `make spec-deep` | The extended explorations: the opt-in ownership cases and the larger model configurations | At the gate of a milestone that implements a modeled protocol, and before a release |
 | `make gate` | Every suite that exists so far: both test suites, `make spec`, sanitizer builds, differential tests with fixed seeds, the QEMU suite, the size report | Once, before each commit |
 | `make soak` | Long random differential and fuzz runs | Before a milestone gate |
 | `make board` | The hardware-in-the-loop suite on the reference board, unattended, with reset and power under script control, for the bare-metal build and from Z1 for the Zephyr build | At board checkpoints, in M9b to M9d and Z1, and before a release |
@@ -328,7 +328,7 @@ Runs beside M9d. The engine, the generated code and the images are the ones of t
 | M9d.4 | The crash record in retained memory, published as G8b decided so that a torn update keeps the previous record. A forced watchdog reset on the board at each phase of publication, and decoding on the next boot. | runtime | L |
 | M9d.5 | Replay: a trace recorded on the E8 replayed on the simulator, with scheduling decisions compared. | both | M |
 | M9d.6 | `smlmc plan`, memory part: the ledger from manifests, board description and structure sizes, each line marked with its source, compared with the link map and the initialized arena offsets, with native stacks and driver-owned buffers attributed. `spec/budget` completed on real sizes. The checks a product build runs are implemented in the compiler and tested against the specification. | compiler | L |
-| M9d.7 | `smlmc plan`, workload part: the report format, the unit of work, measured rates and costs from a recorded run, the checks that need no measurement, thresholds against an accepted build. Production figures and diagnostic attribution are labelled by build profile. | compiler | L |
+| M9d.7 | `smlmc plan`, workload part: the report format, the unit of work, measured rates and costs from a recorded run, the checks that need no measurement, thresholds against an accepted build. Production figures and diagnostic attribution are labeled by build profile. | compiler | L |
 | M9d.8 | The four demo apps, their budget case, simulator scenarios for each failure, and the trace report: dispatches, peak memory by owner, bytes copied. | both | L |
 | M9d.9 | Rehearsal on the E8, bare metal and Zephyr: the demo with the largest frame, an exhausted mailbox, expiry of a paused loan, a late completion, reset, watchdog recovery and a lossless replay interval. First measurements of energy and of the three latencies per driver. Added to `make board`. | both | L |
 

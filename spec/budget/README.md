@@ -172,7 +172,7 @@ Constraints of the earlier version that are gone, and why:
 - **Symbols with upper-case letters.** The design constant `MAXSTEP` has the design's name.
 - **Constants checked when the program is built.** A misspelt size name, configuration name, policy or memory class in a rule is a `ProgramError`, because those columns are typed by domains that `budget.dl` states. The `line` names of the ledger and the names of `design_constant` are plain symbols and are not checked this way.
 
-## Not modelled
+## Not modeled
 
 - `heartbeat_ms` on a class that has no way to run periodically. Whether a class can meet a deadline depends on its code and its timers, not on this configuration.
 - Fuel and timing: weights against the CPU window, import durations, event rates (section 16 "Planning report", the timing part).
@@ -223,7 +223,7 @@ Places where the design is still ambiguous or silent, or where the new text rais
 9. **Pool metadata** (16 "RAM"; [9]). 1,024 bytes for 20 blocks is 51.2 bytes a block, so it is not a per-block size. Choice: a header per class plus a record per block. Stand-ins: 2 x 32 + 20 x 48.
 10. **Maximum object** (16 "RAM"; [11]). Settled by the second review (X26): see below. The structure size `max_object` is 1,024 and no rule relates a heap space to it.
 11. **Engine tables are not enumerated** (16 "RAM"; [16]). "Engine tables" is one figure shared with transfer records and doorbells, so the rule that no table lacks a maximum cannot be applied to it. Choice: one reservation in bytes from the board, which cannot be checked against the number of apps, processes or routes. No size is given for a doorbell ring; choice: `doorbell_slots` x `doorbell_record` per driver. "Diagnostics plus bounded loader scratch" is given as a sum; the demo splits it 6,144 + 2,048.
-12. **Loans** (13 "Scoped resources"; from [12]). "Scoped calls nest up to the number of loans the manifest grants", but the manifest has no loans key and the ledger no line for them. Choice: not modelled.
+12. **Loans** (13 "Scoped resources"; from [12]). "Scoped calls nest up to the number of loans the manifest grants", but the manifest has no loans key and the ledger no line for them. Choice: not modeled.
 
 ### Second review
 

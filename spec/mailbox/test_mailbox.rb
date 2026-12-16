@@ -88,7 +88,7 @@ class TestMailbox < Minitest::Test
     assert_equal room, model.rows(:drains).map(&:k).max
     # The end discards a full ring and two pending registrations.
     assert_equal room, states.map(&:disc).max
-    # Both registrations are released or cancelled in some live state.
+    # Both registrations are released or canceled in some live state.
     assert(states.any? { _1.e.zero? && _1.x1 == 1 && _1.x2 == 1 })
     # origin and missed take every value.
     assert_equal [0, 1, 2], states.map(&:lo).uniq.sort
@@ -169,7 +169,7 @@ class TestMailbox < Minitest::Test
   def oldest(kind, *pairs) = pairs.map { |was, now| [:oldest_changed, { kind:, was:, now: }] }
 
   # A step that should change nothing and does, from each of the four states
-  # that differ in which registrations the process has cancelled: a
+  # that differ in which registrations the process has canceled: a
   # cancellation is never scripted, so every scenario has all four.
   def changed(kind, from, to)
     ["0000-0000", "0000-1000", "1000-0000", "1000-1000"].map do |registrations|
@@ -294,10 +294,10 @@ class TestMailbox < Minitest::Test
     assert_equal expected, violations(:oneshot_refires, "monitor_twice")
   end
 
-  # r1 fires and is cancelled. Its count stays at 1 with no firing owed, the
+  # r1 fires and is canceled. Its count stays at 1 with no firing owed, the
   # end counts it as a discarded item, and a receive delivers it, after
   # which one firing more than was taken in has been handed over.
-  def test_cancel_keeps_delivers_a_cancelled_firing
+  def test_cancel_keeps_delivers_a_canceled_firing
     expected = [
       [:firing_miscounted, { reg: :r1, owed: -1, count: 0 }],
       [:firing_miscounted, { reg: :r1, owed: 0, count: 1 }],

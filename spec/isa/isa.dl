@@ -105,16 +105,16 @@ forbid wide_prefix_is_opcode if opcode(number: n), wide_prefix(byte: n).
 # 00-0F is the slice above). All other opcodes are rejected.
 # ---------------------------------------------------------------------------
 
-relation family(name: symbol, lo: 0..255, hi: 0..255, behaviour: string) lone per name.
+relation family(name: symbol, lo: 0..255, hi: 0..255, behavior: string) lone per name.
 
-family(name: :bringup, lo: 0x00, hi: 0x0F, behaviour: "Bring-up slice").
-family(name: :arithmetic, lo: 0x10, hi: 0x1F, behaviour: "Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result.").
-family(name: :calls, lo: 0x20, hi: 0x2F, behaviour: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
-family(name: :memory, lo: 0x30, hi: 0x3F, behaviour: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
-family(name: :matching, lo: 0x40, hi: 0x4F, behaviour: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
-family(name: :builders, lo: 0x50, hi: 0x5F, behaviour: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
-family(name: :processes, lo: 0x60, hi: 0x6F, behaviour: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
-family(name: :poll_profile, lo: 0x70, hi: 0x7F, behaviour: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
+family(name: :bringup, lo: 0x00, hi: 0x0F, behavior: "Bring-up slice").
+family(name: :arithmetic, lo: 0x10, hi: 0x1F, behavior: "Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result.").
+family(name: :calls, lo: 0x20, hi: 0x2F, behavior: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
+family(name: :memory, lo: 0x30, hi: 0x3F, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
+family(name: :matching, lo: 0x40, hi: 0x4F, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
+family(name: :builders, lo: 0x50, hi: 0x5F, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
+family(name: :processes, lo: 0x60, hi: 0x6F, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
+family(name: :poll_profile, lo: 0x70, hi: 0x7F, behavior: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
 
 forbid families_overlap if
   family(name: a, lo: l1, hi: h1), family(name: b, lo: l2, hi: h2),

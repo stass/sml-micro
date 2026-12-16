@@ -1,4 +1,4 @@
-# Not a broken rule: a behaviour the design allows and the model leaves out.
+# Not a broken rule: a behavior the design allows and the model leaves out.
 # The process cancels its repeating registration while a firing is pending
 # and registers it again at once, in the same slot. Each round throws away a
 # sequence number, so the numbers move away from that of an item the process

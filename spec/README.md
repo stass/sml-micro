@@ -13,7 +13,7 @@ Each specification has its own directory.
 | `spec/<name>/<name>.dl` | Relation declarations, rules and constraints. This is the specification. |
 | `spec/<name>/cases/*.dl` | Facts: one file per example, configuration or scenario. |
 | `spec/<name>/test_<name>.rb` | A Minitest file. For every case it asserts the complete list of findings, so an unexpected finding fails the test. |
-| `spec/<name>/README.md` | What is modelled, what is abstracted away, how the relations map to design sections, and what the specification found. |
+| `spec/<name>/README.md` | What is modeled, what is abstracted away, how the relations map to design sections, and what the specification found. |
 
 A specification that explores a state machine also has at least one deliberately broken variant per invariant, as a separate rules file, and a test showing that the invariant's constraint fires on it. A constraint that has never fired proves nothing.
 

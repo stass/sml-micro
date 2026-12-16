@@ -1,5 +1,5 @@
 # Broken variant: a cancellation stops later firings and leaves a pending
-# firing where it is, so the message of a cancelled registration is still
+# firing where it is, so the message of a canceled registration is still
 # delivered.
 #
 # Loaded after mailbox.dl. It replaces the cancellation rule ("a
@@ -8,7 +8,7 @@
 # Expected: closed_registration_active (a delivery after the cancellation,
 # and for the repeating registration, which that delivery makes idle again,
 # firings after it), firing_miscounted (a count that no firing is owed for)
-# and discard_miscounted (the end counts an item that was cancelled).
+# and discard_miscounted (the end counts an item that was canceled).
 
 replaced(rule: :cancel).
 
