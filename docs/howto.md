@@ -47,14 +47,22 @@ M0 in progress (repo + skeletons). Today:
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
   of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
-  function + PC); queries `smlm_code_*`; tests reach `src/*.h`); `cmake/warnings.cmake` =
+  function + PC); queries `smlm_code_*`, `smlm_code_copy` (copy of
+  admitted code, for a process); `interp.{h,c}` = process (`smlm_process_t`,
+  complete only in `interp.c`, in caller's `smlm_process_storage_t` + a
+  stack of `uint32_t` words) + M1 start `smlm_process_start` (refusals
+  `entry_function_missing`, `entry_frame_exceeds_stack`; optional
+  `smlm_test_object_t`, GET8's stopgap) + readers `smlm_process_*`; tests
+  reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"); `CMakeLists.txt` runs
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
   interface lib `smlm_tables` carries include dir + dependency; Ruby
   required for every build); `test/` hosted: `unit.{h,c}` runner, each
   `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
   opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
-  generated `smlm_admission_vectors.h` + bounds, scratch, odd address),
+  generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
+  `test_process.c` = start of every process of generated
+  `smlm_process_vectors.h` + the two start rules),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
   format in header) + `test_fuzz_admission.c` (vectors as corpus,
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
@@ -62,7 +70,8 @@ M0 in progress (repo + skeletons). Today:
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests; `code_*.c` = admitted code
-  made or written outside admission).
+  made or written outside admission, `process_*.c` = a process made or
+  written outside `interp.c`).
 
 * `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
@@ -99,7 +108,9 @@ M0 in progress (repo + skeletons). Today:
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
   runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`
   (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
-  each w/ the verdict its model derives; RT test build runs it). Outputs
+  each w/ the verdict its model derives) + `smlm_process_vectors.h`
+  (processes of `spec/isa` cases that start, w/ the model's start point);
+  RT test build runs it. Outputs
   only in build trees (RT + compiler builds run it themselves), never
   committed.
 

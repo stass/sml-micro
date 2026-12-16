@@ -455,6 +455,39 @@ test_code_queries(smlm_unit_t *unit)
 	release(&a);
 }
 
+/*
+ * A copy of admitted code is the same code: the same answers to every
+ * query, wherever it is written.  Its storage may be the original's, and
+ * the original's storage may be cleared once the copy is made.
+ */
+static void
+test_code_copy(smlm_unit_t *unit)
+{
+	const smlm_code_t *copy;
+	smlm_code_storage_t storage;
+	smlm_function_t function;
+	smlm_instr_t instr;
+	admission_t a;
+
+	admit_vector(vector_named("isa/two/two"), 0, &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
+	copy = smlm_code_copy(a.code, &storage);
+	memset(&a.storage, 0, sizeof(a.storage));
+	SMLM_CHECK_EQ(unit, smlm_code_role(copy), SMLM_ROLE_TEST);
+	SMLM_CHECK_EQ(unit, smlm_code_units(copy), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
+	SMLM_CHECK(unit, smlm_code_function(copy, 1, &function));
+	SMLM_CHECK_EQ(unit, function.entry, 3);
+	SMLM_CHECK_EQ(unit, function.last_slot, 1);
+	SMLM_CHECK(unit, smlm_code_instr(copy, 4, &instr));
+	SMLM_CHECK_EQ(unit, instr.op, SMLM_ISA_OPCODE_JMP);
+
+	copy = smlm_code_copy(copy, &storage);
+	SMLM_CHECK_EQ(unit, smlm_code_units(copy), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_function_count(copy), 2);
+	release(&a);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_every_rule_has_a_sample),
@@ -463,6 +496,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_role_fails_closed),
 	SMLM_UNIT_CASE(test_code_queries),
+	SMLM_UNIT_CASE(test_code_copy),
 };
 
 int

@@ -45,8 +45,8 @@ typedef struct smlm_code smlm_code_t;
 /*
  * Storage for one admitted code, of a size and alignment that hold it on
  * every host.  The caller provides it and leaves its bytes alone;
- * smlm_admit writes it once, and the admitted code it returns points into
- * it.
+ * smlm_admit or smlm_code_copy writes it once, and the admitted code it
+ * returns points into it.
  */
 typedef struct smlm_code_storage smlm_code_storage_t;
 
@@ -158,6 +158,16 @@ smlm_admission_outcome_t smlm_admit(smlm_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
     smlm_code_storage_t *storage, const smlm_code_t **code,
     smlm_refusal_t *refusal);
+
+/*
+ * Copies admitted code into *storage and returns the copy, which is the
+ * same admitted code: it borrows the same sections under the same loan.
+ * The start of a process keeps its code this way, so that the storage of
+ * the admitted code it was given need not outlive the start.  Only admitted code can be
+ * copied, so the copy, like the original, is made by admission alone.
+ */
+const smlm_code_t *smlm_code_copy(const smlm_code_t *code,
+    smlm_code_storage_t *storage);
 
 smlm_role_t	smlm_code_role(const smlm_code_t *code);
 uint32_t	smlm_code_units(const smlm_code_t *code);

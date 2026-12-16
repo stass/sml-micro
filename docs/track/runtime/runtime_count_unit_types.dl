@@ -1,0 +1,13 @@
+item(id: :runtime_count_unit_types, title: "Counts of bytes, words and code units are bare integers in the runtime's interfaces", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    docs/c-style.md asks that values which must not be mixed get distinct types: byte, word and
+    code-unit offsets, fuel and byte counts. The runtime's interfaces use bare uint32_t for all
+    of them: a PC (a count of code units) and a function ID in runtime/src/admission.h, and in
+    runtime/src/interp.h the entry function ID, the count of stack words and the scratch size in
+    bytes, three adjacent fields of smlm_start_t that a caller can swap without a diagnostic.
+    Designated initializers lower the risk in tests. Decide the one-member struct types (and
+    their conversion functions) before the interpreter's fuel arguments (M1.2c) and the engine's
+    interfaces add more such fields. Raised by the review of M1.2a.
+    """).
+}

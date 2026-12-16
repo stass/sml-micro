@@ -246,7 +246,7 @@ Admission and the interpreter allocate nothing and copy nothing. They work on st
 |---|---|---|
 | The bytes of the function table and of the code section | From the call of admission until the last use of the admitted code and of every process made from it | Not written by anyone in that time. Admission and the interpreter only read it, through pointers to `const`. |
 | The scratch memory of admission | One call of admission | Admission's alone during the call. It holds the instruction-start map, one bit for each code unit, and nothing of it is needed afterwards. |
-| The storage of a process | From the successful start of the process until it is discarded, the time between two calls included | The process's alone. The start and the calls of the interpreter on that process write it, and nothing else does, in a call or between calls. Anything else only reads it: the functions that report the saved state, and a test that compares the storage byte for byte. |
+| The storage of a process: its stack, and the storage of its saved state and its copy of the admitted code | From the successful start of the process until it is discarded, the time between two calls included | The process's alone. The start and the calls of the interpreter on that process write it, and nothing else does, in a call or between calls. Anything else only reads it: the functions that report the saved state, and a test that compares the storage byte for byte. |
 | The bytes that a view of the process can reach | The life of the process | Not written by anyone in that time, and readable for the whole count that the process was given ([GET8](#get8)) |
 
 Writable storage overlaps nothing else that is lent at the same time: the scratch memory during its call, and the storage of each process for the life of that process, are disjoint from each other, from the code, from the storage of every other process and from the bytes of every byte object. The read-only loans may overlap one another.
@@ -277,7 +277,7 @@ No rule forbids a destination inside a source's span. A destination is written o
 
 G3 defines how a process starts: from an admitted class, with the PC at the entry of the entry function, on a stack that is zero outside the argument words. A class is admitted only if its entry frame holds its arguments and fits its stack. M1 has no class table and no descriptor, so it applies the rule where the process is made.
 
-The start takes admitted code, the number of the entry function, the storage of the process with the count *W* of its stack words, the scratch size as a number, and at most one test byte object ([GET8](#get8)). It gives a ready process or one refusal.
+The start takes admitted code, the number of the entry function, the storage of the process, which is its stack of *W* words and storage for its saved state and its copy of the admitted code, the scratch size as a number, and at most one test byte object ([GET8](#get8)). It gives a ready process or one refusal.
 
 **What a process starts with.** Those five arguments and the count of region marks are what the process starts with (statement 2 of [The construction](#the-construction)). The start copies or binds each into the process, and none changes afterwards. M1 has no engine configuration, so the count of marks is not an argument: every process of M1 has sixteen, the constant `region_marks` that `spec/isa` states and the generated header carries. The configuration value that takes its place is G2's.
 
@@ -288,7 +288,7 @@ The start takes admitted code, the number of the entry function, the storage of 
 
 The two rules are the start's own. They are not instruction rules: no instruction is at fault, and they name no place, because the request states the entry function and the stack itself ([What a refusal names](#what-a-refusal-names)). Until a class exists, the start and its test are their only readers, so they are a plain C enumeration and no row of the specification's `reason`. *Rejected:* `function_id_out_of_range` for the first, the name G3 gives the operand of a `CALL` that names no function. That rule enters the instruction rules with M4.2, so M1's start would report a reason from a domain that does not hold it yet, and a refusal of an instruction and a refusal of a start would share a name.
 
-A process that has started has no region open, a bump offset of zero, a ceiling equal to the scratch size, and every word of its stack zero. The start clears the stack itself, because M1 has no engine to do it; where the engine does it is G2's and G6's (G3, "The work before the first instruction"). M1 gives the scratch size as a number and needs no memory behind it. Storage that is too small for *W* words, the saved state and the copy of the admitted code is an error of the call and not a refusal, as it is for the scratch memory of admission, and like that error it comes before either refusal.
+A process that has started has no region open, a bump offset of zero, a ceiling equal to the scratch size, and every word of its stack zero. The start clears the stack itself, because M1 has no engine to do it; where the engine does it is G2's and G6's (G3, "The work before the first instruction"). M1 gives the scratch size as a number and needs no memory behind it. The storage of a process is two loans: an array of *W* words for the stack, and storage for the saved state and the copy of the admitted code, whose size and alignment the interface fixes. Neither can be too small: the type of the second fixes its size, and *W* is the caller's statement of the length of the first, an obligation like the byte counts of the sections.
 
 The test descriptor of M2.4 takes the place of these arguments. It is the first thing that can give a process argument words, so G3's second rule on the entry frame, `entry_arguments_exceed_frame`, lands with it ([When a rule lands](#when-a-rule-lands)). The wording of the first rule for a class is G8a's.
 
@@ -458,7 +458,6 @@ The interpreter, admission and the start are single-threaded functions of their 
 | The input breaks a rule | A refusal: the rule and its place | Nothing. No admitted code exists. |
 | The scratch memory is smaller than the instruction-start map | An error that is not a verdict on the code, given before any byte of the input is read | Nothing |
 | The entry function is missing, or its frame does not fit the stack | A refusal of the start | Nothing. No process exists. |
-| The storage of a process is smaller than its stack, its saved state and its copy of the admitted code | An error that is not a refusal, given before either refusal of the start | Nothing |
 | A step cannot commit | The faulted result | The process has ended at the instruction, with the step's cost charged and no other change |
 | A call on a process that has ended | The result of the end | Nothing changes and nothing is spent |
 

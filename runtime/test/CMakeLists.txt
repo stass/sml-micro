@@ -21,15 +21,17 @@ add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
 add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
     -std=c11 -fsyntax-only ${libc_header})
 
-# Admitted code is made by admission alone: outside admission.c it can be
-# neither declared nor written (design section 9 "Execution contract").
-# test_admission.c holds the same calls on admitted code, which compile.
+# Admitted code is made by admission alone, and a process by the
+# interpreter alone: outside admission.c and interp.c neither can be
+# declared or written (design section 9 "Execution contract").
+# test_admission.c and test_process.c hold calls on both, which compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
-    "code_field_written|incomplete")
+    "code_field_written|incomplete" "process_declared|incomplete type"
+    "process_field_written|incomplete")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
-	add_test(NAME admitted_code_${seed}_refused COMMAND ${CMAKE_COMMAND}
+	add_test(NAME opaque_${seed}_refused COMMAND ${CMAKE_COMMAND}
 	    -DCOMPILER=${CMAKE_C_COMPILER}
 	    "-DFLAGS=-std=c11|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
 	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
@@ -56,19 +58,22 @@ endif()
 
 # The admission vectors (smlm_admission_vectors.h): every program and image
 # of the samples of spec/isa and spec/image, with the verdict each
-# specification derives, written by tools/gen/vectors.rb into a directory it
-# owns.  The command reruns when a specification, its samples, the generator
-# or the Strata library changes.
+# specification derives; and the process vectors (smlm_process_vectors.h):
+# every process of spec/isa that starts, with the state its model derives.
+# tools/gen/vectors.rb writes both into a directory it owns.  The command
+# reruns when a specification, its samples, the generator or the Strata
+# library changes.
 set(smlm_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/vectors)
+set(smlm_vectors_outputs ${smlm_vectors_dir}/smlm_admission_vectors.h
+    ${smlm_vectors_dir}/smlm_process_vectors.h)
 file(GLOB smlm_samples CONFIGURE_DEPENDS ${smlm_root}/spec/*/samples.rb)
 add_custom_command(
-    OUTPUT ${smlm_vectors_dir}/smlm_admission_vectors.h
+    OUTPUT ${smlm_vectors_outputs}
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/vectors.rb ${smlm_vectors_dir}
     DEPENDS ${smlm_tables_inputs} ${smlm_samples}
-    COMMENT "Generating the admission vectors of spec/isa and spec/image"
+    COMMENT "Generating the test vectors of spec/isa and spec/image"
     VERBATIM)
-add_library(smlm_vectors INTERFACE
-    ${smlm_vectors_dir}/smlm_admission_vectors.h)
+add_library(smlm_vectors INTERFACE ${smlm_vectors_outputs})
 target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 
 # The tests reach the runtime's own interfaces (src/*.h) as well as its

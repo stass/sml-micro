@@ -171,6 +171,16 @@ smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
 	return (SMLM_ADMITTED);
 }
 
+const smlm_code_t *
+smlm_code_copy(const smlm_code_t *code, smlm_code_storage_t *storage)
+{
+	smlm_code_t value;
+
+	/* Read whole before store() clears the storage: the two may be one. */
+	value = *code;
+	return (store(storage, &value));
+}
+
 smlm_role_t
 smlm_code_role(const smlm_code_t *code)
 {

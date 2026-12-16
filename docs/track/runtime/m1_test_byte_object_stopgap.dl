@@ -4,8 +4,12 @@ item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object
     M1 reads bytes through one test byte object that GET8's owner function returns
     (docs/gates/g1-execution-contract.md). Replace it with real byte objects when G4 and M5 define
     their layout.
-    Bound to one process at its start and not written while it lives; the replacement keeps a
+    Bound to one process at its start (smlm_test_object_t, given to smlm_process_start in
+    runtime/src/interp.h) and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.
+    The start stores the object as given, so an object under owner 0 keeps its bytes: the
+    lookup GET8 uses (M1.2c) must give nothing for the word 0 before it compares owners, with a
+    test of an object given under owner 0.
     G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no
     writable storage.
     """).

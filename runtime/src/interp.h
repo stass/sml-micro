@@ -1,0 +1,144 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The interpreter's process.  A process is what it started with and its saved state.  It starts from
+ * admitted code and one of its functions, and nothing it started with
+ * changes while it lives.  Its type is complete in interp.c alone, so no
+ * other code can declare a process, fill one in or name a field of one;
+ * the saved state is read through the functions below.
+ *
+ * A process lives in storage that its caller lends: the process storage,
+ * which holds the saved state and a copy of the admitted code, and the
+ * stack, an array of 32-bit words whose first words are the frame of the
+ * entry function.  Both are the process's alone from a successful start
+ * until the caller discards the process, the time between two calls
+ * included: the start and the interpreter's calls on the process write
+ * them, and everything else only reads them.  Neither overlaps any other
+ * storage that is lent at the same time.  Nothing checks this; it is the
+ * caller's obligation, as the loans of admitted code are.
+ *
+ * The caller of the start states the entry function, the stack and the
+ * scratch size, and the start applies to them the rules that class
+ * admission applies where a class table exists.  A process may be given
+ * one test byte object, the stopgap that GET8 reads until byte objects
+ * exist.
+ */
+
+#ifndef SMLM_INTERP_H
+#define SMLM_INTERP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "smlm_isa.h"
+
+typedef struct smlm_process smlm_process_t;
+
+/*
+ * Storage for one process's saved state and its copy of the admitted code,
+ * of a size and alignment that hold them on every host: two words for each
+ * region mark and room for the rest on a 64-bit host.  The caller provides
+ * it and leaves its bytes alone, and does not move it: the start writes it,
+ * and the process it returns points into it.
+ */
+typedef struct smlm_process_storage smlm_process_storage_t;
+
+struct smlm_process_storage {
+	_Alignas(uint64_t) unsigned char	interpreter_only[96 +
+	    8 * SMLM_ISA_REGION_MARKS];
+};
+
+/*
+ * The one test byte object: a run of count bytes that
+ * GET8 reads through the owner word owner, in the process it is given to
+ * and in no other.  The bytes are readable for the whole count and are not
+ * written while the process lives.  An owner word of zero is null, which
+ * denotes no bytes, so an object given under it is never read.
+ */
+typedef struct smlm_test_object smlm_test_object_t;
+
+struct smlm_test_object {
+	const uint8_t	*bytes;
+	uint32_t	 count;
+	uint32_t	 owner;
+};
+
+/*
+ * What a process starts with: admitted code and the ID of its entry
+ * function; a stack of stack_words words, which the start clears; the size
+ * of its scratch reservation in bytes, which in M1 is a number with no
+ * memory behind it; and at most one test byte object, or NULL.  None of
+ * what the request names lies in the storage or the stack it lends.
+ */
+typedef struct smlm_start smlm_start_t;
+
+struct smlm_start {
+	const smlm_code_t		*code;
+	const smlm_test_object_t	*object;
+	uint32_t			*stack;
+	uint32_t			 entry;
+	uint32_t			 stack_words;
+	uint32_t			 scratch_bytes;
+};
+
+/*
+ * The outcome of a start: started, or refused by one of the start's two
+ * rules, which name no place:
+ * the request states the entry function and the stack itself.
+ */
+typedef enum smlm_start_outcome {
+	/* The process is ready at the entry of its entry function. */
+	SMLM_STARTED = 1,
+	/* The code has no function with the entry ID. */
+	SMLM_ENTRY_FUNCTION_MISSING,
+	/* The entry function's frame has more slots than the stack words. */
+	SMLM_ENTRY_FRAME_EXCEEDS_STACK,
+} smlm_start_outcome_t;
+
+/*
+ * A bump offset and a ceiling, in bytes of the scratch reservation: the
+ * region state of a process, and what a region mark saves of it.
+ */
+typedef struct smlm_region_state smlm_region_state_t;
+
+struct smlm_region_state {
+	uint32_t	bump;
+	uint32_t	ceiling;
+};
+
+/*
+ * Starts a process.  Returns SMLM_STARTED with *process set to a ready
+ * process written into *storage: the PC at the entry of the entry
+ * function, every word of the stack zero, no region open, a bump offset of
+ * zero and a ceiling equal to the scratch size, the test object bound to
+ * it for its life.  Otherwise returns the first rule the request breaks,
+ * in the order of smlm_start_outcome_t, and writes nothing.
+ */
+smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
+    smlm_process_storage_t *storage, smlm_process_t **process);
+
+/* The saved state of a process. */
+smlm_isa_status_t smlm_process_status(const smlm_process_t *process);
+/*
+ * The PC: that of the pending step of a ready process, and that of the
+ * instruction that ended an ended one.
+ */
+uint32_t	smlm_process_pc(const smlm_process_t *process);
+smlm_region_state_t smlm_process_region(const smlm_process_t *process);
+/* The count of region marks in use, from 0 to SMLM_ISA_REGION_MARKS. */
+uint32_t	smlm_process_depth(const smlm_process_t *process);
+
+/*
+ * Fills *saved with what the region mark at level saved and returns true,
+ * or returns false if no mark is in use at level.  Levels count from 1,
+ * the outermost, to the depth.
+ */
+bool		smlm_process_mark(const smlm_process_t *process, uint32_t level,
+    smlm_region_state_t *saved);
+
+#endif
