@@ -69,14 +69,10 @@ M0 in progress (repo + skeletons). Today:
   alone, RT flags),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
-  `compile_seeds/` (negative compile tests: compiler or clang-tidy run on
-  a seed must fail w/ a substring; `code_*.c` = admitted code made or
+  `compile_seeds/` (negative compile tests: a compile command run on a
+  seed must fail w/ a substring; `code_*.c` = admitted code made or
   written outside admission, `process_*.c` = a process made or written
-  outside `interp.c`, `recursion.c` = recursion check's seed). Recursion
-  check: `CMakeLists.txt` sets `C_CLANG_TIDY` (only
-  `misc-no-recursion`, as errors, headers too) on `smlmicro` in the
-  `plain` build; finding fails that source's compile; clang-tidy =
-  cache var `SMLM_CLANG_TIDY` (version >= 11 checked at configure).
+  outside `interp.c`).
 
 * `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
@@ -140,8 +136,7 @@ Run from repo root.
   `$BUILD/compiler/default/compiler/lib/tables/`. Needs opam env: `eval
   $(opam env)` first, or `DUNE='opam exec -- dune'`.
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
-  + link check + recursion check; `CLANG_TIDY=PATH` where clang-tidy is
-  not on PATH) + `sanitize` (ASan + UBSan, strict options set in
+  + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make
   check-runtime-plain`; one case: `DIR/runtime/plain/test/test_interface
   CASE`; other compiler: `CC=gcc-16` on a fresh build dir; generated
@@ -196,14 +191,6 @@ Run from repo root.
   only. macOS ASan has no LeakSanitizer.
 * RT flags (`SMLM_FREESTANDING`) hide libc headers (`-nostdlibinc`; gcc
   `-nostdinc` + its own include dir): `-ffreestanding` alone does not.
-* clang-tidy: Homebrew's `llvm` keg-only (macOS) -> not on PATH: `make
-  check C=runtime CLANG_TIDY=$(brew --prefix llvm)/bin/clang-tidy` (also
-  `make gate`); Apple ships none. FreeBSD ports: versioned name
-  (`clang-tidy23`, unverified). Configure fails naming `SMLM_CLANG_TIDY`
-  when missing; never skips.
-* clang-tidy `misc-no-recursion` also flags a cycle of `musttail` tail
-  calls (LLVM 23, checked by hand): tracker
-  `musttail_cycles_flagged_by_no_recursion`.
 * `runtime/` CMake builds tests only w/ `SMLM_HOST_TESTS=ON` (Makefile
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).

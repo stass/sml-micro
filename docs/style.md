@@ -214,7 +214,10 @@ fails suite.
 No formatter, no style linter. Bug-finding checks, all run in `make gate`:
 
 * [C compiler warnings](c-style.md#compiler-warnings), as errors;
-* `clang-tidy` `misc-no-recursion` over RT;
+* RT static stack check (whole-program call graph + per-function stack
+  use; rejects non-`musttail` cycles; joins the gate w/ the first port's
+  build, code review before:
+  [C guide](c-style.md#runtime-and-other-freestanding-code));
 * [OCaml compiler flags](ocaml-style.md#compiler-flags), every warning an
   error;
 * ShellCheck over shell scripts;

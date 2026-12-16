@@ -14,17 +14,13 @@ RUBY ?= ruby
 DUNE ?= dune
 CMAKE ?= cmake
 CTEST ?= ctest
-# clang-tidy, for the runtime's recursion check in the plain build: give its
-# path where it is not on PATH.
-CLANG_TIDY ?= clang-tidy
 
 # Suites that make gate runs: every suite that exists so far.
 GATE = spec check-gen check-compiler check-runtime
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
-RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    '-DSMLM_CLANG_TIDY:STRING=$(CLANG_TIDY)'
+RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 
 .DELETE_ON_ERROR:

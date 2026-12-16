@@ -201,7 +201,9 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   which the compiler turns into a jump or rejects (state machine / dispatch
   as state functions tail-calling one another; plain `switch` fallback per
   CLAUDE.md). A tail call the optimizer happens to make doesn't count.
-  `clang-tidy` `misc-no-recursion` covers the rest of RT.
+  Checked, w/ stack depth, by the first port's static stack check:
+  whole-program call graph of per-function stack use, rejects any cycle
+  not made of `musttail` calls; code review while it is absent.
 * No VLAs, no `alloca`. Stacks small + fixed: every frame's size visible
   at compile time; every loop over externally controlled data states its
   bound.
@@ -253,7 +255,7 @@ Not enabled:
   positives.
 * `-Wdouble-promotion`, `-Wfloat-equal`: RT has no floating point.
 * `-Wframe-larger-than=`, `-Wstack-usage=`: limit comes w/ the static
-  stack bound of the first port.
+  stack bound of the first port (its stack check: recursion rule above).
 
 ## Arm assembly
 

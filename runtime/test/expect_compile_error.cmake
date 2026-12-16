@@ -7,8 +7,8 @@
 #
 #   cmake "-DCOMMAND=cc|-std=c11|-fsyntax-only" -DSOURCE=x.c \
 #       -DEXPECT=text -P <this file>
-#   cmake "-DCOMMAND=clang-tidy|--checks=-*,misc-no-recursion" -DSOURCE=x.c \
-#       "-DARGS=--|-std=c11" -DEXPECT=misc-no-recursion -P <this file>
+#   cmake -DCOMMAND=checker -DSOURCE=x.c "-DARGS=--|-std=c11" \
+#       -DEXPECT=text -P <this file>
 
 string(REPLACE "|" ";" command "${COMMAND}")
 string(REPLACE "|" ";" args "${ARGS}")

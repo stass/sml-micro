@@ -121,18 +121,3 @@ if(NOT SMLM_SANITIZE)
 	set_tests_properties(link_check PROPERTIES ENVIRONMENT
 	    "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:smlmicro>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>")
 endif()
-
-# The runtime's recursion check (../CMakeLists.txt) refuses a recursive
-# function when run with the library's clang-tidy command and compile
-# options; the finding is an error, not a warning.  The check exists in the
-# plain build only, so its test does too.
-if(NOT SMLM_SANITIZE)
-	get_target_property(no_recursion smlmicro C_CLANG_TIDY)
-	list(JOIN no_recursion "|" no_recursion_command)
-	add_test(NAME no_recursion_refuses_recursion COMMAND ${CMAKE_COMMAND}
-	    "-DCOMMAND=${no_recursion_command}"
-	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/recursion.c
-	    "-DARGS=--|-std=c11|$<JOIN:$<TARGET_PROPERTY:smlmicro,COMPILE_OPTIONS>,|>"
-	    -DEXPECT=misc-no-recursion,-warnings-as-errors
-	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
-endif()

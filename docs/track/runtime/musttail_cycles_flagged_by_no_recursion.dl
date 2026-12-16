@@ -1,5 +1,6 @@
 item(id: :musttail_cycles_flagged_by_no_recursion, title: "The recursion check refuses the musttail tail calls the C guide allows", severity: :medium) {
   tag(name: :tooling).
+  closed(as: :superseded, note: "Superseded by static_stack_check: clang-tidy's misc-no-recursion is removed from the build; the first port's stack check refuses only cycles not made of musttail calls.").
   body(text: """
     docs/c-style.md allows recursion through tail calls marked __attribute__((musttail)) (state
     functions that tail-call one another) and leaves the rest of the runtime to clang-tidy's

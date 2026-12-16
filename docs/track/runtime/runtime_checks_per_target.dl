@@ -1,12 +1,11 @@
 item(id: :runtime_checks_per_target, title: "The runtime's compile-time checks are attached to one library target by name", severity: :low) {
   tag(name: :tooling).
   body(text: """
-    runtime/CMakeLists.txt gives the library target smlmicro both the freestanding flags
-    (SMLM_FREESTANDING) and the recursion check (C_CLANG_TIDY with misc-no-recursion), and the
-    recursion seed test reads smlmicro's property. A second runtime library target (a split of
-    src/, a port compiled into the host or sim build) would get neither unless its author
-    repeats both, and nothing would fail. One function that declares a runtime library and
-    applies both, the only way runtime code enters the build, would make being runtime code
-    mean being checked. Settle with the first second target.
+    runtime/CMakeLists.txt gives the library target smlmicro the freestanding flags
+    (SMLM_FREESTANDING) by name. A second runtime library target (a split of src/, a port
+    compiled into the host or sim build) would not get them unless its author repeats them, and
+    nothing would fail. One function that declares a runtime library and applies the runtime's
+    flags, the only way runtime code enters the build, would make being runtime code mean being
+    checked. Settle with the first second target.
     """).
 }
