@@ -1,0 +1,20 @@
+item(id: :code_storage_effective_type, title: "Admitted code is written into storage whose declared type is not its own", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    smlm_admit writes struct smlm_code through a pointer converted from the caller's
+    smlm_code_storage_t (runtime/src/admission.c), so that admitted code has no complete type
+    outside admission. When the caller declares that storage as an object, reading it as
+    struct smlm_code is outside C11 6.5 paragraphs 6 and 7 (effective type), which compilers may
+    use for alias analysis across a link-time-optimized build; storage from an allocator or an
+    arena has no declared type and is not affected. The engine's arenas raise the same question
+    for every object the runtime places in memory a host lends. Options: state in design 14 that
+    lent storage is used as untyped memory and build the runtime with -fno-strict-aliasing, or
+    keep the value in bytes and read its fields with memcpy. Settle with G2's arena placement or
+    with M1.2, whose process storage is the second case.
+    The member of smlm_code_storage_t (admission_only) is public, so code outside admission can
+    still overwrite admitted code byte by byte, as it can a process's storage; design 9 states
+    leaving it alone as the caller's obligation. A build check that no file but admission.c
+    names the member, with a seed that names it, would make that a chokepoint; decide it with
+    the same question.
+    """).
+}

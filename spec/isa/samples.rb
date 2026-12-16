@@ -1,0 +1,126 @@
+# frozen_string_literal: true
+
+require "strata"
+
+# The programs of spec/isa that decoders are tested on: the program cases,
+# and the refused programs, each a valid case with one edit, or two where
+# the program shows two rules broken at one instruction or the first edit
+# alone is admitted (an app's role). test_isa.rb asserts every refused
+# program's complete refusal rows and its first refusal; tools/gen/
+# vectors.rb writes every program, with the verdict its model derives, as a
+# vector of the runtime's admission test.
+module IsaSamples
+  DIR = __dir__
+  RULES = File.join(DIR, "isa.dl")
+  CODE_UNIT = File.join(DIR, "code_unit.dl")
+
+  # The case files that state programs. The other cases add rows to the
+  # opcode table.
+  PROGRAM_CASES = %w[
+    alu enter_first get8 golden jump_forward_after_jmp leave_unopened
+    refusals region_marks_full regions two wide_frame wide_ok yield zero_view
+  ].freeze
+
+  # A refused program by name: [case file, program, steps]. A step gives a
+  # unit another value ([:recode, at, value] in function 0, or [:recode,
+  # at, value, fn]), cuts units from the end of function 0 ([:cut, at,
+  # ...]), changes function 0's last slot ([:reslot, last_slot]) or the
+  # program's role ([:rerole, role]), or states more facts ([:text, facts]).
+  SAMPLES = {
+    # Cut after unit 8, inside the JNZ: truncated before its trailing unit.
+    golden_cut_8: ["golden", :golden, [[:cut, 9, 10]]],
+    # Without its HALT the golden program falls through after JNZ.
+    golden_cut_9: ["golden", :golden, [[:cut, 10]]],
+    # JNZ at 8 ends at 10; delta -5 lands on 5, inside LI r2,1.
+    golden_into_li: ["golden", :golden, [[:recode, 9, 0xFFFB]]],
+    # Delta +1 gives 11, just past the last instruction, which is no start.
+    golden_past_end: ["golden", :golden, [[:recode, 9, 0x0001]]],
+    golden_app: ["golden", :golden, [[:rerole, :app]]],
+    # LI r2 and SUB r0,r2 name slot 2 in a frame whose last slot is 1.
+    golden_last_slot_1: ["golden", :golden, [[:reslot, 1]]],
+    # The two bytes of unit 0 swapped: 0100 read as 0001, a NOP whose B is 1.
+    golden_unit_0_swapped: ["golden", :golden, [[:recode, 0, 0x0001]]],
+    # 0x10 is in the arithmetic range but not in the table (in place of NOP).
+    alu_undefined: ["alu", :alu, [[:recode, 11, 0x1000]]],
+    # NOP uses neither field: B = 1, then A = 1.
+    alu_nop_b: ["alu", :alu, [[:recode, 11, 0x0001]]],
+    alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
+    # SHR r0,32 in place of SHR r0,1.
+    alu_shr_32: ["alu", :alu, [[:recode, 10, 0x0020]]],
+    # The prefixed ADD names slot 36 and the frame ends at 35.
+    wide_last_slot_35: ["wide_ok", :wide, [[:reslot, 35]]],
+    # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.
+    wide_after_prefix: ["wide_ok", :wide, [[:recode, 3, 0x0002]]],
+    # A second prefix in place of the prefixed ADD: the byte FF is no
+    # opcode, reported at the PC of the first prefix.
+    wide_prefix_prefix: ["wide_ok", :wide, [[:recode, 6, 0xFF34]]],
+    wide_zero_prefix: ["wide_ok", :wide, [[:recode, 5, 0xFF00]]],
+    # The code ends at the prefix.
+    wide_cut_at_prefix: ["wide_ok", :wide, [[:cut, 6, 7]]],
+    wide_app: ["wide_ok", :wide, [[:rerole, :app]]],
+    # Starts are one sequential pass, not cut at terminators: as an app the
+    # program is admitted, and an unreachable HALT after its JMP is decoded
+    # and refused.
+    jmps_app: ["jump_forward_after_jmp", :jmps, [[:rerole, :app]]],
+    jmps_app_halt: ["jump_forward_after_jmp", :jmps,
+                    [[:rerole, :app], [:text, "code(prog: :jmps, fn: 0, at: 4, value: 0x0700)."]]],
+    # Function 1's JMP lands on PC 2, a start of function 0 only.
+    two_into_function_0: ["two", :two, [[:recode, 2, 0xFFFC, 1]]],
+    # G3's vector with function 0 ending in HALT: function 1 is refused.
+    g3_halt: ["refusals", :g3, [[:text, "code(prog: :g3, fn: 0, at: 1, value: 0x0700)."]]],
+    # Two rules at one PC, the lower rank reported. HALT r5 with B = 1 in a
+    # frame whose last slot is 1: unused_field_nonzero and slot_out_of_frame.
+    add_halt_r5_b1: ["refusals", :add_halt, [[:recode, 1, 0x0751]]],
+    # HALT r0 with B = 1 in an app: unused_field_nonzero and test_only_in_app.
+    add_halt_b1_app: ["refusals", :add_halt, [[:recode, 1, 0x0701], [:rerole, :app]]],
+    # HALT r16 in a frame of 16 slots, in an app: slot_out_of_frame and
+    # test_only_in_app.
+    halt_r16_15_app: ["refusals", :halt_r16_15, [[:rerole, :app]]],
+    # The golden program without its HALT and with the JNZ delta -5: at PC 8
+    # branch_target_not_start and runs_off_end.
+    golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]]
+  }.freeze
+
+  module_function
+
+  def program = @program ||= Strata.program(files: [CODE_UNIT, RULES])
+
+  # The database of the named case files.
+  def database(*names, rules: program)
+    rules.database(files: names.map { File.join(DIR, "cases", "#{_1}.dl") })
+  end
+
+  # The database of a refused program, and its program's id.
+  def sample(name, rules: program)
+    file, prog, steps = SAMPLES.fetch(name)
+    [steps.reduce(database(file, rules:)) { |db, step| apply(db, prog, *step) }, prog]
+  end
+
+  def apply(database, prog, edit, *args)
+    case edit
+    when :recode then recode(database, prog, *args)
+    when :cut then cut(database, prog, *args)
+    when :reslot then reslot(database, prog, *args)
+    when :rerole then rerole(database, prog, *args)
+    when :text then database.with(text: args.fetch(0))
+    else raise ArgumentError, "no edit #{edit.inspect}"
+    end
+  end
+
+  def recode(database, prog, at, value, fn = 0)
+    old = database.fetch(:code, prog: prog, fn: fn, at: at)
+    database.replace(old, old.with(value: value))
+  end
+
+  def cut(database, prog, *ats) = database.without(*ats.map { database.fetch(:code, prog: prog, fn: 0, at: _1) })
+
+  def reslot(database, prog, last_slot, fn = 0)
+    old = database.fetch(:function, prog: prog, id: fn)
+    database.replace(old, old.with(last_slot: last_slot))
+  end
+
+  def rerole(database, prog, role)
+    old = database.fetch(:program, id: prog)
+    database.replace(old, old.with(role: role))
+  end
+end

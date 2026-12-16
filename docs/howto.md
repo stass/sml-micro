@@ -42,17 +42,27 @@ M0 in progress (repo + skeletons). Today:
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; calls w/ `smlm_err` return
-  `SMLM_ERR_UNSUPPORTED`, the rest undefined); `cmake/warnings.cmake` =
+  `SMLM_ERR_UNSUPPORTED`, the rest undefined; `admission.{h,c}` = M1.1
+  decoder `smlm_admit`: role + function table + code section as bytes ->
+  admitted code (`smlm_code_t`, complete only in `admission.c`, written
+  into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
+  of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
+  function + PC); queries `smlm_code_*`; tests reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"); `CMakeLists.txt` runs
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
   interface lib `smlm_tables` carries include dir + dependency; Ruby
   required for every build); `test/` hosted: `unit.{h,c}` runner, each
   `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
-  opcode lookup via `smlm_isa.h`), `header_alone.c` (header compiles
+  opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
+  generated `smlm_admission_vectors.h` + bounds, scratch, odd address),
+  `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
+  format in header) + `test_fuzz_admission.c` (vectors as corpus,
+  replays `fuzz/admission/` findings), `header_alone.c` (header compiles
   alone, RT flags),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
-  `compile_seeds/` (negative compile tests).
+  `compile_seeds/` (negative compile tests; `code_*.c` = admitted code
+  made or written outside admission).
 
 * `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
@@ -87,8 +97,11 @@ M0 in progress (repo + skeletons). Today:
   its info, `sem` -> `opcode`); `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
-  runs outputs vs model. Outputs only in build trees (RT + compiler
-  builds run it themselves), never committed.
+  runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`
+  (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
+  each w/ the verdict its model derives; RT test build runs it). Outputs
+  only in build trees (RT + compiler builds run it themselves), never
+  committed.
 
 ## Commands
 
@@ -175,10 +188,12 @@ Run from repo root.
 * **Add a spec case.** Facts in `spec/<name>/cases/`, or an edit of a base
   case where the suite derives cases: `budget` (`BROKEN` table in
   `test_budget.rb`: `set`/`drop`/`add` text beside expected findings),
-  `image` (`derived` helper over `cases/base.dl`), `isa` (one-edit
-  derivations of base programs: `recode`/`cut`/`reslot`/`rerole`; a
-  refused program has no finding, assert its `refusal` rows +
-  `first_refusal`). Test asserts the complete findings list. Trap: Strata
+  `image` (`derived` helper over `cases/base.dl`; form-rule images in
+  `samples.rb` `FORMS`), `isa` (one-edit derivations of base programs,
+  named in `samples.rb` `SAMPLES`: `recode`/`cut`/`reslot`/`rerole`/
+  `text`; a refused program has no finding, assert its `refusal` rows +
+  `first_refusal`; a new program case file -> `PROGRAM_CASES`). Samples
+  + program cases become RT admission vectors automatically. Test asserts the complete findings list. Trap: Strata
   skips relations downstream of a finding (R50), so expected findings
   stop at the first unclean node.
 * **Add a constraint.** `forbid` + a case/variant that fires only it +

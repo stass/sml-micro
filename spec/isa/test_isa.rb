@@ -4,40 +4,28 @@
 #   ruby -I tools/strata/lib spec/isa/test_isa.rb
 require "minitest/autorun"
 require "strata"
+require_relative "samples"
 
 class TestIsa < Minitest::Test
   DIR = __dir__
-  RULES = File.join(DIR, "isa.dl")
-  CODE_UNIT = File.join(DIR, "code_unit.dl")
-  PROGRAM = Strata.program(files: [CODE_UNIT, RULES])
+  RULES = IsaSamples::RULES
+  CODE_UNIT = IsaSamples::CODE_UNIT
+  PROGRAM = IsaSamples.program
   MODELS = {}
 
   # A case is a facts file. The table cases add rows to `opcode`; the program
   # cases are valid programs, each with its processes.
-  def db(*names, rules: PROGRAM) = rules.database(files: names.map { File.join(DIR, "cases", "#{_1}.dl") })
+  def db(*names, rules: PROGRAM) = IsaSamples.database(*names, rules:)
 
   # A model is checked once per set of cases and shared by the tests.
   def model(*names) = MODELS[names] ||= db(*names).check!
 
-  # A refused program is a valid case with one edit, so each refusal belongs
-  # to that edit alone: a unit given another value, units cut from the end,
-  # a function's last slot or the program's role changed.
-  def recode(database, prog, at, value, fn: 0)
-    old = database.fetch(:code, prog: prog, fn: fn, at: at)
-    database.replace(old, old.with(value: value))
-  end
+  # A refused program is a valid case with one edit (samples.rb), so each
+  # refusal belongs to that edit alone.
+  def sample(name) = IsaSamples.sample(name).first
 
-  def cut(database, prog, *ats, fn: 0) = database.without(*ats.map { database.fetch(:code, prog: prog, fn: fn, at: _1) })
-
-  def reslot(database, prog, last_slot, fn: 0)
-    old = database.fetch(:function, prog: prog, id: fn)
-    database.replace(old, old.with(last_slot: last_slot))
-  end
-
-  def rerole(database, prog, role)
-    old = database.fetch(:program, id: prog)
-    database.replace(old, old.with(role: role))
-  end
+  def recode(database, prog, at, value) = IsaSamples.recode(database, prog, at, value)
+  def cut(database, prog, *ats) = IsaSamples.cut(database, prog, *ats)
 
   # A program of one function and a process :x of it, as text.
   def one(name, last_slot, units)
@@ -283,7 +271,7 @@ class TestIsa < Minitest::Test
 
   # A role other than :test or :app names no row of `role`.
   def test_role_unknown
-    assert_equal [[:dangling, { id: :golden, role: :lab }, :role]], findings(rerole(db("golden"), :golden, :lab))
+    assert_equal [[:dangling, { id: :golden, role: :lab }, :role]], findings(IsaSamples.rerole(db("golden"), :golden, :lab))
   end
 
   # ---- the decoder ----------------------------------------------------------
@@ -336,7 +324,7 @@ class TestIsa < Minitest::Test
   # The G1 note's end-to-end row: the golden program cut after unit 8 is a
   # database with no finding, whose model gives the refusal rows and no run.
   def test_golden_cut_after_unit_8
-    m = assert_refused(cut(db("golden"), :golden, 9, 10), :golden,
+    m = assert_refused(sample(:golden_cut_8), :golden,
                        [[0, 1, 8, :truncated_instruction], [0, 2, 8, :runs_off_end]], [0, 8, :truncated_instruction])
     assert_equal [], m.rows(:point, proc: :golden).to_a
     assert_equal [], m.rows(:call, proc: :golden).to_a
@@ -344,95 +332,100 @@ class TestIsa < Minitest::Test
 
   # Without its HALT the golden program falls through after JNZ.
   def test_runs_off_end
-    assert_refused(cut(db("golden"), :golden, 10), :golden, [[0, 2, 8, :runs_off_end]], [0, 8, :runs_off_end])
+    assert_refused(sample(:golden_cut_9), :golden, [[0, 2, 8, :runs_off_end]], [0, 8, :runs_off_end])
   end
 
   # JNZ at 8 ends at 10; delta -5 lands on 5, inside LI r2,1.
   def test_branch_into_two_unit_instruction
-    assert_refused(recode(db("golden"), :golden, 9, 0xFFFB), :golden,
+    assert_refused(sample(:golden_into_li), :golden,
                    [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
   end
 
   # Delta +1 gives 11, just past the last instruction, which is no start.
   def test_branch_just_past_last_instruction
-    assert_refused(recode(db("golden"), :golden, 9, 0x0001), :golden,
+    assert_refused(sample(:golden_past_end), :golden,
                    [[0, 2, 8, :branch_target_not_start]], [0, 8, :branch_target_not_start])
   end
 
   def test_halt_in_app
-    assert_refused(rerole(db("golden"), :golden, :app), :golden,
+    assert_refused(sample(:golden_app), :golden,
                    [[0, 1, 10, :test_only_in_app]], [0, 10, :test_only_in_app])
   end
 
   # LI r2 and SUB r0,r2 name slot 2 in a frame whose last slot is 1.
   def test_golden_with_last_slot_1
-    assert_refused(reslot(db("golden"), :golden, 1), :golden,
+    assert_refused(sample(:golden_last_slot_1), :golden,
                    [[0, 1, 4, :slot_out_of_frame], [0, 1, 7, :slot_out_of_frame]], [0, 4, :slot_out_of_frame])
+  end
+
+  # Unit 0 with its two bytes swapped is a NOP whose B is 1, and so is unit 1.
+  def test_golden_unit_0_swapped
+    assert_refused(sample(:golden_unit_0_swapped), :golden,
+                   [[0, 1, 0, :unused_field_nonzero], [0, 1, 1, :unused_field_nonzero]], [0, 0, :unused_field_nonzero])
   end
 
   # 0x10 is in the arithmetic range but not in the table (in place of NOP).
   def test_undefined_opcode
-    assert_refused(recode(db("alu"), :alu, 11, 0x1000), :alu, [[0, 1, 11, :undefined_opcode]], [0, 11, :undefined_opcode])
+    assert_refused(sample(:alu_undefined), :alu, [[0, 1, 11, :undefined_opcode]], [0, 11, :undefined_opcode])
   end
 
   # NOP uses neither field: B = 1, then A = 1.
   def test_unused_field_nonzero
-    assert_refused(recode(db("alu"), :alu, 11, 0x0001), :alu,
+    assert_refused(sample(:alu_nop_b), :alu,
                    [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
-    assert_refused(recode(db("alu"), :alu, 11, 0x0010), :alu,
+    assert_refused(sample(:alu_nop_a), :alu,
                    [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
   end
 
   # SHR r0,32 in place of SHR r0,1.
   def test_shift_amount_not_below_32
-    assert_refused(recode(db("alu"), :alu, 10, 0x0020), :alu,
+    assert_refused(sample(:alu_shr_32), :alu,
                    [[0, 1, 9, :shift_amount_not_below_32]], [0, 9, :shift_amount_not_below_32])
   end
 
   # The prefixed ADD names slot 36 and the frame ends at 35.
   def test_wide_slot_out_of_frame
-    assert_refused(reslot(db("wide_ok"), :wide, 35), :wide, [[0, 1, 5, :slot_out_of_frame]], [0, 5, :slot_out_of_frame])
+    assert_refused(sample(:wide_last_slot_35), :wide, [[0, 1, 5, :slot_out_of_frame]], [0, 5, :slot_out_of_frame])
   end
 
   # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.
   def test_branch_to_the_word_after_a_prefix
-    assert_refused(recode(db("wide_ok"), :wide, 3, 0x0002), :wide,
+    assert_refused(sample(:wide_after_prefix), :wide,
                    [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
   end
 
   # A second prefix in place of the prefixed ADD: the byte FF is no opcode,
   # reported at the PC of the first prefix.
   def test_prefix_after_prefix
-    assert_refused(recode(db("wide_ok"), :wide, 6, 0xFF34), :wide, [[0, 1, 5, :undefined_opcode]], [0, 5, :undefined_opcode])
+    assert_refused(sample(:wide_prefix_prefix), :wide, [[0, 1, 5, :undefined_opcode]], [0, 5, :undefined_opcode])
   end
 
   def test_redundant_prefix
-    assert_refused(recode(db("wide_ok"), :wide, 5, 0xFF00), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
+    assert_refused(sample(:wide_zero_prefix), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
   end
 
   # The code ends at the prefix.
   def test_code_ends_after_a_prefix
-    assert_refused(cut(db("wide_ok"), :wide, 6, 7), :wide,
+    assert_refused(sample(:wide_cut_at_prefix), :wide,
                    [[0, 1, 5, :truncated_instruction]], [0, 5, :truncated_instruction])
   end
 
   def test_wide_in_app
-    assert_refused(rerole(db("wide_ok"), :wide, :app), :wide, [[0, 1, 7, :test_only_in_app]], [0, 7, :test_only_in_app])
+    assert_refused(sample(:wide_app), :wide, [[0, 1, 7, :test_only_in_app]], [0, 7, :test_only_in_app])
   end
 
   # Starts are one sequential pass, not cut at terminators: a forward jump
   # after JMP is admitted, and an unreachable HALT after it is decoded, so in
   # an app it is refused.
   def test_unreachable_halt_after_jmp_decoded
-    app = rerole(db("jump_forward_after_jmp"), :jmps, :app)
-    assert_equal [], refusals(app.check!, :jmps)
-    assert_refused(app.with(text: "code(prog: :jmps, fn: 0, at: 4, value: 0x0700).  # HALT r0"), :jmps,
+    assert_equal [], refusals(sample(:jmps_app).check!, :jmps)
+    assert_refused(sample(:jmps_app_halt), :jmps,
                    [[0, 1, 4, :test_only_in_app]], [0, 4, :test_only_in_app])
   end
 
   # Function 1's JMP lands on PC 2, a start of function 0 only.
   def test_branch_into_another_function
-    assert_refused(recode(db("two"), :two, 2, 0xFFFC, fn: 1), :two,
+    assert_refused(sample(:two_into_function_0), :two,
                    [[1, 2, 4, :branch_target_not_start]], [1, 4, :branch_target_not_start])
   end
 
@@ -440,8 +433,19 @@ class TestIsa < Minitest::Test
   # of function 1. With function 0 ending in HALT, function 1 is first.
   def test_refusal_order_over_functions
     assert_refused(db("refusals"), :g3, [[0, 2, 0, :runs_off_end], [1, 1, 1, :undefined_opcode]], [0, 0, :runs_off_end])
-    seed = db("refusals").with(text: "code(prog: :g3, fn: 0, at: 1, value: 0x0700).")
-    assert_refused(seed, :g3, [[1, 1, 2, :undefined_opcode]], [1, 2, :undefined_opcode])
+    assert_refused(sample(:g3_halt), :g3, [[1, 1, 2, :undefined_opcode]], [1, 2, :undefined_opcode])
+  end
+
+  # Two rules broken at one instruction: the lower rank is the refusal.
+  def test_refusal_order_at_one_pc
+    assert_refused(sample(:add_halt_r5_b1), :add_halt,
+                   [[0, 1, 1, :unused_field_nonzero], [0, 1, 1, :slot_out_of_frame]], [0, 1, :unused_field_nonzero])
+    assert_refused(sample(:add_halt_b1_app), :add_halt,
+                   [[0, 1, 1, :unused_field_nonzero], [0, 1, 1, :test_only_in_app]], [0, 1, :unused_field_nonzero])
+    assert_refused(sample(:halt_r16_15_app), :halt_r16_15,
+                   [[0, 1, 0, :slot_out_of_frame], [0, 1, 0, :test_only_in_app]], [0, 0, :slot_out_of_frame])
+    assert_refused(sample(:golden_cut_9_into_li), :golden,
+                   [[0, 2, 8, :branch_target_not_start], [0, 2, 8, :runs_off_end]], [0, 8, :branch_target_not_start])
   end
 
   # The G1 note's table "Refusals that overlap": every rule broken at every
@@ -478,7 +482,7 @@ class TestIsa < Minitest::Test
 
   # A process of a refused program has no run, and no finding.
   def test_refused_program_has_no_run
-    m = assert_refused(recode(db("wide_ok"), :wide, 5, 0xFF00), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
+    m = assert_refused(sample(:wide_zero_prefix), :wide, [[0, 1, 5, :redundant_prefix]], [0, 5, :redundant_prefix])
     assert_equal [], m.rows(:started).to_a
     assert_equal [], m.rows(:point, proc: :wide).to_a
     assert_equal [], m.rows(:call, proc: :wide).to_a

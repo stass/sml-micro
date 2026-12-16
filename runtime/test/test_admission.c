@@ -1,0 +1,473 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * Admission against its oracle: every vector of smlm_admission_vectors.h,
+ * which tools/gen/vectors.rb writes from the programs of spec/isa and the
+ * images of spec/image with the verdict each specification derives, gives
+ * that verdict here.  The tests that need inputs no specification case
+ * states (sections at an odd address, the bounds of 2^24 units and 65,536
+ * functions, too little scratch) build them from the vectors or directly.
+ *
+ * Every input is copied into an allocation of exactly its size, so a read
+ * past a section is a sanitizer report.
+ */
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "admission.h"
+#include "smlm_admission_vectors.h"
+#include "unit.h"
+
+#define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+
+/*
+ * The outcome of one admission and what it wrote, with the copies of the
+ * sections that admitted code borrows until release().
+ */
+typedef struct admission admission_t;
+
+struct admission {
+	smlm_code_storage_t		 storage;
+	smlm_refusal_t			 refusal;
+	const smlm_code_t		*code;
+	uint8_t				*table;
+	uint8_t				*code_bytes;
+	smlm_admission_outcome_t	 outcome;
+};
+
+/* A copy of n bytes at offset bytes into an allocation of offset + n. */
+static uint8_t *
+copy_at(const uint8_t *bytes, size_t n, size_t offset)
+{
+	uint8_t *buffer;
+
+	buffer = calloc(1, offset + n + (offset + n == 0));
+	if (buffer == NULL) {
+		fprintf(stderr, "test_admission: out of memory\n");
+		exit(1);
+	}
+	if (n > 0)
+		memcpy(buffer + offset, bytes, n);
+	return (buffer);
+}
+
+/*
+ * Admits the sections, each in an allocation of its own placed offset bytes
+ * in, with exactly the scratch they need.
+ */
+static void
+admit_at(smlm_role_t role, const uint8_t *table, size_t table_bytes,
+    const uint8_t *code, size_t code_bytes, size_t offset,
+    admission_t *out)
+{
+	smlm_sections_t sections;
+	uint8_t *code_copy, *scratch, *table_copy;
+	size_t scratch_bytes;
+
+	table_copy = copy_at(table, table_bytes, offset);
+	code_copy = copy_at(code, code_bytes, offset);
+	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
+	/* An exact allocation: a write past the map is a sanitizer report. */
+	scratch = malloc(scratch_bytes + (scratch_bytes == 0));
+	if (scratch == NULL) {
+		fprintf(stderr, "test_admission: out of memory\n");
+		exit(1);
+	}
+	sections = (smlm_sections_t){
+		.table = table_copy + offset,
+		.code = code_copy + offset,
+		.table_bytes = table_bytes,
+		.code_bytes = code_bytes,
+	};
+	out->code = NULL;
+	out->table = table_copy;
+	out->code_bytes = code_copy;
+	out->outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
+	    &out->storage, &out->code, &out->refusal);
+	free(scratch);
+}
+
+/* Ends the loan of the sections: the admitted code is not used again. */
+static void
+release(admission_t *a)
+{
+	free(a->code_bytes);
+	free(a->table);
+}
+
+static void
+admit_vector(const smlm_vector_t *v, size_t offset, admission_t *out)
+{
+	admit_at(v->role, v->table, v->table_bytes, v->code, v->code_bytes,
+	    offset, out);
+}
+
+static const smlm_vector_t *
+vector_named(const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < VECTOR_COUNT; i++)
+		if (strcmp(smlm_vectors[i].name, name) == 0)
+			return (&smlm_vectors[i]);
+	fprintf(stderr, "test_admission: no vector %s\n", name);
+	exit(1);
+}
+
+static bool
+refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
+{
+	if (got->kind != want->kind)
+		return (false);
+	switch (want->kind) {
+	case SMLM_REFUSAL_FORM:
+		return (got->form.rule == want->form.rule &&
+		    got->form.names_function ==
+		    want->form.names_function &&
+		    got->form.function == want->form.function);
+	case SMLM_REFUSAL_INSTRUCTION:
+		return (got->instruction.rule ==
+		    want->instruction.rule &&
+		    got->instruction.function ==
+		    want->instruction.function &&
+		    got->instruction.pc == want->instruction.pc);
+	default:
+		return (false);
+	}
+}
+
+/*
+ * Whether the instructions of admitted code, walked from each function's
+ * entry by their lengths, are the vector's: the same starts and the same
+ * normal forms.  The walk stops at each function's end.
+ */
+static bool
+instrs_are(const smlm_code_t *code, const smlm_vector_t *v)
+{
+	smlm_function_t function;
+	smlm_instr_t instr;
+	const smlm_vector_instr_t *want;
+	uint32_t id, pc;
+	size_t n;
+
+	n = 0;
+	for (id = 0; smlm_code_function(code, id, &function); id++) {
+		for (pc = function.entry; pc < function.end;
+		    pc += instr.units) {
+			if (n == v->instr_count ||
+			    !smlm_code_instr(code, pc, &instr))
+				return (false);
+			want = &v->instrs[n++];
+			if (want->pc != pc || want->instr.op != instr.op ||
+			    want->instr.a != instr.a ||
+			    want->instr.b != instr.b ||
+			    want->instr.imm != instr.imm ||
+			    want->instr.units != instr.units)
+				return (false);
+		}
+	}
+	return (n == v->instr_count);
+}
+
+/* Whether admission of v at offset gives the verdict of its specification. */
+static bool
+verdict_holds(const smlm_vector_t *v, size_t offset)
+{
+	admission_t a;
+	bool holds;
+
+	admit_vector(v, offset, &a);
+	switch (v->verdict) {
+	case SMLM_VECTOR_ADMITTED:
+		holds = a.outcome == SMLM_ADMITTED &&
+		    smlm_code_role(a.code) == v->role &&
+		    smlm_code_units(a.code) * SMLM_ISA_CODE_UNIT_BYTES ==
+		    v->code_bytes && instrs_are(a.code, v);
+		break;
+	case SMLM_VECTOR_REFUSED:
+		holds = a.outcome == SMLM_REFUSED &&
+		    refusal_is(&a.refusal, &v->refusal);
+		break;
+	case SMLM_VECTOR_WELL_FORMED:
+		holds = a.outcome == SMLM_ADMITTED ||
+		    (a.outcome == SMLM_REFUSED &&
+		    a.refusal.kind == SMLM_REFUSAL_INSTRUCTION);
+		break;
+	default:
+		holds = false;
+		break;
+	}
+	release(&a);
+	return (holds);
+}
+
+/*
+ * Every program and image of the specifications: valid cases admitted with
+ * the specification's instruction starts, refused ones with exactly its
+ * first refusal, function and PC.
+ */
+static void
+test_vectors(smlm_unit_t *unit)
+{
+	size_t i;
+
+	for (i = 0; i < VECTOR_COUNT; i++)
+		if (!verdict_holds(&smlm_vectors[i], 0))
+			smlm_unit_fail(unit, __FILE__, __LINE__,
+			    smlm_vectors[i].name);
+}
+
+/*
+ * Every rule of spec/isa's reason and of spec/image's form_rule refuses at
+ * least one vector, so each has a forbidden sample; each sample is one edit
+ * of a case that test_vectors admits.
+ */
+static void
+test_every_rule_has_a_sample(smlm_unit_t *unit)
+{
+	bool form[SMLM_IMAGE_FORM_RULE_COUNT + 1] = { false };
+	bool instruction[SMLM_ISA_REASON_COUNT + 1] = { false };
+	const smlm_refusal_t *r;
+	size_t i;
+
+	for (i = 0; i < VECTOR_COUNT; i++) {
+		if (smlm_vectors[i].verdict != SMLM_VECTOR_REFUSED)
+			continue;
+		r = &smlm_vectors[i].refusal;
+		if (r->kind == SMLM_REFUSAL_FORM &&
+		    r->form.rule <= SMLM_IMAGE_FORM_RULE_COUNT)
+			form[r->form.rule] = true;
+		if (r->kind == SMLM_REFUSAL_INSTRUCTION &&
+		    r->instruction.rule <= SMLM_ISA_REASON_COUNT)
+			instruction[r->instruction.rule] = true;
+	}
+	for (i = 1; i <= SMLM_IMAGE_FORM_RULE_COUNT; i++)
+		SMLM_CHECK(unit, form[i]);
+	for (i = 1; i <= SMLM_ISA_REASON_COUNT; i++)
+		SMLM_CHECK(unit, instruction[i]);
+}
+
+/*
+ * The sections need no alignment: the golden program at an odd address is
+ * admitted as at an even one.  Seed: the same bytes with unit 0's two bytes
+ * swapped are refused at PC 0, so the bytes were read where they lie.
+ */
+static void
+test_sections_at_any_address(smlm_unit_t *unit)
+{
+	SMLM_CHECK(unit, verdict_holds(vector_named("isa/golden/golden"), 1));
+	SMLM_CHECK(unit, verdict_holds(vector_named("isa/golden/golden"), 3));
+	SMLM_CHECK(unit, verdict_holds(
+	    vector_named("isa/sample/golden_unit_0_swapped"), 1));
+}
+
+/*
+ * One byte of scratch less than the map needs is an error, not a verdict,
+ * even for code that breaks a rule; exactly enough gives the verdict.
+ */
+static void
+test_scratch_too_small(smlm_unit_t *unit)
+{
+	const smlm_vector_t *golden = vector_named("isa/golden/golden");
+	const smlm_vector_t *alone = vector_named("isa/refusals/add_alone");
+	smlm_refusal_t untouched = { .kind = SMLM_REFUSAL_FORM };
+	smlm_code_storage_t storage;
+	smlm_sections_t sections;
+	const smlm_code_t *code = NULL;
+	uint8_t scratch[2];
+	size_t need;
+
+	need = smlm_admission_scratch_bytes(golden->code_bytes);
+	SMLM_CHECK(unit, need == 2);
+	sections = (smlm_sections_t){
+		.table = golden->table, .table_bytes = golden->table_bytes,
+		.code = golden->code, .code_bytes = golden->code_bytes,
+	};
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	    need - 1, &storage, &code, &untouched), SMLM_SCRATCH_TOO_SMALL);
+	SMLM_CHECK(unit, code == NULL);
+	SMLM_CHECK_EQ(unit, untouched.kind, SMLM_REFUSAL_FORM);
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch,
+	    need, &storage, &code, &untouched), SMLM_ADMITTED);
+
+	/* 0310 alone, with no scratch: the error, not runs_off_end. */
+	sections = (smlm_sections_t){
+		.table = alone->table, .table_bytes = alone->table_bytes,
+		.code = alone->code, .code_bytes = alone->code_bytes,
+	};
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, NULL, 0,
+	    &storage, &code, &untouched), SMLM_SCRATCH_TOO_SMALL);
+	SMLM_CHECK_EQ(unit, smlm_admit(SMLM_ROLE_TEST, &sections, scratch, 1,
+	    &storage, &code, &untouched), SMLM_REFUSED);
+	SMLM_CHECK(unit, refusal_is(&untouched, &alone->refusal));
+}
+
+/*
+ * A function table of the given entries over zeroed code of the given
+ * count of units, every last slot 0, admitted in the test role.
+ */
+static void
+admit_entries(uint32_t functions, uint32_t step, size_t units,
+    admission_t *out)
+{
+	smlm_image_word_field_info_t entry = { .width = 0 };
+	smlm_image_word_info_t word = { .bytes = 0 };
+	uint8_t *code, *table;
+	uint32_t f, i, value;
+
+	if (!smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word) ||
+	    !smlm_image_word_field_lookup(SMLM_IMAGE_WORD_FIELD_ENTRY,
+	    &entry)) {
+		fprintf(stderr, "test_admission: no function word\n");
+		exit(1);
+	}
+	table = calloc((size_t)functions + 1, word.bytes);
+	code = calloc(units + 1, SMLM_ISA_CODE_UNIT_BYTES);
+	if (table == NULL || code == NULL) {
+		fprintf(stderr, "test_admission: out of memory\n");
+		exit(1);
+	}
+	for (f = 0; f < functions; f++) {
+		value = f * step << entry.shift;
+		for (i = 0; i < word.bytes; i++)
+			table[(size_t)f * word.bytes + i] =
+			    (uint8_t)(value >> 8 * i);
+	}
+	admit_at(SMLM_ROLE_TEST, table, (size_t)functions * word.bytes, code,
+	    units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
+	release(out);
+	free(code);
+	free(table);
+}
+
+/*
+ * The bounds on the two sections, which need inputs larger than any case.
+ * 2^24 units of NOPs in one function: the form admits them, and the last
+ * NOP falls through.  One unit more: code_section_size.  65,536 functions
+ * of one NOP each: function 0 is the first refused, at PC 0.  One word
+ * more, whose count does not fit 16 bits: function_table_size.
+ */
+static void
+test_bounds(smlm_unit_t *unit)
+{
+	admission_t a;
+
+	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_UNITS, &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
+	    SMLM_ISA_REASON_RUNS_OFF_END);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc,
+	    SMLM_IMAGE_MAX_CODE_UNITS - 1);
+
+	/* Refused by its size alone, it needs no scratch for its map. */
+	SMLM_CHECK(unit, smlm_admission_scratch_bytes(
+	    (SMLM_IMAGE_MAX_CODE_UNITS + 1) * SMLM_ISA_CODE_UNIT_BYTES) == 0);
+	admit_entries(1, 0, SMLM_IMAGE_MAX_CODE_UNITS + 1, &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_FORM);
+	SMLM_CHECK_EQ(unit, a.refusal.form.rule,
+	    SMLM_IMAGE_FORM_RULE_CODE_SECTION_SIZE);
+
+	admit_entries(SMLM_IMAGE_MAX_FUNCTIONS, 1, SMLM_IMAGE_MAX_FUNCTIONS,
+	    &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.function, 0);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.pc, 0);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
+	    SMLM_ISA_REASON_RUNS_OFF_END);
+
+	admit_entries(SMLM_IMAGE_MAX_FUNCTIONS + 1, 1,
+	    SMLM_IMAGE_MAX_FUNCTIONS + 1, &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_FORM);
+	SMLM_CHECK_EQ(unit, a.refusal.form.rule,
+	    SMLM_IMAGE_FORM_RULE_FUNCTION_TABLE_SIZE);
+}
+
+/*
+ * Test-only instructions are admitted in the test role alone: a role that
+ * names neither role is the app role, which is refused them, and admitted
+ * code without them holds the app role.
+ */
+static void
+test_role_fails_closed(smlm_unit_t *unit)
+{
+	const smlm_vector_t *halt = vector_named("isa/refusals/add_halt");
+	const smlm_vector_t *jumps = vector_named("isa/sample/jmps_app");
+	smlm_role_t role;
+	admission_t a;
+
+	admit_at((smlm_role_t)0, halt->table, halt->table_bytes, halt->code,
+	    halt->code_bytes, 0, &a);
+	release(&a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
+	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
+	SMLM_CHECK_EQ(unit, a.refusal.instruction.rule,
+	    SMLM_ISA_REASON_TEST_ONLY_IN_APP);
+
+	admit_at((smlm_role_t)0, jumps->table, jumps->table_bytes,
+	    jumps->code, jumps->code_bytes, 0, &a);
+	role = a.outcome == SMLM_ADMITTED ? smlm_code_role(a.code) :
+	    SMLM_ROLE_TEST;
+	release(&a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
+	SMLM_CHECK_EQ(unit, role, SMLM_ROLE_APP);
+}
+
+/* What admitted code answers about itself, and where it says no. */
+static void
+test_code_queries(smlm_unit_t *unit)
+{
+	const smlm_vector_t *v = vector_named("isa/two/two");
+	smlm_function_t function;
+	smlm_instr_t instr;
+	admission_t a;
+
+	admit_vector(v, 0, &a);
+	SMLM_CHECK_EQ(unit, a.outcome, SMLM_ADMITTED);
+	SMLM_CHECK_EQ(unit, smlm_code_role(a.code), SMLM_ROLE_TEST);
+	SMLM_CHECK_EQ(unit, smlm_code_units(a.code), 6);
+	SMLM_CHECK_EQ(unit, smlm_code_function_count(a.code), 2);
+	SMLM_CHECK(unit, smlm_code_function(a.code, 1, &function));
+	SMLM_CHECK_EQ(unit, function.entry, 3);
+	SMLM_CHECK_EQ(unit, function.end, 6);
+	SMLM_CHECK_EQ(unit, function.last_slot, 1);
+	SMLM_CHECK(unit, !smlm_code_function(a.code, 2, &function));
+	SMLM_CHECK(unit, smlm_code_instr(a.code, 4, &instr));
+	SMLM_CHECK_EQ(unit, instr.op, SMLM_ISA_OPCODE_JMP);
+	SMLM_CHECK_EQ(unit, instr.imm, -3);
+	/*
+	 * Unit 5, the JMP's trailing unit FFFD, read as an instruction is a
+	 * prefix at the end of the code; past the code there is none.
+	 */
+	SMLM_CHECK(unit, !smlm_code_instr(a.code, 5, &instr));
+	SMLM_CHECK(unit, !smlm_code_instr(a.code, 6, &instr));
+	release(&a);
+}
+
+static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_vectors),
+	SMLM_UNIT_CASE(test_every_rule_has_a_sample),
+	SMLM_UNIT_CASE(test_sections_at_any_address),
+	SMLM_UNIT_CASE(test_scratch_too_small),
+	SMLM_UNIT_CASE(test_bounds),
+	SMLM_UNIT_CASE(test_role_fails_closed),
+	SMLM_UNIT_CASE(test_code_queries),
+};
+
+int
+main(int argc, char *argv[])
+{
+	return (smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv));
+}

@@ -69,6 +69,7 @@ add_library(smlm_tables INTERFACE
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 
 add_library(smlmicro STATIC
+	src/admission.c
 	src/engine.c
 	src/loader.c
 	src/verifier.c

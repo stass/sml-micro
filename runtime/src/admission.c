@@ -1,0 +1,695 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * Admission of code: the checked code-unit decoder.  The rules, their order
+ * and the place each refusal names are those of spec/isa (`reason`, ranked)
+ * and spec/image (`form_rule`, ranked), whose generated tables this file
+ * reads.
+ *
+ * The input is untrusted.  Admission first judges the form of the two
+ * sections from their byte counts and the entries of the function table,
+ * then admits the functions in the order of the table, each with its own
+ * code and its own frame, in two passes.  The first walks the function's
+ * units in order, ignoring control flow, decodes one instruction after
+ * another and marks each start in the instruction-start map; the second
+ * checks every branch target against that map, and the end of the code.
+ * The refusal is the first rule broken in that order: the first function,
+ * then the first pass, then the lowest PC, and at one PC the rule of lowest
+ * rank.  At one PC every rule is judged and the lowest rank is taken from
+ * the set of those broken, so the order at a PC is the generated one.
+ *
+ * Every field position, width, opcode, form, flow and bound comes from the
+ * generated tables; a code unit and a function word are read by one load
+ * function each, byte by byte, so the sections may lie at any address.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "smlm_image.h"
+#include "smlm_isa.h"
+
+/*
+ * Admitted code.  Its counts were judged by the rules on form, so the count
+ * of functions (up to 65,536, one more than a function ID) and the count of
+ * units (up to 2^24) both fit in 32 bits.  The role is one of the two.
+ */
+struct smlm_code {
+	const uint8_t	*table;
+	const uint8_t	*code;
+	uint32_t	 functions;
+	uint32_t	 units;
+	smlm_role_t	 role;
+};
+
+_Static_assert(sizeof(smlm_code_t) <= sizeof(smlm_code_storage_t),
+    "smlm_code_storage_t is too small for admitted code");
+_Static_assert(_Alignof(smlm_code_t) <= _Alignof(smlm_code_storage_t),
+    "smlm_code_storage_t is too weakly aligned for admitted code");
+_Static_assert(SMLM_ISA_CODE_UNIT_BYTES == 2,
+    "the decoder reads code units of two bytes into 32 bits");
+_Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
+    SMLM_IMAGE_MAX_FUNCTIONS <= UINT32_MAX,
+    "the counts of admitted code are held in 32 bits");
+_Static_assert(SMLM_ISA_REASON_COUNT < 32 &&
+    SMLM_ISA_REASON_RUNS_OFF_END == SMLM_ISA_REASON_COUNT,
+    "the rules broken at one instruction are a set of bits indexed by "
+    "rank, and the ranks run from 1 to the count");
+
+/*
+ * An instruction as the first pass decodes it: its normal form, its rows of
+ * the opcode table and of the form table, and its prefix, if it has one.
+ */
+typedef struct smlm_decoded smlm_decoded_t;
+
+struct smlm_decoded {
+	smlm_isa_opcode_info_t	 opcode;
+	smlm_isa_form_info_t	 form;
+	smlm_instr_t		 instr;
+	bool			 prefixed;
+	uint32_t		 prefix_a;	/* the nibbles of the prefix */
+	uint32_t		 prefix_b;
+};
+
+static uint32_t	bits(uint32_t value, uint32_t shift, uint32_t width);
+static bool	branch_lands(const smlm_function_t *function,
+    const uint8_t *map, uint32_t pc, const smlm_decoded_t *decoded);
+static uint32_t	breach(smlm_isa_reason_t rule);
+static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
+    smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
+static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
+    uint32_t units);
+static bool	falls_through(const smlm_decoded_t *decoded);
+static uint32_t	field_width(smlm_isa_word_field_t field);
+static smlm_isa_reason_t first_breach(uint32_t breaches);
+static bool	first_pass(const smlm_code_t *code,
+    const smlm_function_t *function, uint8_t *map, uint32_t *pc,
+    smlm_isa_reason_t *rule);
+static bool	form_admitted(smlm_role_t role,
+    const smlm_sections_t *sections, smlm_code_t *code,
+    smlm_refusal_t *refusal);
+static uint32_t	function_field(const smlm_code_t *code, uint32_t id,
+    smlm_image_word_field_t field);
+static void	function_of(const smlm_code_t *code, uint32_t id,
+    smlm_function_t *function);
+static uint32_t	function_word_bytes(void);
+static uint32_t	load_le(const uint8_t *bytes, uint32_t count);
+static void	map_clear(uint8_t *map, size_t bytes);
+static bool	map_has(const uint8_t *map, uint32_t pc);
+static void	map_set(uint8_t *map, uint32_t pc);
+static uint32_t	operand_breaches(const smlm_decoded_t *decoded,
+    uint32_t last_slot, smlm_role_t role);
+static void	refuse_form(smlm_refusal_t *refusal,
+    smlm_image_form_rule_t rule, bool names_function, uint32_t function);
+static void	refuse_instruction(smlm_refusal_t *refusal,
+    smlm_isa_reason_t rule, uint32_t function, uint32_t pc);
+static bool	second_pass(const smlm_code_t *code,
+    const smlm_function_t *function, const uint8_t *map, uint32_t *pc,
+    smlm_isa_reason_t *rule);
+static const smlm_code_t *store(smlm_code_storage_t *storage,
+    const smlm_code_t *code);
+static uint32_t	unit_at(const smlm_code_t *code, uint32_t pc);
+static uint32_t	unit_field(uint32_t unit, smlm_isa_word_field_t field);
+
+size_t
+smlm_admission_scratch_bytes(size_t code_bytes)
+{
+	size_t units;
+
+	/*
+	 * A section of more units than any code section holds is refused by
+	 * its size before the map is used, so it needs none.  The map of an
+	 * admissible section is at most 2 MiB.
+	 */
+	units = code_bytes / SMLM_ISA_CODE_UNIT_BYTES;
+	if (units > SMLM_IMAGE_MAX_CODE_UNITS)
+		return (0);
+	return ((units + 7) / 8);
+}
+
+smlm_admission_outcome_t
+smlm_admit(smlm_role_t role, const smlm_sections_t *sections, void *scratch,
+    size_t scratch_bytes, smlm_code_storage_t *storage,
+    const smlm_code_t **code, smlm_refusal_t *refusal)
+{
+	smlm_function_t function;
+	smlm_code_t candidate;
+	smlm_isa_reason_t rule;
+	uint8_t *map;
+	uint32_t id, pc;
+	size_t map_bytes;
+
+	/* The error of the call comes before any byte of the input is read. */
+	map_bytes = smlm_admission_scratch_bytes(sections->code_bytes);
+	if (scratch_bytes < map_bytes)
+		return (SMLM_SCRATCH_TOO_SMALL);
+
+	if (!form_admitted(role, sections, &candidate, refusal))
+		return (SMLM_REFUSED);
+
+	map = scratch;
+	map_clear(map, map_bytes);
+	for (id = 0; id < candidate.functions; id++) {
+		function_of(&candidate, id, &function);
+		if (!first_pass(&candidate, &function, map, &pc, &rule)) {
+			refuse_instruction(refusal, rule, id, pc);
+			return (SMLM_REFUSED);
+		}
+		if (!second_pass(&candidate, &function, map, &pc, &rule)) {
+			refuse_instruction(refusal, rule, id, pc);
+			return (SMLM_REFUSED);
+		}
+	}
+
+	*code = store(storage, &candidate);
+	return (SMLM_ADMITTED);
+}
+
+smlm_role_t
+smlm_code_role(const smlm_code_t *code)
+{
+	return (code->role);
+}
+
+uint32_t
+smlm_code_units(const smlm_code_t *code)
+{
+	return (code->units);
+}
+
+uint32_t
+smlm_code_function_count(const smlm_code_t *code)
+{
+	return (code->functions);
+}
+
+bool
+smlm_code_function(const smlm_code_t *code, uint32_t id,
+    smlm_function_t *function)
+{
+	if (id >= code->functions)
+		return (false);
+	function_of(code, id, function);
+	return (true);
+}
+
+bool
+smlm_code_instr(const smlm_code_t *code, uint32_t pc, smlm_instr_t *instr)
+{
+	smlm_decoded_t decoded;
+	smlm_isa_reason_t rule;
+
+	if (!decode(code, pc, code->units, &decoded, &rule))
+		return (false);
+	*instr = decoded.instr;
+	return (true);
+}
+
+/*
+ * The three rules on the form of the two sections, in their order.  Each is
+ * judged from byte counts and function entries alone, before any
+ * instruction is read.  On success *code describes the sections, with a
+ * role that is the test role or the app role: any other value is the app
+ * role, so test-only code is refused it.
+ */
+static bool
+form_admitted(smlm_role_t role, const smlm_sections_t *sections,
+    smlm_code_t *code, smlm_refusal_t *refusal)
+{
+	uint32_t entry, id, previous, word_bytes;
+	size_t functions, units;
+
+	units = sections->code_bytes / SMLM_ISA_CODE_UNIT_BYTES;
+	if (sections->code_bytes % SMLM_ISA_CODE_UNIT_BYTES != 0 ||
+	    units > SMLM_IMAGE_MAX_CODE_UNITS) {
+		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_CODE_SECTION_SIZE,
+		    false, 0);
+		return (false);
+	}
+
+	/* A word of no bytes comes only from a table without its row. */
+	word_bytes = function_word_bytes();
+	functions = word_bytes == 0 ? 0 : sections->table_bytes / word_bytes;
+	if (word_bytes == 0 || sections->table_bytes % word_bytes != 0 ||
+	    functions > SMLM_IMAGE_MAX_FUNCTIONS) {
+		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_FUNCTION_TABLE_SIZE,
+		    false, 0);
+		return (false);
+	}
+
+	*code = (smlm_code_t){
+		.table = sections->table,
+		.code = sections->code,
+		.functions = (uint32_t)functions,
+		.units = (uint32_t)units,
+		.role = role == SMLM_ROLE_TEST ? SMLM_ROLE_TEST : SMLM_ROLE_APP,
+	};
+
+	/* Code with no function names no function. */
+	if (code->functions == 0 && code->units > 0) {
+		refuse_form(refusal, SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE,
+		    false, 0);
+		return (false);
+	}
+	previous = 0;
+	for (id = 0; id < code->functions; id++) {
+		entry = function_field(code, id, SMLM_IMAGE_WORD_FIELD_ENTRY);
+		if (!entry_tiles(id, entry, previous, code->units)) {
+			refuse_form(refusal,
+			    SMLM_IMAGE_FORM_RULE_FUNCTIONS_DO_NOT_TILE, true, id);
+			return (false);
+		}
+		previous = entry;
+	}
+	return (true);
+}
+
+/*
+ * Whether the entry of function id keeps the functions tiling the code
+ * section: entry 0 is zero, every later entry is above the one before it,
+ * and each is below the count of units.  Tested in the order of the table,
+ * the first that fails is the function a refusal names.
+ */
+static bool
+entry_tiles(uint32_t id, uint32_t entry, uint32_t previous, uint32_t units)
+{
+	if (id == 0 && entry != 0)
+		return (false);
+	if (id > 0 && entry <= previous)
+		return (false);
+	return (entry < units);
+}
+
+/*
+ * The first pass over one function: decodes every instruction in order and
+ * marks its start.  Stops at the first instruction that breaks a rule of
+ * the pass, with its PC and the first rule it breaks.
+ */
+static bool
+first_pass(const smlm_code_t *code, const smlm_function_t *function,
+    uint8_t *map, uint32_t *pc, smlm_isa_reason_t *rule)
+{
+	smlm_decoded_t decoded;
+	uint32_t at, breaches;
+
+	/* Every instruction is at least one unit long, so the loop ends. */
+	for (at = function->entry; at < function->end;
+	    at += decoded.instr.units) {
+		*pc = at;
+		if (!decode(code, at, function->end, &decoded, rule))
+			return (false);
+		breaches = operand_breaches(&decoded, function->last_slot,
+		    code->role);
+		if (breaches != 0) {
+			*rule = first_breach(breaches);
+			return (false);
+		}
+		map_set(map, at);
+	}
+	return (true);
+}
+
+/*
+ * The second pass over one function, whose instructions the first pass has
+ * admitted: every branch lands on an instruction start of the function,
+ * and the last instruction cannot fall through.  Unreachable code is
+ * checked as well.
+ */
+static bool
+second_pass(const smlm_code_t *code, const smlm_function_t *function,
+    const uint8_t *map, uint32_t *pc, smlm_isa_reason_t *rule)
+{
+	smlm_decoded_t decoded;
+	uint32_t at, breaches;
+
+	for (at = function->entry; at < function->end;
+	    at += decoded.instr.units) {
+		*pc = at;
+		/* The first pass decoded this instruction; it decodes again. */
+		if (!decode(code, at, function->end, &decoded, rule))
+			return (false);
+		breaches = 0;
+		if (!branch_lands(function, map, at, &decoded))
+			breaches |= breach(SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
+		if (at + decoded.instr.units == function->end &&
+		    falls_through(&decoded))
+			breaches |= breach(SMLM_ISA_REASON_RUNS_OFF_END);
+		if (breaches != 0) {
+			*rule = first_breach(breaches);
+			return (false);
+		}
+	}
+	return (true);
+}
+
+/*
+ * Whether the instruction at pc, if it branches, lands on an instruction
+ * start of its function.  A delta counts from the end of the instruction;
+ * the target is formed in 64 bits, so it cannot wrap.
+ */
+static bool
+branch_lands(const smlm_function_t *function, const uint8_t *map,
+    uint32_t pc, const smlm_decoded_t *decoded)
+{
+	int64_t target;
+
+	if (decoded->form.trailing != SMLM_ISA_TRAILING_S)
+		return (true);
+	target = (int64_t)pc + decoded->instr.units + decoded->instr.imm;
+	return (target >= function->entry && target < function->end &&
+	    map_has(map, (uint32_t)target));
+}
+
+/* Whether the next instruction in the code can follow this one. */
+static bool
+falls_through(const smlm_decoded_t *decoded)
+{
+	smlm_isa_flow_info_t flow = { .falls_through = true };
+
+	/* Every opcode names a row of the flow table. */
+	(void)smlm_isa_flow_lookup(decoded->opcode.flow, &flow);
+	return (flow.falls_through);
+}
+
+/*
+ * Decodes the instruction that starts at pc in code that ends at end.
+ * Returns false with *rule set when it breaks one of the two rules that
+ * leave no instruction to judge: undefined_opcode, or
+ * truncated_instruction.  Their order needs no set: where the opcode is
+ * undefined, nothing says how long the instruction is.
+ */
+static bool
+decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
+    smlm_decoded_t *decoded, smlm_isa_reason_t *rule)
+{
+	uint32_t at, first, op, trailing, unit_bits, word;
+
+	*decoded = (smlm_decoded_t){ .prefixed = false };
+	if (pc >= end) {
+		*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
+		return (false);
+	}
+
+	/*
+	 * A prefix and the instruction word after it are one instruction
+	 * that starts at the prefix; its nibbles are the high nibbles of the
+	 * operands.  The word after a prefix is an instruction word, so a
+	 * second prefix there is an undefined opcode.
+	 */
+	at = pc;
+	first = unit_at(code, pc);
+	if (unit_field(first, SMLM_ISA_WORD_FIELD_OP) == SMLM_ISA_WIDE_PREFIX) {
+		if (end - pc < 2) {
+			*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
+			return (false);
+		}
+		decoded->prefixed = true;
+		decoded->prefix_a = unit_field(first, SMLM_ISA_WORD_FIELD_A);
+		decoded->prefix_b = unit_field(first, SMLM_ISA_WORD_FIELD_B);
+		at = pc + 1;
+	}
+
+	word = unit_at(code, at);
+	op = unit_field(word, SMLM_ISA_WORD_FIELD_OP);
+	if (op > UINT8_MAX ||
+	    !smlm_isa_opcode_lookup((uint8_t)op, &decoded->opcode) ||
+	    !smlm_isa_form_lookup(decoded->opcode.form, &decoded->form)) {
+		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
+		return (false);
+	}
+	if (decoded->form.trailing != SMLM_ISA_TRAILING_NONE &&
+	    end - at < 2) {
+		*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
+		return (false);
+	}
+
+	decoded->instr.op = (smlm_isa_opcode_t)decoded->opcode.number;
+	decoded->instr.a = decoded->prefix_a <<
+	    field_width(SMLM_ISA_WORD_FIELD_A) |
+	    unit_field(word, SMLM_ISA_WORD_FIELD_A);
+	decoded->instr.b = decoded->prefix_b <<
+	    field_width(SMLM_ISA_WORD_FIELD_B) |
+	    unit_field(word, SMLM_ISA_WORD_FIELD_B);
+	decoded->instr.units = decoded->form.units +
+	    (decoded->prefixed ? 1u : 0u);
+
+	unit_bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
+	switch (decoded->form.trailing) {
+	case SMLM_ISA_TRAILING_NONE:
+		decoded->instr.imm = 0;
+		break;
+	case SMLM_ISA_TRAILING_K:
+		decoded->instr.imm = (int32_t)unit_at(code, at + 1);
+		break;
+	case SMLM_ISA_TRAILING_S:
+		/* The two's complement reading of the unit. */
+		trailing = unit_at(code, at + 1);
+		decoded->instr.imm = (int32_t)((int64_t)trailing -
+		    (trailing >> (unit_bits - 1) != 0 ?
+		    (int64_t)1 << unit_bits : 0));
+		break;
+	default:
+		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
+		return (false);
+	}
+	return (true);
+}
+
+/*
+ * The rules of the first pass that judge a decoded instruction:
+ * redundant_prefix, unused_field_nonzero, slot_out_of_frame,
+ * shift_amount_not_below_32 and test_only_in_app, as the set of those it
+ * breaks.
+ */
+static uint32_t
+operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
+    smlm_role_t role)
+{
+	const smlm_isa_form_info_t *form = &decoded->form;
+	const smlm_instr_t *instr = &decoded->instr;
+	uint32_t breaches;
+
+	breaches = 0;
+
+	/*
+	 * An instruction carries a prefix exactly when one of its operands
+	 * is above what its field holds alone, so a prefix's two nibbles are
+	 * never both zero.
+	 */
+	if (decoded->prefixed && decoded->prefix_a == 0 &&
+	    decoded->prefix_b == 0)
+		breaches |= breach(SMLM_ISA_REASON_REDUNDANT_PREFIX);
+
+	/* An operand the form does not use is zero, prefix nibble included. */
+	if ((form->slots_a == 0 && instr->a != 0) ||
+	    (form->slots_b == 0 && instr->b != 0))
+		breaches |= breach(SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+
+	/* Every slot an operand names, its first and the rest of its span. */
+	if ((form->slots_a > 0 && instr->a + form->slots_a - 1 > last_slot) ||
+	    (form->slots_b > 0 && instr->b + form->slots_b - 1 > last_slot))
+		breaches |= breach(SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+
+	if (instr->op == SMLM_ISA_OPCODE_SHR &&
+	    instr->imm >= SMLM_ISA_SLOT_BITS)
+		breaches |= breach(SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
+
+	if (decoded->opcode.test_only && role != SMLM_ROLE_TEST)
+		breaches |= breach(SMLM_ISA_REASON_TEST_ONLY_IN_APP);
+
+	return (breaches);
+}
+
+/*
+ * A rule as a member of a set of rules broken at one instruction.  The
+ * value of a rule is its rank, so the lowest bit is the first rule.
+ */
+static uint32_t
+breach(smlm_isa_reason_t rule)
+{
+	return (UINT32_C(1) << rule);
+}
+
+/* The rule of lowest rank in a set that is not empty. */
+static smlm_isa_reason_t
+first_breach(uint32_t breaches)
+{
+	uint32_t rank;
+
+	for (rank = 1; rank < SMLM_ISA_REASON_COUNT; rank++)
+		if ((breaches & UINT32_C(1) << rank) != 0)
+			break;
+	return ((smlm_isa_reason_t)rank);
+}
+
+/*
+ * Admitted code is written into storage whose bytes are zero first, so its
+ * padding holds no residue of the stack.
+ */
+static const smlm_code_t *
+store(smlm_code_storage_t *storage, const smlm_code_t *code)
+{
+	smlm_code_t *stored;
+	size_t i;
+
+	for (i = 0; i < sizeof(storage->admission_only); i++)
+		storage->admission_only[i] = 0;
+	stored = (smlm_code_t *)(void *)storage;
+	stored->table = code->table;
+	stored->code = code->code;
+	stored->functions = code->functions;
+	stored->units = code->units;
+	stored->role = code->role;
+	return (stored);
+}
+
+static void
+refuse_form(smlm_refusal_t *refusal, smlm_image_form_rule_t rule,
+    bool names_function, uint32_t function)
+{
+	*refusal = (smlm_refusal_t){
+		.kind = SMLM_REFUSAL_FORM,
+		.form = {
+			.rule = rule,
+			.names_function = names_function,
+			.function = function,
+		},
+	};
+}
+
+static void
+refuse_instruction(smlm_refusal_t *refusal, smlm_isa_reason_t rule,
+    uint32_t function, uint32_t pc)
+{
+	*refusal = (smlm_refusal_t){
+		.kind = SMLM_REFUSAL_INSTRUCTION,
+		.instruction = {
+			.rule = rule,
+			.function = function,
+			.pc = pc,
+		},
+	};
+}
+
+/*
+ * The generated lookups below are called with members of their
+ * enumerations, and each member has its row, so they find it.
+ */
+
+/* The function id: its entry, its end and its last slot. */
+static void
+function_of(const smlm_code_t *code, uint32_t id, smlm_function_t *function)
+{
+	function->entry = function_field(code, id,
+	    SMLM_IMAGE_WORD_FIELD_ENTRY);
+	function->end = id + 1 < code->functions ? function_field(code, id + 1,
+	    SMLM_IMAGE_WORD_FIELD_ENTRY) : code->units;
+	function->last_slot = function_field(code, id,
+	    SMLM_IMAGE_WORD_FIELD_LAST_SLOT);
+}
+
+/* A field of the word of function id, which is below the count. */
+static uint32_t
+function_field(const smlm_code_t *code, uint32_t id,
+    smlm_image_word_field_t field)
+{
+	smlm_image_word_field_info_t info = { .width = 0 };
+	uint32_t bytes, word;
+
+	bytes = function_word_bytes();
+	word = load_le(code->table + (size_t)id * bytes, bytes);
+	(void)smlm_image_word_field_lookup(field, &info);
+	return (bits(word, info.shift, info.width));
+}
+
+static uint32_t
+function_word_bytes(void)
+{
+	smlm_image_word_info_t word = { .bytes = 0 };
+
+	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
+	return (word.bytes);
+}
+
+/* The code unit at pc, which the caller has checked is below the count. */
+static uint32_t
+unit_at(const smlm_code_t *code, uint32_t pc)
+{
+	return (load_le(code->code + (size_t)pc * SMLM_ISA_CODE_UNIT_BYTES,
+	    SMLM_ISA_CODE_UNIT_BYTES));
+}
+
+static uint32_t
+unit_field(uint32_t unit, smlm_isa_word_field_t field)
+{
+	smlm_isa_word_field_info_t info = { .width = 0 };
+
+	(void)smlm_isa_word_field_lookup(field, &info);
+	return (bits(unit, info.shift, info.width));
+}
+
+static uint32_t
+field_width(smlm_isa_word_field_t field)
+{
+	smlm_isa_word_field_info_t info = { .width = 0 };
+
+	(void)smlm_isa_word_field_lookup(field, &info);
+	return (info.width);
+}
+
+/*
+ * The unsigned little-endian integer in count bytes, at most four, read one
+ * byte at a time: the bytes need no alignment and the host's byte order
+ * does not matter.
+ */
+static uint32_t
+load_le(const uint8_t *bytes, uint32_t count)
+{
+	uint32_t i, value;
+
+	value = 0;
+	for (i = count; i > 0; i--)
+		value = value << 8 | bytes[i - 1];
+	return (value);
+}
+
+/*
+ * The width bits of value from bit shift up; a field may be as wide as the
+ * word, where a mask of (1 << width) - 1 would shift by 32.
+ */
+static uint32_t
+bits(uint32_t value, uint32_t shift, uint32_t width)
+{
+	uint32_t mask;
+
+	mask = width >= 32 ? UINT32_MAX : (UINT32_C(1) << width) - 1;
+	return (value >> shift & mask);
+}
+
+/* The instruction-start map: one bit for each code unit of the section. */
+static void
+map_clear(uint8_t *map, size_t bytes)
+{
+	size_t i;
+
+	for (i = 0; i < bytes; i++)
+		map[i] = 0;
+}
+
+static void
+map_set(uint8_t *map, uint32_t pc)
+{
+	map[pc / 8] = (uint8_t)(map[pc / 8] | 1u << pc % 8);
+}
+
+static bool
+map_has(const uint8_t *map, uint32_t pc)
+{
+	return ((map[pc / 8] >> pc % 8 & 1u) != 0);
+}

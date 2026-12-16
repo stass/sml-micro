@@ -13,5 +13,7 @@ item(id: :plan_wording_after_g1, title: "Plan wording M1 needs after G1's second
     the spec/isa row of section 18 with the alignment commit.
     Round-2 fixes: the note's Plan wording (M1.1 bytes and place; M1.2 start rules and an opaque
     process; M1.4; M1.5; M2.4; M4.2; M4.7).
+    The M1.1 and M1.5 rows take the note's wording with the commit that builds them; the rest
+    remains.
     """).
 }

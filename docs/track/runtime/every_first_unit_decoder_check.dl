@@ -1,0 +1,13 @@
+item(id: :every_first_unit_decoder_check, title: "Every first unit against a decoder independent of the C one", severity: :medium) {
+  body(text: """
+    G1 "Tests M1 derives", row Every first unit: all 65,536 values as the first unit of a
+    function, alone and after the prefix FF11, against the outcome that a generator computes from
+    the rows of the opcode, form and flow tables, independently of the C decoder; seed: an
+    expected table with one opcode's form changed disagrees. M1.1's admission is tested against
+    the vectors of spec/isa's cases and samples (tools/gen/vectors.rb), which reach every rule but
+    not every opcode byte and nibble. The Strata model is too slow for 131,072 programs, so the
+    expected outcomes need a small table-driven decoder in tools/gen, a second implementation
+    that CLAUDE.md's "independent decoder check" asks for. It fits with M1.3, whose assembler and
+    disassembler are generated from the same rows.
+    """).
+}

@@ -4,12 +4,13 @@
 #   ruby -I tools/strata/lib spec/image/test_image.rb
 require "minitest/autorun"
 require "strata"
+require_relative "samples"
 
 class TestImage < Minitest::Test
   DIR = __dir__
-  RULES = File.join(DIR, "image.dl")
-  CODE_UNIT = File.join(DIR, "..", "isa", "code_unit.dl")
-  PROGRAM = Strata.program(files: [CODE_UNIT, RULES])
+  RULES = ImageSamples::RULES
+  CODE_UNIT = ImageSamples::CODE_UNIT
+  PROGRAM = ImageSamples.program
 
   def case_file(name) = File.join(DIR, "cases", "#{name}.dl")
 
@@ -331,33 +332,9 @@ class TestImage < Minitest::Test
     assert_findings [[:violation, :word_bits_not_covered, { w: :function, b: 4, t: 31 }]], patch: patch
   end
 
-  # The cases of the form rules are images whose only nonempty sections are
-  # the function table and then the code section, so that sections of any
-  # size break no container rule. words are [entry, last slot] pairs; the
-  # table holds them unless table_bytes says otherwise.
-  def form_image(id, code_bytes:, words: [], table_bytes: 4 * words.size)
-    code_at = DIR_END + align(table_bytes)
-    records = (3..7).each_with_index.map do |kind, x|
-      "  record(index: #{x}, kind: #{kind}, flags: 0, offset: #{DIR_END}, bytes: 0).\n"
-    end
-    rows = words.each_with_index.map do |(entry, last_slot), f|
-      "  function_word(fn: #{f}, value: #{(last_slot << 24) | entry}).\n"
-    end
-    "image(id: :#{id}) {\n" \
-      "  image_header(header_bytes: 32, total_bytes: #{code_at + align(code_bytes)}, directory_offset: 32, " \
-      "section_count: 7).\n" \
-      "#{records.join}" \
-      "  record(index: 5, kind: 2, flags: 0, offset: #{DIR_END}, bytes: #{table_bytes}).\n" \
-      "  record(index: 6, kind: 1, flags: 0, offset: #{code_at}, bytes: #{code_bytes}).\n" \
-      "#{rows.join}}\n"
-  end
-
-  # The end of a directory of seven records: header, then 12 bytes a record.
-  DIR_END = 32 + 7 * 12
-
-  def align(bytes) = (bytes + 3) / 4 * 4
-
-  def form_db(**image) = PROGRAM.database(text: form_image(:f, **image), name: "form")
+  # The images of the form rules are in samples.rb, by name.
+  def form_db(**image) = ImageSamples.form_database(**image)
+  def sample(name) = ImageSamples::FORMS.fetch(name)
 
   # [the first refusal: its rule, then its function if it names one;
   #  every rule the image breaks; every [rule, function] broken at a
@@ -377,15 +354,15 @@ class TestImage < Minitest::Test
 
   # G3: "M1's single function is a table of one word with entry 0."
   def test_one_function
-    assert_well_formed(code_bytes: 2, words: [[0, 0]])
-    m = form_db(code_bytes: 2, words: [[0, 255]]).check!
+    assert_well_formed(**sample(:one_function))
+    m = form_db(**sample(:last_slot_255)).check!
     assert_equal [[:entry, 0], [:last_slot, 255]],
                  m.rows(:function_field, fn: 0).sort_by(&:field).map { [_1.field, _1.value] }
   end
 
   # An image with no function and no code is admitted; no process can be made from it.
   def test_no_function_no_code
-    assert_well_formed(code_bytes: 0)
+    assert_well_formed(**sample(:no_function_no_code))
   end
 
   def test_entry_field_is_24_bits
@@ -396,7 +373,7 @@ class TestImage < Minitest::Test
   end
 
   def test_code_section_odd
-    assert_equal [[:code_section_size], [:code_section_size], []], form(code_bytes: 3, words: [[0, 0]])
+    assert_equal [[:code_section_size], [:code_section_size], []], form(**sample(:code_section_odd))
   end
 
   # 2^24 units are admitted; one more is refused.
@@ -409,7 +386,7 @@ class TestImage < Minitest::Test
   # G1 "What a refusal names": a function table of five bytes.
   def test_function_table_partial_word
     assert_equal [[:function_table_size], [:function_table_size], []],
-                 form(code_bytes: 2, words: [[0, 0]], table_bytes: 5)
+                 form(**sample(:table_partial_word))
   end
 
   # 65,536 words are admitted, and one more is refused. The refused table
@@ -423,13 +400,13 @@ class TestImage < Minitest::Test
 
   def test_first_entry_not_zero
     assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
-                 form(code_bytes: 4, words: [[1, 0]])
+                 form(**sample(:first_entry_not_zero))
   end
 
   # G1: two equal entries name function 1.
   def test_equal_entries
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile], [[:functions_do_not_tile, 1]]],
-                 form(code_bytes: 4, words: [[0, 0], [0, 0]])
+                 form(**sample(:equal_entries))
   end
 
   # G1: entries 0, 5 and 3 over four units name function 1, whose entry is
@@ -437,27 +414,27 @@ class TestImage < Minitest::Test
   def test_entries_tested_in_table_order
     assert_equal [[:functions_do_not_tile, 1], [:functions_do_not_tile],
                   [[:functions_do_not_tile, 1], [:functions_do_not_tile, 2]]],
-                 form(code_bytes: 8, words: [[0, 0], [5, 0], [3, 0]])
+                 form(**sample(:entries_in_table_order))
   end
 
   # G1: one word over no code names function 0, which has no code unit.
   def test_function_over_no_code
     assert_equal [[:functions_do_not_tile, 0], [:functions_do_not_tile], [[:functions_do_not_tile, 0]]],
-                 form(code_bytes: 0, words: [[0, 0]])
+                 form(**sample(:function_over_no_code))
   end
 
   # Code and no function: the refusal names no function.
   def test_code_without_function
-    assert_equal [[:functions_do_not_tile], [:functions_do_not_tile], []], form(code_bytes: 2)
+    assert_equal [[:functions_do_not_tile], [:functions_do_not_tile], []], form(**sample(:code_without_function))
   end
 
   # The rules are tried in rank order: each image breaks two of them.
   def test_order_of_form_rules
     assert_equal [[:code_section_size], %i[code_section_size function_table_size], []],
-                 form(code_bytes: 3, words: [[0, 0]], table_bytes: 5)
+                 form(**sample(:odd_code_partial_table))
     assert_equal [[:function_table_size], %i[function_table_size functions_do_not_tile],
                   [[:functions_do_not_tile, 0]]],
-                 form(code_bytes: 2, words: [[1, 0]], table_bytes: 5)
+                 form(**sample(:partial_table_bad_entry))
   end
 
   # A case states the words of its table, so the tiling it is judged by is

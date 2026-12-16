@@ -21,6 +21,22 @@ add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
 add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
     -std=c11 -fsyntax-only ${libc_header})
 
+# Admitted code is made by admission alone: outside admission.c it can be
+# neither declared nor written (design section 9 "Execution contract").
+# test_admission.c holds the same calls on admitted code, which compile.
+foreach(seed_expect IN ITEMS "code_declared|incomplete type"
+    "code_field_written|incomplete")
+	string(REPLACE "|" ";" seed_expect "${seed_expect}")
+	list(GET seed_expect 0 seed)
+	list(GET seed_expect 1 expect)
+	add_test(NAME admitted_code_${seed}_refused COMMAND ${CMAKE_COMMAND}
+	    -DCOMPILER=${CMAKE_C_COMPILER}
+	    "-DFLAGS=-std=c11|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
+	    "-DEXPECT=${expect}"
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+endforeach()
+
 add_library(smlm_unit STATIC unit.c)
 
 if(SMLM_SANITIZE)
@@ -38,17 +54,48 @@ if(SMLM_SANITIZE)
 	    "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 endif()
 
+# The admission vectors (smlm_admission_vectors.h): every program and image
+# of the samples of spec/isa and spec/image, with the verdict each
+# specification derives, written by tools/gen/vectors.rb into a directory it
+# owns.  The command reruns when a specification, its samples, the generator
+# or the Strata library changes.
+set(smlm_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/vectors)
+file(GLOB smlm_samples CONFIGURE_DEPENDS ${smlm_root}/spec/*/samples.rb)
+add_custom_command(
+    OUTPUT ${smlm_vectors_dir}/smlm_admission_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/vectors.rb ${smlm_vectors_dir}
+    DEPENDS ${smlm_tables_inputs} ${smlm_samples}
+    COMMENT "Generating the admission vectors of spec/isa and spec/image"
+    VERBATIM)
+add_library(smlm_vectors INTERFACE
+    ${smlm_vectors_dir}/smlm_admission_vectors.h)
+target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
+
+# The tests reach the runtime's own interfaces (src/*.h) as well as its
+# public header.
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
 	add_executable(${name} ${source})
-	target_link_libraries(${name} PRIVATE smlm_unit smlmicro smlm_tables)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlmicro smlm_tables
+	    smlm_vectors)
 	add_test(NAME ${name} COMMAND ${name})
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
 endforeach()
+
+# The fuzz target of admission (fuzz_admission.h), for a fuzzing engine and
+# for test_fuzz_admission, which runs its corpus and its committed findings.
+add_library(smlm_fuzz_admission STATIC fuzz_admission.c)
+target_include_directories(smlm_fuzz_admission PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_fuzz_admission PRIVATE smlm_tables)
+target_link_libraries(test_fuzz_admission PRIVATE smlm_fuzz_admission)
+target_compile_definitions(test_fuzz_admission PRIVATE
+    "SMLM_FUZZ_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/admission\"")
 
 # The link rules hold for the runtime as it ships; sanitizer instrumentation
 # adds writable data of its own, so they are checked on the plain build.

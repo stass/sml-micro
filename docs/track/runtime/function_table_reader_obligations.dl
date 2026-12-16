@@ -12,4 +12,5 @@ item(id: :function_table_reader_obligations, title: "What a C reader of the func
     unit and word bounds are checked by division and comparison before any entry is read. From
     the review of the spec/image function-table change.
     """).
+  closed(as: :done, note: "runtime/src/admission.c: the count of functions is uint32_t and test_admission's test_bounds refuses a table of 65,537 words with function_table_size; bits() masks a width of 32 without shifting by it; entry and last slot are read through smlm_image_word_field_lookup and the word size through smlm_image_word_lookup; both byte counts are judged by division and comparison in form_admitted before any word or unit is loaded.").
 }
