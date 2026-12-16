@@ -1,0 +1,19 @@
+item(id: :isa_word_layout_not_facts, title: "spec/isa states the instruction word layout only inside decoder rules", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 9 gives the first word as (op << 8) | (A << 4) | B and the WIDE prefix unit as
+    FF AB. spec/isa has these positions and widths only as arithmetic in the decoder rules
+    (shr(u, 8), band(shr(u, 4), 15), band(u, 15)), so tools/gen, which emits facts, cannot render
+    them, and the C decoder (M1.1), the assembler and disassembler (M1.3) and the compiler's encoder
+    would each restate them by hand. Wanted: operand-field facts (name, shift, width for op, A, B)
+    that the decoder rules and the generator both read; then the prefix nibbles follow from them.
+    Smaller, same pass: opcode.cost is typed integer, so the generated C field is int32_t; an
+    interval 1..MAXSTEP would give the exact width. opcode.number is declared 0..255, so the
+    generated tables write opcodes in decimal while the design writes them in hex; 0..0xFF
+    gives hex through the existing interval base. wide_prefix as a constant row (with its forbid
+    joined on constant) would drop the generator's one-row-relation case. u32_modulus is a
+    modeling device the C runtime has no use for, yet it is emitted like every constant. The
+    README tells generators to read family_of, which nothing generated needs yet (undefined
+    opcodes are rejected by the opcode table). spec/isa README, Open finding 11.
+    """).
+}

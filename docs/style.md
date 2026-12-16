@@ -181,8 +181,10 @@ Beyond CLAUDE.md (generated files = build outputs; generated code is code):
 * Table C + OCaml share (`spec/isa`, `spec/image`): one spec; Ruby
   generator renders both definitions.
 * Generator owns each generated dir: writes every changed file, deletes
-  every other (no stale file), writes `.gitignore` = `*`. Each file starts w/ comment naming generator + spec, saying
-  it's generated. Test data bearing spec hash or generated layout:
+  every other (no stale file), writes `.gitignore` = a line naming the
+  generator (its ownership mark; refuses a non-empty dir w/o it), then
+  `*`. Each file starts w/ comment naming generator + spec, saying it's
+  generated. Test data bearing spec hash or generated layout:
   generated too.
 * Never committed, never hand-edited; build regenerates on spec/
   generator change. Release distribution carries them.
@@ -191,7 +193,8 @@ Beyond CLAUDE.md (generated files = build outputs; generated code is code):
 * Derived constants (hashes, counts, ranges) emitted into both languages;
   neither recomputes.
 * Enumeration -> C enum starting at 1 + OCaml variant; both matched
-  exhaustively.
+  exhaustively. Keyed enumeration (opcode, section kind) takes its spec
+  key: the value is the encoding.
 * Deterministic: spec order or sorted; no timestamps, host paths. Reads as
   hand-written: spec names, one entry per line.
 

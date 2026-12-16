@@ -1,0 +1,86 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# The table generator: renders the tables of spec/isa and spec/image
+# (SOURCES in tables.rb) for one language into a directory it owns.
+#
+#   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h
+#   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
+#                                     image_types.mli, image.mli, image.ml
+#
+# Afterwards DIR holds exactly those files and a .gitignore (`*`, after a
+# line naming this generator, which marks DIR as its own): a file whose
+# text is unchanged is left alone, any other file is deleted. A DIR that
+# exists, is not empty and lacks that .gitignore, or holds a directory, is
+# refused. A specification with findings prints them and exits 1, and DIR
+# is left as it was.
+
+$LOAD_PATH.unshift(File.expand_path("../strata/lib", __dir__))
+require "fileutils"
+require_relative "c"
+require_relative "ocaml"
+
+module Gen
+  RENDERERS = { "c" => C, "ocaml" => OCaml }.freeze
+  OWNED = "# Owned by tools/gen/gen.rb, which deletes any other file here.\n*\n"
+
+  # Every file of language, by name, rendered from the specifications
+  # under root.
+  def self.files(language, root:)
+    renderer = RENDERERS.fetch(language)
+    SOURCES.map do |source|
+      program = Strata.program(files: [File.join(root, source.path)])
+      renderer.render(Reader.read(source, program))
+    end.reduce({}, :merge)
+  end
+
+  # The marker goes first, so an interrupted run leaves a directory the
+  # next run still recognizes as its own.
+  def self.write(dir, files)
+    ignore = File.join(dir, ".gitignore")
+    owned = File.file?(ignore) && File.binread(ignore) == OWNED
+    if Dir.exist?(dir) && !Dir.empty?(dir) && !owned
+      raise Error, "#{dir} is not empty and is not owned by gen.rb; " \
+                   "refusing to replace its contents"
+    end
+
+    FileUtils.mkdir_p(dir)
+    stale = Dir.children(dir).map { File.join(dir, _1) }
+    stale.select { File.directory?(_1) }.each do |path|
+      raise Error, "#{path} is a directory; gen.rb writes none"
+    end
+
+    files = { ".gitignore" => OWNED }.merge(files)
+    files.each { |name, text| replace(File.join(dir, name), text) }
+    (stale - files.keys.map { File.join(dir, _1) }).each { File.delete(_1) }
+  end
+
+  def self.replace(path, text)
+    return if File.file?(path) && File.binread(path) == text
+
+    File.binwrite("#{path}.tmp", text)
+    File.rename("#{path}.tmp", path)
+  end
+
+  def self.main(argv, root:, err:)
+    language, dir = argv
+    unless argv.size == 2 && RENDERERS.key?(language)
+      err.puts "usage: gen.rb {#{RENDERERS.keys.join('|')}} DIR"
+      return 2
+    end
+
+    write(dir, files(language, root:))
+    0
+  rescue Strata::Rejected => e
+    e.findings.each { err.puts(_1) }
+    1
+  rescue Error, Strata::Error, SystemCallError => e
+    err.puts "gen.rb: #{e.message}"
+    1
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  exit Gen.main(ARGV, root: File.expand_path("../..", __dir__), err: $stderr)
+end

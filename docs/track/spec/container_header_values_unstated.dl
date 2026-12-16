@@ -5,10 +5,14 @@ item(id: :container_header_values_unstated, title: "Container version 1 leaves h
     Design section 10 gives no minor version and no import ABI number for container version 1;
     the empty-container fixture spec/bytes/empty_image.hex chooses minor 0 and import ABI 1. The
     loader of M2.4 checks both against the runtime, so the design should state them. spec/image
-    models no header value beyond sizes and counts (its README, Open 5): magic, major, minor,
-    required features, cost profile, process class count and import ABI are stated in
-    spec/bytes/test_bytes.rb with their design sources instead of being read from the spec.
-    Settled when the design states the values and spec/image carries them as facts that the
-    fixture test reads. spec/bytes/README.md Findings 1 and 2.
+    models no header value beyond sizes and counts (its README, Open 5 and Open 9): magic (SMLM,
+    only in a field's meaning text), major, minor, required features, cost profile, process class
+    count, import ABI and little-endian byte order (only a comment) are stated in
+    spec/bytes/test_bytes.rb with their design sources instead of being read from the spec, and
+    tools/gen cannot emit them, so the loader, the fixtures and the compiler's emitter would each
+    copy them by hand. Settled when the design states the values and spec/image carries them as
+    facts that the generator emits and the fixture test reads. Same pass: section_kind.id is
+    typed integer, so the generated C lookup takes int32_t while the directory record stores the
+    kind as u16. spec/bytes/README.md Findings 1 and 2.
     """).
 }

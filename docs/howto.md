@@ -50,6 +50,13 @@ M0 in progress (repo + skeletons). Today:
 * `spec/tla/`: `run.sh` runner, smoke models only so far.
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
+* `tools/gen/`: table generator. `tables.rb` reads `spec/isa` +
+  `spec/image` models (`SOURCES`: which relations are constants,
+  enumerations, layouts; columns + types from declarations); `c.rb` ->
+  `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
+  `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
+  runs outputs vs model. Outputs `$(BUILD)/gen/{c,ocaml}`, never
+  committed.
 
 ## Commands
 
@@ -74,6 +81,11 @@ Run from repo root.
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make
   check-runtime-plain`; one case: `DIR/runtime/plain/test/test_interface
   CASE`; other compiler: `CC=gcc-16` on a fresh build dir.
+* Generated tables: `make gen` (runs every time, rewrites only changed
+  files); direct `ruby tools/gen/gen.rb c|ocaml DIR` (DIR owned, marked
+  by its `.gitignore`: other files deleted; refuses a non-empty DIR w/o
+  the mark). Tests: `make
+  check C=gen` (needs `cc`, `ocamlopt`; scratch in `$(BUILD)/tmp`).
 * Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
 * External review: CLAUDE.md "External review" command; background,
   `< /dev/null`, log outside tree; ~15-40 min at `max`.
@@ -86,6 +98,12 @@ Run from repo root.
 * Strata checks a closed-domain constant in an atom, not in a comparison
   (`st != :absnt` builds, never matches): write the atom form where a typo
   would hide.
+* Strata rows are `Data`: `row.name` or `row.to_h.fetch(:name)`, no
+  `row[:name]`. Column types: `program[:rel].columns` (`Interval`,
+  `Domain`, or `:integer`/`:string`/`:symbol`). `model.rows` order =
+  sorted by values, not statement order.
+* Ruby: `def f(x) = x in Pat` parses as `(def ...) in Pat`; parenthesize
+  the pattern test.
 * A `Dangling`/`Missing`/`Duplicate` finding skips the constraints over
   the affected rows: a broken case shows the declaration finding alone.
 * TLC names no violated temporal property: a `LIVENESS:<P>` row's config

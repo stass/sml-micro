@@ -1,0 +1,387 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# Run from the repository root:
+#   ruby -I tools/strata/lib tools/gen/test_gen.rb
+# Needs cc and ocamlopt. Scratch directories go under TMPDIR, which
+# `make check C=gen` points into the build directory.
+#
+# The generated C and OCaml are compiled and run: each prints its tables,
+# and the lines must be the rows of the checked Strata model, read here
+# from the engine and the relations' declarations, not from the generator.
+
+require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "tmpdir"
+require_relative "gen"
+
+class TestGen < Minitest::Test
+  ROOT = File.expand_path("../..", __dir__)
+  GEN = File.join(__dir__, "gen.rb")
+  C_FLAGS = %w[-std=c11 -pedantic -Werror -Wall -Wextra -Wconversion
+               -Wsign-conversion -Wshadow].freeze
+  # The flag set of docs/ocaml-style.md, "Compiler flags".
+  OCAML_FLAGS = %w[-w @a-40-42-58 -strict-sequence -strict-formats
+                   -short-paths -g].freeze
+
+  Spec = Data.define(:source, :program, :model)
+
+  def specs
+    @specs ||= Gen::SOURCES.map do |source|
+      program = Strata.program(files: [File.join(ROOT, source.path)])
+      Spec.new(source:, program:, model: program.database.check!)
+    end
+  end
+
+  def run!(*argv, chdir: Dir.pwd)
+    out, err, status = Open3.capture3(*argv, chdir:)
+    assert status.success?, "#{argv.join(' ')} failed:\n#{err}#{out}"
+    out
+  end
+
+  def generate(language, dir) = run!(RbConfig.ruby, GEN, language, dir)
+
+  def tree(dir)
+    Dir.children(dir).sort.map { [_1, File.binread(File.join(dir, _1))] }
+  end
+
+  # ---- the expected tables, from the engine -------------------------------
+
+  # One line per constant, enumeration count and row, layout and field,
+  # with every column of a row in declaration order. A symbol, including a
+  # reference into another enumeration, prints as its name.
+  def expected
+    specs.flat_map do |spec|
+      s = spec.source.spec
+      m = spec.model
+      constants = m.rows(spec.source.constants).map(&:to_h) +
+                  spec.source.singles.map do
+                    { name: _1, value: m.rows(_1).first.to_h.values.first }
+                  end
+      layouts = spec.source.layouts ? m.rows(:layout).to_a : []
+      [*constants.map { "#{s} constant #{_1[:name]} #{_1[:value]}" },
+       *spec.source.enums.flat_map { enum_lines(spec, _1) },
+       *layouts.flat_map { layout_lines(s, m, _1) }]
+    end.sort
+  end
+
+  def enum_lines(spec, enum)
+    rows = spec.model.rows(enum.relation).map(&:to_h)
+    prefix = "#{spec.source.spec} #{enum.relation}"
+    ["#{spec.source.spec} count #{enum.relation} #{rows.size}",
+     *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
+  end
+
+  def layout_lines(s, m, layout)
+    fields = m.rows(:field, layout: layout.name).map do
+      "#{s} field #{layout.name} #{_1.name} #{_1.offset} #{_1.size}"
+    end
+    ["#{s} layout #{layout.name} #{layout.bytes}", *fields]
+  end
+
+  # ---- determinism and the owned directory --------------------------------
+
+  def test_two_runs_are_byte_identical
+    Dir.mktmpdir do |tmp|
+      %w[c ocaml].each do |language|
+        generate(language, "#{tmp}/#{language}-1")
+        generate(language, "#{tmp}/#{language}-2")
+        assert_equal tree("#{tmp}/#{language}-1"),
+                     tree("#{tmp}/#{language}-2")
+      end
+    end
+  end
+
+  def test_owns_its_directory
+    Dir.mktmpdir do |tmp|
+      dir = "#{tmp}/c"
+      generate("c", dir)
+      header = File.join(dir, "smlm_isa.h")
+      File.utime(Time.at(0), Time.at(0), header)
+      File.write(File.join(dir, "stale.h"), "")
+      generate("c", dir)
+      assert_equal %w[.gitignore smlm_image.h smlm_isa.h],
+                   Dir.children(dir).sort
+      assert_equal Gen::OWNED, File.read(File.join(dir, ".gitignore"))
+      assert_equal Time.at(0), File.mtime(header),
+                   "an unchanged file is rewritten"
+    end
+  end
+
+  # A directory with a plain `*` .gitignore belongs to someone else.
+  def test_refuses_a_directory_it_does_not_own
+    Dir.mktmpdir do |tmp|
+      File.write("#{tmp}/.gitignore", "*\n")
+      File.write("#{tmp}/keep", "")
+      _, err, status = Open3.capture3(RbConfig.ruby, GEN, "c", tmp)
+      assert_equal [1, %w[.gitignore keep]],
+                   [status.exitstatus, Dir.children(tmp).sort], err
+    end
+  end
+
+  # ---- C ------------------------------------------------------------------
+
+  def test_c_compiles_and_agrees_with_the_specifications
+    Dir.mktmpdir do |tmp|
+      generate("c", "#{tmp}/gen")
+      includes = specs.map { "#include \"smlm_#{_1.source.spec}.h\"\n" }.join
+      File.write("#{tmp}/freestanding.c", includes)
+      run!("cc", *C_FLAGS, "-ffreestanding", "-I", "gen", "-fsyntax-only",
+           "freestanding.c", chdir: tmp)
+      File.write("#{tmp}/driver.c", c_driver(includes))
+      run!("cc", *C_FLAGS, "-I", "gen", "-o", "driver", "driver.c",
+           chdir: tmp)
+      lines = run!("./driver", chdir: tmp).lines(chomp: true).sort
+      assert_equal expected, lines
+    end
+  end
+
+  # A program printing what the headers say, in the lines of `expected`.
+  # Each lookup is tried over the whole range of its key column (one past
+  # the stated keys for an unbounded column, one past the members for an
+  # enumeration without a key), and a key column prints the value looked
+  # up, not the one returned: a lookup that answers for the wrong value
+  # prints a line no row expects.
+  def c_driver(includes)
+    body = specs.flat_map do |spec|
+      p = "smlm_#{spec.source.spec}"
+      constants = spec.model.rows(spec.source.constants).map(&:name) +
+                  spec.source.singles
+      layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
+      [*constants.map { c_constant_line(spec, _1, p) },
+       *spec.source.enums.map { c_enum_lines(spec, _1, p) },
+       *layouts.map { c_layout_lines(spec, _1, p) }]
+    end
+    <<~C
+      #include <stdio.h>
+
+      #{includes}
+      #{c_first_helpers.join("\n")}
+      int
+      main(void)
+      {
+      #{body.join.chomp}
+      \treturn (0);
+      }
+    C
+  end
+
+  def c_constant_line(spec, name, p)
+    "\tprintf(\"#{spec.source.spec} constant #{name} %lld\\n\", " \
+      "(long long)#{p.upcase}_#{name.upcase});\n"
+  end
+
+  # For each enumeration a column refers to, a function giving the first
+  # column of a member's row, which is what the model holds in a reference.
+  def c_first_helpers
+    specs.flat_map do |spec|
+      p = "smlm_#{spec.source.spec}"
+      columns = spec.source.enums.flat_map { spec.program[_1.relation].columns }
+      targets = columns.map(&:type).grep(Strata::Domain).map(&:relation)
+      spec.source.enums.select { targets.include?(_1.relation) }.map do |enum|
+        rel = enum.relation
+        first = spec.program[rel].columns.first
+        type = text?(first) ? "const char *" : "long long"
+        <<~C
+          static #{type}
+          first_#{spec.source.spec}_#{rel}(#{p}_#{rel}_t v)
+          {
+          \t#{p}_#{rel}_info_t info;
+
+          \tif (!#{p}_#{rel}_lookup(v, &info))
+          \t\treturn (0);
+          \treturn ((#{type})info.#{first.name});
+          }
+        C
+      end
+    end
+  end
+
+  def c_enum_lines(spec, enum, p)
+    rel = enum.relation
+    low, high, arg = c_key_range(spec, enum, p)
+    fields = spec.program[rel].columns.map do |column|
+      expr = column.name == enum.key ? "k" : "info.#{column.name}"
+      c_field(spec, column, expr)
+    end
+    formats = fields.map(&:first).join(" ")
+    count = "#{p.upcase}_#{rel.upcase}_COUNT"
+    <<~C
+      \tprintf("#{spec.source.spec} count #{rel} %d\\n", #{count});
+      \tfor (long long k = #{low}; k <= #{high}; k++) {
+      \t\t#{p}_#{rel}_info_t info;
+
+      \t\tif (#{p}_#{rel}_lookup(#{arg}, &info))
+      \t\t\tprintf("#{spec.source.spec} #{rel} #{formats}\\n",
+      \t\t\t    #{fields.map(&:last).join(', ')});
+      \t}
+    C
+  end
+
+  # The values a lookup is tried on, and the argument converting one.
+  def c_key_range(spec, enum, p)
+    rel = enum.relation
+    unless enum.key
+      return [0, spec.model.rows(rel).count + 1, "(#{p}_#{rel}_t)k"]
+    end
+
+    case spec.program[rel].find_column(enum.key).type
+    in Strata::Interval[low:, high:] then [low, high, "(#{c_int(low, high)})k"]
+    in :integer
+      keys = spec.model.rows(rel).map { _1.to_h.fetch(enum.key) }
+      [keys.min - 1, keys.max + 1, "(int32_t)k"]
+    end
+  end
+
+  # A printf conversion and its argument for one column. A reference
+  # prints the first column of the row it points to.
+  def c_field(spec, column, expr)
+    case column.type
+    in :string | :symbol then ["#{column.name}=%s", expr]
+    in Strata::Domain[relation:]
+      first = spec.program[relation].columns.first
+      format = text?(first) ? "%s" : "%lld"
+      ["#{column.name}=#{format}",
+       "first_#{spec.source.spec}_#{relation}(#{expr})"]
+    else ["#{column.name}=%lld", "(long long)#{expr}"]
+    end
+  end
+
+  def text?(column) = %i[string symbol].include?(column.type)
+
+  def c_int(low, high)
+    "#{low.negative? ? '' : 'u'}int#{[8, 16, 32, 64].find { high < 2**_1 }}_t"
+  end
+
+  def c_layout_lines(spec, layout, p)
+    s = spec.source.spec
+    name = "#{p.upcase}_#{layout.name.upcase}"
+    fields = spec.model.rows(:field, layout: layout.name).map do |field|
+      macro = "#{name}_#{field.name.upcase}"
+      "\tprintf(\"#{s} field #{layout.name} #{field.name} %d %d\\n\", " \
+        "#{macro}_OFFSET, #{macro}_SIZE);\n"
+    end
+    "\tprintf(\"#{s} layout #{layout.name} %d\\n\", #{name}_SIZE);\n" \
+      "#{fields.join}"
+  end
+
+  # ---- OCaml --------------------------------------------------------------
+
+  def test_ocaml_compiles_and_agrees_with_the_specifications
+    Dir.mktmpdir do |tmp|
+      generate("ocaml", "#{tmp}/gen")
+      units = specs.flat_map do |spec|
+        %w[_types.mli .mli .ml].map { "gen/#{spec.source.spec}#{_1}" }
+      end
+      File.write("#{tmp}/driver.mli", "")
+      File.write("#{tmp}/driver.ml", ocaml_driver)
+      run!("ocamlopt", *OCAML_FLAGS, "-I", "gen", "-o", "driver", *units,
+           "driver.mli", "driver.ml", chdir: tmp)
+      lines = run!("./driver", chdir: tmp).lines(chomp: true).sort
+      assert_equal expected, lines
+    end
+  end
+
+  # A program printing what the modules say, in the lines of `expected`. It
+  # walks each enumeration's list; for one with a key it also checks that
+  # the key's inverse finds each member, and finds exactly the members over
+  # the key's range (one past the stated keys for an unbounded column).
+  def ocaml_driver
+    body = specs.flat_map do |spec|
+      s = spec.source.spec
+      m = s.to_s.capitalize
+      constants = spec.model.rows(spec.source.constants).map(&:name) +
+                  spec.source.singles
+      layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
+      [*constants.map do
+         "  Printf.printf \"#{s} constant #{_1} %d\\n\" #{m}.#{_1};\n"
+       end,
+       *spec.source.enums.map { ocaml_enum_lines(spec, _1, m) },
+       *layouts.map { ocaml_layout_lines(spec, _1, m) }]
+    end
+    "let () =\n#{body.join}  ()\n"
+  end
+
+  def ocaml_enum_lines(spec, enum, m)
+    s = spec.source.spec
+    rel = enum.relation
+    fields = spec.program[rel].columns.map do
+      ocaml_field(spec, _1, "i.#{_1.name}", m)
+    end
+    inverse = ""
+    range = ""
+    if enum.key
+      of_key = "#{m}.#{rel}_of_#{enum.key}"
+      low, high = ocaml_key_range(spec, enum)
+      inverse = "      assert (#{of_key} i.#{enum.key} = Some x);\n"
+      range = "  assert (List.length (List.filter_map #{of_key}\n" \
+              "    (List.init #{high - low + 1} (fun k -> k + (#{low}))))\n" \
+              "    = #{m}.#{rel}_count);\n"
+    end
+    <<~ML
+      \  Printf.printf "#{s} count #{rel} %d\\n" #{m}.#{rel}_count;
+      \  assert (List.length #{m}.#{rel}_list = #{m}.#{rel}_count);
+      #{range.chomp}
+      \  List.iter
+      \    (fun (x : #{m}.#{rel}) ->
+      \      let (i : #{m}.#{rel}_info) = #{m}.#{rel}_info x in
+      #{inverse.chomp}
+      \      Printf.printf "#{s} #{rel} #{fields.map(&:first).join(' ')}\\n"
+      #{fields.map { "        (#{_1.last})" }.join("\n")})
+      \    #{m}.#{rel}_list;
+    ML
+  end
+
+  def ocaml_key_range(spec, enum)
+    rel = enum.relation
+    case spec.program[rel].find_column(enum.key).type
+    in Strata::Interval[low:, high:] then [low, high]
+    in :integer
+      keys = spec.model.rows(rel).map { _1.to_h.fetch(enum.key) }
+      [keys.min - 1, keys.max + 1]
+    end
+  end
+
+  # A format and its argument for one column of i. A reference prints the
+  # first column of the row it points to.
+  def ocaml_field(spec, column, expr, m)
+    case column.type
+    in :string | :symbol then ["#{column.name}=%s", expr]
+    in Strata::Interval[low: 0, high: 1]
+      ["#{column.name}=%d", "Bool.to_int #{expr}"]
+    in Strata::Domain[relation:]
+      first = spec.program[relation].columns.first
+      target = "(#{m}.#{relation}_info #{expr}).#{first.name}"
+      format, arg = ocaml_field(spec, first, target, m)
+      [format.sub(/\A\w+=/, "#{column.name}="), arg]
+    else ["#{column.name}=%d", expr]
+    end
+  end
+
+  def ocaml_layout_lines(spec, layout, m)
+    s = spec.source.spec
+    fields = spec.model.rows(:field, layout: layout.name).map do |field|
+      value = "#{m}.#{layout.name}_#{field.name}"
+      "  Printf.printf \"#{s} field #{layout.name} #{field.name} %d %d\\n\"" \
+        " #{value}.offset #{value}.size;\n"
+    end
+    "  Printf.printf \"#{s} layout #{layout.name} %d\\n\" " \
+      "#{m}.#{layout.name}_size;\n#{fields.join}"
+  end
+
+  # ---- generator-side checks ----------------------------------------------
+
+  # Seeded fault: text the generator would copy into a comment or a string
+  # literal must not be able to end it.
+  def test_refuses_text_that_could_end_a_comment
+    source = Gen::SOURCES.find { _1.spec == :image }
+    stated = File.read(File.join(ROOT, source.path))
+    patched = stated.sub('meaning: "Zero in version 1."',
+                         'meaning: "Zero */ in version 1."')
+    refute_equal stated, patched
+    program = Strata.program(text: patched, name: source.path)
+    error = assert_raises(Gen::Error) { Gen::Reader.read(source, program) }
+    assert_match(/\Afield directory_record flags: /, error.message)
+  end
+end

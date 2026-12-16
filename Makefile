@@ -16,7 +16,7 @@ CMAKE ?= cmake
 CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-compiler check-runtime
+GATE = spec check-gen check-compiler check-runtime
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
@@ -25,15 +25,17 @@ RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep gate soak board check-compiler \
-	check-runtime $(RUNTIME_BUILDS:%=check-runtime-%)
+.PHONY: help check spec spec-deep gen check-gen gate soak board \
+	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%)
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
 	@echo '                           (runtime: plain and sanitizer builds,'
 	@echo '                           spec/<name> for one specification,'
-	@echo '                           tla/<filter> for matching models)'
+	@echo '                           tla/<filter> for matching models,'
+	@echo '                           gen for the table generator)'
 	@echo 'make spec                  every specification and model'
+	@echo 'make gen                   the C and OCaml tables, in $(GEN)'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
 	@echo 'make soak                  long random and fuzz runs'
@@ -63,6 +65,21 @@ check-tla:
 
 check-tla/%:
 	spec/tla/run.sh '$*'
+
+# Generated sources.  tools/gen/gen.rb renders the tables of spec/isa and
+# spec/image for one language into $(GEN)/<language>, a directory it owns.
+# It runs every time (a fraction of a second) and rewrites only files whose
+# text changed, so what builds on them rebuilds only on a real change.  The
+# tests compile and run what it renders.
+GEN = $(BUILD)/gen
+
+gen:
+	$(RUBY) tools/gen/gen.rb c '$(GEN)/c'
+	$(RUBY) tools/gen/gen.rb ocaml '$(GEN)/ocaml'
+
+check-gen:
+	mkdir -p '$(BUILD)/tmp'
+	TMPDIR='$(BUILD)/tmp' $(RUBY) -I tools/strata/lib tools/gen/test_gen.rb
 
 # The compiler (compiler/, a dune project): builds everything and runs its
 # tests, with the build under $(BUILD)/compiler.

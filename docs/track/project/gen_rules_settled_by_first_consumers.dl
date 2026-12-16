@@ -1,0 +1,20 @@
+item(id: :gen_rules_settled_by_first_consumers, title: "tools/gen leaves naming, lookup and flag rules to its first consumers", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Left open by the review of M0.5, to settle when the interpreter (M1.1, M1.2), the assembler
+    (M1.3) and the loader (M2.4) first use the generated tables:
+    a lookup over an enumeration without a key returns bool, a dead failure branch for a value
+    the type already guarantees, and clang -Wcovered-switch-default flags its default (the C
+    warning set is fixed with M0.2);
+    a 0..1 column is rendered as a flag because the specifications write flags so, not because
+    the spec says it is one;
+    OCaml constructor prefixes come from the current clash set, so renaming a form can rename
+    every trailing constructor (Trailing_none becomes None, shadowing option's), and name or
+    keyword collisions are reported by the compilers, not by the generator;
+    layouts read relations and columns whose names are fixed in tables.rb while enumerations
+    are configured in SOURCES, and a field's scalar type reaches the output only as a comment;
+    two runs into one directory at once can race on its temporary files;
+    the refusal of a column type the generator does not render (tables.rb, Reader.type) has no
+    negative test, since no column of today's specifications reaches it.
+    """).
+}

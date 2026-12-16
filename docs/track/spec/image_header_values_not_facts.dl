@@ -1,0 +1,13 @@
+item(id: :image_header_values_not_facts, title: "spec/image lacks the magic, the version and the byte order as facts", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    tools/gen renders the header and directory record layouts (offsets and sizes) from spec/image,
+    but the values the loader (M2.4), the fixtures (M0.6) and the compiler's emitter all need are
+    not facts: the magic bytes SMLM (only in a field's meaning text), the version (major 1; the
+    design names no minor) and little-endian byte order (only a comment). Each would be a constant
+    copied by hand into C and OCaml. Wanted: facts for them, which the generator then emits.
+    Smaller, same pass: section_kind.id is typed integer, so the generated C lookup takes int32_t;
+    the directory record stores the kind as u16. spec/image README, Open finding 9.
+    """).
+  closed(as: :superseded, note: "Merged into container_header_values_unstated, filed by the fixture work for the same gap.").
+}
