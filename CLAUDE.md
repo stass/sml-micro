@@ -246,6 +246,12 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   finding asking only for more detail -> decline; state impl's obligation
   in one sentence. CRITICAL/HIGH = broken contract, invariant or safety
   guarantee. Detail no decision depends on -> cut.
+* **Three homes, each fact in one.** Design (`docs/design/`, one file per
+  subsystem): idea + approach, contracts, guarantees, interfaces, costs.
+  Precise fact parties must agree on (format, layout, table, state
+  machine, refusal list) -> Strata spec only; design names the spec, never
+  restates it. Everything else -> code only (+ its tests). No code or
+  code-like listing in design or gate notes: it drifts out of sync.
 * **Readability is a requirement**: another dev follows purpose, data
   flow, invariants, failure paths w/o reconstructing code or reading
   conversation; review blocks otherwise. Rules:
@@ -596,9 +602,11 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Gate note = short decision record** (~100-300 lines): qs the gate
   settles; options + choice w/ reasons; cases that test the choice
   (counterexamples separating right from plausible-wrong impls); owner
-  qs; links to design sections. Rules live only in the design, never
-  restated in the note. Review answers -> commit msg + records repo, not
-  the note. Accepted -> note frozen as the record of why.
+  qs; links to design sections + specs. Non-normative: the rules live in
+  design / spec / code ("Three homes"); a decided figure in the note is
+  the record of a decision, not its source. Review answers -> commit msg +
+  records repo, not the note. Accepted -> note frozen as the record of
+  why.
 * **Design states the target, present tense.** Edit on design change,
   never to record shipped/pending (-> tracker; scheduling -> plan). Never
   trimmed to match partial impl; stopgap = current impl behind an
