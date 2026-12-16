@@ -2,6 +2,8 @@ item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge
   tag(name: :hypothesis).
   idea(name: :immediate_cost_two_instructions, claim: "With the cost a constant of each generated step, the fuel check is two instructions per step (subtract and branch to one shared slow path) in the -O2 disassembly and under 20% of the cycles of the sum-down loop on the E8; bench/fuel_overhead settles it",
        verdict: :untested, evidence: "").
+  idea(name: :unit_load_is_one_instruction, claim: "G1's byte-wise load of a 16-bit code unit compiles to one 16-bit load on the M55; the dispatch loop's disassembly and bench/fuel_overhead settle it",
+       verdict: :untested, evidence: "").
   body(text: """
     records:studies/2026-12-16-fuel-accounting.md@e6a4038: Chez Scheme and BEAM keep the count in a register and check it with one subtract
     and one branch (Chez s/arm32.ss, BEAM jit/arm/instr_common.cpp). Reading a step's cost from

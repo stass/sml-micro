@@ -6,5 +6,7 @@ item(id: :m1_test_byte_object_stopgap, title: "Replace M1's one test byte object
     their layout.
     Bound to one process at its start and not written while it lives; the replacement keeps a
     per-process lookup that gives only initialized bytes the process was given.
+    G1 round-2 fixes: the object is readable for its whole count, not written, and overlaps no
+    writable storage.
     """).
 }

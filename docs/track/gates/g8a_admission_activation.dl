@@ -25,5 +25,8 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     (entry), entry_frame_exceeds_stack, entry_arguments_exceed_frame; their place among class-table
     and schema rules; schema validated before n is taken; scoped-import counts from the import ABI the
     loader resolves.
+    From G1's round-2 fixes: entry_function_missing (renamed from function_id_out_of_range for the
+    start); the catalog rule; where an app's admitted-code value lives and that it outlives its
+    processes.
     """).
 }

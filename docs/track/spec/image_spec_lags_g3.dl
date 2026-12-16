@@ -12,5 +12,7 @@ item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and cod
     part precedes M1.
     From G3's round-2 fixes: class admission order and the entry-ID rule; with the root-map section,
     the key and bound of each kind of map.
+    From G1's round-2 fixes: sections are bytes, so M1.1 builds the byte-count halves of the two size
+    rules; the function functions_do_not_tile names is a fact of the rule.
     """).
 }

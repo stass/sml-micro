@@ -22,5 +22,8 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     invariant of bytes values, and the run-time test stays.
     From G1's second revision: a view of a loaned or driver-filled buffer reads no more than the
     extent lent.
+    From G1's round-2 fixes (sent to the G9 revision): state the storage test per load in section 7
+    Two bounds and the note, with vectors for 40, 24 and 12 bits over four bytes; section 7 cites
+    section 6 for a view lies inside its owner, which section 6 does not say.
     """).
 }

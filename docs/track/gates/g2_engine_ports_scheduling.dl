@@ -62,5 +62,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     From G3's round-2 fixes: the design keeps full stack clearing at every start; zero_to_high_water
     holds only if its bound covers words left by an interrupted start and fresh arena storage, tested
     by ending a start after each clearing step. The mark-removal bound counts process lifetimes.
+    From G1's round-2 fixes: a zero-quantum call is Ask inside the pass that pays, never a pass of
+    its own (replaces the hand-out after a yield); process storage is not reused before discard; the
+    mark count is a configuration value; B and total-work measurements include a cheap-yield loop.
     """).
 }

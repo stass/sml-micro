@@ -6,5 +6,7 @@ item(id: :plan_wording_after_g3, title: "Plan items need rewording after G3", se
     input, the window ABI, first-order scalar compiler tests in M4, region cases in M6, the
     callback in M9b.2.
     Round-2 fixes: the note's Plan wording list adds M8 and the E7 fixture of M9b.2.
+    From G1's round-2 fixes: M4.2 holds the two call-family rules with forbidden samples; M4.7 is
+    integration and the command line.
     """).
 }

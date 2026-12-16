@@ -2,7 +2,7 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
   serves(criterion: "gates before M1").
   tag(name: :gate).
   tag(name: :question).
-  asks(question: "The G1 note (docs/gates/g1-execution-contract.md) is revised a second time, after its external review and in line with G2 and G3, and is ready for your review. It has no questions. Four new decisions for your eye, beside the two you accepted: the role (test or app) is the caller's and no image states it; M1.1 builds admission of a function table (G3's function order and tiling), which G3's plan wording had put at M4.7; the call family's facts enter spec/isa with M4.2, not in the alignment pass before M1, since a row enters the table with its step; the storage loans (admitted code borrows storage not written while used) are host and test obligations that nothing checks").
+  asks(question: "The G1 note (docs/gates/g1-execution-contract.md) answers its second external review (records:reviews/2026-12-16-gpt-6.3-astra-g1-round2.md@2db4690, ready after the listed fixes) and is ready for your review. It has no questions. Nine decisions for your eye: (1, 2) the two you accepted, the first completed by: an instruction's admission rules land in the same change as its row and step; (3) the role (test or app) is the caller's, no image states it, and a catalog entry stands for admission as an app only; (4) M1.1 builds admission of a function table with G3's three form rules in full, on bytes; (5) the call family's facts and its two admission rules enter with M4.2; (6) the storage loans are host and test obligations nothing checks, now covering a process's storage between calls; (7) the code and data sections are read as bytes through one load function each, so no alignment or host byte order matters, and the cost on the target is measured; (8) the spec derives a process's run once and applies a schedule to it, checked on the C code by M1's Specification runs test; (9) entry_function_missing is the start's own refusal").
   body(text: """
     Gate G1 of the plan, before M1. Settles an outcome for every program and schedule (halt, yield,
     fault, quantum too small, unsupported), host grants and resumed turns, the complete prefix
@@ -37,5 +37,10 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     code section) borrowing storage that is not written while used; refusals are rows, proved on
     tools/strata with a scratch rewrite of isa.dl; nine admission rules; the start applies G3's
     entry-frame rule.
+    Round-2 fixes: a process's storage is its own from start to discard, an opaque type; an
+    instruction is executable only in the change holding its row, step and admission rules; GET8
+    tests one load each; the run is derived once and a schedule applied to it (cut 6). Handed: H3
+    plan wording to G3 and the plan, H4 section 7 to G9, M7 catalog to M2.4 and G8a. Declined: a
+    bump-offset column (zero at every point of the slice).
     """).
 }

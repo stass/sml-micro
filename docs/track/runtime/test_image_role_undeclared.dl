@@ -6,5 +6,7 @@ item(id: :test_image_role_undeclared, title: "Nothing at image level says an ima
     G8a decides where an image states its role.
     Second G1 revision: the role is never read from an image; it is host policy; smlm_verify takes
     it as an argument or admits as an app only.
+    G1 round-2 fixes: a catalog entry comes only from app-role verification, or the role is recorded
+    in the entry and compared.
     """).
 }

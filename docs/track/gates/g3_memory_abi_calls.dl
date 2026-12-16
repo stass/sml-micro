@@ -37,5 +37,8 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     class's entry function has no closure parameter (an adapter where it is also a value); scoped
     spans derived from slot A and the import row's counts; a scope is the one holder of its
     resource; a close commits or faults with nothing changed.
+    From G1's round-2 fixes: the call-family admission rules land at M4.2 (G3's plan wording gives
+    M4.7 the five rules); define which function functions_do_not_tile names; section 10's names a PC
+    sentence; sections are read as bytes.
     """).
 }
