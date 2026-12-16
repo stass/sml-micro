@@ -236,6 +236,13 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   design subagent (`high`; `xhigh` complicated/critical; `max`
   exceptional), then Astra review (read-only, explicit security pass);
   CRITICAL + HIGH fixed before impl.
+* **Design level, not impl detail.** Design + gate notes state contracts,
+  invariants, ownership, failure paths, interfaces between gates, stated
+  costs. No code-like listings, step-by-step algorithms, field widths no
+  spec needs, figures impl settles: details settled during impl. Review
+  finding asking only for more detail -> decline; state impl's obligation
+  in one sentence. CRITICAL/HIGH = broken contract, invariant or safety
+  guarantee. Detail no decision depends on -> cut.
 * **Readability is a requirement**: another dev follows purpose, data
   flow, invariants, failure paths w/o reconstructing code or reading
   conversation; review blocks otherwise. Rules:
