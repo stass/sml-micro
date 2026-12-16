@@ -481,8 +481,8 @@ bitmap(ctor: c, index: k, bits: b) if
   bitmap_length(ctor: c, n: n), bitmap_index(n: k), k < n,
   b = sum(x) { ref_bit(ctor: c, index: k, bit: x) }.
 
-# Section 12, Messages: "A message whose representation holds no reference
-# (section 6) is received into slots and allocates nothing." A type is
+# Section 12, "Costs": a message whose representation holds no reference
+# (section 6) is received without allocation. A type is
 # scalar-only when its representation has no reference slot. A boxed
 # datatype is a reference, so it is not scalar-only whatever its payload
 # holds.

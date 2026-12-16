@@ -18,7 +18,7 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 - Steps 1 to 7 of "Representation of datatypes" and the ten rows of its table.
 - From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, references, views and `unit`, and which reference slots may be null.
 - From "Object layout": one header word, four-byte words, and the payload words and reference bitmap words of each constructor of a boxed datatype, with the limits of 256 payload words and eight bitmap words.
-- From section 12, "Messages": the property scalar-only ("a message whose representation holds no reference"), which decides whether a message is received without allocation.
+- From section 12, "Costs": the property scalar-only (a message whose representation holds no reference), which decides whether a message is received without allocation.
 
 ## What is abstracted away
 
@@ -99,7 +99,7 @@ Results:
 | Step 7: constructors numbered from zero in declaration order; the number is the tag, the value or the shape tag | `constructor.ord`, `tag` and its keys; `forbid constructor_order` |
 | Object layout: header, payload words, 256 words | `box`, `bound(:object_payload_words)`, `forbid object_too_large` |
 | Object layout: one bitmap bit for each payload word, 32 to a bitmap word, at most eight words | `box_ref`, `bitmap_length`, `bitmap`, `bound(:bitmap_word_bits)`, `bound(:bitmap_words)`, `forbid bitmap_too_long` |
-| Section 12, Messages: no reference in the representation, no allocation | `scalar_only` |
+| Section 12, Costs: no reference in the representation, no allocation | `scalar_only` |
 
 Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order`, `malformed_option` and `infinite_type`, by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
 

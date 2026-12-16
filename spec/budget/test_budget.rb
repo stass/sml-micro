@@ -441,7 +441,7 @@ class BudgetTest < Minitest::Test
     assert_equal 22.2, (total.to_f / KIB).round(1)
   end
 
-  # --- The manifest example of design section 12 ----------------------------
+  # --- The reference manifest example ---------------------------------------
 
   def test_manifest_example_ledger
     # The 1,024-byte worker space less the 4-byte reservation: 1,020.

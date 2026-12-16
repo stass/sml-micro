@@ -122,9 +122,9 @@ What is claimed about dividing fuel is three properties.
 | Bulk movement, zero fill and padding scan | 2 + ⌈bytes / 8⌉ per chunk, on the length of the chunk in bytes, rounded up: 2 for an empty chunk and 10 for a full one. The chunks of an operation are 512 bits long counted from its first bit, the last one shorter, whatever the grant, the alignment or the helper used (section 7). A chunk is one unit. |
 | Send, receive, spawn, registering | 2 + ceil(bytes / 32) for the whole atomic step, at most 10. The bytes are those of the item for a step that takes one, a receive or the start step of a process, and those of the largest message of the type for a step that writes one (section 12). A receive step that removes a canceled marker, waits or times out costs 1. |
 | Collection | 1 + ceil(words / 2) per step of at most 16 words. 1 + entries for up to 8 roots. Copying and scanning are charged separately. |
-| Clearing a frame stack | As a collection step: 1 + ceil(words / 2) per step of at most 16 words (section 12) |
-| Cleanup of an ended process | 1 + slots visited, per step of at most 8 slots (section 12) |
-| Mandatory tranche | Ending the holder of a due scope, and removing one mark: fixed costs that the gate defining the mark states, each covering the port call that moves the alarm when it removes a scope. Removing a region mark costs 1. Ending the processes of a halted app: 1 + slots visited, per tranche of at most 8 slots (section 12). |
+| Clearing a frame stack | As a collection step: 1 + ceil(words / 2) per step of at most 16 words |
+| Cleanup of an ended process | 1 + slots visited, per step of at most 8 slots |
+| Mandatory tranche | Ending the holder of a due scope, and removing one mark: fixed costs that the gate defining the mark states, each covering the port call that moves the alarm when it removes a scope. Removing a region mark costs 1. Ending the processes of a halted app: 1 + slots visited, per tranche of at most 8 slots. |
 | Native import | 4 for the crossing plus a declared step of at most 12 |
 
 The complete profile is the intended final state of the table in `spec/isa` (section 18), which today covers the bring-up slice with one cost per opcode. Completed, it gives the charge of every success, failure and resumption path of every operation, and a cost profile number identifies all of it. The number is stored in the image. Every cost profile names R, its cycles per fuel, and obeys the cost floor of "Engine loop".

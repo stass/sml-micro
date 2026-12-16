@@ -1,7 +1,7 @@
-# The manifest example of design section 12 "Manifest": app sensor with a
+# The reference manifest example (section 12 "Manifest"): app sensor with a
 # parser started at admission, a spawned worker class of two slots and the
-# route samples. A key the example leaves out has the default the design
-# states (worker: memory normal, registrations 0, on_exit stop; parser:
+# route samples. A key the example leaves out has the default this
+# specification states (worker: memory normal, registrations 0, on_exit stop; parser:
 # slots 1). The worker does not restart and has no heartbeat, so it has no
 # restart_bound and no heartbeat row. A second app, logger, receives the
 # route. Every broken case of test_budget.rb is this file with one edit.

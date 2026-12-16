@@ -1,6 +1,6 @@
 # Budget
 
-The memory ledger and the configuration checks of one firmware build, from the [design](../../docs/design/README.md): section 12 ("Messages", "Routes between apps", "Sealed blocks", "Manifest", "Failure and supervision"), section 13 ("Imports", "Scoped resources", "Requests and transfers"), section 14 ("C11 interface", paragraph "Memory classes", and "Boot and update") and section 16 ("RAM", "Planning report"). The facts are a board description, the engine configuration, the structure sizes of the C build, the app manifests, the host policy and the message schemas of the images. The rules derive every line of the ledger, and the declarations and constraints reject a configuration that cannot work. `smlmc plan` and build-time admission are meant to run it.
+The memory ledger and the configuration checks of one firmware build, from the [design](../../docs/design/README.md): section 12 ("Messages", "Arrival order", "Routes between apps", "Manifest", "Failure and supervision"), which names this specification as the owner of the manifest format, the framing and the admission checks of a class,, section 13 ("Imports", "Scoped resources", "Requests and transfers"), section 14 ("C11 interface", paragraph "Memory classes", and "Boot and update") and section 16 ("RAM", "Planning report"). The facts are a board description, the engine configuration, the structure sizes of the C build, the app manifests, the host policy and the message schemas of the images. The rules derive every line of the ledger, and the declarations and constraints reject a configuration that cannot work. `smlmc plan` and build-time admission are meant to run it.
 
 ```sh
 ruby -I tools/strata/lib spec/budget/test_budget.rb
@@ -13,7 +13,7 @@ ruby -I tools/strata/lib spec/budget/test_budget.rb
 | `budget.dl` | The specification: vocabulary, fact declarations, ledger rules and constraints. |
 | `cases/demo_four_apps.dl` | The illustration of section 16 "RAM": four apps of two processes in 128 KiB. |
 | `cases/single_process.dl` | The one-process app with a 16 KiB heap pair of section 16, "Sensitivity". |
-| `cases/manifest_example.dl` | The manifest example of section 12 with its defaults applied, and a second app that receives its route. |
+| `cases/manifest_example.dl` | The reference manifest example, with its defaults applied, and a second app that receives its route. |
 | `test_budget.rb` | The table `BROKEN`: 31 broken configurations, each `manifest_example.dl` with one edit (two steps in five cases, where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 34 cases, the ledger rows of the three clean ones, and that every constraint has a case in which its finding is the only one, named after its label. |
 
 ## Fact schema
