@@ -1,0 +1,13 @@
+item(id: :enum_width_at_c_boundary, title: "Enumeration types in the public C interface may change width with -fshort-enums", severity: :low) {
+  tag(name: :design).
+  needs(on: :g2_engine_ports_scheduling).
+  body(text: """
+    smlm_err is a return type and smlm_memory_class a member of smlm_arena_t. The size of an
+    enumeration type is implementation-defined; a firmware built with -fshort-enums (reportedly
+    the default of some bare-metal Arm toolchains: unverified, check the toolchain's
+    documentation) and a runtime built without it would disagree on the layout of smlm_arena_t.
+    Options: fixed-width members and returns (uint32_t) with the enumeration constants kept for
+    names, or a stated build requirement checked by a _Static_assert on sizeof. Gate G2 settles
+    the arena descriptor and the port build.
+    """).
+}

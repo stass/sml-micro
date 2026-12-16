@@ -1,0 +1,12 @@
+item(id: :clang_tidy_no_recursion_unwired, title: "clang-tidy misc-no-recursion is not yet part of the runtime build", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    docs/style.md (Checks) and docs/c-style.md require clang-tidy's misc-no-recursion over the
+    runtime in make gate. The runtime has no function that calls another yet, so nothing is lost
+    today. Wiring it means the CMake C_CLANG_TIDY property on the runtime library, warnings as
+    errors, a seeded recursive function that the check must reject, and clang-tidy in the plan's
+    toolchain table. On the macOS development host clang-tidy comes with Homebrew's keg-only
+    llvm and is not on PATH, so the build must be told where it is. Due before the interpreter
+    loop (M1.2).
+    """).
+}

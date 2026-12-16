@@ -1,0 +1,11 @@
+item(id: :runtime_32bit_host_build, title: "make gate has no 32-bit host build of the runtime on Linux", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Plan section 2 puts a 32-bit host build in the gate on Linux, because size_t, pointers and
+    long differ between the 64-bit hosts and the 32-bit Cortex-M55. The runtime's Makefile builds
+    are plain and sanitize, both native. Add a Linux-only third build (-m32, with the 32-bit
+    sanitizer runtime if the distribution has one) to RUNTIME_BUILDS. It could not be written
+    and tested on the macOS host where the skeleton was built; it is due before the first code
+    whose behavior depends on word size (M1.1 decoder).
+    """).
+}

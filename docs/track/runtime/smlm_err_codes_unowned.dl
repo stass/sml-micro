@@ -1,0 +1,11 @@
+item(id: :smlm_err_codes_unowned, title: "No design text or gate owns the codes of smlm_err", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design section 14 returns smlm_err from five calls but names no code, and no gate in section
+    20 lists the error codes among what it settles. runtime/include/smlmicro.h defines SMLM_OK
+    (0) and SMLM_ERR_UNSUPPORTED, the explicit error CLAUDE.md requires for a call the build does
+    not offer; the stub calls return it. Section 14 should name the codes, or state the rule by
+    which each subsystem adds its own (with the item that first reports it), so the public
+    enumeration does not grow without a design.
+    """).
+}

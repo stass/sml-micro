@@ -1,0 +1,13 @@
+item(id: :c_toolchain_minimum_versions, title: "The plan names no minimum versions for clang, gcc and Ninja", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    CLAUDE.md asks for a minimum version per tool in the plan's toolchain table, with its reason,
+    checked by the build. The runtime build checks CMake (3.20, for ctest --test-dir) and that
+    the C compiler is clang or gcc, the two the warning set is written for. It checks no compiler
+    version. Known constraints: __attribute__((musttail)), which docs/c-style.md requires for
+    recursion, arrived in gcc 15 and in clang 13 (from memory, unverified);
+    -Wmissing-variable-declarations arrived in gcc 14 (unverified). Verified here only with Apple
+    clang 21 and gcc 16.2. Settle with the first use of musttail (M1.2) from the compilers'
+    release notes.
+    """).
+}

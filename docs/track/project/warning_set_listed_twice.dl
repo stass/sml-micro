@@ -1,0 +1,10 @@
+item(id: :warning_set_listed_twice, title: "The C warning set is written both in docs/c-style.md and in runtime/cmake/warnings.cmake", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    docs/c-style.md "Compiler warnings" lists the flags (the guide said the set is listed there)
+    and runtime/cmake/warnings.cmake applies them; the two match but change together. Option:
+    the guide keeps the policy, the reasons and the not-enabled list and names warnings.cmake as
+    the set, with each non-obvious reason as a comment beside its flag there. The owner decides
+    whether the guide must carry the list itself.
+    """).
+}

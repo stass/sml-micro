@@ -18,6 +18,16 @@ M0 in progress (repo + skeletons). Today:
   Alcotest + QCheck (fixed seed); `test/smlmc.t` = cram golden of binary
   (stderr, exit status). `lib/{syntax,...}` dirs arrive w/ their
   first module.
+* `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
+  (gate-owned types incomplete, comment names gate); `src/` RT
+  (freestanding; `defs.h` private defs; calls w/ `smlm_err` return
+  `SMLM_ERR_UNSUPPORTED`, the rest undefined); `cmake/warnings.cmake` =
+  the warning set (c-style "Compiler warnings"); `test/` hosted:
+  `unit.{h,c}` runner, each `test_*.c` = one executable + CTest test
+  (globbed), `header_alone.c` (header compiles alone, RT flags),
+  `link_check.rb` (link rules `static_state`, `unprefixed_global` +
+  `link_seeds/` breaking one each), `expect_compile_error.cmake` +
+  `compile_seeds/` (negative compile tests).
 
 * `docs/design.md` design (~1,800 lines: read by section, `grep -n '^## '`).
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
@@ -59,6 +69,11 @@ Run from repo root.
   --build-dir $BUILD/compiler @default @runtest`; binary
   `$BUILD/compiler/default/bin/smlmc.exe`. Needs opam env: `eval $(opam
   env)` first, or `DUNE='opam exec -- dune'`.
+* RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
+  + link check) + `sanitize` (ASan + UBSan, strict options set in
+  `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make
+  check-runtime-plain`; one case: `DIR/runtime/plain/test/test_interface
+  CASE`; other compiler: `CC=gcc-16` on a fresh build dir.
 * Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
 * External review: CLAUDE.md "External review" command; background,
   `< /dev/null`, log outside tree; ~15-40 min at `max`.
@@ -84,6 +99,17 @@ Run from repo root.
   (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
 * `dune` w/o `--build-dir` writes `compiler/_build` in tree (ignored, but
   wrong place): go through `make check C=compiler`.
+* Symbol checks on Mach-O: `nm` letters lie (zero-init global = `S`,
+  same as const tables); read sections from `objdump -t`. Columns shared
+  by GNU (ELF) + LLVM (ELF, Mach-O) objdump; GNU objdump on Mach-O
+  differs -> `link_check.rb` refuses it. ELF thread-locals have no `O`
+  kind. Sanitizer builds add writable data: link check runs on `plain`
+  only. macOS ASan has no LeakSanitizer.
+* RT flags (`SMLM_FREESTANDING`) hide libc headers (`-nostdlibinc`; gcc
+  `-nostdinc` + its own include dir): `-ffreestanding` alone does not.
+* `runtime/` CMake builds tests only w/ `SMLM_HOST_TESTS=ON` (Makefile
+  sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
+  them).
 
 ## Playbooks
 

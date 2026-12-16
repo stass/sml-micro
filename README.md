@@ -45,6 +45,7 @@ The compiler builds with dune and the OCaml packages of an opam switch
 ```sh
 make help                 # the targets
 make check C=compiler     # the compiler's build and tests
+make check C=runtime      # the C runtime, plain and with sanitizers
 make check C=spec/isa     # one component, specification or model
 make spec                 # every specification and model
 make gate                 # every suite, once before each commit

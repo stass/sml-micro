@@ -1,0 +1,21 @@
+item(id: :runtime_link_rules_incomplete, title: "Three gaps in the checks of the runtime's link rules", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The runtime build checks on the host: no mutable static-storage object (link_check.rb rule
+    static_state, over every defined symbol, by section name per object format), every global
+    under smlm_ (rule unprefixed_global), and no C library header (the runtime's flags hide
+    them; negative compile test freestanding_refuses_libc_header). Each is proven by a seed.
+    Gaps: (1) a libc function declared by hand still links on a host; a check over the archive's
+    undefined symbols, allowing only the runtime's own, memcpy, memmove, memset, memcmp and the
+    compiler runtime's, would catch it, and the compiler runtime's names differ per target
+    (__aeabi_* on Arm, ___stack_chk_fail where the stack protector is on), so the allow-list
+    belongs with the first target build; (2) the target link does not yet assert empty .data,
+    .bss and thread-local sections in its linker script; (3) the host check reads symbols and
+    judges sections by name, so it misses a writable datum without a symbol, an object that a
+    section attribute places in a writable section with a read-only name (".rodata.state"), and
+    an unprefixed absolute symbol (assembly only); the target link's assertion on the sections
+    themselves, or a source check rejecting section attributes and _Thread_local in
+    runtime/src, would close it. All three fit plan item M2.6, which writes the first linker
+    script.
+    """).
+}

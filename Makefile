@@ -12,15 +12,26 @@ RUBY ?= ruby
 # dune and the OCaml libraries come from the opam switch: run eval $(opam env)
 # first, or pass DUNE='opam exec -- dune'.
 DUNE ?= dune
+CMAKE ?= cmake
+CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-compiler
+GATE = spec check-compiler check-runtime
 
-.PHONY: help check spec spec-deep gate soak board check-compiler
+# The runtime's host builds, one CMake build directory each.
+RUNTIME_BUILDS = plain sanitize
+RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+	'-DSMLM_RUBY:STRING=$(RUBY)'
+RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
+
+.DELETE_ON_ERROR:
+.PHONY: help check spec spec-deep gate soak board check-compiler \
+	check-runtime $(RUNTIME_BUILDS:%=check-runtime-%)
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
-	@echo '                           (spec/<name> for one specification,'
+	@echo '                           (runtime: plain and sanitizer builds,'
+	@echo '                           spec/<name> for one specification,'
 	@echo '                           tla/<filter> for matching models)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
@@ -61,6 +72,15 @@ check-compiler:
 	  @default @runtest
 
 gate: $(GATE)
+
+check-runtime: $(RUNTIME_BUILDS:%=check-runtime-%)
+
+$(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/$*' -G Ninja \
+	    -DSMLM_HOST_TESTS=ON $(RUNTIME_FLAGS_$*)
+	$(CMAKE) --build '$(BUILD)/runtime/$*'
+	$(CTEST) --test-dir '$(BUILD)/runtime/$*' --output-on-failure \
+	    --no-tests=error --timeout 120
 
 soak:
 	@echo 'make soak: no soak suite exists yet' >&2; exit 2

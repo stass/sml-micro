@@ -1,0 +1,14 @@
+item(id: :arena_descriptor_members, title: "The design names smlm_arena_t but not its members", severity: :low) {
+  tag(name: :design).
+  needs(on: :g2_engine_ports_scheduling).
+  body(text: """
+    Design section 14 passes `const smlm_arena_t arenas[]` with a separate count to smlm_init and
+    says the host supplies one arena per memory class, but fixes no members. C requires a
+    complete element type for an array parameter (clang and gcc both reject an incomplete one),
+    so runtime/include/smlmicro.h defines the least an arena needs: base, bytes and
+    memory_class (a tag, because count lets a host supply fewer arenas than there are classes,
+    for example none of class dma on the simulator). The memory class enumeration starts at 1
+    so that a zeroed descriptor names no class. Gate G2, which settles arena placement and
+    alignment, confirms these members or replaces them, and writes them into section 14.
+    """).
+}

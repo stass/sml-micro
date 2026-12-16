@@ -47,7 +47,7 @@ smlmicro/
 | Compiler | OCaml 5, dune, Menhir, Alcotest, QCheck | Compiler contributors |
 | Specifications and tracker | Ruby 3.2 or later. Strata and strata-track are carried in `tools/strata/` and `tools/strata-track/`, each with an `ORIGIN.md` | Every build from a checkout, and every work session |
 | Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
-| Runtime | C11, CMake and Ninja, clang or gcc on the host with ASan and UBSan, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
+| Runtime | C11, CMake 3.20 or later (for `ctest --test-dir`) and Ninja, clang or gcc on the host with ASan and UBSan, the toolchain's `objdump` for the runtime's link check, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
 | Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 

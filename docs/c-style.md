@@ -89,7 +89,7 @@ struct smlm_img_off {
 ```
 
 * Unused parameters + locals: `SMLM_UNUSED` (RT's private definitions
-  header); no `(void)arg;` casts.
+  header `runtime/src/defs.h`); no `(void)arg;` casts.
 
 ## Functions and control flow
 
@@ -222,8 +222,38 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
 
 ## Compiler warnings
 
-Warnings = errors, RT + hosted + generated C. Warning set fixed w/ the
-first C build (M0.2) and listed here.
+Warnings = errors, RT + hosted + generated C: one set, applied by
+`runtime/cmake/warnings.cmake` (build refuses compilers other than clang +
+gcc).
+
+* Both: `-Werror -Wall -Wextra -Wpedantic -Walloca -Wcast-qual
+  -Wconversion -Wdeclaration-after-statement -Wformat=2
+  -Wmissing-prototypes -Wmissing-variable-declarations -Wnested-externs
+  -Wold-style-definition -Wpointer-arith -Wredundant-decls -Wshadow
+  -Wstrict-prototypes -Wswitch-enum -Wundef -Wvla -Wwrite-strings`.
+* clang: `-Wcast-align`. gcc: `-Wcast-align=strict -Wduplicated-branches
+  -Wduplicated-cond -Wlogical-op -Wshift-overflow=2` (clang has none of
+  them; `-Wcast-align=strict` = gcc's spelling of clang's check).
+* Why the less obvious: `-Wconversion` (sign conversions too) = 32-bit
+  target vs 64-bit hosts; `-Wswitch-enum` = new enumerator revisits every
+  switch, `default` or not; `-Walloca`, `-Wvla` = static stack bound;
+  `-Wdeclaration-after-statement`, `-Wnested-externs` = rules above.
+
+Not enabled:
+
+* clang `-Weverything`: mixes contradictory + purely stylistic warnings;
+  set stays explicit.
+* clang `-Wimplicit-fallthrough`: rejects the `/* FALLTHROUGH */` comment
+  this guide requires; gcc's (in `-Wextra`) accepts it.
+* clang `-Wcovered-switch-default`: a `default` in a covered switch
+  catches out-of-range values from untrusted input.
+* `-Wpadded`: padding is normal; layouts that matter are pinned by
+  `_Static_assert()`.
+* `-Wnull-dereference`: result depends on optimization level; false
+  positives.
+* `-Wdouble-promotion`, `-Wfloat-equal`: RT has no floating point.
+* `-Wframe-larger-than=`, `-Wstack-usage=`: limit comes w/ the static
+  stack bound of the first port.
 
 ## Arm assembly
 
