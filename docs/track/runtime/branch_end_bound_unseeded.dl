@@ -1,0 +1,15 @@
+item(id: :branch_end_bound_unseeded, title: "No test fails when admission's end bound on a branch target is dropped", severity: :low) {
+  tag(name: :security).
+  body(text: """
+    runtime/src/admission.c branch_lands() checks a branch target against the function's end
+    before map_has() reads the map of instruction starts at it. A target that wraps below zero
+    (test_admission test_branch_below_zero) is about 2^32, so with the end bound removed map_has()
+    reads about 2^29 bytes past the scratch map. Seeded on the tree of the branch_target_one_definition
+    change: both the plain and the ASan build still pass every test, because the far read lands
+    in memory ASan does not poison and happens to read a zero bit, so the verdict is unchanged.
+    The bound is right today; nothing proves a later edit keeps it. Options: map_has() takes the
+    count of units and refuses a PC at or past it (the bound becomes part of the one reader of the
+    map, a test of one comparison per branch at admission only), or a test hook that makes the
+    read observable. Review of the branch_target_one_definition change (Low 1).
+    """).
+}

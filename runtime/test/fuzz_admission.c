@@ -26,7 +26,7 @@
  *   schedule in as few calls as its yields allow, spends exactly that and
  *   stops in the same state, slots included.  The scheduled process runs
  *   the code admitted with advances, so with block charging on, and the
- *   second the code admitted without them, so the listing alone: the two
+ *   second the code admitted without them, so the per-step path alone: the two
  *   modes must agree.  The scheduled process runs under each dispatch
  *   strategy in turn (design section 9, "Dispatch strategies"), and each
  *   must agree with the reference.
@@ -94,11 +94,11 @@ static void	 observe(const smlm_process_t *process, fuzz_state_t *state);
 static smlm_fuel_t quantum(const fuzz_schedule_t *schedule, uint32_t call);
 static void	 release(fuzz_process_t *p);
 static void	 require(bool holds, const char *broken);
-static void	 run(const smlm_code_t *charged, const smlm_code_t *listed,
+static void	 run(const smlm_code_t *charged, const smlm_code_t *per_step,
     const bool *starts, const fuzz_schedule_t *schedule,
     const smlm_test_object_t *object, smlm_fuzz_report_t *report);
 static void	 run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
-    const smlm_code_t *listed, const bool *starts,
+    const smlm_code_t *per_step, const bool *starts,
     const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
     smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
@@ -353,7 +353,7 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 
 /* Runs the admitted code under each dispatch strategy (run_under). */
 static void
-run(const smlm_code_t *charged, const smlm_code_t *listed,
+run(const smlm_code_t *charged, const smlm_code_t *per_step,
     const bool *starts, const fuzz_schedule_t *schedule,
     const smlm_test_object_t *object, smlm_fuzz_report_t *report)
 {
@@ -365,7 +365,7 @@ run(const smlm_code_t *charged, const smlm_code_t *listed,
 	size_t i;
 
 	for (i = 0; i < sizeof(strategies) / sizeof(strategies[0]); i++)
-		run_under(strategies[i], charged, listed, starts, schedule,
+		run_under(strategies[i], charged, per_step, starts, schedule,
 		    object, report);
 }
 
@@ -377,7 +377,7 @@ run(const smlm_code_t *charged, const smlm_code_t *listed,
  */
 static void
 run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
-    const smlm_code_t *listed, const bool *starts,
+    const smlm_code_t *per_step, const bool *starts,
     const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
     smlm_fuzz_report_t *report)
 {
@@ -388,7 +388,7 @@ run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
 	uint32_t spent, words;
 	bool has_entry;
 
-	has_entry = smlm_code_function(listed, smlm_function_id(0), &entry);
+	has_entry = smlm_code_function(per_step, smlm_function_id(0), &entry);
 	/* With no function 0 the start refuses before it looks at the stack. */
 	words = has_entry ? entry.last_slot.raw + 1 : 1;
 	report->start = lend(&scheduled, charged, object, words);
@@ -398,7 +398,7 @@ run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
 		release(&scheduled);
 		return;
 	}
-	require(lend(&reference, listed, object, words) == SMLM_STARTED,
+	require(lend(&reference, per_step, object, words) == SMLM_STARTED,
 	    "a second start of the same code was refused");
 
 	spent = run_scheduled(dispatch, charged, &entry, starts,

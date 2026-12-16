@@ -64,34 +64,41 @@ M0 in progress (repo + skeletons). Today:
   word -> opcode field, A, B, `word_at`; admission's `decode()` and the
   interpreter's; instruction ends at `word_at` + form units; never decode
   A/B elsewhere; precondition: `smlm_word_at(code, pc)` < units, which
-  admission checks first); `interp.{h,c}` + `steps.h` = process
+  admission checks first) + the one branch-target calculation
+  `smlm_branch_target` (+ `smlm_branch_delta`; admission's `decode()`
+  stores it, `branch_lands()` bounds it to the function; `JNZ`/`JMP`
+  steps jump there unchecked; never sign-extend a delta elsewhere);
+  `interp.{h,c}` + `steps.h` = process
   (`smlm_process_t`, complete only in `steps.h` + `interp.c`, in
   caller's `smlm_process_storage_t` + a
   stack of `uint32_t` words) + M1 start `smlm_process_start` (refusals
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
   `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
-  + per-step loop `smlm_interpret` (process + `smlm_fuel_t` quantum ->
+  + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
   `smlm_call_t`: result, its payload, fuel left, fuel work `work`
   (counted only w/ `SMLM_COUNT_FUEL_WORK`, which CMake sets on the host
   test build; zero elsewhere); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
   only runtime source but `admission.c` that may name an opcode) = one
-  `step_<mnemonic>(mode, r, o)` per instruction = all its meaning
-  (charge, check, commit), takes a constant `smlm_mode_t` (off =
-  listing through check points, listing, paid run), ends w/
+  `step_<mnemonic>(payment, r, o)` per instruction = all its meaning
+  (charge, check, commit), takes a constant `smlm_payment_t`
+  (`SMLM_PER_STEP` = the per-step path: off switch + a run that does
+  not fit, runs to the end of the call, meets no check point;
+  `SMLM_PAID_RUN`), ends w/
   `went_on(op, r, o)` (the one place a plain step moves its PC; same
   run vs check point), always inlined (`[[gnu::always_inline]]`, a GNU
   attribute; c-style note under "C23 used"); `check_point()` (pays a
-  run or picks the listing) + `after()` (where control goes after a
-  step; give-back on an end in a paid run) shared by every strategy;
+  run or sends the call to the per-step path) + `after()` (where
+  control goes after a step; give-back on an end in a paid run) shared
+  by every strategy;
   `interp.c` = the dispatch strategies (design 9 "Dispatch
   strategies"), each `<s>_call(home)` running a call to its end:
   `switch_call` (switch from generated `SMLM_ISA_OPCODE_LIST`),
-  `goto_call` (one function, a label table per mode from
+  `goto_call` (one function, a label table per payment from
   `SMLM_ISA_OPCODE_BY_NUMBER`, 256 entries, trap for non-opcodes;
-  labels as values cannot be inlined, so one function holds all
-  modes), `tail_call` (step functions `tail_<mode>_<mnemonic>` ending
-  in `[[clang::musttail]]` through a table per mode; hot state in
+  labels as values cannot be inlined, so one function holds both
+  payments), `tail_call` (step functions `tail_<payment>_<mnemonic>`
+  ending in `[[clang::musttail]]` through a table per payment; hot state in
   arguments, the rest in `*home`); build compiles the one CMake option
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one, default switch

@@ -1,4 +1,5 @@
 item(id: :listing_and_mode_names_overloaded, title: "The per-step path has three names and mode means two things", severity: :low) {
+  closed(as: :done, note: "The path is the per-step path in design 9, plan rows M1.2, M1.2c, M1.6 and B1.3, steps.h, interp.c, tests and docs/howto.md; the listing names only the code block of design 9's execution contract, whose rule is per-step charging, and the off switch only the option that admits code without advances. smlm_mode_t became smlm_payment_t (SMLM_PER_STEP, SMLM_PAID_RUN), so mode in the tests (runtime/test/modes.h) means strategy by charging alone.").
   body(text: """
     Opus L6: listing (steps.h, design 9), per-step loop (plan M1.2, M1.6) and off switch name one
     path; pick one (per-step). Mode names both smlm_mode_t and the strategy-by-charging

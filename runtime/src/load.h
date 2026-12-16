@@ -153,4 +153,33 @@ smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
 }
 
+/*
+ * The one branch-target calculation (design section 9, "Execution
+ * contract").  A branch's trailing unit is a delta, read as two's
+ * complement; the branch lands at end, the PC just past it, moved by the
+ * delta, the sum taken modulo 2^32.  Admission refuses a branch unless that
+ * target is an instruction start of the branch's function, and the
+ * interpreter's branch steps go there unchecked, so the target admission
+ * proves is the target a step takes.  unit is a code unit, as
+ * smlm_code_unit_at() returns it: below 2^(8 * SMLM_ISA_CODE_UNIT_BYTES).
+ * A unit is narrower than 32 bits, so every delta fits an int32_t.
+ */
+static_assert(SMLM_ISA_CODE_UNIT_BYTES < 4,
+    "a branch delta must fit an int32_t");
+
+static inline int32_t
+smlm_branch_delta(uint32_t unit)
+{
+	uint32_t sign;
+
+	sign = UINT32_C(1) << (8 * SMLM_ISA_CODE_UNIT_BYTES - 1);
+	return ((int32_t)unit - (int32_t)((unit & sign) << 1));
+}
+
+static inline uint32_t
+smlm_branch_target(uint32_t end, uint32_t unit)
+{
+	return (end + (uint32_t)smlm_branch_delta(unit));
+}
+
 #endif

@@ -1,4 +1,5 @@
 item(id: :branch_target_one_definition, title: "Admission and the interpreter compute a branch target separately", severity: :medium) {
+  closed(as: :done, note: "runtime/src/load.h smlm_branch_delta and smlm_branch_target, modulo 2^32: admission's decode() stores the target and branch_lands() bounds it to the function and an instruction start (a static_assert keeps a wrapped target beyond every code section), and step_jnz and step_jmp jump there. A sign fault planted in the interpreter alone before the change passed test_admission and crashed test_schedules, test_process and test_fuzz_admission; planted in the shared function, admission refuses the negative branches and test_admission, test_fuzz_admission, test_process and test_schedules fail with diagnostics. M55 assembly of the paid JMP and JNZ steps identical before and after; negative-delta (golden_into_li), prefix (wide_after_prefix) and cross-function (two_into_function_0) samples kept.").
   body(text: """
     runtime/src/admission.c decode() and branch_lands() read the trailing unit of a branch as a
     two's-complement delta and form the target in 64 bits; runtime/src/interp.c branch() forms it

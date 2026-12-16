@@ -41,9 +41,10 @@
  * only by open_process(), which derives the advances when block_charging
  * is set.  The single-step reference never gives a call more than one
  * step's price, so it pays no run of more than one step and gives the
- * listing's figures in either mode; comparing a run with it compares the
- * two modes call by call.  With block charging on, the reference
- * comparison also checks the fuel work that the host test build counts.
+ * figures of per-step charging in either mode; comparing a run with it
+ * compares the two modes call by call.  With block charging on, the
+ * reference comparison also checks the fuel work that the host test build
+ * counts.
  *
  * The random tests run a fixed range of seeds.  A failure prints its seed,
  * and SMLM_SEED=<seed> in the environment runs that seed alone.
@@ -1359,10 +1360,10 @@ check_call(const process_t *p, const costs_t *costs, uint32_t quantum,
  * The fuel work of one call (design section 9, "Tests"), which the host
  * test build counts.  Without advances no run is paid.  With them, an
  * advance that is not kept exceeds SMLM_ADVANCE_MAX, so a call whose
- * quantum is no more than that runs the listing only for a run it cannot
- * pay, which is its last: the listing then meets a step that does not fit
- * or a step that faults before the run's end.  Such a call checks the fuel
- * of a single step only if it ends out of fuel or faulted.
+ * quantum is no more than that reaches the per-step path only at a run it
+ * cannot pay, which is its last: the per-step path then meets a step that
+ * does not fit or a step that faults before the run's end.  Such a call
+ * checks the fuel of a single step only if it ends out of fuel or faulted.
  */
 static const char *
 check_work(uint32_t quantum, const smlm_call_t *got)
@@ -2288,7 +2289,7 @@ test_fault_in_run(smlm_unit_t *unit)
  * or wrapped (257 is 1 modulo 256), would charge the run less than its
  * price.  A call of 46 stops at the LEAVE, needing 2; from there a call of
  * 255 pays the kept advance at once and halts with nothing left, and one of
- * 254 runs the listing to the HALT, needing 1.
+ * 254 runs the per-step path to the HALT, needing 1.
  */
 static void
 test_advance_beyond_entry(smlm_unit_t *unit)
@@ -2332,6 +2333,40 @@ test_advance_beyond_entry(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * A call that reaches the per-step path stays on it to its end (design
+ * section 9, "Paying a run"): SMLM_ADVANCE_MAX NOPs and a JMP to the next
+ * instruction are a run whose advance is not kept, and the NOP and HALT
+ * after it a run whose advance is.  A quantum of 1,000, more than the
+ * steps cost, halts in both modes with the program's price spent and
+ * checks every step's fuel by itself; a per-step path that went back to a
+ * check point after the JMP would pay the second run.
+ */
+static void
+test_per_step_to_the_end(smlm_unit_t *unit)
+{
+	program_t program;
+	smlm_call_t got;
+	costs_t costs;
+	uint32_t i, price;
+
+	costs = table_costs();
+	price = (SMLM_ADVANCE_MAX + 1) * costs.of[SMLM_ISA_OPCODE_NOP] +
+	    costs.of[SMLM_ISA_OPCODE_JMP] + costs.of[SMLM_ISA_OPCODE_HALT];
+	SMLM_CHECK(unit, price <= 1000);
+	begin(&program, 0);
+	for (i = 0; i < SMLM_ADVANCE_MAX; i++)
+		emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_JMP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_NOP, 0, 0, 0);
+	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
+	SMLM_CHECK(unit, one_call(&program, 1000, &got));
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
+	SMLM_CHECK_EQ(unit, got.left.raw, 1000 - price);
+	SMLM_CHECK_EQ(unit, got.work.run_charges, 0);
+	SMLM_CHECK_EQ(unit, got.work.step_checks, SMLM_ADVANCE_MAX + 3);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_single_step),
 	SMLM_UNIT_CASE(test_single_step_seeded_failures),
@@ -2349,6 +2384,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_run_that_does_not_fit),
 	SMLM_UNIT_CASE(test_fault_in_run),
 	SMLM_UNIT_CASE(test_advance_beyond_entry),
+	SMLM_UNIT_CASE(test_per_step_to_the_end),
 };
 
 int

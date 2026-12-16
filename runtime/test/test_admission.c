@@ -536,6 +536,37 @@ test_refusal_writes_no_advances(smlm_unit_t *unit)
 }
 
 /*
+ * A branch whose target lies below unit 0 is refused (design section 9,
+ * "Execution contract"; load.h): the golden program's JNZ at PC 8 ends at
+ * 10, and a delta of -11 (unit FFF5) gives -1, which the target's sum
+ * modulo 2^32 wraps beyond every function's end, where the bound refuses
+ * it before the map of starts is read.
+ */
+static void
+test_branch_below_zero(smlm_unit_t *unit)
+{
+	const smlm_vector_t *golden = vector_named("isa/golden/golden");
+	admission_t a;
+	uint8_t code[64];
+
+	SMLM_CHECK(unit, golden->code_bytes <= sizeof(code) &&
+	    golden->code_bytes >= 20);
+	if (golden->code_bytes > sizeof(code) || golden->code_bytes < 20)
+		return;
+	memcpy(code, golden->code, golden->code_bytes);
+	code[18] = 0xF5;
+	code[19] = 0xFF;
+	admit_at(SMLM_ROLE_TEST, golden->table, golden->table_bytes, code,
+	    golden->code_bytes, 0, &a);
+	release(&a);
+	SMLM_CHECK(unit, a.outcome == SMLM_REFUSED &&
+	    a.refusal.kind == SMLM_REFUSAL_INSTRUCTION &&
+	    a.refusal.instruction.rule ==
+	    SMLM_ISA_REASON_BRANCH_TARGET_NOT_START &&
+	    a.refusal.instruction.pc.raw == 8);
+}
+
+/*
  * A function table of the given entries over zeroed code of the given
  * count of units, every last slot 0, admitted in the test role.
  */
@@ -724,6 +755,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_advances_too_small),
 	SMLM_UNIT_CASE(test_golden_advances),
 	SMLM_UNIT_CASE(test_refusal_writes_no_advances),
+	SMLM_UNIT_CASE(test_branch_below_zero),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_role_fails_closed),
 	SMLM_UNIT_CASE(test_code_queries),

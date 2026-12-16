@@ -73,7 +73,8 @@ _Static_assert(SMLM_ISA_REASON_COUNT < 32 &&
 
 /*
  * An instruction as the first pass decodes it: its normal form, its rows of
- * the opcode table and of the form table, and whether it has a prefix.
+ * the opcode table and of the form table, where it lands when it branches
+ * (its form has a delta) and whether it has a prefix.
  */
 typedef struct smlm_decoded smlm_decoded_t;
 
@@ -81,11 +82,12 @@ struct smlm_decoded {
 	smlm_isa_opcode_info_t	 opcode;
 	smlm_isa_form_info_t	 form;
 	smlm_instr_t		 instr;
+	uint32_t		 target;	/* 0 without a delta */
 	bool			 prefixed;
 };
 
 static bool	branch_lands(const smlm_function_t *function,
-    const uint8_t *map, uint32_t pc, const smlm_decoded_t *decoded);
+    const uint8_t *map, const smlm_decoded_t *decoded);
 static uint32_t	breach(smlm_isa_reason_t rule);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
@@ -391,7 +393,7 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
 		breaches = 0;
-		if (!branch_lands(function, map, at, &decoded))
+		if (!branch_lands(function, map, &decoded))
 			breaches |= breach(SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
 		if (at + decoded.instr.units.raw == function->end.raw &&
 		    falls_through(&decoded))
@@ -405,21 +407,29 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 }
 
 /*
- * Whether the instruction at pc, if it branches, lands on an instruction
- * start of its function.  A delta counts from the end of the instruction;
- * the target is formed in 64 bits, so it cannot wrap.
+ * Whether a decoded instruction, if it branches, lands on an instruction
+ * start of its function.  Its target comes from the one calculation that
+ * the interpreter's branch steps use (load.h), taken modulo 2^32.  A delta
+ * lies in [-2^15, 2^15) for units of two bytes, and an end is at most
+ * SMLM_IMAGE_MAX_CODE_UNITS, so two things hold while that count plus the
+ * whole range of a unit, 2^16, stays below 2^32: a target that would lie
+ * below zero wraps to at least 2^32 - 2^15, beyond the end of every
+ * function, so the bound refuses it as any other target outside the
+ * function; and no target at or above zero wraps.
  */
+static_assert((uint64_t)SMLM_IMAGE_MAX_CODE_UNITS +
+    (UINT64_C(1) << (8 * SMLM_ISA_CODE_UNIT_BYTES)) <= UINT32_MAX,
+    "a branch target could wrap into the code, or past 2^32");
+
 static bool
 branch_lands(const smlm_function_t *function, const uint8_t *map,
-    uint32_t pc, const smlm_decoded_t *decoded)
+    const smlm_decoded_t *decoded)
 {
-	int64_t target;
-
 	if (decoded->form.trailing != SMLM_ISA_TRAILING_S)
 		return (true);
-	target = (int64_t)pc + decoded->instr.units.raw + decoded->instr.imm;
-	return (target >= function->entry.raw && target < function->end.raw &&
-	    map_has(map, (uint32_t)target));
+	return (decoded->target >= function->entry.raw &&
+	    decoded->target < function->end.raw &&
+	    map_has(map, decoded->target));
 }
 
 /*
@@ -496,7 +506,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule)
 {
 	smlm_operands_t o;
-	uint32_t at, trailing, unit_bits;
+	uint32_t at, trailing;
 
 	*decoded = (smlm_decoded_t){ .prefixed = false };
 	if (pc >= end || smlm_word_at(code->code, pc) >= end) {
@@ -532,7 +542,6 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	decoded->instr.b = o.b;
 	decoded->instr.units = smlm_code_units(at - pc + decoded->form.units);
 
-	unit_bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
 	switch (decoded->form.trailing) {
 	case SMLM_ISA_TRAILING_NONE:
 		decoded->instr.imm = 0;
@@ -542,11 +551,10 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		    at + 1);
 		break;
 	case SMLM_ISA_TRAILING_S:
-		/* The two's complement reading of the unit. */
 		trailing = smlm_code_unit_at(code->code, at + 1);
-		decoded->instr.imm = (int32_t)((int64_t)trailing -
-		    (trailing >> (unit_bits - 1) != 0 ?
-		    (int64_t)1 << unit_bits : 0));
+		decoded->instr.imm = smlm_branch_delta(trailing);
+		decoded->target = smlm_branch_target(pc +
+		    decoded->instr.units.raw, trailing);
 		break;
 	default:
 		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;

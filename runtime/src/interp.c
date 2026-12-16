@@ -28,8 +28,11 @@
  * control: it fetches the next opcode, reaches its step through the list
  * of opcodes generated from spec/isa, and after each step goes where
  * after() says, so it names no opcode and decides nothing about fuel.
- * Each strategy instantiates its dispatch once for each mode of
- * smlm_mode_t, with the mode a constant.
+ * Each strategy instantiates its dispatch once for each payment of
+ * smlm_payment_t, with the payment a constant.  Code with advances starts
+ * at a check point and goes from paid run to check point while each run
+ * fits; code without them, and the first check point that cannot pay its
+ * run, go to the per-step path, which runs to the end of the call.
  *
  * - switch_call(): a loop that selects the step with a switch.
  * - goto_call(): each step ends by jumping through a table of label
@@ -75,8 +78,8 @@
 
 /*
  * A dispatch strategy's run of a call: from the PC of the hot state in
- * *home to the end of the call, in the mode its advances give, with the
- * hot state written back.  Returns how the call ended: out of fuel,
+ * *home to the end of the call, paid as its advances allow, with the hot
+ * state written back.  Returns how the call ended: out of fuel,
  * yielded or ended.
  */
 typedef smlm_step_next_t smlm_strategy_t(smlm_hot_t *home);
@@ -126,14 +129,14 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 /* The step of opcode op: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (step_##name(mode, r, o));
+		return (step_##name(payment, r, o));
 
 /*
- * The step of opcode op, run in mode.  No default: admission lets no other
- * opcode through, and -Wswitch-enum makes a missing case an error.
+ * The step of opcode op, paid by payment.  No default: admission lets no
+ * other opcode through, and -Wswitch-enum makes a missing case an error.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_step(smlm_mode_t mode, smlm_isa_opcode_t op, smlm_hot_t *r,
+switch_step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_hot_t *r,
     const smlm_operands_t *o)
 {
 	switch (op) {
@@ -145,9 +148,12 @@ switch_step(smlm_mode_t mode, smlm_isa_opcode_t op, smlm_hot_t *r,
 
 #undef SWITCH_CASE
 
-/* The steps from the PC in mode, up to the first that leaves the mode. */
+/*
+ * The steps from the PC paid by payment, up to the first that goes on to a
+ * check point or ends the call.
+ */
 [[gnu::always_inline]] static inline smlm_step_next_t
-switch_steps(smlm_mode_t mode, smlm_hot_t *r)
+switch_steps(smlm_payment_t payment, smlm_hot_t *r)
 {
 	smlm_isa_opcode_t op;
 	smlm_operands_t o;
@@ -155,11 +161,16 @@ switch_steps(smlm_mode_t mode, smlm_hot_t *r)
 
 	do {
 		op = decode(r->code, r->pc, &o);
-		next = after(mode, op, switch_step(mode, op, r, &o), r);
+		next = after(payment, op, switch_step(payment, op, r, &o), r);
 	} while (next == SMLM_STEP_GO_ON);
 	return (next);
 }
 
+/*
+ * A call begins at a check point.  Paid runs follow one another while each
+ * fits; then, or at once for code without advances, the per-step path
+ * runs to the end of the call.  Each payment's steps appear once.
+ */
 static smlm_step_next_t
 switch_call(smlm_hot_t *home)
 {
@@ -167,15 +178,13 @@ switch_call(smlm_hot_t *home)
 	smlm_step_next_t next;
 
 	r = *home;
-	if (r.advances == NULL)
-		next = switch_steps(SMLM_MODE_OFF, &r);
-	else
-		do {
-			if (check_point(&r) == SMLM_MODE_PAID)
-				next = switch_steps(SMLM_MODE_PAID, &r);
-			else
-				next = switch_steps(SMLM_MODE_LISTING, &r);
-		} while (next == SMLM_STEP_CHECK_POINT);
+	next = SMLM_STEP_CHECK_POINT;
+	if (r.advances != NULL)
+		while (next == SMLM_STEP_CHECK_POINT &&
+		    check_point(&r) == SMLM_PAID_RUN)
+			next = switch_steps(SMLM_PAID_RUN, &r);
+	if (next == SMLM_STEP_CHECK_POINT)
+		next = switch_steps(SMLM_PER_STEP, &r);
 	*home = r;
 	return (next);
 }
@@ -187,13 +196,12 @@ switch_call(smlm_hot_t *home)
 #ifdef SMLM_BUILD_GOTO
 
 /*
- * One label per mode and opcode, mode_name, and a table of their addresses
- * per mode, named after the mode and indexed by the opcode byte.  Labels as
- * values and the indirect goto are clang extensions that -Wpedantic flags;
- * they are used in goto_call() alone.
+ * One label per payment and opcode, per_step_name and paid_name, and a
+ * table of their addresses per payment, per_step and paid, indexed by the
+ * opcode byte.  Labels as values and the indirect goto are clang
+ * extensions that -Wpedantic flags; they are used in goto_call() alone.
  */
-#define	GOTO_OFF_LABEL(opcode, name)		&&off_##name,
-#define	GOTO_LISTING_LABEL(opcode, name)	&&listing_##name,
+#define	GOTO_PER_STEP_LABEL(opcode, name)	&&per_step_##name,
 #define	GOTO_PAID_LABEL(opcode, name)		&&paid_##name,
 #define	GOTO_NO_OPCODE(byte)			&&no_opcode,
 
@@ -204,24 +212,22 @@ switch_call(smlm_hot_t *home)
 } while (0)
 
 /*
- * The block of opcode under mode: its step, then where after() sends
- * control.
+ * The block of opcode paid by payment: its step, then where after() sends
+ * control.  On the per-step path after() never answers a check point.
  */
-#define	GOTO_STEP(table, mode, opcode, name)				\
+#define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = after(mode, opcode, step_##name(mode, &h, &o), &h);	\
+	next = after(payment, opcode, step_##name(payment, &h, &o), &h);\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
 		goto at_check_point;					\
 	goto out;
 
-#define	GOTO_OFF(opcode, name)						\
-	GOTO_STEP(off, SMLM_MODE_OFF, opcode, name)
-#define	GOTO_LISTING(opcode, name)					\
-	GOTO_STEP(listing, SMLM_MODE_LISTING, opcode, name)
+#define	GOTO_PER_STEP(opcode, name)					\
+	GOTO_STEP(per_step, SMLM_PER_STEP, opcode, name)
 #define	GOTO_PAID(opcode, name)						\
-	GOTO_STEP(paid, SMLM_MODE_PAID, opcode, name)
+	GOTO_STEP(paid, SMLM_PAID_RUN, opcode, name)
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wgnu-label-as-value"
@@ -229,17 +235,13 @@ table##_##name:								\
 static smlm_step_next_t
 goto_call(smlm_hot_t *home)
 {
-	static const void *const off[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_OFF_LABEL, GOTO_NO_OPCODE)
-	};
-	static const void *const listing[] = {
-		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_LISTING_LABEL, GOTO_NO_OPCODE)
+	static const void *const per_step[] = {
+		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PER_STEP_LABEL, GOTO_NO_OPCODE)
 	};
 	static const void *const paid[] = {
 		SMLM_ISA_OPCODE_BY_NUMBER(GOTO_PAID_LABEL, GOTO_NO_OPCODE)
 	};
-	static_assert(sizeof(off) == 256 * sizeof(off[0]) &&
-	    sizeof(listing) == 256 * sizeof(listing[0]) &&
+	static_assert(sizeof(per_step) == 256 * sizeof(per_step[0]) &&
 	    sizeof(paid) == 256 * sizeof(paid[0]),
 	    "a label table has no entry for some opcode byte");
 	smlm_hot_t h;
@@ -248,14 +250,13 @@ goto_call(smlm_hot_t *home)
 
 	h = *home;
 	if (h.advances == NULL)
-		GOTO_NEXT(off);
+		GOTO_NEXT(per_step);
 at_check_point:
-	if (check_point(&h) == SMLM_MODE_PAID)
+	if (check_point(&h) == SMLM_PAID_RUN)
 		GOTO_NEXT(paid);
-	GOTO_NEXT(listing);
+	GOTO_NEXT(per_step);
 
-	SMLM_ISA_OPCODE_LIST(GOTO_OFF)
-	SMLM_ISA_OPCODE_LIST(GOTO_LISTING)
+	SMLM_ISA_OPCODE_LIST(GOTO_PER_STEP)
 	SMLM_ISA_OPCODE_LIST(GOTO_PAID)
 
 no_opcode:
@@ -268,14 +269,12 @@ out:
 
 #pragma clang diagnostic pop
 
-#undef GOTO_OFF_LABEL
-#undef GOTO_LISTING_LABEL
+#undef GOTO_PER_STEP_LABEL
 #undef GOTO_PAID_LABEL
 #undef GOTO_NO_OPCODE
 #undef GOTO_NEXT
 #undef GOTO_STEP
-#undef GOTO_OFF
-#undef GOTO_LISTING
+#undef GOTO_PER_STEP
 #undef GOTO_PAID
 
 #endif /* SMLM_BUILD_GOTO */
@@ -301,13 +300,14 @@ typedef smlm_step_next_t smlm_tail_t(smlm_hot_t *home, const uint8_t *code,
 	smlm_hot_t *home, const uint8_t *code, uint32_t *slots,		\
 	uint32_t pc, uint32_t left
 
-/* One step function per mode and opcode, tail_mode_name. */
+/*
+ * One step function per payment and opcode, tail_per_step_name and
+ * tail_paid_name.
+ */
 #define	TAIL_DECLARE(opcode, name)					\
-	static smlm_tail_t tail_off_##name;				\
-	static smlm_tail_t tail_listing_##name;				\
+	static smlm_tail_t tail_per_step_##name;			\
 	static smlm_tail_t tail_paid_##name;
-#define	TAIL_OFF_ENTRY(opcode, name)		tail_off_##name,
-#define	TAIL_LISTING_ENTRY(opcode, name)	tail_listing_##name,
+#define	TAIL_PER_STEP_ENTRY(opcode, name)	tail_per_step_##name,
 #define	TAIL_PAID_ENTRY(opcode, name)		tail_paid_##name,
 #define	TAIL_NO_OPCODE(byte)			tail_no_opcode,
 
@@ -315,18 +315,14 @@ SMLM_ISA_OPCODE_LIST(TAIL_DECLARE)
 static smlm_tail_t tail_check_point;
 static smlm_tail_t tail_no_opcode;
 
-/* The step functions of each mode, indexed by the opcode byte. */
-static smlm_tail_t *const tail_off[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_OFF_ENTRY, TAIL_NO_OPCODE)
-};
-static smlm_tail_t *const tail_listing[] = {
-	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_LISTING_ENTRY, TAIL_NO_OPCODE)
+/* The step functions of each payment, indexed by the opcode byte. */
+static smlm_tail_t *const tail_per_step[] = {
+	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PER_STEP_ENTRY, TAIL_NO_OPCODE)
 };
 static smlm_tail_t *const tail_paid[] = {
 	SMLM_ISA_OPCODE_BY_NUMBER(TAIL_PAID_ENTRY, TAIL_NO_OPCODE)
 };
-static_assert(sizeof(tail_off) == 256 * sizeof(tail_off[0]) &&
-    sizeof(tail_listing) == 256 * sizeof(tail_listing[0]) &&
+static_assert(sizeof(tail_per_step) == 256 * sizeof(tail_per_step[0]) &&
     sizeof(tail_paid) == 256 * sizeof(tail_paid[0]),
     "a step-function table has no entry for some opcode byte");
 
@@ -367,10 +363,11 @@ tail_keep_work(smlm_hot_t *home, const smlm_hot_t *r)
 } while (0)
 
 /*
- * The step function of opcode under mode: its step, then where after()
- * sends control.
+ * The step function of opcode paid by payment: its step, then where
+ * after() sends control.  On the per-step path after() never answers a
+ * check point.
  */
-#define	TAIL_STEP(table, mode, opcode, name)				\
+#define	TAIL_STEP(table, payment, opcode, name)				\
 static smlm_step_next_t							\
 table##_##name(TAIL_PARAMS)						\
 {									\
@@ -380,7 +377,7 @@ table##_##name(TAIL_PARAMS)						\
 									\
 	r = tail_hot(home, code, slots, pc, left);			\
 	(void)decode(code, pc, &o);					\
-	next = after(mode, opcode, step_##name(mode, &r, &o), &r);	\
+	next = after(payment, opcode, step_##name(payment, &r, &o), &r);\
 	if (next == SMLM_STEP_GO_ON)					\
 		TAIL_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT) {				\
@@ -392,27 +389,24 @@ table##_##name(TAIL_PARAMS)						\
 	return (next);							\
 }
 
-#define	TAIL_OFF(opcode, name)						\
-	TAIL_STEP(tail_off, SMLM_MODE_OFF, opcode, name)
-#define	TAIL_LISTING(opcode, name)					\
-	TAIL_STEP(tail_listing, SMLM_MODE_LISTING, opcode, name)
+#define	TAIL_PER_STEP(opcode, name)					\
+	TAIL_STEP(tail_per_step, SMLM_PER_STEP, opcode, name)
 #define	TAIL_PAID(opcode, name)						\
-	TAIL_STEP(tail_paid, SMLM_MODE_PAID, opcode, name)
+	TAIL_STEP(tail_paid, SMLM_PAID_RUN, opcode, name)
 
-SMLM_ISA_OPCODE_LIST(TAIL_OFF)
-SMLM_ISA_OPCODE_LIST(TAIL_LISTING)
+SMLM_ISA_OPCODE_LIST(TAIL_PER_STEP)
 SMLM_ISA_OPCODE_LIST(TAIL_PAID)
 
-/* A check point, then the step at the PC in the mode it chooses. */
+/* A check point, then the step at the PC paid as it chooses. */
 static smlm_step_next_t
 tail_check_point(TAIL_PARAMS)
 {
 	smlm_hot_t r;
 
 	r = tail_hot(home, code, slots, pc, left);
-	if (check_point(&r) == SMLM_MODE_PAID)
+	if (check_point(&r) == SMLM_PAID_RUN)
 		TAIL_NEXT(tail_paid);
-	TAIL_NEXT(tail_listing);
+	TAIL_NEXT(tail_per_step);
 }
 
 static smlm_step_next_t
@@ -431,7 +425,7 @@ static smlm_step_next_t
 tail_call(smlm_hot_t *home)
 {
 	if (home->advances == NULL)
-		return (tail_off[opcode_byte(home->code, home->pc)](home,
+		return (tail_per_step[opcode_byte(home->code, home->pc)](home,
 		    home->code, home->slots, home->pc, home->left));
 	return (tail_check_point(home, home->code, home->slots, home->pc,
 	    home->left));
@@ -439,14 +433,12 @@ tail_call(smlm_hot_t *home)
 
 #undef TAIL_PARAMS
 #undef TAIL_DECLARE
-#undef TAIL_OFF_ENTRY
-#undef TAIL_LISTING_ENTRY
+#undef TAIL_PER_STEP_ENTRY
 #undef TAIL_PAID_ENTRY
 #undef TAIL_NO_OPCODE
 #undef TAIL_NEXT
 #undef TAIL_STEP
-#undef TAIL_OFF
-#undef TAIL_LISTING
+#undef TAIL_PER_STEP
 #undef TAIL_PAID
 
 #endif /* SMLM_BUILD_TAIL */

@@ -1,6 +1,6 @@
 item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exactly", severity: :medium) {
   tag(name: :hypothesis).
-  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step loop otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; B1.3's on/off measurement settles it",
+  idea(name: :block_charge_saves_10_percent, claim: "Paying a run's advance at once when it fits, and running the per-step path otherwise, saves at least 10% cycles per iteration on the sum-down and byte-scan loops against per-step charging, with no change to any answer under G1's schedules; B1.3's on/off measurement settles it",
        verdict: :untested, evidence: "").
   idea(name: :advances_in_fast_arena, claim: "Keeping the advances in TCM shortens each check point measurably on the E8; B1.3 settles it",
        verdict: :untested, evidence: "").
