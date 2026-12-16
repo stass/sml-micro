@@ -25,5 +25,8 @@ item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", se
     RET are not in this pass: their facts enter with M4.2 (a rule naming CALL is a ProgramError in
     Strata until a rules source states the row). Include isa_word_layout_not_facts in the same
     pass.
+    From G3's round-2 fixes: the faulting thirteen-word tail-call vector (16 fuel; a quantum of 15
+    reports 16 needed), the two class-order vectors, function_id_out_of_range for a class entry, and
+    (M9b.2) scoped spans as a slot operand sized by the import's counts.
     """).
 }

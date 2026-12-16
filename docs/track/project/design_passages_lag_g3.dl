@@ -1,0 +1,11 @@
+item(id: :design_passages_lag_g3, title: "Four design passages outside G3's sections lag its note", severity: :low) {
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :design).
+  body(text: """
+    After docs/gates/g3-memory-abi-calls.md's round-2 fixes: the merging sentence in section 6 Slots (code and layouts; the
+    note adds last slot and root maps); section 13 Requests and transfers (no lent state; released
+    when that callback returns); the section 19 resource trace (close as its own step, a sent
+    report stays sent, the descriptor counted in scratch); the G4 row of section 20 (cleanup
+    records as the collector sees them).
+    """).
+}

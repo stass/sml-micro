@@ -21,5 +21,9 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     2^62 ticks or more; the window check's planning-test facts.
     From G1's second revision: a class whose entry function is not in its code is refused; M1's
     start uses function_id_out_of_range.
+    From G3's round-2 fixes: classes admitted after functions in table order by function_id_out_of_range
+    (entry), entry_frame_exceeds_stack, entry_arguments_exceed_frame; their place among class-table
+    and schema rules; schema validated before n is taken; scoped-import counts from the import ABI the
+    loader resolves.
     """).
 }

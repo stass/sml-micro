@@ -34,5 +34,11 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     contract confirmed per driver; the expiry traces.
     From G1's second revision: a view of a loaned or driver-filled buffer reads no more than the
     extent lent; G1 claims nothing for bytes that change under a running process.
+    From G3's round-2 fixes: each scoped import's row gives v, c, R, further operands, outcome layout
+    and costs within MAXSTEP, from one generated import-ABI table; open order is local then host once;
+    the lent state and what a second open, cancel, release or transfer end returns; two model traces,
+    each with the process ended at both added boundaries; validity of callback results and the fault
+    per import, tested at zero, exact limit, over limit and malformed; the mark-removal bound counts
+    process lifetimes.
     """).
 }

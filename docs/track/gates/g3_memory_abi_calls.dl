@@ -2,7 +2,7 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
   serves(criterion: "gates before M4").
   tag(name: :gate).
   tag(name: :question).
-  asks(question: "The G3 note (docs/gates/g3-memory-abi-calls.md) is revised after its external review and ready for your review. Reworked question: may a closure call in 0.1 go without a run-time check of the callee's signature? (a) no check, the call checks only that it found a closure and a function of the image (recommended for images from the trusted compiler, with the layout rule checked in the compiler; revisit at the untrusted-image gate; the reviewer gives the same answer); (b) compare word counts, which doubles the function table and misses a kind mismatch with equal counts; (c) compare a signature ID, meaningful only once a typed verifier exists. Six decisions for your visibility: the three-instruction scoped call (reverses the Appendix A answer to N25); maps keyed by PC and kind with the closure as parameter word 0 (reverses N06); regions belong to the process and LEAVE tests the mark kind; slot_count_out_of_range and empty_code removed; a 13-word move limit; a 12-word limit on the entry function's arguments").
+  asks(question: "The G3 note (docs/gates/g3-memory-abi-calls.md) answers its second external review (records:reviews/2026-12-16-gpt-6.3-astra-g3-round2.md@a470731, ready after the listed fixes) and is ready for your review. One question: may a closure call in 0.1 go without a run-time check of the callee's signature? (a) no check, the call checks only that it found a closure and a function of the image (recommended by both reviews, for images from the trusted compiler, with the layout rule checked in the compiler and revisited at the untrusted-image gate); (b) compare word counts, which doubles the function table and misses a kind mismatch with equal counts; (c) compare a signature ID, meaningful only once a typed verifier exists. Eight decisions for your visibility: the three-instruction scoped call (reverses Appendix A's N25); maps keyed by PC and kind with the closure as parameter word 0 (reverses N06); regions belong to the process and LEAVE tests the mark kind; slot_count_out_of_range and empty_code removed; a 13-word move limit; a scoped callback is always called by CALLC; the opening instruction tests the process's own room before it asks the host, so RegionLimit comes before Busy (against the reviewer's recommended order: a too-small region then faults on the first run under every load); an invalid callback result is a fault of the closing instruction and is not clamped").
   idea(name: :entry_trampoline, claim: "A non-replaceable entry activation carries the cleanup records of a scoped call, and frames above it tail-call normally; a recursive parser passed as a callback, run with a million iterations in constant stack, settles it",
        verdict: :refuted, evidence: "docs/gates/g3-memory-abi-calls.md: not needed under the window ABI; scoped-call cleanup lives on the region mark, so no activation carries cleanup and a callback's last call is a proper tail call. The settling test (a recursive parser as a callback, a million iterations in constant stack) moves to M9b.2").
   body(text: """
@@ -24,8 +24,6 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     sliding window and one-word record. Five high (entry frame vs argument decoder, CALLC's
     implicit read, two layouts for one entry PC, the scoped call's failure continuation, callback
     return vs release). H2 and H3 bear on the owner's question, so the revision reworks it.
-    From the G5 note: the cleanup record lies below the callback's frame; the compiler's tail-call
-    rule covers only regions.
     Revised after the review: frame invariant b + F <= W at every step boundary; one start from an
     admitted class; one parameter list per function; the scoped call as three consecutive
     instructions with close as the commit point. Whether a listed root slot holds a reference
@@ -35,5 +33,9 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     start).
     G5's third revision withdraws its request for a cleanup record below the callback's frame; G5
     takes G3 as written and supplies no tail call inside a block.
+    Round-2 fixes: functions merge only on equal code, last slot, layout and root maps at every PC; a
+    class's entry function has no closure parameter (an adapter where it is also a value); scoped
+    spans derived from slot A and the import row's counts; a scope is the one holder of its
+    resource; a close commits or faults with nothing changed.
     """).
 }

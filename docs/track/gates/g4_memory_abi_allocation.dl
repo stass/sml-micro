@@ -25,5 +25,10 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     From G1's second revision: the owner lookup is per process and gives only initialized bytes
     the process was given.
     From G5's third revision: a scope's descriptor refers to nothing in a younger region.
+    From G3's round-2 fixes: the two root-map placement rules with keys, one map per key, a missing map
+    lists no slot, rule names and refused samples; the resolver serves collector, loads and stores
+    and gives nothing for stack words, interior offsets, storage beyond the free or bump offset, or
+    ineligible targets; scoped instructions do not allocate; the loan descriptor fits the 52 bytes
+    section 19's walkthrough leaves.
     """).
 }

@@ -10,5 +10,7 @@ item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and cod
     entry-frame rules (their home is G8a's).
     M1.1 needs the function word layout, functions_do_not_tile and the two count bounds, so that
     part precedes M1.
+    From G3's round-2 fixes: class admission order and the entry-ID rule; with the root-map section,
+    the key and bound of each kind of map.
     """).
 }

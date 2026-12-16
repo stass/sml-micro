@@ -10,5 +10,7 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     at every chunk. A count over unwritten bytes would disclose earlier contents of the block.
     G3's part is settled (scope interval, only two removers, no frame state); the rest stays with
     G4 and M7.5.
+    From G3's round-2 fixes: a writer's close takes no length from the callback; it checks a tag, and
+    an invalid tag faults and submits nothing.
     """).
 }

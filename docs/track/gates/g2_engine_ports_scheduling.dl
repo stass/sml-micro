@@ -59,5 +59,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     no critical; the main ask is scheduling decisions independent of worker-call boundaries. It
     holds M2.1 to M2.3 on the scheduling fixes and M2.5 to M2.6 on the replay and ring fixes. A
     third revision is under way; the owner's questions stand unless it changes one.
+    From G3's round-2 fixes: the design keeps full stack clearing at every start; zero_to_high_water
+    holds only if its bound covers words left by an interrupted start and fresh arena storage, tested
+    by ending a start after each clearing step. The mark-removal bound counts process lifetimes.
     """).
 }
