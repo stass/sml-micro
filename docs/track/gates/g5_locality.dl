@@ -26,5 +26,10 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     revision reworks them before the owner answers.
     Revised after the review (C1 fixed by one recursive borrowing predicate; H1 to H7, M1 to M5
     fixed or handed to the owner's questions).
+    Round-2 review records:reviews/2026-12-16-gpt-6.3-astra-g5-round2.md@cadbaa4: another draft
+    (C1 an allocating Basis function treated as one allocation can lose a borrow; seven high,
+    among them H5: the soundness argument assumes an ABI other than the revised G3). The
+    reviewer endorses question 4 option (a). A third revision is under way; the owner's
+    questions stand unless it changes one.
     """).
 }
