@@ -74,5 +74,10 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     an observation follows a unit. Declined: settling inside the invalidating unit (H1), a
     configuration refusal over the target (H9), a loss snapshot through replay (H12). It edited
     section 11's bulk row to G9's 512-bit chunks.
+    Round-3 review records:reviews/2026-12-16-gpt-6.3-astra-g2-round3.md@38baf76: another draft;
+    keeps deficit scheduling, the saved turn, grant-only funding, the single stop flag, judging a
+    turn when mandatory work has drained, cursors moved on commit; twelve high (mandatory bound,
+    wake sources, clock horizon, stop contract, trace format, the model). Agrees with option A on
+    both questions. A fourth revision is under way.
     """).
 }
