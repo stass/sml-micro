@@ -1,0 +1,11 @@
+item(id: :compiler_toolchain_minimum_versions, title: "Minimum OCaml and dune versions, with reasons, checked by the build", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The plan's toolchain table names "OCaml 5, dune, Menhir, Alcotest, QCheck" without a minimum
+    version and reason for each, and the build checks none: compiler/dune-project declares
+    (lang dune 3.0), which bounds only dune, and nothing compares the OCaml version. A compiler older
+    than the code needs fails with an unbound stdlib value instead of a message naming the version
+    to install. Settle: each minimum in the table with the feature that sets it, and check-compiler
+    (or a dune rule on %{ocaml_version}) failing with a plain message below it.
+    """).
+}

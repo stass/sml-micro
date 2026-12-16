@@ -195,7 +195,7 @@ Runs in parallel with M1, M2 and B1.
 | M4.3 | Core IR definition. Monomorphization and lowering of first-order code from the typed tree. | compiler | L |
 | M4.4 | Match compilation to decision trees for scalar, enum and tuple patterns. | compiler | M |
 | M4.5 | SSA construction, tail-call selection and slot assignment, against the frame record of G3. | compiler | L |
-| M4.6 | Image emission: code, functions and scalar constants. Constant objects wait for M5. The loader accepts the new sections. | both | M |
+| M4.6 | Image emission by `smlmc build`: code, functions and scalar constants. Constant objects wait for M5. The loader accepts the new sections. | both | M |
 | M4.7 | Verifier extended to the new families. `smlm-verify` built as a host tool and run by `smlmc` on every image. | runtime | S |
 | M4.8 | Differential harness: generator to evaluator and to `smlm-sim`, compared on results, language faults and output, with a sweep of quantum and grant sizes. A QEMU job runs a fixed-seed subset. | both | M |
 | M4.9 | Listing, source map with inlining chains, and size report from `smlmc`. | compiler | S |

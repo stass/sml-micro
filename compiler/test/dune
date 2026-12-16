@@ -1,0 +1,6 @@
+(test
+ (name test_cli)
+ (libraries cli alcotest qcheck-core qcheck-alcotest))
+
+(cram
+ (deps ../bin/smlmc.exe))

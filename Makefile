@@ -9,11 +9,14 @@
 
 BUILD ?= $(abspath $(CURDIR)/../microml-build)
 RUBY ?= ruby
+# dune and the OCaml libraries come from the opam switch: run eval $(opam env)
+# first, or pass DUNE='opam exec -- dune'.
+DUNE ?= dune
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec
+GATE = spec check-compiler
 
-.PHONY: help check spec spec-deep gate soak board
+.PHONY: help check spec spec-deep gate soak board check-compiler
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -49,6 +52,13 @@ check-tla:
 
 check-tla/%:
 	spec/tla/run.sh '$*'
+
+# The compiler (compiler/, a dune project): builds everything and runs its
+# tests, with the build under $(BUILD)/compiler.
+check-compiler:
+	mkdir -p '$(abspath $(BUILD))'
+	$(DUNE) build --root compiler --build-dir '$(abspath $(BUILD))/compiler' \
+	  @default @runtest
 
 gate: $(GATE)
 

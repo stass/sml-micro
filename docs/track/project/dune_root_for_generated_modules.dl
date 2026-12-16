@@ -1,0 +1,18 @@
+item(id: :dune_root_for_generated_modules, title: "Where the dune root sits so generated OCaml modules rebuild on spec change", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The compiler's dune project has its root at compiler/ (make check C=compiler runs dune with
+    --root compiler). The OCaml modules generated from spec/isa and spec/image read files outside
+    that root: the spec files, the Ruby generator and tools/strata/lib. With dune 3.25 a rule can
+    depend on a single named file outside the root (tracked by content), but
+    (glob_files ../../spec/...) silently matches nothing and (source_tree ../../spec) is an error
+    ("path cannot escape the context root"). So with the root at compiler/ either every input file
+    is listed by name in the rule, and a new spec or library file goes unnoticed, or make runs the
+    generator before dune, and dune cannot see when to regenerate. Options: (a) move dune-project
+    and the flag-set env stanza to the repository root, with a root dune file of
+    (dirs compiler spec tools) and (data_only_dirs spec tools), run with --root .; rules then use
+    (source_tree spec/isa) and (source_tree tools/strata/lib); (b) keep the root and let the
+    generator write into a directory under BUILD that dune reads by named files. Recommendation:
+    (a), decided by the item that first emits the OCaml module from spec/isa.
+    """).
+}

@@ -37,8 +37,14 @@ dune, and Ruby 3.2 or later. The protocol models also need a JVM and the
 TLA+ tools (`TLA_TOOLS_JAR` names the jar). Build output goes outside the
 source tree, to `../microml-build` unless `BUILD=` says otherwise.
 
+The compiler builds with dune and the OCaml packages of an opam switch
+(Menhir, Alcotest, QCheck). Load the switch's environment before running
+`make` with `eval $(opam env)`, or pass the command:
+`make check C=compiler DUNE='opam exec -- dune'`.
+
 ```sh
 make help                 # the targets
+make check C=compiler     # the compiler's build and tests
 make check C=spec/isa     # one component, specification or model
 make spec                 # every specification and model
 make gate                 # every suite, once before each commit

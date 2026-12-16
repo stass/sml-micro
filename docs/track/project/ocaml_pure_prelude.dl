@@ -5,7 +5,7 @@ item(id: :ocaml_pure_prelude, title: "Pure compiler libraries can still name eff
   body(text: """
     docs/ocaml-style.md states that the pure libraries (syntax, typing, eval, core, ssa, emit) do
     no I/O and read no clock, environment or random source, and bans partial stdlib functions.
-    Today that is a rule a review checks, not a boundary the compiler enforces. Decide at M0.3,
-    when the dune project is laid out.
+    Today that is a rule a review checks, not a boundary the compiler enforces. Decide when the
+    first pure library is laid out (M1.3 or M3.1).
     """).
 }

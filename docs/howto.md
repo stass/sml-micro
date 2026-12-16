@@ -11,6 +11,13 @@ M0 in progress (repo + skeletons). Today:
   `BUILD` (default `../microml-build`). New component -> own
   `check-<component>` target + its suites in `GATE`.
 * `docs/brief-template.md`: brief form for every item handed over.
+* `compiler/`: dune project (root `--root compiler`); root `dune` = the one
+  flag set (env stanza). `bin/cli.ml` = pure argv -> answer (exit status,
+  stderr), its table = every `smlmc` subcommand + plan item providing it
+  (stubs exit 2); `bin/smlmc.ml` = executable edge; `test/test_cli.ml` =
+  Alcotest + QCheck (fixed seed); `test/smlmc.t` = cram golden of binary
+  (stderr, exit status). `lib/{syntax,...}` dirs arrive w/ their
+  first module.
 
 * `docs/design.md` design (~1,800 lines: read by section, `grep -n '^## '`).
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
@@ -48,6 +55,10 @@ Run from repo root.
 * Models: `spec/tla/run.sh [filter]`; `TLA_NO_CACHE=1` reruns all; logs
   under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
   macOS Toolbox path).
+* Compiler: `make check C=compiler` = `dune build --root compiler
+  --build-dir $BUILD/compiler @default @runtest`; binary
+  `$BUILD/compiler/default/bin/smlmc.exe`. Needs opam env: `eval $(opam
+  env)` first, or `DUNE='opam exec -- dune'`.
 * Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
 * External review: CLAUDE.md "External review" command; background,
   `< /dev/null`, log outside tree; ~15-40 min at `max`.
@@ -69,6 +80,10 @@ Run from repo root.
 * macOS `grep` has no `-P`; non-ASCII check: `LC_ALL=C grep -n
   '[^[:print:][:space:]]'`.
 * `codex exec` in background w/o `< /dev/null` waits on stdin forever.
+* `dune` on PATH w/o opam env = Homebrew's; sees not all opam packages
+  (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
+* `dune` w/o `--build-dir` writes `compiler/_build` in tree (ignored, but
+  wrong place): go through `make check C=compiler`.
 
 ## Playbooks
 

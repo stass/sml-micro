@@ -1,0 +1,11 @@
+; Cli is a library so that the tests can call it; smlmc is the executable
+; that prints its answer.
+
+(library
+ (name cli)
+ (modules cli))
+
+(executable
+ (name smlmc)
+ (modules smlmc)
+ (libraries cli))
