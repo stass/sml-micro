@@ -6,4 +6,5 @@ item(id: :advance_max_from_type, title: "The advance entry's maximum is written 
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "SMLM_ADVANCE_MAX is ((smlm_advance_t)-1), with a static_assert that the type is unsigned; compile_seeds/advance_below_poll.c sets POLL to SMLM_ADVANCE_MAX + 1, added in uintmax_t and expanded after admission.h derives the maximum, so the seed holds for any entry narrower than uintmax_t.").
 }

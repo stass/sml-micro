@@ -4,11 +4,6 @@
  (libraries cli code alcotest qcheck-core qcheck-alcotest))
 
 (test
- (name test_isa)
- (modules test_isa)
- (libraries tables alcotest))
-
-(test
  (name test_code)
  (modules test_code)
  (libraries code tables alcotest qcheck-core qcheck-alcotest))

@@ -10,4 +10,5 @@ item(id: :opaque_seed_pairs_redundant, title: "Two negative compile seeds duplic
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "compile_seeds/code_field_written.c and process_field_written.c deleted. One opacity seed per type stays: code_declared.c (admitted code built from unchecked bytes) and process_declared.c, with steps_outside_interpreter.c, the unit seeds and the opcode-name source seed. test_the_header_lists_opcodes deleted under m1_duplicate_tests.").
 }

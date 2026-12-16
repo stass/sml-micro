@@ -7,4 +7,5 @@ item(id: :test_layout_constants_hand_written, title: "Tests and image samples ha
     would silently turn samples into tests of something else. Use the generated facts. Drift
     review of ccae9a0^..master, records:reviews/2026-12-16-opus-drift-review-1.md.
     """).
+  closed(as: :done, note: "runtime/test/test_schedules.c builds programs with SMLM_ISA_CODE_UNIT_BYTES and the function word's bytes from smlm_image_word_lookup; edits of vector programs go through test/vectors.c smlm_vector_edited (unit size from the generated constant, old value read by smlm_code_unit_at); the byte edit of test_process.c and the hand-packed table and code of test_admission.c are gone. spec/image/samples.rb takes the header and record sizes, the section kinds, the alignment and the word size from the facts of image.dl; every form image renders byte-identical to before.").
 }

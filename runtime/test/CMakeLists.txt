@@ -54,11 +54,12 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
 # Admitted code is made by admission alone, and a process by the
 # interpreter alone: outside admission.c and interp.c neither can be
 # declared or written (design section 9 "Execution contract"), and no other
-# source can include steps.h, where the process type is complete.
-# test_admission.c and test_process.c hold calls on both, which compile.
+# source can include steps.h, where the process type is complete.  One seed
+# for each type: declaring one and writing a field of one fail for the one
+# reason that the type is incomplete.  test_admission.c and test_process.c
+# hold calls on both, which compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
-    "code_field_written|incomplete" "process_declared|incomplete type"
-    "process_field_written|incomplete"
+    "process_declared|incomplete type"
     "steps_outside_interpreter|interpreter's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
@@ -72,8 +73,10 @@ endforeach()
 
 # A build that selects a dispatch strategy its platform does not offer fails
 # at configure, naming the strategy and the platform (design section 9,
-# "Dispatch strategies", "Refusal"); a name that is no strategy is offered
-# on no platform.
+# "Dispatch strategies", "Refusal").  The test selects threaded, a name that
+# is no strategy and so is offered on no platform: it shows the refusal and
+# its message.  It cannot show a known strategy refused, since the host test
+# build needs a compiler that builds all of them.
 add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
     "-DCOMMAND=${CMAKE_COMMAND}|-G|${CMAKE_GENERATOR}|-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}|-DSMLM_DISPATCH=threaded|-B|${CMAKE_CURRENT_BINARY_DIR}/dispatch_refusal|-S"
     -DSOURCE=${PROJECT_SOURCE_DIR}
@@ -83,7 +86,8 @@ add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
 # interp.c compiles as each strategy builds it for a firmware, one strategy
 # and no counting, so a slip in the entry of a strategy that no platform
 # selects yet fails here, not on the first platform that selects it.
-foreach(strategy IN ITEMS SWITCH GOTO TAIL)
+foreach(name IN LISTS SMLM_DISPATCH_STRATEGIES)
+	string(TOUPPER "${name}" strategy)
 	add_test(NAME interp_builds_${strategy} COMMAND ${CMAKE_C_COMPILER}
 	    ${SMLM_C_STANDARD} ${SMLM_WARNINGS} ${SMLM_FREESTANDING} -O2
 	    -DSMLM_DISPATCH_IS_${strategy} -I${PROJECT_SOURCE_DIR}/src
@@ -130,14 +134,16 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
-# What the interpreter's tests and the fuzz target share (support.h), and
-# the test runner with the modes the interpreter suites run under.
-add_library(smlm_support STATIC support.c)
+# What the interpreter's tests and the fuzz target share (support.h, and
+# instr.h, the reader of admitted instructions), and the test runner with
+# the modes the interpreter suites run under and the access to the vectors.
+add_library(smlm_support STATIC support.c instr.c)
 target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_support PRIVATE smlmicro smlm_tables)
-add_library(smlm_unit STATIC unit.c modes.c)
+add_library(smlm_unit STATIC unit.c modes.c vectors.c)
 target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_unit PRIVATE smlm_support smlmicro smlm_tables)
+target_link_libraries(smlm_unit PRIVATE smlm_support smlmicro smlm_tables
+    smlm_vectors)
 
 if(SMLM_SANITIZE)
 	# Strict: stack use after return and initialization order are errors,
@@ -185,6 +191,9 @@ foreach(source IN LISTS unit_tests)
 	    smlm_tables smlm_vectors)
 	add_test(NAME ${name} COMMAND ${name})
 	if(SMLM_SANITIZE)
+		# A test may leave to the plain build a case that the
+		# sanitizers slow down and find nothing more in.
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()

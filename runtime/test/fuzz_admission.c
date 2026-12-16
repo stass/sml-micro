@@ -48,6 +48,7 @@
 
 #include "admission.h"
 #include "fuzz_admission.h"
+#include "instr.h"
 #include "interp.h"
 #include "support.h"
 #include "units.h"
@@ -158,7 +159,9 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		.code_bytes = code_bytes,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
-	scratch = copy(NULL, scratch_bytes);
+	/* Every bit set before each admission: admission must clear its map. */
+	scratch = allocate(scratch_bytes);
+	memset(scratch, 0xFF, scratch_bytes);
 
 	outcome = smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
 	    &storage, &code, &report->refusal);
@@ -169,6 +172,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	count = smlm_admission_advance_count(code_bytes);
 	advances = allocate(count * sizeof(*advances));
 	memset(advances, PATTERN, count * sizeof(*advances));
+	memset(scratch, 0xFF, scratch_bytes);
 	charged_outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
 	    advances, count, &charged_storage, &charged, &charged_refusal);
 	require(charged_outcome == outcome && (outcome == SMLM_ADMITTED ||
@@ -281,29 +285,26 @@ static bool
 instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
     bool *starts)
 {
-	smlm_isa_opcode_info_t opcode;
 	smlm_isa_flow_info_t flow;
-	smlm_isa_form_info_t form;
-	smlm_instr_t instr;
-	uint32_t pc;
+	smlm_test_instr_t instr;
+	uint32_t last, pc;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
-	    pc += instr.units.raw) {
-		if (!smlm_code_instr(code, smlm_code_units(pc), &instr) ||
-		    instr.units.raw > function->end.raw - pc ||
-		    !smlm_isa_opcode_lookup((uint8_t)instr.op, &opcode) ||
-		    !smlm_isa_form_lookup(opcode.form, &form) ||
-		    !smlm_isa_flow_lookup(opcode.flow, &flow))
+	    pc += instr.units) {
+		if (!smlm_test_instr_at(code, pc, &instr) ||
+		    instr.units > function->end.raw - pc ||
+		    !smlm_isa_flow_lookup(instr.opcode.flow, &flow))
 			return (false);
-		if ((form.slots_a > 0 &&
-		    instr.a + form.slots_a - 1 > function->last_slot.raw) ||
-		    (form.slots_b > 0 &&
-		    instr.b + form.slots_b - 1 > function->last_slot.raw))
+		last = function->last_slot.raw;
+		if ((instr.form.slots_a > 0 &&
+		    instr.a + instr.form.slots_a - 1 > last) ||
+		    (instr.form.slots_b > 0 &&
+		    instr.b + instr.form.slots_b - 1 > last))
 			return (false);
-		if (opcode.test_only &&
+		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)
 			return (false);
-		if (pc + instr.units.raw == function->end.raw &&
+		if (pc + instr.units == function->end.raw &&
 		    flow.falls_through)
 			return (false);
 		starts[pc] = true;
@@ -316,21 +317,17 @@ static bool
 branches_land(const smlm_code_t *code, const smlm_function_t *function,
     const bool *starts)
 {
-	smlm_isa_opcode_info_t opcode;
-	smlm_isa_form_info_t form;
-	smlm_instr_t instr;
+	smlm_test_instr_t instr;
 	int64_t target;
 	uint32_t pc;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
-	    pc += instr.units.raw) {
-		if (!smlm_code_instr(code, smlm_code_units(pc), &instr) ||
-		    !smlm_isa_opcode_lookup((uint8_t)instr.op, &opcode) ||
-		    !smlm_isa_form_lookup(opcode.form, &form))
+	    pc += instr.units) {
+		if (!smlm_test_instr_at(code, pc, &instr))
 			return (false);
-		if (form.trailing != SMLM_ISA_TRAILING_S)
+		if (instr.form.trailing != SMLM_ISA_TRAILING_S)
 			continue;
-		target = (int64_t)pc + instr.units.raw + instr.imm;
+		target = (int64_t)pc + instr.units + instr.imm;
 		if (target < function->entry.raw ||
 		    target >= function->end.raw ||
 		    !starts[target])
@@ -514,10 +511,9 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
     const bool *starts, const smlm_process_t *process, smlm_fuel_t given,
     const smlm_call_t *call)
 {
-	smlm_isa_opcode_info_t opcode;
 	smlm_isa_status_t status, want;
 	smlm_saved_t saved;
-	smlm_instr_t instr;
+	smlm_test_instr_t instr;
 	uint32_t pc;
 
 	require(call->left.raw <= given.raw,
@@ -548,9 +544,8 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 		return;
 	require(call->needed.raw > call->left.raw,
 	    "out of fuel with the pending step's cost in the fuel left");
-	require(smlm_code_instr(code, smlm_code_units(pc), &instr) &&
-	    smlm_isa_opcode_lookup((uint8_t)instr.op, &opcode) &&
-	    (int64_t)call->needed.raw == opcode.cost,
+	require(smlm_test_instr_at(code, pc, &instr) &&
+	    (int64_t)call->needed.raw == instr.opcode.cost,
 	    "out of fuel names other than the pending step's cost");
 }
 

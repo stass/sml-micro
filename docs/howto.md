@@ -30,11 +30,11 @@ M0 in progress (repo + skeletons). Today:
   edge, the only I/O (Unix read w/ limit; output via `CODE.partial`,
   created w/ `O_EXCL`, renamed when closed; a failed write = exit 1).
   `test/test_cli.ml` =
-  Alcotest + QCheck (fixed seed, fake reader); `test/test_isa.ml` = opcode
-  lookup via `Isa`; `test/test_code.ml` = programs of design 9 + spec/isa, one
-  encoding, every first unit vs encoder-built oracle, refusals, asm
-  errors, round-trip property; `test/fuzz_code.ml` = asm + dis fuzz
-  targets (QCheck, fixed seeds); `test/negative/` = negative compile
+  Alcotest + QCheck (fixed seed, fake reader); `test/test_code.ml` =
+  programs of design 9 + spec/isa, one encoding, every first unit vs
+  encoder-built oracle, refusals, asm errors, round-trip property;
+  `test/fuzz_code.ml` = asm + dis fuzz targets (QCheck, fixed seeds);
+  `test/negative/` = negative compile
   tests (`expect_error.sh` compiles each sample w/ the build's `ocamlc`,
   needs `(* expect-error: TEXT *)` first line); `test/smlmc.t` = cram
   golden of binary (files, stdout, stderr, exit status).
@@ -50,14 +50,17 @@ M0 in progress (repo + skeletons). Today:
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
   of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
-  function + PC); queries `smlm_code_*`, `smlm_code_copy` (copy of
-  admitted code, for a process), `smlm_code_bytes` (code section, for the
-  interpreter); block charging (M1.6, design 9): caller lends
+  function + PC); queries `smlm_code_*` (role, length, functions; no
+  instruction query: tests read instructions via `test/instr.h`),
+  `smlm_code_copy` (copy of admitted code, for a process),
+  `smlm_code_bytes` (code section, for the interpreter); block charging
+  (M1.6, design 9): caller lends
   `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
   `derive_advances()` fills it once every function passed (backward pass,
   zero = not kept), `smlm_code_advances()` for the interpreter,
   `smlm_plain()` (admission.h) = the one plainness rule both use, entry
-  width checked vs `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
+  max `SMLM_ADVANCE_MAX` derived from `smlm_advance_t`, checked vs
+  `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
   `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
@@ -118,24 +121,34 @@ M0 in progress (repo + skeletons). Today:
   six, `smlm_reference_mode` = switch w/o advances, answer + saved-state
   comparisons, `smlm_watched_interpret()` = the one way tests call the
   interpreter: CPU-time watchdog aborts a call after 1-2 s, naming
-  what/seed/mode/call) + `unit.{h,c}` runner + `modes.{h,c}`
+  what/seed/mode/call) + `instr.{h,c}` (same lib: `smlm_test_instr_at()`
+  = an admitted instruction read via `smlm_operands_at` + generated
+  tables, for tests + fuzz target; apart from `support.h`, which needs
+  `SMLM_EVERY_DISPATCH`) + `unit.{h,c}` runner (+ `smlm_unit_alloc()`:
+  exact zeroed allocation, stops on out of memory) + `modes.{h,c}`
   (`smlm_modes_main()` takes two case lists: each-mode list run in all
   six modes, once list run once in the first mode; `smlm_mode()` = the
-  mode being run), each
-  `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
-  opcode lookup via `smlm_isa.h`; `test_admission.c` = every vector of
-  generated `smlm_admission_vectors.h` + bounds, scratch, odd address;
+  mode being run) + `vectors.{h,c}` (lib `smlm_unit`:
+  `smlm_vector_named()`, `smlm_process_vector_named()`,
+  `smlm_vector_edited()` = a program copied w/ code units changed, each
+  checked for its old value; a bad name or edit stops the test), each
+  `test_*.c` = one executable + CTest test (globbed; sanitizer build
+  defines `SMLM_SANITIZED` for cases left to the plain build; `test_isa.c`
+  = a failed lookup of `smlm_isa.h` leaves its output; `test_admission.c`
+  = every vector of generated `smlm_admission_vectors.h` + bounds
+  (2^24 units plain build only), scratch, odd address;
   `admit_at()` admits w/o + w/ advances: same verdict, refusal leaves
   the pattern, advances = a forward sum per run;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
-  of `spec/isa`, the two start rules, GET8's null owner; calls + GET8 run
-  in each mode, start rules + seeded failure once (`modes.h`; `lend()`);
+  of `spec/isa`, the two start rules; calls run in each mode, start
+  rules + seeded failure once (`modes.h`; `lend()`);
   `test_schedules.c` = M1.4: design 9's fuel contract under quanta
   (single step + table costs, below-cost calls,
   random programs under random quanta vs a single-step reference
-  process, GET8 edits, hostile owner; expected-call tables =
-  `case_run_t`); `lineup_t` = one process per mode under the same
+  process, GET8 edits incl. short object + owner word 0, hostile owner;
+  expected-call tables = `case_run_t`); `lineup_t` = one process per mode
+  under the same
   quanta + one reference in `smlm_reference_mode` under the single-step
   schedule; `lineup_call()` checks every call (answer = first process's,
   fuel work = first of same charging, state = reference's at the fuel
@@ -165,16 +178,19 @@ M0 in progress (repo + skeletons). Today:
   `link_seeds/` breaking one each), `opcode_names.rb` (build check
   `opcode_named`: opcode enumerator or `step_<mnemonic>` outside
   `src/steps.h` + `src/admission.c`; seed `source_seeds/`),
-  `dispatch_not_offered_refused` (configure w/ `SMLM_DISPATCH=threaded`
-  must fail naming strategy + platform), `interp_builds_<S>` (`interp.c`
-  compiled alone per strategy, firmware configuration),
-  `expect_compile_error.cmake` +
+  `dispatch_not_offered_refused` (configure w/ `SMLM_DISPATCH=threaded`,
+  no strategy, must fail naming strategy + platform; a known strategy
+  refused is not testable on a host), `interp_builds_<S>` (`interp.c`
+  compiled alone per strategy of `SMLM_DISPATCH_STRATEGIES`, firmware
+  configuration), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests: a compile command run on a
-  seed must fail w/ a substring; `code_*.c` = admitted code made or
-  written outside admission, `process_*.c` = a process made or written
-  outside the interpreter, `steps_outside_interpreter.c` = `steps.h`
-  included elsewhere, `advance_below_poll.c` = POLL past an entry's
-  width, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` = units
+  seed must fail w/ a substring; one seed per opaque type:
+  `code_declared.c` = admitted code made outside admission,
+  `process_declared.c` = a process made outside the interpreter,
+  `steps_outside_interpreter.c` = `steps.h`
+  included elsewhere, `advance_below_poll.c` = POLL one past
+  `SMLM_ADVANCE_MAX`, `start_*_as_*.c`, `function_id_as_pc.c`, `*fuel*.c` =
+  units
   mixed, run w/ `SMLM_WARNINGS` (its `-Wmissing-braces` refuses a bare
   integer in an initializer)).
 

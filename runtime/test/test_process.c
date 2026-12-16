@@ -12,9 +12,9 @@
  * first point here, and under each schedule returns the calls the model
  * derives, each leaving the saved state of the point at the fuel spent
  * (design section 9, "Execution contract").  The start's two rules, which no
- * specification states (design section 9, "A slot machine"), and GET8's
- * bounds are tested on the vectors' programs, edited; so is a seeded failure
- * of the specification runs.
+ * specification states (design section 9, "A slot machine"), are tested on
+ * the vectors' programs, and a seeded failure of the specification runs on
+ * one of them, edited.  GET8's bounds are test_schedules.c's.
  *
  * Every stack is an allocation of exactly its words, so a write past it is
  * a sanitizer report, and is filled with a pattern before the start, so a
@@ -40,8 +40,8 @@
 #include "smlm_process_vectors.h"
 #include "unit.h"
 #include "units.h"
+#include "vectors.h"
 
-#define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
 #define	PROCESS_COUNT \
 	(sizeof(smlm_process_vectors) / sizeof(smlm_process_vectors[0]))
 
@@ -68,25 +68,6 @@ struct lent {
 	smlm_watch_t		 watch;
 };
 
-static void
-out_of_memory(void)
-{
-	fprintf(stderr, "test_process: out of memory\n");
-	exit(1);
-}
-
-static const smlm_vector_t *
-vector_named(const char *name)
-{
-	size_t i;
-
-	for (i = 0; i < VECTOR_COUNT; i++)
-		if (strcmp(smlm_vectors[i].name, name) == 0)
-			return (&smlm_vectors[i]);
-	fprintf(stderr, "test_process: no vector %s\n", name);
-	exit(1);
-}
-
 /*
  * Admits the program of a vector, which must be admitted, and lends a
  * stack of stack_words words and process storage, all filled with the
@@ -108,17 +89,15 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 		.code_bytes = v->code_bytes,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
-	scratch = malloc(scratch_bytes + (scratch_bytes == 0));
-	if (scratch == NULL)
-		out_of_memory();
+	scratch = smlm_unit_alloc(scratch_bytes);
+	/* Every bit set: admission must clear the map it is lent. */
+	memset(scratch, 0xFF, scratch_bytes);
 	count = smlm_admission_advance_count(v->code_bytes);
 	out->watch = (smlm_watch_t){ .what = v->name, .mode = smlm_mode() };
 	out->advances = NULL;
 	if (out->watch.mode.block_charging) {
-		out->advances = malloc(count * sizeof(*out->advances) +
-		    (count == 0));
-		if (out->advances == NULL)
-			out_of_memory();
+		out->advances = smlm_unit_alloc(count *
+		    sizeof(*out->advances));
 	}
 	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes,
 	    out->advances, count, &out->code_storage, &out->code, &refusal);
@@ -128,10 +107,7 @@ lend(const smlm_vector_t *v, uint32_t stack_words, lent_t *out)
 		exit(1);
 	}
 
-	out->stack = malloc(stack_words * sizeof(uint32_t) +
-	    (stack_words == 0));
-	if (out->stack == NULL)
-		out_of_memory();
+	out->stack = smlm_unit_alloc(stack_words * sizeof(uint32_t));
 	memset(out->stack, PATTERN, stack_words * sizeof(uint32_t));
 	out->stack_words = stack_words;
 	memset(&out->storage, PATTERN, sizeof(out->storage));
@@ -261,7 +237,7 @@ test_entry_function_missing(smlm_unit_t *unit)
 {
 	lent_t l;
 
-	lend(vector_named("isa/golden/golden"), 3, &l);
+	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 1, 0, NULL),
 	    SMLM_ENTRY_FUNCTION_MISSING);
 	SMLM_CHECK(unit, untouched(&l));
@@ -270,13 +246,13 @@ test_entry_function_missing(smlm_unit_t *unit)
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
-	lend(vector_named("isa/two/two"), 0, &l);
+	lend(smlm_vector_named("isa/two/two"), 0, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 2, 0, NULL),
 	    SMLM_ENTRY_FUNCTION_MISSING);
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
-	lend(vector_named("image/no_function_no_code"), 4, &l);
+	lend(smlm_vector_named("image/no_function_no_code"), 4, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
 	    SMLM_ENTRY_FUNCTION_MISSING);
 	SMLM_CHECK(unit, untouched(&l));
@@ -293,29 +269,29 @@ test_entry_frame_exceeds_stack(smlm_unit_t *unit)
 {
 	lent_t l;
 
-	lend(vector_named("isa/golden/golden"), 0, &l);
+	lend(smlm_vector_named("isa/golden/golden"), 0, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
 	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
-	lend(vector_named("isa/golden/golden"), 2, &l);
+	lend(smlm_vector_named("isa/golden/golden"), 2, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
 	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
-	lend(vector_named("isa/golden/golden"), 3, &l);
+	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
 	release(&l);
 
-	lend(vector_named("isa/wide_frame/wide_frame"), 255, &l);
+	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 255, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
 	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
-	lend(vector_named("isa/wide_frame/wide_frame"), 256, &l);
+	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 256, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
 	release(&l);
 }
@@ -330,7 +306,7 @@ test_region_state(smlm_unit_t *unit)
 	smlm_region_state_t region, saved;
 	lent_t l;
 
-	lend(vector_named("isa/golden/golden"), 3, &l);
+	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 0, UINT32_MAX, NULL), SMLM_STARTED);
 	region = smlm_process_region(l.process);
 	SMLM_CHECK_EQ(unit, region.bump, 0);
@@ -353,7 +329,7 @@ test_start_again(smlm_unit_t *unit)
 {
 	lent_t l;
 
-	lend(vector_named("isa/two/two"), 4, &l);
+	lend(smlm_vector_named("isa/two/two"), 4, &l);
 	SMLM_CHECK_EQ(unit, start(&l, 1, 16, NULL), SMLM_STARTED);
 	l.stack[0] = PATTERN_WORD;
 	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
@@ -482,27 +458,6 @@ test_runs(smlm_unit_t *unit)
 }
 
 /*
- * The program of a vector with the low byte of one code unit changed, in
- * code, which must hold the vector's code; *edited is the vector with that
- * code.  The byte edited must hold was before the edit.
- */
-static void
-edit_unit(smlm_unit_t *unit, const smlm_vector_t *v, uint32_t at,
-    uint8_t was, uint8_t now, uint8_t *code, size_t code_bytes,
-    smlm_vector_t *edited)
-{
-	SMLM_CHECK(unit, v->code_bytes <= code_bytes && 2 * at < v->code_bytes);
-	if (v->code_bytes > code_bytes || 2 * at >= v->code_bytes)
-		exit(1);
-	memcpy(code, v->code, v->code_bytes);
-	/* Code units are little-endian: the low byte comes first. */
-	SMLM_CHECK_EQ(unit, code[2 * at], was);
-	code[2 * at] = now;
-	*edited = *v;
-	edited->code = code;
-}
-
-/*
  * A seeded failure of the specification runs: the regions process with
  * its second ENTER opening 17 bytes in place of 16, run under the
  * schedule u2, matches the model's first call (ENTER 64) and differs at
@@ -511,23 +466,16 @@ edit_unit(smlm_unit_t *unit, const smlm_vector_t *v, uint32_t at,
 static void
 test_runs_seed(smlm_unit_t *unit)
 {
+	/* The trailing unit of ENTER 16 at PC 2. */
+	static const smlm_vector_edit_t edit = { 3, 0x0010, 0x0011 };
 	const smlm_process_vector_t *p;
 	smlm_process_vector_t seeded;
 	smlm_vector_t edited;
 	uint8_t code[64];
 	size_t calls, i;
 
-	p = NULL;
-	for (i = 0; i < PROCESS_COUNT; i++)
-		if (strcmp(smlm_process_vectors[i].name,
-		    "isa/regions/regions") == 0)
-			p = &smlm_process_vectors[i];
-	SMLM_CHECK(unit, p != NULL);
-	if (p == NULL)
-		return;
-	/* The trailing unit of ENTER 16 at PC 2. */
-	edit_unit(unit, p->program, 3, 0x10, 0x11, code, sizeof(code),
-	    &edited);
+	p = smlm_process_vector_named("isa/regions/regions");
+	edited = smlm_vector_edited(p->program, code, sizeof(code), &edit, 1);
 	seeded = *p;
 	seeded.program = &edited;
 	for (i = 0; i < seeded.run_count; i++) {
@@ -541,77 +489,9 @@ test_runs_seed(smlm_unit_t *unit)
 	SMLM_CHECK(unit, false);
 }
 
-/*
- * GET8's bounds: each of its three tests and its owner lookup, on the get8
- * program, with one edit each.  The program is LI r1,7 (owner); LI r2,0
- * (bit offset); LI r3,32 (bit length); GET8 r0,r1,0 at PC 6; GET8 r4,r1,3
- * at PC 8; ADD r0,r4; HALT r0 at PC 11.  Each of these faults with Bounds
- * at its GET8, paid for: a bit offset of 4, not a multiple of eight; byte 3
- * of an object of three bytes, inside the view's 32 bits; and the owner
- * word 0, null even for an object given under it.  Unedited, over four
- * bytes, the program reads bytes 0 and 3 and halts with 0x55, so the
- * object is read.
- */
-static void
-test_get8_bounds(smlm_unit_t *unit)
-{
-	static const uint8_t bytes[] = { 0x11, 0x22, 0x33, 0x44 };
-	static const struct {
-		const char		*what;
-		uint32_t		 at;	/* the code unit edited */
-		uint8_t			 was;
-		uint8_t			 now;
-		uint32_t		 owner;
-		uint32_t		 count;	/* of the object's bytes */
-		uint32_t		 pc;	/* after the call */
-		uint32_t		 left;	/* of a quantum of 64 */
-		smlm_isa_result_t	 result;
-	} edits[] = {
-		{ "unedited", 1, 0x07, 0x07, 7, 4, 11, 55,
-		    SMLM_ISA_RESULT_HALTED },
-		{ "offset 4", 3, 0x00, 0x04, 7, 4, 6, 59,
-		    SMLM_ISA_RESULT_FAULTED },
-		{ "byte 3 of 3", 1, 0x07, 0x07, 7, 3, 8, 57,
-		    SMLM_ISA_RESULT_FAULTED },
-		{ "owner word 0", 1, 0x07, 0x00, 0, 4, 6, 59,
-		    SMLM_ISA_RESULT_FAULTED },
-	};
-	smlm_call_t got;
-	smlm_test_object_t object;
-	smlm_vector_t edited;
-	lent_t l;
-	uint8_t code[64];
-	size_t i;
-
-	for (i = 0; i < sizeof(edits) / sizeof(edits[0]); i++) {
-		edit_unit(unit, vector_named("isa/get8/get8"), edits[i].at,
-		    edits[i].was, edits[i].now, code, sizeof(code), &edited);
-		object = (smlm_test_object_t){
-			.bytes = bytes,
-			.count = edits[i].count,
-			.owner = edits[i].owner,
-		};
-		/* A stack of the frame's five slots, r0 to r4. */
-		lend(&edited, 5, &l);
-		SMLM_CHECK_EQ(unit, start(&l, 0, 0, &object), SMLM_STARTED);
-		got = smlm_watched_interpret(&l.watch, l.process,
-		    smlm_fuel(64));
-		if (got.result != edits[i].result || got.left.raw !=
-		    edits[i].left || smlm_process_pc(l.process).raw !=
-		    edits[i].pc || (got.result == SMLM_ISA_RESULT_HALTED ?
-		    got.value != 0x55 : got.fault != SMLM_ISA_FAULT_BOUNDS)) {
-			fprintf(stderr, "test_process: get8, %s\n",
-			    edits[i].what);
-			SMLM_CHECK(unit, false);
-		}
-		release(&l);
-	}
-}
-
 /* The cases that interpret code, run in each mode. */
 static const smlm_unit_case_t each_mode[] = {
 	SMLM_UNIT_CASE(test_runs),
-	SMLM_UNIT_CASE(test_get8_bounds),
 };
 
 /* The start's rules and the seeded failure, run once. */

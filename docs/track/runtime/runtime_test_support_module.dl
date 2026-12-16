@@ -13,4 +13,5 @@ item(id: :runtime_test_support_module, title: "Runtime test helpers are copied a
     Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "vector_named (three copies, and a fourth search in test_process test_runs_seed) became runtime/test/vectors.c smlm_vector_named and smlm_process_vector_named; out_of_memory and the malloc-and-check idiom became runtime/test/unit.c smlm_unit_alloc; the two edit_unit became smlm_vector_edited, one contract (whole unit, old value checked, the test stops on a mismatch). The single-step stepper of test_schedules.c and the replay of fuzz_admission.c stay, as the body says.").
 }

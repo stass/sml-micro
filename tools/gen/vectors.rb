@@ -224,12 +224,19 @@ module Gen
         \tSMLM_VECTOR_WELL_FORMED,
         } smlm_vector_verdict_t;
 
-        /* An instruction of admitted code, at its start. */
+        /*
+         * An instruction of admitted code: its start, and its normal form as
+         * runtime/src/admission.c's smlm_decoded_t defines it.
+         */
         typedef struct smlm_vector_instr smlm_vector_instr_t;
 
         struct smlm_vector_instr {
-        \tuint32_t\tpc;
-        \tsmlm_instr_t\tinstr;
+        \tuint32_t\t\tpc;
+        \tsmlm_isa_opcode_t\top;
+        \tint32_t\t\t\timm;
+        \tuint32_t\t\ta;
+        \tuint32_t\t\tb;
+        \tuint32_t\t\tunits;
         };
 
         typedef struct smlm_vector smlm_vector_t;
@@ -432,7 +439,7 @@ module Gen
       out << bytes_array("code", index, vector.code) unless vector.code.empty?
       if vector.verdict.first == :admitted
         lines = vector.verdict.last.map do |pc, op, a, b, imm, units|
-          "\t{ #{pc}, { .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{braced(units)} } },\n"
+          "\t{ .pc = #{pc}, .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{units} },\n"
         end
         out << "static const smlm_vector_instr_t smlm_vector_#{index}_instrs[] = {\n#{lines.join}};\n"
       end

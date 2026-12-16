@@ -22,7 +22,7 @@
 # CTest runs this file with SMLM_ISA_HEADER, the generated smlm_isa.h, and
 # SMLM_RUNTIME_ROOT, the runtime's source directory; the seed
 # (source_seeds/opcode_in_dispatch.c) breaks the rule once, which proves it
-# bites.
+# bites, and that the names read from the header include JNZ.
 require "minitest/autorun"
 
 module OpcodeNames
@@ -64,10 +64,6 @@ class TestOpcodeNames < Minitest::Test
   ROOT = ENV.fetch("SMLM_RUNTIME_ROOT")
 
   def opcodes = OpcodeNames.opcodes(HEADER)
-
-  def test_the_header_lists_opcodes
-    assert_includes opcodes, "JNZ"
-  end
 
   def test_runtime_sources_name_no_opcode
     sources = OpcodeNames.sources(ROOT)

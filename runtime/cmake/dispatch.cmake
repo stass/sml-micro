@@ -18,8 +18,9 @@
 # platform has a recorded measurement yet, so every platform defaults to
 # switch (B1.6 measures; tracker dispatch_strategy_per_platform).
 set(SMLM_DISPATCH_STRATEGIES switch goto tail)
+list(JOIN SMLM_DISPATCH_STRATEGIES ", " smlm_dispatch_strategies_text)
 set(SMLM_DISPATCH switch CACHE STRING
-    "The interpreter's dispatch strategy: switch, goto or tail")
+    "The interpreter's dispatch strategy: ${smlm_dispatch_strategies_text}")
 set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS ${SMLM_DISPATCH_STRATEGIES})
 
 set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
@@ -55,9 +56,9 @@ list(JOIN smlm_dispatch_offered ", " offered_text)
 if(NOT SMLM_DISPATCH IN_LIST smlm_dispatch_offered)
 	message(FATAL_ERROR "The dispatch strategy ${SMLM_DISPATCH} is not "
 	    "offered on ${smlm_platform}, which offers ${offered_text}.  The "
-	    "strategies are switch, goto and tail, and a platform offers those "
-	    "that ${CMAKE_C_COMPILER} builds for it with the runtime's flags "
-	    "(runtime/cmake/dispatch_<strategy>_probe.c).")
+	    "strategies are ${smlm_dispatch_strategies_text}, and a platform "
+	    "offers those that ${CMAKE_C_COMPILER} builds for it with the "
+	    "runtime's flags (runtime/cmake/dispatch_<strategy>_probe.c).")
 endif()
 # The host tests run every suite under all three (design section 9,
 # "Tests"), so their build needs all three.

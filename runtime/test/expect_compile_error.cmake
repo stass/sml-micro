@@ -1,18 +1,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# A negative compile test: COMMAND, a compiler or a checker the build runs at
-# compile time, given SOURCE and then ARGS, must fail with a diagnostic
-# containing EXPECT.  COMMAND and ARGS separate their arguments by "|", so
-# an argument may contain spaces; ARGS may be empty.
+# A negative compile test: COMMAND, a compiler or a tool the build runs at
+# compile time, given SOURCE, must fail with a diagnostic containing EXPECT.
+# COMMAND separates its arguments by "|", so an argument may contain spaces.
 #
 #   cmake "-DCOMMAND=cc|-std=c23|-fsyntax-only" -DSOURCE=x.c \
 #       -DEXPECT=text -P <this file>
-#   cmake -DCOMMAND=checker -DSOURCE=x.c "-DARGS=--|-std=c23" \
-#       -DEXPECT=text -P <this file>
 
 string(REPLACE "|" ";" command "${COMMAND}")
-string(REPLACE "|" ";" args "${ARGS}")
-execute_process(COMMAND ${command} ${SOURCE} ${args}
+execute_process(COMMAND ${command} ${SOURCE}
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT result MATCHES "^[0-9]+$")
 	message(FATAL_ERROR "could not run ${command}: ${result}")

@@ -7,4 +7,5 @@ item(id: :c23_version_check_redundant, title: "The clang version check duplicate
     unless the friendlier message is wanted. Drift review of ccae9a0^..master,
     records:reviews/2026-12-16-opus-drift-review-1.md.
     """).
+  closed(as: :dropped, note: "Kept. That clang 19 fails cmake/c23_probe.c is unverified: the clang 20.1.0 release notes (releases.llvm.org/20.1.0/tools/clang/docs/ReleaseNotes.html, C23 Feature Support) say clang 20 officially supports N3030, fixed underlying types of enumerations, with no change to compiler behavior since clang already accepted it as an extension, and clang.llvm.org/c_status.html lists N3030 under Clang 20. So clang 19 may pass the probe and fail later on other runtime code with no message naming the minimum; the version comparison is the check that names clang 20 for an older upstream clang. Astra's simplicity review (L7) also keeps the documented minimum version.").
 }

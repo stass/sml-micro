@@ -11,4 +11,5 @@ item(id: :admission_test_only_queries, title: "Admission query functions only te
     Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "smlm_code_instr and smlm_instr_t removed from runtime/src/admission.h; admission.c keeps the normal form in its private smlm_decoded_t. Tests and the fuzz target read instructions through runtime/test/instr.h smlm_test_instr_at (smlm_operands_at and the generated tables); the generated vectors state normal forms as fields of smlm_vector_instr_t; compile_seeds/function_id_as_pc.c stores a function ID as a refusal's PC. smlm_code_role, smlm_code_length and smlm_code_function_count stay in admission.h: each returns a fact admitted code holds exactly, and they are how the tests and the fuzz target observe a verdict.").
 }

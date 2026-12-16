@@ -62,6 +62,13 @@ void	smlm_unit_fail_eq(smlm_unit_t *unit, const char *file, int line,
     const char *expr, intmax_t got, intmax_t want);
 
 /*
+ * A zeroed allocation of exactly bytes, or of one byte for none, so that an
+ * access past what a test asked for is a sanitizer report.  When memory
+ * runs out the test program stops with a message.  free() releases it.
+ */
+void	*smlm_unit_alloc(size_t bytes);
+
+/*
  * Runs the cases named on the command line, or all of them, and returns the
  * process exit status: 0 when every case passed, 1 when one failed, 2 when
  * the command line names no such case.

@@ -78,7 +78,10 @@ typedef struct smlm_sections smlm_sections_t;
  */
 typedef uint8_t smlm_advance_t;
 
-#define	SMLM_ADVANCE_MAX	UINT8_MAX
+/* The largest advance an entry holds: every bit of its unsigned type set. */
+#define	SMLM_ADVANCE_MAX	((smlm_advance_t)-1)
+
+static_assert(SMLM_ADVANCE_MAX > 0, "smlm_advance_t must be unsigned");
 
 static_assert(SMLM_ISA_POLL <= SMLM_ADVANCE_MAX,
     "an entry of the advances cannot hold POLL: widen smlm_advance_t");
@@ -156,22 +159,6 @@ struct smlm_function {
 };
 
 /*
- * An instruction in its normal form: the opcode, the operands A and B from
- * 0 to 255 with a prefix's nibbles included, the trailing unit (zero
- * extended for k, signed for s, 0 without one) and the length in code
- * units, which counts the prefix.
- */
-typedef struct smlm_instr smlm_instr_t;
-
-struct smlm_instr {
-	smlm_isa_opcode_t	 op;
-	int32_t			 imm;
-	uint32_t		 a;
-	uint32_t		 b;
-	smlm_code_units_t	 units;
-};
-
-/*
  * The bytes of scratch memory that admission of a code section of
  * code_bytes bytes needs: one bit for each whole code unit, and none for a
  * section of more units than any code section may hold.
@@ -235,16 +222,6 @@ uint32_t	smlm_code_function_count(const smlm_code_t *code);
  */
 bool		smlm_code_function(const smlm_code_t *code,
     smlm_function_id_t id, smlm_function_t *function);
-
-/*
- * Fills *instr with the instruction that starts at pc and returns true.
- * Admission guarantees that the instruction at every instruction start
- * decodes; for a pc past the code, or one whose instruction would run past
- * it, the result is false.  At a pc that is no instruction start the result
- * is whatever the units there decode to.
- */
-bool		smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
-    smlm_instr_t *instr);
 
 /*
  * Whether a step of op is plain (design section 9, "Runs and advances"):

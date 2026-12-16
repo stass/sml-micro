@@ -12,4 +12,5 @@ item(id: :branch_end_bound_unseeded, title: "No test fails when admission's end 
     map, a test of one comparison per branch at admission only), or a test hook that makes the
     read observable. Review of the branch_target_one_definition change (Low 1).
     """).
+  closed(as: :done, note: "spec/isa sample wide_past_code: the wide program's JNZ at 2 lands on 8, the end of a function and of a code section of eight units, whose map of starts is one byte. With the end bound dropped from branch_lands, the sanitizer build's test_admission test_vectors fails with a heap-buffer-overflow read of one byte in map_has called from branch_lands; with the bound in place it passes. The plain build passes either way, since no later function has marked starts when a function's second pass runs, so the verdict cannot change. map_has() stays unbounded: with the bound in place its read stays inside the map, and the bound now has a seed.").
 }

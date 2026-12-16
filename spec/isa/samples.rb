@@ -51,6 +51,8 @@ module IsaSamples
     wide_last_slot_35: ["wide_ok", :wide, [[:reslot, 35]]],
     # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.
     wide_after_prefix: ["wide_ok", :wide, [[:recode, 3, 0x0002]]],
+    # Delta +4 lands on 8, the end of the function and of the code section.
+    wide_past_code: ["wide_ok", :wide, [[:recode, 3, 0x0004]]],
     # A second prefix in place of the prefixed ADD: the byte FF is no
     # opcode, reported at the PC of the first prefix.
     wide_prefix_prefix: ["wide_ok", :wide, [[:recode, 6, 0xFF34]]],

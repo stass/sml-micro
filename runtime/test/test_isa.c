@@ -5,27 +5,16 @@
  */
 
 /*
- * The build's wiring of the instruction table: smlm_isa.h, which the build
- * generates from spec/isa, looks an opcode number up, and finds none for the
- * WIDE prefix byte (design section 9).  tools/gen/test_gen.rb checks every
- * row of the table against the specification.
+ * A lookup of the generated instruction table (smlm_isa.h) that finds no
+ * row leaves its output as it was: the WIDE prefix byte is no opcode
+ * (design section 9).  tools/gen/test_gen.rb checks every row of the table,
+ * and the keys without one, against the specification.
  */
 
 #include <string.h>
 
 #include "smlm_isa.h"
 #include "unit.h"
-
-static void
-test_opcode_number_finds_opcode(smlm_unit_t *unit)
-{
-	smlm_isa_opcode_info_t info;
-
-	SMLM_CHECK(unit, smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_ADD, &info));
-	SMLM_CHECK_EQ(unit, info.number, SMLM_ISA_OPCODE_ADD);
-	SMLM_CHECK(unit, strcmp(info.mnemonic, "ADD") == 0);
-	SMLM_CHECK_EQ(unit, info.form, SMLM_ISA_FORM_AB);
-}
 
 static void
 test_wide_prefix_finds_no_opcode(smlm_unit_t *unit)
@@ -37,7 +26,6 @@ test_wide_prefix_finds_no_opcode(smlm_unit_t *unit)
 }
 
 static const smlm_unit_case_t cases[] = {
-	SMLM_UNIT_CASE(test_opcode_number_finds_opcode),
 	SMLM_UNIT_CASE(test_wide_prefix_finds_no_opcode),
 };
 

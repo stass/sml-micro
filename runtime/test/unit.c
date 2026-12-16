@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "unit.h"
@@ -35,6 +36,19 @@ smlm_unit_fail_eq(smlm_unit_t *unit, const char *file, int line,
 	unit->failed = true;
 	printf("FAIL %s: %s:%d: %s is %jd, expected %jd\n", unit->case_name,
 	    file, line, expr, got, want);
+}
+
+void *
+smlm_unit_alloc(size_t bytes)
+{
+	void *p;
+
+	p = calloc(1, bytes == 0 ? 1 : bytes);
+	if (p == NULL) {
+		fprintf(stderr, "out of memory for %zu bytes\n", bytes);
+		exit(1);
+	}
+	return (p);
 }
 
 int

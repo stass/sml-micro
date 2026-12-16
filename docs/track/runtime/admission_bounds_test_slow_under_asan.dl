@@ -7,4 +7,5 @@ item(id: :admission_bounds_test_slow_under_asan, title: "The admission size-boun
     units. Simplicity review at the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "test_admission test_bounds admits the section of 2^24 units in the plain build alone (SMLM_SANITIZED, defined for each unit test of the sanitizer build); the refusal of 2^24 + 1 units and both function-table bounds run in both builds. macOS host, Apple clang 21, ctest: sanitizer test_admission 53.95 s before, 0.49 s after; plain 1.32 s before, 1.17 s after; sanitizer suite total 69.47 s before, 15.86 s after.").
 }

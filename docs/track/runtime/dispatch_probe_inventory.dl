@@ -10,4 +10,5 @@ item(id: :dispatch_probe_inventory, title: "Dispatch strategies are listed in se
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).
+  closed(as: :done, note: "interp_builds_<S> iterates SMLM_DISPATCH_STRATEGIES, and dispatch.cmake's cache help and refusal message name the strategies from that list. The comment of dispatch_not_offered_refused states its real coverage: the refusal and its message for a name no platform offers; a known strategy refused cannot be shown on a host, whose test build needs every strategy. The probes stay.").
 }

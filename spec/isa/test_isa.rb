@@ -396,6 +396,13 @@ class TestIsa < Minitest::Test
                    [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
   end
 
+  # JNZ at 2 ends at 4; delta +4 lands on 8, the end of the function and of
+  # the code section.
+  def test_branch_to_the_end_of_the_code
+    assert_refused(sample(:wide_past_code), :wide,
+                   [[0, 2, 2, :branch_target_not_start]], [0, 2, :branch_target_not_start])
+  end
+
   # A second prefix in place of the prefixed ADD: the byte FF is no opcode,
   # reported at the PC of the first prefix.
   def test_prefix_after_prefix

@@ -72,16 +72,23 @@ _Static_assert(SMLM_ISA_REASON_COUNT < 32 &&
     "rank, and the ranks run from 1 to the count");
 
 /*
- * An instruction as the first pass decodes it: its normal form, its rows of
- * the opcode table and of the form table, where it lands when it branches
- * (its form has a delta) and whether it has a prefix.
+ * An instruction as the passes decode it: its rows of the opcode table and
+ * of the form table; its normal form, which is the opcode, the operands A
+ * and B from 0 to 255 with a prefix's nibbles included, the trailing unit
+ * (zero extended for k, signed for s, 0 without one) and the length in code
+ * units, which counts the prefix; where it lands when it branches (its form
+ * has a delta); and whether it has a prefix.
  */
 typedef struct smlm_decoded smlm_decoded_t;
 
 struct smlm_decoded {
 	smlm_isa_opcode_info_t	 opcode;
 	smlm_isa_form_info_t	 form;
-	smlm_instr_t		 instr;
+	smlm_isa_opcode_t	 op;
+	int32_t			 imm;
+	uint32_t		 a;
+	uint32_t		 b;
+	uint32_t		 units;
 	uint32_t		 target;	/* 0 without a delta */
 	bool			 prefixed;
 };
@@ -254,19 +261,6 @@ smlm_code_function(const smlm_code_t *code, smlm_function_id_t id,
 	return (true);
 }
 
-bool
-smlm_code_instr(const smlm_code_t *code, smlm_code_units_t pc,
-    smlm_instr_t *instr)
-{
-	smlm_decoded_t decoded;
-	smlm_isa_reason_t rule;
-
-	if (!decode(code, pc.raw, code->units, &decoded, &rule))
-		return (false);
-	*instr = decoded.instr;
-	return (true);
-}
-
 /*
  * The three rules on the form of the two sections, in their order.  Each is
  * judged from byte counts and function entries alone, before any
@@ -359,7 +353,7 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 
 	/* Every instruction is at least one unit long, so the loop ends. */
 	for (at = function->entry.raw; at < function->end.raw;
-	    at += decoded.instr.units.raw) {
+	    at += decoded.units) {
 		*pc = at;
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
@@ -388,7 +382,7 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 	uint32_t at, breaches;
 
 	for (at = function->entry.raw; at < function->end.raw;
-	    at += decoded.instr.units.raw) {
+	    at += decoded.units) {
 		*pc = at;
 		/* The first pass decoded this instruction; it decodes again. */
 		if (!decode(code, at, function->end.raw, &decoded, rule))
@@ -396,7 +390,7 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 		breaches = 0;
 		if (!branch_lands(function, map, &decoded))
 			breaches |= breach(SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
-		if (at + decoded.instr.units.raw == function->end.raw &&
+		if (at + decoded.units == function->end.raw &&
 		    falls_through(&decoded))
 			breaches |= breach(SMLM_ISA_REASON_RUNS_OFF_END);
 		if (breaches != 0) {
@@ -464,10 +458,10 @@ derive_advances(const smlm_code_t *code, const uint8_t *map,
 			continue;
 		decode_admitted(code, at - 1, &decoded);
 		price = (uint32_t)decoded.opcode.cost;
-		next = at - 1 + decoded.instr.units.raw;
+		next = at - 1 + decoded.units;
 		if (decoded.opcode.pricing != SMLM_ISA_PRICING_TABLE)
 			sum = 0;
-		else if (!smlm_plain(decoded.instr.op))
+		else if (!smlm_plain(decoded.op))
 			sum = price;
 		else {
 			rest = next < code->units ? advances[next] : 0;
@@ -544,24 +538,24 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		return (false);
 	}
 
-	decoded->instr.op = (smlm_isa_opcode_t)decoded->opcode.number;
-	decoded->instr.a = o.a;
-	decoded->instr.b = o.b;
-	decoded->instr.units = smlm_code_units(at - pc + decoded->form.units);
+	decoded->op = (smlm_isa_opcode_t)decoded->opcode.number;
+	decoded->a = o.a;
+	decoded->b = o.b;
+	decoded->units = at - pc + decoded->form.units;
 
 	switch (decoded->form.trailing) {
 	case SMLM_ISA_TRAILING_NONE:
-		decoded->instr.imm = 0;
+		decoded->imm = 0;
 		break;
 	case SMLM_ISA_TRAILING_K:
-		decoded->instr.imm = (int32_t)smlm_code_unit_at(code->code,
+		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
 		break;
 	case SMLM_ISA_TRAILING_S:
 		trailing = smlm_code_unit_at(code->code, at + 1);
-		decoded->instr.imm = smlm_branch_delta(trailing);
+		decoded->imm = smlm_branch_delta(trailing);
 		decoded->target = smlm_branch_target(pc +
-		    decoded->instr.units.raw, trailing);
+		    decoded->units, trailing);
 		break;
 	default:
 		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
@@ -581,7 +575,6 @@ operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
     smlm_isa_role_t role)
 {
 	const smlm_isa_form_info_t *form = &decoded->form;
-	const smlm_instr_t *instr = &decoded->instr;
 	uint32_t breaches;
 
 	breaches = 0;
@@ -593,22 +586,22 @@ operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
 	 * are those nibbles, so it is judged on the operands the steps use.
 	 */
 	if (decoded->prefixed &&
-	    (instr->a >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A)) == 0 &&
-	    (instr->b >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B)) == 0)
+	    (decoded->a >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A)) == 0 &&
+	    (decoded->b >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B)) == 0)
 		breaches |= breach(SMLM_ISA_REASON_REDUNDANT_PREFIX);
 
 	/* An operand the form does not use is zero, prefix nibble included. */
-	if ((form->slots_a == 0 && instr->a != 0) ||
-	    (form->slots_b == 0 && instr->b != 0))
+	if ((form->slots_a == 0 && decoded->a != 0) ||
+	    (form->slots_b == 0 && decoded->b != 0))
 		breaches |= breach(SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
 
 	/* Every slot an operand names, its first and the rest of its span. */
-	if ((form->slots_a > 0 && instr->a + form->slots_a - 1 > last_slot) ||
-	    (form->slots_b > 0 && instr->b + form->slots_b - 1 > last_slot))
+	if ((form->slots_a > 0 && decoded->a + form->slots_a - 1 > last_slot) ||
+	    (form->slots_b > 0 && decoded->b + form->slots_b - 1 > last_slot))
 		breaches |= breach(SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 
-	if (instr->op == SMLM_ISA_OPCODE_SHR &&
-	    instr->imm >= SMLM_ISA_SLOT_BITS)
+	if (decoded->op == SMLM_ISA_OPCODE_SHR &&
+	    decoded->imm >= SMLM_ISA_SLOT_BITS)
 		breaches |= breach(SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
 
 	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)

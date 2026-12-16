@@ -15,7 +15,7 @@ module ImageSamples
 
   # By name: the byte count of the code section, the function words as
   # [entry, last slot] pairs, and the byte count of the table when it is not
-  # four bytes a word. The bounds of 2^24 units and 65,536 words are not
+  # a whole word each. The bounds of 2^24 units and 65,536 words are not
   # here: test_image.rb and the runtime's test state them directly.
   FORMS = {
     one_function: { code_bytes: 2, words: [[0, 0]] },
@@ -39,37 +39,53 @@ module ImageSamples
     partial_table_bad_entry: { code_bytes: 2, words: [[1, 0]], table_bytes: 5 }
   }.freeze
 
-  # The end of a directory of seven records: header, then 12 bytes a record.
-  DIR_END = 32 + 7 * 12
-
   module_function
 
   def program = @program ||= Strata.program(files: [CODE_UNIT, RULES])
 
-  def align(bytes) = (bytes + 3) / 4 * 4
+  # The facts of image.dl alone, which every sample is laid out by, so that
+  # no sample states a size, kind or alignment of its own.
+  def facts = @facts ||= program.database.check!
+
+  def layout_bytes(name) = facts.fetch(:layout, name:).bytes
+
+  def kind(name) = facts.fetch(:section_kind, name:).id
+
+  def word_bytes = facts.fetch(:word, name: :function).bytes
+
+  def align(bytes)
+    a = facts.fetch(:constant, name: :alignment).value
+    (bytes + a - 1) / a * a
+  end
 
   # The shift of each field of a function word, from image.dl's rows, so
   # that no sample packs a word by a layout of its own.
-  def shifts = @shifts ||= program.database.check!.rows(:word_field, word: :function).to_h { [_1.name, _1.shift] }
+  def shifts = @shifts ||= facts.rows(:word_field, word: :function).to_h { [_1.name, _1.shift] }
 
   def function_word(entry, last_slot) = (entry << shifts.fetch(:entry)) | (last_slot << shifts.fetch(:last_slot))
 
   # The image as facts text: words are [entry, last slot] pairs; the table
-  # holds them unless table_bytes says otherwise.
-  def form_image(id, code_bytes:, words: [], table_bytes: 4 * words.size)
-    code_at = DIR_END + align(table_bytes)
-    records = (3..7).each_with_index.map do |kind, x|
-      "  record(index: #{x}, kind: #{kind}, flags: 0, offset: #{DIR_END}, bytes: 0).\n"
+  # holds them unless table_bytes says otherwise. The directory holds a
+  # record of every section that is not optional: the empty ones in the
+  # order of their kinds, then the function table, then the code section.
+  def form_image(id, code_bytes:, words: [], table_bytes: word_bytes * words.size)
+    table, code = kind("Functions"), kind("Code")
+    empty = facts.rows(:section_kind, optional: 0).map(&:id).sort - [table, code]
+    header = layout_bytes(:header)
+    dir_end = header + (empty.size + 2) * layout_bytes(:directory_record)
+    code_at = dir_end + align(table_bytes)
+    records = empty.each_with_index.map do |k, x|
+      "  record(index: #{x}, kind: #{k}, flags: 0, offset: #{dir_end}, bytes: 0).\n"
     end
     rows = words.each_with_index.map do |(entry, last_slot), f|
       "  function_word(fn: #{f}, value: #{function_word(entry, last_slot)}).\n"
     end
     "image(id: :#{id}) {\n" \
-      "  image_header(header_bytes: 32, total_bytes: #{code_at + align(code_bytes)}, directory_offset: 32, " \
-      "section_count: 7).\n" \
+      "  image_header(header_bytes: #{header}, total_bytes: #{code_at + align(code_bytes)}, " \
+      "directory_offset: #{header}, section_count: #{empty.size + 2}).\n" \
       "#{records.join}" \
-      "  record(index: 5, kind: 2, flags: 0, offset: #{DIR_END}, bytes: #{table_bytes}).\n" \
-      "  record(index: 6, kind: 1, flags: 0, offset: #{code_at}, bytes: #{code_bytes}).\n" \
+      "  record(index: #{empty.size}, kind: #{table}, flags: 0, offset: #{dir_end}, bytes: #{table_bytes}).\n" \
+      "  record(index: #{empty.size + 1}, kind: #{code}, flags: 0, offset: #{code_at}, bytes: #{code_bytes}).\n" \
       "#{rows.join}}\n"
   end
 

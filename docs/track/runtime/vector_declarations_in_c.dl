@@ -3,7 +3,11 @@ item(id: :vector_declarations_in_c, title: "Generated vector headers define the 
     Astra L5: tools/gen/vectors.rb emits invariant C type declarations and three representations
     of a schedule's length. Move the declarations into an ordinary test header, generate only
     arrays and initializers, validate lengths and counts once in the generator. Keep the generated
-    data and the final spent-fuel comparison; no serialized vector format. Simplicity review at
+    data and the final spent-fuel comparison; no serialized vector format. The arrays are
+    static in the headers, so runtime/test/vectors.c (lookups by name, edited copies) holds a
+    second copy of them in every test binary: with the declarations in a test header, the
+    generator can emit one defining source and extern declarations (review of the M1
+    cleanup batch). Simplicity review at
     the M1 exit: records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
     """).

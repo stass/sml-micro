@@ -5,4 +5,5 @@ item(id: :expect_compile_error_dead_args, title: "expect_compile_error.cmake kee
     string(REPLACE). Drift review of ccae9a0^..master,
     records:reviews/2026-12-16-opus-drift-review-1.md.
     """).
+  closed(as: :done, note: "ARGS, its example and its string(REPLACE) removed from runtime/test/expect_compile_error.cmake.").
 }
