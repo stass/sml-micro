@@ -30,8 +30,25 @@ check:
 	@test -n '$(C)' || { echo 'make check: name a component with C=' >&2; exit 2; }
 	@$(MAKE) --no-print-directory 'check-$(C)'
 
-spec spec-deep:
-	@echo 'make $@: not provided yet (plan item M0.4)' >&2; exit 2
+# Specifications and models.  Each specification is spec/<name>/ with its
+# test file test_<name>.rb; the TLA+ runner checks every model in spec/tla/.
+SPECS = $(patsubst spec/%/,%,$(sort $(dir $(wildcard spec/*/test_*.rb))))
+
+spec: $(addprefix check-spec/,$(SPECS)) check-tla
+	tools/track
+
+# The opt-in cases that are too slow for every change.
+spec-deep:
+	OWNERSHIP_DEEP=1 $(MAKE) --no-print-directory spec
+
+check-spec/%:
+	$(RUBY) -I tools/strata/lib spec/$*/test_$*.rb
+
+check-tla:
+	spec/tla/run.sh
+
+check-tla/%:
+	spec/tla/run.sh '$*'
 
 gate: $(GATE)
 

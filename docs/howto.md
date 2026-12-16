@@ -35,6 +35,10 @@ M0 in progress (repo + skeletons). Today:
 
 Run from repo root.
 
+* `make spec` = every spec + every model + `tools/track`; `make
+  spec-deep` adds `OWNERSHIP_DEEP=1`. One: `make check C=spec/<name>`,
+  `make check C=tla` or `C=tla/<filter>`. Direct commands below.
+
 * One spec: `ruby -I tools/strata/lib spec/<name>/test_<name>.rb`; one
   test: add `-n test_name`. `ownership` ~1 min; its deep cases only w/
   `OWNERSHIP_DEEP=1` (milestone gates).
