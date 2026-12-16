@@ -211,7 +211,7 @@ How control passes from one step to the next is a large share of an interpreter'
 |---|---|
 | A firmware | One strategy linked; the other two cost no flash or RAM. The size report states the text of each offered strategy on the reference board (section 16). |
 | A host or emulator test build | The interpreter compiled once for each offered strategy, three times on a host, with the step definitions inlined into each. All of them are in one runtime, each behind an entry that names its strategy and that only this build declares, so that one test run compares them call by call. |
-| Test time | Every suite that runs the interpreter runs under each offered strategy: the interpreter suites of M1, the differential suite and the stress modes of section 18, and the replay of the fuzz corpus. With block charging on and off, an interpreter suite runs six times on a host. |
+| Test time | Every suite that runs the interpreter runs under each offered strategy: the interpreter suites of M1, the differential suite and the stress modes of section 18, and the replay of the fuzz corpus. With block charging on and off, each program in an interpreter suite runs in six modes on a host, compared with one fixed reference. |
 | The guard | The build check on opcode names, and the cross-strategy comparison below. |
 | Measurement | B1 measures all three on the E8, and every host is measured with the same workloads (section 16). The cost floor of section 11 holds under every strategy that the reference board offers. |
 
