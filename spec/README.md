@@ -1,6 +1,6 @@
 # SMLMicro formal specifications
 
-The specifications in this directory are written in [Strata](https://github.com/stass/ruby-strata), a stratified Datalog with typed relations, recursion, aggregates and `forbid` constraints. Section 18 of the [design](../docs/design.md) says what each one is normative for.
+The specifications in this directory are written in [Strata](https://github.com/stass/ruby-strata), a stratified Datalog with typed relations, recursion, aggregates and `forbid` constraints. Section 18 of the [design](../docs/design/README.md) says what each one is normative for.
 
 Protocol questions about orderings in time are checked with TLA+ and TLC. Those models and their runner are in [`tla/`](tla/README.md); run them with `spec/tla/run.sh`.
 

@@ -1,0 +1,61 @@
+# Appendix C · References
+
+Carried over from draft 0.1 and not re-checked for this revision. Verify a link before relying on it.
+
+## Language and execution
+
+- **L1** · [Milner, Tofte, Harper, MacQueen · The Definition of Standard ML, Revised](https://smlfamily.github.io/sml97-defn.pdf). Baseline for elaboration and pattern semantics. Keep a tested list of dialect differences.
+- **L2** · [Maranget · Compiling Pattern Matching to Good Decision Trees](https://moscova.inria.fr/~maranget/papers/ml05e-maranget.pdf). Preserve first-match semantics and short-input diagnostics when sharing binary checks.
+- **L3** · [MLton · Monomorphize](https://www.mlton.org/Monomorphize.html). Static specialization; measure code expansion and sharing.
+- **L4** · [Double-Ended Bit-Stealing for Algebraic Data Types · ICFP 2024](https://icfp24.sigplan.org/details/icfp-2024-papers/5/Double-Ended-Bit-Stealing-for-Algebraic-Data-Types). A more aggressive packing to compare with the simple header.
+- **V1** · [Shi et al. · Virtual Machine Showdown: Stack Versus Registers](https://www.usenix.org/events%2Fvee05%2Ffull_papers/p153-yunhe.pdf). Dispatch count, encoding size and memory traffic.
+- **V2** · [Titzer · A Fast In-Place Interpreter for WebAssembly](https://par.nsf.gov/servlets/purl/10403756). Interpreting immutable bytes with compact side metadata.
+- **V3** · [Programming microcontrollers through high-level abstractions · OMicroB, 2023](https://www.sciencedirect.com/science/article/pii/S2590118423000382). An ML bytecode toolchain on constrained targets.
+- **V4** · [WARDuino · An embedded WebAssembly virtual machine](https://www.sciencedirect.com/science/article/pii/S259011842400011X). Remote development and debugging across a device boundary.
+- **V5** · [WebAssembly on Resource-Constrained IoT Devices · 2025](https://iotw-proceedings.dsg.tuwien.ac.at/article/id/753/print/). Cross-device measurement methodology.
+
+## Memory and lifetimes
+
+- **M1** · [Tofte and Talpin · Implementation of the Typed Call-by-Value Lambda Calculus Using a Stack of Regions, 1994](https://www.cs.cmu.edu/afs/cs/academic/class/15745-s06/web/handouts/tofte-popl94.pdf). Foundation of region inference.
+- **M2** · [Programming with Regions in the MLKit](https://elsman.com/mlkit/pdf/mlkit-4.7.16.pdf). Accumulation through recursion and closure placement.
+- **M3** · [Cheney · A Nonrecursive List Compacting Algorithm, 1970](https://bernsteinbear.com/assets/img/cheney.pdf). Forwarding and the implicit breadth-first queue.
+- **M4** · [Lorenzen et al. · Oxidizing OCaml with Modal Memory Management, 2024](https://www.research.ed.ac.uk/files/475247237/LorenzenEtalPACMPL2024OxidizingOCamlWith.pdf). The basis of the locality design in section 5. See also the [OxCaml stack allocation reference](https://oxcaml.org/documentation/stack-allocation/reference/).
+- **M5** · [Elsman and Hallenberg · Combining Region Inference and Generational Garbage Collection](https://elsman.com/pdf/gengc-techreport.pdf). Coexistence of regions and tracing.
+- **M6** · [A Mechanically Verified Garbage Collector for OCaml · 2025](https://link.springer.com/article/10.1007/s10817-025-09721-0). Collector invariants: forwarding uniqueness, root completeness, heap separation.
+- **M7** · [Regions as Continuation Marks · Scheme 2026](https://icfp26.sigplan.org/details/scheme-2026-papers/3/Regions-as-Continuation-Marks). Lexical regions and proper tail calls.
+- **M8** · [Yarrow · Reconciling Effect Handlers and Region-Based Memory Management, 2026 preprint](https://arxiv.org/abs/2607.15876). Why multi-shot continuations complicate one-time reclamation.
+- **M9** · [Perceus · Garbage Free Reference Counting with Reuse](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse-2/). An alternative to tracing.
+
+## Binary data and scheduling
+
+- **B1** · [Erlang · Bit syntax](https://www.erlang.org/doc/system/bit_syntax.html). Segment notation. The checked construction and alignment rules here differ on purpose.
+- **B2** · [Erlang efficiency guide · Constructing and matching binaries](https://www.erlang.org/doc/system/binaryhandling.html). Sub-binary retention and match contexts motivate scalar cursors and unique writers.
+- **B3** · [Gustafsson and Sagonas · Native code compilation of Erlang's bit syntax](https://erlang.org/workshop/2002/Gustafsson.pdf). Normalized matching operations.
+- **B4** · [LoCalMem · Type-Directed Adaptive Serialization, ICFP 2026](https://icfp26.sigplan.org/details/icfp-2026-icfp-papers/16/LoCalMem-Type-Directed-Adaptive-Serialization-for-Location-and-Content-Addressable-). A direction for typed message formats.
+- **S1** · [Dybvig and Hieb · Engines from Continuations, 1988](https://legacy.cs.indiana.edu/~dyb/pubs/engines.pdf). Limited-time computation with resumable state.
+- **S2** · [Chez Scheme User's Guide · Engines, section 6.4](https://cisco.github.io/ChezScheme/csug9.4/csug9_4.pdf). Completion, expiry and residual fuel as interface precedents.
+- **S3** · [Erlang · Native implemented functions](https://www.erlang.org/doc/apps/erts/erl_nif.html). Scheduler cooperation by native code.
+- **S4** · [Wasmtime · Interrupting execution](https://docs.wasmtime.dev/examples-interrupting-wasm). Deterministic fuel against time-driven interruption.
+- **S5** · [Shreedhar and Varghese · Efficient Fair Queuing Using Deficit Round Robin](https://pages.cs.wisc.edu/~akella/CS740/S07/740-Papers/SV95.pdf). Deficit accounting, adapted here from packets to VM steps.
+
+## Timing and research directions
+
+- **T1** · [Real-time MLton, 2021](https://www.cambridge.org/core/journals/journal-of-functional-programming/article/realtime-mlton-a-standard-ml-runtime-for-realtime-functional-programs/2C7EF6A583AB68662F4DF3BF12844A53). Collection and scheduling in a real SML runtime.
+- **T2** · [Bacon, Cheng, Rajan · A Real-Time Garbage Collector with Low Overhead and Consistent Utilization, 2003](https://d3ccyth396mz21.cloudfront.net/publications/a-real-time-garbage-collector-with-low-overhead-and-consistent-utilization--2). Time-based collector service and minimum mutator utilization.
+- **T3** · [WCET of OCaml Bytecode on Microcontrollers, 2019](https://drops.dagstuhl.de/storage/01oasics/oasics-vol072-wcet2019/OASIcs.WCET.2019.5/OASIcs.WCET.2019.5.pdf). Bytecode paths and target cost models.
+- **T4** · [Hoffmann and Wei · Toward Automatic Resource Bound Analysis for OCaml](https://www.cs.cmu.edu/~janh/papers/HoffmannW15.pdf). Amortized analysis for `@bounded`.
+- **T5** · [LIR+LVM · Bounded execution of LLM-generated code on microcontrollers, 2026](https://www.sciencedirect.com/science/article/abs/pii/S1383762126003310). A comparison point for small instruction sets and step limits.
+
+Experiments the literature suggests, all later work: compare explicit regions, automatic placement and heap-only placement on identical event streams; compare full-width slots with tagged immediates and packed datatypes, counting descriptors and maps in the size; compare fuel-only, clock-only and combined stopping on a branch loop, a memory-bound copy and a cache-cold import; drive heap survival past 75% to find where a nonmoving allocator beats the second semispace.
+
+## Platform
+
+- **H1** · [Arm Cortex-M55 Technical Reference Manual](https://documentation-service.arm.com/static/601287a94ccc190e5e6809e1). Check TCM, cache and memory features against the exact core revision and SoC.
+- **H2** · [QEMU · Arm MPS2 and MPS3 boards](https://www.qemu.org/docs/master/system/arm/mps2.html). The AN547 model for regression automation.
+- **H3** · [Alif Semiconductor · E7 datasheet](https://alifsemi.com/download/ADTS0005). HP and HE memory maps differ.
+- **H4** · [Zephyr · Caching basics](https://docs.zephyrproject.org/latest/hardware/cache/guide.html). Sharing memory with DMA on non-coherent targets.
+- **H5** · [Zephyr · Message queues](https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html). ISR restrictions and copy costs.
+- **H6** · [FreeRTOS · Direct-to-task notifications](https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/03-Direct-to-task-notifications/01-Task-notifications). Wakeup only; identities stay in a ring.
+- **H7** · [FreeRTOS · Running the RTOS on an Arm Cortex-M core](https://freertoswww.freertos.org/Documentation/02-Kernel/03-Supported-devices/04-Demos/ARM-Cortex/RTOS-Cortex-M3-M4). Interrupt priority rules.
+- **H8** · [CMSIS-Core · Armv8.1-M PMU functions](https://arm-software.github.io/CMSIS_5/Core/html/group__pmu8__functions.html). Counter access, event support and overflow.
+- **H9** · [Arm CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP). Vector padding, toolchain flags and data layout.

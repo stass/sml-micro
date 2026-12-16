@@ -17,8 +17,8 @@ Cortex-M55: many apps, Erlang-style isolated processes (private heaps,
 copied msgs), regions w/ locality rules, bit syntax, fuel scheduling across
 apps, loaned driver buffers. Hosts: sim; QEMU `mps3-an547` (bare metal,
 no timing claims); Alif E8 on E8-AK board (bare metal + Zephyr; USB UART) = reference board.
-License BSD-2-Clause. Design [docs/design.md](docs/design.md) (single
-normative); roadmap [docs/implementation-plan.md](docs/implementation-plan.md)
+License BSD-2-Clause. Design [docs/design/](docs/design/README.md) (normative;
+one file per section `NN-name.md`); roadmap [docs/implementation-plan.md](docs/implementation-plan.md)
 (M0-M10, board checkpoints B1-B3, Zephyr Z1, gates G1-G9).
 
 Tree: `docs/` (design, plan, `gates/`, `track/`, style
@@ -230,7 +230,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   independently varying states, ownership rules, coordination obligations
   added vs removed system-wide. Lines = review-effort proxy, not gate.
   Moving obligations behind an interface doesn't remove them.
-* **Designed first.** Subsystem in `docs/design.md` (contract, invariants,
+* **Designed first.** Subsystem in `docs/design/` (contract, invariants,
   ownership, failure paths, interfaces, verification) before impl; open
   interface -> its gate note first. Design revision / gate note: Opus
   design subagent (`high`; `xhigh` complicated/critical; `max`
@@ -572,8 +572,9 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 
 ## Documents
 
-* **Roles:** [docs/design.md](docs/design.md) design (single normative;
-  Appendix B + C = prior art + references);
+* **Roles:** [docs/design/](docs/design/README.md) design (normative; one
+  file per section, README = sections 1-3 + index; appendix B + C files =
+  prior art + references);
   [docs/implementation-plan.md](docs/implementation-plan.md) roadmap,
   gates, work items, working method; `docs/gates/` gate notes;
   records repo (`microml-records`, beside checkout) external reviews +
@@ -590,7 +591,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   algorithm or published technique -> design Appendix B/C same commit:
   what, use, source.
 * **Gate note before its subsystem;** its decisions written into
-  `docs/design.md`. Slice already described by plan + design -> straight
+  `docs/design/`. Slice already described by plan + design -> straight
   to impl; gap found -> fill in design, same commit.
 * **Gate note = short decision record** (~100-300 lines): qs the gate
   settles; options + choice w/ reasons; cases that test the choice
@@ -605,7 +606,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Reviews + measurement records** = point-in-time: date, host, tool
   versions, sources. Update a number only by re-measuring. Kept in the
   records repo, never the tree; cited `records:PATH@COMMIT`.
-* **Where decisions live:** `docs/design.md` (w/ rationale), or plan 6 if
+* **Where decisions live:** `docs/design/` (w/ rationale), or plan 6 if
   about the project. Change -> edit in place; git keeps history.
 * **Tracker** (`docs/track/AREA/ID.dl`, one item per file = its block
   only; id lower-case symbol from title words, unique across areas):

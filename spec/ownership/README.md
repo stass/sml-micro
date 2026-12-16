@@ -1,6 +1,6 @@
 # spec/ownership
 
-An executable model of how asynchronous I/O requests, physical transfers, pool blocks, loans and process restarts interact. It explores every interleaving of their transitions over small bounds and checks the ownership invariants in every reachable state. Section 13 of the [design](../../docs/design.md), "Races that must have one outcome", names this specification.
+An executable model of how asynchronous I/O requests, physical transfers, pool blocks, loans and process restarts interact. It explores every interleaving of their transitions over small bounds and checks the ownership invariants in every reachable state. Section 13 of the [design](../../docs/design/README.md), "Races that must have one outcome", names this specification.
 
 The model follows draft 0.4 of the design, and draft 0.5 for the block quota, which the second review corrected. It violates no invariant in any explored configuration. The ten findings of the previous version are decided in the design text, and the model now states those decisions as rules. So is the extent of the block quota. Five points are still open. The lists are under [Findings](#findings).
 

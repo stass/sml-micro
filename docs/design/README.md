@@ -1,0 +1,141 @@
+# SMLMicro design specification
+
+**A statically typed functional language, a small bytecode machine and a host-managed runtime for several independent applications on a microcontroller.**
+
+Draft 0.7 · 15 December 2026 · supersedes "Embedded ML for Cortex-M55", draft 0.1  
+First target · Arm Cortex-M55 · desktop simulator, bare metal, and Zephyr on the Alif E8 in 0.1; FreeRTOS later  
+Companion · [implementation plan](../implementation-plan.md)
+
+SMLMicro is Standard ML for microcontrollers: a dialect of SML with Erlang-style processes, not a complete Standard ML '97 implementation. Newly written code is licensed under BSD-2-Clause.
+
+Each section of the design is its own file; this file holds sections 1-3 and the index.
+
+## Sections
+
+- [4 Language](04-language.md)
+- [5 Regions and locality](05-regions-and-locality.md)
+- [6 Values, objects and collection](06-values-objects-and-collection.md)
+- [7 Binary data](07-binary-data.md)
+- [8 Compiler](08-compiler.md)
+- [9 Virtual machine](09-virtual-machine.md)
+- [10 Image format and admission](10-image-format-and-admission.md)
+- [11 Fuel and scheduling](11-fuel-and-scheduling.md)
+- [12 Applications and processes](12-applications-and-processes.md)
+- [13 Host I/O](13-host-io.md)
+- [14 Firmware integration](14-firmware-integration.md)
+- [15 Cortex-M55](15-cortex-m55.md)
+- [16 Budgets and performance](16-budgets-and-performance.md)
+- [17 Diagnostics and debugging](17-diagnostics-and-debugging.md)
+- [18 Verification and conformance](18-verification-and-conformance.md)
+- [19 Walkthrough · receive to report](19-walkthrough.md)
+- [20 Risks and open questions](20-risks-and-open-questions.md)
+- [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
+- [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
+- [Appendix C · References](appendix-c-references.md)
+
+## 1 Summary
+
+Programs are compiled on a workstation. Type inference, module elaboration, pattern compilation, locality checking and bytecode verification all happen there. The device runs immutable bytecode directly from addressable storage. One C11 interpreter serves every application.
+
+An application (app) is a group of isolated processes in the Erlang style. Each process has its own fixed-size heap, its own garbage collector and a mailbox. Processes share no memory and interact only by sending copied messages. An app owns a fixed memory budget and a share of execution time measured in fuel.
+
+Short-lived data must be cheap and predictable. A packet handler can match a borrowed frame, update a counter and build a reply without allocating one object on the collected heap. The compiler either confirms that property for an annotated function or points to the allocation that breaks it.
+
+**The first demonstration.** On one M55, a sensor parser and a reporting app run next to a third app that loops, allocates and spawns processes. A fourth app timestamps a periodic wakeup and reports jitter. The sensor stream keeps moving while the third app exhausts fuel, collects and is eventually restarted. The run produces a trace of dispatches, the measured worst service gap, peak memory by owner and the bytes actually copied.
+
+**Status.** This document specifies an implementation that does not exist yet. Syntax, instruction encoding and budgets are design choices that the implementation plan tests in order. No firmware, hardware measurement, real-time certification or secure execution of hostile code is claimed.
+
+**Scope of use.** 0.1 is a runtime for supervisory logic, protocol processing, configuration, application state machines and the orchestration of native data processing. High-rate data paths and tight control loops stay in native code (section 13).
+
+**Review.** The design has been through three external reviews, kept in the project's records repository under `reviews/` and cited as `records:PATH@COMMIT`. Appendix A lists what each draft changed. Draft 0.5 corrects what the second review found wrong, reduces the scope of 0.1, and turns the interface questions that remain open into design gates (section 20). Each gate is settled, with a short design note and a model, before the milestone that depends on it. The first interpreter slice waits only for the first gate. Draft 0.6 aligns the text with the third review, which approved that start, and gives that review's findings to the gates. Formal specifications are in `spec/` (section 18).
+
+### Conventions
+
+**Must** states a conformance requirement. **Target** and **hypothesis** mark quantities to measure. **0.1** is the first usable release. **Later** marks work that is designed for but deferred; section 2 lists it. Sizes use binary KiB and MiB. A VM word or slot is 32 bits. A code unit is 16 bits. Listings are SMLMicro unless marked C, TOML or text.
+
+| Sections | Topic |
+|---|---|
+| 1–3 | Summary, scope, architecture |
+| 4–5 | Language, regions and locality |
+| 6 | Values, objects and collection |
+| 7 | Binary data |
+| 8–10 | Compiler, virtual machine, image format |
+| 11–13 | Fuel and scheduling, apps and processes, host I/O |
+| 14–15 | Firmware integration, Cortex-M55 |
+| 16–18 | Budgets and performance, diagnostics, verification |
+| 19–20 | Walkthrough, risks and open questions |
+| A–C | Changes from draft 0.1, prior art, references |
+
+## 2 Goals and scope
+
+### Goals
+
+1. **A typed functional language for device applications.** An SML-flavored dialect with sized integers, algebraic data, pattern matching, modules, explicit regions and a bit syntax for wire formats.
+2. **Isolated processes, several apps on one engine.** Processes share no memory and communicate by messages. A looping, leaking or crashing process cannot corrupt another process, and a misbehaving app cannot starve another app. Isolation is enforced by the language and the VM, not by hardware.
+3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or pool block. Annotations turn "this path does not touch the heap" into a build error when false.
+4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on the desktop simulator, on QEMU and on a board. A run on a board can be recorded and replayed (section 11).
+5. **Small footprint.** Targets: at most 64 KiB of flash for the scalar engine and a 128 KiB RAM arena for four resident apps.
+
+### Non-goals
+
+- Hard real-time guarantees for interpreted code. Time-critical work stays in native drivers.
+- Running hostile images. 0.1 accepts images from the trusted compiler only.
+- Compiling arbitrary Standard ML '97 programs unchanged.
+- An on-device compiler, a JIT, or native code loaded by an app.
+- Hardware isolation between apps or from native code.
+
+### Release scope
+
+| Area | 0.1 | Later |
+|---|---|---|
+| Language core | Hindley–Milner core, datatypes, records, patterns, refs, arrays, closures, `while`, scalar fixed point (`Fixed.Q15`, `Fixed.Q31`) | User `infix` declarations, `f32` |
+| Modules | Structures, signatures, transparent and opaque ascription | Functors, sharing constraints |
+| Failure | `option`, `result`, uncatchable faults that stop the process | — |
+| Memory | Explicit regions, locality checking, per-process copying collector run in slices | Automatic local placement, nonmoving collector, no-heap profile that links the collector out |
+| Effects | `@noheap`, `@noalloc`, `@nosuspend` | `@bounded(n)` fuel proofs |
+| Binary data | Patterns, builders with explicit destinations, generated prefix parser | Binary floats, UTF segments, variable-width integer codecs |
+| Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Transfer of pool blocks between processes, selective receive, links, supervisors written in the language |
+| Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
+| Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, service interfaces for DSP kernels and the NPU |
+| Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a simulator backend | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
+| Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards |
+| Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, simulator with schedule replay, CMake integration | Automatic timing analysis, live host session |
+| Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
+| Performance | Switch or computed-goto dispatch, scalar C helpers | Superinstructions, block fuel charging, DSP and MVE kernels, AOT of hot functions |
+
+The 0.1 column is what the implementation plan builds. A later item moves into a release only with a measurement or a use case that justifies its complexity.
+
+## 3 Architecture
+
+### One engine, three units of control
+
+| Unit | Owns | Lifetime |
+|---|---|---|
+| Runtime | Ready ring, the last clock reading, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
+| App | Image instance, grants, routes, process slots, fuel and resource accounts | Admission to completed teardown |
+| Process | A private memory block (heap pair, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
+
+Only one thread mutates an engine. Interrupts and other cores post bounded records and set a stop flag. No SMLMicro code runs in interrupt context. All of an engine's state is in the arenas that the host gave it: the runtime keeps no static state, reads no clock and touches no device except through the port (section 14), so the engine is a function of its state and of what it takes in at defined points (section 11).
+
+**Processes share nothing.** The engine can stop a process at any instruction boundary, when its fuel grant runs out or the host requests a stop. That is safe because no other process can observe its memory. Processes interact only through copied messages, and a process waits in exactly one way: `receive` on its own mailbox. Timers and device events arrive as messages. The app, not the process, holds the fuel account, so an app gets the same share of the engine whether it runs one process or fifty.
+
+### Targets
+
+The device target is little-endian Thumb code on one Cortex-M55. FPU, MVE, TCM, caches and performance counters are optional and discovered from the board configuration. The bytecode ISA requires no board-specific feature.
+
+| Host | Role | Release |
+|---|---|---|
+| POSIX simulator | Development, differential tests, sanitizers, deterministic trace replay. Builds as 64-bit and 32-bit. | 0.1 |
+| Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
+| Bare metal on a physical M55 board | All timing, memory and energy measurements. Reference: Alif E8 on the E8-AK board. | 0.1 |
+| Zephyr on the Alif E8 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 |
+| FreeRTOS | Same engine behind the port interface of section 14. | Later |
+
+### Startup and admission
+
+At boot the host supplies an arena for each memory class it uses, a port and an app catalog (section 14). For each app the engine checks image bounds and compatibility, intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
+
+### Trust model
+
+Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed.
+

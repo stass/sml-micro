@@ -1,6 +1,6 @@
 # G1 · Execution contract of the interpreter slice
 
-This note settles gate G1 of the [implementation plan](../implementation-plan.md) (section 4), which comes before milestone M1. It gives every program of the bring-up instruction slice exactly one outcome under every way of handing it fuel, so that M1 can be built and tested from [design](../design.md) sections 9 to 11, `spec/isa` and this note. The rules are stated in the design. This note gives the reasons and the alternatives that were rejected, and lists what `spec/isa` and the M1 tests take from them.
+This note settles gate G1 of the [implementation plan](../implementation-plan.md) (section 4), which comes before milestone M1. It gives every program of the bring-up instruction slice exactly one outcome under every way of handing it fuel, so that M1 can be built and tested from [design](../design/README.md) sections 9 to 11, `spec/isa` and this note. The rules are stated in the design. This note gives the reasons and the alternatives that were rejected, and lists what `spec/isa` and the M1 tests take from them.
 
 M1 is the interpreter only: admission, the interpreter, the start of a process, an assembler and a disassembler, and their tests. Nothing in this note needs the engine, the scheduler or an image container.
 

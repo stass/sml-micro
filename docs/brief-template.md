@@ -13,7 +13,7 @@ Item: <plan item id, e.g. M1.3> -- tracker item: <id, or none>
 Goal: <one sentence: what exists or holds when the item is done>
 
 Governing sources:
-- docs/design.md section <n> (lines a-b): <what it decides for this item>
+- docs/design/<NN-name>.md (section <n>, lines a-b): <what it decides for this item>
 - docs/gates/<note>.md: <the decisions this item implements>
 - spec/<name>/: <relations or cases the tests derive from>
 

@@ -1,7 +1,7 @@
 # SMLMicro mailbox: one receiving process, its ring of committed messages and
 # its event registrations, explored exhaustively over small bounds.
 #
-# Design: docs/design.md section 12, subsections "Messages", "Arrival order"
+# Design: docs/design/ section 12, subsections "Messages", "Arrival order"
 # and "Events are messages", and the first paragraph of "Failure and
 # supervision". README.md in this directory gives the state encoding, the
 # abstractions and the findings.

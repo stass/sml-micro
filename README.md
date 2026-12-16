@@ -21,7 +21,7 @@ Nothing is usable yet.
 
 ## Documents
 
-- [docs/design.md](docs/design.md): the design, the one normative document.
+- [docs/design/](docs/design/README.md): the design, the one normative document, one file per section.
 - [docs/implementation-plan.md](docs/implementation-plan.md): milestones,
   work items, design gates and the working method.
 - [spec/](spec/README.md): formal specifications in Strata, and TLA+ models

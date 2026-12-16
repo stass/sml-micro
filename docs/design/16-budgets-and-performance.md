@@ -1,0 +1,97 @@
+# 16 Budgets and performance
+
+## RAM
+
+**This is a design envelope, not measured consumption.** Four resident apps run in a 128 KiB runtime arena. The host reserves this RAM separately from firmware globals, kernel objects, native stacks and vendor drivers. A configuration is rejected if measured structure sizes exceed any line.
+
+| Per process | Bytes | Constraint |
+|---|---:|---|
+| Heap pair | 8,192 | Two spaces of 4,096 bytes, 4,092 usable per active space after the offset-zero reservation |
+| Frame stack | 1,536 | Including frame records |
+| Scratch | 1,024 | Including a sentinel, 1,020 usable |
+| Mailbox ring | 512 | Encoded messages, each padded to four bytes and with 12 bytes of framing. 16 bytes are set aside for the markers of the four registrations. |
+| Registrations | 384 | Four × 96: 32 bytes of state, which hold the time of the firing and a timer's deadline and period, plus an encoded message of at most 64 bytes |
+| Process control | 448 | Sixteen region marks, collector state, turn and wait state, high-water marks |
+| **Process total** | **12,096** | |
+
+| Per app | Bytes | Constraint |
+|---|---:|---|
+| Two processes | 24,192 | Two × 12,096 |
+| App control | 1,536 | Handles, routes, process table, fuel accounts |
+| Request metadata | 512 | Two × 256 |
+| Alignment and guard reserve | 384 | Instrument the actual unused tail |
+| **Total** | **26,624** | **26 KiB per app** |
+
+Four apps take 104 KiB. Engine tables, transfer records and the event doorbells take 8 KiB, pools 8 KiB, and diagnostics plus bounded loader scratch 8 KiB, for 128 KiB in total. That total is the sum over the arenas of section 14. A process block is in the arena of its class. Pool blocks and transfer records are in `dma`. Everything else, including app control, request metadata, pool metadata, doorbells, diagnostics and loader scratch, is in `normal`. The example pool is 16 × 256 bytes plus 4 × 768 bytes plus 1,024 bytes of metadata. A 518-byte maximum telemetry frame needs the larger pool class. It does not fit in a message, so the parser sends a summary.
+
+The ledger above is an illustration. The real one is intended to be computed: `spec/budget` is to derive every line from the manifests, the board description and the structure sizes reported by the C build, and to reject a configuration in which any table lacks an explicit maximum or any arena is overcommitted. Today `spec/budget` is a draft on stand-in structure sizes (section 18). The control lines of the illustration stand in for structure sizes that do not exist yet, so those lines, the totals that include them and the checks made against them are illustrative until measured sizes exist. App control is a base plus one entry per handle and per process. Request metadata is one record per `pending_io` slot. The restart history is one time for each allowed restart, at most 16, of each process of a class that restarts, in the engine tables. The guard reserve and the number of region marks are engine configuration. A required app that does not fit is an error. An optional app that does not fit is reported and left out. Native stacks are outside the arenas and are reported from the board's high-water marks. The four apps of this illustration are not the four demo apps of section 1; the demo's own configuration becomes the reference budget case once its drivers exist.
+
+Sensitivity: an 8 KiB heap pair cannot keep 4.5 KiB alive. If 3 KiB survives a collection, 1,020 usable bytes remain for the next burst. Budgets of separate processes do not pool: free heap in one process cannot serve another, and one more slot in a spawned class reserves that class's whole block. An app that runs as a single process with a 16 KiB heap pair uses 22,656 bytes of the same envelope, 22.1 KiB, a little less than the sum of the lines because app control loses one process entry.
+
+## Flash
+
+Target: at most 64 KiB for the scalar production engine, excluding images, BSP, external libraries and debug tools. Map totals are published separately for each. Nothing is claimed to fit until it is linked.
+
+Bytecode saves flash when the application text it replaces exceeds the interpreter and metadata overhead. Illustration only: if the runtime adds 24 KiB and bytecode is 0.4 times the size of the equivalent native code, the break-even point is 40 KiB of native application text.
+
+## Planning report
+
+A small source change can turn a latent sizing problem into an intermittent restart, and a new app can disturb the timing of the rest. `smlmc plan` exists so that the first is found at build time and the second in a workload test. It reads the manifests of a firmware build, the board description and, when available, measurements from a run. Its output is machine-readable, and a build can be compared with an accepted one against thresholds.
+
+The memory part reports, per process, app and memory class: the reservation and its placement; the largest single allocation by type and the largest object each heap space can hold; frame cost per call chain, and the sites where recursion makes the stack depth unknown; the maximum of each region and any accumulation warning; the largest message each mailbox can encode and decode; datatypes whose representation changed between flat and boxed; metadata and alignment overhead; observed high-water marks against the configured sizes; and the difference from the previous build. Each line says whether it is measured from the C build, generated from the configuration, or outside the arenas.
+
+The workload part reports measurements. It is not an analysis. From a recorded run it gives, for each event source, the rate seen, the fuel and the time its handling took, the collections it caused and the headroom of its app under its cap, with fuel and time side by side. It says which figures were measured and which are assumptions that the developer supplied. It also makes the checks that need no measurement: a cap below the cost of one declared event, and service budgets and caps that together exceed the host's window. Computing a sustainable rate from source is not attempted, because a handler can loop, allocate and send. That is later work and depends on `@bounded`.
+
+## Optimization order
+
+1. **Remove work at compile time.** Prune unreachable modules and imports, flatten short-lived tuples, specialize loops and closures, fold pure constants into flash. An explicit `at r` or `…In` allocation is excluded from constant folding and lifting, so it is never removed (section 5). Never precompute time, random values, grants or hardware state.
+2. **Reduce allocation.** Keep views as owner plus scalars, return small products in slots, use loop-local regions, keep match cursors unboxed, preallocate buffers. Measure peak region retention as well as allocation speed.
+3. **Reduce fetch and dispatch.** Compare switch dispatch with guarded computed goto and profile-guided case placement. Keep the stored encoding portable and free of host addresses. Track text growth and data wait time.
+4. **Amortize fuel checks (later).** Precompute charges for straight-line blocks of cost at most 16 and fall back to single instructions when credit is short. A fused or block-charged step must have the same logical costs, interruption states and fault locations as its expansion, or it needs a new cost profile.
+5. **Accelerate persistent bottlenecks only (later).** Compare a dedicated instruction, a bounded C import and AOT for the top kernels. Overflow, aliasing, quota and collection semantics are preserved.
+
+Builds are compared at `-Os`, `-O2` and `-O3`, with and without LTO, with function and data sections and dead-section elimination. The generated assembly of the dispatch loop is inspected for spills and for unexpected division, FP or libc helpers. Fast-math is not used. Build flags and linker scripts are recorded with every result.
+
+## Benchmark protocol
+
+Equivalent C and SMLMicro workloads use identical input bytes, overflow semantics, driver boundaries and output checksums. Baselines are the reference evaluator and scalar C. Lua, MicroPython or AtomVM are added only for workloads whose semantics and I/O path can be matched. Cold boot, steady state and contention are reported separately.
+
+| Workload | Vary | Record |
+|---|---|---|
+| Numeric loop, indirect map, tag dispatch | Dispatch strategy, tail recursion, slot packing | Cycles per iteration, fetches, text size, frame peak |
+| Telemetry, invalid prefixes, CRC | 0, 3, 64 and 512 bytes, bit offsets 0…7, fragmentation | Cycles per byte, fixed overhead, bytes copied, allocations |
+| List and tree churn, retained graph | Heap survival 10%, 50%, 75%, regions on and off | Total collection work, longest slice, allocation failures, peak live bytes |
+| Four apps including an allocator and a busy loop | Weights, quotas, collection, stop and restart, timer bursts | Fuel by owner, CPU time, event-to-handler p50, p99 and max, missed deadlines |
+| Bulk movement and CRC | Scalar, native import size | Cache effects, longest atomic duration |
+
+Measurements use the M55 PMU cycle counter and supported event counters [H8], cross-checked with a timer or a GPIO pulse. Probe overhead is measured and subtracted, counter wrap is handled, and interrupt-inclusive and controlled runs are reported separately. Three latencies are reported for every driver: interrupt to handler entry, handler entry to the doorbell, and doorbell to the first instruction of the handling process. Energy is reported as idle power with the engine quiescent, the cost of one periodic wake, and energy per processed frame. Tail claims need at least 30 independent batches and 100,000 latency observations. Raw samples and extremes are published, not only means; they are kept in the records repository, separate from the source tree, and cited by path and commit.
+
+## Release gates and targets
+
+Release 0.1 must pass: byte-for-byte differential tests; constant frame use over a million tail calls; zero heap allocation on the designated receive path; no leaked grant or block after repeated restarts; bounded metadata; correct accounting under every interruption point; every formal specification of section 18 passing, with the implementation tests derived from it; the reference driver run of section 13 on the board; a watchdog recovery driven by the health interface; and a crash record decoded off the target after a forced fault.
+
+Initial performance targets, to be tested: at most 10 µs of uninterrupted engine work, and under 1 ms p99 from input to handler under the four-app load. The worst case is recorded too. If a target is missed, chunk sizes are reduced or work moves to native drivers. Chunk sizes are frozen family by family, after each family's first board measurement, and the whole profile is frozen at release. A percentile is never presented as a deadline guarantee.
+
+## Converting work into service bounds
+
+At an illustrative 200 MHz, 10 µs is 2,000 cycles. The time from a stop request to the return of `smlm_run` has three parts that the engine controls (section 11). The engine spends at most `POLL` fuel before its next poll, and the cost floor makes a unit of fuel worth at most R cycles. Between two polls it also does one stretch of work that is not charged, and B is the worst case of that stretch. After the poll that finds the flag, the return path disarms the alarm, clears the flag and computes the wake time, and E is its worst case. The path from the entry of `smlm_run` to its first poll, an observation and a `settle`, is within B. The bound is `POLL` × R + B + E for every mix of units, and the check is one inequality per instruction and per tranche.
+
+B and E depend on the configuration and on nothing else, and each part of them has a stated maximum.
+
+| Uncharged work | How often between two polls | What bounds it |
+|---|---|---|
+| Writing back and reloading the interpreter's state | Once | A constant |
+| `settle` and `dispatch`: the search for an owner's first ready worker | Once each | The process slots of the app that has the most, or the number of sources |
+| The end of a turn and the verdict on one app | Once | A constant |
+| An observation: one `port.now`, the allowances at a period boundary, the published index of each queue | Once, and only after a unit | The apps and the queues |
+| A dispatch: the first eligible app, and the start of a round | Once | The apps |
+| The asking of a cost | Twice | A constant: a call with a quantum of zero |
+| `arm`: the first scope deadline, and the port's `alarm` | Once | A constant |
+| The return: `alarm`, the exchange, the wake time | Once in a run, in E | The apps and the sources, each source answering from the head of its order |
+
+So B is a constant plus a measured figure for each app, for each queue and for each worker slot of the largest owner, and E a constant plus a figure for each app and each source. The planning report evaluates both for the board's configuration, states the bound, and reports a configuration for which it exceeds the target; the stop bound of that configuration is then the figure reported and not the target. Nothing in them grows with what is due at one moment or with what a process owns: that work is done in units, which are charged. The figures are those of the production profile. A trace build also hands the sink every record that an observation admits, at most the capacity of every ring, and no stop target is stated for it (section 17). With `POLL` = 32, R = 56, B = 150 and E = 50, the bound is 1,992 cycles. These four figures are hypotheses, and at R = 56 a path of 900 cycles would cost 17, above `MAXSTEP`, and so is split. The board measures the worst cycles of every instruction and tranche, a chunk of bulk work at its worst bit alignment among them, of B and E and of the port's functions, with cold flash and under DMA contention, and R and `POLL` are fixed from them; the measurement is repeated after each expensive instruction family. The bound is as good as those measurements. It holds for every mix of units by construction, and it rests on a measured maximum for each unit, not on a proof of worst-case execution time.
+
+Measure the longest interval between stop-flag polls in each optimized build as well, as a check on the bound. A deadline can be overrun by the work up to the next poll plus host scheduling and interrupt delays. App response is a separate measurement: an event can wait through other apps' turns, blocked I/O and the receiving app's own collection. A rough bound sums the longest turns ahead of it, the owner's remaining collection work across rounds, the event queue drain and any CPU-window throttling. Without bounded arrivals and bounded native handlers, no finite worst response is stated.
+
+Two apps with equal fuel can consume unequal wall time. The remedies are to recalibrate helper costs, split variable work and enforce the CPU window. Changing every opcode weight does not shorten one indivisible native call.
+

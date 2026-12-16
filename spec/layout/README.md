@@ -1,6 +1,6 @@
 # spec/layout: the representation of datatypes
 
-`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design.md), "Representation of datatypes" (steps 1 to 7 below). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the object of each constructor of a boxed datatype, the number of each constructor, and which types are scalar-only. The cases are the layout vectors.
+`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design/README.md), "Representation of datatypes" (steps 1 to 7 below). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the object of each constructor of a boxed datatype, the number of each constructor, and which types are scalar-only. The cases are the layout vectors.
 
 ```sh
 ruby -I tools/strata/lib spec/layout/test_layout.rb

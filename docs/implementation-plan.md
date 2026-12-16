@@ -1,6 +1,6 @@
 # SMLMicro implementation plan
 
-Plan 0.6 · 15 December 2026 · implements [design specification](design.md) draft 0.7
+Plan 0.6 · 15 December 2026 · implements [design specification](design/README.md) draft 0.7
 
 This plan takes SMLMicro from an empty repository to the 0.1 release defined in section 2 of the design. Each milestone ends in a gate: evidence that must exist before the next one builds on it. Each milestone is divided into work items meant to be implemented, tested and reviewed as one commit.
 
@@ -29,7 +29,7 @@ Plan 0.5 follows the third external review, which approved starting M0, and M1 o
 
 ```text
 smlmicro/
-  docs/            design.md, implementation-plan.md, gates/ (design gate notes),
+  docs/            design/, implementation-plan.md, gates/ (design gate notes),
                    track/ (the work tracker's facts), language/ (reference notes)
   spec/            Strata specifications, tla/ (TLA+ models and their runner),
                    and data files for byte-level examples

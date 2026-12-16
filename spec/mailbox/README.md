@@ -1,6 +1,6 @@
 # Mailbox
 
-An executable model of one process mailbox and its event registrations, from section 12 of the [design](../../docs/design.md): subsections "Messages", "Arrival order" and "Events are messages", and the first paragraph of "Failure and supervision". The model explores every interleaving of sends, firings, receives, timeouts, cancellations and the end of the process inside small bounds, and checks twelve constraints on what it reaches.
+An executable model of one process mailbox and its event registrations, from section 12 of the [design](../../docs/design/README.md): subsections "Messages", "Arrival order" and "Events are messages", and the first paragraph of "Failure and supervision". The model explores every interleaving of sends, firings, receives, timeouts, cancellations and the end of the process inside small bounds, and checks twelve constraints on what it reaches.
 
 ```sh
 ruby -I tools/strata/lib spec/mailbox/test_mailbox.rb

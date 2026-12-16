@@ -1,7 +1,7 @@
 # spec/ownership: requests, transfers, pool blocks, loans and process
 # restarts, explored together over small bounds.
 #
-# Design sources (docs/design.md, draft 0.4; the block quota as draft 0.5
+# Design sources (docs/design/, draft 0.4; the block quota as draft 0.5
 # states it):
 #   12 "Failure and supervision"            what ending a process does
 #   13 "Scoped resources"                   loans, writers, slots and quotas

@@ -1,6 +1,6 @@
 # spec/sched: the fuel scheduler
 
-An executable model of section 11 of the [design](../../docs/design.md), "Fuel and scheduling", as it stands in design draft 0.4: weighted deficit round robin over apps, period caps, the engine loop of one turn, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the accounting, the cap, the balances, the weighted share or the host cutoff rule. The worked examples of the design are cases with the design's own numbers.
+An executable model of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling", as it stands in design draft 0.4: weighted deficit round robin over apps, period caps, the engine loop of one turn, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the accounting, the cap, the balances, the weighted share or the host cutoff rule. The worked examples of the design are cases with the design's own numbers.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb

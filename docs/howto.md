@@ -39,7 +39,7 @@ M0 in progress (repo + skeletons). Today:
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests).
 
-* `docs/design.md` design (~1,800 lines: read by section, `grep -n '^## '`).
+* `docs/design/` design: one file per section, `NN-name.md` (section 11 = `11-fuel-and-scheduling.md`); `README.md` = sections 1-3 + index. Open the section's file, not the whole directory.
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
   lags; Appendix A = changes per draft.
 * `docs/implementation-plan.md` plan: 3 milestones, 4 work items (gates
