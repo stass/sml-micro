@@ -85,7 +85,7 @@ briefs, targeted tests).
 * **Delegate w/ context, not checklists:** goal, context, my constraints
   verbatim; rest = guidance, invite pushback. Never pass on a constraint I
   didn't state as mine. Plan item brief: goal (one sentence); governing
-  design sections, gate notes, specs; files as file:line; out of scope;
+  design files, specs; files as file:line; out of scope;
   tests while developing; stop condition; tracker item id.
 * Explanations, progress updates, user docs: plain language, concrete
   file/input/check/result. (This file + style guides: terse, for agents.)
@@ -101,9 +101,11 @@ briefs, targeted tests).
   our interface. `include/smlmicro.h`, port layer, instruction set, img
   format = ours from first commit; no host OS, vendor lib or Zephyr leaks
   its data model/ABI to SM programs or users.
-* **Gate before subsystem.** Open interface -> design gate: note in
-  `docs/gates/` + model + cases reviewed before first line of subsystem.
-  Open gate = tracker item.
+* **Gate before subsystem.** Gate = decision a subsystem's design file
+  makes (+ model + cases where it needs them), reviewed before first line
+  of subsystem; plan says where it sits + what it decides. Measure, then
+  decide: measurements -> records repo; decision -> design file. Open gate
+  = tracker item. No separate gate notes.
 * **Apps and processes are isolated by construction:** private heaps,
   copied msgs, per-app quotas + fuel; what one app/process can make
   another spend (memory, fuel) = bounded + declared. Trust model of imgs:
@@ -232,14 +234,14 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   Moving obligations behind an interface doesn't remove them.
 * **Designed first.** Subsystem in `docs/design/` (contract, invariants,
   ownership, failure paths, interfaces, verification) before impl; open
-  interface -> its gate note first. Design revision / gate note: Opus
+  interface -> its gate decided there first. Design file / revision: Opus
   design subagent (`high`; `xhigh` complicated/critical; `max`
   exceptional; Fable only for very critical + complex designs, Astra
   (`codex exec -s workspace-write`) while Fable unavailable), then
   Astra review (read-only, explicit security pass; Astra-written design ->
   Opus-max reviews instead, so reviewer != writer); CRITICAL + HIGH fixed
   before impl.
-* **Design level, not impl detail.** Design + gate notes state contracts,
+* **Design level, not impl detail.** Design files state contracts,
   invariants, ownership, failure paths, interfaces between gates, stated
   costs. No code-like listings, step-by-step algorithms, field widths no
   spec needs, figures impl settles: details settled during impl. Review
@@ -251,7 +253,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   Precise fact parties must agree on (format, layout, table, state
   machine, refusal list) -> Strata spec only; design names the spec, never
   restates it. Everything else -> code only (+ its tests). No code or
-  code-like listing in design or gate notes: it drifts out of sync.
+  code-like listing in design: it drifts out of sync.
 * **Readability is a requirement**: another dev follows purpose, data
   flow, invariants, failure paths w/o reconstructing code or reading
   conversation; review blocks otherwise. Rules:
@@ -540,7 +542,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   plan. Default branch `master`; first commit holds design draft 0.1.
 * Before committing code:
   - CR subagent FIRST (alongside targeted tests; pass results on arrival):
-    one commit, vs design section, gate note, spec, this file. Ask: bugs,
+    one commit, vs design file, spec, this file. Ask: bugs,
     design issues, security/info-leak; explicit security pass pointed at
     Design + Code.
   - It applies [readability review](docs/style.md#readability-review),
@@ -563,9 +565,9 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   makes sense? what to cut / make simpler, more elegant, more efficient?
   Act on cuts; forks -> "Consult before asking".
 * **External review** for designs + complex changes, after internal
-  reviews pass, once per milestone (design revision / gate note ready to
+  reviews pass, once per milestone (design file / revision ready to
   implement, large branch ready to land). Batch related; skip small or
-  doc-only. Not per review round. Gate still w/ CRITICAL/HIGH after its
+  doc-only. Not per review round. Design still w/ CRITICAL/HIGH after its
   second external round -> no third round: simplicity review, then to me
   w/ remaining findings split: blocks next milestone / tracker until
   built.
@@ -582,7 +584,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   file per section, README = sections 1-3 + index; appendix B + C files =
   prior art + references);
   [docs/implementation-plan.md](docs/implementation-plan.md) roadmap,
-  gates, work items, working method; `docs/gates/` gate notes;
+  gates, work items, working method;
   records repo (`microml-records`, beside checkout) external reviews +
   measurement data, cited `records:PATH@COMMIT`; [docs/style.md](docs/style.md) style +
   language guides; [docs/howto.md](docs/howto.md) agents' guide (map,
@@ -596,17 +598,18 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Keep prior art current.** Commit adding/replacing borrowed code,
   algorithm or published technique -> design Appendix B/C same commit:
   what, use, source.
-* **Gate note before its subsystem;** its decisions written into
-  `docs/design/`. Slice already described by plan + design -> straight
-  to impl; gap found -> fill in design, same commit.
-* **Gate note = short decision record** (~100-300 lines): qs the gate
-  settles; options + choice w/ reasons; cases that test the choice
-  (counterexamples separating right from plausible-wrong impls); owner
-  qs; links to design sections + specs. Non-normative: the rules live in
-  design / spec / code ("Three homes"); a decided figure in the note is
-  the record of a decision, not its source. Review answers -> commit msg +
-  records repo, not the note. Accepted -> note frozen as the record of
-  why.
+* **Design file before its subsystem.** `docs/design/README.md` =
+  architecture + decisions crossing subsystems (w/ rationale); one
+  `docs/design/NN-name.md` per subsystem = every other decision. Slice
+  already described by plan + design -> straight to impl; gap found ->
+  fill in design, same commit.
+* **Subsystem file shape:** opens w/ "Decisions every reader needs" (few
+  bullets: central idea + approach); then context + requirements,
+  overview, invariants (why holds / what breaks it / how checked),
+  interfaces, failure handling, security, verification, costs,
+  alternatives considered (gate decisions w/ reasons + rejected options),
+  risks + open questions (owner qs also as tracker `asks`). Review answers
+  -> commit msg + records repo, never the file.
 * **Design states the target, present tense.** Edit on design change,
   never to record shipped/pending (-> tracker; scheduling -> plan). Never
   trimmed to match partial impl; stopgap = current impl behind an
