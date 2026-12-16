@@ -1,0 +1,10 @@
+item(id: :fuel_escape_caught_by_timeout, title: "A run that escapes its fuel is caught only by the ctest timeout", severity: :medium) {
+  body(text: """
+    M1.7's seeded failure "the tail strategy's hand-off after a branch skips the check point" made
+    test_schedules loop forever: the paid loop ran free and only ctest's 120 s timeout ended it. A
+    fuel escape is the failure design 9's fuel invariant exists to prevent, so the suite should name
+    it: bound each call in the tests (a step budget or a watchdog counted from the quantum, e.g. the
+    host test build's fuel-work counters exceeding quantum + MAXSTEP steps) and fail with the seed,
+    the strategy and the call. Recheck with the same seeded failure.
+    """).
+}
