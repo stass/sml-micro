@@ -15,5 +15,8 @@ item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", se
     with their costs, RET and TAILCALL do not fall through, slot_count_out_of_range is removed, the
     admission rules per function, and a fifth interpreter result, returned. Align both notes in one
     pass once both are accepted.
+    Revised G3: word_count_out_of_range (limit 13) replaces the earlier rule names, the new
+    first-pass order, no empty_code, the class rules, the frame constraint with a broken variant,
+    and the corrected vectors of the note.
     """).
 }

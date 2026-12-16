@@ -23,5 +23,9 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     From the G2 note: review case three (one alarm shared by a host cutoff and a later scope
     expiry) and the expiry traces cannot be replayed against the engine before scopes exist; the
     expiry vocabulary (Expire, End, Reclaim) is shared with the scheduler model.
+    From the revised G3: import rows fit the scoped-call contract; admission keeps open, call and
+    close consecutive; a declined open; close as commit point and section 13's 'when the callback
+    returns' sentences; mark removal as the only release; the model at both boundaries; the loan
+    owner looked up by present scope state.
     """).
 }

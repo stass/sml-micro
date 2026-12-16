@@ -26,5 +26,8 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     well-formed object; eight high on spawn preflight, receiveFromBy reservation, restart
     escalation, teardown and its costs). H2 bears on the owner's fork, so the revision reworks
     it before the owner answers.
+    From the revised G3 (sent to the G6 revision): the start step writes exactly n slot words; a
+    receive's destination is an operand span from the schema; sendable types need a slot limit;
+    teardown removes marks first; no instruction runs before the stack is zero.
     """).
 }

@@ -7,5 +7,7 @@ item(id: :static_region_depth_in_verifier, title: "A static region depth in the 
     static rule exists, section 4's RegionLimit row says nothing about LEAVE with nothing open.
     Under G3 regions belong to the process, so the depth is a process-wide count; settle with G4's
     reservation balance.
+    Under the revised G3 it would also remove both mark-kind tests; close-to-open matching does
+    not depend on it.
     """).
 }

@@ -8,5 +8,7 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     keeps them: one defined outcome for every departure from the compiler's instruction sequence,
     negative verifier cases for bypassed checks and bad continuation state, and an append stopped
     at every chunk. A count over unwritten bytes would disclose earlier contents of the block.
+    G3's part is settled (scope interval, only two removers, no frame state); the rest stays with
+    G4 and M7.5.
     """).
 }

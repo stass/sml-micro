@@ -1,0 +1,8 @@
+item(id: :lowered_layout_check, title: "The compiler checks the frame layout rule on the lowered program", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    docs/gates/g3-memory-abi-calls.md: the layout rule (one parameter list per function, closure as parameter word 0) is
+    checked by the compiler on the lowered program, counts in M4 and kinds in M5, since the
+    run-time closure call does not check signatures.
+    """).
+}

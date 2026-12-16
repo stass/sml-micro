@@ -1,0 +1,9 @@
+item(id: :plan_wording_after_g3, title: "Plan items need rewording after G3", severity: :low) {
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :design).
+  body(text: """
+    M2.4, M4.2, M4.5, M4.7, M5.4, M5.5 and M9b.2 change with docs/gates/g3-memory-abi-calls.md: function table as admission
+    input, the window ABI, first-order scalar compiler tests in M4, region cases in M6, the
+    callback in M9b.2.
+    """).
+}

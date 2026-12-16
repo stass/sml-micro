@@ -25,5 +25,9 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     process has no region open, RET and TAILCALL do not fall through, the saved state gains the
     frame base and the stack, and RET in the entry frame is a fifth result. The G1 note's text
     follows in its second revision.
+    The revised G3 also removes empty_code (nine rules remain): admission takes a function table
+    plus code, with a new refusal order (image rules, function, pass, PC, rule); a zero-span
+    operand is an unused field; LEAVE removes only a region's mark; moves are defined by their
+    result.
     """).
 }

@@ -1,0 +1,8 @@
+item(id: :appendix_a_rows_after_g3, title: "Appendix A rows N06, N25 and 'G2, G3' differ from the body after G3", severity: :low) {
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :design).
+  body(text: """
+    Appendix A records answers to review findings N06 and N25 and a row 'G2, G3' that the revised
+    G3 reverses (docs/gates/g3-memory-abi-calls.md). Reword those rows when the owner accepts the note.
+    """).
+}

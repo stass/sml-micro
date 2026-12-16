@@ -1,0 +1,8 @@
+item(id: :counting_accessors_host_build, title: "How the host test build counts reads, writes and copies", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    G3, G6 and G9 each state counting tests (reads and writes at the interpreter's accessors,
+    copies, allocations). Decide once how the host test build counts them, so the three gates'
+    tests share one mechanism (docs/gates/g3-memory-abi-calls.md, counting test).
+    """).
+}

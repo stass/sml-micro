@@ -18,5 +18,8 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     hold no reference.
     From the G5 note: the members of a recursive closure group are placed together, and none is
     visible to the program or the collector before every capture is written.
+    From the revised G3: reference words are resolved through one checked function for the
+    collector and for loads; a closure call faults before writing or reaches a real function;
+    closure instruction spans; reservation maps list only live reference result components.
     """).
 }
