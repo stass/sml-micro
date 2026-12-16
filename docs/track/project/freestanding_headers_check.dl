@@ -1,0 +1,14 @@
+item(id: :freestanding_headers_check, title: "The runtime build fails late and obscurely when the C compiler ships no freestanding headers", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The runtime builds with -ffreestanding -nostdlibinc and relies on the compiler's own
+    freestanding headers (stdint.h, stddef.h, stdbool.h, limits.h). FreeBSD's base clang ships none
+    of them (they are removed from /usr/lib/clang/*/include in favor of /usr/include), so on
+    FreeBSD `cc` fails at the first #include <stdint.h> deep in the build. The llvm port's clang
+    (clang23) has them: with CC=clang23 the runtime's plain build passes 9/9 there. Fix the tool:
+    a CMake configure check that compiles one file including each freestanding header under the
+    runtime's flags and refuses with a message naming the missing header and that the compiler
+    must provide its own freestanding headers (on FreeBSD: a clang from the llvm ports). Record
+    the requirement in the plan's toolchain table.
+    """).
+}
