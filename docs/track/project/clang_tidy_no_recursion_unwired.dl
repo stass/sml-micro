@@ -1,5 +1,6 @@
 item(id: :clang_tidy_no_recursion_unwired, title: "clang-tidy misc-no-recursion is not yet part of the runtime build", severity: :low) {
   tag(name: :tooling).
+  closed(as: :done, note: "M1.2b: the plain runtime build runs clang-tidy's misc-no-recursion, as errors, on every source of the library (C_CLANG_TIDY, clang-tidy found as SMLM_CLANG_TIDY, version 11 or later checked at configure), and the test no_recursion_refuses_recursion proves it refuses compile_seeds/recursion.c. Left open: musttail_cycles_flagged_by_no_recursion, no_recursion_misses_indirect_calls.").
   body(text: """
     docs/style.md (Checks) and docs/c-style.md require clang-tidy's misc-no-recursion over the
     runtime in make gate. The runtime has no function that calls another yet, so nothing is lost

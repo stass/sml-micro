@@ -48,6 +48,7 @@ smlmicro/
 | Specifications and tracker | Ruby 3.2 or later. Strata and strata-track are carried in `tools/strata/` and `tools/strata-track/`, each with an `ORIGIN.md` | Every build from a checkout, and every work session |
 | Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
 | Runtime | C11, CMake 3.20 or later (for `ctest --test-dir`) and Ninja, clang or gcc on the host with ASan and UBSan, the toolchain's `objdump` for the runtime's link check, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
+| Runtime recursion check | clang-tidy 11 or later (the first release with `misc-no-recursion`), from an LLVM installation; the build is told its path (`CLANG_TIDY`) where it is not on `PATH`, and checks its version | Everyone |
 | Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
 | Speed baselines | A C compiler with the `wasm32` target; wasm3 and WAMR, built for the E8 from pinned sources | Board measurements, from B1 |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |

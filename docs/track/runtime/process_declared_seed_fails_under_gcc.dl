@@ -1,0 +1,11 @@
+item(id: :process_declared_seed_fails_under_gcc, title: "The negative compile test opaque_process_declared_refused fails when gcc builds the runtime", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The test expects the substring "incomplete type". clang gives it; gcc 16.2 refuses the seed
+    (compile_seeds/process_declared.c, a static smlm_process_t with no initializer) with
+    "storage size of 'process' isn't known", so the test fails under CC=gcc-16 although the
+    refusal is the right one. code_declared.c has an initializer, and gcc's message for it
+    ("has initializer but incomplete type") matches. Giving process_declared.c's object an
+    initializer makes both compilers name an incomplete type.
+    """).
+}

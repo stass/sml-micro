@@ -1,0 +1,16 @@
+item(id: :musttail_cycles_flagged_by_no_recursion, title: "The recursion check refuses the musttail tail calls the C guide allows", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    docs/c-style.md allows recursion through tail calls marked __attribute__((musttail)) (state
+    functions that tail-call one another) and leaves the rest of the runtime to clang-tidy's
+    misc-no-recursion. That check builds its call graph from every direct call and does not
+    tell a musttail call apart: a two-function musttail cycle is refused (clang-tidy 23.1.7,
+    checked by hand). The first musttail cycle in the runtime fails the build. Settle the allowance in the change that writes the first one
+    (the interpreter loop of M1.2c, if it uses state functions), narrowly: the options are a
+    NOLINT(misc-no-recursion) marker on each function of the cycle, which then also hides a
+    plain recursive call added to a marked function, or a check that accepts a cycle only when
+    every call in it is a musttail call, which is the rule itself but is more machinery than
+    the marker. Ask first: does the loop need musttail at all, given the plain switch it must
+    keep as its fallback?
+    """).
+}

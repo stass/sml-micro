@@ -12,9 +12,11 @@ target_compile_options(header_alone PRIVATE ${SMLM_FREESTANDING})
 # it does, so the refusal comes from the flags.
 set(libc_header ${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/libc_header.c)
 list(JOIN SMLM_FREESTANDING "|" freestanding_flags)
+# The compiler as the negative compile tests run it, in the form
+# expect_compile_error.cmake takes.
+set(syntax_check "${CMAKE_C_COMPILER}|-std=c11|-fsyntax-only")
 add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
-    -DCOMPILER=${CMAKE_C_COMPILER}
-    "-DFLAGS=-std=c11|${freestanding_flags}"
+    "-DCOMMAND=${syntax_check}|${freestanding_flags}"
     -DSOURCE=${libc_header}
     -DEXPECT=stdio.h
     -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
@@ -32,8 +34,7 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
 	add_test(NAME opaque_${seed}_refused COMMAND ${CMAKE_COMMAND}
-	    -DCOMPILER=${CMAKE_C_COMPILER}
-	    "-DFLAGS=-std=c11|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
+	    "-DCOMMAND=${syntax_check}|-I${PROJECT_SOURCE_DIR}/src|-I${smlm_tables_dir}"
 	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/${seed}.c
 	    "-DEXPECT=${expect}"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
@@ -119,4 +120,19 @@ if(NOT SMLM_SANITIZE)
 	    ${CMAKE_CURRENT_SOURCE_DIR}/link_check.rb)
 	set_tests_properties(link_check PROPERTIES ENVIRONMENT
 	    "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:smlmicro>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>")
+endif()
+
+# The runtime's recursion check (../CMakeLists.txt) refuses a recursive
+# function when run with the library's clang-tidy command and compile
+# options; the finding is an error, not a warning.  The check exists in the
+# plain build only, so its test does too.
+if(NOT SMLM_SANITIZE)
+	get_target_property(no_recursion smlmicro C_CLANG_TIDY)
+	list(JOIN no_recursion "|" no_recursion_command)
+	add_test(NAME no_recursion_refuses_recursion COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${no_recursion_command}"
+	    -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/compile_seeds/recursion.c
+	    "-DARGS=--|-std=c11|$<JOIN:$<TARGET_PROPERTY:smlmicro,COMPILE_OPTIONS>,|>"
+	    -DEXPECT=misc-no-recursion,-warnings-as-errors
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endif()

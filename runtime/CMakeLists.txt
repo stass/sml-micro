@@ -79,6 +79,42 @@ target_include_directories(smlmicro PUBLIC include)
 target_link_libraries(smlmicro PRIVATE smlm_tables)
 target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
 
+# The runtime recurses only through musttail tail calls (docs/c-style.md), so
+# its stack has a static bound.  clang-tidy's misc-no-recursion runs beside
+# every compile of the library, headers included, and a finding fails the
+# compile.  It runs in the plain host build only: the sanitize build compiles
+# the same sources.  test/ holds the seed it must refuse.
+if(SMLM_HOST_TESTS AND NOT SMLM_SANITIZE)
+	find_program(SMLM_CLANG_TIDY clang-tidy
+	    DOC "clang-tidy 11 or later, for the runtime's recursion check")
+	if(NOT SMLM_CLANG_TIDY)
+		message(FATAL_ERROR "the runtime's recursion check needs "
+		    "clang-tidy: set SMLM_CLANG_TIDY (make: CLANG_TIDY=) to one")
+	endif()
+	# 11: the first release with misc-no-recursion.
+	execute_process(COMMAND ${SMLM_CLANG_TIDY} --version
+	    RESULT_VARIABLE tidy_failed OUTPUT_VARIABLE tidy_version)
+	if(tidy_failed OR NOT tidy_version MATCHES "LLVM version ([0-9]+)")
+		message(FATAL_ERROR "SMLM_CLANG_TIDY=${SMLM_CLANG_TIDY} does not "
+		    "run as clang-tidy (make: CLANG_TIDY=)")
+	endif()
+	if(CMAKE_MATCH_1 LESS 11)
+		message(FATAL_ERROR "SMLM_CLANG_TIDY=${SMLM_CLANG_TIDY} is "
+		    "clang-tidy ${CMAKE_MATCH_1}; the recursion check needs 11 "
+		    "or later")
+	endif()
+	# Only the check's own findings are errors.  clang-tidy parses each
+	# source with the compile command, -Werror included; the compiler
+	# judges the warnings, and under gcc that command holds warning options
+	# clang does not know.  The header filter is given because older
+	# releases report on no header by default.  --config={} keeps a
+	# .clang-tidy file above the checkout from adding to the command.
+	set(no_recursion ${SMLM_CLANG_TIDY} --quiet --config={}
+	    --checks=-*,misc-no-recursion --warnings-as-errors=misc-no-recursion
+	    --extra-arg=-Wno-error --header-filter=.*)
+	set_target_properties(smlmicro PROPERTIES C_CLANG_TIDY "${no_recursion}")
+endif()
+
 if(SMLM_HOST_TESTS)
 	enable_testing()
 	add_subdirectory(test)

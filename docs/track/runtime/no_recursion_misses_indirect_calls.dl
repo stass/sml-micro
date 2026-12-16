@@ -1,0 +1,16 @@
+item(id: :no_recursion_misses_indirect_calls, title: "The recursion check sees no call through a function pointer and none across source files", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The runtime's static stack bound rests on no recursion (docs/c-style.md), and the build
+    checks that with clang-tidy's misc-no-recursion. That check reads one translation unit's
+    direct calls, so two kinds of cycle escape it: a call through a function pointer (a
+    function that calls itself through a table entry passes, clang-tidy 23.1.7, checked by
+    hand), and a cycle whose calls are in different source files. The runtime calls through
+    pointers at its port interface (smlm_port_t), and a port that calls back into the runtime
+    would close such a cycle. Close it with the static stack bound of the first port
+    (docs/c-style.md names it beside -Wstack-usage): a whole-program stack depth from the
+    compiler's per-function stack usage over the linked call graph, with the indirect calls'
+    targets declared, refuses a cycle of any kind; that is an output check CLAUDE.md allows
+    (a property no single input determines).
+    """).
+}
