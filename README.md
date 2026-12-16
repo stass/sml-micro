@@ -1,0 +1,49 @@
+# SMLMicro
+
+SMLMicro is a statically typed language in the Standard ML family for
+microcontrollers, with a runtime for the Arm Cortex-M55. Programs are
+compiled on a workstation to a compact bytecode image, checked by a
+verifier, and run by a C11 interpreter. One runtime runs many applications
+side by side. Each application consists of isolated processes in the style
+of Erlang: every process has its own heap, and processes exchange copied
+messages through typed mailboxes. Regions with locality rules checked at
+compile time, a bit syntax for wire formats, scheduling by fuel across
+applications, and loaned driver buffers complete the model.
+
+The reference board is the Alif E8 on its E8-AK board. Programs also run on
+a POSIX simulator and on QEMU's `mps3-an547` machine.
+
+## Status
+
+Under construction: the design and the specifications exist, and the
+implementation is starting with the foundations of the plan (milestone M0).
+Nothing is usable yet.
+
+## Documents
+
+- [docs/design.md](docs/design.md): the design, the one normative document.
+- [docs/implementation-plan.md](docs/implementation-plan.md): milestones,
+  work items, design gates and the working method.
+- [spec/](spec/README.md): formal specifications in Strata, and TLA+ models
+  in `spec/tla/`.
+- [docs/track/](docs/track): open work outside the plan; `tools/track`
+  prints its summary.
+- [CLAUDE.md](CLAUDE.md): the working agreement for every change.
+
+## Building and checking
+
+A build from a checkout needs a C toolchain, CMake, Ninja, OCaml 5 with
+dune, and Ruby 3.2 or later. The protocol models also need a JVM and the
+TLA+ tools (`TLA_TOOLS_JAR` names the jar). Build output goes outside the
+source tree, to `../microml-build` unless `BUILD=` says otherwise.
+
+```sh
+make help                 # the targets
+make check C=spec/isa     # one component, specification or model
+make spec                 # every specification and model
+make gate                 # every suite, once before each commit
+```
+
+## License
+
+BSD 2-Clause; see [LICENSE](LICENSE).

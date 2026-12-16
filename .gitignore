@@ -1,0 +1,10 @@
+# Build output belongs outside the tree (Makefile BUILD); these catch
+# tools that write beside their inputs.
+
+# The TLA+ runner's cache of met expectations (spec/tla/run.sh).
+/spec/tla/.cache/
+
+# dune, when run in the tree without --build-dir.
+_build/
+
+.DS_Store

@@ -5,7 +5,12 @@ Keep current (CLAUDE.md "Keep the agents' guide current").
 
 ## Map
 
-Nothing built yet (plan M0 creates repo + skeletons). Today:
+M0 in progress (repo + skeletons). Today:
+
+* `Makefile` top-level entry; `make help`. Build output out of tree:
+  `BUILD` (default `../microml-build`). New component -> own
+  `check-<component>` target + its suites in `GATE`.
+* `docs/brief-template.md`: brief form for every item handed over.
 
 * `docs/design.md` design (~1,800 lines: read by section, `grep -n '^## '`).
   20 = risks, gates table, decisions, open qs; 18 = what each spec covers +
