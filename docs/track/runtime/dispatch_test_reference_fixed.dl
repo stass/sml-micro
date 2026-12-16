@@ -11,5 +11,7 @@ item(id: :dispatch_test_reference_fixed, title: "The randomized suites compare a
     call-by-call comparison without trace serialization. Simplicity review at the M1 exit:
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    Owner (16 December 2026): "A": keep the host every-dispatch build (design 9 unchanged); make
+    SMLM_EVERY_DISPATCH private to the targets that need it instead of PUBLIC.
     """).
 }
