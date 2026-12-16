@@ -1,5 +1,6 @@
-# Telemetry frame vectors of design section 7, "Worked example,
-# telemetry frame", for the parse form of "Parsing a prefix":
+# Telemetry frame vectors of fdda6c8:docs/design/07-binary-data.md,
+# "Worked example, telemetry frame", for the parse form of design
+# section 7, "Parsing a prefix":
 #   <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le, body:bytes(n max 512)>>
 # Line forms and sources: spec/bytes/README.md. One record per line.
 

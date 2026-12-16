@@ -10,7 +10,7 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 
 | File | Content | Checked against |
 |---|---|---|
-| `telemetry.txt` | The five wire vectors of design section 7, "Worked example · telemetry frame", with their `parse` results, and the split points of the first. | The parse rules of section 7, "Parsing a prefix", read for this one layout (`parse` in the test). |
+| `telemetry.txt` | The five wire vectors of the telemetry frame as `fdda6c8:docs/design/07-binary-data.md` states them in "Worked example · telemetry frame", with their `parse` results, and the split points of the first. | The parse rules of section 7, "Parsing a prefix", read for this one layout (`parse` in the test). |
 | `empty_image.hex` | The 116-byte container of image `empty` in `spec/image/cases/valid_empty.dl`: the header and seven empty sections at offset 116. | `spec/image` evaluated by Strata: field offsets, sizes and types, the header values it models and the directory records. CRC-32 by Ruby's Zlib. |
 
 ### telemetry.txt
