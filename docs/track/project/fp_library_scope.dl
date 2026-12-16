@@ -1,0 +1,30 @@
+item(id: :fp_library_scope, title: "Which float library functions the 0.1 Basis provides", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Which mathematical functions and text conversions of real and f32 should the 0.1 Basis provide? Recommendation: sin, cos, atan2, exp, ln and pow plus formatting in 0.1 (three float benchmarks need pow, log, sin or cos), reading floats from text later.").
+  body(text: """
+    The owner put floating point in 0.1 in both formats (design section 20, 16 December 2026).
+    Settled by design sections 4 and 9: the operations IEEE 754 rounds correctly (+ - * /, square
+    root, conversions, rounding to integral, comparisons), sign operations, classification,
+    minimum and maximum, the constants. Open is what comes beyond them. Whatever is chosen is
+    SMLMicro code in the Basis built on those operations (design section 4 "Alternatives
+    considered"), so it gives the same bits on every host and in the evaluator; a C library would
+    not, because libraries differ in the last bits.
+    Options:
+    (a) Nothing more in 0.1. Least work; a program needing sin writes its own.
+    (b) Formatting a float as text (Log, reports). A deterministic routine in SMLMicro, not
+        necessarily the shortest round-trip form; small.
+    (c) A Math structure: sin, cos, atan2, exp, ln, pow (and tan, atan, log10, sqrt already an
+        instruction), for real and f32, ported by redesign from a permissively licensed library
+        (FreeBSD msun or musl, both derived from Sun's fdlibm under a permissive notice;
+        licenses to confirm when the source is fetched). Accuracy within about one unit in the
+        last place, not correctly rounded. Needs constant tables (image constants, M5), so it
+        lands in M5.10; roughly 1,500 to 2,500 lines of SMLMicro for both formats (estimate).
+        The benchmark set (bench/README.md) needs, besides sqrt and floor, which are operations:
+        pow (Octane RayTrace and Crypto), log (Crypto), sin and cos (AWFY CD), counted in the
+        sources read under /Volumes/Optaine/smlmicro-refs/benchmarks at the pins of design
+        appendix C. Sensor fusion and headings need atan2.
+    (d) Reading a float from text, correctly rounded. Needs arbitrary-precision arithmetic in the
+        Basis; devices mostly receive binary values.
+    Recommendation: (b) and (c) in 0.1, (d) later. Plan row M5.10 carries whatever is chosen.
+    """).
+}

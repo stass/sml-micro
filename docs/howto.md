@@ -209,6 +209,9 @@ Run from repo root.
 * macOS `grep` has no `-P`; non-ASCII check: `LC_ALL=C grep -n
   '[^[:print:][:space:]]'`.
 * `codex exec` in background w/o `< /dev/null` waits on stdin forever.
+* developer.arm.com answers 403 to a scripted fetch; Arm's PDFs come from
+  `documentation-service.arm.com/static/<id>` (Cortex-M55 TRM: design
+  appendix C, H1).
 * `dune` on PATH w/o opam env = Homebrew's; sees not all opam packages
   (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
 * `dune` w/o `--build-dir` writes `_build` in tree (ignored, but wrong

@@ -9,5 +9,10 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     decisions are recorded in the retired G6 note (669bcae:docs/gates/g6-messaging.md), sections
     "The codec", "Bounds" and "What the verifier establishes". Write them as Strata facts with
     cases before M8 builds the codec; the C and OCaml codec tables are then generated from them.
+    Floats (design section 12, "One codec"): the wire table gains f32 (four bytes) and real (eight
+    bytes), each its bit pattern little-endian with no canonicalization, and the canonical form
+    names f32 and real as types of their own, distinct from u32 and u64; a case where routes
+    disagreeing on f32 against u32 do not bind, and one where a NaN with a payload and a negative
+    zero round-trip unchanged.
     """).
 }

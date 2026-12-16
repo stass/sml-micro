@@ -24,14 +24,14 @@ end
 
 | | Items |
 |---|---|
-| Added | Sized integer types. The `result` datatype in the initial basis. `region` blocks, `at` placement and the `local` type qualifier (section 5). Bit syntax `<<…>>` and `parse` (section 7). Function annotations `@noheap`, `@noalloc`, `@nosuspend`. Processes and typed mailboxes in the Basis (section 12). |
-| Removed | Exceptions (`exception`, `raise`, `handle`). Polymorphic equality and equality type variables. `real`. `abstype`. Functors and sharing constraints (later). User fixity declarations (later). |
-| Changed | `int` is 32-bit and overflow is a fault. `=` and `<>` apply to scalars and nullary enums only. A non-exhaustive match is a build error. `<<` and `>>` are tokens; shifts are named functions. Record field selectors need a statically known record type. A top-level `val` is evaluated at build time and binds an immutable value kept in the image. |
+| Added | Sized integer types, and `f32` beside `real`. The `result` datatype in the initial basis. `region` blocks, `at` placement and the `local` type qualifier (section 5). Bit syntax `<<…>>` and `parse` (section 7). Function annotations `@noheap`, `@noalloc`, `@nosuspend`. Processes and typed mailboxes in the Basis (section 12). |
+| Removed | Exceptions (`exception`, `raise`, `handle`). Polymorphic equality and equality type variables. `abstype`. Functors and sharing constraints (later). User fixity declarations (later). |
+| Changed | `int` is 32-bit and overflow is a fault. `=` and `<>` apply to nullary enums and to scalars other than floats only. A non-exhaustive match is a build error. `<<` and `>>` are tokens; shifts are named functions. Record field selectors need a statically known record type. A top-level `val` is evaluated at build time and binds an immutable value kept in the image. |
 
 ## Static and dynamic rules
 
 - Call by value. Operands and fields are evaluated left to right.
-- Hindley–Milner inference with the SML value restriction, let polymorphism and monomorphic recursion inside a recursive group. Arithmetic operators are overloaded over the integer types and default to `int`. A numeric overload that stays ambiguous needs an annotation.
+- Hindley–Milner inference with the SML value restriction, let polymorphism and monomorphic recursion inside a recursive group. Arithmetic and ordering operators are overloaded over the integer and floating-point types and default to `int`; `/` divides floats only, and `div`, `mod`, `quot` and `rem` divide integers only. A numeric overload that stays ambiguous needs an annotation.
 - Algebraic datatypes, tuples, closed records, lists, pattern matching, first-class functions, ref cells, mutable arrays and fixed byte buffers. A match subject is evaluated once and the first successful clause wins. Guards are not part of the language; use `if` in the clause body. Redundant clauses are reported.
 - Functions are curried as in SML. A call that supplies every argument of a known function compiles to a direct multi-argument call. A partial application allocates a closure in the heap by default, and `@noheap` reports it. To place the closure in a region, it is written as a `fn` with `at r` (section 5). A `fun` declared inside a function builds no closure: the variables of enclosing functions that it uses become arguments of its calls, within the 12 argument words of a call, and a nested `fun` that needs more is rejected with a diagnostic that names the ways out (section 5).
 - Structures, signatures and opaque ascription are elaborated statically and leave no runtime trace. Abstract types hide the constructors of grants, buffers and views, so an app cannot forge them.
@@ -59,8 +59,8 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 
 | Fault | Raised when |
 |---|---|
-| `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1 and a shift count outside the width. |
-| `DivideByZero` | Zero divisor |
+| `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1, a shift count outside the width, and a conversion of a float to an integer type when the float is a NaN or an infinity or its rounded value lies outside the type. |
+| `DivideByZero` | Zero divisor of an integer division |
 | `Bounds` | Index or slice outside an array, buffer or view. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). |
 | `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
 | `HeapLimit` | Live data plus the request exceeds the heap space after a collection |
@@ -68,6 +68,8 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 | `StackLimit` | A call needs more frame stack than the process reservation |
 | `LoanExpired` | A loaned buffer was held past its host deadline |
 | `Quota` | A fixed table (timers, pending requests) is exhausted by an operation with no error result |
+
+**Floating-point arithmetic never faults.** For `real` and `f32` alike, an operation whose result IEEE 754 defines as an infinity or a NaN gives that value: a result too large for its format is an infinity, a nonzero number divided by zero is an infinity of the matching sign, and zero divided by zero, the difference of two equal infinities and the square root of a negative number are NaN. SML's Basis `Real` gives the same values [L6], and numerical code relies on them: SML/NJ's `twenty-four` benchmark divides by a zero real and expects an infinity (section 16). A fault would also make every division a place where the process can end. An infinity or a NaN stays visible in the value, and `Real.isFinite` and `Real.isNan` test for it. Only a conversion to an integer faults, because no integer stands for a NaN or an infinity.
 
 ## Numbers
 
@@ -79,9 +81,19 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 | `u64 i64` | Two consecutive slots, low word first. Required for host timestamps. Addition, subtraction, comparison and conversion are instructions. Multiplication and division are helper routines with their own charge. |
 | `bool` | Canonical 0 or 1. Never interpreted as a reference. |
 | `unit` | One value and no slots (section 6). |
-| `f32` | Later. An optional IEEE binary32 profile behind an image feature bit. |
+| `real`, `f64` | The same IEEE 754 binary64 type. Two consecutive slots that hold its bit pattern, low word first, as for `u64`. |
+| `f32` | IEEE 754 binary32. One slot that holds its bit pattern. |
 
 `quot` and `rem` truncate toward zero. `div` and `mod` floor. Shift counts that are negative or not less than the width are rejected at compile time when constant and fault otherwise. Conversions follow one naming rule in every integer structure: `toU16` and its siblings return `option`, `fromInt` faults with `Overflow` when the value does not fit, and `truncate` keeps the low bits and is the only way to drop high bits. The C implementation performs wrapping arithmetic on unsigned types and tests before any operation that would be undefined in C.
+
+**Floating point.** A float is its bit pattern, and every operation on it is defined so that its result depends on the patterns of its operands and on nothing else, on every host and target and in the reference evaluator (section 9, "Floating point").
+
+- *Rounding.* Addition, subtraction, multiplication, division, square root, and conversion from the other format or from an integer round once, to nearest with ties to even, into the format of their result, as IEEE 754 defines. No operation is fused, so `a * b + c` rounds twice, and no expression is evaluated in a wider format. Subnormal numbers are kept, never flushed to zero. Negative zero is a value: `Real.== (0.0, ~0.0)` holds, `1.0 / ~0.0` is negative infinity, and the two zeros have different bit patterns.
+- *NaN.* Every NaN that an arithmetic operation produces is the canonical quiet NaN of its format: positive, with no payload. Negation, absolute value, copying a sign and the bit conversions act on the sign bit or the pattern and leave a NaN's other bits alone, so a NaN carries a payload only if it came from `fromBits`, a message or a device.
+- *Literals.* A literal is written as in SML (`1.5`, `~2.0`, `6.02E23`, `1.0E~9`). A literal with a point or an exponent is a float and never an integer, and an integer literal is never a float, so `x + 1` with `x : real` is a type error, as in SML. A float literal is `real` unless the expected type is `f32`. The compiler rounds the decimal once, directly into the literal's format, with its own conversion and not through the other format or a host's C library. A literal that rounds to an infinity is a compile error. Infinities and the NaN have no literal; `Real` and `F32` name them.
+- *Equality.* `=` and `<>` on a float type are compile errors, as `real` is not an equality type in SML '97 [L6]. The diagnostic names `Real.==` and `Real.!=` (and those of `F32`), which compare as IEEE 754 does: a NaN is unequal to everything, itself included, and the two zeros are equal; and it names `toBits` for comparing patterns. A float literal in a pattern is a compile error for the same reason, and its diagnostic names `==` in the clause body. `<`, `<=`, `>` and `>=` compare as IEEE 754 does and are false when either operand is a NaN, as in SML [L6].
+- *Where SML raises.* SMLMicro has no exceptions. A float function that SML's Basis lets raise `Overflow` faults with `Overflow`, and where it raises `Domain` on a NaN as well, the NaN is an `Overflow` fault too, since SMLMicro has no `Domain` fault: this covers the conversions to integers. A function whose only exception is for a NaN, such as `compare` (`IEEEReal.Unordered`) or `sign` (`Domain`), is not offered, because SML has a form that cannot fail, and a use is refused with a diagnostic that names it: `compareReal`, whose result includes `UNORDERED`, and `signBit` with `isNan` [L6].
+- *Conversions are explicit.* No conversion between the two formats, or between a float and an integer, is implicit, and mixed arithmetic is a type error, as it is between integer widths. `f32` to `real` is exact. `real` to `f32` and every integer to a float round once to nearest with ties to even and never fault; a `real` beyond the range of `f32` becomes an infinity, as IEEE 754 defines. A conversion from a float to an integer names its rounding, as SML's `floor`, `ceil`, `trunc` and `round` do, and follows the integer naming rule: the form that faults raises `Overflow` when the float is a NaN or an infinity or its rounded value does not fit the type, and the form that returns `option` gives `NONE` there. SML's top-level `real`, `floor`, `ceil`, `trunc` and `round` exist with their SML types. `F32.toBits` and `F32.fromBits` (with `u32`) and `Real.toBits` and `Real.fromBits` (with `u64`) reinterpret a pattern and compile to no instruction. The C implementation tests the range before converting a float to an integer, which C leaves undefined outside the range.
 
 ## Effect annotations
 
@@ -109,11 +121,25 @@ No integer in a program becomes an address. Every hardware effect goes through a
 
 ## Basis
 
-Release 0.1 provides `Int`, `U8` to `U64`, `I8` to `I64`, `Fixed.Q15`, `Fixed.Q31`, `Bool`, `Option`, `Result`, `List`, `Array`, `Bytes`, `Bits`, `Buffer`, `CRC`, `Time`, `Timer`, `Process`, `Service`, `Store` and `Log`, plus the structures generated from the board manifest and the app manifest. `Vector` and `Ring` follow later.
+Release 0.1 provides `Int`, `U8` to `U64`, `I8` to `I64`, `Real` (also named `F64`), `F32`, `Fixed.Q15`, `Fixed.Q31`, `Bool`, `Option`, `Result`, `List`, `Array`, `Bytes`, `Bits`, `Buffer`, `CRC`, `Time`, `Timer`, `Process`, `Service`, `Store` and `Log`, plus the structures generated from the board manifest and the app manifest. `Vector` and `Ring` follow later.
+
+`Real` and `F32` hold the operations and conversions above, the constants (infinities, the NaN, the largest and smallest values), classification (`isNan`, `isFinite`, the sign bit), minimum and maximum. Which mathematical functions (a `Math` structure) and which text conversions of floats 0.1 provides is an open question for the owner (section 20). Whatever the Basis provides beyond the operations of section 9 is SMLMicro code built on them, so it gives the same bits on every host and in the evaluator, and it costs fuel as any code does.
 
 `Result` and `Option` have the usual combinators (`map`, `bind`, `mapErr`, `withDefault`). The compiler inlines them, so they add no closure and are usable on `@noheap` paths; a use that would allocate is reported like any other. Fixed-point types define saturating addition and subtraction, widening multiplication, multiply-accumulate, explicit rounding modes and saturating narrowing, with reference vectors for the boundary values: Q15 −1 times −1 saturates to the largest positive value.
 
 Text is immutable validated UTF-8. Byte strings are a separate type, and indexing bytes never invokes Unicode processing. Formatting and Unicode tables link only on demand.
 
 Elapsed durations and absolute monotonic instants are distinct abstract types. A timer delivers a message to its owner's mailbox (section 12). A periodic timer coalesces missed ticks and reports the count (section 12). That is the only policy in 0.1. A periodic timer advances from the scheduled deadline, not from the wakeup time, so it does not drift.
+
+## Alternatives considered
+
+The owner decided that 0.1 has floating point in two formats (section 20). The decisions below follow from that one.
+
+- *`real` for binary64 and `f32` for binary32.* `real` is SML's name, and a program ported from SML expects the 64-bit format under it; every floating-point member of the benchmark set needs double precision to reproduce its suite's check values (section 16). `f32` follows the naming of `u32` and `i32`, and `f64` names `real` as `i32` names `int`. Rejected: SML's structure names `Real32` and `Real64`, which the design does not use for integers either (`U32`, not `Word32`); `float` and `double`, C's names, with no precedent in SML or in this design; `real` for binary32, which would cost every ported program precision without a word of warning.
+- *Arithmetic gives IEEE 754's infinities and NaN and never faults.* Rejected: faults on overflow, on a zero divisor and on an invalid operation, as integer arithmetic has. SML's Basis gives the IEEE values, so a ported program that divides by zero, as `twenty-four` does, would stop where SML continues; every float division would become a place the process can end; and the check would cost a test on every operation for a condition the value already shows.
+- *`=` refused on floats, with a diagnostic.* SML '97 makes the same choice, so an SML programmer meets what they expect. Rejected: `=` as IEEE equality, under which a NaN is unequal to itself and `x = x` can be false, which breaks code that uses `=` as identity; `=` as equality of bit patterns, under which `0.0 = ~0.0` is false, which surprises numerical code. Both comparisons stay available under their own names.
+- *A function whose only exception is for a NaN is left out when SML has a form that cannot fail.* Rejected: `compare` as a total order on patterns, which promises an answer for a NaN that SML's `compare` refuses to give; faults `Domain` and `Unordered`, new fault kinds for a handful of functions whose non-failing forms SML already names.
+- *Conversions to integers fault or return `option`, by the integer naming rule.* Rejected: saturating conversions that turn a NaN into zero and a large value into the largest integer, which return a wrong value as a right one and add a third convention beside the two of the integer structures.
+- *One canonical NaN, made by the operation that produces it*, decided with the instruction family (section 9).
+- *Whatever is not a correctly rounded operation is Basis code.* Mathematical functions written in SMLMicro give the same bits everywhere, because the steps they are built from do. Rejected: binding them to a C library or a native kernel, whose last bits differ between libraries and hosts, so the evaluator could agree with only one of them. Which functions 0.1 offers is the owner's question (section 20).
 

@@ -1,0 +1,16 @@
+item(id: :fp_step_fits_maxstep, title: "A floating-point step may cost more than MAXSTEP x R cycles where a helper routine computes it", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :fp_steps_fit_on_e8, claim: "Every floating-point step on the E8, at its worst operands (subnormal, NaN, infinite) and under each offered dispatch strategy, costs at most MAXSTEP x R cycles at the measured R; B2.2's cycle table settles it",
+       verdict: :untested, evidence: "").
+  idea(name: :raise_r_before_splitting, claim: "If a step does not fit, raising R (and lowering POLL) keeps the stop target of section 16 with less cost than splitting one arithmetic operation into resumable steps; the stop bound computed both ways from B2.2's figures settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design sections 9 and 11: a floating-point step is one indivisible unit priced by its opcode
+    alone, and the cost floor measures it at its worst operands. On a Cortex-M55 configured with
+    its FPU, double precision is in hardware (design reference H1, page 2-39), so on the E8 the
+    concern is a core without the FPU, whose f32 and real steps run in the compiler's helper
+    routines (unmeasured cycles; section 16's hypotheses put MAXSTEP x R at 896 cycles). Whether
+    the E8's cores have the FPU is e8_documents_unread. The later targets compute every real step
+    in software (cost_profile_reference_core).
+    """).
+}

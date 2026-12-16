@@ -1,0 +1,13 @@
+item(id: :layout_spec_float_types, title: "spec/layout does not know f32 and real", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 6 makes f32 a one-slot scalar and real a two-slot scalar laid out as u64 (low
+    word first), in step 2 of the representation algorithm and in every reference bitmap, with
+    packed float arrays of four- and eight-byte elements. spec/layout's built-in types are
+    u8 u16 u32 i8 i16 i32 (scalar), u64 i64, bytes and unit (spec/layout/README.md, "The built-in
+    types"), so a case with a float declares it by hand or cannot. Add f32 to the scalars and real
+    beside u64 i64, with a case for real option (flat: tag, scalar, scalar, design section 6
+    table) and one for a product of two reals under a constructor with another (boxed). Aligned
+    at the end of the floating-point revision, before M4.13 lowers floats.
+    """).
+}

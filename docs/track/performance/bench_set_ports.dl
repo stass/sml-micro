@@ -18,9 +18,12 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     polymorphic equality (DeltaBlue, Havlak, Life use ids or written-out equality); heap objects of
     at most 256 payload words (Havlak, Sieve, NavierStokes, inflate place large arrays in
     regions); floating point (CD, Mandelbrot, NBody, Splay, twenty-four, Crypto, RayTrace,
-    NavierStokes) waits for its design revision and implementation. twenty-four divides reals
-    and relies on a zero divisor giving infinity (SML/NJ twenty-four.sml line 37): the float
-    design decides whether real division by zero is IEEE infinity or a fault; if a fault, the
-    port tests the divisor first and the C version does the same.
+    NavierStokes) lands with plan M4.11 to M4.13, and the library functions some members call
+    (pow, log, sin, cos) with M5.10 if the owner's answer to fp_library_scope includes them.
+    twenty-four divides reals and relies on a zero divisor giving infinity (SML/NJ
+    twenty-four.sml line 37): design section 4 decides that float arithmetic gives IEEE 754's
+    infinities and NaN and never faults, so the port divides as the SML does. bench/README.md's
+    float status still says the milestone is not yet planned: it is M4; correct it with the next
+    change to the list.
     """).
 }

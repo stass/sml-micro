@@ -188,7 +188,11 @@ definition), then exception + types, small helpers, walk. Inside `let rec
   destination range; caller fails there).
 * SM fixed-width integers (i8..u64): computed only by the one module
   owning their semantics. `Int64` w/ unsigned ops for 64-bit unsigned.
-* No `float` (floating point not in language's first version).
+* SM floats (`f32`, `real`): bit patterns (`Int32`, `Int64`), computed
+  only by the one module owning their semantics (design 4 "Floating
+  point", 8); OCaml `float` nowhere else. Each op rounded once into its
+  format, NaN results canonical. No `Float.fma`; literals via the
+  compiler's own decimal conversion, never `float_of_string`.
 * Binary output: `Buffer.add_int*_le`-style helpers, in the byte order
   `spec/image` states.
 

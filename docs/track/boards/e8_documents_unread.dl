@@ -4,7 +4,8 @@ item(id: :e8_documents_unread, title: "The design's board facts come from the E7
   body(text: """
     The reference board changed from the Alif E7 to the Alif E8 on the E8-AK board. Reference H3
     of the design is the E7 datasheet, and section 16's illustration assumes 200 MHz. Nothing
-    about the E8 has been read: its M55 cores and clocks, memory map, tightly coupled memories,
+    about the E8 has been read: its M55 cores and clocks, whether each core is configured with
+    the FPU (which brings double precision, design section 15) and which MVE, memory map, tightly coupled memories,
     UART and DMA, retained memory for the crash record, low-power modes, and the license of its
     SDK files (no Alif-licensed file enters the tree). At B1.1 fetch the E8 datasheet, the E8-AK
     board guide and the SDK at pinned revisions, record version and SHA-256, replace H3, and

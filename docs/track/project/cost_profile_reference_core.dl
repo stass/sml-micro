@@ -16,5 +16,14 @@ item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor
     image is built per target, and admission refuses an image whose profile the engine was not
     built for). Recommendation to weigh then: one profile with per-core R and POLL, because it
     keeps one image and one replay across hosts.
+    Floating point (design sections 9 and 11) is the widest known spread between cores: both
+    ESP32 FPUs are single precision (design references H10 page 3, H11 page 40), so every real
+    step runs in a helper routine there, while the M55 with its FPU computes it in hardware
+    (H1 page 2-39). A float step is priced by its opcode alone and never split, so under one
+    profile either the later core's R grows until its slowest real step fits MAXSTEP x R, and its
+    stop bound with it, or the profile prices real steps for the slowest core and overcharges
+    them on the M55. The float results themselves are the same on every core by construction
+    (design section 9), so this is a question of prices only. fp_step_fits_maxstep holds the
+    E8's measurement.
     """).
 }

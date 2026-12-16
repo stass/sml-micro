@@ -1,0 +1,20 @@
+item(id: :float_sources_unread, title: "Floating-point facts the design takes from memory: double rounding, FPSCR and FPCCR fields, the lazy-stacking frame", severity: :low) {
+  tag(name: :design).
+  idea(name: :f32_through_binary64, claim: "Rounding OCaml's binary64 result of an addition, subtraction, multiplication, division or square root of binary32 operands once to binary32 gives the correctly rounded binary32 result (design reference L5); the float vectors of M4.13, the evaluator against the runtime's binary32 hardware results, test it, and reading L5 confirms it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Read at the pinned sources and cited (design appendix C, H1, H10, H11): the Cortex-M55 TRM
+    r0p2 on the FPU, its reset values and enabling; the ESP32 datasheets' FPUs. Not read, and
+    marked unverified where the design uses them:
+    - L5, Figueroa 1995, on which the evaluator's f32 arithmetic rests (design section 8).
+    - The Armv8-M Architecture Reference Manual: the fields of FPSCR (rounding mode, flush-to-zero,
+      default NaN) behind the TRM's reset value 0x00040000, of FPCCR (automatic and lazy state
+      preservation) behind 0xC0000004, and the size of the extended exception frame (design
+      section 15). The bare-metal port writes the fields it relies on, so nothing depends on the
+      reset values; the frame size matters to native stack sizing.
+    - The RISC-V unprivileged ISA manual, for the meaning of F and D in RV32IMAFC (reference H11).
+    - clang's handling of -mfpmath=sse and FLT_EVAL_METHOD on 32-bit x86 (docs/c-style.md).
+    Fetch each at a pinned version before the code that relies on it: L5 and clang's x86 behavior
+    before M4.12, the architecture manual before the bare-metal port enables the FPU (M4.12).
+    """).
+}

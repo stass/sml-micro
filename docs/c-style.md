@@ -247,8 +247,13 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   `.data`/`.bss`, asserted at link); everything via the engine context +
   memory the host passes in. Ports may hold statics (an interrupt handler
   has no argument to carry a pointer).
-* RT uses no floating-point or MVE state in 0.1 (no `f32`); the flag that
-  enforces it is chosen per toolchain w/ the first port (unverified here).
+* RT uses scalar FP only in the float steps (design 9 "Floating point"):
+  each op in its declared type, rounded once. `-ffp-contract=off`; no
+  fast-math; `FLT_EVAL_METHOD == 0` static-asserted (32-bit x86 host:
+  `-msse2 -mfpmath=sse`, unverified here); no `<math.h>` calls (no libm).
+  RT never reads/writes the FP control/status register (port's, design
+  14). No MVE state; the flag that keeps MVE out is chosen per toolchain
+  w/ the first port (unverified here).
 * **Recursion only via a tail call marked `__attribute__((musttail))`**,
   which the compiler turns into a jump or rejects (state machine / dispatch
   as state functions tail-calling one another is one of three dispatch

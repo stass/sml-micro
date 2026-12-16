@@ -6,8 +6,11 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
     bare-metal firmware (lld, or another toolchain's GNU linker); where the Arm run-time ABI
     helpers (the __aeabi_ functions) come from at the final link (compiler-rt's builtins built
     for the target, or the linking toolchain's libgcc); where a bare-metal port gets memcpy,
-    memmove, memset and memcmp; the flag that keeps floating-point and MVE state out of the
-    runtime (docs/c-style.md); and, for later targets, esp-clang for Xtensa and upstream clang
+    memmove, memset and memcmp; the flag that keeps MVE state out of the runtime, which uses
+    scalar floating point in its float steps only (docs/c-style.md, design section 9 "Floating
+    point"); whether the soft-float helpers of a core without an FPU (compiler-rt's or libgcc's,
+    whichever the final link takes) are correctly rounded with subnormals, which the float vectors
+    on the board check; and, for later targets, esp-clang for Xtensa and upstream clang
     for RISC-V. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from
     Alif's SDK: the ABI conditions of design 14 "Building the runtime" hold only if the
     runtime's clang is given the same CPU and float ABI flags as Zephyr's build. Settled by the

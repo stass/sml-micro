@@ -1,0 +1,19 @@
+item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point family with M4.12: rows, forms, prices, canonical NaN patterns", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 9 "Floating point" decides the family at design level: range 80-8F; IEEE 754
+    correctly rounded operations only (add, subtract, multiply, divide, square root, conversions
+    between f32 and real, from the integer types and to them with a named rounding, rounding to an
+    integral value, comparisons) plus negation, absolute value and copying a sign on the sign bit;
+    the forms of the integer family (A <- A op B, A <- op B, a comparison writing 0 or 1 into the
+    first slot of A), a real operand naming the first of two slots; Overflow only on conversions
+    to integers; one price per opcode, every step plain; constants through the integer family's
+    wide constants. spec/isa states none of it. With the change that implements the family
+    (plan M4.12), add: the rows with mnemonics, forms and the slots each operand names (two for
+    real); the canonical quiet NaN pattern of each format as named facts, which the C and OCaml
+    tables are generated from; the fault of the conversion rows; the prices of cost profile 1,
+    provisional until B2.2 measures them; forbidden samples for a real operand whose second slot
+    lies outside the frame. Design section 4's conversion rules (which rounding, which form faults)
+    need no spec beyond the rows. Aligned once, at the end of the floating-point revision.
+    """).
+}

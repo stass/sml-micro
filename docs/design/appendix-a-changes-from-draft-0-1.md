@@ -25,7 +25,7 @@
 | Match guards | Pure guards allowed | None, as in SML | Smaller match compiler |
 | Hardware access | Generated MMIO accessors | Imports only: native operations and generated register accessors | No integer in a program becomes an address |
 | Hosts | Bare metal, Zephyr and FreeRTOS together | Simulator and bare metal first | Owner decision |
-| Deferred features | Functors, `@bounded`, `f32`, live session, zero-copy IPC in P1 | Later | Owner decision on 0.1 scope |
+| Deferred features | Functors, `@bounded`, `f32`, live session, zero-copy IPC in P1 | Later, except floating point: 0.1 has `f32` and the 64-bit `real` (section 4) | Owner decisions on 0.1 scope (section 20) |
 | ISA choice | Compare with a stack machine before freezing | Table-generated encoding, frozen at 0.1; comparison is a later experiment | Does not block bring-up |
 | Companion model | `m55_ml_contracts.py` in Python | Strata specifications in `spec/`, and data files for byte-level examples | One source of truth, and the protocols are explored, not only illustrated |
 | Failure model | Faults mentioned in passing | Fault table and supervision stated | Needed by every later section |

@@ -6,6 +6,8 @@ item(id: :runtime_32bit_host_build, title: "make gate has no 32-bit host build o
     are plain and sanitize, both native. Add a Linux-only third build (-m32, with the 32-bit
     sanitizer runtime if the distribution has one) to RUNTIME_BUILDS. It could not be written
     and tested on the macOS host where the skeleton was built; it is due before the first code
-    whose behavior depends on word size (M1.1 decoder).
+    whose behavior depends on word size (M1.1 decoder). From plan M4.12 the build also computes
+    floats with SSE, not the x87 unit (docs/c-style.md; design section 9 "Floating point"), and
+    runs the float vectors, whose x87 seeded failure needs this build.
     """).
 }

@@ -271,6 +271,54 @@ The three tests are tests of one load. Nothing in `GET8` asks whether the view a
 
 The program is one function of eleven units, 22 bytes, whose last slot is 2. Three loads, nine loop instructions and the halt cost 13 fuel. Run through the interpreter with quanta of four fuel, it stops with the next PC at 7, 8 and 10, each time out of fuel with one fuel needed, and a final quantum of one completes it. The conformance test checks the exact trace, every quantum size from 1 to 16 and the little-endian byte representation, with block charging on and off. The final state must be identical for every way of partitioning the fuel. This test drives the interpreter directly. Section 11 defines how the engine treats host grants.
 
+## Floating point
+
+**The construction.** The floating-point family offers only operations for which IEEE 754 defines one correctly rounded result for every choice of operands: addition, subtraction, multiplication, division and square root; conversion between `f32` and `real`, from the integer types, and to them with a named rounding; rounding to an integral value; and the comparisons. Beside them it has negation, absolute value and copying a sign, which IEEE 754 defines on the sign bit alone. Rounding is always to nearest with ties to even, and no operation is fused. IEEE 754 leaves one thing open, the pattern of a NaN result, and one rule closes it: every NaN that an arithmetic step produces is the canonical quiet NaN of its format, positive and with no payload, whose pattern `spec/isa` states. Under these rules the result of a step is a function of its operand patterns alone. No rounding mode, exception flag, flush-to-zero or default-NaN setting is an input. A core's FPU, its absence, the compiler's helper routines for a format the core lacks, the simulator, QEMU and the evaluator therefore give the same patterns, the determinism of section 11 covers programs that compute with floats, and no list of hosts or special cases is kept to make it so.
+
+Everything else is SMLMicro code in the Basis, built from these steps (section 4): minimum and maximum, formatting, and the mathematical functions that 0.1 offers. It gives the same patterns everywhere because its steps do.
+
+**Operand forms.** The family uses the forms of the integer family and adds none: `A ← A op B` for an operation of two operands, `A ← op B` for a conversion or an operation of one, and a comparison that writes 0 or 1 into the first slot of A. Slots are nibbles with the `WIDE` prefix above 15. A `real` operand names the first of its two slots, and `slot_out_of_frame` covers both. A float constant needs no instruction of the family: it is a bit pattern, loaded by the integer family's wide constants, one word for `f32` and two for `real`, and a float moves as an integer of its width. The bit conversions of section 4 compile to nothing. The rows, forms and prices enter `spec/isa` in the change that implements them ("A slot machine" above).
+
+**Faults and prices.** A step faults only when it converts to an integer: a NaN, an infinity or a rounded value outside the target type is `Overflow`, tested before the conversion, which C leaves undefined outside the range. Every other step commits. Each opcode has one price for all operands, the fault path included, so every step of the family is plain and joins the runs of block charging. The price follows the cost floor at the step's worst operands (section 11).
+
+**No float state between steps.** A step reads its operands from slots and writes its result to slots, so no float lives in a register across a step boundary. The saved state of a process, the stop invariant, the root maps and the collector gain nothing, and every dispatch strategy runs the one definition of each step.
+
+**What the C build keeps.** The runtime computes each float operation in its declared type and rounds once: floating-point contraction is off, so no multiplication and addition become one fused instruction; expressions are evaluated in their declared type, which the runtime asserts at compile time, so a 32-bit x86 host computes with SSE and not with the x87 unit, whose wider format changes `real` results; there is no fast-math reassociation; and there is no C math library, so a step that the core has no instruction for runs in the compiler's helper routines or in the runtime's own correctly rounded C. Replacing a NaN result by the canonical NaN is one test of the result in portable C. The M55's FPU has a default-NaN mode [H1, page 13-248], but the runtime does not rely on it, because the hosts and the helper routines have no such mode. The runtime reads and writes no floating-point control register; the port keeps the environment at IEEE 754's defaults (section 14). `docs/c-style.md` carries the flags.
+
+**Costs.**
+
+| Operation | Cost |
+|---|---|
+| An arithmetic step on `f32` | One dispatch, one slot read per operand and one written, the operation, and the NaN test |
+| An arithmetic step on `real` | The same, with two words read per operand and two written; on a core with double-precision registers they move by register transfer, with no conversion |
+| A step whose format the core has no hardware for | A call of the compiler's helper routine in place of the instruction, which costs more cycles (unmeasured) and the same fuel |
+| A float constant | The integer family's wide constant: one for `f32`, two for `real` |
+| `toBits`, `fromBits` | Nothing |
+| Allocation | None, in every step of the family |
+
+The least a float operation needs is the operation itself and its operand words. The family adds the NaN test and nothing else.
+
+**Tests.** Each passing case has a seeded failure that it must catch.
+
+| Test | Passes when | Seeded failure it catches |
+|---|---|---|
+| Float vectors for every operation and conversion: signed zeros, subnormal operands and results, ties at the rounding boundary of each format, overflow to an infinity, infinities, NaN operands of both signs with payloads, conversions at each edge of each integer type, run by the evaluator and by the runtime on the 64-bit host, the 32-bit host and QEMU, and on the board | Every result pattern is the evaluator's | A step without the NaN test: an addition whose operand is a NaN with a payload, made by `fromBits`, passes the payload on, as the hosts' hardware and the helper routines do, and differs from the evaluator's canonical pattern |
+| The same vectors on the 32-bit x86 host build | Every `real` result is the evaluator's | That build with x87 arithmetic and the compile-time assertion removed: a `real` tie that the wider format rounds twice differs |
+| The compile-time assertion of the evaluation method | The reference builds compile | A 32-bit x86 build without SSE arithmetic: the build fails |
+| Conversion to `i32` and to `u32` at a NaN, at each infinity and at each side of each range edge | `Overflow` exactly where section 4 says, the step paid, the slots unchanged | A range test that admits 2³¹ for `i32`: the evaluator faults where the runtime commits, and UBSan reports the C conversion |
+| Admission of a `real` operand in the last slot of the frame | Refused by `slot_out_of_frame` | A span taken as one slot: the forbidden sample is admitted |
+
+**Alternatives considered.**
+
+- *Only correctly rounded operations in the family, everything else in SMLMicro code*, chosen.
+- *A fused multiply-add.* Rejected for 0.1: one rounding of `a × b + c` needs an exact routine on every core that lacks the instruction, and an exact routine in the evaluator for both formats, since for `f32` binary64 arithmetic rounds the sum before the final rounding, and for `real` the evaluator would otherwise lean on the host's fused instruction. It can be added when a measurement asks for it.
+- *Transcendental instructions, or calls into a C math library.* Rejected: C libraries do not round `sin`, `exp` and the others correctly, two libraries differ in the last bits, so a result would depend on the host and the evaluator could agree with only one of them.
+- *NaN patterns as the hardware makes them.* Rejected: cores and the helper routines choose different patterns for the same NaN result, and `toBits`, a message and copying a sign expose them.
+- *Canonical NaN only where a pattern becomes visible*: `toBits`, the codec and the sign operations. Rejected: a list of observers that every new operation would have to join. Making the canonical NaN where it is produced leaves nothing to list.
+- *The M55's default-NaN mode in place of the test.* Rejected as the mechanism: it covers one core and leaves the hosts and the helper routines; a port may still set it, since the test makes the result canonical either way.
+- *An image feature bit, or an engine built without floating point.* Rejected: a second engine configuration to test and a refusal at load, to save the flash of one family and, on a core without an FPU, of the helper routines. The size report states that flash (section 16), and the option can follow if it shows too large.
+- *Instructions for float constants.* Rejected: the integer wide constants load any pattern.
+
 ## Instruction families
 
 | Range | Families and required behavior |
@@ -282,6 +330,7 @@ The program is one function of eleven units, 22 bytes, whose last slot is 2. Thr
 | 50–5F | Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress. |
 | 60–6F | Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication. |
 | 70–7F | Explicit poll, profiling and slow-path operations. Production images reject test-only instructions. |
+| 80–8F | Floating point on `f32` in one slot and `real` in two: arithmetic, square root, rounding to an integral value, comparison, sign operations, conversions. A result depends on the operand patterns alone ("Floating point" above). |
 
 All other opcodes are rejected. The ranges reserve design space, not an encoding. The first compiler lowers bit patterns to ordinary byte operations. Fused binary instructions are added only after a measured comparison against the unfused form, and they must have the same logical costs, interruption states and fault locations.
 
