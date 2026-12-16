@@ -9,5 +9,7 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     bound and the A5 option case in the same pass.
     Revised plan: 18 constraints, each with a broken variant, and 17 cases; no
     selected_head_changed; spec/layout gains the note's five figures.
+    Third G6 revision: bounds registers and ends, 19 constraints; spec/layout figures; spec/image
+    schema rules and the form bounds (4,096 nodes, 32 levels).
     """).
 }

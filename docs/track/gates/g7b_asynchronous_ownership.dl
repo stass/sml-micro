@@ -46,5 +46,8 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     From G2's third revision: a scope lasts at least one tick (the opening step); a deadline set with
     its first element in constant time; T and m for the mandatory figure; conformance cases for
     device intakes.
+    From G6's third revision: six requirements and eight traces for releasing a request by identity
+    while hardware may own its block; whether a result can be observed before delivery (G6
+    recommends); the bound on shared transfer records; the cost of a scope mark.
     """).
 }

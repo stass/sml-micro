@@ -41,5 +41,7 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     M4.7 the five rules); define which function functions_do_not_tile names; section 10's names a PC
     sentence; sections are read as bytes.
     From G2's third revision: with G8a, host-independent reserved bytes in a trace.
+    G6's third revision needs the argument words to be exactly the entry function's parameter words;
+    G3's rule (no closure parameter on an entry function) gives it.
     """).
 }

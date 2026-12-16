@@ -6,5 +6,9 @@ item(id: :message_schema_node_bound, title: "The canonical message schema needs 
     G6's canonical schema expands them, so a chain of datatype d = D of c * c gives an exponential
     schema with no wire bytes. The schema needs its own count, checked before anything builds or
     walks it. Sent to the G6 revision.
+    Settled in docs/gates/g6-messaging.md: the compiler counts nodes and levels from the declarations before building
+    a form, the verifier while reading with a 32-entry stack (schema_form_too_large); d9 of the
+    doubling chain passes at 2,557 nodes, d10 is refused at 5,117. Closes when spec/image carries
+    the bounds.
     """).
 }

@@ -20,5 +20,7 @@ item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval m
     R = 56 costs 17 fuel (the fuel study's section 7 says 16).
     Third G2 revision: section 16 has a table of every uncharged operation and its bound; B1.3
     measures them, including a bulk chunk at its worst bit alignment.
+    Third G6 revision extends message_step_fits' measurement set: end marks, a 16-value restart
+    decision, an eight-slot halt tranche, asking a receive's cost.
     """).
 }

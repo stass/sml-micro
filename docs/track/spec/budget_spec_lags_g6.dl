@@ -9,5 +9,7 @@ item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: 
     budget_accepts_inconsistent_limits.
     Revised: smallest encoding against the limit, admission asks min(L, e), window at least 1,
     per-process restart history, cleanup and clearing cost, a 96-byte registration.
+    Third G6 revision: restart_limit 1 to 16 (restart_bound today allows 65,535), window at least
+    1, halts per period, halt fuel S + ceil(S/8), the price per descriptor.
     """).
 }

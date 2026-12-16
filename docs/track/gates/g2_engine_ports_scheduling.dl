@@ -79,5 +79,9 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     turn when mandatory work has drained, cursors moved on commit; twelve high (mandatory bound,
     wake sources, clock horizon, stop contract, trace format, the model). Agrees with option A on
     both questions. A fourth revision is under way.
+    From G6's third revision (sent to the G2 revision): the halt tranche costs 1 plus slots visited,
+    at most 9; an app start as a model case (a live slot of a starting app is not ready); the
+    halts-per-period figure; a start needs the halt's visit complete; the timer key (receiveBy at
+    256, backoff at 257).
     """).
 }

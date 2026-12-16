@@ -30,5 +30,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     processes.
     From G2's third revision: load refusals (a zero scope duration, a period of 2^62 or more), the
     planning formula's inputs and wording, B and E, widths of build identifier and digest in a trace.
+    From G6's third revision: admission checks, class and route descriptors, what a host start
+    returns; an app with a retired started slot or an exhausted generation cannot start.
     """).
 }

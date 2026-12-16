@@ -11,5 +11,7 @@ item(id: :design_text_after_g6, title: "Design and plan text outside G6's sectio
     After the revision also: section 11's teardown funding, engine loop, cost rows and
     observations (the G2 revision); section 10's verifier list (seven proposed rule names);
     section 18; the fault table; plan M8.9.
+    After the third revision: sections 4, 9, 10, 18, Appendix B and plan M8.9 still lag;
+    sendability of an abstract type is undecided.
     """).
 }

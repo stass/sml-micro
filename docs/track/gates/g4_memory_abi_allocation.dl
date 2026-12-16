@@ -33,5 +33,7 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     From G9's third revision: the owner function for real objects and loans; section 6's builder
     sentence limited (nothing reads a value under construction before its last phase); the writer
     representation and fault kinds; section 20's G4 row lists the new obligations.
+    From G6's third revision: a receive debits w from its instruction's descriptor; a short RESERVE
+    is refused.
     """).
 }
