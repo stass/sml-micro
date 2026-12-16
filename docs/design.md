@@ -86,11 +86,11 @@ The 0.1 column is what the implementation plan builds. A later item moves into a
 
 | Unit | Owns | Lifetime |
 |---|---|---|
-| Runtime | Ready ring, clock, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
+| Runtime | Ready ring, the last clock reading, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
 | App | Image instance, grants, routes, process slots, fuel and resource accounts | Admission to completed teardown |
 | Process | A private memory block (heap pair, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
 
-Only one thread mutates an engine. Interrupts and other cores post bounded records and set a stop flag. No SMLMicro code runs in interrupt context.
+Only one thread mutates an engine. Interrupts and other cores post bounded records and set a stop flag. No SMLMicro code runs in interrupt context. All of an engine's state is in the arenas that the host gave it: the runtime keeps no static state, reads no clock and touches no device except through the port (section 14), so the engine is a function of its state and of what it takes in at defined points (section 11).
 
 **Processes share nothing.** The engine can stop a process at any instruction boundary, when its fuel grant runs out or the host requests a stop. That is safe because no other process can observe its memory. Processes interact only through copied messages, and a process waits in exactly one way: `receive` on its own mailbox. Timers and device events arrive as messages. The app, not the process, holds the fuel account, so an app gets the same share of the engine whether it runs one process or fifty.
 
@@ -108,7 +108,7 @@ The device target is little-endian Thumb code on one Cortex-M55. FPU, MVE, TCM, 
 
 ### Startup and admission
 
-At boot the host supplies a static aligned arena, board services and an app catalog. For each app the engine checks image bounds and compatibility, intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
+At boot the host supplies an arena for each memory class it uses, a port and an app catalog (section 14). For each app the engine checks image bounds and compatibility, intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
 
 ### Trust model
 
@@ -936,51 +936,96 @@ Full type-level verification of unauthenticated images is later work (section 18
 
 **Fuel limits logical work. A board timer limits elapsed time.** The engine model follows Chez Scheme's engines, the fairness goal follows Erlang reductions, and the separation of deterministic fuel from wall-time interruption follows Wasmtime. [S1] [S2] [S3] [S4]
 
-### Three kinds of point
+### Four kinds of point
 
-The design keeps three ideas apart. Resumability and collection are instruction metadata in the opcode table. The stop poll is not instruction metadata: it follows from the quantum of the engine loop.
+The design keeps four ideas apart. Resumability and collection are instruction metadata in the opcode table. The stop poll and the observation are not instruction metadata: they follow from the engine loop.
 
 | Name | Where | What can happen there |
 |---|---|---|
 | Step boundary | Between any two instructions, and between the steps of a resumable instruction | The process can be paused because fuel ran out. A paused process is in a consistent state and the engine can end it without running it again. |
 | Collection point | A `RESERVE` instruction | The collector can run. A root map exists (section 6). |
-| Stop poll | Every 32 fuel within a turn | The engine looks at the stop flag, at a pending cancellation of the running process and at expired loans. |
+| Stop poll | Before every hand-out of fuel, so at most `POLL` fuel apart | The engine reads the stop flag and nothing else. If the flag is set, `smlm_run` returns. |
+| Observation | When `smlm_run` is entered, and after every turn | The engine reads the clock once and admits the records that the port's queues hold. A new period, expired scopes and due timers are found here and nowhere else. |
 
 ### Engine loop
 
+The engine's work is a sequence of **units**. A unit is a step of a process or a tranche of service work. It costs between 1 and `MAXSTEP` = 16 fuel, its cost is known before it runs, and it runs only when its whole cost fits what the run has left. Which unit comes next is decided by the engine's saved state alone. A grant decides how many units a run commits, and nothing else.
+
+The engine hands fuel to three kinds of **worker**: a process, a service source and the mandatory queue ("Service work" below). It does not look inside any of them. Each is called with a quantum and answers under the execution contract of section 9: out of fuel with the fuel needed, yielded, waiting, or ended. A worker that waits is not ready until an observation or another worker's unit makes it ready. The scheduling rules use only the fuel a call spent and the fuel it reports as needed.
+
 ```text
-run_turn(process, credit):                     // credit >= MAXSTEP when a turn is dispatched
-    while process is runnable:
-        quantum = min(credit, POLL)            // POLL = 32, MAXSTEP = 16
-        result, left = interpret(process, quantum)   // runs steps while cost(next step) <= left
-        credit -= quantum - left
-        if result is not out of fuel: break    // the process yielded or has ended
-        if stop requested or process canceled: break
-        if result.needed > credit: break       // the next step does not fit in the credit
-    return credit
+smlm_run(engine, fuel, deadline):                          // on the engine thread
+    left = fuel
+    observe()                                              // the entry observation
+    loop:
+        if the stop flag is set: clear it;      return STOP        // the poll
+        if now >= deadline:                     return DEADLINE
+        if nothing is runnable:                 return IDLE
+        if left = 0:                            return GRANT, needed 1
+        keep the alarm armed for the earliest of deadline and the open scopes' deadlines
+        if mandatory work is pending:
+            hand_out(the mandatory queue, min(left, POLL))
+        else:
+            if a turn is in flight and its worker is not ready: end the turn; continue
+            if no turn is in flight: pick()                // dispatches a turn of at least MAXSTEP credit
+            hand_out(the turn's worker, min(left, POLL, turn.credit))
+
+hand_out(worker, quantum):
+    result, rest = run(worker, quantum)                    // interpret, for a process
+    spent = quantum - rest
+    left -= spent;  each unit that ran is charged to its account;  a turn's credit -= spent
+    case result of
+        out of fuel, needing n:
+            if the worker holds a turn and n > turn.credit:  end the turn
+            else if n > left:                                 return GRANT, needed n     // from smlm_run
+        yielded:   end the turn
+        waiting:   pass the turn                           // the mandatory queue holds no turn: it is empty
+        ended:     its teardown joins the mandatory queue; pass the turn
+
+pass the turn:  if the owner has another ready worker and the turn has credit, that worker holds the turn;
+                otherwise end the turn
+end the turn:   return the unspent credit; rotate; observe()
 ```
 
-- Three amounts of fuel are kept apart. A *grant* is what the host passes to `smlm_run`. A *credit* is what a turn holds. The fuel handed to one call of `interpret` is that call's *quantum*, which is never more than the credit, `POLL` or what remains of the grant. The interpreter knows only its quantum, and section 9 gives its contract: its results, and the fuel needed that it reports when the next step does not fit.
-- The loop reads the result of each call. It goes on only after an out-of-fuel result whose fuel needed fits the credit, and because `POLL` is at least `MAXSTEP` that step then fits the next quantum. Every pass of the loop therefore runs a step or is the last.
-- The complete charge for a step is taken before any observable effect. A step costs between 1 and `MAXSTEP` = 16 fuel. The cost of a step is known from its operands or from a bounded scan, before the step begins.
-- The stop poll costs nothing per instruction: the interpreter is simply given at most `POLL` fuel at a time, and the check happens when that runs out. The distance between polls is at most `POLL` fuel on every path, with no reliance on where branches or calls fall. The bound is for bytecode steps. Service work is done in bounded tranches, and an import has a declared maximum duration.
-- A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. `run_turn` also returns when the process yields, which ends the turn with whatever credit is left, and when the process ends, after which the remainder is used as "Scheduling across apps" says. Neither depends on where the quanta fall. Within a turn, with the observations and the pending step costs fixed, where the quanta fall does not change the committed prefix: a turn that is cut off and resumed commits the steps of an uncut one, in the same order. A cutoff that observes something can change what follows (next subsection). A turn that ends for want of fuel leaves at most `MAXSTEP` − 1 fuel unspent.
-- The engine gives `run_turn` the smaller of the turn's credit and what remains of the host's grant, and keeps the rest of the turn.
-- `spent + remaining = grant` always holds, including on faults. A grant smaller than `MAXSTEP` may make no progress, and the engine then returns the amount it needs. The interpreter's part of that amount is the fuel needed that it reports for the pending step (section 9); the scheduling gate settles the rest (section 20). Budgets cannot wrap into credit. Lifetime statistics saturate at 64 bits.
-- The stop flag is set by `smlm_request_stop` from any context and is cleared only by the host thread before it calls `smlm_run`. A request made while the engine runs is therefore never lost.
-- The engine reads the clock when it is entered and between turns. A deadline that falls inside a turn, such as a loan's, is signaled by a host timer that sets the stop flag, and the engine reads the clock when a stop poll finds the flag set.
+- Three amounts of fuel are kept apart. A *grant* is what the host passes to `smlm_run`. A *credit* is what a turn holds. The fuel handed to one call of a worker is that call's *quantum*, which is never more than the credit, `POLL` or what remains of the grant. Fuel exists only in a grant. A credit, a deficit and a period allowance are limits on spending: they are lent and returned, and they pay for nothing. A worker knows only its quantum, and section 9 gives the contract: its results, and the fuel needed that it reports when the next unit does not fit.
+- The loop reads the result of each call, and the result decides what becomes of the turn. Out of fuel with a need above the credit ends it. Out of fuel with a need that fits the credit and not what the run has left suspends it: the run returns, and the next run resumes the turn with the same credit. Out of fuel with a need that fits both means that `POLL` cut the quantum, and the next pass polls and goes on; because `POLL` is at least `MAXSTEP`, the step then fits the next quantum. A yield ends the turn. A worker that waits or ends passes the turn to its owner's next ready worker, if there is one and credit is left. `pick()` dispatches a service turn or an app turn, as "Service work" and "Scheduling across apps" say. Every pass of the loop returns, commits a unit, ends a turn or dispatches one.
+- The complete charge for a unit is taken before any observable effect. The cost of a step is known from its operands or from a bounded scan, before the step begins.
+- **A poll precedes every hand-out of fuel, and a hand-out is at most `POLL`.** The engine therefore spends at most `POLL` fuel between two polls on every path, whatever the work is: steps, tranches of service work, or a program that yields before its quantum is used. Between two polls it also does at most one stretch of work that is not charged: the end of a turn, an observation and a pick. A poll is one load of the stop flag. It reads no clock, no queue and no deadline. The interpreter is left at a poll only through its out-of-fuel result, and an implementation may inline it into the loop.
+- A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. It also ends when its process yields, with whatever credit is left, and it passes on when its process waits or ends, as "Scheduling across apps" says. None of these depends on where the quanta fall. Within a turn, with the observations and the pending step costs fixed, where the quanta fall does not change the committed prefix: a turn that is cut off and resumed commits the steps of an uncut one, in the same order. A cutoff that observes something can change what follows ("Determinism" below). A turn that ends for want of fuel leaves at most `MAXSTEP` − 1 fuel unspent.
+- `spent + remaining = grant` always holds, including on faults. A run returns for want of fuel only when the pending unit costs more than what is left, and it then reports that cost as the fuel needed, so **a run leaves less than `MAXSTEP` of its grant unspent while work is pending**, and a grant of at least `MAXSTEP` always commits a unit when anything is runnable. A run that finds nothing left returns before it picks a turn, and reports 1. Budgets cannot wrap into credit, and the engine keeps nothing of a grant from one run to the next. Lifetime statistics saturate at 64 bits.
+- **Runnable** is a predicate on the saved state: mandatory work is pending, or a turn is in flight, or a service source is ready and the service allowance is at least `MAXSTEP`, or some app has a ready process and an allowance of at least `MAXSTEP`. The result of `smlm_run` carries a wake time of zero when something is runnable (section 14).
+- **The stop flag** is the one word that anything outside the engine thread writes for the engine to read while it runs. `smlm_request_stop` sets it, from any context, and so does the port's alarm. It means "return to the host" and nothing else. The poll that finds it set clears it in the same atomic exchange and returns, and it is cleared nowhere else, so a request is never lost: one made after the exchange is honored by the next poll. A request made while the engine is not running makes the next run return after its entry observation, with nothing spent. Posting a record does not set the flag: the record is admitted at the next observation.
+- The engine reads the clock at an observation and at no other time. A deadline that falls inside a turn, such as a loan's or the run's own, is signaled by the port's alarm, which sets the stop flag. The run returns at the next poll, and the observation of the next entry compares the clock with every deadline the engine holds. The engine keeps the alarm armed for the earliest of the run's deadline and the deadlines of the open scopes, from the first hand-out of a run until it returns (section 14).
 - A resumable step stores its progress after each commit. A write that was submitted is never repeated because fuel ran out.
 - A VM is never entered recursively.
+- **Single-step mode** is an option of the configuration in every build, and is the stress mode that pauses at every step boundary. The quantum of a hand-out is then the smallest of what the run has left, the turn's credit and the fuel that the worker's previous call in this run reported as needed, zero if it has not been asked. It changes where calls end and nothing else.
+
+**`POLL` and the cost floor.** The bound on a stop is in time, and fuel bounds it only if a unit of fuel is worth a bounded number of cycles. Every cost profile therefore names R, a number of cycles per fuel on the reference core, and obeys a floor: every path of every instruction, and every tranche, costs at least its worst measured cycles on the reference board divided by R, rounded up. A path whose worst case exceeds `MAXSTEP` × R cycles is split into resumable steps. `POLL` is the largest number, not below `MAXSTEP`, for which `POLL` × R plus the worst uncharged work between two polls fits the stop target of section 16. The interval between two polls then fits the target for every mix of units. `POLL` = 32 and R = 56 are the starting hypotheses, and the first board measurements fix both. The rules of this section use `POLL` ≥ `MAXSTEP` and nothing else about its value.
+
+**Observation.**
+
+```text
+observe():
+    now = the larger of now and port.now()                  // one reading
+    if now is in a later period: every allowance becomes its cap, and no app is asleep on its cap
+    every open scope whose deadline is at or before now becomes mandatory work, earliest deadline first
+    every timer and every wait whose deadline is at or before now makes its source or its process ready
+    for each queue in index order: the records published so far are admitted
+```
+
+An observation costs no fuel. Admitting is a snapshot: the engine reads how far each producer has published, once, and the queue's source may consume records up to that mark. A record published later waits for the next observation, and a published record is immutable, so a tranche that reads it later reads what was there at the observation. An observation that takes nothing new, the same clock reading and no new record, changes nothing. A period is the interval between two multiples of the configured period on the port's clock, and the same period serves the app caps and the service cap.
 
 ### Determinism
 
 There are two ways to run, and the determinism claim belongs to the first.
 
-**Logical time.** The engine is driven by a *schedule*: a list of external occurrences, each tagged with the engine fuel count at which it happens. Occurrences are events from drivers, clock readings, results of imports, outcomes that depend on a resource, stop requests and host cutoffs. The engine takes notice of an occurrence only at an **observation point**: the end of a turn, or a stop poll. An occurrence is observed at the first observation point at or after its fuel count. Given the same images and the same schedule, including its observation points and host boundaries, results, fuel counts and scheduling decisions are identical on the simulator, on QEMU and on a board. The simulator always runs this way.
+**Logical time.** The engine takes in the outside world at an **intake** and nowhere else: the arguments of a host call, an observation, the stop flag at a poll, and the result of an import at its crossing. Between two intakes the engine is a function of its state. An external occurrence, an event from a driver, a clock reading, the result of an import, a stop request, is therefore not addressed by a fuel count. It is the answer to a question that the engine asks at an intake, and its position is its place in the sequence of answers. A **schedule** is that sequence. Given the same images, the same configuration and the same schedule, results, fuel counts and scheduling decisions are identical on the simulator, on QEMU and on a board. The simulator always runs this way: its host loop makes the calls of the schedule and its port answers each observation from it.
 
-What is claimed about dividing fuel is narrower than in draft 0.4. It is three properties. First, one deterministic schedule, including its observation points and host boundaries, replays identically. Second, within a turn, with the observations and the pending step costs fixed, dividing the fuel differently preserves the committed prefix (the previous subsection). Third, schedules with different observation points may differ in outcome. A cutoff is an observation point that the uncut run does not have: a loan deadline can be seen at a cutoff before the borrower returns the loan, and missed by an uncut run in which the borrower returns it before the next poll. Whether a cutoff should be an observation point at all is decided at the scheduling gate (section 20).
+Every intake has four coordinates, which the engine computes: its ordinal in the sequence of intakes, the number of calls of `smlm_run` so far, the engine's fuel count, and a phase (a host call, the entry observation, the observation after a turn, a poll, or inside a unit). The ordinal alone identifies it. The other three are recomputed on replay and compared. The fuel count is always the sum of the table costs of the units committed, whatever way an interpreter uses to charge them. An idle engine that is entered twice makes two observations with equal fuel counts and different ordinals. Occurrences at one fuel count have one order, which the listings above fix: the call, the entry observation (the clock, then the period, then scopes, then queues by index), then the poll.
 
-**Physical time.** On a board the same inputs can arrive at different fuel counts from run to run, because cycles per fuel vary with caches, flash and interrupts. A loan can expire in one run and not in another. Nothing is claimed about two physical runs being equal. To reproduce a physical run, the engine writes a **replay trace** and the simulator replays it. A replay trace is lossless. It starts at boot or at a complete checkpoint, holds every occurrence with its data, including received bytes and the results of imports, and stops with a marked overflow when its storage is full. Scheduling decisions are outputs of the replay and are compared with the recorded ones; they are never fed back in. The bounded recorder of section 17 is a different thing: a diagnostic record that overwrites its oldest entries and cannot drive a replay.
+What is claimed about dividing fuel is three properties. First, one schedule replays identically. Second, dividing the same fuel into different grants adds entries, and an entry is an observation; if each added observation takes nothing new, the engine commits the same units in the same order, charged to the same accounts, and ends its turns at the same points. Single-step mode is such a division of quanta. Third, schedules whose observations differ may differ in outcome. A cutoff is an observation point: the engine cannot know how long it was away, and a loan can have expired meanwhile. A run cut at fuel 20, whose next entry reads a clock value past a loan's deadline, ends the borrower. The uncut run, in which the borrower returns the loan at fuel 25, does not.
+
+**Physical time.** On a board the same inputs can arrive at different fuel counts from run to run, because cycles per fuel vary with caches, flash and interrupts. A loan can expire in one run and not in another. Nothing is claimed about two physical runs being equal. To reproduce a physical run, the engine writes a **replay trace** and the simulator replays it. A replay trace is lossless. It starts at boot or at a complete checkpoint, holds every intake with its data, including received bytes and the results of imports, and stops with a marked overflow when its storage is full. Scheduling decisions are outputs of the replay and are compared with the recorded ones; they are never fed back in. Section 17 gives the format. The bounded recorder of section 17 is a different thing: a diagnostic record that overwrites its oldest entries and cannot drive a replay.
 
 ### Cost profile 1
 
@@ -996,26 +1041,46 @@ What is claimed about dividing fuel is narrower than in draft 0.4. It is three p
 | Collection | 1 + ceil(words / 2) per step of at most 16 words. 1 + entries for up to 8 roots. Copying and scanning are charged separately. |
 | Native import | 4 for the crossing plus a declared step of at most 12 |
 
-The complete profile is the intended final state of the table in `spec/isa` (section 18), which today covers the bring-up slice with one cost per opcode. Completed, it gives the charge of every success, failure and resumption path of every operation, and a cost profile number identifies all of it. The number is stored in the image.
-
-Work that belongs to no running step is charged to a **service account**: processing completions, expiring timers and loans, tearing a process down, retiring quarantined transfers. Service work is of three classes. **Mandatory** work is loan expiry, stop handling and tearing a process down. It is never deferred, and the quotas of scopes and processes bound it. **Ordinary** work is the processing of completions and timers. It has a budget in every host period, its sources are served in rotation so that one driver cannot shut out another, and work beyond the budget waits for the next period and is counted in the health report. **Deferrable** work is diagnostics and reporting. Service work runs when the engine is entered and between turns, and it draws on the host's grant like any other fuel. Admission rejects a configuration in which the ordinary service budget and the app caps together exceed the host's window. The full discipline, with its minimum guarantees, is settled at the scheduling gate (section 20). The amount of service work one app can cause is bounded by its quotas of requests, timers and registrations.
+The complete profile is the intended final state of the table in `spec/isa` (section 18), which today covers the bring-up slice with one cost per opcode. Completed, it gives the charge of every success, failure and resumption path of every operation, and a cost profile number identifies all of it. The number is stored in the image. Every cost profile names R, its cycles per fuel, and obeys the cost floor of "Engine loop".
 
 ### Scheduling across apps
 
-The scheduler holds one ready entry per app regardless of how many processes the app runs. A turn goes to one process of the app. If that process waits or ends before the turn's credit is used, the app's next ready process continues with the remainder, whatever its size, and the turn ends when that process's next step does not fit. A process that was handed a remainder too small for a single step keeps its place in the rotation. The app's ready processes take turns in rotation. A process that is collecting spends its turns on the collector. The policy is weighted deficit round robin applied to fuel. [S5]
+The scheduler holds one ready entry per app regardless of how many processes the app runs. A turn goes to one process of the app. If that process waits or ends before the turn's credit is used, the app's next ready process continues with the remainder, whatever its size, and the turn ends when that process's next step does not fit. A process that was handed a remainder too small for a single step keeps its place in the rotation. The app's ready processes take turns in rotation. A process that becomes ready joins the back of the rotation and does not take over a turn in flight. A process that yields ends the turn: the unspent credit returns, the process goes to the back of the rotation, and the app stays in the round and is offered a turn again when the cursor comes back to it. A turn can therefore end with `MAXSTEP` or more of credit left, which no other result does. A process that is collecting spends its turns on the collector. The policy is weighted deficit round robin applied to fuel. [S5]
 
 1. The base quantum is Q = 128 fuel and an app's weight is w = 1 to 8. At the start of a round every app that is ready and not sleeping for its period receives a deficit of Q × w. An app that retired in the previous round adds the fragment it carried, which is at most 15 units. A newly ready app has no carry and joins at the next round boundary.
 2. Walking the ready ring, the scheduler offers the smallest of Q, the app's remaining deficit and its remaining period allowance. An offer below `MAXSTEP` is not dispatched. If the period allowance is short, the app sleeps until the next period and forfeits its deficit for the round, whether or not the deficit is short too. Otherwise the deficit is what is short, and the app retires for this round and carries the fragment.
 3. An offer is lent from the deficit and from the period allowance, and what the turn leaves unspent returns to both when the turn ends. The app's processes rotate, and a still-eligible app moves to the ring tail. Nothing is replenished on a wakeup. An app with no ready process forfeits its remaining round credit. The ring is in admission order. Each round starts one position further along, and apps that are not ready are skipped. The cursor persists across host interrupts.
-4. Spawning and failed sends are charged. Event storms are limited by per-source quotas and by the service budget.
+4. Spawning and failed sends are charged. Event storms are limited by per-source quotas and by the service cap.
+
+The scheduler makes its decisions in one order, which is what makes the dispatch trace of two implementations the same: one verdict for the app under the cursor, the cursor moving one app at a time, and a round started exactly when no app is in the round. It picks an app turn only when some app has a ready process and an allowance of at least `MAXSTEP`, and it then always dispatches.
 
 Because every dispatched turn holds at least `MAXSTEP` fuel, every iteration of the scheduler runs at least one step, changes the eligibility of an app, ends a saved turn, or returns to the host. A saved turn can be resumed with less credit than its next step needs, and then it simply ends; that happens at most once for each entry into the engine. The Strata specification `spec/sched` explores this rule over all small caps and remainders.
 
 Two continuously running apps with weights 1 and 2 spend 128 and 256 fuel per round on unit-cost steps, whether the first has one process or fifty. If a process of the second app spends 90 of those units collecting, 166 remain for the app's code. With steps of other costs these figures hold to within the 15 units that a turn can leave unspent. This is a share of fuel, not of CPU time.
 
-**A host interrupt is not a new turn.** The remaining turn credit, deficit, period balance, process identity and ring cursor are saved across a host cutoff. A new host grant only raises the host allowance. Example: a 128-unit turn is interrupted after 50 units; the same process resumes with at most 78, even if the host now offers 512. A saved turn resumes with whatever credit it has, however small. If its process has ended in the meantime the turn is over, and its credit returns to the app's deficit and period allowance. A turn is charged to the period in which it was dispatched, also when it is cut off and resumed after the boundary: its credit was lent from the old allowance and is not charged again. An uncut turn that straddles the boundary is charged the same way, because period accounting changes between turns only, so it does not depend on where the host cut. A clock read at a signaled stop inside a turn serves deadlines and does not start a period. What such a turn leaves unspent returns to the deficit but not to the new period's allowance. The price is that within one period an app can spend its cap and, in addition, the rest of one turn that was dispatched before it, which is at most Q.
+**A host interrupt is not a new turn.** The remaining turn credit, deficit, period balance, process identity and ring cursor are saved across a host cutoff. A new host grant only raises the host allowance. Example: a 128-unit turn is interrupted after 50 units; the same process resumes with at most 78, even if the host now offers 512. A saved turn resumes with whatever credit it has, however small. If its process has ended in the meantime the turn is over, and its credit returns to the app's deficit and period allowance. A turn is charged to the period in which it was dispatched, also when it is cut off and resumed after the boundary: its credit was lent from the old allowance and is not charged again. An uncut turn that straddles the boundary is charged the same way. A boundary is found at the first observation after it, which is the one after the turn if the turn was not cut and the entry if it was, and in both cases the turn stays on the allowance it borrowed from, so the accounting does not depend on where the host cut. What such a turn leaves unspent returns to the deficit but not to the new period's allowance. The price is that within one period an app can spend its cap and, in addition, the rest of one turn that was dispatched before it, which is at most Q.
 
 **Time and overload.** An app may have a fuel cap per host period, for example 4,096 per 10 ms, with no banking. The cap limits what is dispatched in a period; a turn dispatched before the boundary can add at most Q to what is spent in it. A cap is at least `MAXSTEP`. The whole engine also runs inside a host CPU window. Under overload the engine coalesces periodic timers, rejects new work and reports missed deadlines. It never drops a completion that owns a resource.
+
+### Service work
+
+Work that belongs to no running step is **service work**: processing completions, expiring timers and loans, tearing a process down, retiring quarantined transfers. It is done by workers, in **tranches**. A tranche costs between 1 and `MAXSTEP` fuel, known before it runs and at least the floor, and it names one account before it runs: the app it serves, where there is one, or the engine. Service fuel is paid from the host's grant like any unit and is never taken from an app's deficit or allowance. Service work is of three classes.
+
+| Class | What | When it runs | Limit | Minimum |
+|---|---|---|---|---|
+| Mandatory | Ending the holder of an expired scope and reclaiming its resource; the teardown of an ended process; the drain that `smlm_stop` starts | Before anything else | None per period. The total is bounded by the quotas of the processes and scopes that exist. | Every grant goes to it first |
+| Ordinary | Processing completions and timers | In service turns | The service cap per period, if one is configured | One service turn between any two app turns |
+| Deferrable | Diagnostics and reporting | In a service turn, when no ordinary source is ready | The same cap | None |
+
+**Mandatory work is never skipped, never overtaken and never waits for an app's fuel. It can wait for the host's.** An ended process is ended by the step that ended it, which was paid for before it could fault (section 9). An expired scope is found by the observation that reads a clock value at or past its deadline, and becomes mandatory work in that observation, at no charge. From then on no step of any process and no ordinary tranche runs until the mandatory queue is empty, in this run or any later one, and the first tranche for an expired scope ends its holder, so the holder never runs again. Each tranche is paid from the grant of the run that runs it. If the grant cannot pay the next one, the run returns with its cost as the fuel needed and a wake time of zero. What is guaranteed before `smlm_run` returns is that the holder of an expired scope, and every ended process, will not run again. What can remain pending is the release of what they held. The tranches owed for one process or one scope are bounded by that object's quotas, and the planning report states the bound per app. There is no reserve that mandatory work may spend beyond a grant, and no debt.
+
+**Service turns.** Ordinary service work takes turns as an app does, outside the ring. A service turn can be dispatched when a source is ready and the smaller of Q and what is left of the service allowance is at least `MAXSTEP`. Its credit is lent from the allowance, and what it leaves unspent returns. It goes to one source, and when that source has no admitted work left, the next ready source continues with the remainder. The sources rotate as the processes of an app do, so one driver cannot shut out another. A deferrable source is reached only when no ordinary source is ready. The sources are a closed set fixed when the engine is initialized: one for each port queue, and the engine's own. Work beyond the cap waits for the next period and is counted in the health report.
+
+**Alternation.** When both a service turn and an app turn can be dispatched, they alternate. Between two service turns an app runs at least one step, and between two app turns a ready source runs at least one tranche, whatever the sizes of the host's grants. A source that floods gets at most one turn of Q between two app turns, so apps that use their turns keep at least half of the fuel, and when the service cap for the period is used the source waits for the next period.
+
+**The funding rules.** Fuel exists only in a grant, and a run spends at most its grant. A unit runs only if its whole cost is at most what the run has left and, in a turn, at most the turn's credit, and the cost is taken before the unit has any effect. A unit names one account before it runs, and its cost is added to that account when it is taken: per app, steps, ordinary service and mandatory service, and for the engine, ordinary, mandatory and deferrable service. The claims on a run's fuel are served in one order: mandatory work, the turn in flight, a new turn. It follows that the fuel a run spent is the sum of the costs of the units it committed, and that over the life of the engine the grants equal what was returned unspent plus the accounts. The order of the claims does not depend on how the host divides its fuel, so no division can starve an app, a source or mandatory work.
+
+**What the host owes.** It calls `smlm_run` again when the wake time is zero or has passed, it grants at least the fuel needed, which `MAXSTEP` always covers, and it does not request a stop before every run. Admission rejects a configuration in which the app caps, the service cap and the stated bound on mandatory work exceed the usable fuel of the host's window: the window less `MAXSTEP` − 1 for each grant the host divides it into. The amount of service work one app can cause is bounded by its quotas of requests, timers and registrations and by its restart limits.
 
 ### What is guaranteed
 
@@ -1023,14 +1088,19 @@ Two continuously running apps with weights 1 and 2 spend 128 and 256 fuel per ro
 |---|---|
 | Fuel share | Apps that stay eligible through a round, that is ready, not asleep on their cap and not giving up their deficit, receive deficits in proportion to their weights. Each can leave up to 15 units unspent in a round and carries them. An app that sleeps on its cap or waits receives less. |
 | Event acceptance | An event for a process is recorded in storage reserved when it was registered. It is not lost because the process or its app has no fuel. |
-| Resource retirement | Loan expiry, stop handling and process teardown are mandatory service work and are never deferred. Completion processing and timers are ordinary service work and can wait for the next period. Neither waits for an app's fuel. |
+| Resource retirement | Loan expiry, stop handling and process teardown are mandatory service work. It is never skipped and never overtaken: nothing else runs while it is pending. It is paid from the host's grants, so it can wait for the host and for nothing else. Completion processing and timers are ordinary service work and can wait for the next period. Neither waits for an app's fuel. |
+| Host fuel | A run spends at most its grant and leaves less than `MAXSTEP` of it unspent while work is pending. A run with a grant of at least `MAXSTEP` commits at least one unit when anything is runnable, unless it is stopped or past its deadline. |
+| Service and apps | When both can run, service turns and app turns alternate, so neither shuts the other out, however the host divides its fuel. |
+| Stop | After a stop request the engine spends at most `POLL` fuel before `smlm_run` returns. No request is lost. |
 | Response time | Not guaranteed. An app that has used its period allowance does not run until the next period, so an event can wait almost a full period. A process also waits through its own collection. |
 
 A percentile from a benchmark is never a deadline guarantee. Work with a deadline shorter than the engine can show on the target board belongs in native code (section 13).
 
 ### Native imports and time
 
-A fuel charge cannot bound the duration of C code. A synchronous import therefore declares a maximum duration in microseconds, measured on the target board, together with its maximum input size and the contexts it may run in. It must not block, poll for a device or take a contended lock. Longer work is split into resumable steps or done by a driver as an asynchronous request. Profiling builds time every import call. Overruns are counted per import and reported through the health interface (section 14), and board policy can disable an import that keeps overrunning.
+A fuel charge cannot bound the duration of C code. A synchronous import therefore declares a maximum duration in microseconds, measured on the target board, together with its maximum input size and the contexts it may run in. It must not block, poll for a device or take a contended lock. Longer work is split into resumable steps or done by a driver as an asynchronous request. Profiling builds time every import call. Overruns are counted per import and reported through the health interface (section 14), and board policy can disable an import that keeps overrunning. The cost floor applies to an import as to any step: its declared duration, in cycles, divided by R is at most the fuel of its declared step.
+
+The result of an import is an intake ("Determinism" above). It is taken at the crossing, inside the step, and a replay supplies it from the trace instead of calling the import.
 
 ## 12 Applications and processes
 
@@ -1342,10 +1412,10 @@ Pool blocks move through explicit states. Input: `Free → DeviceRx → Ready �
 
 A `Borrowed` block is a loan: a `local bytes` view inside a `@nosuspend` callback (section 5). The callback of a stream driver returns the number of bytes it consumed, from zero to the number offered. The adapter keeps the rest, up to its own bound, and offers it again with the next data. When the adapter's storage is full, the oldest bytes are dropped and counted.
 
-**Expiry does not depend on the borrower running.** Every open scope, a loan or a writer, has an identity and a deadline. A host timer is armed for the earliest deadline whenever the set of open scopes changes. When it fires it sets the stop flag, and the engine then acts, as mandatory service work, on the scope whose deadline has passed. An expiry for a scope that has already been closed is discarded, so it can never hit a scope that was opened later.
+**Expiry does not depend on the borrower running.** Every open scope, a loan or a writer, has an identity and a deadline. The engine keeps the port's alarm armed for the earliest of these deadlines and the run's own, and arms it again whenever the set of open scopes changes that earliest (section 14). When the alarm fires it sets the stop flag, the run returns at the next poll, and the observation of the next entry makes every scope whose deadline has passed mandatory service work (section 11). The same observation finds a scope that expired while the engine was not running. Expiry is found by comparing the clock with the open scopes, so it can never hit a scope that was closed, or one that was opened later.
 
 - If the borrower is paused, it is at a step boundary. The engine ends the process there, without running it, and then reclaims the block. No resumable state survives that could touch the block.
-- If the borrower is running, the expiry is seen at the next stop poll, at most `POLL` fuel later, and the process is ended there. If the callback has already closed the scope by then, nothing happens.
+- If the borrower is running, the alarm stops the run at the next stop poll, at most `POLL` fuel later. The borrower is then paused, and the first case applies at the next entry. If the callback has already closed the scope by then, nothing happens.
 - If a native import is using the block, the engine waits for it to return, which its declared maximum duration bounds.
 
 The process ends with `LoanExpired`. Two numbers are measured separately on the board: the nominal deadline, and the longest delay from the deadline to the block being reusable.
@@ -1387,7 +1457,8 @@ smlm_err      smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 smlm_err      smlm_start(smlm_engine_t *e);
 smlm_result_t smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 void          smlm_request_stop(smlm_engine_t *e);
-bool          smlm_post_isr(smlm_port_queue_t *q, const smlm_event_t *event);
+bool          smlm_post_isr(smlm_engine_t *e, uint32_t queue,
+                            const smlm_event_t *event);
 smlm_err      smlm_stop(smlm_engine_t *e, smlm_app_id app);
 void          smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
 size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
@@ -1395,9 +1466,78 @@ size_t        smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
 
 The caller owns the RAM and the image bytes for the engine's lifetime. The runtime never calls `malloc`.
 
-**Memory classes.** The host supplies one arena per memory class, and `smlm_required` gives the size of each: `fast` for process blocks that should sit in tightly coupled memory, `normal` for the other process blocks and engine tables, and `dma` for pool blocks and transfer records. A process block is contiguous inside one arena; the manifest names the class of each process class. `smlm_required` returns `SIZE_MAX` for a configuration whose size overflows, and `smlm_init` validates alignment.
+**The runtime as C.** The portable runtime is freestanding C11. It has no heap allocator: its memory is the arenas and the buffers that a call hands it. It uses no C library beyond the freestanding headers and `memcpy`, `memmove`, `memset` and `memcmp`, which the toolchain or the port supplies, and no stdio. It has no mutable object of static storage duration, so its `.data` and `.bss` are empty: all state is reached through the engine pointer or the arguments of the call. A port may keep statics, because an interrupt handler has no argument to carry a pointer. The runtime recurses only through tail calls that the compiler must turn into jumps (section 9: no C recursion implements a call), and uses no variable-length array and no `alloca`, so its native stack has a static bound. Every global symbol begins with `smlm_`. This buys several engines in one host process, which the tests and the fuzzers use; a runtime image that is read-only apart from the arenas; one engine per core later; and an engine whose whole state is in its arenas, which is what lets a raw dump be decoded (section 17). The link asserts that `.data` and `.bss` are empty, a symbol check rejects a global outside the prefix, and a static check rejects recursion.
 
-`smlm_run` returns the reason it stopped, the fuel spent, the fuel needed when the grant was too small, the next mandatory wake time, a work-pending flag and the sleep information described below. `smlm_stop` starts an asynchronous drain and a separate event reports its completion. `smlm_post_isr` copies one fixed-size record and reports saturation. Only `smlm_post_isr` and `smlm_request_stop` may be called from an interrupt handler. The clock is a monotonic u64 tick count with a conversion ratio and a declared wrap strategy.
+**Types.**
+
+```c
+typedef uint32_t	smlm_err;		/* SMLM_OK or an SMLM_ERR_ constant */
+typedef uint32_t	smlm_memory_class;	/* an SMLM_MEMORY_ constant */
+
+#define	SMLM_NEVER		UINT64_MAX	/* no deadline, no wake time */
+#define	SMLM_ARENA_ALIGN	8
+
+struct smlm_arena {
+	void			*base;
+	size_t			 bytes;
+	smlm_memory_class	 memory_class;
+};
+
+struct smlm_config {
+	uint64_t	period;		/* ticks in a period; 0: none, and then nothing has a cap */
+	uint32_t	fast_bytes;	/* room for what smlm_load reserves in each class */
+	uint32_t	normal_bytes;
+	uint32_t	dma_bytes;
+	uint32_t	apps;		/* app slots */
+	uint32_t	queues;		/* producer rings */
+	uint32_t	queue_records;	/* records in each ring, a power of two */
+	uint32_t	service_cap;	/* fuel per period for service turns; 0: no cap */
+	uint32_t	options;	/* SMLM_OPTION_SINGLE_STEP */
+};
+
+struct smlm_port {
+	void		*ctx;
+	uint64_t	(*now)(void *ctx);
+	void		(*alarm)(void *ctx, uint64_t at);
+	bool		(*trace)(void *ctx, const void *bytes, size_t count);
+	uint32_t	tick_hz;
+};
+
+struct smlm_result {
+	uint64_t	wake;		/* 0: runnable; else a tick count or SMLM_NEVER */
+	uint32_t	reason;		/* an SMLM_RUN_ constant */
+	uint32_t	spent;		/* at most the grant */
+	uint32_t	needed;		/* 0 unless the reason is SMLM_RUN_GRANT */
+};
+```
+
+No enumeration type crosses the interface, because the size of an enumeration type is implementation-defined and a firmware and a runtime built with different settings would disagree on a structure's layout. A member, a parameter or a return value that carries a code is a `uint32_t` under a typedef, the names are enumeration constants, and the header asserts the size of each structure. The engine copies the configuration and the port structure when it is initialized. The three `_bytes` members are capacity that the host states; the weights and caps of apps come with the policy.
+
+**Memory classes and arenas.** The host supplies at most one arena per memory class, and `smlm_required` gives the size of each: `fast` for process blocks that should sit in tightly coupled memory, `normal` for the other process blocks and engine tables, and `dma` for pool blocks and transfer records. `normal` is required. Without a `fast` arena, what would be placed in `fast` is placed in `normal`, which must then hold what `smlm_required` gives for both. `dma` may be absent when the configuration reserves nothing in it. An arena is one contiguous range whose base is a multiple of `SMLM_ARENA_ALIGN`. A process block is contiguous inside one arena; the manifest names the class of each process class. The engine structure is at the base of the `normal` arena, followed by the app table and the queues. Every later reservation is taken from the front of what is free in the arena of its class, in the order of the calls of `smlm_load`; a load that fails gives back exactly what it took, and nothing is moved or reused for the life of the engine. Placement is therefore a function of the configuration and the order of loads. `smlm_required` returns `SIZE_MAX` for a class that is not defined and for a configuration whose size overflows.
+
+**Initialization.** `smlm_init` checks in this order and returns the first refusal. On a refusal it has written nothing to the arenas and `*out` is unchanged. On success it has zeroed the engine structure, its tables and the queues.
+
+| Code | Refused when |
+|---|---|
+| `SMLM_ERR_CONFIG` | No app slot; a queue size that is not a power of two; a service cap that is neither zero nor at least `MAXSTEP`; a cap with no period; an option bit that is not defined; a size that overflows |
+| `SMLM_ERR_PORT` | `now` or `alarm` is null, or `tick_hz` is outside 1,000 to 1,000,000,000 |
+| `SMLM_ERR_ARENA_CLASS` | More than three arenas; a class that is not defined; two arenas of one class; no `normal` arena; no `dma` arena when `dma_bytes` is not zero |
+| `SMLM_ERR_ARENA_ALIGN` | A base that is null or not a multiple of `SMLM_ARENA_ALIGN` |
+| `SMLM_ERR_ARENA_OVERLAP` | Two arenas share a byte, or a base plus its size wraps |
+| `SMLM_ERR_ARENA_SIZE` | An arena is smaller than `smlm_required` gives for what it must hold |
+
+Each gate names the refusals of the calls it settles, in this form.
+
+**Running.** `smlm_run` returns for one of four reasons, and section 11 gives the loop.
+
+| Reason | When | `needed` |
+|---|---|---|
+| `SMLM_RUN_IDLE` | Nothing is runnable | 0 |
+| `SMLM_RUN_GRANT` | The pending unit costs more than what is left of the grant, or nothing is left | The cost of that unit, from 1 to `MAXSTEP`; 1 when nothing is left and no unit was refused |
+| `SMLM_RUN_STOP` | A poll found the stop flag set | 0 |
+| `SMLM_RUN_DEADLINE` | The clock value of the last observation is at or past `deadline` | 0 |
+
+In every case the result carries the fuel spent, which is never more than the grant, and a wake time (see "Sleep"). A run on an engine that has not been started returns `SMLM_RUN_IDLE`. The host treats every return alike: it does its own work and calls again when the wake time says so. `smlm_stop` starts an asynchronous drain, which is mandatory service work, and a separate event reports its completion. `smlm_post_isr` copies one fixed-size record into the ring of the queue it names, publishes it, and returns false, counting a loss, when the ring is full or the queue number is outside the configuration. Only `smlm_post_isr` and `smlm_request_stop` may be called from an interrupt handler.
 
 ### Calling a service from C
 
@@ -1416,14 +1556,46 @@ A request and its reply are two messages that carry a host-chosen identifier. Th
 
 ### Ports
 
-A port supplies the clock, the idle primitive, the doorbell and the drivers behind the board manifest. A wakeup is a hint that work may be available. Every port rechecks state before sleeping, and arms the timer that will set the stop flag before it runs the slice that the timer limits.
+A port fits the engine to one host. It supplies the clock, the alarm, a trace sink in trace builds and the drivers behind the board manifest. The idle primitive and the doorbell are the port's own, and the engine neither calls nor sees them. A wakeup is a hint that work may be available. Every port rechecks state before sleeping.
+
+| Call | Who calls it, from which context | What it does | What it may not do |
+|---|---|---|---|
+| `port.now(ctx)` | The engine, on the engine thread, once per observation | Returns the tick count | Block; call the engine, except as an interrupt handler may |
+| `port.alarm(ctx, at)` | The engine, on the engine thread, inside `smlm_run` | Replaces the alarm; `SMLM_NEVER` disarms | The same |
+| `port.trace(ctx, bytes, count)` | The engine, on the engine thread, in trace builds; may be null | Stores one record of the replay trace; returns false when it has no room | The same |
+| `smlm_request_stop(e)` | The alarm's handler, any interrupt handler, any thread | Sets the stop flag | |
+| `smlm_post_isr(e, queue, event)` | The one producer of that queue: one interrupt handler, or handlers that cannot preempt each other | Copies and publishes one record | Be called for one queue from two contexts of which one can preempt the other |
+| `smlm_run` and every other call | The engine thread | | Be called from inside a port function or an import |
+
+A port function may call the two functions that an interrupt handler may call, and no other. An interrupt can arrive while any of them runs, so the engine is built for exactly that.
+
+**The clock.** `now` returns a 64-bit count of ticks that never decreases and never wraps; a port whose hardware counter is narrower extends it. The count advances at `tick_hz` ticks per second of real time, a constant of the port, keeps counting in every sleep mode in which the engine stays initialized, and does not depend on the CPU frequency. Every time that crosses the interface is an absolute tick count on this clock, and `SMLM_NEVER` means none. The engine converts a duration from a manifest to ticks once, at load, with checked arithmetic and rounding up, so a timeout is never early, and it never converts ticks back. It calls `now` once per observation and at no other time, and keeps the larger of the reading and its previous one. In scripted logical time the clock is whatever the schedule says.
+
+**The alarm.** The port has one alarm, and the engine owns it from the entry of `smlm_run` to its return. After `alarm(at)` returns, once the clock reaches `at` the port calls `smlm_request_stop`, as soon as its interrupt latency allows, and at once if `at` has already passed. The engine arms the earliest of the run's deadline and the deadlines of the open scopes: before the first hand-out of a run, and again whenever opening or closing a scope changes that earliest. It disarms before it returns, and a run that hands out nothing does not touch the alarm. One function computes the earliest and nothing else arms, so arming for a scope cannot push back an earlier cutoff. A firing carries no information: it sets the stop flag, the run returns, and the next entry's observation compares the clock with every deadline. A stale or early firing costs one run that returns at once.
+
+**The queues.** Each producer has its own ring of fixed-size records in the `normal` arena, so a handler never waits for another. The producer writes a record and then publishes it by advancing its index. The engine reads the producer's index at an observation and writes only its own. The indices are 32-bit and free-running, and the ring is full when they differ by its capacity.
+
+**The host loop.** On bare metal:
+
+```c
+for (;;) {
+	port_doorbell_clear();
+	result = smlm_run(engine, SLICE_FUEL, port_now() + SLICE_TICKS);
+	firmware_work();
+	port_idle_until(result.wake);	/* returns at once if the doorbell rang or wake has passed */
+}
+```
+
+The doorbell is cleared before the run, an interrupt handler that posts rings it after the post, and the idle primitive tests it and sleeps atomically, so a post that lands after the engine's last observation keeps the host awake. A requester that wants the host loop to notice something makes it visible first and requests a stop second; the loop looks at its own conditions after every return.
 
 | Host | Event loop and sleep rule | Release |
 |---|---|---|
 | POSIX simulator | Single thread. Events come from a schedule or from pipes and sockets standing in for devices. Logical time. | 0.1 |
-| Bare metal | Run service work and a bounded engine slice, then sleep until the next mandatory wake. Recheck the doorbell and sleep atomically with the BSP's race-free idle primitive. Interrupt masking stays out of dispatch. | 0.1 |
+| Bare metal | The loop above: a bounded engine slice, then sleep until the wake time. Recheck the doorbell and sleep atomically with the BSP's race-free idle primitive. Interrupt masking stays out of dispatch. | 0.1 |
 | Zephyr | One preemptible engine thread. Fixed `k_msgq` records posted with `K_NO_WAIT` from permitted ISRs, or a wake signal plus a reserved ring. Only the engine thread blocks when idle. The VM loop never runs on a shared workqueue. [H5] | 0.1, on the Alif E8 |
 | FreeRTOS | One statically provisioned engine task. An ISR-safe ring with a direct task notification as doorbell. The payload stays in the ring because notifications coalesce. Honor the port's interrupt priority limit, wake flag and ISR-exit yield. [H6] [H7] | Later |
+
+**Quiescence.** The engine cannot make hardware quiet, and the port owes three things. Before `smlm_init`, nothing can write to the arenas: every interrupt that posts or requests a stop is disabled at its source, the alarm is disarmed, and no DMA transfer into the arenas is in progress. This holds at power-on, after a warm reset, in which devices may still run while the startup code has reset every static, and before a second initialization. A source is enabled only after `smlm_init` has returned and the port has stored the engine pointer for its handlers; records posted before `smlm_start` wait in their rings. Before the arenas are reused or abandoned, the port disables every source, waits until none of its handlers is running, and disarms the alarm. No call ends an engine: it ends when the host stops calling it and the port has done this.
 
 ### Health and the watchdog
 
@@ -1458,7 +1630,7 @@ A typical host policy feeds the watchdog while none of the bad rows has held for
 
 ### Sleep
 
-The engine needs no periodic tick. `smlm_run` returns two things: whether work is runnable now, and the earliest time at which the engine must run again. That time is the earliest of every wake source: timers, `receiveBy` deadlines, request deadlines, scope deadlines, restart backoff, the next period for an app or for service work that waits on its budget, and the heartbeat deadline of a process with a waiting item. With nothing pending, the engine need not be called until something is posted. Each driver also reports its own sleep constraint, the deepest sleep mode that its current transfers allow, so the host does not infer it from a count.
+The engine needs no periodic tick. `smlm_run` returns one wake time. It is zero when something is runnable (section 11), and the host then calls again without sleeping. Otherwise it is the earliest time at which the engine must run again, or `SMLM_NEVER`. That time is the earliest of every wake source: timers, `receiveBy` deadlines, request deadlines, scope deadlines, restart backoff, the next period for an app or for service work that waits on its cap, and the heartbeat deadline of a process with a waiting item. With nothing pending, the engine need not be called until something is posted. Each driver also reports its own sleep constraint, the deepest sleep mode that its current transfers allow, so the host does not infer it from a count.
 
 Time across sleep is defined by four rules. The port's clock is monotonic, keeps counting through sleep and does not depend on the CPU frequency; a port that changes frequency converts at the change and keeps armed deadlines absolute. An app's period allowance is replenished once, however many periods passed. A periodic timer that missed several ticks delivers one message with the missed count. Deadlines are absolute. A sleep mode that loses the arenas or makes the bytecode storage unreadable is outside 0.1: the host stops the engine before it and initializes it again after.
 
@@ -1466,7 +1638,7 @@ Time across sleep is defined by four rules. The port's clock is monotonic, keeps
 
 In 0.1 images are bundled with the firmware and replaced with it by the product's existing update mechanism.
 
-- **Quiescence first.** Before `smlm_init`, the host guarantees that nothing from an earlier engine instance can still write to the arenas: DMA is stopped and the devices that the engine's drivers use are reset. Initializing an engine while a peripheral from the previous one still runs is outside the contract.
+- **Quiescence first.** Before `smlm_init`, the host guarantees that nothing from an earlier engine instance can still write to the arenas: DMA is stopped, the devices that the engine's drivers use are reset, and every interrupt that posts or requests a stop is disabled ("Ports" above gives the three obligations). Initializing an engine while a peripheral from the previous one still runs is outside the contract.
 - **Validate, reserve, then activate.** `smlm_load` is called for each app of the catalog, the required ones first and then the optional ones in catalog order. It validates and reserves and starts nothing. `smlm_start` then activates the admitted apps, and no process or adapter runs before it. If a required app cannot be admitted, nothing has run, and the host chooses a recovery start. An optional app that cannot be admitted is reported and left out.
 - **Compatibility.** The loader checks each image's import ABI and cost profile against the runtime and its digest against the catalog built with the firmware.
 - **Recovery start.** The host can initialize the engine with a subset of the catalog, for example a maintenance app only, after repeated failures. The crash record of the previous boot tells it why.
@@ -1590,9 +1762,9 @@ Initial performance targets, to be tested: at most 10 µs of uninterrupted engin
 
 ### Converting work into service bounds
 
-At an illustrative 200 MHz, 10 µs is 2,000 cycles. Suppose the largest measured atomic step takes 900 cycles, saving state takes 200, and a run of simple operations between polls takes at most 700. The total is 1,800 cycles, or 9 µs. These inputs are hypothetical. The measurement is repeated with cold flash and under DMA contention, because one slow primitive invalidates the bound regardless of the fuel schedule.
+At an illustrative 200 MHz, 10 µs is 2,000 cycles. The interval between two polls is bounded by construction (section 11): the engine spends at most `POLL` fuel between two polls, the cost floor makes a unit of fuel worth at most R cycles, and the uncharged work between two polls, which is writing back and reloading the interpreter's state, the cost scan of a step that is then refused, one turn end, one observation and one pick, has a measured worst case B. The interval is at most `POLL` × R + B for every mix of units, and the check is one inequality per instruction and per tranche. With `POLL` = 32, R = 56 and B = 200, the bound is 1,992 cycles. These three figures are hypotheses. The board measures the worst cycles of every instruction and B, with cold flash and under DMA contention, and R and `POLL` are fixed from them; the measurement is repeated after each expensive instruction family.
 
-Measure the longest interval between stop-flag polls in each optimized build. A deadline can be overrun by the work up to the next poll plus host scheduling and interrupt delays. App response is a separate measurement: an event can wait through other apps' turns, blocked I/O and the receiving app's own collection. A rough bound sums the longest turns ahead of it, the owner's remaining collection work across rounds, the event queue drain and any CPU-window throttling. Without bounded arrivals and bounded native handlers, no finite worst response is stated.
+Measure the longest interval between stop-flag polls in each optimized build as well, as a check on the bound. A deadline can be overrun by the work up to the next poll plus host scheduling and interrupt delays. App response is a separate measurement: an event can wait through other apps' turns, blocked I/O and the receiving app's own collection. A rough bound sums the longest turns ahead of it, the owner's remaining collection work across rounds, the event queue drain and any CPU-window throttling. Without bounded arrivals and bounded native handlers, no finite worst response is stated.
 
 Two apps with equal fuel can consume unequal wall time. The remedies are to recalibrate helper costs, split variable work and enforce the CPU window. Changing every opcode weight does not shorten one indivisible native call.
 
@@ -1610,7 +1782,9 @@ Diagnostics change timing, so they are separated into builds, and timing data al
 |---|---|
 | Production | Counters only: high-water marks, fault records, restart counts, losses, the health report, the crash record |
 | Trace | Production plus the diagnostic recorder, the replay trace, binary logging and import timing |
-| Debug | Trace plus per-opcode counts, poisoned region storage, owner labels, root-map checks against a shadow interpreter, and the two stress modes: collect at every reservation, and pause at every step boundary |
+| Debug | Trace plus per-opcode counts, poisoned region storage, owner labels, root-map checks against a shadow interpreter, and the stress mode that collects at every reservation |
+
+Pausing at every step boundary is not a property of a build. It is the single-step option of the engine's configuration (section 11), and every profile has it.
 
 ### Logging
 
@@ -1620,7 +1794,36 @@ Diagnostics change timing, so they are separated into builds, and timing data al
 
 The recorder is a diagnostic ring in trace builds that overwrites its oldest entries. It holds every external occurrence with the fuel count at which it was observed, and the scheduler's decisions. It records lengths and identifiers, and payloads only when capture is on. It shows what led up to a failure. It cannot drive a replay, because it has lost the beginning of the run and most of the data.
 
-A replay trace is the lossless product that section 11 defines. It is written from boot, to host storage or over a debug link, holds every occurrence with its data, and stops with a marked overflow instead of overwriting. The replay gate of the release uses a replay trace.
+A replay trace is the lossless product that section 11 defines: the ordered record of every intake, with its data, and of every decision. Intakes are the inputs of a replay. Decisions are its outputs and are compared. The engine hands each record to the port's trace sink, which writes it to host storage or over a debug link. When the sink has no room, the engine hands it one `overflow` record, for which a sink keeps room, and writes nothing more, so a trace never overwrites. The replay gate of the release uses a replay trace.
+
+A record is sixteen bytes of header, little-endian, followed by its payload, with no padding: one byte of kind, one of phase, two of payload length, four of ordinal (the position of the record in the trace, from zero, modulo 2³²) and eight of the engine's fuel count when the record was written. The phases are those of section 11.
+
+| Kind | Role | Payload |
+|---|---|---|
+| `init` | Input | Format version, cost profile, `tick_hz`, the build identifier, the configuration |
+| `load` | Input | App slot, the image's digest, the result |
+| `start` | Input | The result |
+| `run` | Input | Fuel, deadline |
+| `observe` | Input | The clock reading; for each queue, the number of records newly admitted |
+| `record` | Input | Queue, the bytes of one admitted record. The records that an observation admits follow its `observe`, by queue and in order. |
+| `stop` | Input | None. A poll took the stop flag. |
+| `stop_app` | Input | App |
+| `return` | Output | Reason, spent, needed, wake |
+| `period` | Output | The period entered |
+| `round` | Output | The round's first app |
+| `verdict` | Output | App; forfeit, sleep or retire |
+| `dispatch` | Output | Owner, worker, credit |
+| `pass` | Output | Worker |
+| `turn_end` | Output | Cause: credit, yield, no worker, or worker gone; the credit returned |
+| `tranche` | Output | Class, source, account, cost |
+| `process` | Output | A process event (below) |
+| `overflow` | | None. The last record of a trace whose storage filled. |
+
+Each instruction family and each interface that adds an intake or a decision adds its kind, among them the return of an import with its results and the host's posts and takes on a route. Steps are not recorded: the fuel counts of the records around them locate them. The format above is that of a trace that starts when the engine is initialized. A trace that starts at a checkpoint needs a snapshot of the engine that does not depend on addresses, and none is defined.
+
+**Replaying.** The simulator makes the host calls of the trace in order, with their recorded arguments, and its port answers each observation and each record from the trace. The trace that the replay writes is compared with the original, record by record, and the first difference is the divergence. One return cannot be replayed as it happened: a stop at a poll, whose cause is a store from another context. It is replayed as a grant that ends there. A `run` whose `return` has the reason stop is given the fuel that `return` says it spent, and the comparison skips the `stop` record and, for that run, the fuel of `run` and the reason and needed of `return`. This is exact because a run that finds nothing left returns before it picks (section 11): the state after a stop at a poll and the state after a grant that ends at the same fuel count are the same. A **schedule** is the input records of a trace, written by hand or taken from a run. In one written by hand every occurrence falls between two runs, and the clock is constant inside a run.
+
+**Process events and the evaluator.** A process event is an action of a process that takes something from outside it or gives something to it: its start with its argument, its end with its result or fault, and each operation that has such an effect, among them a send, a receive, a spawn, an import call and a log record. A trace carries each as a `process` record with the identity of the process and its count of events so far. The projection of a trace is its sequence of process events, in order. Preemption, turns, rounds, collections and fuel are not in it; processes share nothing, so where a process was paused between two of its events cannot change either. The reference evaluator has no fuel and is compared with the VM on the projection and on nothing else. It performs the events in the trace's order. What the outside supplied is an input taken from the trace: resource outcomes such as `Full` and `NoSlot`, clock readings, the results of imports, and an end imposed from outside such as `LoanExpired` or a resource fault, after which the process is compared as a prefix. What the process produced is compared: which process acts, the kind of event, the bytes it sends, and its result or language fault. Scheduling and resource decisions are checked separately, by replaying the VM and comparing its decisions with the recorded ones.
 
 ### Snapshot and crash record
 
@@ -1802,7 +2005,7 @@ The second review found the interfaces below incomplete. Each is settled before 
 | Gate | Before | Settles | Findings |
 |---|---|---|---|
 | G1 Execution contract | M1 | Host grants and resumed turns in exact terms; `YIELD`; the complete prefix decoder; an outcome for every program and schedule (halt, yield, fault, quantum too small, unsupported); frame extent and initial slot values; empty functions, unit numbering and operand spans | X06, F01, T02; 6.2, P1 |
-| G2 Engine, ports and scheduling | M2 | The service classes with their minimum guarantees and rotation; how mandatory work is funded when a grant is exhausted; grants too small for a step; where an observation happens (fuel, ordinal, phase, invocation), including an idle engine and the return of an import; the three replay properties; publication and acknowledgment of a stop; one alarm for the earliest of host cutoff, scope expiry and engine deadline; the clock contract; arena placement; quiescence at boot and reset; what part of a VM trace the evaluator is compared on; the format of the replay trace. Modeled in TLA+. | N11–N15, F07; 2d, G5, P3, P4 |
+| G2 Engine, ports and scheduling | M2 | The service classes with their minimum guarantees and rotation; how mandatory work is funded when a grant is exhausted; grants too small for a step; where an observation happens (fuel, ordinal, phase, invocation), including an idle engine and the return of an import; the three replay properties; publication and acknowledgment of a stop; one alarm for the earliest of host cutoff, scope expiry and engine deadline; the clock contract; arena placement; quiescence at boot and reset; what part of a VM trace the evaluator is compared on; the format of the replay trace. Also what a run returns and which results end or suspend a turn; a stop poll on every path; a turn that ends at a yield; quanta in single-step mode; `POLL` and the cost floor; the arena descriptor, the width of codes in the C interface and the runtime as freestanding C. Modeled in TLA+. | N11–N15, F07; 2d, G5, P3, P4; H1 and H2 of the review of the G1 note (`records:reviews/2026-12-15-gpt-6.3-astra-g1.md@e8da783`); section 9 of the fuel accounting study (`records:studies/2026-12-16-fuel-accounting.md@e6a4038`) |
 | G3 Memory ABI, calls | M4 | Frame record and frame states; map keys; the environment slot; tail-call replacement; the activation that carries cleanup records and the boundary that protects it; what a frame made by a call holds; function code ranges and the function table; regions across calls | N06, N08, N25; B4, E7 |
 | G4 Memory ABI, allocation | M5 | The construction state; the reservation balance as the verifier checks it; limits for heap, scratch and image objects; recursive closure groups; cleanup records as the collector sees them; collector sub-steps with exact chunk counts | N07, N09, N10; B2, B3, B5 |
 | G5 Locality | Closure conversion in M5 | The intermediate language that flow facts are derived from, the scope of its values, and the check that the facts are complete; how the check after lowering relates to the verdict; marks at every depth; arrows that pass a region; every arrow of a curried function and the wrappers the compiler generates; result summaries by component; a scoped capability such as a writer as a strict origin whatever its representation; `at` on a constructor that builds no object; a written soundness argument. Note: `docs/gates/g5-locality.md`. | N01–N05, F04; 2c |
@@ -2000,7 +2203,7 @@ Links point to pinned repository snapshots. They were carried over from draft 0.
 
 **Erlang/OTP · reference · [Apache-2.0](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/LICENSE.txt)** — [erl_bits.c](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/erts/emulator/beam/erl_bits.c), [erl_process.c](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/erts/emulator/beam/erl_process.c), the [binary matching pass](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/lib/compiler/src/beam_ssa_bsm.erl), [supervisor.erl](https://github.com/erlang/otp/blob/ab174e87f84fa365ce500446fb9f827953912852/lib/stdlib/src/supervisor.erl) (lines 104 to 112: maximum restart intensity and period, the source of section 12's restart window). Use generated wire fixtures where semantics agree and test the differences in overflow and little-endian bit fields.
 
-**Chez Scheme · reference · [Apache-2.0](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/LICENSE)** — [engine.ss](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/s/engine.ss), [interrupt handling](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/c/schsig.c). Suspension as an explicit resume value with a residual budget.
+**Chez Scheme · reference · [Apache-2.0](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/LICENSE)** — [engine.ss](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/s/engine.ss), [interrupt handling](https://github.com/cisco/ChezScheme/blob/36fbf6d10706f088a3df82ad22b5ff713bde65fe/c/schsig.c). Suspension as an explicit resume value with a residual budget. One pending flag that every asynchronous source sets and that is read only when the counter runs out is the model of the stop flag (section 11); the study `records:studies/2026-12-16-fuel-accounting.md@e6a4038` read it at tag v10.4.1.
 
 **Lua · [MIT](https://www.lua.org/license.html) and MicroPython · [MIT](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/LICENSE)** — Lua's [dispatch](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lvm.c), [opcode layout](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lopcodes.h) and [collector](https://github.com/lua/lua/blob/bd1578bdc53afd234e4ad8dd59bc0e99ea3ddc1f/lgc.c); MicroPython's [VM](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/vm.c), [GC](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/gc.c) and [scheduler](https://github.com/micropython/micropython/blob/52a96d352d6e8ff8a50bca72203e54b404bf6bbe/py/scheduler.c). Their dynamic object systems would defeat unboxed slots and precise maps.
 
