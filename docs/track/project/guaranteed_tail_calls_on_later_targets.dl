@@ -1,0 +1,17 @@
+item(id: :guaranteed_tail_calls_on_later_targets, title: "The runtime's stack bound rests on guaranteed tail calls, which the later targets' C compilers may not provide", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    The portable runtime recurses only through tail calls the compiler must turn into jumps
+    (docs/design/14-firmware-integration.md:28), written as __attribute__((musttail))
+    (docs/c-style.md:207), and dispatch may be state functions tail-calling one another. The
+    ESP32-S3 (Xtensa LX7) and the ESP32-P4 (RISC-V) are later targets (design section 3).
+    Unverified: whether the C compilers their ports would use accept musttail on those
+    architectures, in particular under the Xtensa register-window calling convention, where a
+    call that is not a jump keeps a register window and stack. A port to either needs decided,
+    from the compilers' documentation and a compiled probe: that its toolchain accepts musttail
+    for every tail call the runtime makes (then the port's minimum compiler version goes into the
+    plan's toolchain table, as c_toolchain_minimum_versions does for the M55), or, if not, how
+    the runtime keeps a static stack bound there, which is a change to section 14 and the C
+    guide, not a port-local workaround. The plain switch fallback for dispatch already exists.
+    """).
+}

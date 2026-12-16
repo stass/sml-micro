@@ -114,7 +114,7 @@ A complete packet handed to a callback is the simple case. The port contract als
 - **Partial completion and truncation** are statuses in the transfer record.
 - **Output.** A sealed block is handed to transmit DMA as it is. Descriptors and alignment padding belong to the driver.
 - **Reset during a transfer.** The driver marks the affected transfers done with an error status once the device is quiet.
-- **Caches.** Blocks used for DMA live in a DMA-reachable region with an explicit cache policy. Address and stride are aligned to the cache line and metadata is kept off payload lines. On a non-coherent target the driver cleans before transmit, and for receive it prevents dirty lines from overwriting device data and invalidates before the CPU reads. A memory barrier does not maintain a cache. DTCM is not assumed to be DMA-visible. [H1] [H4]
+- **Caches.** Blocks used for DMA live in a DMA-reachable region with an explicit cache policy. Address and stride are aligned to the cache line and metadata is kept off payload lines. On a non-coherent target the driver cleans before transmit, and for receive it prevents dirty lines from overwriting device data and invalidates before the CPU reads. A memory barrier does not maintain a cache. Tightly coupled or other core-local memory, such as the M55's DTCM, is not assumed to be DMA-visible. [H1] [H4]
 
 The reference driver on the board exercises continuous receive and transmit, a forced timeout, a DMA error, a device reset, an exhausted pool class and repeated process restarts. That run is a release gate (section 16).
 

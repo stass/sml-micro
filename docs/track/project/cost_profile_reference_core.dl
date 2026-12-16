@@ -1,0 +1,20 @@
+item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor are measured on one reference core; a second core's port must decide how they carry over", severity: :medium) {
+  tag(name: :portability).
+  body(text: """
+    The ESP32-S3 (Xtensa LX7) and the ESP32-P4 (RISC-V) are later targets (design section 3). A
+    cost profile names R, its cycles per fuel on the reference core, and every path of every
+    instruction and tranche costs at least its worst cycles on the reference board divided by R
+    (docs/design/11-fuel-and-scheduling.md:73; the profile is identified by a number stored in
+    the image, :97; chunks of bulk work at their worst alignment, 07-binary-data.md:261). POLL and
+    the stop bound built on POLL x R follow from R (16-budgets-and-performance.md:79 and :95). On
+    another core a unit of fuel is worth a different number of cycles, so neither the floor nor
+    the stop bound is known to hold there. Nothing on the M55 path changes; a port to a second
+    core needs decided, before its first board measurement: whether one cost profile serves every
+    core, with R, POLL and the floor check stated per core (images stay identical across targets,
+    and fuel counts and replay stay identical as goal 4 of section 2 asks, at the price of charges
+    that fit the slowest path of any core), or whether each core gets its own profile number (an
+    image is built per target, and admission refuses an image whose profile the engine was not
+    built for). Recommendation to weigh then: one profile with per-core R and POLL, because it
+    keeps one image and one replay across hosts.
+    """).
+}

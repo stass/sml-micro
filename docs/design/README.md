@@ -4,6 +4,7 @@
 
 Draft 0.7 · 15 December 2026 · supersedes "Embedded ML for Cortex-M55", draft 0.1  
 First target · Arm Cortex-M55 · desktop simulator, bare metal, and Zephyr on the Alif E8 in 0.1; FreeRTOS later  
+Later targets · Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V)  
 Companion · [implementation plan](../implementation-plan.md)
 
 SMLMicro is Standard ML for microcontrollers: a dialect of SML with Erlang-style processes, not a complete Standard ML '97 implementation. Newly written code is licensed under BSD-2-Clause.
@@ -99,7 +100,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
 | Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, service interfaces for DSP kernels and the NPU |
 | Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a simulator backend | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
-| Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards |
+| Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
 | Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, simulator with schedule replay, CMake integration | Automatic timing analysis, live host session |
 | Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
 | Performance | Switch or computed-goto dispatch, block fuel charging, scalar C helpers | Superinstructions, DSP and MVE kernels, a native Thumb-2 back end from the typed SSA program |
@@ -122,7 +123,9 @@ Only one thread mutates an engine. Interrupts and other cores post bounded recor
 
 ### Targets
 
-The device target is little-endian Thumb code on one Cortex-M55. FPU, MVE, TCM, caches and performance counters are optional and discovered from the board configuration. The bytecode ISA requires no board-specific feature.
+The first device target is little-endian Thumb code on one Cortex-M55, with the Alif E8 as reference board (section 15). FPU, MVE, TCM, caches and performance counters are optional and discovered from the board configuration. The bytecode ISA requires no board-specific feature.
+
+The Espressif ESP32-S3, whose cores are Xtensa LX7, and the ESP32-P4, whose high-performance cores are RISC-V, are later targets [H10] [H11]. The language, the compiler, the instruction set, the image format and the portable runtime stay portable to them: what depends on a core, a board or an operating system sits behind the port interface of section 14 or in a target's own section, as section 15 does for the M55. Their ports and their board evidence are outside 0.1.
 
 | Host | Role | Release |
 |---|---|---|
