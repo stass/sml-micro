@@ -1,0 +1,12 @@
+item(id: :fuel_check_fast_path_cost, title: "Each interpreter step should charge its fuel as a constant, not a table lookup", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :immediate_cost_two_instructions, claim: "With the cost a constant of each generated step, the fuel check is two instructions per step (subtract and branch to one shared slow path) in the -O2 disassembly and under 20% of the cycles of the sum-down loop on the E8; bench/fuel_overhead settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    records:studies/2026-12-16-fuel-accounting.md@e6a4038: Chez Scheme and BEAM keep the count in a register and check it with one subtract
+    and one branch (Chez s/arm32.ss, BEAM jit/arm/instr_common.cpp). Reading a step's cost from
+    the opcode table costs about four instructions per step (an estimate). G1's contract is
+    unchanged: the cost stays the table's value, compiled into the generated step. Design section
+    9 A slot machine states it when M1.2 lands.
+    """).
+}

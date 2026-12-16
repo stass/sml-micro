@@ -1,0 +1,13 @@
+item(id: :block_fuel_charging, title: "Charging fuel per basic block, exactly", severity: :low) {
+  needs(on: :fuel_check_fast_path_cost).
+  tag(name: :hypothesis).
+  idea(name: :block_charge_saves_10_percent, claim: "Charging a verified per-block cost at branch, call and return steps, running a block unchecked only when its whole cost fits and step by step otherwise, with refunds after a fault, saves at least 10% cycles per iteration for at most 15% more code units and passes G1's schedules (every quantum 1 to 16, pause at every step); a prototype on bench/fuel_overhead settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    records:studies/2026-12-16-fuel-accounting.md@e6a4038: Wasmtime charges per block but can overshoot by one straight-line stretch; the
+    study's rule keeps exact per-step semantics. Design section 16 lists per-block charging as
+    later work (optimization item 4). Start only if fuel_check_fast_path_cost measures the
+    per-step check above about 10%. Rejected in the study: counting only calls and back-edges,
+    charging after the block, epoch-only preemption, a per-instruction flag test.
+    """).
+}

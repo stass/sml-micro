@@ -7,6 +7,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
        verdict: :untested, evidence: "").
   idea(name: :keep_poll_remainder, claim: "An administrative cutoff keeps the remaining logical poll quantum, so later observation points do not move; the model compared with and without the rule settles it",
        verdict: :untested, evidence: "").
+  idea(name: :one_attention_word, claim: "Every stop source (host stop, alarm, posted event) sets one attention word, so the common poll is one load and one branch, as Chez Scheme's something-pending flag (records:studies/2026-12-16-fuel-accounting.md@e6a4038); the G2 model with the three sources merged and bench/fuel_overhead settle it",
+       verdict: :untested, evidence: "").
   body(text: """
     Gate G2, before M2. Settles the service classes with minimum guarantees, funding of mandatory
     work at an exhausted grant, grants too small for a step, observation coordinates, the three
