@@ -165,9 +165,10 @@ briefs, targeted tests).
   Other language: stated reason + my OK first. Never port working code
   just to change language.
 
-Checkout build: C toolchain, CMake, Ninja, OCaml + dune, Ruby; JVM +
+Checkout build: clang >= 20, CMake, Ninja, OCaml + dune, Ruby; JVM +
 `tla2tools.jar` (`TLA_TOOLS_JAR`) for models. Firmware user w/ a release
-distribution: C toolchain + released `smlmc`; never OCaml, Ruby, Java.
+distribution: clang >= 20 (RT) + their firmware's toolchain + released
+`smlmc`; never OCaml, Ruby, Java.
 
 **Reuse before writing.** Fitting lib/tool/standard w/ fitting license ->
 use; own only if nothing fits (why in design).
@@ -194,7 +195,7 @@ use; own only if nothing fits (why in design).
 * RT links no third-party lib except compiler runtime; borrowed code
   enters as source. RT globals = `smlm_` prefix; link check rejects others.
 * **Tools stay out of tree** (OCaml toolchain + packages, TLA+ tools, CBMC,
-  QEMU, `arm-none-eabi-gcc`, Zephyr SDK): minimum version per tool in plan
+  QEMU, clang (device targets), Zephyr SDK): minimum version per tool in plan
   toolchain table (reason beside it), build checks each; exact pin only
   where no version orders (QEMU, SDKs). Fetched inputs verified by pinned
   SHA-256. Exception: Strata + tracker imported (specs + tracker run
