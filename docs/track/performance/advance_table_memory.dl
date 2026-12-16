@@ -1,9 +1,17 @@
 item(id: :advance_table_memory, title: "Where block charging's advances live: RAM side table or code headers", severity: :medium) {
   needs(on: :block_fuel_charging).
   tag(name: :question).
-  asks(question: "Block fuel charging needs the advance of each instruction start (design section 9; section 20, open question 2). (A) In RAM, one byte per code unit, derived at admission into storage the caller lends: 4 KiB for an image of 8 KiB of code, outside the 128 KiB envelope, with SMLM_OPTION_NO_BLOCK_CHARGING to turn it off; no instruction-set change (recommended). (B) In the code as block headers: no RAM, but an instruction-set change, a verifier rule, a compiler pass, about one more code unit per block, a dispatch per header, and resumed calls run step by step to the next header. B stays the fallback if the planning report shows the RAM too dear.").
   body(text: """
-    From the block-charging design (section 9, alternatives considered). The answer parks only
-    M1.6's storage of the advances; M1.2 and the per-step loop do not depend on it.
+    From the block-charging design (section 9, alternatives considered). The answer parked only
+    M1.6's storage of the advances; M1.2 and the per-step loop did not depend on it.
+    Decided under the consulting rule, both advisors agreeing (design section 20, Decisions
+    recorded): (A) in RAM, derived at admission after the last function, in the fast arena when
+    the host supplies one and else normal, a per-image line of the memory ledger. Block headers
+    (B) rejected: blocks at every branch target, a second prefix kind, placement and equality
+    rules whose gaps let a crafted image underpay, no give-back from a header alone. Fallbacks
+    if the planning report shows the RAM too dear: the same table generated at firmware build
+    into a checked image section (C), then a per-image off switch. Sources:
+    records:reviews/2026-12-16-gpt-6.3-astra-consult-advance-table.md@82c1cd0 and an Opus consult.
     """).
+  closed(as: :done, note: "Decided: option A, advances in RAM derived at admission (design sections 9 and 20); C and a per-image off switch are the fallbacks, in that order.").
 }

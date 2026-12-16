@@ -134,7 +134,7 @@ The device target is little-endian Thumb code on one Cortex-M55. FPU, MVE, TCM, 
 
 ### Startup and admission
 
-At boot the host supplies an arena for each memory class it uses, a port and an app catalog (section 14). For each app the engine checks image bounds and compatibility, intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
+At boot the host supplies an arena for each memory class it uses, a port and an app catalog (section 14). For each app the engine checks image bounds and compatibility, admits its code (section 9), intersects the requested imports with policy and reserves every fixed allocation, including the processes that the manifest declares. Loading starts nothing. The reserved processes are activated when the host starts the engine (section 14). Any failure rolls the admission back completely. In 0.1 every image is self-contained. Sharing byte-identical code and constants between images is a later size optimization.
 
 ### Trust model
 

@@ -1,0 +1,10 @@
+item(id: :budget_lacks_advances_line, title: "spec/budget has no line for the advances of block fuel charging", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design sections 9 and 16: the advances are a line of the memory ledger computed per image,
+    one entry per code unit (a byte while POLL is below 256), in the fast arena when the host
+    supplies one and in normal otherwise, and the loader reserves no more than that line because
+    it checks an image against its catalog entry first. spec/budget derives no such line and has
+    no code size per image to derive it from. Aligned at the end of the current design revision.
+    """).
+}

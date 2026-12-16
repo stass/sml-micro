@@ -8,10 +8,18 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
        verdict: :untested, evidence: "").
   body(text: """
     In 0.1 by the owner's decision (design section 20, Decisions recorded): design section 9,
-    "Block fuel charging", plan items M1.6 and B1.3. Admission derives one byte per code unit, the
+    "Block fuel charging", plan items M1.6 and B1.3. Admission derives one entry per code unit, the
     advance to the next check point; a run that fits is paid at once, otherwise the per-step loop
     runs; a fault gives back the unrun part. No instruction-set change and no code growth. The
     fuel study (records:studies/2026-12-16-fuel-accounting.md@e6a4038) ruled a side table out on
     RAM alone and started blocks at every branch target; the design shows neither is needed.
+    Where the advances live is decided (advance_table_memory).
+    External review: records:reviews/2026-12-16-gpt-6.3-astra-block-fuel-charging.md@82c1cd0,
+    verdict ready after fixes; all findings addressed in design section 9 and its neighbors: a
+    reported need holds only for the state it was asked in (section 11's rule); the stop bound
+    is section 16's POLL x R + B + E, with the end of a call that runs out of fuel counted in B;
+    the fallback test expects a paid fault before out of fuel; an entry's width must hold POLL,
+    checked at build; the counting test counts the fuel checks of single steps, and speed is
+    B1.3's measurement; one meaning of a run.
     """).
 }
