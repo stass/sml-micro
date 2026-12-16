@@ -1,8 +1,10 @@
 item(id: :fuzz_engine_for_soak, title: "No fuzzing engine runs the admission fuzz target", severity: :medium) {
   tag(name: :tooling).
-  tag(name: :question).
-  asks(question: "Which fuzzing engine should make soak run the runtime's fuzz targets with? (A) libFuzzer, from Homebrew's llvm on macOS and the distribution's clang on Linux (Apple's clang has no -fsanitize=fuzzer), built as a separate CMake target only make soak needs (recommended: the targets already have its entry point, LLVMFuzzerTestOneInput, and it runs in-process under ASan and UBSan); (B) AFL++, which needs its own compiler wrapper and a driver; (C) a small mutation driver of our own in the test tree, which needs no new tool but finds less.").
   body(text: """
+    Owner's answer: (A) libFuzzer, from Homebrew's llvm (installed on the Mac under /usr/local, with
+    libclang_rt.fuzzer_osx.a; Homebrew's prefix is /usr/local there, not /opt/homebrew); long
+    campaigns may run on the FreeBSD build host, whose clang has libFuzzer. Remaining work: a
+    separate CMake target only make soak needs, and the toolchain-table entry.
     M1.5's target, runtime/test/fuzz_admission.c, exists and the gate runs its corpus (the
     admission vectors) and replays runtime/test/fuzz/admission/ under ASan and UBSan, but no
     engine on the development host mutates inputs, so make soak has no fuzz run and no finding
