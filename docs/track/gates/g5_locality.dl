@@ -34,5 +34,8 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     Third revision: C1 fixed by removing the allocation rewrite (natives are calls through their
     marks); H1 by a region operand no pass can make or change; H5 by an argument on G3's machine as
     written (invariant S). Partial declines are in the note's round-2 answers.
+    Round-3 review records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d: another draft, no
+    critical, five high (the proof boundary between the checked program and its execution, the
+    native contract, lowering against G3 and G6 allocations). A fourth revision is under way.
     """).
 }
