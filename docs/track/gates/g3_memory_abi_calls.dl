@@ -22,5 +22,7 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     sliding window and one-word record. Five high (entry frame vs argument decoder, CALLC's
     implicit read, two layouts for one entry PC, the scoped call's failure continuation, callback
     return vs release). H2 and H3 bear on the owner's question, so the revision reworks it.
+    From the G5 note: the cleanup record lies below the callback's frame; the compiler's tail-call
+    rule covers only regions.
     """).
 }

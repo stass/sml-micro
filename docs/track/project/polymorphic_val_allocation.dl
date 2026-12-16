@@ -1,0 +1,10 @@
+item(id: :polymorphic_val_allocation, title: "A polymorphic val that builds an object becomes one binding per instance", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    After monomorphization a polymorphic val whose right side builds an object is one binding per
+    instance, which allocates once per instance; that conflicts with "a region's bytes are exactly
+    its explicit allocations" (docs/gates/g5-locality.md). Decide with the owner once G5's questions are answered:
+    restrict such vals, or count the allocation per instance in the placement report.
+    """).
+}

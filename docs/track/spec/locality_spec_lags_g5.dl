@@ -8,5 +8,10 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     remove a required fact. Closes README findings N1 to N3 (N3 is already stale: rule 5 says once
     per block) and the README's claim that facts describe the program after closure conversion,
     which contradicts design section 8.
+    After the revision the list also has: function types on values and function_type_differs;
+    native and ascribed rows; standalone; allocating Basis functions as allocations; capture_region
+    and its helpers removed; one scope constraint; two new integrity constraints
+    (value_defined_by_itself, blocks_nest_in_a_cycle); three suites; confirm the integrity cases'
+    hand-derived findings.
     """).
 }

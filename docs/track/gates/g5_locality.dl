@@ -1,6 +1,8 @@
 item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness argument", severity: :critical) {
   serves(criterion: "gates before M5").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G5 note (docs/gates/g5-locality.md) is revised after its external review and ready for your review; its questions are reworked with the review's evidence. (1) Does a nested fun that uses outer variables build a closure? (a) yes, at its declaration; (b) never, its variables become parameters; recommended (b); neither accepts everything the other does, the note shows both programs. (2) C e at r when C builds no object: (a) compile error per instance (recommended, the review agrees), (b) accepted keeping r's origin, (c) accepted with no origin. (3) The mark of a position nothing written determines: (a) unmarked, (b) unmarked plus generalization in fun declarations only, (c) parameter unmarked and result local; recommended (a) for 0.1 and (b) later; under (a) or (b) the unannotated val k = (fn y => choose tmp y) at r is rejected with a diagnostic asking for the result mark, which widens a rejection. (4) What checks lowering after the verdict: (a) validate the lowered program for placement, extent and frame replacement after tail-call selection (recommended; design section 8 step 4 already states it, two short reverts if you answer otherwise), (b) nothing static, differential suite with poisoning only, (c) rerun the rules. Six decisions you may treat as forks: a val-bound fn is called directly whatever its written type (rule 4 changed); an alias val g = f is a function value; region capture is a type-checker scope rule; at most 256 leaves per type; a type holding a capability borrows and is not sendable; marks distribute over aggregates and are ignored on data positions").
   body(text: """
     Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
     intermediate language that flow facts come from, the check that emitted facts are complete,
@@ -22,5 +24,7 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     (C1: a writer inside a flat writer option escapes its scope under one reading of the type
     classification; seven high). The review bears on the note's questions 1, 3 and 4, so the
     revision reworks them before the owner answers.
+    Revised after the review (C1 fixed by one recursive borrowing predicate; H1 to H7, M1 to M5
+    fixed or handed to the owner's questions).
     """).
 }

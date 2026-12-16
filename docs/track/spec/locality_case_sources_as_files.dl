@@ -4,5 +4,8 @@ item(id: :locality_case_sources_as_files, title: "spec/locality case sources are
     Each spec/locality case gives its SMLMicro source program only in a comment. M6.5 compares the
     compiler's verdicts with the spec's on the whole case matrix, so the sources must be files the
     compiler reads, with the case facts derived or checked against them.
+    The sources need correcting, not only extracting: tuples as heap objects, at on tuples, a
+    top-level mutable ref, guard cases with no source; region closures with local results need
+    written types.
     """).
 }

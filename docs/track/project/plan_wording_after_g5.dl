@@ -5,5 +5,7 @@ item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 ne
     M4.3 defines the core IR before G5, but G5 constrains it (typed binders with marks, leaves,
     spans). M5.4 depends on the answer about nested functions, M6.2 on mark inference, and M6.6 on
     whether the recheck after lowering stays. Reword once the owner answers the note's questions.
+    After the revision: M4.3, M5.4, M6.2 to M6.6 and the G5 row; M6.6 becomes integrity of printed
+    facts and validation of the lowered program. The note's item 5 lists each.
     """).
 }
