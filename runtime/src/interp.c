@@ -124,7 +124,9 @@ smlm_process_mark(const smlm_process_t *process, uint32_t level,
 /*
  * The process storage with every byte zero, as the process in it: a field
  * that the start does not set, such as the depth, the marks and the bump
- * offset, is zero.
+ * offset, is zero.  This is the one place the caller's storage becomes a
+ * process; the runtime's build without strict aliasing lets it, whatever
+ * type the caller declared the storage with.
  */
 static smlm_process_t *
 cleared(smlm_process_storage_t *storage)

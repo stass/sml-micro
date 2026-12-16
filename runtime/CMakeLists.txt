@@ -37,6 +37,10 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 else()
 	set(SMLM_FREESTANDING -ffreestanding -nostdlibinc)
 endif()
+# Storage the host lends is untyped bytes to the runtime, which places its
+# own structures in it, so the runtime is built without type-based alias
+# analysis (design section 14 "Lent storage is untyped bytes").
+list(APPEND SMLM_FREESTANDING -fno-strict-aliasing)
 
 # The instruction and image tables (smlm_isa.h, smlm_image.h), generated from
 # spec/isa and spec/image by tools/gen/gen.rb into a directory it owns in the

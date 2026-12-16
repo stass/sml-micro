@@ -1,0 +1,22 @@
+item(id: :runtime_without_strict_aliasing, title: "The runtime built without strict aliasing: cost on the step loop, and whether it holds under LTO", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :no_strict_aliasing_free_on_step_loop, claim: "with PC, slot base, fuel, code base and stack end in locals, -fno-strict-aliasing adds no load to an M1.2c step; settled by a count of loads per dispatch in the disassembly and a before/after bench",
+       verdict: :untested, evidence: "").
+  idea(name: :no_strict_aliasing_holds_under_lto, claim: "runtime accesses stay untyped in an LTO link with a host unit built with strict aliasing; settled by an LTO probe (no !tbaa on runtime accesses in clang IR)",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 14 "Lent storage is untyped bytes" builds every runtime source with
+    -fno-strict-aliasing (owner's decision, code_storage_effective_type). Two claims it rests on
+    are unmeasured: that the interpreter loses no load per step for it, and that clang keeps
+    the setting for runtime code through a link-time-optimized link with a host unit built
+    with strict aliasing. GCC's side is stated by its manual (-flto: merged conservatively,
+    overridable at link time); clang's is not.
+    Review finding (medium): nothing fails when a build of runtime sources lacks the flag, and
+    the failure would be a silent miscompile of store() or cleared(). Today the one CMake
+    target that compiles runtime sources takes it from SMLM_FREESTANDING, so a check would
+    only test that one line; it earns its place when a second build of runtime sources (the
+    first port) exists.
+    """).
+  idea(name: :flag_check_with_first_port, claim: "a check that every compile of runtime sources carries -fno-strict-aliasing, with a seed compile that lacks it, is needed once a port builds runtime sources outside runtime/CMakeLists.txt; settled by how the first port's build takes the runtime's flags",
+       verdict: :untested, evidence: "").
+}

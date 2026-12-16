@@ -191,6 +191,8 @@ Run from repo root.
   only. macOS ASan has no LeakSanitizer.
 * RT flags (`SMLM_FREESTANDING`) hide libc headers (`-nostdlibinc`; gcc
   `-nostdinc` + its own include dir): `-ffreestanding` alone does not.
+  They also hold `-fno-strict-aliasing` (c-style.md): a new build of RT
+  sources (a port's) takes the whole set; nothing fails w/o it.
 * `runtime/` CMake builds tests only w/ `SMLM_HOST_TESTS=ON` (Makefile
   sets it); a test binary run by hand gets no `ASAN_OPTIONS` (CTest sets
   them).

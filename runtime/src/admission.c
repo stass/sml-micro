@@ -540,7 +540,9 @@ first_breach(uint32_t breaches)
 
 /*
  * Admitted code is written into storage whose bytes are zero first, so its
- * padding holds no residue of the stack.
+ * padding holds no residue of the stack.  This is the one place the caller's
+ * storage becomes admitted code; the runtime's build without strict aliasing
+ * lets it, whatever type the caller declared the storage with.
  */
 static const smlm_code_t *
 store(smlm_code_storage_t *storage, const smlm_code_t *code)

@@ -1,25 +1,37 @@
 item(id: :code_storage_effective_type, title: "Admitted code is written into storage whose declared type is not its own", severity: :low) {
   tag(name: :design).
-  asks(question: "How does the runtime place its private structs in storage the host lends? (a) build the runtime with -fno-strict-aliasing and state in design 14 that lent storage is untyped bytes to the runtime; keeps the pointer conversion and plain field access; covers every future arena structure with no list; outside ISO C11 (GCC and clang define it), a second compiler-specific dependency beside the dispatch extension (Opus-max recommends; mine too). (b) keep ISO C11: copy each private state in and out with fixed-size __builtin_memcpy into typed locals, the hot loop keeping PC, stack and fuel in locals; the only option ISO defines for a firmware-declared arena; costs readability on every arena structure (Astra recommends). Consults: records:reviews/2026-12-16-gpt-6.3-astra-consult-effective-type.md and 2026-12-16-opus-5.5-max-consult-effective-type.md, both @1651d8f. Decided under the consulting rule, both agreeing: no build check on the storage member (it catches one spelling of a clobber; memset writes the same bytes; it would forbid legitimate test reads). Parks only M1.2c.").
   body(text: """
     smlm_admit writes struct smlm_code through a pointer converted from the caller's
     smlm_code_storage_t (runtime/src/admission.c), so that admitted code has no complete type
     outside admission. When the caller declares that storage as an object, reading it as
     struct smlm_code is outside C11 6.5 paragraphs 6 and 7 (effective type), which compilers may
-    use for alias analysis across a link-time-optimized build; storage from an allocator or an
-    arena has no declared type and is not affected. The engine's arenas raise the same question
-    for every object the runtime places in memory a host lends. Options: state in design 14 that
-    lent storage is used as untyped memory and build the runtime with -fno-strict-aliasing, or
-    keep the value in bytes and read its fields with memcpy. Settle with G2's arena placement or
-    before M1.2c. M1.2a's process storage is the second case: smlm_process_start writes struct
-    smlm_process through a pointer converted from the caller's smlm_process_storage_t
-    (runtime/src/interp.c) in the same way, and the interpreter loop of M1.2c reads it. The
-    stack of a process is a caller's array of uint32_t, read and written as uint32_t, so it is
-    not affected.
-    The member of smlm_code_storage_t (admission_only) is public, so code outside admission can
-    still overwrite admitted code byte by byte, as it can a process's storage; design 9 states
-    leaving it alone as the caller's obligation. A build check that no file but admission.c
-    names the member, with a seed that names it, would make that a chokepoint; decide it with
-    the same question. The member of smlm_process_storage_t (interpreter_only) is the same case.
+    use for alias analysis, across a link-time-optimized build too. An arena carved from a
+    declared array keeps the array's declared type, so the engine's arenas raise the same
+    question for every object the runtime places in memory a host lends; only storage from an
+    allocator has no declared type. M1.2a's process storage is the second case:
+    smlm_process_start writes struct smlm_process through a pointer converted from the caller's
+    smlm_process_storage_t (runtime/src/interp.c) in the same way, and the interpreter loop of
+    M1.2c reads it. The stack of a process is a caller's array of uint32_t, read and written as
+    uint32_t, so it is not affected.
+    Options put to the owner: (a) build the runtime with -fno-strict-aliasing and state in
+    design 14 that lent storage is untyped bytes to the runtime, keeping the pointer conversion
+    in one function per owner and plain field access, with no list of structures to keep
+    complete; (b) keep ISO C11 by copying each private state in and out with fixed-size
+    __builtin_memcpy into typed locals (plain memcpy is a call under -ffreestanding), the only
+    option ISO defines for a firmware-declared arena, at a cost in readability on every arena
+    structure. Consults: records:reviews/2026-12-16-opus-5.5-max-consult-effective-type.md
+    (recommends a) and records:reviews/2026-12-16-gpt-6.3-astra-consult-effective-type.md
+    (recommends b), both @1651d8f.
+    Answer (owner, 2026-12-16): (a). Design 14 "Lent storage is untyped bytes" states the
+    contract, runtime/CMakeLists.txt adds the flag to every runtime compile, and design 20
+    records the decision. The ideas on its cost and on LTO moved to the open item
+    runtime_without_strict_aliasing, since this item closes.
+    Decided earlier under the consulting rule, both consults agreeing: no build check that only
+    admission.c names the public member of smlm_code_storage_t (admission_only), nor only
+    interp.c that of smlm_process_storage_t (interpreter_only). Such a check catches one
+    spelling of a clobber; memset, memcpy or a byte pointer write the same bytes without naming
+    the member, tests do that legitimately, and it would forbid legitimate test reads. Design 9
+    states leaving the storage alone as the caller's obligation.
     """).
+  closed(as: :done, note: "Owner chose (a) on 2026-12-16: the runtime is built with -fno-strict-aliasing and design 14 states lent storage is untyped bytes to the runtime; decision in design 20. Its cost on the step loop and its hold under LTO are open in runtime_without_strict_aliasing.").
 }

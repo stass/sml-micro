@@ -191,6 +191,13 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
 
 * RT compiles w/ `-ffreestanding`, no hosted C lib (host-test + sim builds
   of RT sources too).
+* RT compiles w/ `-fno-strict-aliasing` (same flag set,
+  `SMLM_FREESTANDING`): storage the host lends is untyped bytes to RT,
+  whatever type the host declared it with (design 14 "Lent storage is
+  untyped bytes"). A pointer to lent storage becomes a pointer to RT's
+  private struct in one function per owner (as `store()` in
+  `admission.c`), next to static asserts that the storage's size +
+  alignment hold the struct.
 * **No static state:** no mutable static-storage object in RT (empty
   `.data`/`.bss`, asserted at link); everything via the engine context +
   memory the host passes in. Ports may hold statics (an interrupt handler
