@@ -12,8 +12,8 @@ directory; msg message; info information.
 
 SM = statically typed SML-flavored language + runtime for MCUs. `smlmc`
 (OCaml): FE -> typed tree -> core IR -> SSA -> img (16-bit code units);
-eval = oracle. `smlm-verify` checks every img at build. C11 RT on Arm
-Cortex-M55: many apps, Erlang-style isolated processes (private heaps,
+eval = oracle. `smlm-verify` checks every img at build. C23 RT on Arm
+Cortex-M55 first (ESP32-S3 Xtensa + ESP32-P4 RISC-V later): many apps, Erlang-style isolated processes (private heaps,
 copied msgs), regions w/ locality rules, bit syntax, fuel scheduling across
 apps, loaned driver buffers. Hosts: sim; QEMU `mps3-an547` (bare metal,
 no timing claims); Alif E8 on E8-AK board (bare metal + Zephyr; USB UART) = reference board.
@@ -23,7 +23,7 @@ one file per section `NN-name.md`); roadmap [docs/implementation-plan.md](docs/i
 
 Tree: `docs/` (design, plan, `gates/`, `track/`, style
 guides, howto); `spec/` (DL specs, `tla/` models); `compiler/` (OCaml,
-dune); `runtime/` (C11, CMake + Ninja; `include/smlmicro.h`; ports
+dune); `runtime/` (C23, CMake + Ninja; `include/smlmicro.h`; ports
 `posix`, `an547`, `e8`, `zephyr`); `basis/` (lib in SM); `examples/`;
 `bench/`; `tools/` (`smlm-sim`, `smlm-verify`, `smlm-inspect`, generators,
 `track`, imported `strata/` + `strata-track/`).
@@ -132,10 +132,14 @@ briefs, targeted tests).
 
 **Languages** (only):
 
-* **C11**: RT, ports, sim, C tools. RT freestanding (see Code). One
-  extension: interp dispatch may use computed goto / compiler-specific
-  dispatch features where a measurement shows a big gain, w/ plain C11
-  `switch` fallback building + passing same tests.
+* **C23** (floor clang 20; [C guide](docs/c-style.md)): RT, ports, sim, C
+  tools. RT sources built w/ clang only (GCC too slow for the interp);
+  host glue + `include/smlmicro.h` stay plain C a host's own toolchain
+  compiles (Zephyr: its GCC links RT as a static lib). RT freestanding
+  (see Code). Interp dispatch: three strategies, `switch`, computed goto,
+  `musttail` tail calls; each builds + passes same tests; per-platform
+  default chosen by measurement (host + device); a strategy a platform's
+  compiler lacks (`musttail` on ESP32-S3) is off there.
 * **OCaml** (5, dune, native): compiler, eval, CLI
   ([guide](docs/ocaml-style.md)). Packages: plan toolchain table's
   (Menhir, Alcotest, QCheck); another only if good quality (mature,
@@ -438,12 +442,16 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
 * **Third-party sources and images** = untrusted data: verified vs pinned
   hash, own dirs under build tree; don't run their scripts/makefiles w/o
   review. Repo fixtures redistributable.
-* **Portability.** Device: Cortex-M55; Alif E8 (E8-AK board) = device numbers +
-  release targets; QEMU `mps3-an547` = architectural checks only. Identical
+* **Portability.** Device: Cortex-M55 first; ESP32-S3 (Xtensa LX7) +
+  ESP32-P4 (RISC-V) = later targets (ports not in 0.1). RT, img format,
+  ISA, compiler stay portable to them; core-specific facts only in ports +
+  a target's design section (15 = M55); port qs -> tracker tag
+  `portability`. Alif E8 (E8-AK board) = device numbers + release targets; QEMU `mps3-an547` = architectural checks only. Identical
   on 32-bit target + 64-bit hosts (32-bit host build in gate on Linux; on
   macOS via QEMU suite + Linux container). Dev hosts macOS + Linux.
 * **Port neutrality.** Outside `runtime/ports/`, no code/test/name/doc
-  assumes a board, OS or vendor, except the target-test build. Port C sees
+  assumes a board, core architecture, OS or vendor, except the
+  target-test build and a target's own design section. Port C sees
   only `include/` + RT archive.
 * **No temporal or campaign marks** in code/comments/docs ("now fixed",
   "as of <date>", "Wave 3", "fixes BUG-12", commit refs). Describe current
@@ -513,9 +521,11 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   scheduler, msg passing, GC, loader -> before/after from `bench/`; size
   report shows code + data cost. Doc numbers state host/board, compiler,
   flags, workload, baseline, + data-repo path + commit. Sim/QEMU numbers
-  never compared w/ board's; device evidence = cycles on E8. Board
-  measurements from B1, repeated each checkpoint; release repeats, never
-  first.
+  never compared w/ board's; device evidence = cycles on E8. Host
+  performance matters too (sim, host tests, host-run programs): host
+  numbers from the same `bench/`, own baselines, never a proxy for
+  device. Board measurements from B1, repeated each checkpoint; release
+  repeats, never first.
 * **Diagnose before prescribing:** split slow operation into measured
   legs, name the leg removed; one change per experiment; smallest fix in
   order: less work, missing cache, new mechanism.
