@@ -49,6 +49,7 @@ smlmicro/
 | Protocol models | A JVM and the TLA+ tools (`tla2tools.jar`), driven by `spec/tla/run.sh` | Anyone changing a protocol model |
 | Runtime | C11, CMake 3.20 or later (for `ctest --test-dir`) and Ninja, clang or gcc on the host with ASan and UBSan, the toolchain's `objdump` for the runtime's link check, CBMC for bounded checks of the runtime's pure arithmetic | Everyone |
 | Device | `arm-none-eabi-gcc`, QEMU with the `mps3-an547` machine, the Alif E8 board, Alif's Zephyr SDK | Everyone |
+| Speed baselines | A C compiler with the `wasm32` target; wasm3 and WAMR, built for the E8 from pinned sources | Board measurements, from B1 |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 
 Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs the C toolchain and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
@@ -73,9 +74,9 @@ A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host targe
 | | Milestone | Track | Gate |
 |---|---|---|---|
 | M0 | Foundations | both | The repository builds. Generators produce the opcode tables from `spec/isa` and the container layout from `spec/image`. Design gate G1 is closed. |
-| M1 | Interpreter slice | runtime | The golden trace matches `spec/isa`. Committed execution prefixes are equal for every quantum schedule, and a quantum smaller than the next step changes nothing and reports the fuel needed. Invalid code is rejected, including bad prefixes. |
+| M1 | Interpreter slice | runtime | The golden trace matches `spec/isa`. Committed execution prefixes are equal for every quantum schedule, with block fuel charging on and off, and a quantum smaller than the next step changes nothing and reports the fuel needed. Invalid code is rejected, including bad prefixes. |
 | M2 | Engine, scheduler, hosts | runtime | G2 is closed. The scheduler, run over synthetic processes, follows the traces of its model. In scripted logical time on the simulator and on QEMU, a busy app cannot starve a second app, and the dispatch traces are identical. |
-| B1 | First board contact | runtime | `make board` runs unattended. Cycles per dispatch, the longest poll-to-poll interval, interrupt to native dispatch, a synthetic process wake and one DMA transfer are measured on the E8. The engine has run in a Zephyr thread on the E8. |
+| B1 | First board contact | runtime | `make board` runs unattended. Cycles per dispatch, the longest poll-to-poll interval, interrupt to native dispatch, a synthetic process wake and one DMA transfer are measured on the E8, and the interpreter against wasm3 and WAMR. The engine has run in a Zephyr thread on the E8. |
 | M3 | Front end and reference evaluator | compiler | The evaluator runs the core corpus. A generator of well-typed programs exists. |
 | M4 | First compiled programs | both | G3 is closed. Generated first-order programs agree between evaluator and VM. A million tail calls use constant stack. |
 | M5 | Heap, closures, collection | both | G4 and G5 are closed. Churn tests pass with a collection at every reservation and a pause at every collector sub-step. A collecting process does not stall another. Layouts equal `spec/layout`. |
@@ -139,10 +140,11 @@ M1 is interpreter-level only. Nothing in it needs the engine.
 | ID | Item | Size |
 |---|---|---|
 | M1.1 | Checked code-unit decoder. It takes a role and the bytes of a function table and of a code section, and returns admitted code or one refusal, a rule and the place it is about, by the admission rules of the G1 note. It applies G3's three rules on the form of its input in full, then admits each function with its own units and its last slot, in the order of the table. The instruction-start map is built by one sequential pass that ignores control flow; edges and fall-through are checked in a second pass. Reserved bits, the `WIDE` prefix rules, operand spans, `HALT` policy (design §9, §10). Too little scratch is an error that comes before any verdict. A unit and a function word are read by one load function each. Its tests are generated from the programs of `spec/isa` and the images of `spec/image`. | M |
-| M1.2 | Interpreter loop for the sixteen instructions: slot frame, fuel charged before commit, a step runs only if its cost fits the quantum, saved and resumed state, `YIELD`, the region mark stack for `ENTER` and `LEAVE`, `GET8` on the one test byte object of the G1 note. Split before work starts, and not by subsets of the sixteen instructions: the interpreter has a step for every row of the table, and a row enters the table in the change that implements its step. | L |
+| M1.2 | Interpreter loop for the sixteen instructions: slot frame, fuel charged before commit, a step runs only if its cost fits the quantum, saved and resumed state, `YIELD`, the region mark stack for `ENTER` and `LEAVE`, `GET8` on the one test byte object of the G1 note. Split before work starts, and not by subsets of the sixteen instructions: the interpreter has a step for every row of the table, and a row enters the table in the change that implements its step. The per-step loop stays whole: it is the path of M1.6's runs that do not fit and its off switch. | L |
 | M1.3 | `smlmc asm` and `smlmc dis` generated from `spec/isa`. Text to units to text must round-trip. | S |
 | M1.4 | Tests: the golden trace at every quantum from 1 to 16 (all its steps cost one); a quantum smaller than the pending step leaves the state unchanged and reports the fuel needed; random straight-line and loop programs under random quantum schedules, compared on equal committed prefixes by fuel spent and instructions committed, not by waiting for termination; progress under any schedule that eventually funds the pending step; fault and `YIELD` boundaries. Every test also runs under the single-step schedule. Run under ASan and UBSan. | S |
 | M1.5 | Fuzz harness for the decoder and verifier with malformed code. The fuzz target takes a function table as well as code, both as bytes, with the total decoding and the bounds of the G1 note. | S |
+| M1.6 | Block fuel charging (design §9): admission derives the advances into storage its caller lends; the interpreter pays a run at once when it fits and runs the per-step loop otherwise; the off switch. Every M1.4 test runs with it on and off, with design §9's counting test and seeded failures. Needs M1.2 and M1.4. | M |
 
 ### M2 · Engine, scheduler, hosts
 
@@ -153,7 +155,7 @@ The scheduler is written against a small process abstraction, so that it can be 
 | M2.1 | Engine core: arenas by memory class from `smlm_config_t`, placed as G2 decided, `smlm_required`, `smlm_init`, the app table, `smlm_run` with the host's allowance, returning reason, fuel spent and fuel needed (design §11, §14). | M |
 | M2.2 | Scheduler over the process abstraction: weighted deficit round robin, carry, period caps, the `MAXSTEP` dispatch rule, turns saved across a host cutoff, rotation among the processes of an app. Synthetic processes are scripts of step costs, waits and ends. Tests replay the vectors of `spec/sched` and the traces of the G2 model. | L |
 | M2.3 | Service work skeleton: the three classes, the funding of mandatory work, the ordinary budget, rotation between sources, driven by synthetic service work. | M |
-| M2.4 | Container and loader, first version: header, directory, CRC, the seven required sections with empty tables allowed. `smlm_load` validates and reserves with complete rollback on failure; `smlm_start` activates. A test descriptor makes a function of a hand-assembled image the body of a process. Tests use the fixtures of M0.6. | M |
+| M2.4 | Container and loader, first version: header, directory, CRC, the seven required sections with empty tables allowed. `smlm_load` validates and reserves, the advances of design §9 included, with complete rollback on failure; `smlm_start` activates. A test descriptor makes a function of a hand-assembled image the body of a process. Tests use the fixtures of M0.6. | M |
 | M2.5 | POSIX port and `smlm-sim`: logical time, the clock and alarm contract of G2, schedule input, dispatch trace output (design §11, §14). | M |
 | M2.6 | Bare-metal AN547 port: startup code, vector table, linker script, UART, the clock and the one alarm of G2, a stop flag set from the alarm armed before the slice it limits, `smlm_post_isr` over a per-producer ring, quiescence at reset. A scripted logical-time mode, in which occurrences come from a schedule. A script runs an ELF under QEMU and captures its output. | L |
 | M2.7 | Two hand-assembled apps, a busy loop and a counter, and the starvation test on both hosts in scripted logical time. The dispatch traces must be identical. | S |
@@ -166,10 +168,11 @@ The scheduler is written against a small process abstraction, so that it can be 
 |---|---|---|
 | B1.1 | Bare-metal E8 port: startup, clocks, UART, the clock and alarm, the same engine build as AN547. Record board revision, memory map and toolchain. | M |
 | B1.2 | `make board`: build, flash, reset and power under script control, capture of output and reset cause, a timeout that recovers a hung board. The board is attached by its USB UART; flashing and reset go over it where the vendor's tools allow. The PMU cycle counter with a timer or GPIO cross-check (design §16). | M |
-| B1.3 | Measure with the hand-assembled apps: cycles per dispatch from flash and from tightly coupled memory; the longest complete poll-to-poll interval over mixes of step costs; time between stop request and return; interrupt to native dispatch for a UART interrupt; a synthetic process wake; native stack high-water marks. | M |
+| B1.3 | Measure with the hand-assembled apps: cycles per dispatch from flash and from tightly coupled memory, with block fuel charging on and off, and the share of fuel the per-step loop runs; the longest complete poll-to-poll interval over mixes of step costs; time between stop request and return; interrupt to native dispatch for a UART interrupt; a synthetic process wake; native stack high-water marks. | M |
 | B1.4 | One DMA receive and transmit through a minimal native driver, with its timing and cache handling recorded. | M |
 | B1.5 | Zephyr exercise on the E8: the same engine build in one Zephyr thread with the hand-assembled apps, the clock and alarm from Zephyr kernel timers, one interrupt source posting, a second thread as an outside producer, idle and wake. Record the SDK version and everything the port interface assumed that Zephyr does not provide. | M |
-| B1.6 | Write the findings and their consequences into the records repository and, where they change a rule, a target or the port interface, into the design. | S |
+| B1.6 | Speed baselines (design §16): the workloads the bring-up slice can express, written in C, compiled to wasm and run on the E8 by wasm3, by WAMR's interpreters and in WAMR's ahead-of-time mode, and as native C, beside the hand-assembled programs. | M |
+| B1.7 | Write the findings and their consequences into the records repository and, where they change a rule, a target or the port interface, into the design. | S |
 
 ### M3 · Front end and reference evaluator
 
@@ -399,9 +402,9 @@ In suggested order. Each item needs a measurement or a use case from 0.1 before 
 10. `f32` as a feature-gated profile, and DSP and MVE kernels through the native kernel interface, which is frozen with the first numerical kernel.
 11. A service interface for the Ethos-U NPU.
 12. `@bounded` for acyclic code with constant-cost primitives, and timing analysis built on it.
-13. Block fuel charging and superinstructions, under a new cost profile.
+13. Superinstructions, under a new cost profile.
 14. Independent app update with rollback, then a device-side typed verifier and untrusted images.
 15. VM-level breakpoints and the live host session.
 16. Sleep modes that lose memory.
 17. A nonmoving collector, if the semispace cost justifies it.
-18. AOT compilation of hot functions.
+18. A host-side Thumb-2 back end from the typed SSA program, with the change to the trust model it needs (design §20).

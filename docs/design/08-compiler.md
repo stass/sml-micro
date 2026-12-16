@@ -12,6 +12,8 @@ The compiler, `smlmc`, is written in OCaml. It compiles one app at a time as a c
 
 Specialization and inlining are capped per app. When a cap is exceeded the compiler reports the instantiation paths and estimated bytes and fails. It never falls back to a boxed representation that would silently change allocation or timing.
 
+**The SSA program is target-neutral.** Until slots are assigned in step 4, the typed SSA program names nothing of the bytecode of section 9: no slot, instruction or encoding. The bytecode back end starts from it, and a host-side Thumb-2 back end can start from the same program after 0.1 (section 20).
+
 ## Reference evaluator
 
 A separate, slow evaluator runs the typed tree with mathematical integers and explicit width checks. It shares the parser and type checker with the compiler and nothing after that. Every compiled program can be run both ways, and the two must agree under the differential contract of section 5: on results, language faults and output bytes, unless the VM stops earlier with a resource fault. The evaluator is the oracle for differential tests (section 18). It runs without resource limits (section 5) and in logical time: it models processes, mailboxes and events and is driven by the same schedule as the VM (section 11).

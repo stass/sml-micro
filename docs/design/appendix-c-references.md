@@ -9,10 +9,12 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 - **L3** · [MLton · Monomorphize](https://www.mlton.org/Monomorphize.html). Static specialization; measure code expansion and sharing.
 - **L4** · [Double-Ended Bit-Stealing for Algebraic Data Types · ICFP 2024](https://icfp24.sigplan.org/details/icfp-2024-papers/5/Double-Ended-Bit-Stealing-for-Algebraic-Data-Types). A more aggressive packing to compare with the simple header.
 - **V1** · [Shi et al. · Virtual Machine Showdown: Stack Versus Registers](https://www.usenix.org/events%2Fvee05%2Ffull_papers/p153-yunhe.pdf). Dispatch count, encoding size and memory traffic.
-- **V2** · [Titzer · A Fast In-Place Interpreter for WebAssembly](https://par.nsf.gov/servlets/purl/10403756). Interpreting immutable bytes with compact side metadata.
+- **V2** · [Titzer · A Fast In-Place Interpreter for WebAssembly](https://par.nsf.gov/servlets/purl/10403756). Interpreting immutable bytes with compact side metadata; the advances of block fuel charging (section 9) are such metadata.
 - **V3** · [Programming microcontrollers through high-level abstractions · OMicroB, 2023](https://www.sciencedirect.com/science/article/pii/S2590118423000382). An ML bytecode toolchain on constrained targets.
 - **V4** · [WARDuino · An embedded WebAssembly virtual machine](https://www.sciencedirect.com/science/article/pii/S259011842400011X). Remote development and debugging across a device boundary.
 - **V5** · [WebAssembly on Resource-Constrained IoT Devices · 2025](https://iotw-proceedings.dsg.tuwien.ac.at/article/id/753/print/). Cross-device measurement methodology.
+- **V6** · [wasm3](https://github.com/wasm3/wasm3) · MIT. A WebAssembly interpreter; a speed baseline of section 16. Its README was read at commit `28ecb9af6d2040e474a70f7cb7f43666740141fb` (SHA-256 `2c7ed0bbec5043c9e5a701c423ffc128cd5ec06d859b33cecdb275f779df4807`), lines 15 and 110 to 111; the revision measured is pinned at B1.
+- **V7** · [WAMR, the WebAssembly Micro Runtime](https://github.com/wasm-micro-runtime/wasm-micro-runtime) · Apache-2.0 with the LLVM exception. Classic and fast interpreters, the speed baselines of section 16, and an ahead-of-time compiler, the reference for a native back end (section 20). Its README was read at commit `35537897430be9924dda7d1a0a39b33672fb4b1e` (SHA-256 `135f645dd89cba6f2f8f3a63598aa4bf68d1b7bda0433e737fc3e7d999c80854`), lines 31 to 49 and 126 to 128; the revision measured is pinned at B1.
 
 ## Memory and lifetimes
 

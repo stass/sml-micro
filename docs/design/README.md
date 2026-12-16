@@ -75,13 +75,14 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or pool block. Annotations turn "this path does not touch the heap" into a build error when false.
 4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on the desktop simulator, on QEMU and on a board. A run on a board can be recorded and replayed (section 11).
 5. **Small footprint.** Targets: at most 64 KiB of flash for the scalar engine and a 128 KiB RAM arena for four resident apps.
+6. **Speed.** Target: with the interpreter and the optimizing compiler, workloads run faster on the board than the same C compiled to WebAssembly and run by the wasm3 and WAMR interpreters (section 16).
 
 ### Non-goals
 
 - Hard real-time guarantees for interpreted code. Time-critical work stays in native drivers.
 - Running hostile images. 0.1 accepts images from the trusted compiler only.
 - Compiling arbitrary Standard ML '97 programs unchanged.
-- An on-device compiler, a JIT, or native code loaded by an app.
+- An on-device compiler, a JIT, or native code loaded by an app. A host-side native back end is later work, and the change to the trust model it needs is decided with it (section 20).
 - Hardware isolation between apps or from native code.
 
 ### Release scope
@@ -101,7 +102,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards |
 | Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, simulator with schedule replay, CMake integration | Automatic timing analysis, live host session |
 | Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
-| Performance | Switch or computed-goto dispatch, scalar C helpers | Superinstructions, block fuel charging, DSP and MVE kernels, AOT of hot functions |
+| Performance | Switch or computed-goto dispatch, block fuel charging, scalar C helpers | Superinstructions, DSP and MVE kernels, a native Thumb-2 back end from the typed SSA program |
 
 The 0.1 column is what the implementation plan builds. A later item moves into a release only with a measurement or a use case that justifies its complexity.
 

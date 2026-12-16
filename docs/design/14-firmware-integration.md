@@ -51,7 +51,7 @@ struct smlm_config {
 	uint32_t	queues;		/* producer rings */
 	uint32_t	queue_records;	/* records in each ring, a power of two */
 	uint32_t	service_cap;	/* fuel per period for service turns; 0: no cap */
-	uint32_t	options;	/* SMLM_OPTION_SINGLE_STEP */
+	uint32_t	options;	/* SMLM_OPTION_SINGLE_STEP, SMLM_OPTION_NO_BLOCK_CHARGING */
 };
 
 struct smlm_port {
