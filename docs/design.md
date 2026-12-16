@@ -1560,7 +1560,7 @@ Made by the project owner on 15 December 2026.
 | Topic | Draft 0.1 | This draft | Why |
 |---|---|---|---|
 | Name | Embedded ML, `EML1`, `ml_` | SMLMicro, `SMLM`, `smlm_` | Owner decision |
-| Licence | MIT or BSD-2-Clause suggested | BSD-2-Clause | Owner decision |
+| License | MIT or BSD-2-Clause suggested | BSD-2-Clause | Owner decision |
 | Compiler | Language unstated; reuse LunarML if practical | OCaml, own front end | The dialect diverges from SML in syntax and typing, and LunarML's IR carries no lifetime information |
 | Staging | P0, P1, P2 | 0.1 and later, with milestones in the plan | One usable release with a smaller scope |
 | Region typing | Lifetime variables and `outlives` constraints inferred across functions, modules and closures | Innermost-region allocation, a provenance set per value and an inferred summary per function | Decidable, explainable in an error message, and specified in Datalog |
@@ -1701,7 +1701,7 @@ Draft 0.7 records owner decisions made after draft 0.6. Nothing in the design's 
 
 ## Appendix B · Prior art and source map
 
-Links point to pinned repository snapshots. They were carried over from draft 0.1 and have not been re-checked for this revision. Draft 0.1 checked paths and licence declarations, not the correctness of the implementations. **Reference** means reading material. **Candidate** means a specific adaptation is worth evaluating, never that sources can be imported without review of headers, dependencies and notices at the exact revision. This is an engineering shortlist, not legal clearance.
+Links point to pinned repository snapshots. They were carried over from draft 0.1 and have not been re-checked for this revision. Draft 0.1 checked paths and license declarations, not the correctness of the implementations. **Reference** means reading material. **Candidate** means a specific adaptation is worth evaluating, never that sources can be imported without review of headers, dependencies and notices at the exact revision. This is an engineering shortlist, not legal clearance.
 
 **LunarML · reference · [MIT](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/LICENSE)** — [syntax.grm](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/src/syntax.grm), [typing.sml](https://github.com/minoki/LunarML/blob/ec4e3b3673be4abdaf37962ed6b01c1e36300ac9/src/typing.sml). A complete SML front end to consult for elaboration and module handling.
 

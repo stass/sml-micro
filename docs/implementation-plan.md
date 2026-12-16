@@ -125,7 +125,7 @@ A gate produces a note in `docs/gates/`, the model or specification changes it n
 
 | ID | Item | Size |
 |---|---|---|
-| M0.1 | The repository exists; its first commit keeps design draft 0.1, which `docs/` replaced, and it carries the BSD-2-Clause licence. Add the README, ignore rules, the item brief template and the top-level `Makefile` with the targets of section 2. | S |
+| M0.1 | The repository exists; its first commit keeps design draft 0.1, which `docs/` replaced, and it carries the BSD-2-Clause license. Add the README, ignore rules, the item brief template and the top-level `Makefile` with the targets of section 2. | S |
 | M0.2 | Runtime skeleton: CMake project, `smlmicro.h` with the types of design §14, a C unit-test runner, host builds with and without sanitizers. | S |
 | M0.3 | Compiler skeleton: dune project, `smlmc` command with subcommand stubs, Alcotest and QCheck wired into `make check`. | S |
 | M0.4 | `make spec` and `make spec-deep`: run every specification's test file on the Strata in `tools/strata/`, then `spec/tla/run.sh`, then `tools/track`. | S |
@@ -376,7 +376,7 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 ## 6 Decisions and remaining inputs
 
-Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause licence; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree.
+Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1; the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree.
 
 | Input still needed | By |
 |---|---|
