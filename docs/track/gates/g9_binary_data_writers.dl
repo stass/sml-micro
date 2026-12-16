@@ -1,8 +1,6 @@
 item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the writer interface", severity: :high) {
   serves(criterion: "gates before M7").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "The G9 note (docs/gates/g9-binary-data-writers.md) is ready for your review, with three questions in its last section: (1) must bit-builder operands be pure? recommended: drop the rule, since operands are evaluated before anything is checked or written; (2) which operators may a size expression use? recommended: + - * div mod on checked int, no calls or conversions; (3) is <<...>> at r a second way to build in a region? recommended: build functions only, which changes the at forms of section 5").
   idea(name: :unit_result_and_written, claim: "Buffer.buildInto returns unit on success for every destination and Buffer.written reads the count; the telemetry builder and the Tx.send example typecheck unchanged under it",
        verdict: :confirmed, evidence: "docs/gates/g9-binary-data-writers.md, The two ideas: the telemetry builder and the Tx.send example typecheck as printed").
   idea(name: :count_result_discarded, claim: "Buffer.buildInto keeps its count result and a writer callback discards it explicitly; the same two examples settle which reads better",
@@ -14,6 +12,7 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     Ok () in section 13), and what a failed append leaves behind. Reference vector: the input A7 35
     02 01 gives Bad (Length, 16), not a demand for the temperature field. The note
     docs/gates/g9-binary-data-writers.md answers these and how Need is counted (per known extent);
-    it waits for the owner's review and the questions below.
+    the owner answered its three questions as it recommended (design section 20, Decisions
+    recorded); the note waits for the owner's review and the external review.
     """).
 }

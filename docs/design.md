@@ -469,7 +469,7 @@ term     ::= binder | "_" | literal | "(" expression ")"
 
 A pattern term is a binder, a wildcard or a literal. A builder term is a variable, a literal or a parenthesized expression. A builder binds nothing: every name in it is a variable of the enclosing scope. The term of an integer field has the type that the same field binds in a pattern, so a builder puts a frame together from values of the types a pattern takes it apart into. Builder terms and sizes are evaluated once, in source order.
 
-**Sizes.** A size is written with names, integer literals, parentheses and checked arithmetic. In a pattern a name is an earlier binder of the same pattern or a constant, and a forward reference is a compile error; every size that can fail at run time therefore has a length field to point at. In a builder a name is a variable in scope. A name of any integer type stands for its value, and the size is computed in `int`, whatever the types of the names. A size is **valid** when the value of every name fits `int`, no operation fails, and the result is neither negative nor above its `max`. A `max` is a constant. An invalid size is a `Length` error in a pattern (Parsing a prefix) and a fault in a builder (Construction). A size that names no run-time value is checked when the program is compiled.
+**Sizes.** A size is written with names, integer literals, parentheses and the checked operators `+`, `-`, `*`, `div` and `mod` of `int`. It contains no function call and no conversion. In a pattern a name is an earlier binder of the same pattern or a constant, and a forward reference is a compile error; every size that can fail at run time therefore has a length field to point at. In a builder a name is a variable in scope. A name of any integer type stands for its value, and the size is computed in `int`, whatever the types of the names. A size is **valid** when the value of every name fits `int`, no operation fails, and the result is neither negative nor above its `max`. A `max` is a constant. An invalid size is a `Length` error in a pattern (Parsing a prefix) and a fault in a builder (Construction). A size that names no run-time value is checked when the program is compiled.
 
 | Form | Wire semantics |
 |---|---|
@@ -540,7 +540,7 @@ Every builder names its destination, and a builder occurs only as the argument o
 
 **Evaluate, check, write.** A build runs in three steps, and nothing is reserved or written before the third.
 
-1. **Evaluate.** The terms and sizes are evaluated once into slots, in source order, as the fields of a tuple are. Builder operands must be pure and non-blocking. A fault in an operand is the fault of that expression.
+1. **Evaluate.** The terms and sizes are evaluated once into slots, in source order, as the fields of a tuple are. An operand is any expression; it is evaluated before anything is checked or written, so its effects cannot disturb the build. A fault in an operand is the fault of that expression.
 2. **Check.** The fields are checked in source order, each for its size, its place and its value, as in the table below. The first check that fails is a fault. A check that the compiler can decide is a compile error instead. The owners of the views to be copied are pinned.
 3. **Write.** The destination is asked once for room for the whole value, and then the value is written. A region without room faults with `RegionLimit`, and the heap with `ObjectTooLarge` or `HeapLimit` (sections 5 and 6). A writer without room returns an error and is unchanged, because a full block is an expected event. A length known at compile time uses one reservation. A dynamic plan carries an exact bit count and a resumable write position.
 
@@ -1670,6 +1670,7 @@ Made by the project owner on 15 December 2026.
 - Ruby is a build tool: generated files are build outputs and are not committed. C follows the style of the owner's erXos project (`docs/c-style.md`), so struct types carry a `_t` typedef.
 - The first release is numbered 0.1. Third-party OCaml packages of good quality may be used. Source files end in `.smlm` and images in `.smlb`.
 - Accepted as limits of 0.1: processes are spawned only from declared classes with fixed sizes and slot counts, because the arenas are static; top-level bindings are constants, and a per-process instance of module state is designed only if ported code needs it.
+- Binary data (gate G9): the operands of a bit builder may be any expression; a size uses `+`, `-`, `*`, `div` and `mod` on `int`; a builder reaches a region only through a build function, so `at` does not apply to a bit builder.
 - The measured targets of section 16 bind the bare-metal build. The Zephyr build passes the functional gates and has its figures reported beside the bare-metal ones.
 
 ### Open questions
