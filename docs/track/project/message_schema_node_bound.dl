@@ -1,0 +1,10 @@
+item(id: :message_schema_node_bound, title: "The canonical message schema needs its own node count and bound", severity: :medium) {
+  needs(on: :g6_messaging).
+  tag(name: :design).
+  body(text: """
+    G5 bounds a type at 256 leaves and 4,096 nodes, but its counts stop at datatype declarations.
+    G6's canonical schema expands them, so a chain of datatype d = D of c * c gives an exponential
+    schema with no wire bytes. The schema needs its own count, checked before anything builds or
+    walks it. Sent to the G6 revision.
+    """).
+}

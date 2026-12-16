@@ -4,5 +4,6 @@ item(id: :marks_written_twice_count, title: "How many higher-order functions mus
        verdict: :untested, evidence: "").
   body(text: """
     Only relevant if the owner answers question 3 of docs/gates/g5-locality.md with (a).
+    List.map is the first example under the third G5 revision.
     """).
 }

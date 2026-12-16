@@ -33,5 +33,7 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     The revised G6 answers the five obligations (start step writes exactly s words, receive span
     from the schema, at most ten slots per sendable type, marks removed first, stack cleared at
     start).
+    G5's third revision withdraws its request for a cleanup record below the callback's frame; G5
+    takes G3 as written and supplies no tail call inside a block.
     """).
 }

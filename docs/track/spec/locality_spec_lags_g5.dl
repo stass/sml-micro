@@ -13,5 +13,10 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     and its helpers removed; one scope constraint; two new integrity constraints
     (value_defined_by_itself, blocks_nest_in_a_cycle); three suites; confirm the integrity cases'
     hand-derived findings.
+    Third G5 revision adds: natives as calls with the region reading; type_param_function and
+    type_result_function; positions_differ; the edge list for function_type_differs; a wider
+    value_defined_by_itself; call_env by closure-of-code; scoped(type) with three constraints; the
+    contract of n arrows on ascribed; no rows for data operands; integrity cases with base, edit and
+    complete findings.
     """).
 }

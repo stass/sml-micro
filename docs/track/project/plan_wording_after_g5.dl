@@ -7,5 +7,9 @@ item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 ne
     whether the recheck after lowering stays. Reword once the owner answers the note's questions.
     After the revision: M4.3, M5.4, M6.2 to M6.6 and the G5 row; M6.6 becomes integrity of printed
     facts and validation of the lowered program. The note's item 5 lists each.
+    Third revision: M4.3 lowers a region operand no pass can make and no Basis allocation; M5.4 the
+    combinator rule and the two type bounds; M6.2 both parts of question 3; M6.4 implementation arity
+    and refusal of a bad scoped interface; M6.5 Basis checked through bodies; M6.6 region-identity
+    validation plus the two effect tests.
     """).
 }

@@ -1,0 +1,9 @@
+item(id: :marked_result_through_region_function, title: "A marked result through a region-passing function type could borrow from the region alone", severity: :low) {
+  needs(on: :g5_locality).
+  tag(name: :hypothesis).
+  idea(name: :region_alone_through_type, claim: "Extending the native region reading to calls through a region-passing function type accepts more programs without a dangling reference, once property P is restated with or an older instance; a spec case pair settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Raised by docs/gates/g5-locality.md: the region reading applies to natives only.
+    """).
+}

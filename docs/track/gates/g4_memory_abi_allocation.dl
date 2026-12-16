@@ -24,5 +24,6 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     From the revised G6: the shape of a byte string as the codec sees it.
     From G1's second revision: the owner lookup is per process and gives only initialized bytes
     the process was given.
+    From G5's third revision: a scope's descriptor refers to nothing in a younger region.
     """).
 }

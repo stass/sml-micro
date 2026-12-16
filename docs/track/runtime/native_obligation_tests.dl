@@ -1,0 +1,11 @@
+item(id: :native_obligation_tests, title: "Test each native function against the parts of G5's native obligation its marks rely on", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    docs/gates/g5-locality.md states a five-part obligation on every native function (primitive or import): keep
+    invariant O, leave no reference into a region outside the process's objects and frames, a
+    result reaches only what its marks say, change nothing else, run program code only as a
+    scoped operation. Nothing checks a native's C body, so each Basis primitive and import needs a
+    test of the parts its marks rely on.
+    """).
+}

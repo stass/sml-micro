@@ -7,5 +7,8 @@ item(id: :locality_case_sources_as_files, title: "spec/locality case sources are
     The sources need correcting, not only extracting: tuples as heap objects, at on tuples, a
     top-level mutable ref, guard cases with no source; region closures with local results need
     written types.
+    Third G5 revision: the Walker field, reject_fn_use_retains_local_param as an ascription, mutual
+    recursion reaching its store, the scoped marked result moved to integrity; new sources leak, save,
+    bump, through, the later structures, a two-capture closure, Err (fn ...), make and use.
     """).
 }
