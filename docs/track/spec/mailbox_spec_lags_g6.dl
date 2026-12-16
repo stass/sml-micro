@@ -2,7 +2,7 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
   needs(on: :g6_messaging).
   tag(name: :spec).
   body(text: """
-    Rewrite spec/mailbox per the section Changes to spec/mailbox of docs/gates/g6-messaging.md: 16
+    Rewrite spec/mailbox per the section Changes to spec/mailbox of the retired G6 note (669bcae:docs/gates/g6-messaging.md): 16
     constraints, each with a broken variant, and 14 scripted cases with complete findings. It
     reproduces or refutes the ideas destructive_skip (as selected_head_changed) and
     private_decode on g6_messaging and records their verdicts. spec/layout gains the decoded

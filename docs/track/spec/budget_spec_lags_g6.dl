@@ -3,7 +3,7 @@ item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: 
   tag(name: :spec).
   body(text: """
     spec/budget still uses 8-byte message framing and digest-based schema comparison. Per
-    docs/gates/g6-messaging.md: framing of 12 bytes with rounding to words, at most 256
+    the retired G6 note (669bcae:docs/gates/g6-messaging.md): framing of 12 bytes with rounding to words, at most 256
     registrations per class, the mailbox-against-type and spawn-argument admission checks, the
     restart history line, schema equality by canonical form. Closes two of the three cases of
     budget_accepts_inconsistent_limits.

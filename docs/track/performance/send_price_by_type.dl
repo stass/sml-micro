@@ -4,6 +4,6 @@ item(id: :send_price_by_type, title: "Pricing a send at its type's largest messa
   idea(name: :short_send_overcharge_matters, claim: "Charging send, spawn and register 2 + ceil(M/32) for the type's largest message (10 fuel under a 256-byte limit even for two bytes) costs the M8 examples a noticeable share of their fuel; counting fuel spent in the M8 examples under the type price and under the actual length settles it",
        verdict: :untested, evidence: "").
   body(text: """
-    docs/gates/g6-messaging.md prices a send by type so its cost is known from one word before anything is walked.
+    the retired G6 note (669bcae:docs/gates/g6-messaging.md) prices a send by type so its cost is known from one word before anything is walked.
     """).
 }

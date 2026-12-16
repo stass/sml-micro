@@ -2,7 +2,7 @@ item(id: :lifecycle_spec, title: "spec/lifecycle: the process slot and registrat
   needs(on: :g6_messaging).
   tag(name: :spec).
   body(text: """
-    docs/gates/g6-messaging.md proposes a Strata spec of the slot states (empty, live, ending, backoff), app waits
+    the retired G6 note (669bcae:docs/gates/g6-messaging.md) proposes a Strata spec of the slot states (empty, live, ending, backoff), app waits
     and registrations with 12 constraints, each with a broken variant; it replaces the restart
     cases in spec/mailbox. Before M8.9.
     Third G6 revision: the halt tranche, two started processes, the cleared ending; 15 constraints.

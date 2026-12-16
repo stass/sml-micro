@@ -2,9 +2,9 @@ item(id: :codec_object_limit, title: "The limit of eight decoded objects per mes
   tag(name: :simplify).
   needs(on: :g6_messaging).
   idea(name: :object_limit_from_codec_only, claim: "The limit of eight objects per decoded message serves only a fixed array in the codec; if the codec tracks objects without that array, the limit and its admission check go; the M8 codec implementation settles it",
-       verdict: :refuted, evidence: "docs/gates/g6-messaging.md, third revision: the object count also bounds the entries a walk visits (n + 8 for a decode, 265 for sizing), so it is not the codec stack's alone; question 2 now recommends keeping eight objects for 0.1").
+       verdict: :refuted, evidence: "the retired G6 note (669bcae:docs/gates/g6-messaging.md), third revision: the object count also bounds the entries a walk visits (n + 8 for a decode, 265 for sizing), so it is not the codec stack's alone; question 2 now recommends keeping eight objects for 0.1").
   body(text: """
-    docs/gates/g6-messaging.md bounds a decoded message at eight objects and 128 words. The word
+    the retired G6 note (669bcae:docs/gates/g6-messaging.md) bounds a decoded message at eight objects and 128 words. The word
     bound protects the receive reservation; the object bound's only consumer may be the codec.
     """).
 }

@@ -1,0 +1,13 @@
+item(id: :message_codec_spec, title: "The message codec's precise facts have no spec: wire table, canonical form, descriptor figures", severity: :high) {
+  needs(on: :mailbox_spec_lags_g6).
+  body(text: """
+    Design section 12 names spec/image as the home of the message wire table (widths, tags, the
+    bytes length, the pid and service forms, sign extension, what a malformed record is, the
+    canonical form and its bound of 4,096 nodes and 32 levels) and spec/layout as the home of a
+    message type's descriptor (its five figures, the decoded bound w, the limits of 10 slots, 8
+    objects and 128 words, the smallest encoding within the limit). Neither spec states them; the
+    decisions are recorded in the retired G6 note (669bcae:docs/gates/g6-messaging.md), sections
+    "The codec", "Bounds" and "What the verifier establishes". Write them as Strata facts with
+    cases before M8 builds the codec; the C and OCaml codec tables are then generated from them.
+    """).
+}
