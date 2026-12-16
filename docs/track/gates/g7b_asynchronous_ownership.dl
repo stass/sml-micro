@@ -32,5 +32,7 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     From the revised G2: intakes for interrupt-written words and device bytes, with the rule; the
     order a deadline set is armed; arm inside the steps that open or close a scope; the quiet
     contract confirmed per driver; the expiry traces.
+    From G1's second revision: a view of a loaned or driver-filled buffer reads no more than the
+    extent lent; G1 claims nothing for bytes that change under a running process.
     """).
 }

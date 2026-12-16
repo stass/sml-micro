@@ -8,5 +8,7 @@ item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and cod
     fields inside a word, which it does not model today.
     Revised G3: one rule renamed, no empty_code, the function count held wider than an ID, the
     entry-frame rules (their home is G8a's).
+    M1.1 needs the function word layout, functions_do_not_tile and the two count bounds, so that
+    part precedes M1.
     """).
 }

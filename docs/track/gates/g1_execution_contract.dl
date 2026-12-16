@@ -1,6 +1,8 @@
 item(id: :g1_execution_contract, title: "G1: the execution contract of the interpreter slice", severity: :high) {
   serves(criterion: "gates before M1").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G1 note (docs/gates/g1-execution-contract.md) is revised a second time, after its external review and in line with G2 and G3, and is ready for your review. It has no questions. Four new decisions for your eye, beside the two you accepted: the role (test or app) is the caller's and no image states it; M1.1 builds admission of a function table (G3's function order and tiling), which G3's plan wording had put at M4.7; the call family's facts enter spec/isa with M4.2, not in the alignment pass before M1, since a row enters the table with its step; the storage loans (admitted code borrows storage not written while used) are host and test obligations that nothing checks").
   body(text: """
     Gate G1 of the plan, before M1. Settles an outcome for every program and schedule (halt, yield,
     fault, quantum too small, unsupported), host grants and resumed turns, the complete prefix
@@ -31,5 +33,9 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     result.
     From the revised G2: a pending step's cost stays fixed while the process is ready, for every
     family; say the engine loop where the note says run_turn.
+    Second revision: H1 and H2 are settled at G2; admitted code is one value (role, function table,
+    code section) borrowing storage that is not written while used; refusals are rows, proved on
+    tools/strata with a scratch rewrite of isa.dl; nine admission rules; the start applies G3's
+    entry-frame rule.
     """).
 }

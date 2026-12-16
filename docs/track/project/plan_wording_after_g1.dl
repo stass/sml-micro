@@ -1,0 +1,15 @@
+item(id: :plan_wording_after_g1, title: "Plan wording M1 needs after G1's second revision", severity: :low) {
+  needs(on: :g1_execution_contract).
+  tag(name: :design).
+  body(text: """
+    Once the owner accepts docs/gates/g1-execution-contract.md: G1 row (every program and every finite sequence of quanta; M1
+    waits for the gate and isa_spec_lags_g1); M0.5 generators also emit refusal reasons with pass
+    and order, fault names, call results, slots per operand, falls-through; M1.1 takes a role, a
+    function table and a code section and admits each function in table order; M1.2 includes the
+    start from admitted code with G3's entry-frame rule; M1.4 compares by fuel spent only and adds
+    finite schedules, the bounds and large quanta; M1.5 fuzz takes a function table; M4.7 keeps
+    only the call-family and class rules. Design: the Stop invariant sentence takes "of a ready
+    process"; A slot machine's missing-default sentence and the cost-constant sentence with M1.2;
+    the spec/isa row of section 18 with the alignment commit.
+    """).
+}

@@ -19,5 +19,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     app starts only when every slot is empty.
     From the revised G2: smlm_load refuses an image overlapping engine memory and a duration of
     2^62 ticks or more; the window check's planning-test facts.
+    From G1's second revision: a class whose entry function is not in its code is refused; M1's
+    start uses function_id_out_of_range.
     """).
 }

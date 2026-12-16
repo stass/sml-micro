@@ -20,5 +20,7 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     alignment statically known, that run-time test can go.
     Revised after the external review; GET8's unaligned case is answered: byte alignment is an
     invariant of bytes values, and the run-time test stays.
+    From G1's second revision: a view of a loaned or driver-filled buffer reads no more than the
+    extent lent.
     """).
 }

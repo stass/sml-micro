@@ -52,5 +52,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     H1 to H18 fixed, a few partly declined with reasons). G3's stack clearing and G6's teardown
     funding are aligned in section 11. clear_stack_in_own_turns, detach_then_meter and
     one_attention_word are adopted and stay untested until the model runs.
+    From G1's second revision: a single-step hand-out after a yield is zero (section 11's sentence
+    to align); on a device no arena overlaps an image, and an image is not written or replaced while
+    a process of it exists.
     """).
 }
