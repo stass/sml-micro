@@ -1,0 +1,7 @@
+item(id: :switch_without_gate, title: "SWITCH has no gate; M4.2 specifies it spec-first", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    docs/gates/g3-memory-abi-calls.md leaves SWITCH out: no gate owns its encoding, cost or admission. M4.2 specifies it in
+    spec/isa before implementing it.
+    """).
+}

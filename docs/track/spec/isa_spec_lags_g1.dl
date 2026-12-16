@@ -11,5 +11,9 @@ item(id: :isa_spec_lags_g1, title: "spec/isa lags the G1 execution contract", se
     broken-resume test's incomplete findings). Rewrite the spec/isa row of design section 18 in
     the same commit. The generators of tools/gen then also emit refusal reasons, fault names,
     operand slot counts and fall-through (the note's Plan wording).
+    G3 (docs/gates/g3-memory-abi-calls.md) changes the same spec: CALL, TAILCALL and RET (proposed opcodes 20, 21, 22)
+    with their costs, RET and TAILCALL do not fall through, slot_count_out_of_range is removed, the
+    admission rules per function, and a fifth interpreter result, returned. Align both notes in one
+    pass once both are accepted.
     """).
 }

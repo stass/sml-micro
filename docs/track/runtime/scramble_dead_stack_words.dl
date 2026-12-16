@@ -1,0 +1,8 @@
+item(id: :scramble_dead_stack_words, title: "Scramble dead stack words in the differential harness", severity: :low) {
+  idea(name: :scramble_dead_slots, claim: "Under G3 a callee's slots that are not arguments hold what the stack holds; a harness mode that scrambles dead stack words between calls exposes any compiled code that reads a slot before writing it, without changing correct results; M4's differential suite run with and without it settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    docs/gates/g3-memory-abi-calls.md: the stack is zero at process start and a callee's other slots are not filled. Code
+    that relies on those values is a compiler bug the verifier does not catch.
+    """).
+}

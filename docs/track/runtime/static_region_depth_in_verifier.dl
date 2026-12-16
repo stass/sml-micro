@@ -5,5 +5,7 @@ item(id: :static_region_depth_in_verifier, title: "A static region depth in the 
   body(text: """
     Under G1, LEAVE with no region open and a 17th ENTER fault RegionLimit at run time. Until a
     static rule exists, section 4's RegionLimit row says nothing about LEAVE with nothing open.
+    Under G3 regions belong to the process, so the depth is a process-wide count; settle with G4's
+    reservation balance.
     """).
 }

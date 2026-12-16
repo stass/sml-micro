@@ -1,0 +1,10 @@
+item(id: :image_spec_lags_g3, title: "spec/image lags G3's function word and code rules", severity: :medium) {
+  needs(on: :g3_memory_abi_calls).
+  tag(name: :spec).
+  body(text: """
+    docs/gates/g3-memory-abi-calls.md: one 32-bit word per function (entry in 24 bits, last slot in 8), no count field;
+    functions tile the code section; new image rules code_section_size, function_table_size,
+    functions_do_not_tile, function_id_out_of_range, word_count_above_limit. spec/image needs bit
+    fields inside a word, which it does not model today.
+    """).
+}

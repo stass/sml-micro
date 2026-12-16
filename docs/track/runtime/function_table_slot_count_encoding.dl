@@ -1,9 +1,10 @@
 item(id: :function_table_slot_count_encoding, title: "Storing the slot count minus one would remove an admission rule", severity: :low) {
   tag(name: :simplify).
   idea(name: :slots_minus_one, claim: "Storing slots - 1 in one byte makes every value a valid count of 1 to 256, so admission rule slot_count_out_of_range goes; settled with the function table layout of G3 or M2.4",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "docs/gates/g3-memory-abi-calls.md: the function word stores the last slot in 8 bits, so every value is a valid count and the rule goes").
   body(text: """
     The G1 note refuses a slot count outside 1 to 256 with its own rule. An encoding that cannot
     express a bad count removes the rule and its test.
     """).
+  closed(as: :done, note: "G3's function word stores the last slot number; G1's slot_count_out_of_range is removed.").
 }

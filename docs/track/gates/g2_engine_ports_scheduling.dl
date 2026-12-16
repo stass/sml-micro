@@ -9,6 +9,8 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
        verdict: :untested, evidence: "").
   idea(name: :one_attention_word, claim: "Every stop source (host stop, alarm, posted event) sets one attention word, so the common poll is one load and one branch, as Chez Scheme's something-pending flag (records:studies/2026-12-16-fuel-accounting.md@e6a4038); the G2 model with the three sources merged and bench/fuel_overhead settle it",
        verdict: :untested, evidence: "").
+  idea(name: :zero_to_high_water, claim: "Zeroing a freed process block's frame stack only up to its high-water mark keeps G3's all-zero stack at start for a fraction of the cost; B1 measures zeroing time for typical and largest blocks with and without it",
+       verdict: :untested, evidence: "").
   body(text: """
     Gate G2, before M2. Settles the service classes with minimum guarantees, funding of mandatory
     work at an exhausted grant, grants too small for a step, observation coordinates, the three
@@ -23,5 +25,7 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
     spec/sched and belongs in the scheduler model; G2 also says how the engine loop chooses quanta
     in the debug profile's pause-at-every-step mode, and confirms the G1 edit of the section 11
     engine loop (a turn ends at YIELD; POLL >= MAXSTEP).
+    From the G3 note: who zeroes the frame stack, since G3 requires it all zero at process start
+    (recommended: when a block becomes free); the entry frame is not charged to the new process.
     """).
 }

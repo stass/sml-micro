@@ -13,5 +13,8 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding B3: RESERVE 8 followed by a loop of ALLOC 4.
     From the G6 note: a receive's reservation of the largest decoded message stays open across
     the wait, and the verifier debits that figure.
+    From the G3 note: a closure names its function and no width check guards a closure call; the
+    root-map table layout and empty maps; the placement rule as a verifier check; region marks
+    hold no reference.
     """).
 }

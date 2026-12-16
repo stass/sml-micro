@@ -1,0 +1,9 @@
+item(id: :wide_prefix_share, title: "Share of WIDE-prefixed instructions in compiled code", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :wide_rare, claim: "Under G3's window ABI, frames past slot 15 are rare enough that WIDE-prefixed instructions stay under 5% of code units in the example programs; the M4.9 size report settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Every operand above slot 15 needs the WIDE prefix, a second code unit. Arguments placed above
+    the caller's slots under the window ABI may push more operands past 15.
+    """).
+}

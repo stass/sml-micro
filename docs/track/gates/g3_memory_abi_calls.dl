@@ -1,8 +1,10 @@
 item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", severity: :high) {
   serves(criterion: "gates before M4").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G3 note (docs/gates/g3-memory-abi-calls.md) is ready for your review; the external review follows. It goes beyond its brief: a call slides a window on the frame stack instead of copying (one-word frame record, results in the argument slots), scoped-call cleanup moves from the frame to the region mark, and one G1 admission rule goes. One question: may a closure call go without a run-time signature check? Under the window ABI the check protects no memory; recommended: no check (holds up only M5.4). Four decisions for your visibility: the scoped-call construction reverses the Appendix A answer to review finding N25; root maps keyed by PC with the closure as argument zero reverse the answer to N06; regions belong to the process, not the frame; G1's slot_count_out_of_range rule is removed").
   idea(name: :entry_trampoline, claim: "A non-replaceable entry activation carries the cleanup records of a scoped call, and frames above it tail-call normally; a recursive parser passed as a callback, run with a million iterations in constant stack, settles it",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "docs/gates/g3-memory-abi-calls.md: not needed under the window ABI; scoped-call cleanup lives on the region mark, so no activation carries cleanup and a callback's last call is a proper tail call. The settling test (a recursive parser as a callback, a million iterations in constant stack) moves to M9b.2").
   body(text: """
     Gate G3, before M4.2 and M4.5. Settles the frame record and frame states, root-map keys, the
     environment slot, tail-call replacement, and the activation that carries cleanup records with
@@ -17,5 +19,6 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     one-function images use the whole code section).
     From the G6 note: a spawned process's start step writes the entry frame's argument slots from
     the first ring record; the width of a message in slots.
+    Plan wording for M4.2, M4.7, M5.5 and M9b.2 follows the note's list once the owner accepts it.
     """).
 }

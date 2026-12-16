@@ -18,5 +18,7 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     discard of an unobserved result (E8), scope deadlines, fair use of shared records, sanitizing,
     and how a snapshot samples state an interrupt owns. Delivers the TLA+ ownership model with two
     processes, two app generations and the interrupt handoff, and aligns spec/ownership.
+    From the G3 note: scoped calls open and close with their own instructions and keep their
+    cleanup on the region mark; G7b says how a mark names its scope and the RAM for that field.
     """).
 }
