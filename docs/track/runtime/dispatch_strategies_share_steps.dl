@@ -1,5 +1,6 @@
 item(id: :dispatch_strategies_share_steps, title: "Computed-goto and musttail dispatch: one opcode-to-step list, forced inlining of the steps", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "M1.7: spec/isa generates SMLM_ISA_OPCODE_LIST and SMLM_ISA_OPCODE_BY_NUMBER (tools/gen/c.rb); every strategy in runtime/src/interp.c reaches the steps through them and names no opcode, which the build check opcode_named (runtime/test/opcode_names.rb) enforces; a byte that names no opcode traps in every table. The steps, charge(), after() and check_point() are always inlined (runtime/src/steps.h), so each strategy's dispatch of each mode (off, listing, paid) has the mode as a constant; a non-plain step hands over to the shared check_point().").
   body(text: """
     The interpreter (runtime/src/interp.c) holds each instruction's meaning in one
     step_<mnemonic>() function; step() is the switch dispatch over them. The computed-goto and

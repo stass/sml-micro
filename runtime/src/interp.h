@@ -9,8 +9,9 @@
  * its saved state, and the interpreter runs it one call at a time, each on
  * a quantum of fuel (smlm_interpret).  It starts from
  * admitted code and one of its functions, and nothing it started with
- * changes while it lives.  Its type is complete in interp.c alone, so no
- * other code can declare a process, fill one in or name a field of one;
+ * changes while it lives.  Its type is complete in the interpreter alone
+ * (interp.c and its own header steps.h), so no other code can declare a
+ * process, fill one in or name a field of one;
  * the saved state is read through the functions below.
  *
  * A process lives in storage that its caller lends: the process storage,
@@ -178,6 +179,24 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  * Nothing but the saved state of the process and its stack is written.
  */
 smlm_call_t	smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum);
+
+#ifdef SMLM_EVERY_DISPATCH
+/*
+ * The dispatch strategies of the interpreter (design section 9, "Dispatch
+ * strategies").  A build compiles one, which smlm_interpret uses; the host
+ * test build compiles all three, and smlm_interpret_by runs a call under
+ * the one it names, so that one test run compares them call by call.
+ */
+typedef enum smlm_dispatch {
+	SMLM_DISPATCH_SWITCH = 1,
+	SMLM_DISPATCH_GOTO,
+	SMLM_DISPATCH_TAIL,
+} smlm_dispatch_t;
+
+/* smlm_interpret, under the dispatch strategy dispatch. */
+smlm_call_t	smlm_interpret_by(smlm_dispatch_t dispatch,
+    smlm_process_t *process, smlm_fuel_t quantum);
+#endif
 
 /* The saved state of a process. */
 smlm_isa_status_t smlm_process_status(const smlm_process_t *process);

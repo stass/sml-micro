@@ -53,11 +53,13 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
 
 # Admitted code is made by admission alone, and a process by the
 # interpreter alone: outside admission.c and interp.c neither can be
-# declared or written (design section 9 "Execution contract").
+# declared or written (design section 9 "Execution contract"), and no other
+# source can include steps.h, where the process type is complete.
 # test_admission.c and test_process.c hold calls on both, which compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "code_field_written|incomplete" "process_declared|incomplete type"
-    "process_field_written|incomplete")
+    "process_field_written|incomplete"
+    "steps_outside_interpreter|interpreter's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
 	list(GET seed_expect 1 expect)
@@ -67,6 +69,36 @@ foreach(seed_expect IN ITEMS "code_declared|incomplete type"
 	    "-DEXPECT=${expect}"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
+
+# A build that selects a dispatch strategy its platform does not offer fails
+# at configure, naming the strategy and the platform (design section 9,
+# "Dispatch strategies", "Refusal"); a name that is no strategy is offered
+# on no platform.
+add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
+    "-DCOMMAND=${CMAKE_COMMAND}|-G|${CMAKE_GENERATOR}|-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}|-DSMLM_DISPATCH=threaded|-B|${CMAKE_CURRENT_BINARY_DIR}/dispatch_refusal|-S"
+    -DSOURCE=${PROJECT_SOURCE_DIR}
+    "-DEXPECT=dispatch strategy threaded is not offered on ${smlm_platform}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+
+# interp.c compiles as each strategy builds it for a firmware, one strategy
+# and no counting, so a slip in the entry of a strategy that no platform
+# selects yet fails here, not on the first platform that selects it.
+foreach(strategy IN ITEMS SWITCH GOTO TAIL)
+	add_test(NAME interp_builds_${strategy} COMMAND ${CMAKE_C_COMPILER}
+	    ${SMLM_C_STANDARD} ${SMLM_WARNINGS} ${SMLM_FREESTANDING} -O2
+	    -DSMLM_DISPATCH_IS_${strategy} -I${PROJECT_SOURCE_DIR}/src
+	    -I${PROJECT_SOURCE_DIR}/include -I${smlm_tables_dir} -c
+	    ${PROJECT_SOURCE_DIR}/src/interp.c
+	    -o ${CMAKE_CURRENT_BINARY_DIR}/interp_${strategy}.o)
+endforeach()
+
+# The build check on opcode names (design section 9, "Dispatch strategies"):
+# no runtime source but the step definitions and admission's rules names an
+# opcode, and the seed that does is refused.
+add_test(NAME opcode_names COMMAND ${SMLM_RUBY}
+    ${CMAKE_CURRENT_SOURCE_DIR}/opcode_names.rb)
+set_tests_properties(opcode_names PROPERTIES ENVIRONMENT
+    "SMLM_ISA_HEADER=${smlm_tables_dir}/smlm_isa.h;SMLM_RUNTIME_ROOT=${PROJECT_SOURCE_DIR}")
 
 # The build check on the width of an entry of the advances (design section
 # 9, "What an entry holds"): the runtime's build passes it, and a
@@ -98,7 +130,10 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
-add_library(smlm_unit STATIC unit.c)
+# The test runner, and the modes the interpreter suites run under.
+add_library(smlm_unit STATIC unit.c modes.c)
+target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_unit PRIVATE smlmicro smlm_tables)
 
 if(SMLM_SANITIZE)
 	# Strict: stack use after return and initialization order are errors,
@@ -156,7 +191,7 @@ endforeach()
 add_library(smlm_fuzz_admission STATIC fuzz_admission.c)
 target_include_directories(smlm_fuzz_admission PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_fuzz_admission PRIVATE smlm_tables)
+target_link_libraries(smlm_fuzz_admission PRIVATE smlmicro smlm_tables)
 target_link_libraries(test_fuzz_admission PRIVATE smlm_fuzz_admission)
 target_compile_definitions(test_fuzz_admission PRIVATE
     "SMLM_FUZZ_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/admission\"")

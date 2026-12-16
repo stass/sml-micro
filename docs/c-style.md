@@ -32,8 +32,14 @@ Imported code keeps upstream style. No formatter.
   `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`); `unreachable()` from
   `<stddef.h>`. `<stdckdint.h>` + `unreachable()` come w/ the compiler, so
   `-nostdlibinc` leaves them visible. `[[gnu::always_inline]]` only where a
-  cost property rests on inlining (interp: steps, `step()`, `charge()`, so
-  a paid run's payment is a constant), on the definition; clang-only RT.
+  cost property rests on inlining (interp: steps, `charge()`, `after()`,
+  `check_point()`, the switch strategy's dispatch, so each dispatch's
+  mode is a constant), on the definition; clang-only RT. Labels as values
+  + computed goto (GNU extensions; `-Wgnu-label-as-value` silenced by a
+  `#pragma clang diagnostic` around the one function using them) and
+  `[[clang::musttail]]`: only in the interpreter's dispatch strategies
+  (design 9), which configure probes per target. A label table is
+  `static const`, never written (link check `static_state`).
 * C23 avoided: `<stdbit.h>` (a C library header; no library checked ships
   it, RT sees compiler headers only); `_BitInt` (GCC 14 lacks it on Arm32,
   Xtensa, RISC-V, so never in host-compiled code; no RT consumer);

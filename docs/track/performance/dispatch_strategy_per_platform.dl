@@ -2,6 +2,8 @@ item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispat
   tag(name: :hypothesis).
   idea(name: :fastest_on_m55_e8, claim: "On the Cortex-M55 of the E8 one of switch, computed goto and musttail tail calls is the fastest over the bring-up workloads, by a margin the record states; bench/ at B1 (B1.3, B1.6) settles which",
        verdict: :untested, evidence: "").
+  idea(name: :tail_arguments_in_registers_on_m55, claim: "The tail-call strategy's step functions take five arguments (home, code, slots, PC, fuel left), one more than the four that the Arm procedure call standard passes in registers, so on the M55 each step stores and reloads one on the stack (seen by the M1.7 code review in a disassembly of tail_listing_add and tail_paid_add, clang 23 -O2, not kept in a record), and tail_hot() copies the whole of *home into each step function, whose prologue then loads fields the step never reads; folding the code base into home, or passing a pointer to the instruction in place of code and PC, keeps all in registers and lowers cycles per step on the sum-down loop; B1.6's cycles under each variant settle it", verdict: :untested, evidence: "").
+  idea(name: :tail_decodes_once, claim: "Each tail-call step function decodes its instruction again after the step before it read the opcode byte to choose it; passing the instruction word along as an argument removes one code load per step, measurable on the E8 at B1.6", verdict: :untested, evidence: "").
   idea(name: :fastest_on_x86_64_and_arm64_hosts, claim: "On x86-64 and arm64 hosts the fastest of the three is settled by bench/ on each host (B1.6), and may differ between them and from the E8",
        verdict: :untested, evidence: "").
   idea(name: :fastest_on_esp32_s3_and_p4, claim: "On the ESP32-S3 and the ESP32-P4 the fastest offered strategy is settled by bench/ when their ports exist, after 0.1; musttail may not be offered on the S3 (guaranteed_tail_calls_on_later_targets)",
@@ -14,7 +16,6 @@ item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispat
     M1.7, B1.3, B1.6). Owner evidence, not reproduced here: in the owner's other projects tail
     calls measured slower than switch and computed goto. Each idea closes with its numbers and
     the record path; a platform whose fastest strategy changes with the workload states the
-    choice and the trade in its record. Appendix C has no reference yet for computed-goto or
-    tail-call dispatch; add fetched, pinned sources when M1.7 lands.
+    choice and the trade in its record.
     """).
 }

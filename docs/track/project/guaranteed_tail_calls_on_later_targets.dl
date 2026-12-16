@@ -16,5 +16,16 @@ item(id: :guaranteed_tail_calls_on_later_targets, title: "Whether the later targ
     toolchain table. The runtime's recursion rule (design section 14, docs/c-style.md) still
     admits musttail cycles outside dispatch; none is planned, and one added later needs the same
     probe on these targets or a design change, not a port-local workaround.
+    The probe is runtime/cmake/dispatch_tail_probe.c, which configure compiles with the
+    runtime's flags for the build's target (runtime/cmake/dispatch.cmake). With Homebrew's
+    clang 23 (no Xtensa backend): thumbv8.1m.main (Cortex-M55) and riscv32-unknown-elf build
+    it; powerpc refuses it (indirect calls cannot be tail called on PPC), wasm32 without the
+    tail-call feature warns that the attribute is unknown (an error under -Werror), and mips
+    crashes in the backend. A compiler that ignored the attribute silently would pass the
+    probe; the warning set's -Werror is what turns an unknown attribute into a refusal.
+    The host tests (runtime/test/CMakeLists.txt: interp_builds_<strategy>, and the test build
+    itself, which dispatch.cmake refuses unless all three are offered) assume a platform that
+    offers every strategy; the first port that lacks one registers those tests only for its
+    offered strategies.
     """).
 }

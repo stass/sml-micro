@@ -37,8 +37,9 @@
  * build of the runtime that dispatches steps another way runs these tests
  * unchanged.
  *
- * Every test runs twice, with block fuel charging off and on (design
- * section 9, "Block fuel charging", "The off switch"): code is admitted
+ * Every test runs under each dispatch strategy, with block fuel charging
+ * off and on (modes.h; design section 9, "Block fuel charging", "The off
+ * switch", "Dispatch strategies"): code is admitted
  * only by open_process(), which derives the advances when block_charging
  * is set.  The single-step reference never gives a call more than one
  * step's price, so it pays no run of more than one step and gives the
@@ -58,6 +59,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "modes.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -485,7 +487,7 @@ static smlm_call_t
 honest(interp_t *self, smlm_process_t *process, smlm_fuel_t quantum)
 {
 	(void)self;
-	return (smlm_interpret(process, quantum));
+	return (smlm_modes_interpret(process, quantum));
 }
 
 /*
@@ -499,7 +501,7 @@ banking(interp_t *self, smlm_process_t *process, smlm_fuel_t quantum)
 	uint32_t given;
 
 	given = quantum.raw + self->banked;
-	got = smlm_interpret(process, smlm_fuel(given));
+	got = smlm_modes_interpret(process, smlm_fuel(given));
 	self->banked = got.left.raw;
 	got.left = smlm_fuel(got.left.raw < quantum.raw ? got.left.raw :
 	    quantum.raw);
@@ -516,7 +518,7 @@ one_more_left(interp_t *self, smlm_process_t *process, smlm_fuel_t quantum)
 	smlm_call_t got;
 
 	(void)self;
-	got = smlm_interpret(process, quantum);
+	got = smlm_modes_interpret(process, quantum);
 	if (got.left.raw < quantum.raw)
 		got.left.raw++;
 	return (got);
@@ -882,8 +884,8 @@ short_by_one(interp_t *self, smlm_process_t *process, smlm_fuel_t quantum)
 
 	(void)self;
 	if (quantum.raw == 0)
-		return (smlm_interpret(process, quantum));
-	got = smlm_interpret(process, smlm_fuel(quantum.raw - 1));
+		return (smlm_modes_interpret(process, quantum));
+	got = smlm_modes_interpret(process, smlm_fuel(quantum.raw - 1));
 	got.left.raw++;
 	return (got);
 }
@@ -1562,6 +1564,102 @@ test_equal_prefixes_seeded_failure(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, got.calls, 0);
 }
 
+/* The same answer: result, payload, fuel left and fuel work. */
+static bool
+same_answer(const smlm_call_t *a, const smlm_call_t *b)
+{
+	if (a->result != b->result || a->left.raw != b->left.raw ||
+	    a->work.run_charges != b->work.run_charges ||
+	    a->work.step_checks != b->work.step_checks)
+		return (false);
+	switch (a->result) {
+	case SMLM_ISA_RESULT_OUT_OF_FUEL:
+		return (a->needed.raw == b->needed.raw);
+	case SMLM_ISA_RESULT_HALTED:
+		return (a->value == b->value);
+	case SMLM_ISA_RESULT_FAULTED:
+		return (a->fault == b->fault);
+	case SMLM_ISA_RESULT_YIELDED:
+		return (true);
+	}
+	return (false);
+}
+
+/*
+ * The three dispatch strategies compared call by call (design section 9,
+ * "Dispatch strategies", "Tests"): each random program of the equal
+ * prefixes test runs in one process per strategy, all three under the same
+ * random schedule, and every call must give the same answer, fuel work
+ * included, and leave the same saved state and slots.  The strategies are
+ * named per call (smlm_interpret_by), so the comparison runs once for
+ * each setting of block charging, in the first strategy's modes.
+ */
+static void
+test_strategies_agree(smlm_unit_t *unit)
+{
+	enum { strategies = COUNT(smlm_modes_strategies) };
+	smlm_call_t got[strategies];
+	process_t p[strategies];
+	const char *broken;
+	smlm_sections_t sections;
+	smlm_test_object_t object;
+	program_t program;
+	rng_t r;
+	uint64_t first, last, seed;
+	uint32_t c, count, quanta[MAX_CALLS];
+	uint8_t *bytes;
+	size_t i, opened;
+
+	if (smlm_modes_strategy() != smlm_modes_strategies[0])
+		return;
+	bytes = malloc(OBJECT_BYTES);
+	if (bytes == NULL)
+		out_of_memory();
+	object_bytes(bytes);
+	object = (smlm_test_object_t){
+		.bytes = bytes,
+		.count = OBJECT_BYTES,
+		.owner = OWNER,
+	};
+	seed_range(&first, &last);
+	for (seed = first; seed <= last; seed++) {
+		r = (rng_t){ .state = seed };
+		random_program(&r, seed % 2 == 1, &program);
+		count = random_schedule(&r, quanta);
+		sections = sections_of(&program);
+		for (opened = 0; opened < strategies; opened++)
+			if (!open_process(SMLM_ROLE_TEST, &sections, 0, SCRATCH,
+			    &object, &p[opened]))
+				break;
+		broken = opened == strategies ? NULL :
+		    "the program was not admitted and started";
+		for (c = 0; broken == NULL && c < count; c++) {
+			for (i = 0; i < strategies; i++)
+				got[i] = smlm_interpret_by(
+				    smlm_modes_strategies[i], p[i].process,
+				    smlm_fuel(quanta[c]));
+			for (i = 1; broken == NULL && i < strategies; i++)
+				if (!same_answer(&got[0], &got[i]) ||
+				    !same_state(&p[0], &p[i]))
+					broken = "the dispatch strategies "
+					    "disagree";
+			if (broken != NULL)
+				break;
+		}
+		while (opened > 0)
+			close_process(&p[--opened]);
+		if (broken != NULL) {
+			fprintf(stderr, "test_schedules: seed %llu, call %u: %s; "
+			    "rerun with SMLM_SEED=%llu\n",
+			    (unsigned long long)seed, c, broken,
+			    (unsigned long long)seed);
+			free(bytes);
+			SMLM_CHECK(unit, false);
+		}
+	}
+	free(bytes);
+}
+
 /* A code unit of a program of spec/isa changed from was to now. */
 typedef struct unit_edit unit_edit_t;
 
@@ -2063,7 +2161,7 @@ test_fuel_work(smlm_unit_t *unit)
 
 	v = vector_named("isa/golden/golden");
 	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
-	got = smlm_interpret(p.process, smlm_fuel(13));
+	got = smlm_modes_interpret(p.process, smlm_fuel(13));
 	close_process(&p);
 	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_HALTED);
 	SMLM_CHECK_EQ(unit, got.value, 6);
@@ -2085,7 +2183,7 @@ one_call(const program_t *program, uint32_t q, smlm_call_t *got)
 	sections = sections_of(program);
 	if (!open_process(SMLM_ROLE_TEST, &sections, 0, 0, NULL, &p))
 		return (false);
-	*got = smlm_interpret(p.process, smlm_fuel(q));
+	*got = smlm_modes_interpret(p.process, smlm_fuel(q));
 	close_process(&p);
 	return (true);
 }
@@ -2225,10 +2323,10 @@ test_advance_beyond_entry(smlm_unit_t *unit)
 	for (q = 254; q <= 255; q++) {
 		SMLM_CHECK(unit, open_process(SMLM_ROLE_TEST, &sections, 0, 0,
 		    NULL, &p));
-		got = smlm_interpret(p.process, smlm_fuel(46));
+		got = smlm_modes_interpret(p.process, smlm_fuel(46));
 		SMLM_CHECK(unit, got.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
 		    got.needed.raw == 2 && got.left.raw == 0);
-		got = smlm_interpret(p.process, smlm_fuel(q));
+		got = smlm_modes_interpret(p.process, smlm_fuel(q));
 		close_process(&p);
 		SMLM_CHECK_EQ(unit, got.result, q == 255 ?
 		    SMLM_ISA_RESULT_HALTED : SMLM_ISA_RESULT_OUT_OF_FUEL);
@@ -2249,6 +2347,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_get8_edits),
 	SMLM_UNIT_CASE(test_equal_prefixes),
 	SMLM_UNIT_CASE(test_equal_prefixes_seeded_failure),
+	SMLM_UNIT_CASE(test_strategies_agree),
 	SMLM_UNIT_CASE(test_hostile_owner),
 	SMLM_UNIT_CASE(test_fuel_work),
 	SMLM_UNIT_CASE(test_run_that_does_not_fit),
@@ -2259,13 +2358,6 @@ static const smlm_unit_case_t cases[] = {
 int
 main(int argc, char *argv[])
 {
-	int off, on;
-
-	printf("block charging off\n");
-	block_charging = false;
-	off = smlm_unit_main(cases, COUNT(cases), argc, argv);
-	printf("block charging on\n");
-	block_charging = true;
-	on = smlm_unit_main(cases, COUNT(cases), argc, argv);
-	return (off != 0 ? off : on);
+	return (smlm_modes_main(cases, COUNT(cases), argc, argv,
+	    &block_charging));
 }

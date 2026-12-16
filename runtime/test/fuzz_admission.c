@@ -27,7 +27,9 @@
  *   stops in the same state, slots included.  The scheduled process runs
  *   the code admitted with advances, so with block charging on, and the
  *   second the code admitted without them, so the listing alone: the two
- *   modes must agree.
+ *   modes must agree.  The scheduled process runs under each dispatch
+ *   strategy in turn (design section 9, "Dispatch strategies"), and each
+ *   must agree with the reference.
  *
  * Each process lives in allocations of exactly its size, so a read or write
  * outside its stack or storage is a sanitizer report, and it is started from
@@ -95,10 +97,14 @@ static void	 require(bool holds, const char *broken);
 static void	 run(const smlm_code_t *charged, const smlm_code_t *listed,
     const bool *starts, const fuzz_schedule_t *schedule,
     const smlm_test_object_t *object, smlm_fuzz_report_t *report);
+static void	 run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
+    const smlm_code_t *listed, const bool *starts,
+    const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
+    smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
     smlm_call_t *last);
-static uint32_t	 run_scheduled(const smlm_code_t *code,
-    const smlm_function_t *entry, const bool *starts,
+static uint32_t	 run_scheduled(smlm_dispatch_t dispatch,
+    const smlm_code_t *code, const smlm_function_t *entry, const bool *starts,
     smlm_process_t *process, const fuzz_schedule_t *schedule,
     smlm_fuzz_report_t *report, smlm_call_t *last);
 static bool	 same_end(const smlm_call_t *a, const smlm_call_t *b);
@@ -345,16 +351,35 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 	return (true);
 }
 
-/*
- * Starts function 0 of the admitted code twice: once to run under the
- * schedule and once as the reference that checks the fuel the first spent.
- * Both are given the same test byte object, whose bytes neither writes, so
- * that GET8 reads the same in both.
- */
+/* Runs the admitted code under each dispatch strategy (run_under). */
 static void
 run(const smlm_code_t *charged, const smlm_code_t *listed,
     const bool *starts, const fuzz_schedule_t *schedule,
     const smlm_test_object_t *object, smlm_fuzz_report_t *report)
+{
+	static const smlm_dispatch_t strategies[] = {
+		SMLM_DISPATCH_SWITCH,
+		SMLM_DISPATCH_GOTO,
+		SMLM_DISPATCH_TAIL,
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(strategies) / sizeof(strategies[0]); i++)
+		run_under(strategies[i], charged, listed, starts, schedule,
+		    object, report);
+}
+
+/*
+ * Starts function 0 of the admitted code twice: once to run under the
+ * schedule with the dispatch strategy dispatch, and once as the reference
+ * that checks the fuel the first spent.  Both are given the same test byte
+ * object, whose bytes neither writes, so that GET8 reads the same in both.
+ */
+static void
+run_under(smlm_dispatch_t dispatch, const smlm_code_t *charged,
+    const smlm_code_t *listed, const bool *starts,
+    const fuzz_schedule_t *schedule, const smlm_test_object_t *object,
+    smlm_fuzz_report_t *report)
 {
 	smlm_call_t last, reference_last;
 	smlm_function_t entry;
@@ -376,8 +401,8 @@ run(const smlm_code_t *charged, const smlm_code_t *listed,
 	require(lend(&reference, listed, object, words) == SMLM_STARTED,
 	    "a second start of the same code was refused");
 
-	spent = run_scheduled(charged, &entry, starts, scheduled.process,
-	    schedule, report, &last);
+	spent = run_scheduled(dispatch, charged, &entry, starts,
+	    scheduled.process, schedule, report, &last);
 	require(run_reference(reference.process, spent, &reference_last) ==
 	    spent, "the reference spent other fuel than the scheduled run");
 	observe(scheduled.process, &state);
@@ -431,13 +456,14 @@ release(fuzz_process_t *p)
 }
 
 /*
- * Runs the process under the schedule until a call ends it or the calls run
- * out, checking each call, and a call more on an ended process.  Returns
- * the fuel spent, with the last call before the extra one in *last.
+ * Runs the process under the schedule, with the dispatch strategy
+ * dispatch, until a call ends it or the calls run out, checking each call,
+ * and a call more on an ended process.  Returns the fuel spent, with the
+ * last call before the extra one in *last.
  */
 static uint32_t
-run_scheduled(const smlm_code_t *code, const smlm_function_t *entry,
-    const bool *starts, smlm_process_t *process,
+run_scheduled(smlm_dispatch_t dispatch, const smlm_code_t *code,
+    const smlm_function_t *entry, const bool *starts, smlm_process_t *process,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last)
 {
@@ -448,13 +474,13 @@ run_scheduled(const smlm_code_t *code, const smlm_function_t *entry,
 	spent = 0;
 	for (call = 0; call < SMLM_FUZZ_MAX_CALLS; call++) {
 		q = quantum(schedule, call);
-		*last = smlm_interpret(process, q);
+		*last = smlm_interpret_by(dispatch, process, q);
 		check_call(code, entry, starts, process, q, last);
 		report->results[last->result] = true;
 		spent += q.raw - last->left.raw;
 		if (ended(last)) {
 			q = quantum(schedule, call + 1);
-			again = smlm_interpret(process, q);
+			again = smlm_interpret_by(dispatch, process, q);
 			require(same_end(&again, last) &&
 			    again.left.raw == q.raw,
 			    "a call on an ended process did not return its "

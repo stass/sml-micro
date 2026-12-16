@@ -1,0 +1,16 @@
+item(id: :hot_state_write_back, title: "A write-back of the interpreter's hot state before the first step that calls out", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Every dispatch strategy (runtime/src/interp.c) keeps the PC and the fuel left in its own
+    copy for the whole call (locals, or the tail-call strategy's arguments) and writes them back
+    to the caller's hot state and the process only when the call ends. Design section 9's stop
+    invariant asks that the cached state be written back before any helper that can allocate,
+    collect, fault or call the host. It holds today only because no step of the slice calls
+    such a helper: view_byte() and readable() read the process's test object, fault() writes
+    the status and the fault. The first step that calls out (allocation, a collection point,
+    a native import) must write back first, and nothing makes it. Fix with one funnel in
+    runtime/src/steps.h, a spill that writes the PC and the fuel back, and helpers that can call
+    out taking a value only the spill produces, so a step cannot reach them without it; land it
+    with the first such step. Review of M1.7 (finding M3).
+    """).
+}

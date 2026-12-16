@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The interpreter's dispatch strategy (design section 9, "Dispatch
+# strategies"): switch, goto (computed goto) or tail (tail calls marked
+# musttail).  It is a build option, never a runtime option, and a build
+# compiles the one it names (runtime/src/interp.c); the host test build
+# compiles all three.
+#
+# A platform offers a strategy where its compiler builds it for the target,
+# which the probe of each strategy (dispatch_<strategy>_probe.c) settles at
+# configure with the runtime's flags; switch is plain C and offered
+# everywhere.  A strategy that is not offered is refused, naming the
+# strategy and the platform, and never replaced by another: a measurement
+# or a trace would then name a strategy that did not run.
+#
+# Each platform's default is the offered strategy that measures fastest
+# with bench/ there, stated below beside the citation of its record.  No
+# platform has a recorded measurement yet, so every platform defaults to
+# switch (B1.6 measures; tracker dispatch_strategy_per_platform).
+set(SMLM_DISPATCH_STRATEGIES switch goto tail)
+set(SMLM_DISPATCH switch CACHE STRING
+    "The interpreter's dispatch strategy: switch, goto or tail")
+set_property(CACHE SMLM_DISPATCH PROPERTY STRINGS ${SMLM_DISPATCH_STRATEGIES})
+
+set(smlm_platform "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+
+# Sets result to whether the compiler builds strategy for the target.  A
+# function, so that the probe's target type does not replace a toolchain
+# file's.
+function(smlm_dispatch_offered strategy result)
+	if(strategy STREQUAL "switch")
+		set(${result} TRUE PARENT_SCOPE)
+		return()
+	endif()
+	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+	try_compile(smlm_dispatch_${strategy}_builds
+	    ${CMAKE_CURRENT_BINARY_DIR}/dispatch_${strategy}_probe
+	    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dispatch_${strategy}_probe.c
+	    COMPILE_DEFINITIONS ${SMLM_C_STANDARD} ${SMLM_FREESTANDING}
+	    ${SMLM_WARNINGS})
+	set(${result} ${smlm_dispatch_${strategy}_builds} PARENT_SCOPE)
+endfunction()
+
+set(smlm_dispatch_offered)
+foreach(strategy IN LISTS SMLM_DISPATCH_STRATEGIES)
+	smlm_dispatch_offered(${strategy} offered)
+	if(offered)
+		list(APPEND smlm_dispatch_offered ${strategy})
+	endif()
+endforeach()
+list(JOIN smlm_dispatch_offered ", " offered_text)
+
+# A name that is no strategy is offered nowhere, and is refused the same
+# way; the test of the refusal selects one (test/CMakeLists.txt).
+if(NOT SMLM_DISPATCH IN_LIST smlm_dispatch_offered)
+	message(FATAL_ERROR "The dispatch strategy ${SMLM_DISPATCH} is not "
+	    "offered on ${smlm_platform}, which offers ${offered_text}.  The "
+	    "strategies are switch, goto and tail, and a platform offers those "
+	    "that ${CMAKE_C_COMPILER} builds for it with the runtime's flags "
+	    "(runtime/cmake/dispatch_<strategy>_probe.c).")
+endif()
+# The host tests run every suite under all three (design section 9,
+# "Tests"), so their build needs all three.
+if(SMLM_HOST_TESTS AND NOT smlm_dispatch_offered STREQUAL
+    "${SMLM_DISPATCH_STRATEGIES}")
+	message(FATAL_ERROR "The host tests compile every dispatch strategy, "
+	    "and ${CMAKE_C_COMPILER} builds only ${offered_text} for "
+	    "${smlm_platform}")
+endif()
+
+string(TOUPPER "${SMLM_DISPATCH}" smlm_dispatch_upper)
+set(SMLM_DISPATCH_DEFINITION SMLM_DISPATCH_IS_${smlm_dispatch_upper})

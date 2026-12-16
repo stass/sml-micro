@@ -70,6 +70,8 @@ function(smlm_check_c23)
 endfunction()
 smlm_check_c23()
 
+include(cmake/dispatch.cmake)
+
 # The instruction and image tables (smlm_isa.h, smlm_image.h), generated from
 # spec/isa and spec/image by tools/gen/gen.rb into a directory it owns in the
 # build tree.  The command reruns when any specification, the generator or the
@@ -110,12 +112,16 @@ add_library(smlmicro STATIC
 target_include_directories(smlmicro PUBLIC include)
 target_link_libraries(smlmicro PRIVATE smlm_tables)
 target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
+target_compile_definitions(smlmicro PRIVATE ${SMLM_DISPATCH_DEFINITION})
 
 if(SMLM_HOST_TESTS)
 	# The host test build counts the interpreter's fuel work into each
 	# call's answer, for the counting test of block fuel charging (design
-	# section 9, "Tests"); every other build leaves them zero.
+	# section 9, "Tests"); every other build leaves them zero.  It also
+	# compiles every dispatch strategy, each reached through
+	# smlm_interpret_by (src/interp.h), which the tests call.
 	target_compile_definitions(smlmicro PRIVATE SMLM_COUNT_FUEL_WORK)
+	target_compile_definitions(smlmicro PUBLIC SMLM_EVERY_DISPATCH)
 	enable_testing()
 	add_subdirectory(test)
 endif()

@@ -32,6 +32,9 @@ module Gen
        *tables.enums.map { enum_type(_1, prefix) },
        *tables.enums.map { info_struct(_1, prefix) },
        *tables.enums.map { lookup(tables, _1, prefix) },
+       *tables.enums.select { byte_keyed?(_1) }.flat_map do
+         [list(_1, prefix), by_key(_1, prefix)]
+       end,
        *tables.layouts.map { layout(_1, prefix) },
        "#endif /* !#{guard} */\n"].join("\n")
     end
@@ -126,6 +129,60 @@ module Gen
         \t\t};
         \t\treturn (true);
       C
+    end
+
+    # An enumeration keyed by a byte (an opcode by its number) has two list
+    # macros, for code that does one thing per member and indexes tables by
+    # the byte: the interpreter's dispatch strategies (design section 9),
+    # which expand them with their own X and so name no member themselves.
+    # No other enumeration has a consumer for them.
+    def byte_keyed?(enum) = (enum.key&.type in Int[low: 0, high: 255])
+
+    # <TYPE>_LIST(X): X(enumerator, name) for each member in the
+    # enumeration's order, name in lower case.
+    def list(enum, prefix)
+      type = prefix + enum.name
+      entries = enum.members.map do
+        "X(#{(type + _1.name).upper}, #{_1.name.snake})"
+      end
+      what = "The members of #{type.snake}_t, in order, as " \
+             "X(enumerator, name)."
+      comment([what]) + list_macro("#{type.upper}_LIST(X)", entries)
+    end
+
+    # A list macro with an entry for every byte in order,
+    # <TYPE>_BY_<KEY>(X, NONE): X(enumerator, name) where a member has the
+    # byte, NONE(byte) where none does. An array
+    # initialized from it is indexed by the byte, as the dispatch tables of
+    # the interpreter are, and has an entry for a byte that names nothing.
+    def by_key(enum, prefix)
+      type = prefix + enum.name
+      members = enum.members.to_h { [_1.key, _1] }
+      entries = (0..255).map do |byte|
+        member = members[byte]
+        next "NONE(#{number(byte, hex: true)})" unless member
+
+        "X(#{(type + member.name).upper}, #{member.name.snake})"
+      end
+      what = "Every #{enum.key.name.snake} from 0 to 255, in order: " \
+             "X(enumerator, name) for that of a member, NONE(byte) for one " \
+             "that no member has."
+      comment([what]) +
+        list_macro("#{type.upper}_BY_#{enum.key.name.upper}(X, NONE)", entries)
+    end
+
+    # A macro whose body is one entry per line, continuation backslashes
+    # aligned on one tab stop.
+    def list_macro(head, entries)
+      lines = ["#define\t#{head}", *entries.map { "\t#{_1}" }]
+      stop = (lines.map { column(_1) }.max / 8 + 1) * 8
+      body = lines[0..-2].map { "#{_1}#{tabs(column(_1), stop)}\\\n" }
+      "#{body.join}#{lines.last}\n"
+    end
+
+    # The column where text ends, tabs stopping every eight columns.
+    def column(text)
+      text.each_char.reduce(0) { |at, c| c == "\t" ? (at / 8 + 1) * 8 : at + 1 }
     end
 
     # A function's name and parameters, the last parameter on a

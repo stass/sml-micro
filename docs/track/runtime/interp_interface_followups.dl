@@ -12,8 +12,9 @@ item(id: :interp_interface_followups, title: "Interpreter loop: an exhaustive en
     (3) smlm_code_bytes hands any includer of admission.h a bare pointer to the code section
     with no length; a single-member type that only smlm_code_unit_at accepts, or a header only
     interp.c includes, keeps it to the interpreter.
-    (4) Each step function names its opcode twice, in charge() and in length(), and the
-    dispatch names it a third time, so they agree only by hand: cost(SMLM_ISA_OPCODE_ADD) in
+    (4) Each step function names its opcode twice, in charge() and in went_on() or length(),
+    so they agree only by hand (the dispatch strategies name none: they take the step from
+    the generated SMLM_ISA_OPCODE_LIST): cost(SMLM_ISA_OPCODE_ADD) in
     step_sub passes every test while both cost 1. fuel_check_fast_path_cost's generated
     constants, taken through one per-opcode helper, remove the second naming.
     """).

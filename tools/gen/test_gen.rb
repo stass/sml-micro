@@ -71,6 +71,38 @@ class TestGen < Minitest::Test
      *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
   end
 
+  # The C header's lines beside `expected`: its list macros, which the
+  # OCaml modules do not have.
+  def c_expected
+    lists = specs.flat_map do |spec|
+      spec.source.enums.flat_map { list_lines(spec, _1) }
+    end
+    (expected + lists).sort
+  end
+
+  # The C list macros of an enumeration keyed by a byte: each member's
+  # value and lower-case name, the count of entries by key, and each
+  # member's key at its own position.
+  def list_lines(spec, enum)
+    return [] unless byte_key?(spec, enum)
+
+    s = spec.source.spec
+    rows = spec.model.rows(enum.relation).map(&:to_h)
+    lines = rows.each_with_index.map do |row, i|
+      value = enum.key ? row.fetch(enum.key) : i + 1
+      name = row.fetch(enum.name).to_s.downcase.split(/[^a-z0-9]+/)
+      "#{s} list #{enum.relation} #{value} #{name.reject(&:empty?).join('_')}"
+    end
+    keys = rows.map { "#{s} by_key #{enum.relation} #{_1.fetch(enum.key)}" }
+    [*lines, "#{s} by_key #{enum.relation} entries 256",
+     *keys.map { "#{_1} #{_1.split.last}" }]
+  end
+
+  def byte_key?(spec, enum)
+    enum.key && spec.program[enum.relation].find_column(enum.key).type in
+      Strata::Interval[low: 0, high: 255]
+  end
+
   # An enumeration's rows, each with the columns of its details after its
   # own: the details' rows joined here on their first column, by the
   # engine's query, not by the generator's reader.
@@ -152,7 +184,7 @@ class TestGen < Minitest::Test
       run!(CC, *C_FLAGS, "-I", "gen", "-o", "driver", "driver.c",
            chdir: tmp)
       lines = run!("./driver", chdir: tmp).lines(chomp: true).sort
-      assert_equal expected, lines
+      assert_equal c_expected, lines
     end
   end
 
@@ -234,6 +266,38 @@ class TestGen < Minitest::Test
       \t\t\tprintf("#{spec.source.spec} #{rel} #{formats}\\n",
       \t\t\t    #{fields.map(&:last).join(', ')});
       \t}
+      #{c_list_lines(spec, enum, p).chomp}
+    C
+  end
+
+  # Prints what the list macros hold, in the lines of list_lines.
+  def c_list_lines(spec, enum, p)
+    return "" unless byte_key?(spec, enum)
+
+    s = spec.source.spec
+    rel = enum.relation
+    macro = "#{p.upcase}_#{rel.upcase}"
+    list = <<~C
+      #define LIST_LINE(e, name) \\
+      \tprintf("#{s} list #{rel} %lld %s\\n", (long long)(e), #name);
+      \t#{macro}_LIST(LIST_LINE)
+      #undef LIST_LINE
+    C
+    list + <<~C
+      #define BY_KEY(e, name) (long long)(e),
+      #define NONE(byte) -1LL,
+      \t{
+      \t\tstatic const long long by[] = {
+      \t\t\t#{macro}_BY_#{enum.key.upcase}(BY_KEY, NONE)
+      \t\t};
+
+      \t\tprintf("#{s} by_key #{rel} entries %zu\\n", sizeof(by) / sizeof(by[0]));
+      \t\tfor (size_t b = 0; b < sizeof(by) / sizeof(by[0]); b++)
+      \t\t\tif (by[b] >= 0)
+      \t\t\t\tprintf("#{s} by_key #{rel} %zu %lld\\n", b, by[b]);
+      \t}
+      #undef BY_KEY
+      #undef NONE
     C
   end
 

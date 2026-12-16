@@ -20,9 +20,10 @@
  * a sanitizer report, and is filled with a pattern before the start, so a
  * word the start fails to clear shows.
  *
- * Every test runs twice, with block fuel charging off and on (design
- * section 9, "The off switch"): lend() admits the code with advances when
- * block_charging is set, and the model's calls are the same in both modes.
+ * Every test runs under each dispatch strategy, with block fuel charging
+ * off and on (modes.h; design section 9, "The off switch"): lend() admits
+ * the code with advances when block_charging is set, and the model's calls
+ * are the same in every mode.
  */
 
 #include <stdbool.h>
@@ -33,6 +34,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "modes.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_process_vectors.h"
 #include "unit.h"
@@ -434,7 +436,7 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	spent = 0;
 	for (i = 0; i < schedule->count && i < r->call_count; i++) {
 		quantum = schedule->quanta[i];
-		got = smlm_interpret(l.process, smlm_fuel(quantum));
+		got = smlm_modes_interpret(l.process, smlm_fuel(quantum));
 		if (got.left.raw > quantum)
 			break;
 		spent += quantum - got.left.raw;
@@ -589,7 +591,7 @@ test_get8_bounds(smlm_unit_t *unit)
 		/* A stack of the frame's five slots, r0 to r4. */
 		lend(&edited, 5, &l);
 		SMLM_CHECK_EQ(unit, start(&l, 0, 0, &object), SMLM_STARTED);
-		got = smlm_interpret(l.process, smlm_fuel(64));
+		got = smlm_modes_interpret(l.process, smlm_fuel(64));
 		if (got.result != edits[i].result || got.left.raw !=
 		    edits[i].left || smlm_process_pc(l.process).raw !=
 		    edits[i].pc || (got.result == SMLM_ISA_RESULT_HALTED ?
@@ -616,15 +618,6 @@ static const smlm_unit_case_t cases[] = {
 int
 main(int argc, char *argv[])
 {
-	int off, on;
-
-	printf("block charging off\n");
-	block_charging = false;
-	off = smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
-	    argv);
-	printf("block charging on\n");
-	block_charging = true;
-	on = smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
-	    argv);
-	return (off != 0 ? off : on);
+	return (smlm_modes_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv, &block_charging));
 }

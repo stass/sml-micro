@@ -12,5 +12,13 @@ item(id: :interpreter_step_copies, title: "Block charging compiles every step th
     once per call, so its loop is cold; the off mode is an engine option every firmware links.
     A firmware's text matters on the E8 (section 16's size report); whether one shared listing
     loop is worth its test per check point is a measurement, not a guess.
+    With the dispatch strategies (M1.7) each strategy keeps the three instantiations (modes
+    off, listing and paid of runtime/src/steps.h). Text of interp.c alone, -O2, the production
+    configuration (one strategy, no counters): x86-64 host (Apple clang 21 and clang 23 give
+    the same object) 3,298 before M1.7, switch 3,218, computed goto 3,154, tail calls 10,345;
+    Cortex-M55 (clang 23, thumbv8.1m.main, -mcpu=cortex-m55, compile only) 2,214 before,
+    switch 2,234, computed goto 2,682, tail calls 7,228, and 3,072 bytes of read-only tables
+    for each of computed goto and tail calls (three tables of 256 four-byte entries), none
+    for the switch. The tail-call text is 49 step functions, each with its own entry and exit.
     """).
 }
