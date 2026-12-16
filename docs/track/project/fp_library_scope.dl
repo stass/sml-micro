@@ -1,6 +1,6 @@
 item(id: :fp_library_scope, title: "Which float library functions the 0.1 Basis provides", severity: :medium) {
   tag(name: :question).
-  asks(question: "Which mathematical functions and text conversions of real and f32 should the 0.1 Basis provide? Recommendation: sin, cos, atan2, exp, ln and pow plus formatting in 0.1 (three float benchmarks need pow, log, sin or cos), reading floats from text later.").
+  closed(as: :done, note: "Owner chose (b) and (c) on 16 December 2026; recorded in design section 20 and plan M5.10.").
   body(text: """
     The owner put floating point in 0.1 in both formats (design section 20, 16 December 2026).
     Settled by design sections 4 and 9: the operations IEEE 754 rounds correctly (+ - * /, square
@@ -25,6 +25,8 @@ item(id: :fp_library_scope, title: "Which float library functions the 0.1 Basis 
         appendix C. Sensor fusion and headings need atan2.
     (d) Reading a float from text, correctly rounded. Needs arbitrary-precision arithmetic in the
         Basis; devices mostly receive binary values.
-    Recommendation: (b) and (c) in 0.1, (d) later. Plan row M5.10 carries whatever is chosen.
+    Owner answer, 16 December 2026: (b) and (c) in 0.1, (d) later. 0.1 provides sin, cos, atan2,
+    exp, ln and pow and formatting a float to text, in SMLMicro in the Basis; reading floats from
+    text comes later. Plan row M5.10 carries it; design sections 4 and 20 record it.
     """).
 }
