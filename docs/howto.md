@@ -60,7 +60,11 @@ M0 in progress (repo + skeletons). Today:
   width checked vs `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
   one load function `smlm_load_le` (every
   code unit + function word, admission + interpreter) + unit fields from
-  `smlm_isa.h`; `interp.{h,c}` = process (`smlm_process_t`,
+  `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
+  word -> opcode field, A, B, `word_at`; admission's `decode()` and the
+  interpreter's; instruction ends at `word_at` + form units; never decode
+  A/B elsewhere; precondition: `smlm_word_at(code, pc)` < units, which
+  admission checks first); `interp.{h,c}` = process (`smlm_process_t`,
   complete only in `interp.c`, in caller's `smlm_process_storage_t` + a
   stack of `uint32_t` words) + M1 start `smlm_process_start` (refusals
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional

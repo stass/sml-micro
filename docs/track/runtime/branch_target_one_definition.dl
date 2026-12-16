@@ -1,0 +1,13 @@
+item(id: :branch_target_one_definition, title: "Admission and the interpreter compute a branch target separately", severity: :medium) {
+  body(text: """
+    runtime/src/admission.c decode() and branch_lands() read the trailing unit of a branch as a
+    two's-complement delta and form the target in 64 bits; runtime/src/interp.c branch() forms it
+    modulo 2^32 with its own sign formula. They agree today, kept in step by a comment. A change
+    to the delta encoding made in one place lets admission accept a target the interpreter does
+    not jump to, so the PC leaves the function and the next decode reads code at an arbitrary
+    PC, while the admission vectors still pass. Fix: one helper in load.h giving the target from
+    the instruction end and the trailing unit, which admission bounds to the function and the
+    interpreter's branch steps call (design 9, one definition of each step). Review of the
+    operand_decode_one_reader change.
+    """).
+}

@@ -5,13 +5,15 @@
  */
 
 /*
- * The one load function of the bytes of admitted code, and the fields of a
- * code unit.  Admission and the interpreter read every code unit and every
- * function word through smlm_load_le and nothing else (design section 9
- * "Execution contract"): the bytes are little-endian at any address, so
- * they need no alignment and the host's byte order does not matter.  The
- * positions and widths of a unit's fields are those of the generated
- * table; called with a constant field, a lookup folds to a constant.
+ * The one load function of the bytes of admitted code, the fields of a
+ * code unit, and the one reader of an instruction's operands.  Admission
+ * and the interpreter read every code unit and every function word through
+ * smlm_load_le and nothing else (design section 9 "Execution contract"):
+ * the bytes are little-endian at any address, so they need no alignment
+ * and the host's byte order does not matter.  The positions and widths of
+ * a unit's fields are those of the generated table; called with a constant
+ * field, a lookup folds to a constant.  Both find an instruction's
+ * operands, prefix included, through smlm_operands_at and nothing else.
  */
 
 #ifndef SMLM_LOAD_H
@@ -83,6 +85,72 @@ smlm_unit_field_width(smlm_isa_word_field_t field)
 
 	(void)smlm_isa_word_field_lookup(field, &info);
 	return (info.width);
+}
+
+/*
+ * The operands of an instruction as smlm_operands_at() reads them: the
+ * opcode field of its instruction word, not yet looked up; A and B with a
+ * prefix's nibbles above the word's fields; and word_at, the position of
+ * the instruction word, which is the instruction's start or, after a WIDE
+ * prefix, the unit after it.  The instruction ends at word_at plus the
+ * units of its form, and a trailing unit is the one at word_at + 1.
+ */
+typedef struct smlm_operands smlm_operands_t;
+
+struct smlm_operands {
+	uint32_t	op;
+	uint32_t	a;
+	uint32_t	b;
+	uint32_t	word_at;
+};
+
+/*
+ * The position of the instruction word of the instruction that starts at
+ * pc: pc, or pc + 1 when pc holds a WIDE prefix, since a prefix and the
+ * word after it are one instruction.  Reads the unit at pc alone, so the
+ * caller needs to know only that pc is below the count of units.
+ */
+static inline uint32_t
+smlm_word_at(const uint8_t *code, uint32_t pc)
+{
+	return (smlm_unit_field(smlm_code_unit_at(code, pc),
+	    SMLM_ISA_WORD_FIELD_OP) == SMLM_ISA_WIDE_PREFIX ? pc + 1 : pc);
+}
+
+/*
+ * The one reader of an instruction's operands (design section 9,
+ * "Execution contract"): admission judges the operands it returns, and the
+ * interpreter's steps index slots with them, so the slots admission keeps
+ * in the frame are the slots a step uses.  Reads the instruction that
+ * starts at pc, whose instruction word the caller knows lies in the code:
+ * pc and smlm_word_at(code, pc) are below the count of units.  Admission
+ * checks both before it reads; the interpreter reads only at instruction
+ * starts admission found whole.  A prefix's nibbles are the high nibbles
+ * of A and B.  The word after a prefix is read as an instruction word
+ * whatever it holds; that a second prefix there is no opcode is the
+ * caller's to judge.
+ */
+static inline void
+smlm_operands_at(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
+{
+	uint32_t first, prefix, word;
+
+	first = smlm_code_unit_at(code, pc);
+	o->word_at = smlm_word_at(code, pc);
+	prefix = 0;
+	word = first;
+	/* The word lies past pc exactly when pc holds a prefix. */
+	if (o->word_at != pc) {
+		prefix = first;
+		word = smlm_code_unit_at(code, o->word_at);
+	}
+	o->op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
+	o->a = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_A) <<
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
+	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
+	o->b = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_B) <<
+	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
+	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
 }
 
 #endif

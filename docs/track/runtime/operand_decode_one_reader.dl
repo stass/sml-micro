@@ -1,4 +1,5 @@
 item(id: :operand_decode_one_reader, title: "Admission and the interpreter decode WIDE operands separately", severity: :medium) {
+  closed(as: :done, note: "One reader, smlm_operands_at in runtime/src/load.h (opcode field, A, B, position of the instruction word), is admission's decode and the interpreter's; both end an instruction at the word's position plus its form's units. Admission checks that the word lies in the code (smlm_word_at) before reading. The interpreter keeps every helper inlined with no added load or call (host clang -O2 interp.c text 4338 -> 4290 bytes, Cortex-M55 -O2 2278 -> 2270). A seeded fault in the reader's prefix shift fails both the admission vectors and the spec runs. Follow-ups: branch_target_one_definition, operand_fields_chokepoint_check.").
   body(text: """
     runtime/src/admission.c decode() and runtime/src/interp.c decode() each compute A/B from the
     prefix and the instruction word. Admission's frame check bounds its own A/B; the interpreter

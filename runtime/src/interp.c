@@ -133,19 +133,6 @@ struct smlm_hot {
 	smlm_fuel_work_t	 work;
 };
 
-/*
- * The operands of the pending step: A and B with a prefix's nibbles, and
- * the position of its instruction word, from which the step counts its
- * length and finds its trailing unit.
- */
-typedef struct smlm_operands smlm_operands_t;
-
-struct smlm_operands {
-	uint32_t	a;
-	uint32_t	b;
-	uint32_t	word_at;
-};
-
 static uint32_t	branch(uint32_t end, uint32_t delta);
 static inline bool charge(smlm_payment_t pay, smlm_hot_t *r,
     smlm_isa_opcode_t op);
@@ -613,34 +600,15 @@ step_or(smlm_payment_t pay, smlm_hot_t *r, const smlm_operands_t *o)
 }
 
 /*
- * The instruction at pc, which admission found to be an instruction start:
- * its opcode is the result, and *o its operands.  A WIDE prefix and the
- * instruction word after it are one step: the prefix's nibbles are the
- * high nibbles of A and B, and word_at, the position of the instruction
- * word from which a step counts its length, is pc + 1.
+ * The instruction at pc, which admission found to be a whole instruction
+ * start: its opcode is the result, and *o its operands, read by the reader
+ * admission judged them with (load.h).
  */
 static inline smlm_isa_opcode_t
 decode(const uint8_t *code, uint32_t pc, smlm_operands_t *o)
 {
-	uint32_t prefix, word;
-
-	o->word_at = pc;
-	prefix = 0;
-	word = smlm_code_unit_at(code, pc);
-	if (smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP) ==
-	    SMLM_ISA_WIDE_PREFIX) {
-		prefix = word;
-		o->word_at = pc + 1;
-		word = smlm_code_unit_at(code, o->word_at);
-	}
-	o->a = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_A) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
-	o->b = smlm_unit_field(prefix, SMLM_ISA_WORD_FIELD_B) <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
-	return ((smlm_isa_opcode_t)smlm_unit_field(word,
-	    SMLM_ISA_WORD_FIELD_OP));
+	smlm_operands_at(code, pc, o);
+	return ((smlm_isa_opcode_t)o->op);
 }
 
 /*

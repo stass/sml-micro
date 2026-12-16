@@ -1,0 +1,11 @@
+item(id: :operand_fields_chokepoint_check, title: "No build check that only load.h reads the A and B word fields", severity: :low) {
+  body(text: """
+    runtime/src/load.h states that admission and the interpreter find an instruction's operands
+    through smlm_operands_at and nothing else, so the slots admission bounds are the slots a step
+    indexes. Nothing enforces it: a new site extracting SMLM_ISA_WORD_FIELD_A or _B from a unit
+    outside load.h would compile. Fix: a build check refusing those field reads in runtime
+    sources other than load.h, with a seeded site proving it bites (CLAUDE.md, chokepoints are
+    build checks), or drop the claim to a convention if the check does not earn its place.
+    Review of the operand_decode_one_reader change.
+    """).
+}

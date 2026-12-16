@@ -73,7 +73,7 @@ _Static_assert(SMLM_ISA_REASON_COUNT < 32 &&
 
 /*
  * An instruction as the first pass decodes it: its normal form, its rows of
- * the opcode table and of the form table, and its prefix, if it has one.
+ * the opcode table and of the form table, and whether it has a prefix.
  */
 typedef struct smlm_decoded smlm_decoded_t;
 
@@ -82,8 +82,6 @@ struct smlm_decoded {
 	smlm_isa_form_info_t	 form;
 	smlm_instr_t		 instr;
 	bool			 prefixed;
-	uint32_t		 prefix_a;	/* the nibbles of the prefix */
-	uint32_t		 prefix_b;
 };
 
 static bool	branch_lands(const smlm_function_t *function,
@@ -497,40 +495,28 @@ static bool
 decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule)
 {
-	uint32_t at, first, op, trailing, unit_bits, word;
+	smlm_operands_t o;
+	uint32_t at, trailing, unit_bits;
 
 	*decoded = (smlm_decoded_t){ .prefixed = false };
-	if (pc >= end) {
+	if (pc >= end || smlm_word_at(code->code, pc) >= end) {
 		*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
 		return (false);
 	}
 
 	/*
-	 * A prefix and the instruction word after it are one instruction
-	 * that starts at the prefix; its nibbles are the high nibbles of the
-	 * operands.  The word after a prefix is an instruction word, so a
+	 * The operands and the position of the instruction word are the ones
+	 * the interpreter's steps use, read by the same reader (load.h).  It
+	 * reads the units at pc and at the instruction word, both below end
+	 * as checked above.  The instruction ends where a step moves the PC
+	 * past it.  The word after a prefix is an instruction word, so a
 	 * second prefix there is an undefined opcode.
 	 */
-	at = pc;
-	first = smlm_code_unit_at(code->code, pc);
-	if (smlm_unit_field(first, SMLM_ISA_WORD_FIELD_OP) ==
-	    SMLM_ISA_WIDE_PREFIX) {
-		if (end - pc < 2) {
-			*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
-			return (false);
-		}
-		decoded->prefixed = true;
-		decoded->prefix_a = smlm_unit_field(first,
-		    SMLM_ISA_WORD_FIELD_A);
-		decoded->prefix_b = smlm_unit_field(first,
-		    SMLM_ISA_WORD_FIELD_B);
-		at = pc + 1;
-	}
-
-	word = smlm_code_unit_at(code->code, at);
-	op = smlm_unit_field(word, SMLM_ISA_WORD_FIELD_OP);
-	if (op > UINT8_MAX ||
-	    !smlm_isa_opcode_lookup((uint8_t)op, &decoded->opcode) ||
+	smlm_operands_at(code->code, pc, &o);
+	at = o.word_at;
+	decoded->prefixed = at != pc;
+	if (o.op > UINT8_MAX ||
+	    !smlm_isa_opcode_lookup((uint8_t)o.op, &decoded->opcode) ||
 	    !smlm_isa_form_lookup(decoded->opcode.form, &decoded->form)) {
 		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
 		return (false);
@@ -542,14 +528,9 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	}
 
 	decoded->instr.op = (smlm_isa_opcode_t)decoded->opcode.number;
-	decoded->instr.a = decoded->prefix_a <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_A);
-	decoded->instr.b = decoded->prefix_b <<
-	    smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B) |
-	    smlm_unit_field(word, SMLM_ISA_WORD_FIELD_B);
-	decoded->instr.units = smlm_code_units(decoded->form.units +
-	    (decoded->prefixed ? 1u : 0u));
+	decoded->instr.a = o.a;
+	decoded->instr.b = o.b;
+	decoded->instr.units = smlm_code_units(at - pc + decoded->form.units);
 
 	unit_bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
 	switch (decoded->form.trailing) {
@@ -592,11 +573,13 @@ operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
 
 	/*
 	 * An instruction carries a prefix exactly when one of its operands
-	 * is above what its field holds alone, so a prefix's two nibbles are
-	 * never both zero.
+	 * is above what its field holds alone.  The rule of spec/isa says a
+	 * prefix's two nibbles are never both zero; the high bits of A and B
+	 * are those nibbles, so it is judged on the operands the steps use.
 	 */
-	if (decoded->prefixed && decoded->prefix_a == 0 &&
-	    decoded->prefix_b == 0)
+	if (decoded->prefixed &&
+	    (instr->a >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A)) == 0 &&
+	    (instr->b >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B)) == 0)
 		breaches |= breach(SMLM_ISA_REASON_REDUNDANT_PREFIX);
 
 	/* An operand the form does not use is zero, prefix nibble included. */
