@@ -49,5 +49,10 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     restart clock; retirement decided at detachment; halt as one change with mandatory tranches
     (1 plus slots visited, at most 9). It edited section 11's Mandatory tranche and Send, receive,
     spawn rows; the G2 revision reconciles them.
+    Round-3 review records:reviews/2026-12-16-gpt-6.3-astra-g6-round3.md@20ae2ec: another draft; the
+    architecture is substantially settled; one critical (a lower bound on flat representations for
+    the span proof), seven high (codec leaving a boxed run, request lifetimes at G7b, startup and
+    the scheduler, timer ties, the mandatory formula, overlapping prices). A fourth revision is
+    under way.
     """).
 }
