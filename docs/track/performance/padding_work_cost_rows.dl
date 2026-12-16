@@ -7,5 +7,7 @@ item(id: :padding_work_cost_rows, title: "The cost profile has no rows for paddi
     The design row is added by the revised G2; spec/isa rows remain for M7.5.
     Third G9 revision: chunks counted in bits (at most 512 from the first bit); section 11's bulk row
     to be reworded (sent to the G2 revision); the cost floor measured at the worst alignment.
+    Section 11's bulk row now counts 512-bit chunks (2 for empty, 10 for full); the floor is measured
+    at the worst alignment.
     """).
 }

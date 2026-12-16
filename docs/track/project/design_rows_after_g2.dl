@@ -5,5 +5,7 @@ item(id: :design_rows_after_g2, title: "Section 18's fuel-partition invariance a
     The revised G2 restates partition independence as a common prefix by fuel spent; section 18's
     row and Appendix A's N12 and N13 still say the earlier form. Reword when the owner accepts the
     note.
+    Third revision: section 18 rows also name GrantOnlyFences and the scale by 8, both gone; Appendix A
+    N12 and N13 say three service classes.
     """).
 }

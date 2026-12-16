@@ -13,5 +13,9 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     EnvOpportunity as the host obligation, 23 properties with a measure per eventuality and a
     witness row per liveness property, 26 broken configurations, four kinds of exported trace,
     and G6's cases Sched_churn and Sched_cleanup.
+    Third G2 revision: the scale by 8 is deleted; Pending and Decide; scripted witnesses with the
+    design's constants; count-down time; 29 properties, 14 passing and 33 broken configurations; a
+    pair module SchedPair.tla (2 properties, 2 broken configurations) replacing GrantOnlyFences; the
+    invariant HandOutStraight.
     """).
 }

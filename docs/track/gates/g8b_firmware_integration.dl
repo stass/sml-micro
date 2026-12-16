@@ -21,5 +21,7 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     From the revised G6: the two kinds of failure, C endpoints through the engine codec, enqueue
     stamping arrival with the 64-bit clock value.
     From the revised G2: the event's wire form, the post and take records, health on an idle engine.
+    From G2's third revision: a heartbeat in the wake time; loss count and clock out of range in
+    smlm_health; smlm_event_t's size against a trace record.
     """).
 }

@@ -42,5 +42,8 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     tests one load each; the run is derived once and a schedule applied to it (cut 6). Handed: H3
     plan wording to G3 and the plan, H4 section 7 to G9, M7 catalog to M2.4 and G8a. Declined: a
     bump-offset column (zero at every point of the slice).
+    From G2's third revision: the note's sentence that a pending cost never changes in every later
+    family is narrowed to the slice (receive refutes it). Also: a step that ends a process is the
+    last of its call.
     """).
 }

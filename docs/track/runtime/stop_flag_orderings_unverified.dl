@@ -1,0 +1,8 @@
+item(id: :stop_flag_orderings_unverified, title: "The stop flag's relaxed ordering rests on C11 as remembered", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    docs/gates/g2-engine-ports-scheduling.md claims relaxed atomic ordering suffices for the stop flag. That is from the C11
+    standard as remembered, not read at the source. M2.6 reads the text (pinned, cited) and
+    confirms or corrects the ordering.
+    """).
+}

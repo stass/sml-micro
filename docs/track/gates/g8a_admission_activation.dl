@@ -28,5 +28,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     From G1's round-2 fixes: entry_function_missing (renamed from function_id_out_of_range for the
     start); the catalog rule; where an app's admitted-code value lives and that it outlives its
     processes.
+    From G2's third revision: load refusals (a zero scope duration, a period of 2^62 or more), the
+    planning formula's inputs and wording, B and E, widths of build identifier and digest in a trace.
     """).
 }

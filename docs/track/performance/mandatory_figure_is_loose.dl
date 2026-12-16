@@ -1,0 +1,10 @@
+item(id: :mandatory_figure_is_loose, title: "G2's per-period mandatory-work figure may be loose", severity: :low) {
+  needs(on: :g6_messaging).
+  needs(on: :g7b_asynchronous_ownership).
+  tag(name: :hypothesis).
+  idea(name: :figure_from_process_lives, claim: "A per-period figure counted from process lives is tighter than docs/gates/g2-engine-ports-scheduling.md's T x 2 x (M + floor((C + Q) / m)) + H x (S + ceil(S / 8)), which counts every mark an app can pay to make; computing both once G6 and G7b fix T and m settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The figure bounds the mandatory work one capped app can cause per period.
+    """).
+}

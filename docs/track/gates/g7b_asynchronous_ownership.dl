@@ -43,5 +43,8 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     From G9's third revision: a contiguous scoped input view with no write or refill while lent, the
     consumed count at the closing commit, the bounded reassembly copy and its charge, which side
     compares ceil(k/8) <= B - L; section 20's G7b row lists the new obligations.
+    From G2's third revision: a scope lasts at least one tick (the opening step); a deadline set with
+    its first element in constant time; T and m for the mandatory figure; conformance cases for
+    device intakes.
     """).
 }

@@ -119,7 +119,7 @@ A program is first admitted or refused. An admitted program then gives one resul
 
 In every row `quantum − left` is the sum of the costs of the steps that the state has advanced by, the faulting step included. The fuel a process has spent is the sum over its calls and nothing else.
 
-A call returns three things: the result, the fuel needed when the result is out of fuel, and `left`. None can be derived from the others, and the caller reads all three. The fuel needed stays true for as long as the caller waits: the cost of the pending step of a ready process does not change until that step commits, in this slice and in every later family, so the engine can pay it in any later call (G2). The call family adds a fifth result, *returned* (G3), and the messaging gate adds a process that waits. Each keeps the rule of the listing: there is one pending step, and it runs only when its whole cost has been paid.
+A call returns three things: the result, the fuel needed when the result is out of fuel, and `left`. None can be derived from the others, and the caller reads all three. The fuel needed is true for the state the call returns. In this slice the cost of the pending step of a ready process does not change until that step commits, so the engine can pay it in any later call. A later family may price a step by state that changes while the process waits (the messaging gate's `receive`); there a cost holds only for the state it was asked in, and the engine asks again before it pays (G2). The call family adds a fifth result, *returned* (G3), and the messaging gate adds a process that waits. Each keeps the rule of the listing: there is one pending step, and it runs only when its whole cost has been paid.
 
 ### A finite run
 

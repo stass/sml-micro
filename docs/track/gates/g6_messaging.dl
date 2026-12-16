@@ -39,5 +39,10 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     From the revised G2: the note's Detachment and Who pays sentences name the observation as what
     ends an expired holder; section 11 makes it the paid Expire tranche. The cost of removing a
     region mark needs a row.
+    From G2's third revision (sent to the G6 revision): a halt changes the app's state and generation
+    only and its processes' ends are mandatory tranches (cost 1 plus slots visited, at most 8, stated
+    in section 11); the app-state test on every path into a process; an ended slot is ready from
+    detachment; an observation detaches nothing; the timer key; receive's cost may change while it
+    waits; NoSlot wording; the Mandatory tranche cost row.
     """).
 }

@@ -40,5 +40,6 @@ item(id: :g3_memory_abi_calls, title: "G3: memory ABI for calls and frames", sev
     From G1's round-2 fixes: the call-family admission rules land at M4.2 (G3's plan wording gives
     M4.7 the five rules); define which function functions_do_not_tile names; section 10's names a PC
     sentence; sections are read as bytes.
+    From G2's third revision: with G8a, host-independent reserved bytes in a trace.
     """).
 }

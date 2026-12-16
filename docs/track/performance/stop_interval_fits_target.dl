@@ -18,5 +18,7 @@ item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval m
     Revised G2: the bound is POLL x R + B + E, with B and E functions of apps and queues only, a
     measured bound; B1.3 measures per-app and per-queue figures and port calls. A 900-cycle step at
     R = 56 costs 17 fuel (the fuel study's section 7 says 16).
+    Third G2 revision: section 16 has a table of every uncharged operation and its bound; B1.3
+    measures them, including a bulk chunk at its worst bit alignment.
     """).
 }

@@ -5,5 +5,8 @@ item(id: :ring_tla_model, title: "A TLA+ model of the inbound ring's publication
     spec/tla/Ring.tla per docs/gates/g2-engine-ports-scheduling.md: the published index, released index and loss count with their
     writer, reader and memory orders; one producer at a time across cores; quiet at hand-off.
     Before M2.6.
+    Third G2 revision: wrapping indices (occupancy one unsigned subtraction modulo 2^32), FullExact,
+    NoReuse on what the engine still reads, a loss count that stops at 2^32 - 1, the alarm in quiet;
+    seven broken configurations.
     """).
 }
