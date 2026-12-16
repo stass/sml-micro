@@ -10,5 +10,7 @@ item(id: :telemetry_need_per_extent, title: "The telemetry fixture counts Need p
     32..47); it needs pairs of prefix length and known extent, (0, 48) and (32, 72). Change the
     fixture and its test once the owner accepts the note.
     The expectation and the reference parser in test_bytes.rb change together.
+    Third G9 revision: the telemetry layout is split per byte; the per-bit split uses the bits form
+    (body:bits(8 * n max 4096)); pairs (0, 48) and (32, 72) hold for both.
     """).
 }

@@ -4,5 +4,8 @@ item(id: :view_invariants_unstated_in_section_6, title: "Section 6 does not stat
   body(text: """
     A view lies inside its owner, and a bytes value lies on its owner's byte boundaries. G9 relies
     on both (docs/gates/g9-binary-data-writers.md); G4 states them where section 6 defines views.
+    Third G9 revision: section 7 states both view invariants itself; G4 keeps the owner function for
+    real objects and the limit on section 6's sentence that a builder's object is complete from the
+    start; M7.3 carries the cases.
     """).
 }

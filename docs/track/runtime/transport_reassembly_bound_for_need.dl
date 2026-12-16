@@ -4,5 +4,7 @@ item(id: :transport_reassembly_bound_for_need, title: "A transport must bound re
     A parser's Need can name billions of bits (docs/gates/g9-binary-data-writers.md). The transport compares it with a declared
     longest frame before reserving or waiting, and discards or resynchronizes within a bound;
     repeated parsing is charged to the receiving app.
+    Third G9 revision: the comparison is on totals, ceil(k/8) <= B - L, computed in that form; G7b
+    decides which side compares.
     """).
 }

@@ -5,5 +5,7 @@ item(id: :two_span_parse_test_home, title: "The two-span parse test has no home 
     M9b, so the test has no place to live yet. File it with the first item that builds the
     cursor.
     It also covers commit and refill while a view is held (transport_view_lifetime_across_commit).
+    Third G9 revision: no pattern takes spans; the test is the transport's two-piece delivery at every
+    byte split.
     """).
 }

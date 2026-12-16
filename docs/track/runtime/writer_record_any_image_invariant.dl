@@ -12,5 +12,8 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     G4 and M7.5.
     From G3's round-2 fixes: a writer's close takes no length from the callback; it checks a tag, and
     an invalid tag faults and submits nothing.
+    Third G9 revision: four statements, adding authority (a writer value resolves, for the executing
+    process, only to the record of a scope it holds open), the unreadable value under construction
+    and the commit step; negative cases named; for G4, G7b and M7.5.
     """).
 }

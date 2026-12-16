@@ -5,5 +5,7 @@ item(id: :padding_work_cost_rows, title: "The cost profile has no rows for paddi
     G9 runs padding scans and zero fills in charged chunks of at most 64 bytes (docs/gates/g9-binary-data-writers.md); section
     11's cost profile names only bulk movement. G2 and M7.5 add the rows.
     The design row is added by the revised G2; spec/isa rows remain for M7.5.
+    Third G9 revision: chunks counted in bits (at most 512 from the first bit); section 11's bulk row
+    to be reworded (sent to the G2 revision); the cost floor measured at the worst alignment.
     """).
 }

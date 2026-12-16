@@ -4,5 +4,8 @@ item(id: :plan_wording_after_g9, title: "The plan's G9 row and M7 items name les
   body(text: """
     Reword the G9 row and M7.1, M7.4, M7.5 and M7.7 after the owner accepts docs/gates/g9-binary-data-writers.md: the legal term
     and format table, the work bound per step, the writer invariants, the view tests.
+    Third revision adds: the subject rule and due field (M7.1), the per-load storage test (M7.3),
+    chunks in bits (M7.4, M7.5), the commit step and writer authority (M7.5), no storage-sharing
+    bits-to-bytes conversion (M7.6).
     """).
 }

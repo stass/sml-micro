@@ -30,5 +30,8 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     and gives nothing for stack words, interior offsets, storage beyond the free or bump offset, or
     ineligible targets; scoped instructions do not allocate; the loan descriptor fits the 52 bytes
     section 19's walkthrough leaves.
+    From G9's third revision: the owner function for real objects and loans; section 6's builder
+    sentence limited (nothing reads a value under construction before its last phase); the writer
+    representation and fault kinds; section 20's G4 row lists the new obligations.
     """).
 }

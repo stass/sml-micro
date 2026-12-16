@@ -1,0 +1,8 @@
+item(id: :remainder_of_minimum_by_minus_one_unstated, title: "Section 4 does not say what the signed minimum mod -1 is", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    docs/gates/g9-binary-data-writers.md fixes it for sizes in section 7 (minimum mod -1 is 0; minimum div -1 overflows; mod
+    floors). Section 4 Numbers should state it for every expression, so the evaluator and the
+    interpreter agree.
+    """).
+}

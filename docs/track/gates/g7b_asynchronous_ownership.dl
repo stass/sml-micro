@@ -40,5 +40,8 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     each with the process ended at both added boundaries; validity of callback results and the fault
     per import, tested at zero, exact limit, over limit and malformed; the mark-removal bound counts
     process lifetimes.
+    From G9's third revision: a contiguous scoped input view with no write or refill while lent, the
+    consumed count at the closing commit, the bounded reassembly copy and its charge, which side
+    compares ceil(k/8) <= B - L; section 20's G7b row lists the new obligations.
     """).
 }
