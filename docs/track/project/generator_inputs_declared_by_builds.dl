@@ -1,0 +1,12 @@
+item(id: :generator_inputs_declared_by_builds, title: "The builds, not the generator, declare what tools/gen/gen.rb reads", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/CMakeLists.txt globs every .dl under spec/ and every file under tools/gen and
+    tools/strata/lib as the inputs of the C tables; compiler/lib/tables/dune declares the same
+    roots. Both over-cover what gen.rb reads today, but an input outside those roots would be
+    missed by CMake silently (dune fails, since the file is absent from its build tree). With the
+    Unix Makefiles generator (make uses Ninja) a spec edit that leaves the headers unchanged
+    reruns gen.rb on every later build, since Make has no restat.
+    """).
+  idea(name: :generator_depfile, claim: "gen.rb writing a depfile of the files it read (the specification paths and $LOADED_FEATURES under the root) for CMake's DEPFILE, and a test_gen.rb case asserting that everything it loads lies under the roots dune declares, removes both hand-written lists; settled by a spec edit outside today's roots being noticed by both builds", verdict: :untested, evidence: "").
+}

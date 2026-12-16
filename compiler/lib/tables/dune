@@ -1,0 +1,33 @@
+; The instruction and image tables (Isa, Image and their type-only
+; interfaces), generated from spec/isa and spec/image by tools/gen/gen.rb.
+; The generator owns the directory it writes and deletes any other file in
+; it, so the rule runs it into a scratch directory in its sandbox and copies
+; the modules out; the targets and the copy name the files gen.rb ocaml
+; writes, so a module it adds stays unused until listed here.  The rule reruns when any specification, the generator or
+; the Strata library changes; what uses a module recompiles only when its
+; text changed.
+
+(library
+ (name tables)
+ (wrapped false)
+ (modules_without_implementation isa_types image_types))
+
+(rule
+ (targets isa_types.mli isa.mli isa.ml image_types.mli image.mli image.ml)
+ (deps
+  (glob_files_rec %{workspace_root}/spec/*.dl)
+  (source_tree %{workspace_root}/tools/gen)
+  (source_tree %{workspace_root}/tools/strata/lib)
+  (sandbox always))
+ (action
+  (progn
+   (run %{env:RUBY=ruby} %{workspace_root}/tools/gen/gen.rb ocaml gen)
+   (run
+    cp
+    gen/isa_types.mli
+    gen/isa.mli
+    gen/isa.ml
+    gen/image_types.mli
+    gen/image.mli
+    gen/image.ml
+    .))))

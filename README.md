@@ -35,7 +35,9 @@ Nothing is usable yet.
 A build from a checkout needs a C toolchain, CMake, Ninja, OCaml 5 with
 dune, and Ruby 3.2 or later. The protocol models also need a JVM and the
 TLA+ tools (`TLA_TOOLS_JAR` names the jar). Build output goes outside the
-source tree, to `../microml-build` unless `BUILD=` says otherwise.
+source tree, to `../microml-build` unless `BUILD=` says otherwise. The
+runtime and compiler builds each generate their instruction and image
+tables from `spec/` with Ruby (`RUBY=` names another interpreter).
 
 The compiler builds with dune and the OCaml packages of an opam switch
 (Menhir, Alcotest, QCheck). Load the switch's environment before running

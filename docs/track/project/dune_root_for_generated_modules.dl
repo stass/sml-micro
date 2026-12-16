@@ -1,5 +1,6 @@
 item(id: :dune_root_for_generated_modules, title: "Where the dune root sits so generated OCaml modules rebuild on spec change", severity: :medium) {
   tag(name: :tooling).
+  closed(as: :done, note: "Option (a): dune-project and the flag-set env stanza at the repository root, (dirs compiler spec tools), (data_only_dirs spec), make runs dune with --root .; compiler/lib/tables generates Isa and Image from every .dl under spec/, tools/gen and tools/strata/lib.").
   body(text: """
     The compiler's dune project has its root at compiler/ (make check C=compiler runs dune with
     --root compiler). The OCaml modules generated from spec/isa and spec/image read files outside

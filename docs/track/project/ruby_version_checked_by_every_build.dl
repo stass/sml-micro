@@ -1,0 +1,15 @@
+item(id: :ruby_version_checked_by_every_build, title: "Only the runtime's CMake build checks for Ruby 3.2", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    CLAUDE.md asks the build to check each tool's minimum version. runtime/CMakeLists.txt checks
+    Ruby >= 3.2 at configure; the compiler build (compiler/lib/tables/dune runs tools/gen/gen.rb),
+    make check C=gen, make spec and tools/track run Ruby unchecked. On macOS the ruby first on PATH
+    can be the system's 2.6 (Homebrew's Ruby is keg-only), and gen.rb then stops with
+    "gen.rb:73: syntax error, unexpected ')'" instead of naming the version to install. A guard
+    inside gen.rb cannot run: Ruby parses the whole file first. Options: (a) one guard file in
+    syntax old Rubies parse, which every Ruby entry point loads first (gen.rb, the spec tests,
+    tools/track; the CMake check then runs it too); (b) a Makefile prerequisite that checks
+    $(RUBY) once for every target that runs Ruby, leaving direct dune or cmake use unchecked.
+    Recommendation: (a), so the minimum is stated in one place.
+    """).
+}

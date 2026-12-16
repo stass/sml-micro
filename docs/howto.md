@@ -11,20 +11,30 @@ M0 in progress (repo + skeletons). Today:
   `BUILD` (default `../microml-build`). New component -> own
   `check-<component>` target + its suites in `GATE`.
 * `docs/brief-template.md`: brief form for every item handed over.
-* `compiler/`: dune project (root `--root compiler`); root `dune` = the one
-  flag set (env stanza). `bin/cli.ml` = pure argv -> answer (exit status,
-  stderr), its table = every `smlmc` subcommand + plan item providing it
-  (stubs exit 2); `bin/smlmc.ml` = executable edge; `test/test_cli.ml` =
-  Alcotest + QCheck (fixed seed); `test/smlmc.t` = cram golden of binary
-  (stderr, exit status). `lib/{syntax,...}` dirs arrive w/ their
-  first module.
+* `dune-project` + `dune` at repo root (`--root .`): one dune project so
+  rules read `spec/` + `tools/`; `(dirs compiler spec tools)` (allow-list:
+  keeps `runtime/` + in-tree build dirs out), `spec/` data only; root
+  `dune` = the one flag set (env stanza).
+* `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image` (+
+  `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
+  sandbox scratch dir, copies modules out. `bin/cli.ml` = pure argv ->
+  answer (exit status, stderr), its table = every `smlmc` subcommand +
+  plan item providing it (stubs exit 2); `bin/smlmc.ml` = executable edge;
+  `test/test_cli.ml` = Alcotest + QCheck (fixed seed); `test/test_isa.ml`
+  = opcode lookup via `Isa`; `test/smlmc.t` = cram golden of binary
+  (stderr, exit status). `lib/{syntax,...}` dirs arrive w/ their first
+  module.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; calls w/ `smlm_err` return
   `SMLM_ERR_UNSUPPORTED`, the rest undefined); `cmake/warnings.cmake` =
-  the warning set (c-style "Compiler warnings"); `test/` hosted:
-  `unit.{h,c}` runner, each `test_*.c` = one executable + CTest test
-  (globbed), `header_alone.c` (header compiles alone, RT flags),
+  the warning set (c-style "Compiler warnings"); `CMakeLists.txt` runs
+  `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;
+  interface lib `smlm_tables` carries include dir + dependency; Ruby
+  required for every build); `test/` hosted: `unit.{h,c}` runner, each
+  `test_*.c` = one executable + CTest test (globbed; `test_isa.c` =
+  opcode lookup via `smlm_isa.h`), `header_alone.c` (header compiles
+  alone, RT flags),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests).
@@ -55,8 +65,8 @@ M0 in progress (repo + skeletons). Today:
   enumerations, layouts; columns + types from declarations); `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
-  runs outputs vs model. Outputs `$(BUILD)/gen/{c,ocaml}`, never
-  committed.
+  runs outputs vs model. Outputs only in build trees (RT + compiler
+  builds run it themselves), never committed.
 
 ## Commands
 
@@ -72,20 +82,22 @@ Run from repo root.
 * Models: `spec/tla/run.sh [filter]`; `TLA_NO_CACHE=1` reruns all; logs
   under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
   macOS Toolbox path).
-* Compiler: `make check C=compiler` = `dune build --root compiler
+* Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
-  `$BUILD/compiler/default/bin/smlmc.exe`. Needs opam env: `eval $(opam
-  env)` first, or `DUNE='opam exec -- dune'`.
+  `$BUILD/compiler/default/compiler/bin/smlmc.exe`; generated modules
+  `$BUILD/compiler/default/compiler/lib/tables/`. Needs opam env: `eval
+  $(opam env)` first, or `DUNE='opam exec -- dune'`.
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
   + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make
   check-runtime-plain`; one case: `DIR/runtime/plain/test/test_interface
-  CASE`; other compiler: `CC=gcc-16` on a fresh build dir.
-* Generated tables: `make gen` (runs every time, rewrites only changed
-  files); direct `ruby tools/gen/gen.rb c|ocaml DIR` (DIR owned, marked
-  by its `.gitignore`: other files deleted; refuses a non-empty DIR w/o
-  the mark). Tests: `make
-  check C=gen` (needs `cc`, `ocamlopt`; scratch in `$(BUILD)/tmp`).
+  CASE`; other compiler: `CC=gcc-16` on a fresh build dir; generated
+  headers `DIR/runtime/<build>/gen/c/`.
+* Generated tables: each build regenerates its own on spec, generator or
+  Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR
+  owned, marked by its `.gitignore`: other files deleted; refuses a
+  non-empty DIR w/o the mark). Tests: `make check C=gen` (needs `cc`,
+  `ocamlopt`; scratch in `$(BUILD)/tmp`).
 * Tracker: `tools/track`, `--all`, `--tag NAME`, `ID`.
 * External review: CLAUDE.md "External review" command; background,
   `< /dev/null`, log outside tree; ~15-40 min at `max`.
@@ -115,8 +127,14 @@ Run from repo root.
 * `codex exec` in background w/o `< /dev/null` waits on stdin forever.
 * `dune` on PATH w/o opam env = Homebrew's; sees not all opam packages
   (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
-* `dune` w/o `--build-dir` writes `compiler/_build` in tree (ignored, but
-  wrong place): go through `make check C=compiler`.
+* `dune` w/o `--build-dir` writes `_build` in tree (ignored, but wrong
+  place); w/o `--root .` it picks the outermost `dune-project` above the
+  cwd (an agent worktree under `.claude/worktrees/` = main checkout's;
+  likely editor tooling too): go through `make check C=compiler`.
+* dune reruns the table rule on content change only (`touch` of a spec
+  does nothing); CMake/Ninja on mtime (`touch` reruns `gen.rb`, restat
+  then recompiles nothing). A spec error from the dune rule names the
+  copy under `$BUILD/compiler/default/spec/`: edit `spec/`.
 * Symbol checks on Mach-O: `nm` letters lie (zero-init global = `S`,
   same as const tables); read sections from `objdump -t`. Columns shared
   by GNU (ELF) + LLVM (ELF, Mach-O) objdump; GNU objdump on Mach-O

@@ -20,12 +20,11 @@ GATE = spec check-gen check-compiler check-runtime
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
-RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	'-DSMLM_RUBY:STRING=$(RUBY)'
+RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 
 .DELETE_ON_ERROR:
-.PHONY: help check spec spec-deep gen check-gen gate soak board \
+.PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%)
 
 help:
@@ -35,7 +34,6 @@ help:
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator)'
 	@echo 'make spec                  every specification and model'
-	@echo 'make gen                   the C and OCaml tables, in $(GEN)'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
 	@echo 'make soak                  long random and fuzz runs'
@@ -66,27 +64,20 @@ check-tla:
 check-tla/%:
 	spec/tla/run.sh '$*'
 
-# Generated sources.  tools/gen/gen.rb renders the tables of spec/isa and
-# spec/image for one language into $(GEN)/<language>, a directory it owns.
-# It runs every time (a fraction of a second) and rewrites only files whose
-# text changed, so what builds on them rebuilds only on a real change.  The
-# tests compile and run what it renders.
-GEN = $(BUILD)/gen
-
-gen:
-	$(RUBY) tools/gen/gen.rb c '$(GEN)/c'
-	$(RUBY) tools/gen/gen.rb ocaml '$(GEN)/ocaml'
-
+# The table generator, tools/gen/gen.rb.  Each build runs it into its own
+# build tree (runtime/CMakeLists.txt, compiler/lib/tables/dune); its tests
+# compile and run what it renders.
 check-gen:
 	mkdir -p '$(BUILD)/tmp'
 	TMPDIR='$(BUILD)/tmp' $(RUBY) -I tools/strata/lib tools/gen/test_gen.rb
 
-# The compiler (compiler/, a dune project): builds everything and runs its
-# tests, with the build under $(BUILD)/compiler.
+# The compiler (compiler/, in the dune project at the repository root, which
+# also reads spec/ and tools/ to generate its tables): builds everything and
+# runs its tests, with the build under $(BUILD)/compiler.
 check-compiler:
 	mkdir -p '$(abspath $(BUILD))'
-	$(DUNE) build --root compiler --build-dir '$(abspath $(BUILD))/compiler' \
-	  @default @runtest
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' @default @runtest
 
 gate: $(GATE)
 
@@ -94,7 +85,7 @@ check-runtime: $(RUNTIME_BUILDS:%=check-runtime-%)
 
 $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/$*' -G Ninja \
-	    -DSMLM_HOST_TESTS=ON $(RUNTIME_FLAGS_$*)
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_$*)
 	$(CMAKE) --build '$(BUILD)/runtime/$*'
 	$(CTEST) --test-dir '$(BUILD)/runtime/$*' --output-on-failure \
 	    --no-tests=error --timeout 120

@@ -1,0 +1,16 @@
+; The dune project spans the repository so that rules can read the
+; specifications and the generator (compiler/lib/tables).  dune looks only
+; in the directories listed, so the runtime and any build directory placed
+; in the tree stay out of it; spec/ is data only.
+
+(dirs compiler spec tools)
+
+(data_only_dirs spec)
+
+; The one flag set for every OCaml file of the compiler, in every profile.
+; No stanza below adds to it or takes from it.
+
+(env
+ (_
+  (flags
+   (-w @a-40-42-58 -strict-sequence -strict-formats -short-paths -g))))

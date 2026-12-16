@@ -1,7 +1,0 @@
-; The one flag set for every OCaml file of the compiler, in every profile.
-; No stanza below adds to it or takes from it.
-
-(env
- (_
-  (flags
-   (-w @a-40-42-58 -strict-sequence -strict-formats -short-paths -g))))

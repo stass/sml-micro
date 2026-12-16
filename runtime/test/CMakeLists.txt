@@ -42,7 +42,7 @@ file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
 	add_executable(${name} ${source})
-	target_link_libraries(${name} PRIVATE smlm_unit smlmicro)
+	target_link_libraries(${name} PRIVATE smlm_unit smlmicro smlm_tables)
 	add_test(NAME ${name} COMMAND ${name})
 	if(SMLM_SANITIZE)
 		set_tests_properties(${name} PROPERTIES
@@ -53,13 +53,6 @@ endforeach()
 # The link rules hold for the runtime as it ships; sanitizer instrumentation
 # adds writable data of its own, so they are checked on the plain build.
 if(NOT SMLM_SANITIZE)
-	find_program(SMLM_RUBY ruby REQUIRED)
-	execute_process(COMMAND ${SMLM_RUBY} -e
-	    "exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new('3.2'))"
-	    RESULT_VARIABLE ruby_too_old)
-	if(ruby_too_old)
-		message(FATAL_ERROR "${SMLM_RUBY}: the link check needs Ruby 3.2 or later")
-	endif()
 	if(NOT CMAKE_OBJDUMP)
 		message(FATAL_ERROR "the link check needs objdump; CMake found none")
 	endif()
