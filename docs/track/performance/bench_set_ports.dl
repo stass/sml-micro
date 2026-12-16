@@ -1,0 +1,26 @@
+item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", severity: :medium) {
+  serves(criterion: "release targets hold").
+  body(text: """
+    Design section 16 ("Benchmark set") and bench/README.md (the list) fix five tiers: Are We
+    Fast Yet; binary-trees and Splay; SML/NJ and MLton programs; Octane application workloads and
+    a ui workload of our own; SMLMicro workloads (the protocol table, processes, wire formats).
+    Each member lands in bench/<name>/ as an SMLMicro program, a C version and an ORIGIN.md, once
+    the milestone of its status column brings the features it needs. Sources were read on
+    16 December 2026; archives, hashes and reading notes are in
+    /Volumes/Optaine/smlmicro-refs/benchmarks/NOTES.md (design appendix C, P1 to P7, holds the
+    pins and hashes).
+    Open decision, technical (consult, not the owner): the C baseline of pingpong, cml-sieve and
+    ring. WebAssembly interpreters run one thread; the recommendation is a single-threaded C
+    program in which each process is a state machine with a queue of copied messages, run to
+    completion in turn, doing the same copies and handoffs as the SMLMicro program.
+    Gaps of the 0.1 language the set shows, as notes for readers of results, not language work:
+    no exceptions (Boyer, Knuth-Bendix, Json return option or result); no reference identity or
+    polymorphic equality (DeltaBlue, Havlak, Life use ids or written-out equality); heap objects of
+    at most 256 payload words (Havlak, Sieve, NavierStokes, inflate place large arrays in
+    regions); floating point (CD, Mandelbrot, NBody, Splay, twenty-four, Crypto, RayTrace,
+    NavierStokes) waits for its design revision and implementation. twenty-four divides reals
+    and relies on a zero divisor giving infinity (SML/NJ twenty-four.sml line 37): the float
+    design decides whether real division by zero is IEEE infinity or a fault; if a fault, the
+    port tests the divisor first and the C version does the same.
+    """).
+}

@@ -72,6 +72,33 @@ The simulator, the host test suites and programs run on a development host are u
 
 A host number is never a stand-in for a board number. The cost floor, R, `POLL`, the stop bound and the speed target below rest on the E8 alone, and no host result is quoted as evidence for them. A change made for speed, such as a dispatch default, a placement or a helper, is measured on the board and on each host platform, and when it slows one to speed the other its record states both numbers, before and after; neither is traded away without them.
 
+## Benchmark set
+
+Goal 6 is judged on programs that other language implementations also run, so that a result says how SMLMicro compares with them and not only with itself. The benchmark set is standard benchmarks plus the workloads of the protocol table above. [`bench/README.md`](../../bench/README.md) is the one list: each program's source, pinned revision, license, the features it needs, its status and the origin of its C version.
+
+A program belongs to the set when it is:
+
+- **standard**: from a published suite that several language implementations run, Are We Fast Yet [P1], Octane [P2], the SML/NJ suite [P3], MLton's programs [P4] or the Benchmarks Game [P5]. A program of our own enters only for a property that no suite measures;
+- **needed**: it measures dispatch, calls, allocation and collection, pattern matching, closures, byte and bit work or message passing in a way no other member already does;
+- **expressible**: the 0.1 language runs it, now or after a named feature, in a port that keeps its algorithm;
+- **comparable**: a C version exists or can be written faithfully under the suite's rules, and it builds for WebAssembly: one thread, no exceptions, memory from `malloc` and `free` only;
+- **small enough**: at some problem size it fits an E8 app's reservation and still does the benchmark's work, and it runs on hosts;
+- **licensed**: its source's license permits a derived port in this repository.
+
+The set has five tiers, each for what the others do not measure:
+
+1. **Are We Fast Yet**, the cross-language core. The suite fixes one program shape for every language, objects with fields, polymorphic calls, closures, fixed arrays and strings, so a result compares across implementations [P1].
+2. **Allocation and collection**: binary-trees and Splay. A long-lived structure beside short-lived churn, and a large tree changed in place, are retention patterns that load the collector and expose its longest step.
+3. **ML style**: programs from the SML/NJ and MLton suites, built on datatypes, pattern matching, higher-order functions and closures, the constructs SMLMicro is built around and that the object core of tier 1 leaves out.
+4. **Application workloads**: larger programs from Octane, and a user-interface workload of our own, because no suite measures a microcontroller user interface written in the language under test.
+5. **SMLMicro workloads**: the protocol table's workloads, processes and messages, and wire formats, which no outside suite measures.
+
+A member waits for the language feature it needs: floating point, regions for arrays above the heap object cap (section 6), bit syntax, or processes. It is never replaced by a variant that avoids the feature. Every floating-point member of the set is double precision.
+
+The SMLMicro program and the C version are ports of one source program: the same algorithm, the same shape of data, the same input bytes and the same check, under the suite's own porting rules. For tier 1 those are Are We Fast Yet's core-language rules and the memory rules of its C++ port; for binary-trees, the Benchmarks Game's rule of one allocation per node. The equivalence rule of the benchmark protocol applies. Each port uses its own language's idiomatic form of an abstraction, as Are We Fast Yet asks: a polymorphic method is a datatype and a match in SMLMicro and a function table in C. Where the 0.1 language lacks a construct the source uses (exceptions, reference identity, polymorphic equality, heap objects above 256 payload words), the port uses the replacement the language gives (a `result`, an integer id, a written-out equality, a region), and the C version does the same work. A C version from the suite is used when it follows the same algorithm and builds for WebAssembly; otherwise one is written. On the E8 a member runs at a problem size that fits its app; the suite's check value at that size is checked where the suite has one, and otherwise the reference evaluator, the compiled program and the C version must agree on the output checksum.
+
+The set runs on the E8 and on hosts, because host performance matters in its own right. On both, the baselines are those of the benchmark protocol: native C, wasm3 and WAMR's interpreters, with WAMR's ahead-of-time mode as the reference. On hosts the suites' own ports, such as Are We Fast Yet's Lua port and the SML programs under MLton and SML/NJ, may be reported as context, never as targets. Host and board numbers are not compared with each other. Every member that the release's language runs is in the release's measurement report, and a member that loses to a baseline is reported with the leg that loses, as for the speed target below. A run that faults or fails its check is reported as failed and gives no time.
+
 ## Release gates and targets
 
 Release 0.1 must pass: byte-for-byte differential tests; constant frame use over a million tail calls; zero heap allocation on the designated receive path; no leaked grant or block after repeated restarts; bounded metadata; correct accounting under every interruption point; every formal specification of section 18 passing, with the implementation tests derived from it; the reference driver run of section 13 on the board; a watchdog recovery driven by the health interface; and a crash record decoded off the target after a forced fault.

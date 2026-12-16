@@ -50,6 +50,18 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 
 Experiments the literature suggests, all later work: compare explicit regions, automatic placement and heap-only placement on identical event streams; compare full-width slots with tagged immediates and packed datatypes, counting descriptors and maps in the size; compare fuel-only, clock-only and combined stopping on a branch loop, a memory-bound copy and a cache-cold import; drive heap survival past 75% to find where a nonmoving allocator beats the second semispace.
 
+## Benchmark suites
+
+The sources of the benchmark set (section 16); [`bench/README.md`](../../bench/README.md) lists the programs taken from each. Each was read on 16 December 2026 at the revision given.
+
+- **P1** · [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet), and Marr, Daloze, Mössenböck · Cross-Language Compiler Benchmarking: Are We Fast Yet?, DLS 2016, [doi:10.1145/2989225.2989232](https://doi.org/10.1145/2989225.2989232). Fourteen benchmarks under one set of porting rules (`docs/core-language.md`, `docs/guidelines.md`); ports to C++, C#, Java, JavaScript, Lua, Python, Ruby, Smalltalk dialects and Crystal, none to C. Licensed per file: MIT, Apache-2.0 and BSD-3-Clause; Richards and DeltaBlue refer to Mario Wolczko's terms. Read at commit `8443f811988b9d8774c5c164abb939cf4a8135b6` (archive SHA-256 `e6f056068458a93338e72cb43ca1d869a8a12e9c6c4432186f1de96a52b8853f`).
+- **P2** · [Octane 2.0](https://github.com/chromium/octane), retired by its authors in 2017. BSD-3-Clause for the repository; `deltablue.js` and `pdfjs.js` are GPL-2.0 or later, `gbemu` GPL-2.0. Read at commit `570ad1ccfe86e3eecba0636c8f932ac08edec517` (archive SHA-256 `c355dd9a37df421826f3d8028d89e8c8b58faa12a49da88fa2641788f9482fe7`).
+- **P3** · [SML/NJ benchmark suite](https://github.com/smlnj/benchmarks) · BSD-3-Clause. Includes the classic SML/NJ programs and CML message-passing programs. Read at commit `29ccea598f40f0fbe916457fc512cdb7e9fb0e47` (archive SHA-256 `755d23aa01de907e60cc955f505d001000499012dad17e5036cd10b3f672ca07`).
+- **P4** · [MLton benchmark programs](https://github.com/MLton/mlton/tree/4906345074e3d1c494c6772ca60a0acbcb31493e/benchmark/tests) · HPND. Read at that commit (archive SHA-256 `62c50ee509a0b122121ca1c7fb3b44ef90806a61695b652f8d0c2b7846f64f36`).
+- **P5** · [The Computer Language Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/) · revised BSD (license page SHA-256 `87645b8af7dd17b77fda7349eb9135716a5526b69bd5e52c44e6cdb493e3ce21`). The binary-trees rules (description page SHA-256 `7fff8bc4614ca1ecd42ad1d4e68838cabd5d0675ed8caf2895ba3c43ca9b15dd`) and the C program `binarytrees.gcc-1` (page SHA-256 `a1a9a49ebafe8799d078b738d9a12756c8078c28aaf737c06954e071835c9258`).
+- **P6** · [Martin Richards · Bench](https://www.cl.cam.ac.uk/~mr10/Bench.html). The origin of the Richards benchmark. Its [README](https://www.cl.cam.ac.uk/users/mr/Bench/README) (SHA-256 `edc36fa4ad7aeb459825bf9ca28ebb2bae8f16d3880a4301075562f505f4be07`), line 26, invites re-implementation in any language.
+- **P7** · [zlib `puff`](https://github.com/madler/zlib/tree/v1.3.1/contrib/puff) · zlib license. Mark Adler's reference inflate, version 2.3, the C version of the inflate benchmark. Read at tag v1.3.1 (`puff.c` SHA-256 `5b9d75aeb5baf3575415bc6ade3f2a02e50b6b971b3f8b4fda2b03543bc6e52f`, `puff.h` SHA-256 `969b7be2a930db0cdcb19b0e5b29ae6741f5a8f663b6dba6d647e12ec60cfa8e`).
+
 ## Platform
 
 - **H1** · [Arm Cortex-M55 Technical Reference Manual](https://documentation-service.arm.com/static/601287a94ccc190e5e6809e1). Check TCM, cache and memory features against the exact core revision and SoC.

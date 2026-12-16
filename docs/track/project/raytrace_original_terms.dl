@@ -1,0 +1,11 @@
+item(id: :raytrace_original_terms, title: "Check the terms of Octane RayTrace's original ray tracer before porting it", severity: :low) {
+  body(text: """
+    Octane's raytrace.js (commit 570ad1c) says the ray tracer is Adam Burmister's, "available in
+    its original form from http://labs.flog.nz.co/raytracer/", modified slightly by Google. The
+    file states no license for the ray tracer itself; only the bundled Prototype library part is
+    "MIT-style", and the repository's LICENSE is the V8 authors' BSD-3-Clause. Before the
+    RayTrace port of the benchmark set (bench/README.md, tier 4) starts, read the original's
+    terms at a pinned copy. If they are not permissive, ask the owner, or replace RayTrace with
+    the SML/NJ suite's BSD-3-Clause ray tracer (programs/ray).
+    """).
+}

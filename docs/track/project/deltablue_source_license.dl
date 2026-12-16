@@ -1,0 +1,25 @@
+item(id: :deltablue_source_license, title: "Choose a source for the DeltaBlue benchmark whose license permits a port", severity: :low) {
+  tag(name: :question).
+  asks(question: "DeltaBlue: port the SML/NJ suite's BSD-3-Clause SML version (recommended), write SMLMicro and C from the 1990 paper alone, or drop DeltaBlue from the set?").
+  body(text: """
+    The owner asked for DeltaBlue in the benchmark set (bench/README.md, tier 1). No available
+    text of it has a verified permissive license:
+    - Are We Fast Yet's version (commit 8443f81) says it derives from Mario Wolczko's Java and
+      Smalltalk versions and points to his terms on an archived Sun Labs page. That page shows
+      only US export-control terms behind an AGREE button; wolczko.com says downloading his zips
+      means accepting them. Nothing was accepted, so the copyright terms are unread.
+    - Octane's deltablue.js (commit 570ad1c) carries "Copyright 1996 John Maloney and Mario
+      Wolczko" under GPL-2.0 or later.
+    - The SML/NJ suite (commit 29ccea5) holds Maloney's and Wolczko's C, C++ and Java versions in
+      delta-blue/other with no license, and its own SML implementation under the suite's
+      BSD-3-Clause. That SML version is marked broken upstream and follows the Java structure
+      (planner.sml line 84 refers to "the Java implementation").
+    Options: (a) port the SML/NJ SML version, fix what is broken, write the C version from it,
+    and record the lineage in ORIGIN.md: permissive by its holder's license, and the chain and
+    projection tests keep the benchmark recognizable; (b) write both from Freeman-Benson and
+    Maloney's 1990 CACM paper only: clean, but the workload is ours and less comparable;
+    (c) drop DeltaBlue. Richards does not have this problem: it is ported from Octane's
+    BSD-3-Clause richards.js, and Martin Richards invites re-implementation.
+    Recommendation: (a).
+    """).
+}

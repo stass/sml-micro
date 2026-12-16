@@ -1,0 +1,229 @@
+# Benchmarks
+
+This directory holds SMLMicro's benchmark set: each benchmark as an
+SMLMicro program and as a C version that is compiled natively and to
+WebAssembly for the speed baselines. Design section 16 ("Benchmark set")
+gives the criteria, the purpose of each tier and the porting rules; this
+file is the one list of the set. Results and raw samples go to the records
+repository, never here.
+
+## Layout
+
+One directory per benchmark, named as in the tables below in lower case. It
+holds the SMLMicro program, the C version and an `ORIGIN.md` that names the
+source program, its pinned revision, the SHA-256 of what was read, its
+license and what the port changed. A port keeps the copyright notice of the
+program it is derived from. The protocol workloads of tier 5 that have no
+outside source have no `ORIGIN.md`.
+
+## Sources
+
+| Suite | Pinned revision | License |
+|---|---|---|
+| Are We Fast Yet (AWFY) [P1] | `smarr/are-we-fast-yet` commit `8443f811988b9d8774c5c164abb939cf4a8135b6` | Per file: MIT for the SOM-based micro benchmarks, CD, Havlak and Json; Apache-2.0 for Havlak's loop finder; BSD-3-Clause for Mandelbrot and NBody; Richards and DeltaBlue refer to Mario Wolczko's terms, which could not be read (see DeltaBlue) |
+| Octane 2.0 [P2] | `chromium/octane` commit `570ad1ccfe86e3eecba0636c8f932ac08edec517` | BSD-3-Clause for the repository; per file as in the tables |
+| SML/NJ benchmark suite [P3] | `smlnj/benchmarks` commit `29ccea598f40f0fbe916457fc512cdb7e9fb0e47` | BSD-3-Clause |
+| MLton benchmark programs [P4] | `MLton/mlton` commit `4906345074e3d1c494c6772ca60a0acbcb31493e`, `benchmark/tests` | HPND |
+| Computer Language Benchmarks Game [P5] | site version 25.03, read 16 December 2026 | BSD-3-Clause ("revised BSD") |
+| Martin Richards' benchmark [P6] | README of 23 February 2007 | The author invites re-implementation in any language |
+| zlib `puff` [P7] | `madler/zlib` tag v1.3.1, `contrib/puff` version 2.3 | zlib |
+
+The bracketed names are the references of design appendix C, which records
+the SHA-256 of what was read. Every fact in this file was read at those
+revisions, except one marked *unverified*.
+
+## Status
+
+The status of a benchmark is the earliest milestone of the implementation
+plan whose features it needs, or what it waits on:
+
+- **M4**: first-order integer code.
+- **M5**: heap data, closures and collection.
+- **M6**: arrays above the heap object cap of 256 payload words (design
+  section 6), which a port places in a region.
+- **M7**: bit syntax.
+- **M8**: processes and messages.
+- **float**: needs floating point. Floating point is in 0.1, with `f32` and
+  64-bit `real`; its design revision is in progress, and the milestone that
+  brings it is not yet planned. Every float benchmark here is double
+  precision, so 64-bit `real` reproduces the suite's check values.
+- **license**: waits on the owner's decision about its source.
+
+## Tier 1: Are We Fast Yet
+
+The cross-language core. AWFY's rules fix one program shape for every
+language, so a result compares across languages and implementations.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| Richards | Octane `richards.js` [P2], [P6]; AWFY's check values | BSD-3-Clause (V8 authors) | Records with mutable fields, dispatch over task kinds | M5 | Written from `richards.js` |
+| DeltaBlue | See below | Unsettled | Records, mutable fields, object identity, growable vectors | license | See below |
+| Havlak | AWFY [P1] | MIT, Apache-2.0 | Growable vectors, sets and identity dictionaries grown past 256 elements | M6 | Written from AWFY's Java and C++ ports |
+| Json | AWFY [P1] | MIT | A 29 KB byte-string constant, byte access, parse errors as a result | M5 | Written from AWFY's ports |
+| CD | AWFY [P1] | MIT for `CD.java`; `cd/*.java` carry no notice (origin CDjs, *unverified*) | Doubles, red-black tree, vectors | float | Written from AWFY's ports |
+| Bounce | AWFY [P1] | MIT | Records, closures over arrays, AWFY's integer random generator | M5 | Written from AWFY's ports |
+| List | AWFY [P1] | MIT | Recursive lists | M5 | Written from AWFY's ports |
+| Mandelbrot | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, bit operations | float | Written from AWFY's ports |
+| NBody | AWFY [P1], from the Benchmarks Game | BSD-3-Clause | Doubles, records | float | Written from AWFY's ports |
+| Permute | AWFY [P1] | MIT | Small arrays, recursion | M5 | Written from AWFY's ports |
+| Queens | AWFY [P1] | MIT | Small arrays of booleans | M5 | Written from AWFY's ports |
+| Sieve | AWFY [P1] | MIT | An array of 5,000 flags | M6 | Written from AWFY's ports |
+| Storage | AWFY [P1] | MIT | Allocation of a tree of arrays, random generator | M5 | Written from AWFY's ports |
+| Towers | AWFY [P1] | MIT | Linked disks, recursion | M5 | Written from AWFY's ports |
+
+AWFY has no C port. Its C++ port does not build for a WebAssembly
+interpreter without a C++ runtime: it uses `std::function`, `std::any`,
+exceptions and iostreams. The C versions are therefore written for this
+set under AWFY's rules, with the memory rules of its C++ port (no leaks;
+ownership as that port assigns it, per benchmark). On hosts, the C++ port
+runs beside them as a cross-check of results.
+
+**Richards** is ported from Octane's `richards.js`, which is BSD-3-Clause,
+and not from AWFY's version, whose license refers to Wolczko's terms. Martin
+Richards invites re-implementation in any language [P6]. The two versions
+check counts consistent with one algorithm (queue 2322 and hold 928 at
+1,000 iterations; 23246 and 9297 at AWFY's size), which is not proof that
+they are identical; the port checks AWFY's counts.
+
+**DeltaBlue** waits on the owner (tracker `deltablue_source_license`). No
+available text of it has a verified permissive license: AWFY's version and
+the C, C++ and Java versions in the SML/NJ suite's `delta-blue/other`
+derive from Maloney's and Wolczko's 1996 versions, whose terms sit behind a
+click-through that was not accepted; Octane's `deltablue.js` carries
+"Copyright 1996 John Maloney and Mario Wolczko" under GPL-2.0 or later. The
+SML/NJ suite's own SML implementation is BSD-3-Clause, marked broken
+upstream, and follows the Java structure.
+
+## Tier 2: allocation and collection
+
+Programs whose cost is mostly allocation and collection, with retention
+patterns the AWFY micro benchmarks do not reach.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| binary-trees | Benchmarks Game [P5]; SML/NJ's `binary-trees` [P3] | BSD-3-Clause | Datatypes, deep recursion, a long-lived tree beside short-lived ones | M5 | The Benchmarks Game's C program `binarytrees.gcc-1` (Kevin Carson): one `malloc` and `free` per node, single-threaded, as the game's rules require |
+| Splay | Octane `splay.js` [P2] | BSD-3-Clause (V8 authors) | Doubles as keys, a large retained tree changed in place, payload trees | float | Written from `splay.js` |
+
+Splay's payload tag is the text of a double key; nothing checks that text,
+so each port formats it its own way. At Octane's size the live tree takes
+megabytes; device runs use a smaller tree (design section 16, sizes).
+
+## Tier 3: ML style
+
+Programs written for ML compilers: pattern matching over datatypes,
+higher-order functions, lists and closures. They exercise what the AWFY
+core language, built around objects, leaves out.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| Tak | MLton `tak.sml` [P4] | HPND | Integer calls only | M4 | Written |
+| Boyer | SML/NJ `boyer` [P3], from the Gabriel benchmarks | BSD-3-Clause | Term datatypes, rewriting; exceptions used for failure become `option` | M5 | Written from the SML |
+| Knuth-Bendix | SML/NJ `knuth-bendix` [P3], after Huet's CAML program | BSD-3-Clause | Term datatypes, matching; exceptions used for backtracking become `option` | M5 | Written from the SML |
+| Life | SML/NJ `life` [P3], from Reade's book | BSD-3-Clause | Lists of pairs, higher-order list functions; pair equality written out | M5 | Written from the SML |
+| stream-sieve | SML/NJ `stream-sieve` [P3], from Racket's gradual typing benchmarks | BSD-3-Clause | Lazy streams as closures | M5 | Written from the SML, with closures as function pointer and environment |
+| twenty-four | SML/NJ `twenty-four` [P3], from the 3CPS project | BSD-3-Clause | Continuation-passing style, closures, `real` division that yields infinity on a zero divisor | float | Written from the SML |
+| fannkuch | SML/NJ `fannkuch` [P3], from the Benchmarks Game | BSD-3-Clause | Small integer arrays | M5 | Written from the SML; the Benchmarks Game's C programs are a cross-check (*unverified*: not read) |
+
+## Tier 4: application workloads
+
+Larger programs shaped like applications, from Octane, and one user
+interface workload of our own, since no standard benchmark measures a
+microcontroller user interface written in the language under test.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| Crypto | Octane `crypto.js` [P2] (Tom Wu's `jsbn`, RSA) | MIT-style, with the condition that redistributions keep the notice intact | Arrays of 28-bit digits; a double-precision quotient estimate in division | float | Written from `crypto.js`, same digit size |
+| RayTrace | Octane `raytrace.js` [P2] (Adam Burmister) | Octane's BSD-3-Clause; the ray tracer's own terms are not stated (*unverified*, tracker `raytrace_original_terms`) | Doubles, dispatch over shapes and materials | float | Written from `raytrace.js` |
+| NavierStokes | Octane `navier-stokes.js` [P2] (Oliver Hunt) | MIT | Doubles in grids larger than the heap object cap | float, M6 | Written from `navier-stokes.js` |
+| ui | Ours | BSD-2-Clause | A widget tree, event dispatch, layout, rendering into a byte framebuffer | M6 | Written with the SMLMicro program |
+
+The `ui` benchmark is specified when it is written: it delivers a recorded
+stream of input events to a small widget tree, lays the tree out, tracks
+damaged rectangles and draws text and boxes into an RGB565 framebuffer, and
+checks a checksum of the framebuffer.
+
+Box2D (Octane `box2d.js`, zlib-style license, doubles) is a candidate for a
+later round: its JavaScript is about 229 KB, so a faithful port costs more
+than any other member, and its C++ original is a different version.
+
+## Tier 5: SMLMicro workloads
+
+The workloads of design section 16's benchmark protocol and the parts of
+SMLMicro no outside suite measures: processes, messages, fuel across apps,
+and wire formats.
+
+| Benchmark | Source | License | Needs | Status | C version |
+|---|---|---|---|---|---|
+| pingpong | SML/NJ `pingpong` [P3] (CML) | BSD-3-Clause | Two processes exchanging messages | M8 | See open decision below |
+| cml-sieve | SML/NJ `cml-sieve` [P3] (CML) | BSD-3-Clause | A pipeline of processes, one spawned per prime found | M8 | See open decision below |
+| ring | Ours, after the Erlang process ring | BSD-2-Clause | N processes passing M messages around a ring | M8 | See open decision below |
+| Four-app load | Protocol table, design section 16 | BSD-2-Clause | Apps with weights and quotas, an allocator, a busy loop, timer bursts | M9a | None: SMLMicro-only measurement |
+| Numeric loop, indirect map, tag dispatch | Protocol table | BSD-2-Clause | Integer loops, arrays, datatype dispatch | M4; hand-assembled at B1 | Written |
+| List and tree churn | Protocol table | BSD-2-Clause | Allocation with set survival rates, regions on and off | M5 | Written |
+| Telemetry parse | Protocol table | BSD-2-Clause | Bit syntax over the telemetry frame | M7 | Written |
+| Ethernet, IPv4 and UDP | Ours, from RFC 791 and RFC 768 framing | BSD-2-Clause | Bit syntax parse and build, checksums | M7 | Written |
+| CBOR | Ours, from RFC 8949 | BSD-2-Clause | Bit syntax, recursive decode and encode | M7 | Written |
+| CRC-32 | Protocol table | BSD-2-Clause | Bytes, table and bitwise forms | M5 | Written |
+| inflate | RFC 1951; `puff` [P7] | zlib for `puff` | Bit-level reading, Huffman tables, an output buffer larger than the heap object cap, in a region | M7 | `puff.c`, its `longjmp` exit on short input replaced by a status return like the SMLMicro port's `result`, and marked as altered as its license requires |
+
+Open decision (tracker `bench_set_ports`): the C baseline of the message
+workloads. WebAssembly interpreters run one thread, so the C version is a
+single-threaded program in which each process is a state machine with a
+queue of copied messages, run to completion in turn. The recommendation is
+that form, which does the same copies and the same number of handoffs; on
+hosts, the same programs under Erlang/OTP are context, not a target.
+
+## Porting rules
+
+Design section 16 gives the rules; these are the mappings that recur:
+
+- An object with fields is a record whose mutable fields are `ref` cells.
+- A polymorphic method is a datatype with a match in SMLMicro and a function
+  table in C, each its language's idiomatic form, as AWFY's guidelines ask.
+- A closure that assigns a variable of its scope captures a `ref` cell, as
+  AWFY's Java port does with one-element arrays.
+- An exception used for control flow becomes an `option` or `result`
+  return; the C version returns the same status.
+- Object identity, which SMLMicro does not offer, becomes an integer id
+  field; AWFY's identity dictionaries already hash such an integer.
+- An array or growable vector that can pass 256 payload words lives in a
+  region (design sections 5 and 6), or is chunked where the benchmark's
+  structure gives no scope for a region.
+- Problem sizes on the E8 fit the benchmark app's reservations. Where the
+  suite has a check value at that size, it is checked; otherwise the
+  reference evaluator, the compiled program and the C version must agree
+  on the output checksum.
+
+## Cut from the proposal
+
+- CoreMark: not a language test (owner, 16 December 2026).
+- Octane Gameboy: GPL-2.0, about 500 KB of emulator, and what it measures
+  is dispatch, which tiers 1 and 5 cover.
+- Octane zlib: its benchmark is zlib compiled by Emscripten, not portable
+  source; inflate in tier 5 replaces it.
+- Octane EarleyBoyer: generated by scheme2js with no license in its header;
+  Boyer comes from the SML/NJ suite instead, and the Earley parser has no
+  other source.
+- Octane RegExp, CodeLoad, TypeScript, PdfJS (GPL-2.0) and Mandreel: they
+  measure a JavaScript engine's own libraries, parser or compiled-code
+  handling.
+- SML/NJ nucleic: floating point is covered by five other members, and
+  nucleic adds about 3,000 lines of constant data and no construct the
+  others lack.
+- SML/NJ mazefun, minimax and the remaining programs: covered by Life,
+  Boyer and Knuth-Bendix.
+
+## Gaps of the 0.1 language the set shows
+
+Recorded so that a reader of a result knows what a port had to change.
+None of them is a request for new language work.
+
+- No exceptions: Boyer, Knuth-Bendix and Json use them for failure or
+  backtracking; their ports return `option` or `result`.
+- No reference identity and no polymorphic equality: DeltaBlue and Havlak
+  compare objects by identity, and Life compares pairs with `=`; ports add
+  ids or write the equality out.
+- Heap objects of at most 256 payload words: Havlak, Sieve, NavierStokes
+  and inflate need regions for their large arrays.
+- No mutable global state: AWFY's shared constants become top-level
+  constants or are passed along.
