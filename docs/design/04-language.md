@@ -46,7 +46,7 @@ end
 | Creating or updating a ref, an array or a fixed buffer | A top-level value is read by every process of the app, so it cannot hold or depend on state that changes | Create the state in the process that uses it; for a table, a vector built by `Vector.tabulate` or `Vector.fromList` |
 | A `region` block, an allocation `at r`, an `…In` function, a builder into a region | A top-level value outlives every region | Build on the heap, as `Bytes.buildHeap` does, or in the process |
 | An operation on processes, mailboxes, timers, the clock, the log, the store, pools or loans, and every import of the board manifest | Its result depends on the device or the moment, which the build does not have | Do it in the process when it starts |
-| A function value that captured values of an enclosing function (open question, section 20) | Such a closure has no constant form in the image | A top-level `fun` that reads top-level values |
+| A function value that captured values of an enclosing function | Such a closure has no constant form in the image | A top-level `fun` that reads top-level values |
 | More steps than the build-time step bound (section 8) | The build must end | Less work, or the computation in the process |
 
 A language fault during evaluation (`Overflow`, `DivideByZero`, `Bounds`) stops the build with the same location, and a binding whose type keeps a type variable needs an annotation. Because nothing that is refused can run, a top-level value holds no mutable object and no region value by construction. User impact: a table computed with an array and a loop is written as a vector, built by `Vector.tabulate` from a function of the index, and state that changes stays in processes.
@@ -150,7 +150,7 @@ The owner decided that 0.1 has floating point in two formats (section 20). The d
 - *A function whose only exception is for a NaN is left out when SML has a form that cannot fail.* Rejected: `compare` as a total order on patterns, which promises an answer for a NaN that SML's `compare` refuses to give; faults `Domain` and `Unordered`, new fault kinds for a handful of functions whose non-failing forms SML already names.
 - *Conversions to integers fault or return `option`, by the integer naming rule.* Rejected: saturating conversions that turn a NaN into zero and a large value into the largest integer, which return a wrong value as a right one and add a third convention beside the two of the integer structures.
 - *One canonical NaN, made by the operation that produces it*, decided with the instruction family (section 9).
-- *Whatever is not a correctly rounded operation is Basis code.* Mathematical functions written in SMLMicro give the same bits everywhere, because the steps they are built from do. Rejected: binding them to a C library or a native kernel, whose last bits differ between libraries and hosts, so the evaluator could agree with only one of them. Which functions 0.1 offers is the owner's question (section 20).
+- *Whatever is not a correctly rounded operation is Basis code.* Mathematical functions written in SMLMicro give the same bits everywhere, because the steps they are built from do. Rejected: binding them to a C library or a native kernel, whose last bits differ between libraries and hosts, so the evaluator could agree with only one of them. The functions 0.1 offers are listed above and recorded in section 20.
 
 The owner added an immutable vector to 0.1 (section 20). The decisions below follow from that one; its representation is decided in section 6.
 
