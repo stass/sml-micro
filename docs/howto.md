@@ -27,6 +27,9 @@ M0 in progress (repo + skeletons). Today:
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
   `ownership` (requests, transfers, loans; state exploration), `sched`
   (turn/round/period accounting), `budget` (manifests, routes, ledger).
+  `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames
+  of design 7, empty 116-byte container); hex text, form in its README;
+  `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner, smoke models only so far.
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.

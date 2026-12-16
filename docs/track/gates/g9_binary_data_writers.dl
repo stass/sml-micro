@@ -10,6 +10,11 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     of competing errors and the bit position reported, the free variables of a builder, the result
     types of Buffer.buildInto and of a writer callback (the design gives Ok written in section 7 and
     Ok () in section 13), and what a failed append leaves behind. Reference vector: the input A7 35
-    02 01 gives Bad (Length, 16), not a demand for the temperature field.
+    02 01 gives Bad (Length, 16), not a demand for the temperature field. The fixture
+    spec/bytes/telemetry.txt reads Need for a prefix that ends inside a field as the deficit to
+    that field's end (an 8-bit prefix needs 3, the end of the version), following "A fixed field
+    reports a deficit to its end" and the staged Need of Lowering. The alternatives are the next
+    byte (needs 8) and the end of everything known (needs 40); spec/bytes/README.md Finding 3
+    gives the three readings. Confirm or change the fixture's boundaries line.
     """).
 }

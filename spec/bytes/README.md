@@ -1,0 +1,35 @@
+# spec/bytes
+
+Byte-level fixtures (plan item M0.6) that decoders test against: the container loader of M2.4 and the bit syntax of M7. This is not a Strata specification. `test_bytes.rb` checks every fixture against a source that does not read it and runs with the specifications (`make spec`, or `make check C=spec/bytes`).
+
+## Form
+
+Text, ASCII, one form per fixture and no binary copy: a binary file with a hex listing beside it would be two copies of one fact. Text diffs and reviews line by line, and a C, OCaml or Ruby test reads it in a few lines. `#` starts a comment that runs to the end of the line; blank lines are ignored. A byte is two hex digits; bytes are separated by spaces and listed in file order.
+
+## Files
+
+| File | Content | Checked against |
+|---|---|---|
+| `telemetry.txt` | The five wire vectors of design section 7, "Worked example · telemetry frame", with their `parse` results, and the split points of the first. | The parse rules of section 7, "Parsing a prefix", read for this one layout (`parse` in the test). |
+| `empty_image.hex` | The 116-byte container of image `empty` in `spec/image/cases/valid_empty.dl`: the header and seven empty sections at offset 116. | `spec/image` evaluated by Strata: field offsets, sizes and types, the header values it models and the directory records. CRC-32 by Ruby's Zlib. |
+
+### telemetry.txt
+
+`frame HEX... = RESULT` gives `parse` of exactly these bytes. `RESULT` is `need BITS`, `bad REASON BIT` (reason `literal` or `length`, bit offset of the error) or `done BITS NAME VALUE...`, with the fields the design states: `version`, `flags`, `length`, `temperature`, and `body_at`, the bit where the payload starts. Numbers are signed decimal with no leading zero. The results are the design's table; `done 48` of the fourth frame leaves `EE` unread.
+
+`boundaries B...` gives the split points of the first frame. The design asks for "the first row split at every bit position". Read here: for every k from 0 to 71, the first k bits of the frame are a prefix, and `parse` of that prefix gives `need b - k`, where b is the least boundary above k. A decoder that takes fragmented input (section 7, "Fragmented input") also checks that resuming with the remaining 72 - k bits gives the first frame's result; this directory's test has no such decoder. The boundaries are the ends of the fields (magic 8, version 11, flags 16, length 32, temperature 48, body 72), from "A fixed field reports a deficit to its end before its literal is tested" and "`Need` gives the deficit in bits to the next boundary the parser can know about".
+
+### empty_image.hex
+
+Values and their sources. From `spec/image` (case `valid_empty`): header bytes 32, total bytes 116, directory offset 32, section count 7, and the records (kinds 1 to 7, flags 0, offset 116, bytes 0). From design section 10: magic `SMLM`, major 1 ("Container version 1"); required features 0 (no feature bit is defined, and an unknown set bit rejects the image); process class count 0 (no process class in an empty quota section). From section 11: cost profile 1. Not stated, chosen (Findings 1): minor 0, import ABI 1. The CRC32 field, stored little-endian, is the IEEE reflected CRC-32 of the 116 bytes with the CRC field zero.
+
+## Findings
+
+1. **Header values the design does not state.** The minor version and the import ABI number of version 1 are not given. Choice: minor 0, import ABI 1 (numbered like cost profile 1). Tracker item `container_header_values_unstated`.
+2. **Header values not in spec/image.** `spec/image` models no header value beyond sizes and counts (its README, Open 5), so `test_bytes.rb` states the magic, versions, features, cost profile, process class count and import ABI itself, each with its design source. Same tracker item.
+3. **Need inside a field.** The design does not give the `Need` of a prefix that ends inside the fixed part. Three readings:
+   - Per field (chosen): the deficit to the end of the field the prefix ends in, so 8 bits need 3 (the end of the version). Support: "A fixed field reports a deficit to its end before its literal is tested", and adjacent fixed-width checks are combined only "when diagnostics and the staged `Need` behavior are preserved", which makes the staging per field.
+   - Per byte: the deficit to the next byte boundary, so 8 bits need 8. Suggested by "checks the magic after byte 1, the version after byte 2 and the length after byte 4", which counts bytes; read here as describing byte-granular input arriving, where byte 2 is the first byte at which the version is complete.
+   - Per known extent: the deficit to the end of everything known, "it can grow once a length field arrives", so 8 bits need 40 (the end of the temperature) and 32 bits need 40 (the end of the body).
+
+   Gate G9 (tracker item `g9_binary_data_writers`) settles the bit positions reported; the boundaries line changes with its answer.

@@ -1,0 +1,13 @@
+# Telemetry frame vectors of design section 7, "Worked example,
+# telemetry frame", for the parse form of "Parsing a prefix":
+#   <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le, body:bytes(n max 512)>>
+# Line forms and sources: spec/bytes/README.md. One record per line.
+
+frame A7 35 00 03 FE FF 10 20 30 = done 72 version 1 flags 21 length 3 temperature -2 body_at 48
+frame A7 35 00 03 FE FF 10       = need 16
+frame A7 35 02 01                = bad length 16
+frame A7 35 00 00 00 00 EE       = done 48
+frame A7 55                      = bad literal 8
+
+# The first frame split at every bit position.
+boundaries 8 11 16 32 48 72
