@@ -1,0 +1,10 @@
+item(id: :plan_wording_after_g6, title: "Plan item M8.7 names origin and missed, which G6 removes", severity: :low) {
+  needs(on: :g6_messaging).
+  tag(name: :design).
+  body(text: """
+    The owner answered G6 question 1 with (A): receiveFrom, receiveFromIn, receiveFromBy and
+    serveFrom return the origin and count with the message, and the accessors origin and missed
+    are removed (design section 12). Plan M8.7 still lists origin and missed; reword it, and M8.11
+    for serveFrom beside Process.serve.
+    """).
+}

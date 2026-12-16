@@ -3,6 +3,8 @@ item(id: :trace_volume_on_board, title: "Can a board run be recorded from init?"
   idea(name: :record_from_init, claim: "A replay trace of a board run recorded from smlm_init fits the board's storage and bandwidth for a useful run length; the first board checkpoint settles it, and it bears on G2's question 2",
        verdict: :untested, evidence: "").
   body(text: """
-    Replay starts only at smlm_init in 0.1 if the owner answers G2's question 2 with (A).
+    The owner answered G2's question 2 with (A): replay starts at smlm_init in 0.1 (section 11).
+    If a board run that must be replayed is too long to record from its start, a checkpoint start
+    is defined at the firmware integration gate.
     """).
 }

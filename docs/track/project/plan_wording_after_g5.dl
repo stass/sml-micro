@@ -11,5 +11,7 @@ item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 ne
     combinator rule and the two type bounds; M6.2 both parts of question 3; M6.4 implementation arity
     and refusal of a bad scoped interface; M6.5 Basis checked through bodies; M6.6 region-identity
     validation plus the two effect tests.
+    The owner answered the four questions as recommended (section 20, Decisions recorded), so the
+    rewording can follow section 5.
     """).
 }

@@ -1,8 +1,6 @@
 item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness argument", severity: :critical) {
   serves(criterion: "gates before M5").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "G5 is decided in design section 5 (docs/design/05-regions-and-locality.md: Alternatives considered; these questions under Risks and open questions, with options and evidence; the retired G5 note is at fdda6c8:docs/gates/g5-locality.md). Four questions: (1) does a nested fun that uses an enclosing function's variables build a closure? recommended (b), lifted with its variables as arguments; a new third program shows a helper using four bytes variables needs 14 argument words and is rejected under (b) with no closure fallback; (2) what is C e at r when C builds no object? recommended (a), rejected; (3) what mark has a position nothing written determines (recommended (a), unmarked), and, new, where are marks compared when a position's type is a variable or another structure's abstract type (recommended (iii), compared unless the type checker sees the position is data); (4) what checks lowering? recommended (a), now restated as region identity from source to emitted code plus four validation rules, with region effects left to tests. Nine decisions are listed for your eye; new among them: an opaque signature does not hide a function's argument count; no Basis function has a summary beyond its marks (List.map is checked through its body); every parameter of a scoped callback is local and it takes no region; a type has at most 4,096 nodes as well as 256 leaves").
   body(text: """
     Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
     intermediate language that flow facts come from, the check that emitted facts are complete,
@@ -37,5 +35,12 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     Round-3 review records:reviews/2026-12-16-gpt-6.3-astra-g5-round3.md@61ca12d: another draft, no
     critical, five high (the proof boundary between the checked program and its execution, the
     native contract, lowering against G3 and G6 allocations). A fourth revision is under way.
+    The owner answered the four questions as recommended (16 December 2026; design section 20,
+    Decisions recorded): (1) b, a nested fun is lifted with its variables as arguments, no closure
+    fallback; (2) a, C e at r is an error when C builds no object; (3) a, an undetermined mark is
+    unmarked, and iii, marks are compared unless the type checker sees the position is data; (4) a,
+    lowering is validated for region identity, extent and frame replacement. Section 5 states them.
+    Negative tests owed: nested_fun_over_argument_words_rejected (M5.4) and
+    at_on_constructor_without_object_rejected (M6.2). The external review findings stay open.
     """).
 }

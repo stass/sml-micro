@@ -1,0 +1,11 @@
+item(id: :nested_fun_over_argument_words_rejected, title: "A nested fun over the argument words needs its diagnostic and negative test", severity: :low) {
+  body(text: """
+    Design section 5 (What the rules are checked on): a nested fun is lifted, the variables it uses
+    become arguments, and one whose own arguments and used variables exceed the 12 argument words
+    is rejected at its declaration, with no closure built in their place. M5.4 (lambda lifting)
+    lands the refusal with a negative test: the sum4 helper of four bytes variables and two
+    arguments (14 words) is refused with the diagnostic naming the variables, their words and the
+    ways out (fewer variables, a datatype, a val-bound fn); a helper over a local frame is accepted
+    and @noheap. The plan does not name the test.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :at_on_constructor_without_object_rejected, title: "at on a constructor that builds no object needs its diagnostic and negative test", severity: :low) {
+  body(text: """
+    Design section 5 (Placing an allocation): at on a nullary or unit constructor, or on a
+    constructor of a flat datatype, is an error decided per monomorphic instance, saying the value
+    has no storage of its own and needs no placement. M6.2 (typing of at) lands it with negative
+    tests: Sentinel () at r, a flat constructor at r, and a polymorphic function accepted at a boxed
+    instance and refused at a flat one, the diagnostic naming the instance. The plan does not name
+    the test.
+    """).
+}

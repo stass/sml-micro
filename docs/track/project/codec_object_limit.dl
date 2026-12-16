@@ -1,6 +1,7 @@
 item(id: :codec_object_limit, title: "The limit of eight decoded objects per message may exist only for the codec's array", severity: :low) {
   tag(name: :simplify).
   needs(on: :g6_messaging).
+  closed(as: :dropped, note: "Owner answered G6 question 2 with (B): a sendable value has at most eight objects in 0.1, because the count also bounds a walk's entries; message_step_fits decides whether it becomes a nesting limit (section 12).").
   idea(name: :object_limit_from_codec_only, claim: "The limit of eight objects per decoded message serves only a fixed array in the codec; if the codec tracks objects without that array, the limit and its admission check go; the M8 codec implementation settles it",
        verdict: :refuted, evidence: "the retired G6 note (669bcae:docs/gates/g6-messaging.md), third revision: the object count also bounds the entries a walk visits (n + 8 for a decode, 265 for sizing), so it is not the codec stack's alone; question 2 now recommends keeping eight objects for 0.1").
   body(text: """

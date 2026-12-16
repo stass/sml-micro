@@ -1,8 +1,6 @@
 item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the writer interface", severity: :high) {
   serves(criterion: "gates before M7").
   tag(name: :gate).
-  tag(name: :question).
-  asks(question: "G9 is decided in design section 7 (docs/design/07-binary-data.md: Alternatives considered; these questions under Risks and open questions; the retired G9 note is at fdda6c8:docs/gates/g9-binary-data-writers.md). It was revised a fourth time, after its third external review (records:reviews/2026-12-16-gpt-6.3-astra-g9-round3.md@2364d15, which calls the parsing design ready and the bytes-subject rule sound), and is ready for your review. Four questions: (1) may a bare byte-string literal be a builder term? recommended no (a parenthesized bytes expression already is one); (2) zero-bit parse layouts: recommended no rule; (3) a language-scope fork: may a bytes field be cut from a bits value? (a) no, a compile error (recommended; a parse then depends only on the input's type, bits and their number; a program holding only bits gets bytes by a build, which copies), (b) yes, tested at run time with the offset part of the value, (c) yes, bytes may start at any bit and every byte consumer shifts; (4) NEW: may the error of a writer callback be wider than three slots? (a) no, a compile error telling the user to wrap the error in a datatype (recommended; the writer close then reads one disposition word, 0 seals, 1 discards, else Bounds, with one row for every error type), (b) yes, by a second form of the closing instruction for a boxed result, (c) yes, by per-instance rows, (d) make the callback monomorphic, (unit, Buffer.buildError) result. Question 4 parks only the compile error and its negative test in M7.5").
   idea(name: :unit_result_and_written, claim: "Buffer.buildInto returns unit on success for every destination and Buffer.written reads the count; the telemetry builder and the Tx.send example typecheck unchanged under it",
        verdict: :confirmed, evidence: "the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md), The two ideas: the telemetry builder and the Tx.send example typecheck as printed").
   idea(name: :count_result_discarded, claim: "Buffer.buildInto keeps its count result and a writer callback discards it explicitly; the same two examples settle which reads better",
@@ -38,5 +36,13 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     RegionLimit); the whole-view storage test is one range comparison, empty views included; a
     transport input is one run of the stream and a loss ends it. Obligations are stated once in the
     note's What other gates own.
+    The owner answered all four questions (16 December 2026; design section 20, Decisions
+    recorded): (1) no, a byte-string literal is not a term; (2) no rule for layouts that consume
+    nothing; (3) a, a bytes field over a bits subject is a compile error naming the two
+    replacements and why SMLMicro differs from Erlang; (4) a, a writer callback's error takes at
+    most three slots and a wider one is wrapped, with the diagnostic of
+    records:reviews/2026-12-16-gpt-6.3-astra-consult-writer-error.md@4a4b2b4. Section 7 states
+    them. Negative tests owed: byte_string_literal_term_rejected and bytes_field_over_bits_rejected
+    (M7.1), writer_callback_error_width_tests (M7.5). The external review findings stay open.
     """).
 }

@@ -1,6 +1,7 @@
 item(id: :declare_datatype_advice_flat, title: "Section 5 advises declaring a datatype to place a group, which fails for flat datatypes", severity: :low) {
   needs(on: :g5_locality).
   tag(name: :design).
+  closed(as: :done, note: "Owner answered G5 question 2 with (a): at on a constructor that builds no object is an error. Section 5 says a value that fits in slots needs no placement and a group placed as one object is a boxed datatype.").
   body(text: """
     Section 5 tells a programmer to declare a datatype to place a group of values in a region. A
     flat datatype builds no object, so at on its constructor does not place anything; the fix

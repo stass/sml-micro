@@ -11,5 +11,8 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     selected_head_changed; spec/layout gains the note's five figures.
     Third G6 revision: bounds registers and ends, 19 constraints; spec/layout figures; spec/image
     schema rules and the form bounds (4,096 nodes, 32 levels).
+    The owner removed origin and missed (G6 question 1): the rewrite drops the mailbox's state of
+    the last message received and its rules (origin_fault), since the receiveFrom forms return the
+    origin with the message.
     """).
 }

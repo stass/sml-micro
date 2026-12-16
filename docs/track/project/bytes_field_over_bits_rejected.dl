@@ -1,0 +1,9 @@
+item(id: :bytes_field_over_bits_rejected, title: "A bytes field over a bits subject needs its diagnostic and negative test", severity: :low) {
+  body(text: """
+    Design section 7 (Bytes and bits): a pattern with a bytes field over a bits subject is a
+    compile error. M7.1 lands it with a negative test whose diagnostic names both replacements
+    (match the bytes value the bits were cut from, in one pattern; bits(8 * n) and a copying
+    build) and says why SMLMicro differs from Erlang's unaligned binaries. The plan does not name
+    the test.
+    """).
+}

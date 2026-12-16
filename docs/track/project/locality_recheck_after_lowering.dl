@@ -1,5 +1,6 @@
 item(id: :locality_recheck_after_lowering, title: "Does the differential suite catch lowering faults the locality recheck would?", severity: :medium) {
   needs(on: :g5_locality).
+  closed(as: :done, note: "Owner answered G5 question 4 with (a): the lowered program is validated for region identity, extent and frame replacement; the seeded lowering faults become tests of that validation (section 5, After the verdict).").
   idea(name: :seeded_lowering_faults, claim: "Three seeded lowering faults that leak a region reference are each caught by the differential suite with scratch poisoning, so the locality recheck after lowering can be dropped for 0.1; seeding them in M6 settles it",
        verdict: :refuted, evidence: "records:reviews/2026-12-16-gpt-6.3-astra-g5.md@5f69b1d H6: poisoning misses a view whose length is read without touching scratch, a misplaced allocation consumed before exit, and a faulty tail-call decision; H5 reproduced. The seeded faults become tests of the lowering validation instead").
   body(text: """

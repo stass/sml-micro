@@ -9,5 +9,8 @@ item(id: :plan_wording_after_g9, title: "The plan's G9 row and M7 items name les
     bits-to-bytes conversion (M7.6).
     Fourth revision adds: the static predicates (M7.1), the whole-view test (M7.3), the largest
     region object and write-never-reads (M7.4, M7.5), the writer close and the error limit (M7.5).
+    The owner answered the four questions (section 20, Decisions recorded); M7.1 gains the
+    refusals of a byte-string literal term and of a bytes field over a bits subject, M7.5 the
+    writer callback's error width.
     """).
 }

@@ -1,0 +1,8 @@
+item(id: :byte_string_literal_term_rejected, title: "A byte-string literal as a bit-syntax term needs its diagnostic and negative test", severity: :low) {
+  body(text: """
+    Design section 7 (Syntax): a literal term is an integer literal. M7.1 lands the refusal of a
+    byte-string literal in a pattern and in a builder, with negative tests whose diagnostics name
+    the replacement: the literal in parentheses in a builder; integer fields with literals, or a
+    binder compared in the clause body, in a pattern. The plan does not name the test.
+    """).
+}
