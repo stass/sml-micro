@@ -26,7 +26,7 @@ end
 |---|---|
 | Added | Sized integer types. The `result` datatype in the initial basis. `region` blocks, `at` placement and the `local` type qualifier (section 5). Bit syntax `<<…>>` and `parse` (section 7). Function annotations `@noheap`, `@noalloc`, `@nosuspend`. Processes and typed mailboxes in the Basis (section 12). |
 | Removed | Exceptions (`exception`, `raise`, `handle`). Polymorphic equality and equality type variables. `real`. `abstype`. Functors and sharing constraints (later). User fixity declarations (later). |
-| Changed | `int` is 32-bit and overflow is a fault. `=` and `<>` apply to scalars and nullary enums only. A non-exhaustive match is a build error. `<<` and `>>` are tokens; shifts are named functions. Record field selectors need a statically known record type. A top-level `val` binds a constant. |
+| Changed | `int` is 32-bit and overflow is a fault. `=` and `<>` apply to scalars and nullary enums only. A non-exhaustive match is a build error. `<<` and `>>` are tokens; shifts are named functions. Record field selectors need a statically known record type. A top-level `val` is evaluated at build time and binds an immutable value kept in the image. |
 
 ## Static and dynamic rules
 
@@ -36,8 +36,20 @@ end
 - Functions are curried as in SML. A call that supplies every argument of a known function compiles to a direct multi-argument call. A partial application allocates a closure in the heap by default, and `@noheap` reports it. To place the closure in a region, it is written as a `fn` with `at r` (section 5). A `fun` declared inside a function builds no closure: the variables of enclosing functions that it uses become arguments of its calls, within the 12 argument words of a call, and a nested `fun` that needs more is rejected with a diagnostic that names the ways out (section 5).
 - Structures, signatures and opaque ascription are elaborated statically and leave no runtime trace. Abstract types hide the constructors of grants, buffers and views, so an app cannot forge them.
 - Deep equality and ordering on variable-sized data are named library routines that charge fuel as they traverse. An apparently constant `=` therefore never hides an unbounded traversal.
-- A top-level `val` binds a constant expression: literals, constructors, tuples, records and byte-string literals over other constants, and functions. Constants live in the image. There is no mutable global state. A process creates its state and passes it along its loop, as an Erlang process does.
+- A `val` at the top level of a program or of a structure may bind any expression. The compiler evaluates it at build time with the reference evaluator, and the value is an immutable constant of the image, read in place by every process of the app and never copied or collected (section 8). There is no mutable global state. A process creates its state and passes it along its loop, as an Erlang process does.
 - There are no first-class continuations, GADTs, dynamic field lookup, reflection, finalizers or implicit lazy evaluation.
+
+**What a top-level value may not do.** Evaluation at build time runs only what computes a value from its operands: the core language without refs, arrays and regions, and the Basis primitives that section 8's allow-list names. When the evaluation reaches anything else, the build stops with a diagnostic that names the operation, its source position, the binding being evaluated and the calls between them, and says what to write instead. Only operations the evaluation reaches are judged, so a branch not taken refuses nothing.
+
+| Refused | Why | What the diagnostic proposes |
+|---|---|---|
+| Creating or updating a ref, an array or a fixed buffer | A top-level value is read by every process of the app, so it cannot hold or depend on state that changes | Create the state in the process that uses it |
+| A `region` block, an allocation `at r`, an `…In` function, a builder into a region | A top-level value outlives every region | Build on the heap, as `Bytes.buildHeap` does, or in the process |
+| An operation on processes, mailboxes, timers, the clock, the log, the store, pools or loans, and every import of the board manifest | Its result depends on the device or the moment, which the build does not have | Do it in the process when it starts |
+| A function value that captured values of an enclosing function (open question, section 20) | Such a closure has no constant form in the image | A top-level `fun` that reads top-level values |
+| More steps than the build-time step bound (section 8) | The build must end | Less work, or the computation in the process |
+
+A language fault during evaluation (`Overflow`, `DivideByZero`, `Bounds`) stops the build with the same location, and a binding whose type keeps a type variable needs an annotation. Because nothing that is refused can run, a top-level value holds no mutable object and no region value by construction. User impact: a table computed with an array and a loop is written with recursion, a list or a byte string built on the heap instead, and state that changes stays in processes.
 
 ## Failure model
 

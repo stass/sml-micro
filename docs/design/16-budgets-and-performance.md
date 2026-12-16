@@ -34,6 +34,8 @@ Target: at most 64 KiB for the scalar production engine, excluding images, BSP, 
 
 Bytecode saves flash when the application text it replaces exceeds the interpreter and metadata overhead. Illustration only: if the runtime adds 24 KiB and bytecode is 0.4 times the size of the equivalent native code, the break-even point is 40 KiB of native application text.
 
+Top-level values are computed at build time and kept as constant data in the image, read in place (section 8). They cost flash and no RAM or start-up fuel, and the size report lists them binding by binding.
+
 ## Planning report
 
 A small source change can turn a latent sizing problem into an intermittent restart, and a new app can disturb the timing of the rest. `smlmc plan` exists so that the first is found at build time and the second in a workload test. It reads the manifests of a firmware build, the board description and, when available, measurements from a run. Its output is machine-readable, and a build can be compared with an accepted one against thresholds.

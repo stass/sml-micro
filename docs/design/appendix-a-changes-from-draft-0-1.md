@@ -11,7 +11,7 @@
 | Region inference | Conservative inference in P1 | Explicit placement in 0.1, automatic placement later | Predictability first |
 | Tail calls | Stage arguments and prove independence from the dying scope | A call inside a `region` block is not a tail call | A syntactic rule the programmer can see |
 | Concurrency | Fibers that share an app's heap; channels inside an app and byte FIFOs between apps | Erlang-style processes with private heaps, typed mailboxes and copied messages | Owner direction. One unit of concurrency, one messaging mechanism, no shared state, independent collection and failure |
-| Global state | Mutable globals with initializers | Top-level bindings are constants | Processes share nothing; state belongs to a process |
+| Global state | Mutable globals with initializers | Top-level bindings are immutable values computed at build time and kept in the image | Processes share nothing; state belongs to a process. Owner decision: a value computed at build time costs no RAM or start-up work |
 | Root maps | Per-PC liveness | At reservations and suspended calls only | A heap is collected only when its own process reserves; less flash |
 | Waiting | Several blocking operations; forbidden with an open region or a loan | `receive` is the only wait; forbidden while holding a loan | One way to wait; timers and device events are messages |
 | Async style | `await` and futures mentioned | Completion messages | Follows from the process model |

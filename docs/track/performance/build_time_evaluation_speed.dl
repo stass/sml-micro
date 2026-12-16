@@ -1,0 +1,10 @@
+item(id: :build_time_evaluation_speed, title: "Build time of evaluating top-level values with the reference evaluator", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :evaluator_fast_enough_for_tables, claim: "The reference evaluator computes the top-level tables of the examples and the corpus (CRC, lookup and font tables of a few KiB) in under a second each on the dev host, within a step bound that no example meets; timing smlmc build with and without those bindings at M4.10 and again at M7 settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 8 (Top-level values, Costs) and the risk row of section 20. If it fails, the
+    responses are a faster evaluator or running the compiled initializer on a host build of the
+    VM (section 8, alternatives considered).
+    """).
+}

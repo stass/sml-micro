@@ -35,5 +35,10 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     representation and fault kinds; section 20's G4 row lists the new obligations.
     From G6's third revision: a receive debits w from its instruction's descriptor; a short RESERVE
     is refused.
+    From build-time evaluation of top-level values (design sections 8 and 10, Constants): the
+    constant section's layout and admission rules, which establish complete objects with shapes of
+    the table, immutable shapes only, references null where nullable or naming an object start in
+    the section, and sharing; the largest image object; spec/image follows
+    (image_spec_constant_section).
     """).
 }

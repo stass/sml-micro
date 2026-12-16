@@ -190,7 +190,7 @@ Runs in parallel with M1, M2 and B1.
 | M3.2 | Type inference: Hindley–Milner with the value restriction, datatypes, tuples, closed records. The typed tree keeps what G5 will need: marks on arrows and component positions. | L |
 | M3.3 | Integer types, literal typing, operator overloading with defaulting to `int`, and the conversion naming rule. | S |
 | M3.4 | Exhaustiveness and redundancy checking. | S |
-| M3.5 | Structures and qualified names, without signatures. The initial basis: `bool`, `option`, `result`, `list`. The rule that a top-level `val` is a constant. | M |
+| M3.5 | Structures and qualified names, without signatures. The initial basis: `bool`, `option`, `result`, `list`. The order of top-level declarations that build-time evaluation follows (design §8). | M |
 | M3.6 | Reference evaluator over the typed tree for first-order code, including enumerations, tuples and first-order datatypes: mathematical integers with explicit width checks, language faults as outcomes, no resource limits (design §5, §8). | M |
 | M3.7 | Basis, part 1, written in SMLMicro: the integer structures, `Option` and `Result` with their combinators, `List`. | S |
 | M3.8 | QCheck generator of well-typed first-order integer programs, with evaluator smoke properties. | M |
@@ -208,6 +208,7 @@ Runs in parallel with M1, M2 and B1.
 | M4.7 | Verifier extended to the new families. `smlm-verify` built as a host tool and run by `smlmc` on every image. | runtime | S |
 | M4.8 | Differential harness: generator to evaluator and to `smlm-sim`, compared on results, language faults and output, with a sweep of quantum and grant sizes, under each dispatch strategy the host offers. A QEMU job runs a fixed-seed subset. | both | M |
 | M4.9 | Listing, source map with inlining chains, and size report from `smlmc`. | compiler | S |
+| M4.10 | Build-time evaluation of top-level values (design §4, §8): the evaluator runs every top-level `val` in declaration order under the build-time step bound, and its value is written back as a constant and emitted by the one constant path; the allow-list of Basis primitives; language faults, the step bound and a free type variable refused with their diagnostics; a size-report line per binding; the determinism test. Constant objects and sharing join with M5.1, and each later milestone adds the refusals of its operations (tracker `build_time_evaluation_refusals`). | compiler | M |
 
 ### M5 · Heap, closures, collection
 

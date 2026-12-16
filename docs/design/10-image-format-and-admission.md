@@ -35,6 +35,10 @@ The code section is a sequence of 16-bit code units, at most 2²⁴ of them, so 
 
 Three rules refuse an image whose code and functions do not have this form, before any function is admitted. `code_section_size` refuses a code section with an odd count of bytes or more than 2²⁴ code units. `function_table_size` refuses a function table whose size is not a multiple of four bytes or that holds more than 65,536 words. `functions_do_not_tile` refuses entries that do not start at 0, do not ascend strictly or do not end below the count of code units, and code with no function. A function with no code is one of those cases, so no rule of its own refuses it. The three rules are tried in this order and come before every rule of section 9. The table layouts inside each section are frozen by a golden emitter and decoder test before any image is distributed. Until the 0.1 release, version 1 is experimental.
 
+## Constants
+
+The constant section holds the immutable values the program reads in place: the image singletons of nullary constructors, byte constants, functions with an empty environment and the values of top-level bindings, which the compiler computes at build time (section 8). One path in the compiler writes all of them. The section's layout and its admission rules are settled at the memory gate (G4, section 20) and specified in `spec/image`. Whatever wrote the section, they establish four things: every object in it is complete, with a header and a shape of the shape table; every such shape is immutable, so no instruction writes the section; every reference in it is null in a nullable position or names the start of an object in the section, so none reaches a process's memory (section 6); and several references may name one object. Build-time evaluation adds no rule. It makes the section larger and sharing in it common, and no rule depends on either: an object is still bounded by the limits of section 6, and nothing needs the objects to form a tree, because the collector leaves image references alone (section 6).
+
 ## Verification
 
 Two checks exist and they do different jobs.

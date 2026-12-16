@@ -1,0 +1,13 @@
+item(id: :image_spec_constant_section, title: "spec/image states only the kind of the constant section", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :spec).
+  body(text: """
+    Design section 10 (Constants) states what the constant section's admission establishes,
+    whatever wrote it: complete objects with shapes of the table, immutable shapes only,
+    references null where nullable or naming an object start inside the section (never a process
+    block reference), several references to one object allowed. spec/image holds only
+    section_kind 4. G4 settles the layout and the rules, and spec/image gains them, with a
+    forbidden sample per rule and a case with an object shared by several references, before M5.1
+    emits constant objects.
+    """).
+}

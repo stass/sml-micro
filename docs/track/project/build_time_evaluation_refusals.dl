@@ -1,0 +1,21 @@
+item(id: :build_time_evaluation_refusals, title: "Each refusal of build-time evaluation needs its diagnostic and negative test", severity: :medium) {
+  body(text: """
+    Design section 4 (What a top-level value may not do) and section 8 (Top-level values). Each
+    refusal lands with a negative test whose diagnostic names the operation, its source position,
+    the binding and the calls between them, and proposes the replacement section 4 gives; each test
+    fails when the operation is let run (section 18). By milestone:
+    M4 (M4.10): a language fault (Overflow, DivideByZero, Bounds); the build-time step bound met
+    exactly and exceeded by one; a type variable left free in a binding; a refused operation on a
+    branch not taken, accepted.
+    M5: creating or updating a ref, an array or a fixed buffer (with M5.2); a closure that captured
+    values of an enclosing function (with M5.2 and M5.4, pending top_level_closure_with_captures);
+    a value the constant section cannot hold.
+    M6: a region block, an allocation at r, an ...In function.
+    M7: a builder into a region (Bytes.buildIn, Bits.buildIn, Buffer.buildInto); Bytes.buildHeap
+    accepted, including a byte string longer than the largest heap byte string.
+    M8: spawn, send, receive and its forms, self, mailboxes, timers, monitors, services.
+    M9a: the clock, the log, the store and every import of the board manifest.
+    M9b: pools and loans.
+    The plan names only M4.10.
+    """).
+}
