@@ -1,0 +1,8 @@
+item(id: :resource_error_type_unnamed, title: "Design section 4 gives the resource-error constructors but no type name", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Section 4 lists the constructors of the resource errors (TooLarge, Full and the rest) but names
+    no type; the G9 note writes error as a stand-in in the types of Buffer.buildInto and of a
+    writer callback. Settled when section 4 names the type and the note and section 7 use it.
+    """).
+}

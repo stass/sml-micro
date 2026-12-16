@@ -1,0 +1,10 @@
+item(id: :discarded_result_warning, title: "Warn when a result value is discarded in sequence position", severity: :low) {
+  idea(name: :warn_discarded_result, claim: "A compiler warning for a discarded result in sequence position catches a writer callback that ignores Err Full; the corpus of M7 shows whether it fires only on real mistakes",
+       verdict: :untested, evidence: "").
+  tag(name: :design).
+  body(text: """
+    Under G9 a writer callback that ignores a failed append and returns Ok () seals only the
+    appends that succeeded. That is defined behavior, but usually a mistake. A warning in the
+    style of OCaml's strict sequence would point at it; whether it belongs in 0.1 is open.
+    """).
+}

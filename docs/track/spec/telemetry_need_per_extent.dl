@@ -1,0 +1,13 @@
+item(id: :telemetry_need_per_extent, title: "The telemetry fixture counts Need per field; G9 counts it per known extent", severity: :medium) {
+  needs(on: :g9_binary_data_writers).
+  tag(name: :spec).
+  body(text: """
+    spec/bytes/telemetry.txt and spec/bytes/test_bytes.rb read Need for a prefix that ends inside
+    a field as the deficit to that field's end. The G9 note (docs/gates/g9-binary-data-writers.md,
+    Known extent and Split points) counts it to the end of the unbroken run of placed fields: for
+    the first telemetry row Need 48 - k for k in 0..31 and Need 72 - k for k in 32..71. The
+    boundaries line cannot state that (its least-boundary-above-k rule gives 48 - k for k in
+    32..47); it needs pairs of prefix length and known extent, (0, 48) and (32, 72). Change the
+    fixture and its test once the owner accepts the note.
+    """).
+}

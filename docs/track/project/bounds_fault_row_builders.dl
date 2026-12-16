@@ -1,0 +1,10 @@
+item(id: :bounds_fault_row_builders, title: "The Bounds row of the fault table does not mention a bit builder's checks", severity: :low) {
+  needs(on: :g9_binary_data_writers).
+  tag(name: :design).
+  body(text: """
+    The G9 note makes a bit builder's own checks fault with existing kinds: Overflow for a value
+    outside its field, Bounds for a wrong length or a misplaced field. Section 4's fault table
+    describes Bounds without builders. Settled by one clause in that row once the owner accepts
+    the note.
+    """).
+}

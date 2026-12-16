@@ -1,20 +1,19 @@
 item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the writer interface", severity: :high) {
   serves(criterion: "gates before M7").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G9 note (docs/gates/g9-binary-data-writers.md) is ready for your review, with three questions in its last section: (1) must bit-builder operands be pure? recommended: drop the rule, since operands are evaluated before anything is checked or written; (2) which operators may a size expression use? recommended: + - * div mod on checked int, no calls or conversions; (3) is <<...>> at r a second way to build in a region? recommended: build functions only, which changes the at forms of section 5").
   idea(name: :unit_result_and_written, claim: "Buffer.buildInto returns unit on success for every destination and Buffer.written reads the count; the telemetry builder and the Tx.send example typecheck unchanged under it",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "docs/gates/g9-binary-data-writers.md, The two ideas: the telemetry builder and the Tx.send example typecheck as printed").
   idea(name: :count_result_discarded, claim: "Buffer.buildInto keeps its count result and a writer callback discards it explicitly; the same two examples settle which reads better",
-       verdict: :untested, evidence: "").
+       verdict: :refuted, evidence: "docs/gates/g9-binary-data-writers.md, The two ideas: Tx.send needs Result.map (fn _ => ()) at every send, and the per-append count differs from the sealed total").
   body(text: """
     Gate G9, before M7. Settles when the inputs of a size expression are available, the precedence
     of competing errors and the bit position reported, the free variables of a builder, the result
     types of Buffer.buildInto and of a writer callback (the design gives Ok written in section 7 and
     Ok () in section 13), and what a failed append leaves behind. Reference vector: the input A7 35
-    02 01 gives Bad (Length, 16), not a demand for the temperature field. The fixture
-    spec/bytes/telemetry.txt reads Need for a prefix that ends inside a field as the deficit to
-    that field's end (an 8-bit prefix needs 3, the end of the version), following "A fixed field
-    reports a deficit to its end" and the staged Need of Lowering. The alternatives are the next
-    byte (needs 8) and the end of everything known (needs 40); spec/bytes/README.md Finding 3
-    gives the three readings. Confirm or change the fixture's boundaries line.
+    02 01 gives Bad (Length, 16), not a demand for the temperature field. The note
+    docs/gates/g9-binary-data-writers.md answers these and how Need is counted (per known extent);
+    it waits for the owner's review and the questions below.
     """).
 }
