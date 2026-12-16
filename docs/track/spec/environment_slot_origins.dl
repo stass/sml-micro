@@ -1,0 +1,9 @@
+item(id: :environment_slot_origins, title: "One origin per environment slot would accept more safe programs", severity: :low) {
+  tag(name: :spec).
+  idea(name: :origin_per_env_slot, claim: "Giving each environment slot its own origin instead of one origin for the whole environment accepts the N04 and N2 programs of the reviews while every reject case of spec/locality stays rejected; running spec/locality with the variant settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    G5 treats a closure's environment as one origin. That is sound but rejects some programs that
+    are safe, such as N04 and N2 in the reviews and the G5 note.
+    """).
+}

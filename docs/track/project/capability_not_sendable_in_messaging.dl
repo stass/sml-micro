@@ -1,0 +1,8 @@
+item(id: :capability_not_sendable_in_messaging, title: "Section 12 does not say a scoped capability is not sendable", severity: :low) {
+  needs(on: :g6_messaging).
+  tag(name: :design).
+  body(text: """
+    G5 makes a capability (the non-reference resource of a scoped operation) not sendable. The
+    messaging section, which G6 owns, should state it where it says what a message may carry.
+    """).
+}

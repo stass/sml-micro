@@ -1,6 +1,8 @@
 item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness argument", severity: :critical) {
   serves(criterion: "gates before M5").
   tag(name: :gate).
+  tag(name: :question).
+  asks(question: "The G5 note (docs/gates/g5-locality.md) is ready for your review; the external review follows. Four questions in its last section, each with a recommendation: (1) does a nested fun that uses outer variables build a closure? recommended: never, its variables become parameters (parks nested functions in M5.4); (2) C e at r where C builds no object: recommended: a compile error per monomorphic instance; (3) the mark of an arrow nothing determines: recommended: generalized like type variables; (4) keep the locality recheck after lowering? recommended: drop it for 0.1, but only after three seeded lowering faults are each caught by the differential suite with scratch poisoning (weakens a promised check). The note also lists three smaller decisions you may treat as forks: result marks written per component, a local mark on a data type has no effect, a capability is not sendable").
   body(text: """
     Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
     intermediate language that flow facts come from, the check that emitted facts are complete,
@@ -14,5 +16,9 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     Left for this gate by the refactoring of spec/locality: call_arg, block_result and within
     still accept a value or a block that belongs to another function, which the fact contract
     must refuse.
+    The note settles these; besides call_arg, block_result and within, ten more relations accept
+    another function's value or region (call_env, call_result, capture, part, store, the source of
+    flow, the target of indirect, the region of region_alloc, call_region and capture_region); the
+    note's fact contract refuses all of them. spec/locality is aligned by locality_spec_lags_g5.
     """).
 }

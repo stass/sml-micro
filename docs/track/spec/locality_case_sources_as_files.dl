@@ -1,0 +1,8 @@
+item(id: :locality_case_sources_as_files, title: "spec/locality case sources are comments; the M6.5 matrix test needs them as files", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Each spec/locality case gives its SMLMicro source program only in a comment. M6.5 compares the
+    compiler's verdicts with the spec's on the whole case matrix, so the sources must be files the
+    compiler reads, with the case facts derived or checked against them.
+    """).
+}

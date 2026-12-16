@@ -1,0 +1,9 @@
+item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 need rewording after G5", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    M4.3 defines the core IR before G5, but G5 constrains it (typed binders with marks, leaves,
+    spans). M5.4 depends on the answer about nested functions, M6.2 on mark inference, and M6.6 on
+    whether the recheck after lowering stays. Reword once the owner answers the note's questions.
+    """).
+}
