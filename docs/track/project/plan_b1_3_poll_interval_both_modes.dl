@@ -1,0 +1,7 @@
+item(id: :plan_b1_3_poll_interval_both_modes, title: "Plan B1.3 does not say the longest poll-to-poll interval is measured with block charging on and off", severity: :low) {
+  body(text: """
+    Design sections 11 and 16 require the cost floor and the longest interval between polls to be
+    measured in both modes (block charging on and off), so one cost profile covers both. The
+    plan's B1.3 row does not say so. Add it to B1.3's evidence.
+    """).
+}

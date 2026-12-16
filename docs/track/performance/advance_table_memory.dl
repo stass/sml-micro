@@ -11,7 +11,8 @@ item(id: :advance_table_memory, title: "Where block charging's advances live: RA
     rules whose gaps let a crafted image underpay, no give-back from a header alone. Fallbacks
     if the planning report shows the RAM too dear: the same table generated at firmware build
     into a checked image section (C), then a per-image off switch. Sources:
-    records:reviews/2026-12-16-gpt-6.3-astra-consult-advance-table.md@82c1cd0 and an Opus consult.
+    records:reviews/2026-12-16-gpt-6.3-astra-consult-advance-table.md@82c1cd0 and
+    records:reviews/2026-12-16-opus-5.5-max-consult-advance-table.md@6ba34a1.
     """).
   closed(as: :done, note: "Decided: option A, advances in RAM derived at admission (design sections 9 and 20); C and a per-image off switch are the fallbacks, in that order.").
 }
