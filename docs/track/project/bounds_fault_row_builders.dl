@@ -2,7 +2,7 @@ item(id: :bounds_fault_row_builders, title: "The Bounds row of the fault table d
   needs(on: :g9_binary_data_writers).
   tag(name: :design).
   body(text: """
-    The G9 note makes a bit builder's own checks fault with existing kinds: Overflow for a value
+    The retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md) makes a bit builder's own checks fault with existing kinds: Overflow for a value
     outside its field, Bounds for a wrong length or a misplaced field. Section 4's fault table
     describes Bounds without builders. Settled by one clause in that row once the owner accepts
     the note.

@@ -1,6 +1,6 @@
 item(id: :two_span_parse_test_home, title: "The two-span parse test has no home until a transport cursor exists", severity: :low) {
   body(text: """
-    The G9 note requires that parsing input delivered as two spans gives the same result as
+    The retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md) requires that parsing input delivered as two spans gives the same result as
     parsing it contiguous. No runtime piece takes input in spans before the transport cursor of
     M9b, so the test has no place to live yet. File it with the first item that builds the
     cursor.

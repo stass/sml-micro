@@ -2,7 +2,7 @@ item(id: :callback_result_words_outside_outcome, title: "Callback result words b
   needs(on: :g3_memory_abi_calls).
   tag(name: :design).
   body(text: """
-    From docs/gates/g9-binary-data-writers.md: G3 to confirm that result words beyond c stay as call results, defined on one path
+    From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): G3 to confirm that result words beyond c stay as call results, defined on one path
     only; G3's Rx.take test has counts that depend on the instance while an import's counts come
     from one table the image does not state.
     """).

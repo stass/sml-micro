@@ -1,0 +1,12 @@
+item(id: :bit_syntax_spec, title: "Bit syntax has no spec for segment pairs, static verdicts and conformance vectors", severity: :medium) {
+  body(text: """
+    Design section 7 keeps the bit-syntax rules in prose; the legal segment pairs of a pattern and a
+    builder, the verdicts on forms outside them, the static-verdict table, the read set of each
+    check, and the conformance vectors for layouts R, S, T, U, W, operand order, remainders, views
+    off a byte boundary, builders, writers, callback results and reassembly are recorded only in
+    the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md). spec/bytes holds the five
+    main telemetry vectors only. Write them as Strata facts and cases (spec/bytes, or a spec of
+    their own) before M7 builds parsers and builders, so the compiler's checks and M7's tests
+    derive from one source.
+    """).
+}

@@ -2,7 +2,7 @@ item(id: :writer_close_and_discard_in_tx_send, title: "The row of Tx.send and a 
   needs(on: :g7b_asynchronous_ownership).
   tag(name: :design).
   body(text: """
-    From docs/gates/g9-binary-data-writers.md: the import row of Tx.send (c = 1, the disposition word); a discard is the abandon
+    From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): the import row of Tx.send (c = 1, the disposition word); a discard is the abandon
     teardown performs, so G7b states the reserved-to-released transition and a one-request-quota
     test.
     """).

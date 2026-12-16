@@ -2,7 +2,7 @@ item(id: :transport_view_lifetime_across_commit, title: "Views of a transport's 
   needs(on: :g7b_asynchronous_ownership).
   tag(name: :security).
   body(text: """
-    docs/gates/g9-binary-data-writers.md, Fragmented input: no commit, discard or refill may touch bytes a usable view can still
+    the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md), Fragmented input: no commit, discard or refill may touch bytes a usable view can still
     reach, and a bytes field may span two input spans. G7b settles the representation and the
     ownership rule; the test commits and refills while a parse result is held.
     Third G9 revision: pattern input is one contiguous bytes view lent for a scope; G7b owes no write

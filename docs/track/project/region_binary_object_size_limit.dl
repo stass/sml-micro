@@ -2,7 +2,7 @@ item(id: :region_binary_object_size_limit, title: "The largest region object as 
   needs(on: :g4_memory_abi_allocation).
   tag(name: :design).
   body(text: """
-    From docs/gates/g9-binary-data-writers.md: the figures (262,136 bytes; 2,097,088 bits) as named bounds; the allocator
+    From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): the figures (262,136 bytes; 2,097,088 bits) as named bounds; the allocator
     refuses ObjectTooLarge ahead of RegionLimit for any image; section 4's ObjectTooLarge row still
     names the heap only.
     """).

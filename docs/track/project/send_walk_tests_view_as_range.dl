@@ -2,7 +2,7 @@ item(id: :send_walk_tests_view_as_range, title: "send and spawn apply the range 
   needs(on: :g6_messaging).
   tag(name: :design).
   body(text: """
-    From docs/gates/g9-binary-data-writers.md: an operation handed a view whole applies p <= E and w <= E - p, empty views
+    From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): an operation handed a view whole applies p <= E and w <= E - p, empty views
     included, and refuses a null owner; G6's encoding walk of send and spawn must do so.
     """).
 }

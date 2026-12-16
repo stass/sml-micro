@@ -1,7 +1,7 @@
 item(id: :import_stub_empty_view_address, title: "What an import stub gives native code for an empty view", severity: :low) {
   tag(name: :design).
   body(text: """
-    From docs/gates/g9-binary-data-writers.md: an empty view handed whole to a native import passes the range test; the stub
+    From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): an empty view handed whole to a native import passes the range test; the stub
     must give native code a defined address (or none) for it.
     """).
 }

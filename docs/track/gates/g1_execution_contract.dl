@@ -21,7 +21,7 @@ item(id: :g1_execution_contract, title: "G1: the execution contract of the inter
     (H1 run_turn loses the stopping reason, H2 no stop poll after a yield, H3 admission does not
     bind the lifetime of the validated code, H4 Strata exposes no derived rows for a rejected
     database; seven medium). H1 and H2 go to G2, now being written; the second revision of G1
-    follows the G2 note.
+    follows the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md).
     G3 changes G1: slot_count_out_of_range is removed (ten rules remain), LEAVE faults when the
     process has no region open, RET and TAILCALL do not fall through, the saved state gains the
     frame base and the stack, and RET in the entry frame is a fifth result. The G1 note's text

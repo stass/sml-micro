@@ -5,7 +5,7 @@ item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitra
     Gate G7a, before M9a. Settles device identity (spec/budget checks exclusivity by import name, so
     two operations on one device evade it), exhaustion of handles, and arbitration with native
     clients of a device.
-    From the G2 note: the cost floor (every cost at least worst cycles divided by R) applies to
+    From the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md): the cost floor (every cost at least worst cycles divided by R) applies to
     imports too.
     Revised G2: the cost floor applies to imports.
     """).

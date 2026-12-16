@@ -1,0 +1,14 @@
+item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond the bring-up instructions: engine costs, step sizes and planning figures", severity: :high) {
+  body(text: """
+    Design section 11 hands cost profile 1 to specs: instruction costs, MAXSTEP, POLL, Q and R to
+    spec/isa; engine-work costs and step sizes (collection, clearing, cleanup, expiry, mark
+    removal, halt tranches) to spec/sched; the service cap, the configured period, the per-period
+    mandatory formula and the planning inequality to spec/budget; the restart allowance behind H
+    to spec/lifecycle (lifecycle_spec). spec/isa states the sixteen bring-up opcodes' costs and
+    MAXSTEP, POLL and Q only; the rest is recorded in fdda6c8:docs/design/11-fuel-and-scheduling.md
+    and the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md). Each figure enters
+    its spec, with cases, in the milestone that first charges it (M2 for engine work and the
+    planning figures; the instruction family's milestone for its costs). spec/budget fixes the cap
+    per 10 ms (fuel_per_10ms) where section 11 speaks of a configured period: settle in that pass.
+    """).
+}

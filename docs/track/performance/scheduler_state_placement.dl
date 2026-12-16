@@ -3,7 +3,7 @@ item(id: :scheduler_state_placement, title: "Design sections 15 and 16 disagree 
   idea(name: :scheduler_state_in_tcm, claim: "Placing the engine's scheduler state in tightly coupled memory shortens dispatch measurably; B1.3's cycles per dispatch from flash and TCM settle it",
        verdict: :untested, evidence: "").
   body(text: """
-    Found by the G2 note (docs/gates/g2-engine-ports-scheduling.md): section 15 and section 16 place scheduler state differently.
+    Found by the G2 note (the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md)): section 15 and section 16 place scheduler state differently.
     Settle with the B1.3 measurement and edit both to agree.
     """).
 }
