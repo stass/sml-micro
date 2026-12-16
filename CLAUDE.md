@@ -234,7 +234,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   ownership, failure paths, interfaces, verification) before impl; open
   interface -> its gate note first. Design revision / gate note: Opus
   design subagent (`high`; `xhigh` complicated/critical; `max`
-  exceptional; Fable only for very critical + complex designs), then
+  exceptional; Fable only for very critical + complex designs, Astra
+  (`codex exec -s workspace-write`) while Fable unavailable), then
   Astra review (read-only, explicit security pass); CRITICAL + HIGH fixed
   before impl.
 * **Design level, not impl detail.** Design + gate notes state contracts,
