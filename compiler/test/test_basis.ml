@@ -564,9 +564,9 @@ let partial_lists =
     ("val a = List.tabulate (~1, fn i => i)", [ "fault Bounds" ]);
   ]
 
-(* The List functions that build a list loop by tail calls (design 4,
-   "Basis"), and each gives what the textbook recursion below gives: the
-   same result, and the same first callback run.  [probe] shows which
+(* The List builders and [foldr] loop by tail calls (design 4, "Basis"),
+   and each gives what the textbook recursion below gives: the same
+   result, and the same first callback run.  [probe] shows which
    element its caller passed first by the fault it stops with: 1 divides
    by zero, 2 takes the head of [[]], 3 overflows; it returns any other
    element. *)
@@ -586,7 +586,9 @@ let textbook =
    kept = keep x val (yes, no) = tPartition keep xs in if kept then (x :: \
    yes, no) else (yes, x :: no) end\n\
    fun tTake (xs, n) = if n = 0 then [] else case xs of [] => tl ([] : int \
-   list) | x :: rest => x :: tTake (rest, n - 1)\n"
+   list) | x :: rest => x :: tTake (rest, n - 1)\n\
+   fun tFoldr _ acc [] = acc | tFoldr f acc (x :: xs) = f (x, tFoldr f acc \
+   xs)\n"
 
 (* The value of [r], or the stop before it: every line but the textbook's
    own binders. *)
@@ -622,6 +624,13 @@ let with_pairs library recursion firsts seconds =
         seconds)
     firsts
 
+let with_fold library recursion callback init =
+  List.map
+    (fun xs ->
+      ( Printf.sprintf "List.%s (%s) %s %s" library callback init xs,
+        Printf.sprintf "%s (%s) %s %s" recursion callback init xs ))
+    element_lists
+
 let inner_lists =
   [ "([] : int list list)"; "[[] : int list]"; "[[], [], [4]]";
     "[[4], [], [5, 6]]"; "[[4, 5]]"; "[[4], [5, 6], []]"; "[[], [7], []]" ]
@@ -644,7 +653,12 @@ let against_textbook =
         "fn x => if probe x > 5 then SOME (x * 10) else NONE" );
     ("filter", with_callback "filter" "tFilter" keep_large);
     ("partition", with_callback "partition" "tPartition" keep_large);
-    ("take", with_pairs "take" "tTake" element_lists [ "0"; "1"; "2"; "5" ])
+    ("take", with_pairs "take" "tTake" element_lists [ "0"; "1"; "2"; "5" ]);
+    (* The second callback is not associative, so a fold that combined the
+       elements in another order would give another number. *)
+    ( "foldr",
+      with_fold "foldr" "tFoldr" "fn (x, acc) => probe x :: acc" "[]"
+      @ with_fold "foldr" "tFoldr" "fn (x, acc) => probe x - 2 * acc" "7" )
   ]
 
 let textbook_case (name, pairs) =
@@ -662,7 +676,7 @@ let callback_order =
    open at once" instead of giving the length.  The step bound charges
    the Basis's steps too, and building, walking and counting such a list
    takes more than the default allows, so these run under ten times it.
-   Every List function but [foldr] is here. *)
+   Every List function is here. *)
 let long_lists =
   let long = Eval.max_depth + 1 in
   let big = Printf.sprintf "List.tabulate (%d, fn i => i)" long in
@@ -694,6 +708,7 @@ let long_lists =
       (Printf.sprintf "List.exists (fn x => x < 0) (%s)" big, "false");
       (Printf.sprintf "List.all (fn x => x >= 0) (%s)" big, "true");
       (Printf.sprintf "List.foldl (fn (_, n) => n + 1) 0 (%s)" big, count);
+      (Printf.sprintf "List.foldr (fn (_, n) => n + 1) 0 (%s)" big, count);
       (Printf.sprintf "length (List.rev (%s))" big, count) ]
 
 let long_case (text, expected) =
@@ -906,19 +921,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:100:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:101:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:115:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:117:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:118:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:120:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:121:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:123:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:124:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:126:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \

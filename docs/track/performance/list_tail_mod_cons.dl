@@ -1,0 +1,20 @@
+item(id: :list_tail_mod_cons, title: "Tail recursion modulo cons could build lists at one allocation per element in constant stack", severity: :low) {
+  body(text: """
+    The List builders in basis/list.sml gather in reverse and reverse once (two cells per
+    element kept), and `foldr` folds left over a reversed copy (one cell per element), so that
+    every List function runs in constant stack (design 4 "Basis", Lists;
+    basis_list_stack_depth). Heap-only automatic tail recursion modulo cons in the compiler
+    (OCaml 4.14 `[@tail_mod_cons]`): `x :: f xs` becomes a loop that allocates the cell with an
+    empty tail, fills it on the next iteration by the existing store and freezes it by the
+    existing freeze, a mutable twin of the cons shape. It would restore one allocation per
+    element in constant stack for the builders and for user code written as the textbook
+    recursion. It is a new mechanism and needs a design: writing a fresh cell's field must fit
+    G4's construction state, the collector's view of a half-built list, regions and
+    immutability. Consulted 17 December 2026
+    (records:reviews/2026-12-17-opus-max-consult-list-stack.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-list-stack.md): later, not for 0.1. The
+    owner asked for the measurement below before any design.
+    """).
+  idea(name: :tail_mod_cons, claim: "Tail recursion modulo cons is worth its mechanism only if the textbook recursion, which makes the same one allocation per element TRMC would and differs only by CALL/RET where TRMC has a store and a freeze, clearly beats the reverse-then-build loops: settled once M5 compiles lists by a bench/ program comparing the two (the recursion run on a stack large enough not to overflow) for map, filter and append on lists of 10 to 10,000 elements, on small and realistic heaps, on the POSIX host and the E8, counting allocations, collections, words evacuated, fuel and cycles. Close numbers refute it (closed with the record); a clear gap justifies its design", verdict: :untested, evidence: "").
+  tag(name: :design).
+}

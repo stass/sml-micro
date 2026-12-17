@@ -10,12 +10,13 @@
    state without an annotation with a type variable
    (basis_review_leftovers).
 
-   Every function but `foldr` runs in constant stack apart from its
-   callbacks (design 4, "Basis"): a loop over a list is a tail call.  A
-   function that builds a list conses what it keeps onto a reversed
-   accumulator and reverses it at the end, so it allocates two cells per
-   element kept and calls its callback on the elements left to right, as
-   SML's Basis has it.  `foldr` recurses once per element. *)
+   Every function runs in constant stack apart from its callbacks
+   (design 4, "Basis"): a loop over a list is a tail call.  A function
+   that builds a list conses what it keeps onto a reversed accumulator
+   and reverses it at the end, so it allocates two cells per element kept
+   and calls its callback on the elements left to right, as SML's Basis
+   has it.  `foldr` folds left over a reversed copy: one cell per element,
+   callback right to left. *)
 
 structure List = struct
   fun null [] = true
@@ -99,8 +100,9 @@ structure List = struct
   fun foldl _ acc [] = acc
     | foldl f acc (x :: xs) = foldl f (f (x, acc)) xs
 
-  fun foldr _ acc [] = acc
-    | foldr f acc (x :: xs) = f (x, foldr f acc xs)
+  (* Folding left over a reversed copy calls `f` from right to left, as
+     SML's recursion does, in constant stack: one cell per element. *)
+  fun foldr f acc xs = foldl f acc (rev xs)
 
   fun exists _ [] = false
     | exists p (x :: xs) = p x orelse exists p xs

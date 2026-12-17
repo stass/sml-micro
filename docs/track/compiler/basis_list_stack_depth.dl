@@ -1,5 +1,12 @@
 item(id: :basis_list_stack_depth, title: "Basis List.foldr uses one stack frame per element, so a long list faults with StackLimit", severity: :high) {
+  closed(as: :done, note: "Every List function runs in constant stack: the builders as reverse-then-build loops, `foldr` as `foldl f b (rev l)` (SML's result, callback right to left, one cell per element); design 4 Basis (Lists) states it, with foldr refused in @noheap code and over borrowing elements (design 5); compiler/test/test_basis.ml checks foldr against the textbook recursion and over Eval.max_depth + 1 elements. Tail recursion modulo cons moved to list_tail_mod_cons.").
   body(text: """
+    Owner's answer, 17 December 2026: `foldr` in constant stack, as `foldl f b (rev l)`; it
+    allocates one cell per element, so code checked not to allocate and lists whose elements
+    borrow from a region or loan are refused it at build time. Tail recursion modulo cons
+    (the idea this item held) moved to list_tail_mod_cons, with the measurement the owner asked
+    for to settle it.
+
     Decided 17 December 2026 after consultation
     (records:reviews/2026-12-17-opus-max-consult-list-stack.md,
     records:reviews/2026-12-17-gpt-6.3-astra-consult-list-stack.md; both converged): option (2)
@@ -9,10 +16,9 @@ item(id: :basis_list_stack_depth, title: "Basis List.foldr uses one stack frame 
     element; partition calls its predicate left to right, as the SML Basis says (it called it
     right to left). Rejected: the hybrid and
     growing stacks. Correction to the options below: OCaml's stdlib never used the hybrid (Jane
-    Street Base v0.15 did; OCaml 5 and Base v0.17 use [@tail_mod_cons]). foldr waits on the
-    owner: foldl over rev keeps SML's results and order in constant stack but allocates, so
-    @noheap code and lists of loan views would refuse it (build errors). Later: tail recursion
-    modulo cons (idea below).
+    Street Base v0.15 did; OCaml 5 and Base v0.17 use [@tail_mod_cons]). foldr was the
+    owner's to decide (answer above): foldl over rev keeps SML's results and order in constant
+    stack but allocates. Later: tail recursion modulo cons (list_tail_mod_cons).
 
     Done: `append`, `concat`, `map`, `mapPartial`, `filter`, `partition` and `take` in
     basis/list.sml are tail-recursive loops gathering in reverse and reversing once; design 4
@@ -20,8 +26,8 @@ item(id: :basis_list_stack_depth, title: "Basis List.foldr uses one stack frame 
     and `append (xs, [])` = `xs`. compiler/test/test_basis.ml checks each against the textbook
     recursion (results, and the first callback run by the fault it stops with), partition's
     order on its own, and each over a list one longer than the evaluator's nesting bound (the
-    old `map` stopped there with "more than 100000 evaluations open at once"). Open: `foldr`
-    (asks) and tail_mod_cons (idea).
+    old `map` stopped there with "more than 100000 evaluations open at once"). `foldr` followed
+    in the same form (closing note).
 
     basis/list.sml's `append`, `concat`, `map`, `mapPartial`, `filter`, `partition`, `foldr`
     and `take` recursed once per element (the file's header said "as in SML"). A process has a
@@ -39,8 +45,6 @@ item(id: :basis_list_stack_depth, title: "Basis List.foldr uses one stack frame 
     exists. To consult (Opus-max, Astra) before deciding. Found by the owner reading
     list.sml, 17 December 2026.
     """).
-  idea(name: :tail_mod_cons, claim: "Heap-only automatic tail recursion modulo cons (a mutable twin of the cons shape, the hole filled by the existing store and the cell frozen by the existing freeze) restores the textbook list functions at one allocation per element in constant stack: settled by a completion test (100,000 elements on a 64-word stack, same stack high-water at every length) and counting tests against the reverse-then-build loops on E8 and POSIX", verdict: :untested, evidence: "").
-  asks(question: "foldr in constant stack as foldl over rev (allocates one cell per element; refused in @noheap code and over lists of loan views, as build errors), or keep its recursion (no allocation; StackLimit on long lists)? Recommended: constant stack.").
   tag(name: :security).
   tag(name: :design).
 }

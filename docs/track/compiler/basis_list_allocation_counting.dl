@@ -1,7 +1,7 @@
 item(id: :basis_list_allocation_counting, title: "Design 4's cells per element of the List builders have no counting test", severity: :medium) {
   body(text: """
     Design 4 "Basis" (Lists) states that `append`, `concat`, `map`, `mapPartial`, `filter`,
-    `partition` and `take` allocate two cells per element kept, that `append (xs, [])` returns
+    `partition` and `take` allocate two cells per element kept, `foldr` one per element, that `append (xs, [])` returns
     `xs` uncopied and that `append` and `concat` share their last list. compiler/test/test_basis.ml
     checks results, callback order and constant stack, but nothing counts cells: a build that
     copies `xs` for `append (xs, [])`, or takes three cells per element, passes every test. The
