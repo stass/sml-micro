@@ -1,0 +1,57 @@
+(** Ssa_check: the one checker of the SSA form's invariants (design 8,
+    "SSA and slots").  Its verdict is the only way to a validated SSA
+    program ([t]), which slot assignment takes.  A failure is a compiler
+    error, never a diagnostic about the source program: it names the
+    invariant the program breaks and where.  The types of an operation,
+    an integer operation and a conversion are judged by the one statement
+    the core IR's checker judges them by
+    (Core_check.operand_and_result_types). *)
+
+(** The invariants, each named by what it keeps true. *)
+type invariant =
+  | One_definition
+      (** every value, function and datatype instance is defined once *)
+  | Dominance
+      (** a use is the value its definition made, and the definition
+          dominates it: earlier in the use's block, or in a block that
+          dominates the use's *)
+  | Declared
+      (** every function, datatype instance, constructor and block named
+          is one the program declares, and every function has an entry *)
+  | Leaf_computation
+      (** an instruction is an operation, an integer operation, a
+          conversion, a call or a constructor *)
+  | Exact_edges
+      (** every edge passes exactly its target's parameters, each at its
+          type: a jump its arguments, a constructor case the payload
+          leaves it reads, a value case and a default nothing *)
+  | Exact_leaves
+      (** a call, a constructor, a constant, a return and a tail call give
+          and take exactly as many leaves as their place takes, and a tail
+          call's callee returns exactly its caller's result types *)
+  | Operand_type
+      (** every operand, subject, case and defined leaf is at the leaf
+          type its place takes *)
+  | Operation_type  (** every operation is at a type it is defined at *)
+  | Constant_range  (** every constant is a value of its type *)
+  | Total_switch
+      (** a switch's cases are distinct, and it has a default unless they
+          name every value of a [bool] or a datatype instance *)
+  | Reachable  (** every block is reachable from the entry *)
+
+type failure = { invariant : invariant; span : Span.t; what : string }
+
+(** A program the checker accepted. *)
+type t
+
+(** [check program] is [program] validated, or the first invariant it
+    breaks, in the order of its declarations, its functions and, in each,
+    of reachability, then of its blocks from the entry down the dominator
+    tree. *)
+val check : Ssa_ir.program -> (t, failure) result
+
+val program : t -> Ssa_ir.program
+
+(** [invariant_name invariant] is the invariant's name in messages:
+    ["one definition"], ["dominance"] and so on. *)
+val invariant_name : invariant -> string

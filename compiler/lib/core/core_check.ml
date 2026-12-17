@@ -203,28 +203,25 @@ let nullary_enumeration cx span datatype =
       List.is_empty constructor.payload_types)
     (declaration cx span datatype).constructors
 
-(* [operation_result cx span operation at] is the type of the leaf the
-   operation defines at [at], or a failure where design 4 does not define
-   the operation at that type. *)
-let operation_result cx span (operation : Infix.operation)
-    (at : Core_type.leaf) : Core_type.leaf =
-  let undefined () =
-    fail Operation_type span
-      (Printf.sprintf "the operation is not defined at %s" (Core_type.text at))
-  in
+(* [operation_result ~nullary operation at] is the type of the leaf the
+   operation defines at [at], or [None] where design 4 does not define the
+   operation at that type; [nullary datatype] tells whether the instance
+   is an enumeration whose constructors carry no payload. *)
+let operation_result ~nullary (operation : Infix.operation)
+    (at : Core_type.leaf) : Core_type.leaf option =
   match (operation, at) with
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       Integer _ ) ->
-      at
-  | Ordering _, (Integer _ | Char) -> Bool
-  | Equality _, (Integer _ | Char | Bool) -> Bool
+      Some at
+  | Ordering _, (Integer _ | Char) -> Some Bool
+  | Equality _, (Integer _ | Char | Bool) -> Some Bool
   | Equality _, Datatype datatype ->
-      if nullary_enumeration cx span datatype then Bool else undefined ()
+      if nullary datatype then Some Bool else None
   | Arithmetic Float_divide, (Integer _ | Bool | Char | Datatype _)
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _) ->
-      undefined ()
+      None
 
 (* Decisions *)
 
@@ -273,22 +270,16 @@ let check_total cx span ~subject cases default =
 
 (* [conversion_defined span ~from ~into]: design 4 converts between two
    different integer types, and between [char] and [u8]. *)
-let conversion_defined span ~(from : Core_type.leaf) ~(into : Core_type.leaf) =
-  let defined =
-    match (from, into) with
-    | Integer _, Integer _ -> not (Core_type.equal from into)
-    | Char, Integer U8 | Integer U8, Char -> true
-    | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
-    | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
-    | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
-    | Integer _, (Bool | Datatype _)
-    | (Bool | Datatype _), Integer _ ->
-        false
-  in
-  if not defined then
-    fail Operation_type span
-      (Printf.sprintf "no conversion from %s to %s" (Core_type.text from)
-         (Core_type.text into))
+let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf) =
+  match (from, into) with
+  | Integer _, Integer _ -> not (Core_type.equal from into)
+  | Char, Integer U8 | Integer U8, Char -> true
+  | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
+  | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
+  | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
+  | Integer _, (Bool | Datatype _)
+  | (Bool | Datatype _), Integer _ ->
+      false
 
 (* The type of a shift's count, a [word], and of the other operand of
    every other integer operation, the type the operation is at. *)
@@ -297,6 +288,44 @@ let right_operand_type (operation : Core_ir.integer_operation) at :
   match operation with
   | Shift_left | Shift_right_logical | Shift_right_arithmetic -> Integer U32
   | Quotient | Remainder | And | Or | Xor -> Integer at
+
+(* [scalar_signature ~nullary computation]: for an operation, an integer
+   operation or a conversion, the types of its operands and the type of
+   the leaf it defines, or what is wrong where it is not defined at its
+   types; [None] for any other computation. *)
+let scalar_signature ~nullary (computation : Core_ir.computation) =
+  match computation with
+  | Operation { operation; at; left = _; right = _ } -> (
+      match operation_result ~nullary operation at with
+      | Some gives -> Some (Ok ([ at; at ], gives))
+      | None ->
+          Some
+            (Error
+               (Printf.sprintf "the operation is not defined at %s"
+                  (Core_type.text at))))
+  | Integer_operation { operation; at; left = _; right = _ } ->
+      Some (Ok ([ Integer at; right_operand_type operation at ], Integer at))
+  | Convert { from; into; operand = _ } ->
+      if conversion_defined ~from ~into then Some (Ok ([ from ], into))
+      else
+        Some
+          (Error
+             (Printf.sprintf "no conversion from %s to %s"
+                (Core_type.text from) (Core_type.text into)))
+  | Fault _ | Call _ | Construct _ | Match _ | Decide _ -> None
+
+let operand_and_result_types datatypes computation =
+  let nullary datatype =
+    List.exists
+      (fun (declaration : Core_ir.datatype_declaration) ->
+        Core_type.same_datatype declaration.declared datatype
+        && List.for_all
+             (fun (constructor : Core_ir.constructor_declaration) ->
+               List.is_empty constructor.payload_types)
+             declaration.constructors)
+      datatypes
+  in
+  scalar_signature ~nullary computation
 
 (* The walk.  [result_types] is the types of the leaves a computation or a
    block must give. *)
@@ -315,20 +344,13 @@ and check_binding cx scope (binding : Core_ir.binding) =
 and check_computation cx scope span ~result_types
     (computation : Core_ir.computation) =
   match computation with
-  | Operation { operation; at; left; right } ->
+  | Operation { at; left; right; operation = _ } ->
       check_leaf cx span at;
-      check_operands cx scope span ~what:"the operands" [ at; at ]
-        [ left; right ];
-      check_gives span ~result_types [ operation_result cx span operation at ]
-  | Integer_operation { operation; at; left; right } ->
-      check_operands cx scope span ~what:"the operands"
-        [ Integer at; right_operand_type operation at ]
-        [ left; right ];
-      check_gives span ~result_types [ Integer at ]
-  | Convert { from; into; operand } ->
-      conversion_defined span ~from ~into;
-      check_operands cx scope span ~what:"the operand" [ from ] [ operand ];
-      check_gives span ~result_types [ into ]
+      check_scalar cx scope span ~result_types computation [ left; right ]
+  | Integer_operation { left; right; operation = _; at = _ } ->
+      check_scalar cx scope span ~result_types computation [ left; right ]
+  | Convert { operand; from = _; into = _ } ->
+      check_scalar cx scope span ~result_types computation [ operand ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault Bounds -> List.iter (check_leaf cx span) result_types
   | Call { callee = func; arguments } ->
@@ -348,6 +370,19 @@ and check_computation cx scope span ~result_types
   | Decide { joins; tree } ->
       List.iter (check_join cx scope span ~result_types) joins;
       check_tree cx scope span ~joins tree
+
+(* An operation, an integer operation or a conversion, judged by the one
+   statement of its types, [scalar_signature]. *)
+and check_scalar cx scope span ~result_types computation operands =
+  match
+    scalar_signature ~nullary:(nullary_enumeration cx span) computation
+  with
+  | Some (Ok (operand_types, gives)) ->
+      check_operands cx scope span ~what:"the operands" operand_types
+        operands;
+      check_gives span ~result_types [ gives ]
+  | Some (Error what) -> fail Operation_type span what
+  | None -> invalid_arg "Core_check.check_scalar: not a scalar computation"
 
 (* A join point sees the enclosing block's scope and its parameters,
    nothing the tree defines. *)

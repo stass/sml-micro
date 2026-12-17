@@ -1,0 +1,13 @@
+item(id: :ssa_block_count_test, title: "Counting test for the blocks SSA construction makes", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Design 8 "SSA and slots", Costs, states the blocks construction makes: one for each join
+    point, each switch subtree that does not go straight to a join point's block, and each
+    decision that does not continue where its block continues and that a join point's block
+    reaches without a fault. compiler/test/test_ssa.ml checks the instruction count over the
+    generator's programs and the block count of two fixed programs, not this figure over the
+    generator: a construction that gives every case its own block passes the checker and the
+    instruction count. Add the count from the core program's decisions beside the instruction
+    count.
+    """).
+}

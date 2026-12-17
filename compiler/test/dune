@@ -142,3 +142,20 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+(test
+ (name test_ssa)
+ (modules test_ssa)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))

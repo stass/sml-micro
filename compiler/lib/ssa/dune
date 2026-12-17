@@ -1,0 +1,11 @@
+; The SSA form (design 8, "SSA and slots"), design 8 step 4: the program
+; (Ssa_ir, type-only), the checker of its invariants (Ssa_check), its
+; printer (Ssa_print), and its construction from the program match
+; compilation leaves, with tail calls selected as it walks (Ssa_build).
+; Pure: no I/O.
+
+(library
+ (name ssa)
+ (wrapped false)
+ (libraries syntax typing scalar core)
+ (modules_without_implementation ssa_ir))

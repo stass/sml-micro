@@ -1,0 +1,80 @@
+(* The printer of the SSA form: one line for each function, block,
+   instruction, terminator and switch case, indented by nesting. *)
+
+let commas texts = String.concat ", " texts
+let parenthesized texts = "(" ^ commas texts ^ ")"
+
+let line out depth text =
+  Buffer.add_string out (String.make (2 * depth) ' ');
+  Buffer.add_string out text;
+  Buffer.add_char out '\n'
+
+let operands names operands =
+  parenthesized (List.map (Core_print.operand names) operands)
+
+let instruction names out (instruction : Ssa_ir.instruction) =
+  let defined =
+    match instruction.defined with
+    | [] -> "()"
+    | defined -> commas (List.map Core_print.typed_var defined)
+  in
+  line out 2
+    (Printf.sprintf "let %s = %s" defined
+       (Core_print.computation names instruction.computation))
+
+let case names out (case : Ssa_ir.case) =
+  match case with
+  | Value_case { value; target } ->
+      line out 3
+        (Printf.sprintf "| %s => block %d"
+           (Core_print.constant names value)
+           target)
+  | Constructor_case { constructor; fields = []; target } ->
+      line out 3
+        (Printf.sprintf "| %s => block %d"
+           (Core_print.constructor names constructor)
+           target)
+  | Constructor_case { constructor; fields; target } ->
+      line out 3
+        (Printf.sprintf "| %s {%s} => block %d"
+           (Core_print.constructor names constructor)
+           (commas (List.map Int.to_string fields))
+           target)
+
+let terminator names out (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target; arguments } ->
+      line out 2 (Printf.sprintf "jump %d %s" target (operands names arguments))
+  | Switch { subject; cases; default } ->
+      line out 2 ("switch " ^ Core_print.operand names subject);
+      List.iter (case names out) cases;
+      Option.iter
+        (fun target -> line out 3 (Printf.sprintf "| _ => block %d" target))
+        default
+  | Return results -> line out 2 ("return " ^ operands names results)
+  | Tail_call { callee; arguments } ->
+      line out 2
+        (Printf.sprintf "tailcall %s %s"
+           (Core_name.func_text callee)
+           (operands names arguments))
+  | Fault Bounds -> line out 2 "fault Bounds"
+
+let block names out label (block : Ssa_ir.block) =
+  line out 1
+    (Printf.sprintf "block %d %s:" label
+       (parenthesized (List.map Core_print.typed_var block.parameters)));
+  List.iter (instruction names out) block.instructions;
+  terminator names out block.terminator
+
+let func names out (func : Ssa_ir.func) =
+  line out 0
+    (Printf.sprintf "fun %s : %s"
+       (Core_name.func_text func.name)
+       (parenthesized (List.map Core_type.text func.results)));
+  List.iteri (block names out) func.blocks
+
+let program (program : Ssa_ir.program) =
+  let names = Core_print.names program.datatypes in
+  let out = Buffer.create 1024 in
+  List.iter (func names out) program.functions;
+  Buffer.contents out

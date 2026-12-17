@@ -115,6 +115,31 @@ let rec pattern_text cx (pattern : Core_ir.pattern) =
   | Pat_bind { var; pattern } ->
       Core_name.var_text var ^ " as " ^ pattern_text cx pattern
 
+(* [leaf_text cx computation] is a computation other than a match or a
+   decision as text: the operation and its type, then its operands. *)
+let leaf_text cx (computation : Core_ir.computation) =
+  match computation with
+  | Operation { operation; at; left; right } ->
+      Printf.sprintf "%s@%s %s %s" (operation_name operation)
+        (Core_type.text at) (operand_text cx left) (operand_text cx right)
+  | Integer_operation { operation; at; left; right } ->
+      Printf.sprintf "%s@%s %s %s"
+        (integer_operation_name operation)
+        (Types.integer_name at) (operand_text cx left) (operand_text cx right)
+  | Convert { from; into; operand } ->
+      Printf.sprintf "convert@%s>%s %s" (Core_type.text from)
+        (Core_type.text into) (operand_text cx operand)
+  | Fault fault -> "fault " ^ fault_name fault
+  | Call { callee; arguments } ->
+      Printf.sprintf "call %s %s" (Core_name.func_text callee)
+        (operands_text cx arguments)
+  | Construct { constructor; payload } ->
+      applied
+        (constructor_text cx constructor)
+        (List.map (operand_text cx) payload)
+  | Match _ -> "match"
+  | Decide _ -> "decide"
+
 (* Blocks.  A binding's computation is on its line; a match's rules
    follow it, one level deeper, each rule's block one level deeper still. *)
 
@@ -137,31 +162,9 @@ and binding cx depth (binding : Core_ir.binding) =
       line cx depth (start ^ "decide");
       tree cx (depth + 1) decision;
       List.iteri (join cx (depth + 1)) joins
-  | Operation { operation; at; left; right } ->
-      line cx depth
-        (Printf.sprintf "%s%s@%s %s %s" start (operation_name operation)
-           (Core_type.text at) (operand_text cx left) (operand_text cx right))
-  | Integer_operation { operation; at; left; right } ->
-      line cx depth
-        (Printf.sprintf "%s%s@%s %s %s" start
-           (integer_operation_name operation)
-           (Types.integer_name at) (operand_text cx left)
-           (operand_text cx right))
-  | Convert { from; into; operand } ->
-      line cx depth
-        (Printf.sprintf "%sconvert@%s>%s %s" start (Core_type.text from)
-           (Core_type.text into) (operand_text cx operand))
-  | Fault fault -> line cx depth (start ^ "fault " ^ fault_name fault)
-  | Call { callee; arguments } ->
-      line cx depth
-        (Printf.sprintf "%scall %s %s" start (Core_name.func_text callee)
-           (operands_text cx arguments))
-  | Construct { constructor; payload } ->
-      line cx depth
-        (start
-        ^ applied
-            (constructor_text cx constructor)
-            (List.map (operand_text cx) payload))
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+  | Construct _ ->
+      line cx depth (start ^ leaf_text cx binding.computation)
 
 and rule cx depth (rule : Core_ir.rule) =
   line cx depth
@@ -229,6 +232,25 @@ let func cx (func : Core_ir.func) =
        (parenthesized (List.map typed_var_text func.parameters))
        (parenthesized (List.map Core_type.text func.results)));
   block cx 1 func.body
+
+let declarations_of (datatypes : Core_ir.datatype_declaration list) =
+  List.fold_left
+    (fun declarations (declaration : Core_ir.datatype_declaration) ->
+      Datatype_map.add declaration.declared declaration declarations)
+    Datatype_map.empty datatypes
+
+(* The texts a later IR's printer (Ssa_print) shares. *)
+
+type names = cx
+
+let names datatypes =
+  { out = Buffer.create 0; declarations = declarations_of datatypes }
+
+let operand = operand_text
+let constant = constant_text
+let constructor = constructor_text
+let typed_var = typed_var_text
+let computation = leaf_text
 
 let program (program : Core_ir.program) =
   let declarations =

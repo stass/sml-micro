@@ -44,3 +44,15 @@ val program : t -> Core_ir.program
 (** [invariant_name invariant] is the invariant's name in messages:
     ["one definition"], ["scope"] and so on. *)
 val invariant_name : invariant -> string
+
+(** [operand_and_result_types datatypes computation]: for an operation,
+    an integer operation or a conversion, the types of its operands and
+    the type of the leaf it defines, or what is wrong where it is not
+    defined at its types; [None] for any other computation.  It is the
+    one statement of these facts, which this checker and the SSA checker
+    (Ssa_check) both judge by; [datatypes] are the program's
+    declarations, which say whether a datatype is an enumeration. *)
+val operand_and_result_types :
+  Core_ir.datatype_declaration list ->
+  Core_ir.computation ->
+  (Core_type.leaf list * Core_type.leaf, string) result option

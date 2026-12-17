@@ -35,3 +35,20 @@
     its type ([5:u32]), a character is written as in SML ([#"a"]). *)
 
 val program : Core_ir.program -> string
+
+(** The texts a later IR's printer (Ssa_print) writes the core IR's
+    parts in, so a listing spells a constant, an operand or a computation
+    one way.  [names datatypes] names the constructors of [datatypes]. *)
+type names
+
+val names : Core_ir.datatype_declaration list -> names
+val operand : names -> Core_ir.operand -> string
+val constant : names -> Core_ir.constant -> string
+val constructor : names -> Core_ir.constructor -> string
+
+(** [typed_var var] is [var] with its type, as [x.3 : u32]. *)
+val typed_var : Core_name.var -> string
+
+(** [computation names computation] is a computation as a binding's line
+    writes it after [=]; a match or a decision is its keyword alone. *)
+val computation : names -> Core_ir.computation -> string

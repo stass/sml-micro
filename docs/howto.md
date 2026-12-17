@@ -272,6 +272,21 @@ M0 in progress (repo + skeletons). Today:
   match vs tree on sampled values w/ a test-local oracle, counting
   checks). Function values, captures, objects, floats, regions, marks +
   the `option` marker each join w/ their feature + checker rule.
+  Shared facts for later IRs: `Core_check.operand_and_result_types`
+  (operand + result types of operation / integer operation / conversion:
+  one statement, both checkers judge by it), `Core_print.names` +
+  `operand` / `constant` / `computation` (one spelling in every listing).
+  `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
+  slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
+  instructions = core leaf computations, terminators jump / switch /
+  return / tail call / fault), `Ssa_check` (only way to a validated SSA
+  program; dominators by Cooper-Harvey-Kennedy; reachability first),
+  `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
+  calls selected while walking; `Jump_to_entry` / `Tail_call` = off
+  switch for self tail calls). Tests: `test/test_ssa.ml` (hand-built
+  program + each invariant broken once, a loop listing, generator both
+  modes w/ instruction counts). Trap: running a test exe from the tree
+  writes `_build/_tests` there; run via dune w/ `--build-dir`.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.entry closed long_name` checks an entry
   (looked up in `Infer.closed.environment`, the env the program leaves;

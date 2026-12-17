@@ -1,0 +1,18 @@
+item(id: :core_ssa_shared_facts, title: "Core_check and Ssa_check copy the facts of constants, cases and declarations", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    From the code review of M4.5a. compiler/lib/ssa/ssa_check.ml copies from
+    compiler/lib/core/core_check.ml the declaration lookups, constant typing, case keys and switch
+    totality; the copies had already drifted (Ssa_check accepted a constant case on a datatype,
+    which Core_check refuses; fixed with a forbidden sample, the copy remains). Move these facts
+    beside Core_check.operand_and_result_types so both checkers judge by one statement. Also:
+    the nullary-enumeration test exists twice in core_check.ml (map lookup and list scan);
+    operand_and_result_types returns types only, so each caller lists the operands in an order
+    that must agree, and its option result makes both callers handle an impossible None
+    (return operand-type pairs for exactly the three computations instead). Core_print.names is
+    the printer's context with an unused buffer; a record of the declarations would do.
+    Ssa_print writes a constant case of a nullary constructor and a constructor case that reads
+    nothing alike. The invariant and failure types are written in both .ml and .mli of each
+    checker (the OCaml guide asks for a types-only .mli).
+    """).
+}
