@@ -1,0 +1,16 @@
+item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a constructor's constant payload or a constructor switch's tag comparison", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    Select (compiler/lib/ssa/select.mli) covers operations, integer operations and the first
+    operand of a conversion, and value switches; it returns None for a constructor and
+    Select.Constructors for a switch by constructors, so Slots gives them no moves and no scratch
+    words. Emission (M4.6) needs: for a boxed constructor (Collect), the slots its allocation and
+    stores read, a constant payload leaf among them; for a flat, nullable or enumeration
+    constructor (Compute), the moves or loads that put its payload or tag in the result's words;
+    for a switch by constructors on an enumeration or a boxed datatype, the word where the tag is
+    read and compared with each case's tag. Until then frames can undercount by those words and
+    their writes lie outside Slots_check's No_clobber and Simultaneous checks, as constants did
+    before slots_scratch_words. Settle with the allocation instruction's design (no opcode in
+    spec/isa yet); extend Select so the opcodes' roles decide, and give Collect moves then.
+  """).
+}

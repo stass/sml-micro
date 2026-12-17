@@ -1,0 +1,345 @@
+(* Select: the steps of a leaf computation and the comparison of a switch
+   (the contract is in select.mli).  Each computation picks its opcodes by
+   its type, as design 9 "Integers" gives them; [second] then gives each
+   step its B from the opcode's role in spec/isa, so whether an operand is
+   read from a slot, held as an immediate, or loaded into scratch words is
+   decided there alone. *)
+
+type second = Value of { var : Core_name.var; word : int } | Scratch of int | Immediate of int
+type step = { opcode : Isa.opcode; word : int; second : second }
+
+type t = {
+  first : Core_ir.operand;
+  placed : int;
+  scratch : Core_ir.constant list;
+  steps : step list;
+}
+
+let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
+  match constant with
+  | Bool _ -> Bool
+  | Char _ -> Char
+  | Integer { integer; _ } -> Integer integer
+  | Constructed { constructor; _ } -> Datatype constructor.datatype
+
+let operand_leaf (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> Core_name.var_type var
+  | Constant constant -> constant_leaf constant
+
+let b_role opcode = Isa.operand_info (Isa.opcode_info opcode).b
+
+(* The opcodes whose result is the same with A and B exchanged.  Selection
+   puts a constant operand of one in A, where it is loaded into the
+   result's place, instead of in B, where it would take a scratch word. *)
+let commutative (opcode : Isa.opcode) =
+  match opcode with
+  | Opcode_add | Opcode_mul | Opcode_addo | Opcode_mulo | Opcode_and | Opcode_or
+  | Opcode_xor | Opcode_eq | Opcode_add64 | Opcode_mul64 | Opcode_addo64
+  | Opcode_mulo64 | Opcode_eq64 ->
+      true
+  | Opcode_nop | Opcode_li | Opcode_mov | Opcode_sub | Opcode_jnz | Opcode_jmp
+  | Opcode_halt | Opcode_yield | Opcode_enter | Opcode_leave | Opcode_get8
+  | Opcode_shr | Opcode_subo | Opcode_quot | Opcode_rem | Opcode_div | Opcode_mod
+  | Opcode_divu | Opcode_remu | Opcode_shl | Opcode_sar | Opcode_shlv | Opcode_shrv
+  | Opcode_sarv | Opcode_call | Opcode_tailcall | Opcode_ret | Opcode_lt | Opcode_ltu
+  | Opcode_sext | Opcode_zext | Opcode_fits | Opcode_fitu | Opcode_lih | Opcode_sub64
+  | Opcode_subo64 | Opcode_quot64 | Opcode_rem64 | Opcode_div64 | Opcode_mod64
+  | Opcode_divu64 | Opcode_remu64 | Opcode_shl64 | Opcode_shr64 | Opcode_sar64
+  | Opcode_shlv64 | Opcode_shrv64 | Opcode_sarv64 | Opcode_lt64 | Opcode_ltu64
+  | Opcode_fits64 | Opcode_fitu64 ->
+      false
+
+(* The integer types *)
+
+let signed (integer : Types.integer) =
+  match integer with
+  | I8 | I16 | I32 | I64 -> true
+  | U8 | U16 | U32 | U64 -> false
+
+let wide (integer : Types.integer) =
+  match integer with
+  | I64 | U64 -> true
+  | I8 | I16 | I32 | U8 | U16 | U32 -> false
+
+let bits (integer : Types.integer) =
+  match integer with
+  | I8 | U8 -> 8
+  | I16 | U16 -> 16
+  | I32 | U32 -> 32
+  | I64 | U64 -> 64
+
+let narrow integer = bits integer < 32
+
+(* A step with an immediate B, which reads no slot. *)
+let immediate opcode number = { opcode; word = 0; second = Immediate number }
+
+(* The type's own extension, and the other one. *)
+let extension integer : Isa.opcode = if signed integer then Opcode_sext else Opcode_zext
+let other_extension integer : Isa.opcode = if signed integer then Opcode_zext else Opcode_sext
+
+(* The width step that brings a narrow type's 32-bit result back to the
+   type: the fit for a checked (signed) type, the extension for a modular
+   one. *)
+let width_step integer =
+  if not (narrow integer) then []
+  else if signed integer then [ immediate Opcode_fits (bits integer) ]
+  else [ immediate Opcode_zext (bits integer) ]
+
+(* The steps' scratch constants, gathered as the steps are made. *)
+type scratch = { layout : Layout.t; mutable constants : Core_ir.constant list; mutable words : int }
+
+let is_constant (operand : Core_ir.operand) =
+  match operand with Constant _ -> true | Var _ -> false
+
+(* B of [opcode] for [operand], as a function of the operand's word, by
+   the opcode's B role: a slot of a value, the scratch words a constant is
+   loaded into (gathered here, once for all the steps that read it), or
+   an immediate. *)
+let second scratch opcode (operand : Core_ir.operand) =
+  let role = b_role opcode in
+  if role.reads > 0 then
+    match operand with
+    | Var var -> fun word -> Value { var; word }
+    | Constant constant ->
+        let base = scratch.words in
+        scratch.constants <- constant :: scratch.constants;
+        scratch.words <- base + Layout.count scratch.layout [ constant_leaf constant ];
+        fun word -> Scratch (base + word)
+  else if role.immediate then
+    match operand with
+    | Constant (Integer { value; _ }) -> (
+        match Exact.to_small_int value with
+        | Some number -> fun _ -> Immediate number
+        | None -> Internal_error.unlocated "selection gave an immediate it cannot hold")
+    | Constant (Bool _ | Char _ | Constructed _) | Var _ ->
+        Internal_error.unlocated "selection gave an immediate that is no integer constant"
+  else Internal_error.unlocated "selection gave an operand to an opcode whose B takes none"
+
+let selection scratch ~first steps =
+  {
+    first;
+    placed = Layout.count scratch.layout [ operand_leaf first ];
+    scratch = List.rev scratch.constants;
+    steps;
+  }
+
+(* [opcode] on [left] and [right] at [words] words, one step for each word
+   when [per_word] (a bitwise operation on a pair), then [after].  The
+   operands are exchanged where the opcode is commutative and that puts a
+   constant in A instead of in a slot B reads. *)
+let binary scratch ?(per_word = 1) opcode ~left ~right ~after =
+  let first, other =
+    if commutative opcode && (b_role opcode).reads > 0 && is_constant right
+       && not (is_constant left)
+    then (right, left)
+    else (left, right)
+  in
+  let second_word = second scratch opcode other in
+  let steps =
+    List.init per_word (fun word -> { opcode; word; second = second_word word })
+  in
+  selection scratch ~first (steps @ after scratch)
+
+let no_after _ = []
+
+(* The negation of a comparison where a value is needed: an exclusive or
+   with 1 (design 9, "Derived operations take no opcode"). *)
+let negation scratch =
+  [ { opcode = Opcode_xor; word = 0; second = second scratch Opcode_xor (Constant (Bool true)) 0 } ]
+
+let zero integer : Core_ir.operand = Constant (Integer { integer; value = Exact.zero })
+
+(* Arithmetic (design 9, "Integers"): checked on a signed type, modular on
+   an unsigned one, then the width step of a narrow type. *)
+let arithmetic_opcode (arithmetic : Infix.arithmetic) integer : Isa.opcode =
+  match (arithmetic, signed integer, wide integer) with
+  | Add, true, false -> Opcode_addo
+  | Add, true, true -> Opcode_addo64
+  | Add, false, false -> Opcode_add
+  | Add, false, true -> Opcode_add64
+  | Subtract, true, false -> Opcode_subo
+  | Subtract, true, true -> Opcode_subo64
+  | Subtract, false, false -> Opcode_sub
+  | Subtract, false, true -> Opcode_sub64
+  | Multiply, true, false -> Opcode_mulo
+  | Multiply, true, true -> Opcode_mulo64
+  | Multiply, false, false -> Opcode_mul
+  | Multiply, false, true -> Opcode_mul64
+  | Floor_divide, true, false -> Opcode_div
+  | Floor_divide, true, true -> Opcode_div64
+  | Floor_divide, false, false -> Opcode_divu
+  | Floor_divide, false, true -> Opcode_divu64
+  | Floor_modulo, true, false -> Opcode_mod
+  | Floor_modulo, true, true -> Opcode_mod64
+  | Floor_modulo, false, false -> Opcode_remu
+  | Floor_modulo, false, true -> Opcode_remu64
+  | Float_divide, _, _ -> Internal_error.unlocated "selection met a float division at an integer"
+
+let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
+  match leaf with
+  | Integer integer -> (
+      match (signed integer, wide integer) with
+      | true, false -> Opcode_lt
+      | true, true -> Opcode_lt64
+      | false, false -> Opcode_ltu
+      | false, true -> Opcode_ltu64)
+  | Char -> Opcode_ltu
+  | Bool | Datatype _ -> Internal_error.unlocated "selection met an ordering of no integer"
+
+let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left ~right =
+  match (operation, at) with
+  | Arithmetic arithmetic, Integer integer ->
+      binary scratch (arithmetic_opcode arithmetic integer) ~left ~right ~after:(fun _ ->
+          width_step integer)
+  | Arithmetic _, (Bool | Char | Datatype _) ->
+      Internal_error.unlocated "selection met arithmetic on no integer"
+  | Equality equality, _ -> (
+      let equal = match equality with Equal_to -> true | Not_equal_to -> false in
+      let after = if equal then no_after else negation in
+      match Layout.count scratch.layout [ at ] with
+      | 0 -> selection scratch ~first:(Constant (Bool equal)) []
+      | 1 -> binary scratch Opcode_eq ~left ~right ~after
+      | 2 -> binary scratch Opcode_eq64 ~left ~right ~after
+      | _ -> Internal_error.unlocated "selection met an equality of more than two words")
+  | Ordering ordering, _ ->
+      (* A greater-than is a less-than with its operands exchanged, and
+         the other two are those negated. *)
+      let opcode = comparison_opcode at in
+      let left, right, after =
+        match ordering with
+        | Less_than -> (left, right, no_after)
+        | Greater_than -> (right, left, no_after)
+        | Less_or_equal -> (right, left, negation)
+        | Greater_or_equal -> (left, right, negation)
+      in
+      binary scratch opcode ~left ~right ~after
+
+(* A shift (design 9, "Narrow types"): by an immediate when the count is
+   a constant below the type's width, by a slot otherwise; a constant
+   count at or above the width gives 0, or the arithmetic shift by the
+   width less 1.  On a narrow type a left shift is followed by the type's
+   extension, and a right shift that does not match the type's extension
+   is preceded by the other extension and followed by the type's. *)
+type shift = Left | Right_logical | Right_arithmetic
+
+let shift scratch kind integer ~left ~(count : Core_ir.operand) =
+  let width = bits integer in
+  let by_immediate, by_slot =
+    match (kind, wide integer) with
+    | Left, false -> ((Opcode_shl : Isa.opcode), (Opcode_shlv : Isa.opcode))
+    | Left, true -> (Opcode_shl64, Opcode_shlv64)
+    | Right_logical, false -> (Opcode_shr, Opcode_shrv)
+    | Right_logical, true -> (Opcode_shr64, Opcode_shrv64)
+    | Right_arithmetic, false -> (Opcode_sar, Opcode_sarv)
+    | Right_arithmetic, true -> (Opcode_sar64, Opcode_sarv64)
+  in
+  let constant_count =
+    match count with
+    | Constant (Integer { value; _ }) -> (
+        match Exact.to_small_int value with Some number -> Some (min number width) | None -> Some width)
+    | Constant (Bool _ | Char _ | Constructed _) ->
+        Internal_error.unlocated "selection met a shift count of no integer"
+    | Var _ -> None
+  in
+  let shift_step =
+    match constant_count with
+    | Some number when number >= width -> (
+        match kind with
+        | Left | Right_logical -> None
+        | Right_arithmetic -> Some (immediate by_immediate (width - 1)))
+    | Some number -> Some (immediate by_immediate number)
+    | None -> Some { opcode = by_slot; word = 0; second = second scratch by_slot count 0 }
+  in
+  match shift_step with
+  | None -> selection scratch ~first:(zero integer) []
+  | Some step ->
+      let matches =
+        match kind with
+        | Left -> false
+        | Right_logical -> not (signed integer)
+        | Right_arithmetic -> signed integer
+      in
+      let steps =
+        if not (narrow integer) || matches then [ step ]
+        else
+          match kind with
+          | Left -> [ step; immediate (extension integer) width ]
+          | Right_logical | Right_arithmetic ->
+              [
+                immediate (other_extension integer) width;
+                step;
+                immediate (extension integer) width;
+              ]
+      in
+      selection scratch ~first:left steps
+
+let integer_operation scratch (operation : Core_ir.integer_operation) integer ~left ~right =
+  let divides opcode = binary scratch opcode ~left ~right ~after:(fun _ -> width_step integer) in
+  let bitwise opcode =
+    binary scratch ~per_word:(if wide integer then 2 else 1) opcode ~left ~right ~after:no_after
+  in
+  match (operation, signed integer, wide integer) with
+  | Quotient, true, false -> divides Opcode_quot
+  | Quotient, true, true -> divides Opcode_quot64
+  | Quotient, false, false -> divides Opcode_divu
+  | Quotient, false, true -> divides Opcode_divu64
+  | Remainder, true, false -> divides Opcode_rem
+  | Remainder, true, true -> divides Opcode_rem64
+  | Remainder, false, false -> divides Opcode_remu
+  | Remainder, false, true -> divides Opcode_remu64
+  | And, _, _ -> bitwise Opcode_and
+  | Or, _, _ -> bitwise Opcode_or
+  | Xor, _, _ -> bitwise Opcode_xor
+  | Shift_left, _, _ -> shift scratch Left integer ~left ~count:right
+  | Shift_right_logical, _, _ -> shift scratch Right_logical integer ~left ~count:right
+  | Shift_right_arithmetic, _, _ -> shift scratch Right_arithmetic integer ~left ~count:right
+
+let computation layout (computation : Core_ir.computation) =
+  let scratch = { layout; constants = []; words = 0 } in
+  match computation with
+  | Operation { operation = infix; at; left; right } ->
+      Some (operation scratch infix at ~left ~right)
+  | Integer_operation { operation; at; left; right } ->
+      Some (integer_operation scratch operation at ~left ~right)
+  | Convert { from; into; operand; _ } ->
+      let placed =
+        match operand with
+        | Var _ -> min (Layout.count layout [ from ]) (Layout.count layout [ into ])
+        | Constant _ -> Layout.count layout [ from ]
+      in
+      Some { first = operand; placed; scratch = []; steps = [] }
+  | Call _ | Construct _ -> None
+  | Fault _ | Match _ | Decide _ ->
+      Internal_error.unlocated "selection met a computation that is not a leaf"
+
+let scratch_words layout t = Layout.count layout (List.map constant_leaf t.scratch)
+
+let step_values t =
+  List.filter_map
+    (fun step -> match step.second with Value { var; _ } -> Some var | Scratch _ | Immediate _ -> None)
+    t.steps
+
+type switch = Static | Branch | Compare of Isa.opcode | Constructors
+
+let switch layout (subject : Core_ir.operand) (cases : Ssa_ir.case list) =
+  let by_constructor (case : Ssa_ir.case) =
+    match case with Constructor_case _ -> true | Value_case _ -> false
+  in
+  match subject with
+  | Constant _ -> Static
+  | Var _ when List.exists by_constructor cases -> Constructors
+  | Var var -> (
+      match Core_name.var_type var with
+      | Bool -> Branch
+      | (Integer _ | Char | Datatype _) as leaf -> (
+          match Layout.count layout [ leaf ] with
+          | 0 -> Static
+          | 1 -> Compare Opcode_eq
+          | 2 -> Compare Opcode_eq64
+          | _ -> Internal_error.unlocated "selection met a switch on more than two words"))
+
+let switch_words switch =
+  match switch with
+  | Compare opcode -> (Isa.operand_info (Isa.opcode_info opcode).a).reads
+  | Static | Branch | Constructors -> 0

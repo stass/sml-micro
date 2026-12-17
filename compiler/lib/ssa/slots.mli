@@ -38,9 +38,9 @@ val describe : refusal -> string
     constructor of a boxed datatype instance. *)
 val collection_point : Layout.t -> Core_ir.computation -> bool
 
-(** [written_width layout computation result] is the count of words an
-    instruction of [computation] writes from [result]'s first slot: an
-    operation of two operands, a two-address form of design 9, first
-    copies its first operand there, so it writes as many words as that
-    operand has when it has more than [result]. *)
-val written_width : Layout.t -> Core_ir.computation -> Core_name.var -> int
+(** [written_width layout selection result] is the count of words an
+    instruction whose selection (Select.computation) is [selection] writes
+    from [result]'s first slot: a two-address form of design 9 first
+    places its first operand there, so it writes as many words as it
+    places when more than [result] has. *)
+val written_width : Layout.t -> Select.t option -> Core_name.var -> int

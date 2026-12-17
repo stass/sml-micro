@@ -1,5 +1,6 @@
 item(id: :slots_scratch_words, title: "Slot assignment places no slot for constants and comparisons that emission loads", severity: :high) {
   tag(name: :design).
+  closed(as: :done, note: "Select (compiler/lib/ssa/select.mli) derives slot reads from each opcode's B role; Compute carries the copy and constant loads with scratch words, a value switch one scratch run, both counted in the frame and checked by Slots_check (frame bound, no clobber, simultaneous). The sum frame is 4, was 3. Constructors and constructor switches: construct_and_tag_slots; conversion steps: select_conversion_steps.").
   body(text: """
     Decided 17 December 2026 after consultation (Opus-max, Astra converged;
     records:reviews/2026-12-17-gpt-6.3-astra-consult-constant-operands.md): (a) slot assignment

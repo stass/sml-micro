@@ -25,12 +25,19 @@ let move names buffer (move : Slots_ir.move) =
   in
   Printf.bprintf buffer "    move %d <- %s\n" move.destination source
 
+let scratch_text (scratch : Slots_ir.scratch option) =
+  match scratch with
+  | Some { first; words } -> Printf.sprintf " scratch %d x%d" first words
+  | None -> ""
+
 let instruction names firsts buffer
     ((instruction : Ssa_ir.instruction), (slots : Slots_ir.instruction)) =
   let defined = String.concat ", " (List.map (value firsts) instruction.defined) in
   let computation = Core_print.computation names instruction.computation in
   match slots with
-  | Compute -> Printf.bprintf buffer "    let %s = %s\n" defined computation
+  | Compute { moves; scratch } ->
+      List.iter (move names buffer) moves;
+      Printf.bprintf buffer "    let %s = %s%s\n" defined computation (scratch_text scratch)
   | Collect { roots } ->
       Printf.bprintf buffer "    let %s = %s roots %s\n" defined computation
         (slot_set roots)
@@ -49,13 +56,13 @@ let terminator names buffer (ssa : Ssa_ir.terminator) (slots : Slots_ir.terminat
         | Switch _ | Return _ | Tail_call _ | Fault _ -> "?"
       in
       Printf.bprintf buffer "    jump %s\n" target
-  | Switch ->
+  | Switch { scratch } ->
       let subject =
         match ssa with
         | Switch { subject; _ } -> Core_print.operand names subject
         | Jump _ | Return _ | Tail_call _ | Fault _ -> "?"
       in
-      Printf.bprintf buffer "    switch %s\n" subject
+      Printf.bprintf buffer "    switch %s%s\n" subject (scratch_text scratch)
   | Return { first; words; moves } ->
       List.iter (move names buffer) moves;
       Printf.bprintf buffer "    return %d x%d\n" first words

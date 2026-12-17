@@ -1,0 +1,12 @@
+item(id: :select_conversion_steps, title: "Select gives a conversion only its first operand; its fit, extension and widening steps wait for emission", severity: :medium) {
+  body(text: """
+    Select.computation returns a conversion's first operand and the words placed at the result
+    (the low min(from, into) words of a value, every word of a constant) with no steps. Design 9
+    "Conversions" makes each step a fit or an extension with an immediate B, or a widening into
+    the result's own high word (a move and an arithmetic shift by 31, or a load of 0), so none
+    reads another slot and slot assignment needs nothing more. Emission (M4.6) adds the steps
+    in Select (a step on the result's own word needs a second form for it), choosing each fit
+    by the source's signedness as design 9 gives it; a narrowing fit of a 64-bit value reads the
+    pair in place before the low word is taken, which the placed figure must then still allow.
+  """).
+}

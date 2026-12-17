@@ -21,10 +21,20 @@ type source =
 (** One word written into [destination]. *)
 type move = { destination : int; source : source }
 
+(** The scratch words of an instruction or a switch: [words] slots from
+    [first], which hold no value, where the constants it reads from a slot
+    are loaded (Select).  They live for that instruction or switch alone
+    and are never a root. *)
+type scratch = { first : int; words : int }
+
 (** An instruction of the SSA program: its results are in their values'
     slots (a call's in its window). *)
 type instruction =
-  | Compute  (** neither a collection point nor a call *)
+  | Compute of { moves : move list; scratch : scratch option }
+      (** neither a collection point nor a call: [moves], in the order
+          they run, place its selection's first operand at its result's
+          place (the two-address copy, or the load of a constant) and load
+          its scratch constants, in Select's order, into [scratch] *)
   | Collect of { roots : int list }
       (** a collection point (an allocation): [roots] is the reference
           slots live on entry to it, ascending *)
@@ -39,9 +49,11 @@ type terminator =
   | Jump of { moves : move list }
       (** [moves], in the order they run, place the arguments in the
           target's live parameters' slots *)
-  | Switch
+  | Switch of { scratch : scratch option }
       (** no move: a constructor case's target reads the payload leaves
-          it takes from the subject into its parameters' slots *)
+          it takes from the subject into its parameters' slots; a switch
+          that compares (Select.Compare) loads each case's constant into
+          [scratch] *)
   | Return of { first : int; words : int; moves : move list }
       (** [moves] gather the result words in [words] slots from [first],
           which the return then moves to slot 0 *)

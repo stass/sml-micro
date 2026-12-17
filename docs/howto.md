@@ -317,13 +317,14 @@ M0 in progress (repo + skeletons). Today:
   writes `_build/_tests` there; run via dune w/ `--build-dir`.
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of
-  each value of >= 1 word, per instruction `Compute` / `Collect {roots}`
+  each value of >= 1 word, per instruction `Compute {moves; scratch}` /
+  `Collect {roots}`
   (boxed `Construct` = collection point, `Slots.collection_point`) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /
-  return span / tail-call span), `Slots.program` (Layout + `Ssa_check.t`
+  return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
   -> slots or `refusal` (first slot past 256 stops it: bounded search),
   `Slots.describe`; `Slots.written_width` = words a two-address op writes
-  (a 64-bit compare writes a pair); 12-word call
+  (a 64-bit compare writes a pair; takes the `Select.t option`); 12-word call
   limits = `Internal_error`), `Slots_check` (only way to `Slots_check.t`;
   own liveness by walking up from uses, simulates every move list on
   symbolic slots; invariants named), `Slots_print` (listing w/ `v@slot`).
@@ -332,13 +333,27 @@ M0 in progress (repo + skeletons). Today:
   parameter slot, call window, span word); record slot = above everything
   live across the call; parallel moves via `sequential` (one
   temporary). Trap: a move list handed to `placement` must keep the
-  in-place (self) moves, or the temporary can land on a word in place.
+  in-place (self) moves, or the temporary can land on a word in place;
+  the temporary is sought only when a cycle needs one.
+  `Select` (same lib) = the one instruction selection, shared w/ emission:
+  per operation / integer operation the first operand placed at the
+  result (`first`, `placed` words), the `scratch` constants, and steps
+  whose B comes from the opcode's role in generated `Isa` (`Value` slot,
+  `Scratch` offset, `Immediate`); `Select.commutative` = the one list of
+  commutative opcodes (constant exchanged into A: loaded into the result,
+  no scratch); `Select.switch` = how a switch compares (`Compare` -> one
+  scratch run, `Branch` on bool). Conversions: `first` + `placed` only,
+  steps left to emission (tracker `select_conversion_steps`). Constants =
+  `Compute` moves w/ `Constant_word` sources, checked by
+  `Slots_check.compute_placement` like a call's window.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
   invariant broken once, generator both self-call modes, refusal at 257
   slots). Generator programs hold no boxed datatype, so their root maps
-  are empty; the references come from the hand tests. Gap: a constant
-  operand gets no slot for its LI yet, so frames undercount (tracker
-  `slots_scratch_words`).
+  are empty; the references come from the hand tests. Constant-operand
+  counting tests (loads, copies, scratch words) + forbidden samples for
+  loads; the 256 sample is `x - i` (each value + one scratch word).
+  Gap: a constructor's payload constants and a constructor switch's tag
+  comparison get no slot yet (tracker `construct_and_tag_slots`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.entry closed long_name` checks an entry
   (looked up in `Infer.closed.environment`, the env the program leaves;

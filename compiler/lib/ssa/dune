@@ -7,5 +7,5 @@
 (library
  (name ssa)
  (wrapped false)
- (libraries syntax typing scalar core)
+ (libraries syntax typing scalar core tables)
  (modules_without_implementation ssa_ir slots_ir))

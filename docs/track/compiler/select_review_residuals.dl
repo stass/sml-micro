@@ -1,0 +1,26 @@
+item(id: :select_review_residuals, title: "Instruction selection: findings of its code review left for emission", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    From the code review of Select and the constant-operand slots (design 8, "SSA and slots").
+    (1) Branch polarity: a <=, >= or <> whose bool only feeds its block's switch still takes the
+    XOR with 1, one load, one step and one scratch word; design 9 ("Derived operations take no
+    opcode") makes it the same comparison under a branch of the other polarity. Fix in SSA
+    construction (plain comparison, switch targets exchanged) so Select needs no context, and
+    narrow design 8's "the 1 that negates a comparison" to where a value is needed.
+    (2) No table test of Select.computation's steps: opcodes by signedness and width, the
+    operand exchange for >, <= and >=, the negation, width steps, narrow shifts with a constant
+    count below, at and above w, 64-bit constants in two scratch words; with one seeded fault
+    (Greater_or_equal's operands exchanged). Needed before emission (M4.6) consumes the steps.
+    (3) Coverage is a list: frame size and no-clobber hold only for the computations Select
+    covers (constructors and conversion steps are construct_and_tag_slots and
+    select_conversion_steps). Emission writing LI or MOV only by interpreting Slots_ir moves and
+    scratch (an abstract emitter type) would make an uncovered case fail to compile instead of
+    undercounting the frame.
+    (4) Smaller: Select's scratch accumulator is filled by the order of calls in binary (the B
+    operand before the after steps), correct but implicit; the name scratch means three things
+    (Select's accumulator, Select.t.scratch, Slots_ir.scratch); Slots_check.scratch_count
+    reports under Simultaneous where a rule of its own would name it; a non-leaf computation now
+    reaches Internal_error.unlocated through Select instead of Internal_error.at with its span;
+    a value switch with only a default still reserves a scratch word.
+  """).
+}

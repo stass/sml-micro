@@ -9,7 +9,9 @@
    another, on symbolic slot contents, and its result compared with the
    simultaneous assignment it must give.  Each invariant is one pass over
    the function, in the order Slots_check.invariant declares them;
-   [check] is the entry. *)
+   [check] is the entry.  It is independent of Slots, not of Select: which
+   operand is placed at a result and which constants are loaded is the one
+   selection both read (design 8, "SSA and slots"). *)
 
 type invariant =
   | Shape
@@ -76,17 +78,7 @@ let failf fx invariant format = Printf.ksprintf (fail fx invariant) format
 
 (* The core IR's leaves *)
 
-let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
-  match constant with
-  | Bool _ -> Bool
-  | Char _ -> Char
-  | Integer { integer; _ } -> Integer integer
-  | Constructed { constructor; _ } -> Datatype constructor.datatype
-
-let operand_leaf (operand : Core_ir.operand) =
-  match operand with
-  | Var var -> Core_name.var_type var
-  | Constant constant -> constant_leaf constant
+let operand_leaf = Select.operand_leaf
 
 let width fx var = Layout.count fx.layout [ Core_name.var_type var ]
 let operand_width fx operand = Layout.count fx.layout [ operand_leaf operand ]
@@ -108,11 +100,6 @@ let operands (computation : Core_ir.computation) =
   | Call { arguments; _ } -> arguments
   | Construct { payload; _ } -> payload
   | Fault _ | Match _ | Decide _ -> []
-
-let two_address (computation : Core_ir.computation) =
-  match computation with
-  | Operation _ | Integer_operation _ | Convert _ -> true
-  | Call _ | Construct _ | Fault _ | Match _ | Decide _ -> false
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -294,16 +281,38 @@ let all_moves fx =
   let moves = ref [] in
   iter_instructions fx (fun _ _ _ (instruction : Slots_ir.instruction) ->
       match instruction with
-      | Call { moves = call_moves; _ } -> moves := call_moves @ !moves
-      | Compute | Collect _ -> ());
+      | Call { moves = instruction_moves; _ } | Compute { moves = instruction_moves; _ } ->
+          moves := instruction_moves @ !moves
+      | Collect _ -> ());
   iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
       match terminator with
       | Jump { moves = jump_moves }
       | Return { moves = jump_moves; _ }
       | Tail_call { moves = jump_moves; _ } ->
           moves := jump_moves @ !moves
-      | Switch | Fault -> ());
+      | Switch _ | Fault -> ());
   !moves
+
+(* The scratch words of every instruction and switch, each with what it
+   is of. *)
+let all_scratch fx =
+  let found = ref [] in
+  iter_instructions fx (fun label index _ (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Compute { scratch = Some scratch; _ } ->
+          found := (Printf.sprintf "instruction %d of block %d" index label, scratch) :: !found
+      | Compute { scratch = None; _ } | Collect _ | Call _ -> ());
+  iter_terminators fx (fun label _ (terminator : Slots_ir.terminator) ->
+      match terminator with
+      | Switch { scratch = Some scratch } ->
+          found := (Printf.sprintf "the switch of block %d" label, scratch) :: !found
+      | Switch { scratch = None } | Jump _ | Return _ | Tail_call _ | Fault -> ());
+  !found
+
+let scratch_slots (scratch : Slots_ir.scratch option) =
+  match scratch with
+  | Some { first; words } -> Int_set.of_list (List.init words (fun offset -> first + offset))
+  | None -> Int_set.empty
 
 let call_parts (computation : Core_ir.computation) =
   match computation with
@@ -325,7 +334,7 @@ let instruction_kind layout (instruction : Ssa_ir.instruction) =
 
 let assigned_kind (instruction : Slots_ir.instruction) =
   match instruction with
-  | Compute -> "a computation"
+  | Compute _ -> "a computation"
   | Collect _ -> "a collection point"
   | Call _ -> "a call"
 
@@ -340,7 +349,7 @@ let terminator_kind (terminator : Ssa_ir.terminator) =
 let assigned_terminator_kind (terminator : Slots_ir.terminator) =
   match terminator with
   | Jump _ -> "a jump"
-  | Switch -> "a switch"
+  | Switch _ -> "a switch"
   | Return _ -> "a return"
   | Tail_call _ -> "a tail call"
   | Fault -> "a fault"
@@ -427,12 +436,16 @@ let frame_bound fx (values : Slots_ir.value list) =
               (Layout.count fx.layout (List.map Core_name.var_type instruction.defined))
           in
           in_frame fx "a call's record and window" record (1 + window)
-      | (Call _ | Compute | Collect _), _ -> ());
+      | (Call _ | Compute _ | Collect _), _ -> ());
   iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
       match terminator with
       | Return { first; words; _ } | Tail_call { first; words; _ } ->
           in_frame fx "a span" first words
-      | Jump _ | Switch | Fault -> ())
+      | Jump _ | Switch _ | Fault -> ());
+  List.iter
+    (fun (what, ({ first; words } : Slots_ir.scratch)) ->
+      in_frame fx ("the scratch words of " ^ what) first words)
+    (all_scratch fx)
 
 (* Entry parameters *)
 
@@ -467,8 +480,17 @@ let written fx (instruction : Ssa_ir.instruction) result =
   | Some first ->
       Int_set.of_list
         (List.init
-           (Slots.written_width fx.layout instruction.computation result)
+           (Slots.written_width fx.layout
+              (Select.computation fx.layout instruction.computation)
+              result)
            (fun offset -> first + offset))
+
+(* Scratch words hold no value: they take no word of [avoid]. *)
+let scratch_clear fx what scratch ~avoid =
+  let shared = Int_set.inter (scratch_slots scratch) avoid in
+  if not (Int_set.is_empty shared) then
+    failf fx No_clobber "the scratch words of %s take slots %s of a value live there" what
+      (text_of_words shared)
 
 (* Definitions made together (a block's parameters, an instruction's
    results) are each live across the others. *)
@@ -488,11 +510,36 @@ let no_clobber fx =
       define_together fx "the parameter" ~writes:(words fx) block.parameters
         (Var_set.diff fx.before.(label).(0) parameters))
     fx.blocks;
-  iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
+  iter_instructions fx
+    (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
       let defined = Var_set.of_list instruction.defined in
+      let across = Var_set.diff fx.before.(label).(index + 1) defined in
       define_together fx "the result" ~writes:(written fx instruction)
-        instruction.defined
-        (Var_set.diff fx.before.(label).(index + 1) defined))
+        instruction.defined across;
+      match slots with
+      | Compute { scratch; _ } ->
+          scratch_clear fx
+            (Printf.sprintf "instruction %d of block %d" index label)
+            scratch
+            ~avoid:
+              (List.fold_left
+                 (fun avoid result -> Int_set.union avoid (written fx instruction result))
+                 (set_words fx
+                    (Var_set.union across
+                       (Var_set.of_list (vars (operands instruction.computation)))))
+                 instruction.defined)
+      | Collect _ | Call _ -> ());
+  iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
+      match slots with
+      | Switch { scratch } ->
+          scratch_clear fx
+            (Printf.sprintf "the switch of block %d" label)
+            scratch
+            ~avoid:
+              (set_words fx
+                 (Var_set.union fx.out.(label)
+                    (Var_set.of_list (vars (terminator_operands block.terminator)))))
+      | Jump _ | Return _ | Tail_call _ | Fault -> ())
 
 (* Operand overlap *)
 
@@ -500,15 +547,17 @@ let operand_overlap fx =
   iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
       let operand_vars = Var_set.of_list (vars (operands instruction.computation)) in
       let live_after = fx.before.(label).(index + 1) in
+      (* The result may take the first slot of its selection's first
+         operand, the two-address form's, where the instruction is its
+         last use. *)
       let shared_first result =
-        match operands instruction.computation with
-        | Core_ir.Var first :: _
-          when two_address instruction.computation
-               && (not (Var_set.mem first live_after))
+        match Select.computation fx.layout instruction.computation with
+        | Some { first = Var first; _ }
+          when (not (Var_set.mem first live_after))
                && Option.equal Int.equal (Var_map.find_opt result fx.first)
                     (Var_map.find_opt first fx.first) ->
             Var_set.remove first operand_vars
-        | [] | Core_ir.Var _ :: _ | Core_ir.Constant _ :: _ -> operand_vars
+        | Some { first = Var _ | Constant _; _ } | None -> operand_vars
       in
       match call_parts instruction.computation with
       | Some _ -> ()
@@ -544,7 +593,7 @@ let call_window fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
       match slots with
-      | Compute | Collect _ -> ()
+      | Compute _ | Collect _ -> ()
       | Call { record; _ } ->
           let across =
             Var_set.diff fx.before.(label).(index + 1)
@@ -601,6 +650,49 @@ let span fx label what operands first words moves =
     ~wanted:(wanted_from fx first operands)
     moves
 
+(* Scratch words are as many as the selection loads: none, or one run. *)
+let scratch_count fx what (scratch : Slots_ir.scratch option) needed =
+  let found = match scratch with Some { words; _ } -> words | None -> 0 in
+  if found <> needed then
+    failf fx Simultaneous "%s has %d scratch words for the %d its selection loads" what found
+      needed
+
+(* A computation's moves place its selection's first operand at its
+   result's place and its scratch constants in its scratch words, as one
+   simultaneous assignment that keeps what is live across it and what
+   its steps still read. *)
+let compute_placement fx label index (instruction : Ssa_ir.instruction) moves scratch =
+  let what = Printf.sprintf "instruction %d of block %d" index label in
+  let selection = Select.computation fx.layout instruction.computation in
+  scratch_count fx what scratch
+    (match selection with Some selection -> Select.scratch_words fx.layout selection | None -> 0);
+  let wanted, read =
+    match (selection, instruction.defined) with
+    | Some selection, [ result ] ->
+        let first_wanted =
+          match Var_map.find_opt result fx.first with
+          | Some first ->
+              List.filteri
+                (fun word _ -> word < selection.placed)
+                (wanted_from fx first [ selection.first ])
+          | None -> []
+        in
+        let scratch_wanted =
+          match scratch with
+          | Some { first; _ } ->
+              wanted_from fx first
+                (List.map (fun constant -> Core_ir.Constant constant) selection.scratch)
+          | None -> []
+        in
+        (first_wanted @ scratch_wanted, Var_set.of_list (Select.step_values selection))
+    | Some _, ([] | _ :: _ :: _) | None, _ -> ([], Var_set.empty)
+  in
+  let defined = Var_set.of_list instruction.defined in
+  placement fx ("the moves of " ^ what)
+    ~preserve:
+      (set_words fx (Var_set.union read (Var_set.diff fx.before.(label).(index + 1) defined)))
+    ~wanted moves
+
 let simultaneous fx =
   iter_instructions fx
     (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
@@ -616,7 +708,8 @@ let simultaneous fx =
             ~preserve:(set_words fx across)
             ~wanted:(wanted_from fx (record + 1) arguments)
             moves
-      | (Call _ | Compute | Collect _), _ -> ());
+      | Compute { moves; scratch }, None -> compute_placement fx label index instruction moves scratch
+      | (Call _ | Compute _ | Collect _), _ -> ());
   iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
       match (block.terminator, slots) with
       | Jump { target; arguments }, Jump { moves } ->
@@ -629,8 +722,13 @@ let simultaneous fx =
           span fx label "the return" operands first words moves
       | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
           span fx label "the tail call" arguments first words moves
+      | Switch { subject; cases; _ }, Switch { scratch } ->
+          scratch_count fx
+            (Printf.sprintf "the switch of block %d" label)
+            scratch
+            (Select.switch_words (Select.switch fx.layout subject cases))
       | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
-          (Jump _ | Switch | Return _ | Tail_call _ | Fault) ) ->
+          (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())
 
 (* Root maps *)
@@ -661,7 +759,7 @@ let same_map fx what expected found =
 let root_maps fx =
   iter_instructions fx (fun label index _ (slots : Slots_ir.instruction) ->
       match slots with
-      | Compute -> ()
+      | Compute _ -> ()
       | Collect { roots } ->
           same_map fx
             (Printf.sprintf "instruction %d of block %d" index label)

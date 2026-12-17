@@ -8,18 +8,25 @@
     terminator; a value is written with its first slot as [n.3@0], one of
     no words without one:
     {v
-    fun sum.1 : frame 3
+    fun sum.1 : frame 4
       block 0 (n.3@0, acc.4@1):
+        move 2 <- 0:int.0
         let t.5@2 = eq@int n.3 0:int
         switch t.5
       block 1 ():
         return 1 x1
       block 2 ():
-        let t.6@2 = sub@int n.3 1:int
+        move 2 <- 0
+        move 3 <- 1:int.0
+        let t.6@2 = sub@int n.3 1:int scratch 3 x1
         let t.7@1 = add@int acc.4 n.3
         move 0 <- 2
         jump 0
     v}
+    A computation lists the moves that place its first operand at its
+    result's place and load its scratch constants, then the computation
+    with its scratch words, if any, as [scratch 3 x1]; a switch that
+    compares its subject with constants its scratch words likewise.
     A call lists the moves into its window, then the call with its record
     slot and the root map of its continuation, as
     [let r.6@4 = call g.2 (x.3) record 3 roots {}]; a collection point its
