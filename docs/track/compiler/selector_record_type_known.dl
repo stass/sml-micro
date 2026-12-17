@@ -1,20 +1,20 @@
-item(id: :selector_record_type_known, title: "Where a field selector's record type must be known", severity: :medium) {
-  tag(name: :design).
+item(id: :selector_record_type_known, title: "Settle a selector's record type when its top-level declaration closes", severity: :medium) {
   body(text: """
-    Design 4 says record field selectors need a statically known record type and lists it as a
-    change from SML, without saying where the type must be known. SML '97 (Definition, section
-    4.11) lets the smallest enclosing top-level declaration determine it, as design 4 does for
-    the operand type of `=`. compiler/lib/typing/infer.ml (`infer_selection`) takes the reading
-    that refuses more: `#lab e` is typed only when the type of `e` is already a record or tuple
-    type where the selector stands, so `fun f r = #a r` and `List.map #a rs` are refused with a
-    diagnostic asking for an annotation, and a selector that is not applied is refused. Record
-    patterns with `...` need the same answer and are refused as unsupported. Options: (a) keep
-    the point-of-use reading (simplest; `fn (p : person) => #name p` is the idiom); (b) SML's
-    reading: each selector and flexible pattern adds a pending field constraint, resolved at the
-    end of the top-level declaration as the `=` checks are (accepts all SML programs, one more
-    deferred check); (c) (a), plus an annotated selector `(#a : t -> u)` and an annotated
-    flexible pattern. Recommendation: (b), which keeps SML programs and reuses the `=` rule's
-    deferral; until decided the refusals stay.
+    Decided (design 4, the static rule on field selectors; design 20, "Selectors and local
+    datatypes", under the consulting rule with both advisors agreeing): the record type of a
+    field selector `#lab` or of a record pattern with `...` is settled within the smallest
+    enclosing top-level declaration, as the operand type of `=` is, as in SML '97 (Definition,
+    section 4.11). While unknown it is never generalized; once known, the type variables inside
+    it generalize as usual; still unknown when the declaration closes, it is refused with a
+    diagnostic asking for an annotation. compiler/lib/typing/infer.ml (`infer_selection`) still
+    takes the point-of-use reading: `#lab e` is typed only when the type of `e` is already a
+    record or tuple type where the selector stands, so `List.map #a rs` is refused, a selector
+    that is not applied is refused (`Selector_unapplied`), and record patterns with `...` are
+    refused as unsupported (`Flexible_record_patterns`). Code change: a pending partial-record
+    state of a type variable (the fields named so far, with their types; unification with a
+    record or tuple type checks each field and unifies its type, so `#a (#b r)` resolves both),
+    never generalized, and a verdict at declaration close beside the `=` checks that refuses one
+    still pending; then delete `Selector_unapplied` and `Flexible_record_patterns`, and update
+    the selector line of docs/howto.md. Tests: those design 4 lists with the rule.
     """).
-  asks(question: "Which reading of 'statically known record type' for selectors and `...` patterns: known where the selector stands (a), by the end of the top-level declaration as in SML (b), or (a) with annotated selectors (c)?").
 }

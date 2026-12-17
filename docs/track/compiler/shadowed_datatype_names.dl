@@ -1,9 +1,13 @@
-item(id: :shadowed_datatype_names, title: "Two datatypes of one name print alike in diagnostics", severity: :low) {
+item(id: :shadowed_datatype_names, title: "Show a datatype that is shadowed or out of scope with its declaration's line", severity: :low) {
   body(text: """
     Each `datatype` declaration makes a new type (compiler/lib/typing/types.ml stamps), but
     `Types.describe` prints only its name, so after `datatype t = A val a = A datatype t = B`
     the program `val l = [a, B]` is refused with "expected t, found t". SML compilers show the
-    same text. A diagnostic could mark a shadowed datatype, as `?.t` or with its declaration's
-    line.
+    same text. Datatypes declared inside `let` (local_datatype_escape) add types whose name is
+    out of scope where a diagnostic reports them: two functions each declaring `datatype state`
+    give "expected state, found state". Design 4 (the static rule on datatypes inside `let`)
+    says a diagnostic shows such a datatype with where it is declared: print the declaration's
+    line beside the name whenever the name does not denote that datatype where the diagnostic
+    points.
     """).
 }
