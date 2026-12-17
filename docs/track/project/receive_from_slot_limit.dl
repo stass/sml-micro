@@ -25,5 +25,10 @@ item(id: :receive_from_slot_limit, title: "receiveFrom results cap a message at 
     language narrows for Reply.send as it does for the receiveFrom forms. If C1 were answered by
     widening every token to two words instead of a separate reply serial, Timer, Device and
     Monitor would carry a tag and three words and the receiveFrom limit would drop to eight.
+
+    Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
+    correct design 12's wording that keeping a receiveFromBy result always creates an object:
+    with a zero-slot message the record is three scalar slots and its option stays flat (design
+    6 steps 4-6); the general reservation rule already gives the right answer.
     """).
 }

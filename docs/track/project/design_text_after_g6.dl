@@ -13,5 +13,8 @@ item(id: :design_text_after_g6, title: "Design and plan text outside G6's sectio
     section 18; the fault table; plan M8.9.
     After the third revision: sections 4, 9, 10, 18, Appendix B and plan M8.9 still lag;
     sendability of an abstract type is undecided.
+
+    Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
+    include reply-serial exhaustion in section 4's Quota row.
     """).
 }

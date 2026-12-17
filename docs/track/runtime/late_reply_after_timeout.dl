@@ -41,5 +41,10 @@ item(id: :late_reply_after_timeout, title: "A reply that arrives after its reque
     the alias and receives once more with no wait (lib/stdlib/src/gen.erl:250-278, OTP 27.2); the
     `alias([reply])` example does the same (erts/preloaded/src/erlang.erl:2066-2072).
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 8.
+
+    Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
+    design wording to make explicit: the timeout guarantee is for an outstanding target; a
+    receive naming an obsolete token (its reply already delivered by another receive) returns
+    NONE as a plain mailbox timeout.
     """).
 }
