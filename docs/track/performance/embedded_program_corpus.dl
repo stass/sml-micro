@@ -1,0 +1,21 @@
+item(id: :embedded_program_corpus, title: "No corpus of embedded-style programs to decide the opcode space and performance on", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Problem: the opcode-space measurement
+    (records:measurements/2026-12-17-opcode-space-counts.md@9987c4e) had only seven tiny
+    end-to-end programs and 1,878 generated ones, which disagree thirteenfold on MOV share and
+    hold no bit operations by construction, so it settled none of its three ideas
+    (two_address_mov_share, constant_operand_steps, word_bit_counting). Every later decision of
+    the same kind (immediate forms, fused compare-and-branch, a third integer range, the jump
+    table of switch_jump_table, hoisting constants) needs counts over programs that look like
+    the code the language is for, and dynamic counts, not static ones.
+    Proposal: a small corpus under bench/ of programs written in SMLMicro as a firmware
+    engineer would: a protocol header parser over a loaned buffer (HTTP or MQTT, as the OxCaml
+    httpz note does), CRC and checksum loops, a ring buffer and a framing state machine, a PID
+    or sensor filter loop in fixed point, a command interpreter over bytes; each grows with
+    the features milestones add. Measured with dynamic step counts per opcode once `smlm` or
+    a step counter exists (plan M2.5b, M4.8b), static counts before. The record states the
+    corpus's commit beside each figure.
+    Needed before the instruction set is frozen (plan M10.3); the ideas above wait on it.
+    """).
+}
