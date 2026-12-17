@@ -1,0 +1,21 @@
+item(id: :eval_nesting_bound, title: "Design 8: the evaluator's bound on its own nesting", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 8 says the evaluator runs without resource limits; its only stated bound is the
+    build-time step bound of top-level values (M4.10). An evaluator that recurses over the
+    typed tree needs host stack for every evaluation the program's recursion keeps open, and
+    a deep non-tail recursion in the program would exhaust it. compiler/lib/eval/eval.ml
+    bounds the evaluations open at once at `Eval.max_depth` (100,000) and stops beyond it with
+    the explicit outcome `Too_deep`, which names the bound; a tail call opens no evaluation,
+    so a tail-recursive loop runs any number of iterations (the tests run 300,000). The bound
+    is a function of the program alone, so it answers the same on every host. A device
+    process's frame stack cannot hold 100,000 frames of a real program, so the VM stops with
+    `StackLimit` first and the differential contract of design 5 holds.
+    Options: (a) the bound with its refusal, as implemented, stated in design 8 beside the step
+    bound; (b) an evaluator over an explicit continuation stack on the heap, bounded by memory
+    only, at the cost of a defunctionalized walk that reads less like the dynamic rules;
+    (c) catching OCaml's Stack_overflow, rejected: the depth reached depends on the host's
+    stack limit, so the answer would differ between hosts. Recommendation: (a), one sentence
+    in design 8, "Reference evaluator".
+    """).
+}

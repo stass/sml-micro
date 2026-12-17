@@ -1,0 +1,40 @@
+(** Exact: the integers of mathematics, of any size, as the reference
+    evaluator computes with them (design 8, "Reference evaluator").  An
+    operation here never wraps or overflows; the width of an SMLMicro
+    integer type is applied afterwards, by Integer_arithmetic. *)
+
+type t
+
+val zero : t
+
+(** [of_int n] is the integer [n]. *)
+val of_int : int -> t
+
+(** [of_unsigned_int64 bits] is [bits] read as an unsigned 64-bit number,
+    0 to [2^64 - 1], as Ast's literal magnitudes and Types' range limits
+    are written. *)
+val of_unsigned_int64 : Int64.t -> t
+
+val negate : t -> t
+
+val add : t -> t -> t
+
+val subtract : t -> t -> t
+
+val multiply : t -> t -> t
+
+(** [floor_divide a b] is the quotient of [a] by [b] rounded toward
+    negative infinity, and [floor_modulo a b] the remainder that goes with
+    it, which has the sign of [b]: [a = b * floor_divide a b + floor_modulo a
+    b].  Each is [None] when [b] is zero. *)
+val floor_divide : t -> t -> t option
+
+val floor_modulo : t -> t -> t option
+
+val compare : t -> t -> int
+
+val equal : t -> t -> bool
+
+(** [to_string n] is [n] in decimal, with SML's [~] before a negative
+    number: [~42]. *)
+val to_string : t -> string

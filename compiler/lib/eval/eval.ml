@@ -1,0 +1,641 @@
+(* Eval: the reference evaluator; eval.mli states its contract.
+
+   The walk.  [evaluate] dispatches an expression to one function per
+   construct; [apply_function] applies a function value to its argument;
+   [declaration] evaluates a declaration into a scope; [matches] is the
+   pattern match, a quiet query.  Every stop (a language fault, a refusal,
+   the depth bound) raises [Stop_at] at its expression, and [program]
+   catches it once per top-level declaration, which it adds.  A state a
+   checked program never reaches (an unbound variable, a match no rule
+   covers, an operand of the wrong shape) stops at the typing library's
+   internal-error funnel, never with a value.
+
+   Depth.  [depth] counts the evaluations open around an expression.  An
+   operand, a component, a subject, a condition and a definition are
+   evaluated at [depth + 1], since the host stack holds the evaluation
+   that waits for them.  An expression in tail position is evaluated at
+   [depth], by an OCaml tail call through [apply_function] and the rule
+   and clause choosers, so it takes no host stack either.  Nothing may be
+   evaluated in tail position inside an exception handler, which would
+   keep the frame.  So that the depth bounds the host stack, each open
+   evaluation holds a fixed number of host frames: a walk over the parts
+   of one construct that evaluates them (components, fields) is a loop
+   with an accumulator, never a recursion that keeps a frame per part.
+
+   The first-order refusal.  Every value placed in data (a component, a
+   field, a list element, a constructor's argument) passes [in_data],
+   which refuses a function; a new way to build data must pass it too.
+
+   Read next: Value (values), Integer_arithmetic (integer operations). *)
+
+(* Deep enough for any recursion a process could make on a device, whose
+   frames use far less than the evaluator's; shallow enough that the
+   host stack OCaml grows for it stays within its default limit. *)
+let max_depth = 100_000
+
+type unsupported = Eval_types.unsupported
+
+type stop = Eval_types.stop
+
+type stopped = Eval_types.stopped
+
+type binding = Eval_types.binding
+
+type outcome = Eval_types.outcome
+
+exception Stop_at of { stop : Eval_types.stop; at : Span.t }
+
+let stop_at at stop = raise (Stop_at { stop; at })
+
+let not_a span what =
+  Internal_error.at span ("Eval: a value that is not " ^ what)
+
+(* Values. *)
+
+let unit = Value.Record []
+
+let bool b =
+  Value.Constructed
+    { con = (if b then Constructor.bool_true else Constructor.bool_false);
+      arg = None }
+
+(* The label of a tuple's component at [index], from 0. *)
+let position_label index = string_of_int (index + 1)
+
+let positional items =
+  List.mapi
+    (fun index value -> { Ast.label = position_label index; value })
+    items
+
+let tuple components = Value.Record (positional components)
+
+let cons head tail =
+  Value.Constructed
+    { con = Constructor.cons; arg = Some (tuple [ head; tail ]) }
+
+let nil = Value.Constructed { con = Constructor.nil; arg = None }
+
+(* The list of the elements, first first, built from its end by a loop. *)
+let list_value (elements : Value.t Ast.field list) =
+  List.fold_left
+    (fun tail (element : Value.t Ast.field) -> cons element.value tail)
+    nil
+    (List.rev elements)
+
+let truth span (value : Value.t) =
+  match value with
+  | Constructed { con; arg = None }
+    when Constructor.equal con Constructor.bool_true ->
+      true
+  | Constructed { con; arg = None }
+    when Constructor.equal con Constructor.bool_false ->
+      false
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a bool"
+
+let record_fields span (value : Value.t) =
+  match value with
+  | Record fields -> fields
+  | Integer _ | Char _ | String _ | Constructed _ | Function _ ->
+      not_a span "a record"
+
+let field_value span (fields : 'a Ast.field list) label =
+  let labeled (f : 'a Ast.field) = String.equal f.label label in
+  match List.find_opt labeled fields with
+  | Some field -> field.value
+  | None -> Internal_error.at span "Eval: a record without the field selected"
+
+(* Fields by label, for a record or tuple of any width. *)
+module Label_map = Map.Make (String)
+
+let label_map span (value : Value.t) =
+  List.fold_left
+    (fun map (field : Value.t Ast.field) ->
+      Label_map.add field.label field.value map)
+    Label_map.empty
+    (record_fields span value)
+
+let field_in span map label =
+  match Label_map.find_opt label map with
+  | Some value -> value
+  | None -> Internal_error.at span "Eval: a record without the field matched"
+
+(* The first-order refusal: a function value may not be placed in data. *)
+let in_data span (value : Value.t) =
+  match value with
+  | Function _ -> stop_at span (Unsupported Function_in_data)
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ -> value
+
+(* The cell at the head of a list value. *)
+type list_cell = Nil_cell | Cons_cell of { head : Value.t; tail : Value.t }
+
+let list_cell span (value : Value.t) =
+  match value with
+  | Constructed { con; arg = None }
+    when Constructor.equal con Constructor.nil ->
+      Nil_cell
+  | Constructed { con; arg = Some (Record [ head; tail ]) }
+    when Constructor.equal con Constructor.cons ->
+      Cons_cell { head = head.value; tail = tail.value }
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a list"
+
+(* Types: what an operation or a literal is at. *)
+
+type scalar =
+  | Integer_scalar of Types.integer
+  | Char_scalar
+  | Float_scalar
+  | Not_ordered  (** a type with no arithmetic or ordering *)
+
+let scalar ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin (Integer integer); _ } ->
+      Integer_scalar integer
+  | Constructed { tycon = Builtin Char; _ } -> Char_scalar
+  | Constructed { tycon = Builtin (Float _); _ } -> Float_scalar
+  | Constructed { tycon = Builtin (Bool | String | List | Ref) | Datatype _; _ }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Not_ordered
+
+let first_component span domain =
+  match Types.view domain with
+  | Tuple [ operand; _ ] -> operand
+  | Variable _ | Constructed _ | Function _ | Tuple _ | Record _ ->
+      Internal_error.at span "Eval: an operation not of a pair"
+
+(* The operand type of an operation, a function of a pair of them. *)
+let operand_type span ty =
+  match Types.view ty with
+  | Function { domain; _ } -> first_component span domain
+  | Variable _ | Constructed _ | Tuple _ | Record _ ->
+      Internal_error.at span "Eval: an operation that is not a function"
+
+(* The labels of a record type in Types' label order. *)
+let type_labels span ty =
+  match Types.view ty with
+  | Record fields -> List.map (fun (field : Types.field) -> field.label) fields
+  | Tuple components ->
+      List.mapi (fun index _ -> position_label index) components
+  | Variable _ | Constructed _ | Function _ ->
+      Internal_error.at span "Eval: a record expression not of a record type"
+
+(* Literals. *)
+
+let integer_literal span ty ~negative magnitude =
+  match scalar ty with
+  | Integer_scalar integer -> (
+      match Integer_arithmetic.literal integer ~negative magnitude with
+      | Some n -> n
+      | None -> Internal_error.at span "Eval: an integer literal out of range")
+  | Char_scalar | Float_scalar | Not_ordered ->
+      Internal_error.at span "Eval: an integer literal not of an integer type"
+
+let literal_value span ty (literal : Ast.literal) : Value.t =
+  match literal with
+  | Int { negative; magnitude } ->
+      Integer (integer_literal span ty ~negative magnitude)
+  | Word magnitude ->
+      Integer (integer_literal span ty ~negative:false magnitude)
+  | Char c -> Char c
+  | String s -> String s
+  | Real _ -> stop_at span (Unsupported Float)
+
+(* Operations: design 4's [=] on scalars, arithmetic and ordering. *)
+
+let operands span (arg : Value.t) =
+  match arg with
+  | Record [ a; b ] -> (a.value, b.value)
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a pair"
+
+let integer_of span (value : Value.t) =
+  match value with
+  | Integer n -> n
+  | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "an integer"
+
+let char_of span (value : Value.t) =
+  match value with
+  | Char c -> c
+  | Integer _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a char"
+
+let string_of span (value : Value.t) =
+  match value with
+  | String s -> s
+  | Integer _ | Char _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a string"
+
+(* [=] compares the scalars typing admits it on: integers, characters,
+   nullary constructors (bool and every nullary enum) and unit. *)
+let nullary_of span (value : Value.t) =
+  match value with
+  | Constructed { con; arg = None } -> con
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a constructor without an argument"
+
+let is_unit span (value : Value.t) =
+  match value with
+  | Record [] -> true
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "unit"
+
+let scalar_equal span (a : Value.t) b =
+  match a with
+  | Integer x -> Exact.equal x (integer_of span b)
+  | Char x -> Source_text.compare_character x (char_of span b) = 0
+  | Constructed { con; arg = None } -> Constructor.equal con (nullary_of span b)
+  | Record [] -> is_unit span b
+  | String _ | Record _ | Constructed _ | Function _ -> not_a span "a scalar"
+
+let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
+  match result with
+  | Ok n -> Value.Integer n
+  | Error fault -> stop_at span (Fault fault)
+
+let arithmetic span operand operation a b =
+  match scalar operand with
+  | Integer_scalar integer ->
+      integer_result
+        span
+        (Integer_arithmetic.arithmetic
+           integer
+           operation
+           (integer_of span a)
+           (integer_of span b))
+  | Float_scalar -> stop_at span (Unsupported Float)
+  | Char_scalar | Not_ordered ->
+      Internal_error.at span "Eval: arithmetic on a type that has none"
+
+let comparison span operand a b =
+  match scalar operand with
+  | Integer_scalar _ -> Exact.compare (integer_of span a) (integer_of span b)
+  | Char_scalar ->
+      Source_text.compare_character (char_of span a) (char_of span b)
+  | Float_scalar -> stop_at span (Unsupported Float)
+  | Not_ordered ->
+      Internal_error.at span "Eval: ordering on a type that has none"
+
+let holds (ordering : Infix.ordering) comparison =
+  match ordering with
+  | Less_than -> comparison < 0
+  | Greater_than -> comparison > 0
+  | Less_or_equal -> comparison <= 0
+  | Greater_or_equal -> comparison >= 0
+
+let operation_result span (operation : Infix.operation) operand arg =
+  let a, b = operands span arg in
+  match operation with
+  | Equality Equal_to -> bool (scalar_equal span a b)
+  | Equality Not_equal_to -> bool (not (scalar_equal span a b))
+  | Arithmetic arithmetic_operation ->
+      arithmetic span operand arithmetic_operation a b
+  | Ordering ordering -> bool (holds ordering (comparison span operand a b))
+
+(* Patterns: [matches pat value scope] is [scope] with the binders of [pat]
+   bound, when [value] matches it. *)
+
+(* A literal pattern matches the value its literal denotes. *)
+let same_literal span (denoted : Value.t) value =
+  match denoted with
+  | Integer n -> Exact.equal n (integer_of span value)
+  | Char c -> Source_text.compare_character c (char_of span value) = 0
+  | String s -> Source_text.compare s (string_of span value) = 0
+  | Record _ | Constructed _ | Function _ -> not_a span "a literal"
+
+let literal_matches (pat : Typed_tree.pat) literal value =
+  same_literal pat.span (literal_value pat.span pat.ty literal) value
+
+let rec matches (pat : Typed_tree.pat) (value : Value.t) scope =
+  match pat.desc with
+  | Pat_wildcard -> Some scope
+  | Pat_bind var -> Some (Binder_map.add var value scope)
+  | Pat_as { var; pat = inner } ->
+      matches inner value (Binder_map.add var value scope)
+  | Pat_literal literal ->
+      if literal_matches pat literal value then Some scope else None
+  | Pat_con { con; arg } -> constructor_matches pat con arg value scope
+  | Pat_tuple pats ->
+      fields_match pat.span (positional pats) (label_map pat.span value) scope
+  | Pat_record fields ->
+      fields_match pat.span fields (label_map pat.span value) scope
+  | Pat_list pats -> list_matches pat.span pats value scope
+
+and constructor_matches pat con arg value scope =
+  match (value : Value.t) with
+  | Constructed { con = found; arg = found_arg } ->
+      if Constructor.equal con found then
+        argument_matches pat arg found_arg scope
+      else None
+  | Integer _ | Char _ | String _ | Record _ | Function _ ->
+      not_a pat.span "constructed"
+
+and argument_matches pat arg found scope =
+  match (arg, found) with
+  | None, None -> Some scope
+  | Some arg_pat, Some value -> matches arg_pat value scope
+  | None, Some _ | Some _, None ->
+      Internal_error.at pat.span "Eval: a constructor with another argument"
+
+and fields_match span (pats : Typed_tree.pat Ast.field list) map scope =
+  match pats with
+  | [] -> Some scope
+  | pat :: rest ->
+      Option.bind
+        (matches pat.value (field_in span map pat.label) scope)
+        (fields_match span rest map)
+
+and list_matches span pats value scope =
+  match (pats, list_cell span value) with
+  | [], Nil_cell -> Some scope
+  | pat :: rest, Cons_cell { head; tail } ->
+      Option.bind (matches pat head scope) (fun scope ->
+          list_matches span rest tail scope)
+  | [], Cons_cell _ | _ :: _, Nil_cell -> None
+
+let rec params_match span (params : Typed_tree.pat list) arguments scope =
+  match (params, arguments) with
+  | [], [] -> Some scope
+  | pat :: params_rest, argument :: arguments_rest ->
+      Option.bind (matches pat argument scope) (fun scope ->
+          params_match span params_rest arguments_rest scope)
+  | [], _ :: _ | _ :: _, [] ->
+      Internal_error.at span "Eval: a clause with another number of parameters"
+
+(* The binders of a pattern, left to right. *)
+let rec pattern_binders (pat : Typed_tree.pat) =
+  match pat.desc with
+  | Pat_wildcard | Pat_literal _ -> []
+  | Pat_bind var -> [ var ]
+  | Pat_as { var; pat = inner } -> var :: pattern_binders inner
+  | Pat_con { arg = None; _ } -> []
+  | Pat_con { arg = Some inner; _ } -> pattern_binders inner
+  | Pat_tuple pats | Pat_list pats -> List.concat_map pattern_binders pats
+  | Pat_record fields ->
+      List.concat_map
+        (fun (field : Typed_tree.pat Ast.field) -> pattern_binders field.value)
+        fields
+
+let lookup span var scope =
+  match Binder_map.find_opt var scope with
+  | Some value -> value
+  | None -> Internal_error.at span "Eval: a variable bound nowhere"
+
+let find_function span name (group : Typed_tree.function_binding list) =
+  match
+    List.find_opt
+      (fun (f : Typed_tree.function_binding) -> Value_var.equal f.var name)
+      group
+  with
+  | Some binding -> binding
+  | None -> Internal_error.at span "Eval: a function missing from its group"
+
+(* How many curried arguments a function of a group takes: its clauses'
+   parameters, the same in every clause. *)
+let arity span (binding : Typed_tree.function_binding) =
+  match binding.clauses with
+  | clause :: _ -> List.length clause.desc.params
+  | [] -> Internal_error.at span "Eval: a function without a clause"
+
+(* A [fun] group's functions bound in the scope around it; each, when
+   applied, binds the group again, which makes them recursive. *)
+let group_scope (group : Typed_tree.function_binding list) env =
+  List.fold_left
+    (fun scope (f : Typed_tree.function_binding) ->
+      Binder_map.add
+        f.var
+        (Value.Function (Recursive { group; env; name = f.var; supplied = [] }))
+        scope)
+    env
+    group
+
+(* The walk: SML's dynamic semantics, one function per construct. *)
+
+let rec evaluate depth env (exp : Typed_tree.exp) : Value.t =
+  if depth > max_depth then stop_at exp.span Too_deep
+  else
+    match exp.desc with
+    | Literal literal -> literal_value exp.span exp.ty literal
+    | Var var -> lookup exp.span var env
+    | Con con -> constructor_value con
+    | Operation operation ->
+        Function
+          (Operation_function
+             { operation; operand = operand_type exp.span exp.ty })
+    | Basis_function { structure; name } ->
+        Function (Basis_function { structure; name })
+    | Tuple exps -> Record (evaluated_fields depth env (positional exps))
+    | Select { label; record } ->
+        let fields = record_fields exp.span (evaluate (depth + 1) env record) in
+        field_value exp.span fields label
+    | Record fields -> record_value depth env exp fields
+    | Sequence exps -> sequence depth env exps
+    | List exps -> list_value (evaluated_fields depth env (positional exps))
+    | Let { decs; body } -> evaluate depth (declarations depth env decs) body
+    | Apply { func; arg } -> application depth env exp.span func arg
+    | Andalso { left; right } -> conjunction depth env left right
+    | Orelse { left; right } -> disjunction depth env left right
+    | If { condition; consequent; alternative } ->
+        conditional depth env condition consequent alternative
+    | While { condition; body } -> loop depth env condition body
+    | Case { subject; rules } ->
+        let value = evaluate (depth + 1) env subject in
+        choose_rule depth env exp.span rules value
+    | Fn rules -> Function (Closure { rules; env })
+
+and constructor_value (con : Constructor.t) : Value.t =
+  if con.has_argument then Function (Constructor_function con)
+  else Constructed { con; arg = None }
+
+(* Each field, left to right, by a loop; none may be a function. *)
+and evaluated_fields depth env (fields : Typed_tree.exp Ast.field list) =
+  let rec gather (fields : Typed_tree.exp Ast.field list) evaluated =
+    match fields with
+    | [] -> List.rev evaluated
+    | field :: rest ->
+        let exp = field.value in
+        let value = in_data exp.span (evaluate (depth + 1) env exp) in
+        gather rest ({ field with value } :: evaluated)
+  in
+  gather fields []
+
+(* The fields in source order, which is the order of evaluation, then
+   placed in the type's label order. *)
+and record_value depth env exp fields =
+  let evaluated = Value.Record (evaluated_fields depth env fields) in
+  let map = label_map exp.span evaluated in
+  Record
+    (List.map
+       (fun label -> { Ast.label; value = field_in exp.span map label })
+       (type_labels exp.span exp.ty))
+
+and sequence depth env exps =
+  match exps with
+  | [] -> Internal_error.unlocated "Eval: an empty sequence"
+  | [ last ] -> evaluate depth env last
+  | exp :: rest ->
+      let _ : Value.t = evaluate (depth + 1) env exp in
+      sequence depth env rest
+
+(* SML evaluates the function before its argument. *)
+and application depth env span func arg =
+  let func_value = evaluate (depth + 1) env func in
+  let arg_value = evaluate (depth + 1) env arg in
+  match func_value with
+  | Function func -> apply_function depth span func arg_value
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ ->
+      not_a span "a function"
+
+and conjunction depth env left right =
+  if truth left.span (evaluate (depth + 1) env left) then
+    evaluate depth env right
+  else bool false
+
+and disjunction depth env left right =
+  if truth left.span (evaluate (depth + 1) env left) then bool true
+  else evaluate depth env right
+
+and conditional depth env condition consequent alternative =
+  if truth condition.span (evaluate (depth + 1) env condition) then
+    evaluate depth env consequent
+  else evaluate depth env alternative
+
+and loop depth env condition body =
+  if truth condition.span (evaluate (depth + 1) env condition) then begin
+    let _ : Value.t = evaluate (depth + 1) env body in
+    loop depth env condition body
+  end
+  else unit
+
+and apply_function depth span (func : Value.func) arg =
+  match func with
+  | Closure { rules; env } -> choose_rule depth env span rules arg
+  | Recursive { group; env; name; supplied } ->
+      apply_recursive depth span ~group ~env ~name ~supplied arg
+  | Constructor_function con ->
+      Constructed { con; arg = Some (in_data span arg) }
+  | Operation_function { operation; operand } ->
+      operation_result span operation operand arg
+  | Basis_function { structure; name } ->
+      stop_at span (Unsupported (Basis_function { structure; name }))
+
+(* A curried function collects its arguments; with the last, its clauses
+   are matched against all of them. *)
+and apply_recursive depth span ~group ~env ~name ~supplied arg =
+  let binding = find_function span name group in
+  let arguments = supplied @ [ arg ] in
+  if List.length arguments < arity span binding then
+    Function (Recursive { group; env; name; supplied = arguments })
+  else
+    choose_clause
+      depth
+      (group_scope group env)
+      span
+      binding.clauses
+      arguments
+
+(* The first rule whose pattern matches wins. *)
+and choose_rule depth env span (rules : Typed_tree.rule list) value =
+  match rules with
+  | [] -> Internal_error.at span "Eval: a value no rule matches"
+  | rule :: rest -> (
+      match matches rule.pat value env with
+      | Some scope -> evaluate depth scope rule.body
+      | None -> choose_rule depth env span rest value)
+
+and choose_clause depth env span clauses arguments =
+  match clauses with
+  | [] -> Internal_error.at span "Eval: arguments no clause matches"
+  | (clause : Typed_tree.clause Ast.node) :: rest -> (
+      match params_match clause.span clause.desc.params arguments env with
+      | Some scope -> evaluate depth scope clause.desc.clause_body
+      | None -> choose_clause depth env span rest arguments)
+
+and declarations depth env decs = List.fold_left (declaration depth) env decs
+
+and declaration depth env (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings -> value_bindings depth env bindings
+  | Fun { functions; _ } -> group_scope functions env
+  | Datatype _ | Abbreviation -> env
+  | Local { hidden; visible } ->
+      declarations depth (declarations depth env hidden) visible
+
+(* [val p1 = e1 and p2 = e2]: each definition in the scope before the
+   declaration, left to right, its pattern bound in the scope after. *)
+and value_bindings depth env bindings =
+  List.fold_left (bind_value depth env) env bindings
+
+and bind_value depth env scope (binding : Typed_tree.val_binding) =
+  let value = evaluate (depth + 1) env binding.definition in
+  match matches binding.pattern value scope with
+  | Some bound -> bound
+  | None ->
+      Internal_error.at binding.pattern.span "Eval: a val pattern that fails"
+
+(* The entry. *)
+
+(* The binders a top-level declaration makes visible, in source order. *)
+let rec visible_binders (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.concat_map
+        (fun (binding : Typed_tree.val_binding) ->
+          pattern_binders binding.pattern)
+        bindings
+  | Fun { functions; _ } ->
+      List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
+  | Datatype _ | Abbreviation -> []
+  | Local { visible; _ } -> List.concat_map visible_binders visible
+
+let visible_bindings scope dec =
+  List.map
+    (fun var : binding -> { var; value = lookup dec.Ast.span var scope })
+    (visible_binders dec)
+
+let rec top_level env decs (earlier : binding list) : outcome =
+  match decs with
+  | [] -> { bindings = List.rev earlier; stopped = None }
+  | (dec : Typed_tree.dec) :: rest -> (
+      match declaration 0 env dec with
+      | exception Stop_at { stop; at } ->
+          { bindings = List.rev earlier;
+            stopped = Some { stop; at; declaration = dec.span } }
+      | scope ->
+          top_level
+            scope
+            rest
+            (List.rev_append (visible_bindings scope dec) earlier))
+
+let program typed = top_level Binder_map.empty typed []
+
+(* Text. *)
+
+let describe_unsupported (unsupported : unsupported) =
+  match unsupported with
+  | Float -> "a float, which the evaluator does not run yet"
+  | Basis_function { structure; name } ->
+      Printf.sprintf
+        "the Basis function %s.%s, which does not exist yet"
+        structure
+        name
+  | Function_in_data ->
+      "a function value inside a tuple, record, list or constructor, which \
+       the evaluator does not run yet"
+
+let describe_stop ({ stop; at; declaration } : stopped) =
+  let why =
+    match stop with
+    | Fault Overflow -> "fault Overflow"
+    | Fault Divide_by_zero -> "fault DivideByZero"
+    | Unsupported unsupported ->
+        "unsupported: " ^ describe_unsupported unsupported
+    | Too_deep ->
+        Printf.sprintf "more than %d evaluations open at once" max_depth
+  in
+  Printf.sprintf
+    "%s at %s, in the declaration at %s"
+    why
+    (Span.describe at)
+    (Span.describe declaration)

@@ -1,0 +1,289 @@
+(* Tests of the reference evaluator (Eval): the value of every top-level
+   binder of small programs, each worked out by hand from design 4's
+   dynamic rules; each language fault at its span, at the edges of every
+   integer width; evaluation order observed through which of two faulting
+   operands stops first; the refusals of what the evaluator does not run
+   yet; and the bound on its nesting against a tail-recursive loop that
+   runs past it. *)
+
+let parse_exn text =
+  match Parse.program text with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+(* A program as the elaboration stage leaves it: typed and match-checked. *)
+let checked_exn text =
+  let typed =
+    match Infer.program (parse_exn text) with
+    | Ok typed -> typed
+    | Error error -> Alcotest.fail (Type_error.describe error)
+  in
+  match Match_check.program typed with
+  | Ok () -> typed
+  | Error error -> Alcotest.fail (Match_check.describe error)
+
+(* Each binder as "name = value", then the stop, if any. *)
+let run text =
+  let outcome = Eval.program (checked_exn text) in
+  let bound =
+    List.map
+      (fun (binding : Eval.binding) ->
+        Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
+      outcome.bindings
+  in
+  match outcome.stopped with
+  | None -> bound
+  | Some stopped -> bound @ [ Eval.describe_stop stopped ]
+
+let case (text, expected) =
+  Alcotest.test_case text `Quick (fun () ->
+      Alcotest.(check (list string)) text expected (run text))
+
+(* The first stop, from [Eval.describe_stop], after the given bindings. *)
+let at ~line ~column ~declaration why =
+  Printf.sprintf
+    "%s at line %d, column %d, in the declaration at line 1, column %d"
+    why
+    line
+    column
+    declaration
+
+let constructs =
+  [ ("val x = 1 + 2", [ "x = 3" ]);
+    ("val u = ()", [ "u = ()" ]);
+    ( "val p = (1, true, #\"c\", \"s\")",
+      [ "p = (1, true, #\"c\", \"s\")" ] );
+    ("val r = {b = 2, a = 1}", [ "r = {a = 1, b = 2}" ]);
+    ("val r = {b = 2, a = 1} val s = #a r", [ "r = {a = 1, b = 2}"; "s = 1" ]);
+    ("val t = #2 (1, 2)", [ "t = 2" ]);
+    ("val {a, b} = {b = 2, a = 1}", [ "a = 1"; "b = 2" ]);
+    ("val (a, (b, c)) = (1, (2, 3))", [ "a = 1"; "b = 2"; "c = 3" ]);
+    ("val p as (a, _) = (1, 2)", [ "p = (1, 2)"; "a = 1" ]);
+    ( "datatype color = Red | Green | Blue val c = Green val same = c = Green \
+       val other = c <> Blue",
+      [ "c = Green"; "same = true"; "other = true" ] );
+    ( "datatype shape = Circle of int | Rect of int * int \
+       fun area (Circle r) = 3 * r * r | area (Rect (w, h)) = w * h \
+       val a = area (Rect (2, 3)) val b = area (Circle 2)",
+      [ "area = fn"; "a = 6"; "b = 12" ] );
+    ( "datatype t = A of int | B of t val x = B (B (A ~1))",
+      [ "x = B (B (A ~1))" ] );
+    ( "val l = [1, 2, 3] val m = 0 :: l",
+      [ "l = [1, 2, 3]"; "m = [0, 1, 2, 3]" ] );
+    ("val e = [] : int list", [ "e = []" ]);
+    ( "fun length [] = 0 | length (_ :: xs) = 1 + length xs \
+       val n = length [1, 2, 3]",
+      [ "length = fn"; "n = 3" ] );
+    ( "val n = case [1, 2] of [] => 0 | [x] => x | [x, y] => x + y \
+       | _ => 99",
+      [ "n = 3" ] );
+    ("fun add x y = x + y val s = add 1 2", [ "add = fn"; "s = 3" ]);
+    ("val v = let val a = 1 val b = a + 1 in a * b end", [ "v = 2" ]);
+    ( "val v = let fun twice x = x + x in twice 4 end",
+      [ "v = 8" ] );
+    (* The first rule that matches wins, though a later one matches too. *)
+    ( "val v = case (1, 2) of (1, _) => 1 | (_, 2) => 2 | _ => 3",
+      [ "v = 1" ] );
+    ( "val v = if 1 < 2 andalso 2 <= 3 then 1 else 0",
+      [ "v = 1" ] );
+    (* andalso and orelse leave their right operand unevaluated. *)
+    ("val w = false andalso 1 div 0 = 0", [ "w = false" ]);
+    ("val w = true orelse 1 div 0 = 0", [ "w = true" ]);
+    ("val f = fn x => x + 1 val y = f 2", [ "f = fn"; "y = 3" ]);
+    ( "local val h = 2 in val v = h * 3 end",
+      [ "v = 6" ] );
+    ( "val rec fact = fn 0 => 1 | n => n * fact (n - 1) val f5 = fact 5",
+      [ "fact = fn"; "f5 = 120" ] );
+    ( "fun even 0 = true | even n = odd (n - 1) \
+       and odd 0 = false | odd n = even (n - 1) val e = even 10",
+      [ "even = fn"; "odd = fn"; "e = true" ] );
+    ( "val lt = #\"a\" < #\"b\" val ge = #\"a\" >= #\"b\"",
+      [ "lt = true"; "ge = false" ] );
+    ("val n = case \"a\" of \"a\" => 1 | _ => 2", [ "n = 1" ]);
+    ("val n = case #\"z\" of #\"a\" => 1 | _ => 2", [ "n = 2" ]);
+    ("val v = (1; 2)", [ "v = 2" ]);
+    ("val w = while false do ()", [ "w = ()" ]);
+    ("val w = 0w5", [ "w = 5" ]);
+    ("val n = case 0w5 of 0w5 => 1 | _ => 2", [ "n = 1" ]);
+    (* A partial application is a function value until its last argument. *)
+    ( "fun add3 x y z = x + y + z val v = let val f = add3 1 2 in f 3 end",
+      [ "add3 = fn"; "v = 6" ] );
+    (* A loop written as tail recursion runs past the nesting bound. *)
+    ( "fun count (0, acc) = acc | count (n, acc) = count (n - 1, acc + 1) \
+       val c = count (300000, 0)",
+      [ "count = fn"; "c = 300000" ] );
+    ( "fun deep 0 = 0 | deep n = 1 + deep (n - 1) val d = deep 1000",
+      [ "deep = fn"; "d = 1000" ] ) ]
+
+let overflow = "fault Overflow"
+
+let divide_by_zero = "fault DivideByZero"
+
+(* Each integer width at its edges: a signed type faults just past them, an
+   unsigned type wraps. *)
+let widths =
+  [ ("val x = 2147483647 + 0", [ "x = 2147483647" ]);
+    ( "val x = 2147483647 + 1",
+      [ at ~line:1 ~column:9 ~declaration:1 overflow ] );
+    ( "val x = ~2147483648 - 1",
+      [ at ~line:1 ~column:9 ~declaration:1 overflow ] );
+    ( "val x = 65536 * 32768",
+      [ at ~line:1 ~column:9 ~declaration:1 overflow ] );
+    ("val x = 65536 * ~32768", [ "x = ~2147483648" ]);
+    ("val x : i8 = 127 val y : i8 = ~128", [ "x = 127"; "y = ~128" ]);
+    ( "val x : i8 = 127 + 1",
+      [ at ~line:1 ~column:14 ~declaration:1 overflow ] );
+    ( "val x : i8 = ~128 - 1",
+      [ at ~line:1 ~column:14 ~declaration:1 overflow ] );
+    ( "val x : i16 = 32767 + 1",
+      [ at ~line:1 ~column:15 ~declaration:1 overflow ] );
+    ("val x : i16 = ~32768 + 0", [ "x = ~32768" ]);
+    ( "val x : i64 = 9223372036854775807 + 1",
+      [ at ~line:1 ~column:15 ~declaration:1 overflow ] );
+    ( "val x : i64 = ~9223372036854775808 - 1",
+      [ at ~line:1 ~column:15 ~declaration:1 overflow ] );
+    ( "val x : i64 = 4294967296 * 4294967296",
+      [ at ~line:1 ~column:15 ~declaration:1 overflow ] );
+    ( "val x : i64 = 4294967296 * ~2147483648",
+      [ "x = ~9223372036854775808" ] );
+    ("val x : u8 = 255 + 1", [ "x = 0" ]);
+    ("val x : u8 = 0 - 1", [ "x = 255" ]);
+    ("val x : u8 = 16 * 17", [ "x = 16" ]);
+    ("val x : u16 = 65535 + 1", [ "x = 0" ]);
+    ("val x = 0w0 - 0w1", [ "x = 4294967295" ]);
+    ("val x : u32 = 4294967295 + 2", [ "x = 1" ]);
+    ("val x : u64 = 18446744073709551615 + 1", [ "x = 0" ]);
+    ("val x : u64 = 0 - 1", [ "x = 18446744073709551615" ]);
+    ("val x : u64 = 4294967296 * 4294967296", [ "x = 0" ]);
+    ( "val x : u64 = 18446744073709551615 * 18446744073709551615",
+      [ "x = 1" ] ) ]
+
+(* div and mod floor; a zero divisor faults; the signed minimum divided by
+   ~1 overflows, and modulo ~1 is 0. *)
+let division =
+  [ ( "val a = ~7 div 2 val b = ~7 mod 2 val c = 7 div ~2 val d = 7 mod ~2",
+      [ "a = ~4"; "b = 1"; "c = ~4"; "d = ~1" ] );
+    ( "val a = 7 div 2 val b = ~7 div ~2 val c = ~7 mod ~2",
+      [ "a = 3"; "b = 3"; "c = ~1" ] );
+    ( "val a = 1 div 0",
+      [ at ~line:1 ~column:9 ~declaration:1 divide_by_zero ] );
+    ( "val a = 1 mod 0",
+      [ at ~line:1 ~column:9 ~declaration:1 divide_by_zero ] );
+    ( "val a : u8 = 1 div 0",
+      [ at ~line:1 ~column:14 ~declaration:1 divide_by_zero ] );
+    ( "val a = ~2147483648 div ~1",
+      [ at ~line:1 ~column:9 ~declaration:1 overflow ] );
+    ("val a = ~2147483648 mod ~1", [ "a = 0" ]);
+    ( "val a : i64 = ~9223372036854775808 div ~1",
+      [ at ~line:1 ~column:15 ~declaration:1 overflow ] );
+    ( "val a : u64 = 18446744073709551615 div 2",
+      [ "a = 9223372036854775807" ] ) ]
+
+(* Left to right, observed through the fault that stops first. *)
+let order =
+  [ ( "val v = (1 div 0) + (2147483647 + 1)",
+      [ at ~line:1 ~column:10 ~declaration:1 divide_by_zero ] );
+    ( "val v = (2147483647 + 1) + (1 div 0)",
+      [ at ~line:1 ~column:10 ~declaration:1 overflow ] );
+    ( "val t = (1 div 0, 2147483647 + 1)",
+      [ at ~line:1 ~column:10 ~declaration:1 divide_by_zero ] );
+    ( "val r = {b = 2147483647 + 1, a = 1 div 0}",
+      [ at ~line:1 ~column:14 ~declaration:1 overflow ] );
+    ( "val l = [1, 1 div 0, 2147483647 + 1]",
+      [ at ~line:1 ~column:13 ~declaration:1 divide_by_zero ] );
+    (* = on unit evaluates both operands, left to right. *)
+    ("val b = () = ()", [ "b = true" ]);
+    ( "val b = () = (1 div 0; ())",
+      [ at ~line:1 ~column:15 ~declaration:1 divide_by_zero ] );
+    ( "val b = (2147483647 + 1; ()) <> (1 div 0; ())",
+      [ at ~line:1 ~column:10 ~declaration:1 overflow ] );
+    (* The bindings before a stop keep their values; none after it runs. *)
+    ( "val a = 1 val b = 1 div 0 val c = 3",
+      [ "a = 1";
+        "fault DivideByZero at line 1, column 19, in the declaration at \
+         line 1, column 11" ] );
+    (* A function's argument is evaluated before it is applied. *)
+    ( "fun f x = 0 val v = f (1 div 0)",
+      [ "f = fn";
+        "fault DivideByZero at line 1, column 24, in the declaration at \
+         line 1, column 13" ] ) ]
+
+let unsupported =
+  [ ( "val l = [1] @ [2]",
+      [ at
+          ~line:1
+          ~column:9
+          ~declaration:1
+          "unsupported: the Basis function List.append, which does not \
+           exist yet" ] );
+    (* The operands are evaluated before the Basis function is reached. *)
+    ( "val l = [1 div 0] @ [2]",
+      [ at ~line:1 ~column:10 ~declaration:1 divide_by_zero ] );
+    ( "val p = (fn x => x + 1, 1)",
+      [ at
+          ~line:1
+          ~column:10
+          ~declaration:1
+          "unsupported: a function value inside a tuple, record, list or \
+           constructor, which the evaluator does not run yet" ] );
+    ( "datatype f = F of int -> int val v = F (fn x => x)",
+      [ "unsupported: a function value inside a tuple, record, list or \
+         constructor, which the evaluator does not run yet at line 1, \
+         column 38, in the declaration at line 1, column 30" ] );
+    (* A branch not taken refuses nothing. *)
+    ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
+
+let too_deep () =
+  let text =
+    "fun deep 0 = 0 | deep n = 1 + deep (n - 1) val d = deep 1000000"
+  in
+  match run text with
+  | [ "deep = fn"; stop ] ->
+      let expected =
+        Printf.sprintf "more than %d evaluations open" Eval.max_depth
+      in
+      Alcotest.(check bool)
+        stop
+        true
+        (String.starts_with ~prefix:expected stop)
+  | other -> Alcotest.failf "unexpected: %s" (String.concat "; " other)
+
+(* The host stack an evaluation level takes does not grow with the width
+   of a tuple: a recursion through the last component of a tuple 2000
+   wide, 1000 deep, runs within a host stack of 32 MiB, far less than
+   OCaml's default.  It fails when the components of a tuple are
+   evaluated by a recursion that keeps a host frame per component. *)
+let wide_components () =
+  let zeros = String.concat ", " (List.init 1999 (fun _ -> "0")) in
+  let text =
+    Printf.sprintf
+      "fun f 0 = 0 | f n = #2000 (%s, f (n - 1)) val d = f 1000"
+      zeros
+  in
+  let program = checked_exn text in
+  let default = Gc.get () in
+  Gc.set { default with stack_limit = 4 * 1024 * 1024 };
+  let outcome =
+    Fun.protect
+      ~finally:(fun () -> Gc.set default)
+      (fun () -> Eval.program program)
+  in
+  Alcotest.(check (list string))
+    "values"
+    [ "f = fn"; "d = 0" ]
+    (List.map
+       (fun (binding : Eval.binding) ->
+         Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
+       outcome.bindings)
+
+let () =
+  Alcotest.run
+    "eval"
+    [ ("constructs", List.map case constructs);
+      ("widths", List.map case widths);
+      ("division", List.map case division);
+      ("order", List.map case order);
+      ("unsupported", List.map case unsupported);
+      ( "depth",
+        [ Alcotest.test_case "too deep" `Quick too_deep;
+          Alcotest.test_case "wide components" `Quick wide_components ] ) ]

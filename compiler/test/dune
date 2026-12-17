@@ -44,3 +44,8 @@
  (name test_match_check)
  (modules test_match_check)
  (libraries syntax typing syntax_testing alcotest qcheck-core qcheck-alcotest))
+
+(test
+ (name test_eval)
+ (modules test_eval)
+ (libraries syntax typing scalar eval alcotest))

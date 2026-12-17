@@ -146,6 +146,33 @@ M0 in progress (repo + skeletons). Today:
   literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact
   diagnostics w/ examples, char domain, bounds, QCheck).
+  `lib/scalar/` (lib `scalar`, unwrapped, pure; M3.6) = the one
+  arithmetic of scalar types (design 8; constant folding to share it):
+  `Exact` (integers of any size, digits base 2^24; floor div/mod),
+  `Integer_arithmetic` (design 4 integer ops: exact result, then width
+  from `Types.integer_range` alone: signed -> `Overflow` outside range,
+  unsigned -> modulo 2^w; zero divisor -> `Divide_by_zero`; min mod ~1
+  = 0; `literal` range check). Floats: M4.11 adds them here.
+  `lib/eval/` (lib `eval`, unwrapped, pure; M3.6) = reference
+  evaluator over Infer's + Match_check's typed tree: `Value` (type-only;
+  tuple = record w/ labels 1..n, unit = `Record []`, fields in Types'
+  label order; bool/list = constructors; functions = `Closure`,
+  `Recursive` (fun group re-bound at each call, curried args
+  collected), constructor/operation/Basis function values), `Binder_map`
+  (scopes by `Value_var`), `Value_text` (SML notation, explicit work
+  list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
+  in order -> visible bindings + first stop w/ span + declaration span;
+  one exception `Stop_at` caught per top-level dec; stops: `Fault`,
+  `Unsupported` (`Float`, `Basis_function` when applied, after its
+  operands, `Function_in_data` via `in_data`: tracker
+  `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
+  evaluations (tail positions open none: tracker `eval_nesting_bound`);
+  impossible states -> typing's `Internal_error`, never a value). No CLI
+  subcommand. Trap: a tail position evaluated inside an exception
+  handler keeps its host frame, and the depth count no longer bounds
+  the host stack. Tests: `test/test_eval.ml`
+  (value per binder, faults at width edges w/ spans, evaluation order
+  via which fault stops first, refusals, depth).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT
