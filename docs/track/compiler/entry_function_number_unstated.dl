@@ -1,0 +1,12 @@
+item(id: :entry_function_number_unstated, title: "Nothing states which function number the entry gets", severity: :low) {
+  body(text: """
+    The differential harness (M4.8a) starts `main` as function 0, found by experiment (the
+    end-to-end programs confirm it); neither design 8's emission text, Emit, Code_sections nor
+    the driver states that the entry is function 0, so a change to function order (Mono's
+    instance order, SSA's function list) would silently start another function. State it where
+    the order is decided (one sentence in design 8 and an invariant Emit or Code_sections checks,
+    or a returned entry number the driver passes on), and have the harness and end-to-end read it
+    instead of assuming 0. The container (M2.4) names the entry in its class table, which removes
+    the assumption for smlm.
+    """).
+}
