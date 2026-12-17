@@ -1,5 +1,8 @@
 item(id: :step_opcode_once, title: "Each step names its own opcode several times", severity: :medium) {
   tag(name: :simplify).
+  closed(as: :done, note: "Each instruction is one meaning, meaning_<mnemonic>(r, o, end), that names no opcode; the one step() in runtime/src/steps.h charges the table price, runs the meaning and moves a plain step's PC, and each strategy passes it the opcode and the meaning from one entry of the generated list. The -O2 assembly of all three strategies is byte-identical before and after (clang 23.1.7, x86-64 and thumbv8.1m.main cortex-m55); at -O0 (the sanitizer build) the meanings are called out of line through a constant pointer, with the same answers. A static assertion fails the build when spec/isa gains a pricing kind other than :table, which step() would charge as fixed.").
+  idea(name: :fold_after_into_step, claim: "Folding after() into step() removes one shared function and leaves the generated code unchanged",
+       verdict: :refuted, evidence: "clang 23.1.7 -O2: goto and tail-call code unchanged, but the switch strategy then decides per case instead of once after the switch; its text grows from 1698 to 1738 bytes on cortex-m55 and from 2418 to 2434 on x86-64, with a different register allocation in the dispatch loop and JNZ's blocks laid out the other way; after() stays").
   body(text: """
     Astra M3: a maintainer adding an instruction keeps its function name, charge opcode, length
     opcode and continuation opcode consistent by hand (JNZ names itself three times in its body).

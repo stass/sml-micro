@@ -11,8 +11,8 @@
 # the build.
 #
 #   opcode_named  a source names an opcode: its enumerator
-#                 (SMLM_ISA_OPCODE_<MNEMONIC>) or its step function
-#                 (step_<mnemonic>)
+#                 (SMLM_ISA_OPCODE_<MNEMONIC>) or its meaning
+#                 (meaning_<mnemonic>)
 #
 # The opcodes are the members of the generated enumeration, so a new row of
 # spec/isa is covered when it lands.  The check reads names, not meaning: a
@@ -47,7 +47,7 @@ module OpcodeNames
 
   def findings(opcodes, paths)
     spellings = opcodes.to_h do |name|
-      [name, /\b(?:SMLM_ISA_OPCODE_#{name}|step_#{name.downcase})\b/]
+      [name, /\b(?:SMLM_ISA_OPCODE_#{name}|meaning_#{name.downcase})\b/]
     end
     paths.flat_map do |path|
       File.readlines(path).each_with_index.flat_map do |text, i|

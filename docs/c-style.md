@@ -32,10 +32,12 @@ Imported code keeps upstream style. No formatter.
   `<stdckdint.h>` (`ckd_add`, `ckd_sub`, `ckd_mul`); `unreachable()` from
   `<stddef.h>`. `<stdckdint.h>` + `unreachable()` come w/ the compiler, so
   `-nostdlibinc` leaves them visible. `[[gnu::always_inline]]` only where a
-  cost property rests on inlining (interp: steps, `charge()`, `after()`,
+  cost property rests on inlining (interp: `step()`, the meanings
+  (inlined once `step()` is, so not at -O0), `charge()`, `after()`,
   `check_point()`, the switch strategy's dispatch, so each dispatch's
-  mode is a constant), on the definition; clang-only RT. Labels as values
-  + computed goto (GNU extensions; `-Wgnu-label-as-value` silenced by a
+  mode is a constant), on the definition; clang-only
+  RT. Labels as values + computed goto (GNU extensions;
+  `-Wgnu-label-as-value` silenced by a
   `#pragma clang diagnostic` around the one function using them) and
   `[[clang::musttail]]`: only in the interpreter's dispatch strategies
   (design 9), which configure probes per target. A label table is

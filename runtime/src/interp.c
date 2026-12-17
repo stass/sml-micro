@@ -7,9 +7,10 @@
 /*
  * The interpreter: the start of a process, the passing of control from one
  * step to the next, and the saved state.  What each instruction does, the
- * check point of block fuel charging and the decision after each step are
- * in steps.h, the interpreter's own header; the process type is complete
- * there and here alone.
+ * check point of block fuel charging, the step that every instruction
+ * shares and the decision after each step are in steps.h, the
+ * interpreter's own header; the process type is complete there and here
+ * alone.
  *
  * The start judges the request before it writes anything: the entry must
  * be a function of the code, and that function's frame must fit the
@@ -25,9 +26,10 @@
  * hands it to one dispatch strategy (design section 9, "Dispatch
  * strategies"), which runs the steps from the PC to the end of the call
  * and writes the hot state back.  A strategy adds only the passing of
- * control: it fetches the next opcode, reaches its step through the list
- * of opcodes generated from spec/isa, and after each step goes where
- * after() says, so it names no opcode and decides nothing about fuel.
+ * control: it fetches the next opcode, runs its step by passing step() the
+ * opcode and its meaning from the list of opcodes generated from spec/isa,
+ * and goes where after() says, so it names no opcode and decides nothing
+ * about fuel.
  * Each strategy instantiates its dispatch once for each payment of
  * smlm_payment_t, with the payment a constant.  Code with advances starts
  * at a check point and goes from paid run to check point while each run
@@ -129,7 +131,7 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 /* The step of opcode op: a case for each member of the generated list. */
 #define	SWITCH_CASE(opcode, name)					\
 	case opcode:							\
-		return (step_##name(payment, r, o));
+		return (step(payment, opcode, meaning_##name, r, o));
 
 /*
  * The step of opcode op, paid by payment.  No default: admission lets no
@@ -217,7 +219,8 @@ switch_call(smlm_hot_t *home)
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = after(payment, opcode, step_##name(payment, &h, &o), &h);\
+	next = after(payment, opcode,					\
+	    step(payment, opcode, meaning_##name, &h, &o), &h);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT)				\
@@ -377,7 +380,8 @@ table##_##name(TAIL_PARAMS)						\
 									\
 	r = tail_hot(home, code, slots, pc, left);			\
 	(void)decode(code, pc, &o);					\
-	next = after(payment, opcode, step_##name(payment, &r, &o), &r);\
+	next = after(payment, opcode,					\
+	    step(payment, opcode, meaning_##name, &r, &o), &r);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		TAIL_NEXT(table);					\
 	if (next == SMLM_STEP_CHECK_POINT) {				\

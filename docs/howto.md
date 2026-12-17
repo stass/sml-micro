@@ -83,14 +83,23 @@ M0 in progress (repo + skeletons). Today:
   test build; zero elsewhere); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
   only runtime source but `admission.c` that may name an opcode) = one
-  `step_<mnemonic>(payment, r, o)` per instruction = all its meaning
-  (charge, check, commit), takes a constant `smlm_payment_t`
-  (`SMLM_PER_STEP` = the per-step path: off switch + a run that does
-  not fit, runs to the end of the call, meets no check point;
-  `SMLM_PAID_RUN`), ends w/
-  `went_on(op, r, o)` (the one place a plain step moves its PC; same
-  run vs check point), always inlined (`[[gnu::always_inline]]`, a GNU
-  attribute; c-style note under "C23 used"); `check_point()` (pays a
+  meaning `meaning_<mnemonic>(r, o, end)` per instruction (type
+  `smlm_meaning_t`; `end` = PC past it; checks + commit only, names no
+  opcode; answers `SMLM_STEP_GO_ON` when it commits + goes on (moves
+  the PC itself only if not plain), `YIELDED` or `ENDED`) run through
+  the one `step(payment, op, meaning, r, o)` (charge of the table price
+  on the per-step path, then the meaning, then the one place a plain
+  step moves its PC; same run vs check point); a strategy passes `op` +
+  `meaning_##name` from one generated list entry, so the interpreter's
+  part of a new instruction = one meaning (rest: CLAUDE.md "New
+  instruction family"); trap: a pricing kind other than `:table` fails
+  the `static_assert` beside `step()`, which must learn to charge it;
+  `smlm_payment_t` constant per instantiation (`SMLM_PER_STEP` = the
+  per-step path: off switch + a run that does not fit, runs to the end
+  of the call, meets no check point; `SMLM_PAID_RUN`); all always
+  inlined (`[[gnu::always_inline]]`, a GNU attribute; c-style note
+  under "C23 used"; meanings reached through a constant pointer, so
+  out of line at -O0 only); `check_point()` (pays a
   run or sends the call to the per-step path) + `after()` (where
   control goes after a step; give-back on an end in a paid run) shared
   by every strategy;
@@ -177,7 +186,7 @@ M0 in progress (repo + skeletons). Today:
   toolchains),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `opcode_names.rb` (build check
-  `opcode_named`: opcode enumerator or `step_<mnemonic>` outside
+  `opcode_named`: opcode enumerator or `meaning_<mnemonic>` outside
   `src/steps.h` + `src/admission.c`; seed `source_seeds/`),
   `dispatch_not_offered_refused` (configure w/ `SMLM_DISPATCH=threaded`,
   no strategy, must fail naming strategy + platform; a known strategy

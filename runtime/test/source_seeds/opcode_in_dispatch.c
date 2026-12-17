@@ -6,9 +6,9 @@
 
 /*
  * The seed of the opcode-name check (opcode_names.rb): a dispatch strategy
- * that treats JNZ apart, by its enumerator and by its step function.  The
+ * that treats JNZ apart, by its enumerator and by its meaning.  The
  * check must refuse both lines.  Never compiled.
  */
 
 	if (op == SMLM_ISA_OPCODE_JNZ)
-		next = step_jnz(mode, &h, &o);
+		next = meaning_jnz(&h, &o, end);
