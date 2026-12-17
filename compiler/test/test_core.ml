@@ -97,7 +97,7 @@ let big_binding =
 let twice : Core_ir.func =
   {
     name = twice_name;
-    loop = false;
+    captured = [];
     parameters = [ x ];
     results = [ u32; Bool ];
     body =
@@ -198,7 +198,7 @@ let area_with ~circle_call ~result : Core_ir.func =
   in
   {
     name = area_name;
-    loop = false;
+    captured = [];
     parameters = [ s ];
     results = [ u32 ];
     body =
@@ -220,7 +220,7 @@ let square_binding operands =
 let unit_square : Core_ir.func =
   {
     name = unit_square_name;
-    loop = false;
+    captured = [];
     parameters = [];
     results = [ Datatype shape ];
     body =
@@ -257,7 +257,7 @@ let letter_rules : Core_ir.rule list =
 let first_letter : Core_ir.func =
   {
     name = letter_name;
-    loop = false;
+    captured = [];
     parameters = [ c; b ];
     results = [ Bool ];
     body =
@@ -298,7 +298,7 @@ let square_constant : Core_ir.constant =
 let is_red_with bindings : Core_ir.func =
   {
     name = is_red_name;
-    loop = false;
+    captured = [];
     parameters = [ k ];
     results = [ Bool; Datatype shape ];
     body = { bindings; result = [ Var t; Constant square_constant ] };
@@ -311,6 +311,7 @@ let accepted : Core_ir.program =
   {
     datatypes = [ shape_declaration; color_declaration ];
     functions = [ twice; area; unit_square; first_letter; is_red ];
+    entries = [ twice_name ];
   }
 
 let expected_text =
@@ -360,7 +361,7 @@ let accepted_and_printed () =
   Alcotest.(check string) "listing" expected_text (Core_print.program accepted)
 
 let empty_program () =
-  match Core_check.check { datatypes = []; functions = [] } with
+  match Core_check.check { datatypes = []; functions = []; entries = [] } with
   | Ok validated ->
       Alcotest.(check string) "listing" ""
         (Core_print.program (Core_check.program validated))
@@ -485,47 +486,23 @@ let refused_printed () =
 let in_scope_message var =
   Core_name.var_text var ^ " is used outside the scope of its definition"
 
-(* [twice] as a loop function: [area] is its one call outside itself.
-   [again] calls it from a second place. *)
-let twice_loop = replace_function { twice with loop = true }
-
 let again_name = Core_name.func names "again" (at 30)
-
-let again : Core_ir.func =
-  let y = var "y" u32 30 in
-  let e = var "e" u32 31 in
-  let f = var "f" Bool 31 in
-  {
-    name = again_name;
-    loop = false;
-    parameters = [ y ];
-    results = [ u32; Bool ];
-    body =
-      {
-        bindings = [ bind [ e; f ] (Call { callee = twice_name; arguments = [ Var y ] }) 31 ];
-        result = [ Var e; Var f ];
-      };
-  }
-
-let loop_called_once () =
-  match Core_check.check twice_loop with
-  | Ok _ -> ()
-  | Error failure -> Alcotest.fail failure.what
 
 let refusals =
   [
-    refused "a loop function called from a second place"
-      { twice_loop with functions = twice_loop.functions @ [ again ] }
-      ( Loop_called_once,
-        31,
-        Printf.sprintf "loop function %s is called from a second place outside itself"
+    refused "an entry the program does not declare"
+      { accepted with entries = [ again_name ] }
+      ( Declared,
+        30,
+        Printf.sprintf "function %s is not declared"
+          (Core_name.func_text again_name) );
+    refused "more captured leaves than parameters"
+      (replace_function
+         { twice with captured = [ { variable = "x"; leaves = 2 } ] })
+      ( Exact_leaves,
+        2,
+        Printf.sprintf "function %s: 2 captured leaves, more than its parameters (1)"
           (Core_name.func_text twice_name) );
-    refused "a loop function never called"
-      (replace_function { is_red with loop = true })
-      ( Loop_called_once,
-        17,
-        Printf.sprintf "loop function %s is never called outside itself"
-          (Core_name.func_text is_red_name) );
     refused "a variable used in its own definition"
       (with_twice_bindings
          [
@@ -781,8 +758,6 @@ let () =
         [
           Alcotest.test_case "every form, printed" `Quick accepted_and_printed;
           Alcotest.test_case "the empty program" `Quick empty_program;
-          Alcotest.test_case "a loop function called once" `Quick
-            loop_called_once;
           Alcotest.test_case "a refused program, printed" `Quick
             refused_printed;
         ] );

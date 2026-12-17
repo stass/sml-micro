@@ -14,8 +14,8 @@ type invariant =
           in the same function and inside the block the definition lies
           in *)
   | Declared
-      (** every function, datatype instance and constructor named is one
-          the program declares, the very value declared, and every jump
+      (** every function, datatype instance and constructor named, an
+          entry among them, is one the program declares, the very value declared, and every jump
           names a join point of its decision *)
   | Operand_type
       (** every operand, pattern, block result and defined leaf is at the
@@ -24,14 +24,12 @@ type invariant =
   | Exact_leaves
       (** a call, a constructor, a constant, a match, a jump, a case's
           fields and a block give and take exactly as many leaves as their
-          place takes, and a match has a rule to give them *)
+          place takes, and a match has a rule to give them; a function
+          captures no more leaves than it takes parameters *)
   | Constant_range  (** every constant is a value of its type *)
   | Total_switch
       (** a switch's cases are distinct, and it has a default unless they
           name every value of a [bool] or a datatype instance *)
-  | Loop_called_once
-      (** a loop function is called from exactly one place outside
-          itself, the one place the SSA form builds it (Ssa_build) *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

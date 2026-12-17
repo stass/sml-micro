@@ -42,6 +42,9 @@ val compare_var : var -> var -> int
 
 val func_span : func -> Span.t
 
+(** The source name, as the program writes it. *)
+val func_name : func -> string
+
 (** [same_func a b]: [a] and [b] are one function, made by one call of
     [func]. *)
 val same_func : func -> func -> bool

@@ -1,0 +1,9 @@
+item(id: :listing_size_plurals, title: "The listing's size report writes \"1 words\" and \"1 code units\"", severity: :low) {
+  body(text: """
+    compiler/lib/driver/listing.ml (the size lines after the functions) prints every count with a
+    plural noun: a program of one function prints "function table: 1 words, 4 bytes", and a
+    one-unit function would print "1 code units". Seen when contification built a test's only
+    callee into main. Fix: one helper that picks the noun by the count, used by every size line,
+    with a listing test of a one-function program.
+    """).
+}

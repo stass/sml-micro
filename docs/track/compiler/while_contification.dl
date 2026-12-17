@@ -1,11 +1,11 @@
-item(id: :while_contification, title: "A local function with one continuation is built as blocks of its caller (while done)", severity: :medium) {
+item(id: :while_contification, title: "A local function with one continuation is built as blocks of its caller ", severity: :medium) {
   body(text: """
-    Done for `while`: Ssa_build contifies every loop function: Core_ir.func carries a loop mark
-    that only Lower.lower_while sets, Core_check refuses a loop function without exactly one
-    call site outside itself (Loop_called_once), and the loop is built as blocks of the function
-    holding that call, with a continuation block where the while is not in tail position. Tests:
-    test_ssa (a while over 13 words, nested, continuing, in tail) and test_core (two outside
-    calls, none). Open: the generalization below.
+    Done (plan M4.5d): One_continuation derives the verdict from the graph of calls and
+    continuations and its dominators (Dominators, shared with Ssa_check), on the core program for
+    Call_limits and on the match-compiled program for Ssa_build, which builds every In_place
+    function as blocks of its host; a while is no special case (the loop mark and
+    Loop_called_once are gone). Tests: test_ssa "one continuation" and the while tests of its
+    "build" group, test_lower "one continuation, no limits" and the two-caller refusals.
 
     Generalize to every local function with one continuation (audit finding, 17 December 2026).
     A nested `fun loop` is a real CALL with a frame (3 + B fuel); its captured variables become
@@ -44,10 +44,10 @@ item(id: :while_contification, title: "A local function with one continuation is
     findings 1-3 and 7 (an elimination fixpoint dropped functions with one continuation; the
     rule for other calls in a built-in-place function lost computations; tail position at the
     first verdict lacked matches; the stack claim was too strong); answered in design 8.
-    Remains: implementation, plan M4.5d (then docs/howto.md entries on the loop mark).
     """).
-  idea(name: :contify_dominator_rule, claim: "MLton's dominator rule decides one continuation exactly where an elimination fixpoint drops functions that have one; design 8 adopts it as the rule itself, settled when M4.5d builds it and its tests (the f/g case of review finding 1) pass", verdict: :untested, evidence: "Design adopted the rule (design 8 \"One continuation\"), so no corpus comparison is needed: the elimination fixpoint drops g in `fun f 0 = 0 | f n = g (n, 0) and g (n, acc) = f (n - 1)` called as `f 3 + f 4`, which the dominator rule builds in f (records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5, finding 1). Mark implemented when the code lands.").
+  idea(name: :contify_dominator_rule, claim: "MLton's dominator rule decides one continuation exactly where an elimination fixpoint drops functions that have one; design 8 adopts it as the rule itself, settled when M4.5d builds it and its tests (the f/g case of review finding 1) pass", verdict: :implemented, evidence: "compiler/test/test_ssa.ml dominated_by_function: `fun f 0 = 0 | f n = g (n, 0)` with g of 13 words tail-calling f (n - 1), main computing f 3 + f 4, is accepted with g built in f. Seeded fault: a root edge to the callee of every tail call of a non-entry function the root alone dominates, which is what an elimination of candidates does, fails it (and the nested loop, mutual tail call and case-and-if tests). Design adopted the rule (design 8 \"One continuation\"), so no corpus comparison is needed: the elimination fixpoint drops g in `fun f 0 = 0 | f n = g (n, 0) and g (n, acc) = f (n - 1)` called as `f 3 + f 4`, which the dominator rule builds in f (records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5, finding 1). Implemented with M4.5d.").
   idea(name: :contify_while, claim: "Building a while loop function as blocks of its caller makes no call and no per-iteration move; settled by a counting test where a while over 13 words of variables compiles with no CALL and no move inside the loop",
        verdict: :implemented, evidence: "compiler/test/test_ssa.ml while_in_place: a while over six i64 and one int (13 words) compiles to an SSA program of main and f only, f with no call instruction and no tail call, one loop entry block of 7 parameters entered by one jump and whose back edge passes exactly those parameters, so the SSA form asks for no move per iteration; that no slot move follows rests on slot assignment adding a move only where a value must be in two places (design 8). Fails on the unfixed build (a function while of its own). Seeded faults: dropping the continuation edge fails three while tests (Ssa_check exact leaves), keeping the call fails all four; dropping the inside-loop guard makes the test of a loop called inside itself run away (killed at 4.5 GB after 3 min). Per-iteration moves when a caller variable is live after the loop: tracker loop_parameter_copies.").
-  idea(name: :contify_local_functions, claim: "Building every local function with one continuation as blocks of its caller removes the CALL, the frame and the 12-word refusal for nested loop functions; settled by a counting test where a nested `fun loop` over 13 words of captured variables compiles with no CALL and is not refused, and by the corpus count of CALL steps removed", verdict: :untested, evidence: "").
+  idea(name: :contify_local_functions, claim: "Building every local function with one continuation as blocks of its caller removes the CALL, the frame and the 12-word refusal for nested loop functions; settled by a counting test where a nested `fun loop` over 13 words of captured variables compiles with no CALL and is not refused, and by the corpus count of CALL steps removed", verdict: :implemented, evidence: "compiler/test/test_ssa.ml nested_loop_words: a nested `fun loop` whose captured variables pass 12 words compiles with no CALL or TAILCALL and is not refused; seeded fault: build a call of an In_place function as a call (Ssa_build) fails it, along with the while, mutual tail call, dominated-by-a-function and case-and-if tests. A helper called from two places that continue differently is refused (two_continuations_refused; seed: no Call_limits verdict for any function, and it and test_lower captured/option/own words fail). The corpus count of CALL steps removed was not taken.").
+  closed(as: :done, note: "Contification by the dominator rule landed (plan M4.5d).").
 }

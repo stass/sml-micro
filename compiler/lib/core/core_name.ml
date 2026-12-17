@@ -45,3 +45,5 @@ let compare_func a b = Int.compare a.func_id b.func_id
 let var_text var = Printf.sprintf "%s.%d" var.var_name var.var_id
 
 let func_text func = Printf.sprintf "%s.%d" func.func_name func.func_id
+
+let func_name func = func.func_name

@@ -13,7 +13,7 @@
    Invariants.  The environment maps each source variable in scope to the
    operands of its leaves, so a variable bound to a variable or a
    constant costs no binding.  Every type is spread by Mono's lookup at
-   the instance being lowered.  A [while] becomes a loop function lowered
+   the instance being lowered.  A [while] becomes a function lowered
    inside the same instance, its variables taken as parameters as a
    nested function's are.
 
@@ -22,12 +22,6 @@
    stops with Internal_error. *)
 
 type reason =
-  | Too_many_argument_words of {
-      name : string;
-      own_words : int;
-      captured : (string * int) list;
-    }
-  | Too_many_result_words of { name : string; words : int }
   | Hidden_value
   | Constant_too_large
 
@@ -35,54 +29,12 @@ type error = { reason : reason; span : Span.t }
 
 exception Refused of error
 
-let max_argument_words = 12
-
-let max_result_words = 12
-
 let max_constant_nodes = 65_536
-
-(* The captured variables a refusal names; the rest it counts. *)
-let named_captures = 6
 
 let refuse reason span = raise (Refused { reason; span })
 
-let words_text words =
-  if words = 1 then "1 word" else Printf.sprintf "%d words" words
-
 let describe_error error =
   match error.reason with
-  | Too_many_argument_words { name; own_words; captured = [] } ->
-      Printf.sprintf
-        "%s takes %d argument words, more than the %d a call passes; pass \
-         some of them in a datatype"
-        name own_words max_argument_words
-  | Too_many_argument_words { name; own_words; captured } ->
-      let total =
-        List.fold_left (fun sum (_, words) -> sum + words) own_words captured
-      in
-      let named =
-        List.filteri (fun index _ -> index < named_captures) captured
-      in
-      let more = List.length captured - List.length named in
-      let uses =
-        String.concat ", "
-          (List.map
-             (fun (name, words) ->
-               Printf.sprintf "%s (%s)" name (words_text words))
-             named)
-        ^ if more > 0 then Printf.sprintf " and %d more" more else ""
-      in
-      Printf.sprintf
-        "%s uses %s of enclosing functions, which with its own %s are %d \
-         argument words, more than the %d a call passes; use fewer of them, \
-         group them in a datatype, or write %s as a val-bound fn, which \
-         holds them in a closure"
-        name uses (words_text own_words) total max_argument_words name
-  | Too_many_result_words { name; words } ->
-      Printf.sprintf
-        "%s returns %d result words, more than the %d a call returns; return \
-         some of them in a datatype"
-        name words max_result_words
   | Hidden_value ->
       "a value of the hidden part of a top-level local is not compiled yet"
   | Constant_too_large ->
@@ -323,31 +275,6 @@ let declaration state span datatype =
   | Some declaration -> declaration
   | None -> Internal_error.at span "a datatype instance Mono did not declare"
 
-(* Design 9's limits of a call, checked once at the function's
-   declaration in the words of layout (design 8, "Lowering"): its
-   arguments, its own [own] and the variables of enclosing functions
-   [captured] with their leaves, and its [results].  A captured variable
-   of no words, such as a unit, adds no word and is not named. *)
-let check_call_words cx ~name span ~own captured ~results =
-  let layout = Mono.layout cx.state.mono in
-  let captured =
-    List.filter_map
-      (fun (var, leaves) ->
-        match Layout.count layout leaves with
-        | 0 -> None
-        | words -> Some (Types.printed_name (Value_var.name var), words))
-      captured
-  in
-  let own_words = Layout.count layout own in
-  let argument_words =
-    List.fold_left (fun sum (_, words) -> sum + words) own_words captured
-  in
-  if argument_words > max_argument_words then
-    refuse (Too_many_argument_words { name; own_words; captured }) span;
-  let result_words = Layout.count layout results in
-  if result_words > max_result_words then
-    refuse (Too_many_result_words { name; words = result_words }) span
-
 (* The captured variables of [captured] as parameters: each one's leaves at
    the instance, as fresh variables named after it. *)
 let capture_parameters cx captured =
@@ -363,6 +290,14 @@ let capture_parameters cx captured =
       let span = Value_var.span var in
       (var, List.map (fresh cx (Value_var.name var) span) (leaves cx span ty)))
     (Var_set.elements captured)
+
+(* The captures a function records of [captured], its variables of
+   enclosing functions as [capture_parameters] made them. *)
+let captures captured =
+  List.map
+    (fun (var, vars) ->
+      { Core_ir.variable = Value_var.name var; leaves = List.length vars })
+    captured
 
 let lookup cx span var =
   match Var_map.find_opt var cx.env with
@@ -1127,7 +1062,13 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
              }))
   in
   cx.state.loops <-
-    { name = loop; loop = true; parameters; results = []; body = loop_body }
+    {
+      name = loop;
+      parameters;
+      captured = captures captured;
+      results = [];
+      body = loop_body;
+    }
     :: cx.state.loops;
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
@@ -1178,17 +1119,6 @@ let lower_function state instance : Core_ir.func =
     | [] -> Internal_error.at declared_at "a function with no clause"
   in
   let results = leaves cx first.span first.desc.clause_body.ty in
-  check_call_words cx
-    ~name:(Types.printed_name (Value_var.name binding.var))
-    declared_at
-    ~own:
-      (List.concat_map
-         (fun (pat : Typed_tree.pat) -> leaves cx pat.span pat.ty)
-         first.desc.params)
-    (List.map
-       (fun (var, vars) -> (var, List.map Core_name.var_type vars))
-       captured)
-    ~results;
   let own, body =
     match binding.clauses with
     | [ clause ] when List.for_all simple clause.desc.params ->
@@ -1228,8 +1158,8 @@ let lower_function state instance : Core_ir.func =
   in
   {
     name = Mono.func instance;
-    loop = false;
     parameters = own @ List.concat_map snd captured;
+    captured = captures captured;
     results;
     body;
   }
@@ -1260,5 +1190,11 @@ let program mono =
     func :: List.rev state.loops
   in
   match List.concat_map lower (Mono.functions mono) with
-  | functions -> Ok { Core_ir.datatypes = Mono.datatypes mono; functions }
+  | functions ->
+      Ok
+        {
+          Core_ir.datatypes = Mono.datatypes mono;
+          functions;
+          entries = List.map Mono.func (Mono.entries mono);
+        }
   | exception Refused error -> Error error

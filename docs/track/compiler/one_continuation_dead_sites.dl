@@ -1,0 +1,11 @@
+item(id: :one_continuation_dead_sites, title: "A continuation site in dead code still gets a root edge, and Unreached has no test", severity: :low) {
+  body(text: """
+    Review of plan M4.5d. One_continuation.calls_in gives every continuation site a root edge, also
+    one inside a function that never runs: with K tail-called by main and called not in tail
+    position from an unreached U, K is Own and checked against the limits of a call. No source
+    program reaches this (every Mono instance is reached by calls, so Unreached arises only from
+    hand-built core), and no test covers Unreached or an In_place function never built. Matters
+    once a pass before the verdict removes code: then root edges only for sites in functions the
+    root reaches, and a test of each.
+    """).
+}

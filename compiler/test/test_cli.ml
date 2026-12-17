@@ -52,9 +52,12 @@ let stub_names_its_item () =
 
 (* build *)
 
+(* main calls sum twice, so sum is a function of its own, not blocks of
+   main (design 8, "One continuation"); so are the functions main calls
+   twice below. *)
 let sum_loop =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
-   fun main () = sum (3, 0)\n"
+   fun main () = sum (3, 0) + sum (4, 0)\n"
 
 let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.fn"; "p.code" ]
 
@@ -137,21 +140,22 @@ let every_match_refusal =
       "p.sml:2:46: this rule is redundant: the rules before it match every \
        value it matches" ]
 
-(* A function of 257 live values, test_slots's [wide_text]. *)
+(* A function of 257 live values, test_slots's [wide_text], called twice
+   so that the diagnostic names it. *)
 let wide_text =
   let names = List.init 256 (Printf.sprintf "a%d") in
-  Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1\n"
+  Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1 + f 2\n"
     (String.concat "\n"
        (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names))
     (String.concat " + " names)
 
 (* A loop whose jump back spans more than 32,768 code units, test_emit's
-   [branch_out_of_reach]. *)
+   [branch_out_of_reach], called twice so that the diagnostic names f. *)
 let far_branch_text =
   let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
   Printf.sprintf
     "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a12000) end\n\
-     fun main () = f (3, 0)\n"
+     fun main () = f (3, 0) + f (4, 0)\n"
     (String.concat "\n" (List.init 12_000 binding))
 
 let refusals =
@@ -213,56 +217,66 @@ let build_refuses_inputs () =
   overlap [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.code" ]
 
 (* The listing of [sum_loop] (design 17, "Build output").  Its size report
-   checked by hand against the code part: main.0 is two LIs and a
-   TAILCALL of two units each, 6 units; sum.1 is 16 units (LI 2, EQ 1,
-   JNZ 2, JMP 2, RET 1, MOV 1, LI 2, SUBO 1, ADDO 1, MOV 1, JMP 2); the
-   code section 22 units of 2 bytes, 44 bytes; the function table 2 words
-   of 4 bytes, 8 bytes; both 52.  Every instruction has its source chain,
-   one location until an inliner exists. *)
+   checked by hand against the code part: main.0 is four LIs and two
+   CALLs of two units each, an ADDO and a RET of one, 14 units; sum.1 is
+   16 units (LI 2, EQ 1, JNZ 2, JMP 2, RET 1, MOV 1, LI 2, SUBO 1, ADDO 1,
+   MOV 1, JMP 2); the code section 30 units of 2 bytes, 60 bytes; the
+   function table 2 words of 4 bytes, 8 bytes; both 68.  Every instruction
+   has its source chain, one location until an inliner exists. *)
 let sum_loop_listing =
   "slots\n\
-   fun main.0 : frame 2\n\
+   fun main.0 : frame 5\n\
   \  block 0 ():\n\
-  \    move 0 <- 3:int.0\n\
-  \    move 1 <- 0:int.0\n\
-  \    tailcall sum.1 0 x2\n\
-   fun sum.1 : frame 4\n\
-  \  block 0 (n.3@0, acc.4@1):\n\
+  \    move 1 <- 3:int.0\n\
   \    move 2 <- 0:int.0\n\
-  \    let t.5@2 = eq@int n.3 0:int\n\
-  \    switch t.5\n\
+  \    let t.2@1 = call sum.1 (3:int, 0:int) record 0 roots {}\n\
+  \    move 3 <- 4:int.0\n\
+  \    move 4 <- 0:int.0\n\
+  \    let t.3@3 = call sum.1 (4:int, 0:int) record 2 roots {}\n\
+  \    let t.4@1 = add@int t.2 t.3\n\
+  \    return 1 x1\n\
+   fun sum.1 : frame 4\n\
+  \  block 0 (n.5@0, acc.6@1):\n\
+  \    move 2 <- 0:int.0\n\
+  \    let t.7@2 = eq@int n.5 0:int\n\
+  \    switch t.7\n\
   \  block 1 ():\n\
   \    return 1 x1\n\
   \  block 2 ():\n\
   \    move 2 <- 0\n\
   \    move 3 <- 1:int.0\n\
-  \    let t.6@2 = sub@int n.3 1:int scratch 3 x1\n\
-  \    let t.7@1 = add@int acc.4 n.3\n\
+  \    let t.8@2 = sub@int n.5 1:int scratch 3 x1\n\
+  \    let t.9@1 = add@int acc.6 n.5\n\
   \    move 0 <- 2\n\
   \    jump 0\n\
    code\n\
-   function 0 main.0: entry 0, 6 units, last slot 1\n\
-  \     0  0100 0003       LI r0,3                  ; p.sml:2:15\n\
-  \     2  0110 0000       LI r1,0                  ; p.sml:2:15\n\
-  \     4  2102 0001       TAILCALL r0,2,1          ; p.sml:2:15\n\
-   function 1 sum.1: entry 6, 16 units, last slot 3\n\
-  \     6  0120 0000       LI r2,0                  ; p.sml:1:35\n\
-  \     8  0c20            EQ r2,r0                 ; p.sml:1:35\n\
-  \     9  0520 0002       JNZ r2,+2                ; p.sml:1:32\n\
-  \    11  0600 0001       JMP +1                   ; p.sml:1:32\n\
-  \    13  2211            RET r1,1                 ; p.sml:1:32\n\
-  \    14  0220            MOV r2,r0                ; p.sml:1:60\n\
-  \    15  0130 0001       LI r3,1                  ; p.sml:1:60\n\
-  \    17  1223            SUBO r2,r3               ; p.sml:1:60\n\
-  \    18  1110            ADDO r1,r0               ; p.sml:1:67\n\
-  \    19  0202            MOV r0,r2                ; p.sml:1:55\n\
-  \    20  0600 fff0       JMP -16                  ; p.sml:1:55\n\
+   function 0 main.0: entry 0, 14 units, last slot 4\n\
+  \     0  0110 0003       LI r1,3                  ; p.sml:2:15\n\
+  \     2  0120 0000       LI r2,0                  ; p.sml:2:15\n\
+  \     4  2000 0001       CALL r0,1                ; p.sml:2:15\n\
+  \     6  0130 0004       LI r3,4                  ; p.sml:2:28\n\
+  \     8  0140 0000       LI r4,0                  ; p.sml:2:28\n\
+  \    10  2020 0001       CALL r2,1                ; p.sml:2:28\n\
+  \    12  1113            ADDO r1,r3               ; p.sml:2:15\n\
+  \    13  2211            RET r1,1                 ; p.sml:2:15\n\
+   function 1 sum.1: entry 14, 16 units, last slot 3\n\
+  \    14  0120 0000       LI r2,0                  ; p.sml:1:35\n\
+  \    16  0c20            EQ r2,r0                 ; p.sml:1:35\n\
+  \    17  0520 0002       JNZ r2,+2                ; p.sml:1:32\n\
+  \    19  0600 0001       JMP +1                   ; p.sml:1:32\n\
+  \    21  2211            RET r1,1                 ; p.sml:1:32\n\
+  \    22  0220            MOV r2,r0                ; p.sml:1:60\n\
+  \    23  0130 0001       LI r3,1                  ; p.sml:1:60\n\
+  \    25  1223            SUBO r2,r3               ; p.sml:1:60\n\
+  \    26  1110            ADDO r1,r0               ; p.sml:1:67\n\
+  \    27  0202            MOV r0,r2                ; p.sml:1:55\n\
+  \    28  0600 fff0       JMP -16                  ; p.sml:1:55\n\
    size\n\
-   function 0 main.0: 6 code units\n\
+   function 0 main.0: 14 code units\n\
    function 1 sum.1: 16 code units\n\
-   code section: 22 code units, 44 bytes\n\
+   code section: 30 code units, 60 bytes\n\
    function table: 2 words, 8 bytes\n\
-   both: 52 bytes\n"
+   both: 68 bytes\n"
 
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)
@@ -286,56 +300,67 @@ let build_writes_a_listing () =
 let switch_stub =
   "datatype t = A of int | B of int\n\
    fun f (x : t) = case x of A n => n + 1 | B m => m * 2\n\
-   fun main () = f (A 2)\n"
+   fun main () = f (A 2) + f (A 3)\n"
 
 (* The listing of [switch_stub].  The edge to A's case moves its payload
-   word into n, so the JNZ at 9 lands on a stub of its own, after the
-   blocks: the MOV and JMP at 22, which carry the switch's span (2:17), not
+   word into n, so the JNZ at 17 lands on a stub of its own, after the
+   blocks: the MOV and JMP at 30, which carry the switch's span (2:17), not
    that of the block written before them (2:49). *)
 let switch_stub_listing =
   "slots\n\
-   fun main.0 : frame 2\n\
+   fun main.0 : frame 5\n\
   \  block 0 ():\n\
-  \    move 0 <- 0:u32.0\n\
-  \    move 1 <- 2:int.0\n\
-  \    let t.2@0 = A (2:int)\n\
-  \    tailcall f.1 0 x2\n\
+  \    move 1 <- 0:u32.0\n\
+  \    move 2 <- 2:int.0\n\
+  \    let t.2@1 = A (2:int)\n\
+  \    let t.3@1 = call f.1 (t.2) record 0 roots {}\n\
+  \    move 3 <- 0:u32.0\n\
+  \    move 4 <- 3:int.0\n\
+  \    let t.4@3 = A (3:int)\n\
+  \    let t.5@3 = call f.1 (t.4) record 2 roots {}\n\
+  \    let t.6@1 = add@int t.3 t.5\n\
+  \    return 1 x1\n\
    fun f.1 : frame 3\n\
-  \  block 0 (x.4@0):\n\
-  \    switch x.4 scratch 2 x1\n\
-  \  block 1 (n.5@2):\n\
+  \  block 0 (x.7@0):\n\
+  \    switch x.7 scratch 2 x1\n\
+  \  block 1 (n.8@2):\n\
   \    move 0 <- 1:int.0\n\
-  \    let t.6@0 = add@int n.5 1:int\n\
+  \    let t.9@0 = add@int n.8 1:int\n\
   \    return 0 x1\n\
-  \  block 2 (m.7@2):\n\
+  \  block 2 (m.10@2):\n\
   \    move 0 <- 2:int.0\n\
-  \    let t.8@0 = mul@int m.7 2:int\n\
+  \    let t.11@0 = mul@int m.10 2:int\n\
   \    return 0 x1\n\
    code\n\
-   function 0 main.0: entry 0, 6 units, last slot 1\n\
-  \     0  0100 0000       LI r0,0                  ; p.sml:3:18\n\
-  \     2  0110 0002       LI r1,2                  ; p.sml:3:18\n\
-  \     4  2102 0001       TAILCALL r0,2,1          ; p.sml:3:15\n\
-   function 1 f.1: entry 6, 19 units, last slot 2\n\
-  \     6  0120 0000       LI r2,0                  ; p.sml:2:17\n\
-  \     8  0c20            EQ r2,r0                 ; p.sml:2:17\n\
-  \     9  0520 000b       JNZ r2,+11               ; p.sml:2:17\n\
-  \    11  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    12  0600 0004       JMP +4                   ; p.sml:2:17\n\
-  \    14  0100 0001       LI r0,1                  ; p.sml:2:34\n\
-  \    16  1102            ADDO r0,r2               ; p.sml:2:34\n\
-  \    17  2201            RET r0,1                 ; p.sml:2:34\n\
-  \    18  0100 0002       LI r0,2                  ; p.sml:2:49\n\
-  \    20  1302            MULO r0,r2               ; p.sml:2:49\n\
-  \    21  2201            RET r0,1                 ; p.sml:2:49\n\
-  \    22  0221            MOV r2,r1                ; p.sml:2:17\n\
-  \    23  0600 fff5       JMP -11                  ; p.sml:2:17\n\
+   function 0 main.0: entry 0, 14 units, last slot 4\n\
+  \     0  0110 0000       LI r1,0                  ; p.sml:3:18\n\
+  \     2  0120 0002       LI r2,2                  ; p.sml:3:18\n\
+  \     4  2000 0001       CALL r0,1                ; p.sml:3:15\n\
+  \     6  0130 0000       LI r3,0                  ; p.sml:3:28\n\
+  \     8  0140 0003       LI r4,3                  ; p.sml:3:28\n\
+  \    10  2020 0001       CALL r2,1                ; p.sml:3:25\n\
+  \    12  1113            ADDO r1,r3               ; p.sml:3:15\n\
+  \    13  2211            RET r1,1                 ; p.sml:3:15\n\
+   function 1 f.1: entry 14, 19 units, last slot 2\n\
+  \    14  0120 0000       LI r2,0                  ; p.sml:2:17\n\
+  \    16  0c20            EQ r2,r0                 ; p.sml:2:17\n\
+  \    17  0520 000b       JNZ r2,+11               ; p.sml:2:17\n\
+  \    19  0221            MOV r2,r1                ; p.sml:2:17\n\
+  \    20  0600 0004       JMP +4                   ; p.sml:2:17\n\
+  \    22  0100 0001       LI r0,1                  ; p.sml:2:34\n\
+  \    24  1102            ADDO r0,r2               ; p.sml:2:34\n\
+  \    25  2201            RET r0,1                 ; p.sml:2:34\n\
+  \    26  0100 0002       LI r0,2                  ; p.sml:2:49\n\
+  \    28  1302            MULO r0,r2               ; p.sml:2:49\n\
+  \    29  2201            RET r0,1                 ; p.sml:2:49\n\
+  \    30  0221            MOV r2,r1                ; p.sml:2:17\n\
+  \    31  0600 fff5       JMP -11                  ; p.sml:2:17\n\
    size\n\
-   function 0 main.0: 6 code units\n\
+   function 0 main.0: 14 code units\n\
    function 1 f.1: 19 code units\n\
-   code section: 25 code units, 50 bytes\n\
+   code section: 33 code units, 66 bytes\n\
    function table: 2 words, 8 bytes\n\
-   both: 58 bytes\n"
+   both: 74 bytes\n"
 
 (* A switch edge that moves its case's payload into the target's
    parameters branches to a stub of its own after the function's blocks;

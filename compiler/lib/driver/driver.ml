@@ -83,10 +83,16 @@ let validated_core program =
            ^ Core_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
+(* The core program of design 5, validated, and its verdict on the limits
+   of a call, which no later stage changes. *)
 let lowered mono =
   match Lower.program mono with
-  | Ok lowered -> validated_core lowered
   | Error error -> refuse (at error.span (Lower.describe_error error))
+  | Ok lowered -> (
+      let checked = validated_core lowered in
+      match Call_limits.check (Mono.layout mono) checked with
+      | Ok () -> checked
+      | Error error -> refuse (at error.span (Call_limits.describe_error error)))
 
 let decided names checked =
   match

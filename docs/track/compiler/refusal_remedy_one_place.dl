@@ -1,0 +1,12 @@
+item(id: :refusal_remedy_one_place, title: "\"Call it from one place\" does not help a function over the words that is not a tail recursion", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 5 (What the rules are checked on) lists "call the function from one place" among the
+    ways out of the argument-words refusal, and Call_limits' diagnostic offers it. It is not
+    enough for a function whose own calls include one of itself not in tail position: such a
+    function stays a function of its own (design 8 "One continuation") however few places call
+    it. Decide in design 5 whether the diagnostic names that case (for example "call it from one
+    place, with its own calls in tail position") or offers the remedy only when it applies, then
+    align the text and test_lower's expected diagnostics.
+    """).
+}

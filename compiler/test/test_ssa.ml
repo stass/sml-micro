@@ -302,8 +302,23 @@ let typed text =
           Error
             (String.concat "\n" (List.map Match_check.describe errors)))
 
+(* [verdicts checked] is how each function of [checked] is built, in
+   order (One_continuation). *)
+let verdicts checked =
+  let continuations = One_continuation.derive checked in
+  List.map
+    (fun (func : Core_ir.func) ->
+      match One_continuation.verdict continuations func.name with
+      | Own -> "own"
+      | In_place -> "in place"
+      | Unreached -> "unreached")
+    (Core_check.program checked).functions
+
 (* [compiled self closed] is the core program match compilation leaves of
-   [closed], validated, and its SSA form, or the stage that refused. *)
+   [closed], validated, and its SSA form, or the stage that refused.  The
+   verdict of One_continuation on each function is the same before match
+   compilation and after it, as design 8 requires of every pass of step
+   3. *)
 let compiled self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
@@ -321,12 +336,20 @@ let compiled self (closed : Match_check.checked) =
     "Core_check: " ^ Core_check.invariant_name failure.invariant ^ ": " ^ failure.what
   in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
+  let* () =
+    Result.map_error Call_limits.describe_error
+      (Call_limits.check (Mono.layout mono) checked)
+  in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic ~limit:Match_compile.max_work
          checked)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
+  let* () =
+    if List.equal String.equal (verdicts checked) (verdicts decided) then Ok ()
+    else Error "One_continuation: match compilation changed a verdict"
+  in
   let ssa = Ssa_build.program self decided in
   match Ssa_check.check ssa with
   | Ok _ -> Ok (Core_check.program decided, ssa)
@@ -355,7 +378,7 @@ let terminators (func : Ssa_ir.func) =
 
 let loop_text =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
-   fun main () = sum (3, 0)\n"
+   fun main () = sum (3, 0) + sum (4, 0)\n"
 
 let loop_listing () =
   let _, ssa = compiled_exn loop_text in
@@ -365,19 +388,22 @@ let loop_listing () =
        [
          "fun main.0 : (int)";
          "  block 0 ():";
-         "    tailcall sum.1 (3:int, 0:int)";
+         "    let t.2 : int = call sum.1 (3:int, 0:int)";
+         "    let t.3 : int = call sum.1 (4:int, 0:int)";
+         "    let t.4 : int = add@int t.2 t.3";
+         "    return (t.4)";
          "fun sum.1 : (int)";
-         "  block 0 (n.3 : int, acc.4 : int):";
-         "    let t.5 : bool = eq@int n.3 0:int";
-         "    switch t.5";
+         "  block 0 (n.5 : int, acc.6 : int):";
+         "    let t.7 : bool = eq@int n.5 0:int";
+         "    switch t.7";
          "      | false => block 2";
          "      | true => block 1";
          "  block 1 ():";
-         "    return (acc.4)";
+         "    return (acc.6)";
          "  block 2 ():";
-         "    let t.6 : int = sub@int n.3 1:int";
-         "    let t.7 : int = add@int acc.4 n.3";
-         "    jump 0 (t.6, t.7)";
+         "    let t.8 : int = sub@int n.5 1:int";
+         "    let t.9 : int = add@int acc.6 n.5";
+         "    jump 0 (t.8, t.9)";
        ]
     ^ "\n")
     (Ssa_print.program ssa)
@@ -396,14 +422,20 @@ let self_jump () =
   in
   Alcotest.(check (pair int int)) "self jumps, tail calls" (1, 0) (self_jumps, tail_calls);
   let main = function_named ssa "main" in
-  Alcotest.(check bool)
-    "main tail-calls sum" true
-    (List.exists
-       (fun (terminator : Ssa_ir.terminator) ->
-         match terminator with
-         | Tail_call _ -> true
-         | Jump _ | Switch _ | Return _ | Fault _ -> false)
-       (terminators main))
+  Alcotest.(check int)
+    "main's calls of sum" 2
+    (List.length
+       (List.concat_map
+          (fun (block : Ssa_ir.block) ->
+            List.filter
+              (fun (instruction : Ssa_ir.instruction) ->
+                match instruction.computation with
+                | Call { callee; _ } -> Core_name.same_func callee sum.name
+                | Operation _ | Integer_operation _ | Convert _ | Construct _
+                | Fault _ | Match _ | Decide _ ->
+                    false)
+              block.instructions)
+          main.blocks))
 
 let self_tail_call_off () =
   let _, ssa = compiled_exn ~self:Tail_call loop_text in
@@ -430,7 +462,7 @@ let self_tail_call_off () =
    it. *)
 let continuation () =
   let _, ssa =
-    compiled_exn "fun f (n : int) = (if n = 0 then 1 else 2) + n\nfun main () = f 4\n"
+    compiled_exn "fun f (n : int) = (if n = 0 then 1 else 2) + n\nfun main () = f 3 + f 4\n"
   in
   let f = function_named ssa "f" in
   let jumps_to label =
@@ -459,7 +491,7 @@ let payload_case () =
     compiled_exn
       "datatype t = A of int * int | B\n\
        fun g (x : t) = case x of A (k, _) => k | B => 0\n\
-       fun main () = g B\n"
+       fun main () = g B + g B\n"
   in
   let g = function_named ssa "g" in
   match (List.hd g.blocks).terminator with
@@ -547,7 +579,7 @@ let while_words_text =
   "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
   \  let val h = 7 in\n\
   \  (while a + b + c + d + e + g < 0 andalso h < 0 do (); 0) end\n\
-   fun main () = f (1, 2, 3, 4, 5, 6)\n"
+   fun main () = f (1, 2, 3, 4, 5, 6) + f (6, 5, 4, 3, 2, 1)\n"
 
 let while_in_place () =
   let _, ssa = compiled_exn while_words_text in
@@ -578,49 +610,7 @@ let while_under_switch () =
     "functions" [ "main"; "f" ] (function_names ssa);
   Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"))
 
-(* A loop function that calls itself other than as its self tail call,
-   which Core_check accepts, cannot be built in place: construction stops
-   at that call. *)
-let loop_inside_itself () =
-  let loop = Core_name.func names "while" (at 40) in
-  let caller = Core_name.func names "caller" (at 41) in
-  let var name line = Core_name.var names name (Integer U32) (at line) in
-  let p = var "p" 40 and q = var "q" 41 and t = var "t" 42 and r = var "r" 43 in
-  let call defined argument line : Core_ir.binding =
-    {
-      defined = [ defined ];
-      computation = Call { callee = loop; arguments = [ Var argument ] };
-      span = at line;
-    }
-  in
-  let func name ~loop parameter binding result : Core_ir.func =
-    {
-      name;
-      loop;
-      parameters = [ parameter ];
-      results = [ Integer U32 ];
-      body = { bindings = [ binding ]; result = [ Var result ] };
-    }
-  in
-  let program : Core_ir.program =
-    {
-      datatypes = [];
-      functions =
-        [
-          func caller ~loop:false q (call r q 43) r;
-          func loop ~loop:true p (call t p 42) p;
-        ];
-    }
-  in
-  match Core_check.check program with
-  | Error failure -> Alcotest.fail failure.what
-  | Ok checked -> (
-      match Ssa_build.program Jump_to_entry checked with
-      | _ -> Alcotest.fail "the loop was built"
-      | exception Internal_error.Stop { span = Some span; what = _ } ->
-          Alcotest.(check int) "line of the call" 42 span.start.line)
-
-(* A chain against label order: a loop function whose back edge passes the
+(* A chain against label order: a loop whose back edge passes the
    parameter of a join point after its entry, a join point passed only
    the loop's own parameter.  The loop's entry (1) is checked first and is
    passed [q] and [r], two operands; only once [r] is removed as [p] is
@@ -639,11 +629,11 @@ let chain_against_label_order () =
   let call argument : Core_ir.computation =
     Call { callee = loop; arguments = [ Var argument ] }
   in
-  let func name ~loop parameter binding result : Core_ir.func =
+  let func name parameter binding result : Core_ir.func =
     {
       name;
-      loop;
       parameters = [ parameter ];
+      captured = [];
       results = [ Integer U32 ];
       body = { bindings = [ binding ]; result = [ Var result ] };
     }
@@ -662,9 +652,10 @@ let chain_against_label_order () =
       datatypes = [];
       functions =
         [
-          func caller ~loop:false q (binding u (call q) 51) u;
-          func loop ~loop:true p (binding t decide 54) t;
+          func caller q (binding u (call q) 51) u;
+          func loop p (binding t decide 54) t;
         ];
+      entries = [ caller ];
     }
   in
   match Core_check.check program with
@@ -693,7 +684,7 @@ let nested_while () =
     compiled_exn
       "fun f (x : int, b : bool) =\n\
       \  (while b do (while b andalso x < 0 do (); ()); x)\n\
-       fun main () = f (1, false)\n"
+       fun main () = f (1, false) + f (2, true)\n"
   in
   Alcotest.(check (list string))
     "functions" [ "main"; "f" ] (function_names ssa);
@@ -717,7 +708,7 @@ let nested_while () =
 let match_join () =
   let _, ssa =
     compiled_exn
-      "fun f (x : int) = case x of 0 => 1 | n => n * x\nfun main () = f 2\n"
+      "fun f (x : int) = case x of 0 => 1 | n => n * x\nfun main () = f 2 + f 3\n"
   in
   let f = function_named ssa "f" in
   Alcotest.(check int)
@@ -731,7 +722,7 @@ let changing_parameter () =
   let _, ssa =
     compiled_exn
       "fun f (n : int, m : int) = (if n = 0 then n else m) + n\n\
-       fun main () = f (1, 2)\n"
+       fun main () = f (1, 2) + f (3, 4)\n"
   in
   let f = function_named ssa "f" in
   Alcotest.(check int)
@@ -745,7 +736,7 @@ let constant_into_loop () =
   let _, ssa =
     compiled_exn
       "fun f (b : bool) = let val k = 3 in (while b andalso k < 0 do (); k) end\n\
-       fun main () = f false\n"
+       fun main () = f false + f true\n"
   in
   Alcotest.(check string)
     "listing"
@@ -753,21 +744,24 @@ let constant_into_loop () =
        [
          "fun main.0 : (int)";
          "  block 0 ():";
-         "    tailcall f.1 (false)";
+         "    let t.2 : int = call f.1 (false)";
+         "    let t.3 : int = call f.1 (true)";
+         "    let t.4 : int = add@int t.2 t.3";
+         "    return (t.4)";
          "fun f.1 : (int)";
-         "  block 0 (b.3 : bool):";
+         "  block 0 (b.5 : bool):";
          "    jump 1 ()";
          "  block 1 ():";
-         "    switch b.3";
+         "    switch b.5";
          "      | false => block 3";
          "      | true => block 2";
          "  block 2 ():";
-         "    let t.7 : bool = lt@int 3:int 0:int";
-         "    jump 4 (t.7)";
+         "    let t.9 : bool = lt@int 3:int 0:int";
+         "    jump 4 (t.9)";
          "  block 3 ():";
          "    jump 4 (false)";
-         "  block 4 (t.8 : bool):";
-         "    switch t.8";
+         "  block 4 (t.10 : bool):";
+         "    switch t.10";
          "      | false => block 6";
          "      | true => block 5";
          "  block 5 ():";
@@ -788,7 +782,7 @@ let while_continues () =
   let _, ssa =
     compiled_exn
       "fun f (x : int, b : bool) = (while b andalso x < 0 do (); x)\n\
-       fun main () = f (1, false)\n"
+       fun main () = f (1, false) + f (2, true)\n"
   in
   Alcotest.(check string)
     "listing"
@@ -796,21 +790,24 @@ let while_continues () =
        [
          "fun main.0 : (int)";
          "  block 0 ():";
-         "    tailcall f.1 (1:int, false)";
+         "    let t.2 : int = call f.1 (1:int, false)";
+         "    let t.3 : int = call f.1 (2:int, true)";
+         "    let t.4 : int = add@int t.2 t.3";
+         "    return (t.4)";
          "fun f.1 : (int)";
-         "  block 0 (x.3 : int, b.4 : bool):";
+         "  block 0 (x.5 : int, b.6 : bool):";
          "    jump 1 ()";
          "  block 1 ():";
-         "    switch b.4";
+         "    switch b.6";
          "      | false => block 3";
          "      | true => block 2";
          "  block 2 ():";
-         "    let t.8 : bool = lt@int x.3 0:int";
-         "    jump 4 (t.8)";
+         "    let t.10 : bool = lt@int x.5 0:int";
+         "    jump 4 (t.10)";
          "  block 3 ():";
          "    jump 4 (false)";
-         "  block 4 (t.9 : bool):";
-         "    switch t.9";
+         "  block 4 (t.11 : bool):";
+         "    switch t.11";
          "      | false => block 6";
          "      | true => block 5";
          "  block 5 ():";
@@ -818,7 +815,7 @@ let while_continues () =
          "  block 6 ():";
          "    jump 7 ()";
          "  block 7 ():";
-         "    return (x.3)";
+         "    return (x.5)";
        ]
     ^ "\n")
     (Ssa_print.program ssa)
@@ -828,7 +825,7 @@ let while_in_tail () =
   let _, ssa =
     compiled_exn
       "fun f (x : int, b : bool) = while b andalso x < 0 do ()\n\
-       fun main () = f (1, false)\n"
+       fun main () = (f (1, false); f (2, true))\n"
   in
   Alcotest.(check string)
     "listing"
@@ -836,7 +833,8 @@ let while_in_tail () =
        [
          "fun main.0 : ()";
          "  block 0 ():";
-         "    tailcall f.1 (1:int, false)";
+         "    let () = call f.1 (1:int, false)";
+         "    tailcall f.1 (2:int, true)";
          "fun f.1 : ()";
          "  block 0 (x.2 : int, b.3 : bool):";
          "    jump 1 ()";
@@ -860,6 +858,128 @@ let while_in_tail () =
        ]
     ^ "\n")
     (Ssa_print.program ssa)
+
+(* One continuation (design 8, "One continuation"): each with the seeded
+   fault that shows it ran, recorded in tracker while_contification. *)
+
+(* [refused_text text] is the refusal of [text] before SSA, or a failure
+   when it is accepted. *)
+let refused_text text =
+  match typed (parse_exn text) with
+  | Error message -> Alcotest.fail message
+  | Ok closed -> (
+      match compiled Jump_to_entry closed with
+      | Ok (_, ssa) -> Alcotest.failf "accepted:\n%s" (Ssa_print.program ssa)
+      | Error message -> message)
+
+(* [instruction_calls func] counts the call instructions of [func]. *)
+let instruction_calls (func : Ssa_ir.func) =
+  List.length
+    (List.concat_map
+       (fun (block : Ssa_ir.block) ->
+         List.filter
+           (fun (instruction : Ssa_ir.instruction) ->
+             match instruction.computation with
+             | Call _ -> true
+             | Operation _ | Integer_operation _ | Convert _ | Construct _
+             | Fault _ | Match _ | Decide _ ->
+                 false)
+           block.instructions)
+       func.blocks)
+
+(* A nested [fun loop] of n iterations over 16 argument words, its own and
+   the seven variables of [f] it uses, is accepted and makes no CALL or
+   TAILCALL: the counting test of contification.  [f] is called from two
+   places that continue differently, so it stays a function. *)
+let helper_text call =
+  "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
+  \  let val h : i64 = 7\n\
+  \      fun loop (n : i64) =\n\
+  \        if n = 0 then a + b + c + d + e + g + h else loop (n - 1)\n\
+  \  in " ^ call ^ " end\n\
+   fun main () = f (1, 2, 3, 4, 5, 6) + f (6, 5, 4, 3, 2, 1)\n"
+
+let nested_loop_in_place () =
+  let _, ssa = compiled_exn (helper_text "loop 10") in
+  Alcotest.(check (list string)) "functions" [ "main"; "f" ] (function_names ssa);
+  Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"))
+
+(* The same helper called from two places that continue differently is
+   refused at its declaration with its count and variables. *)
+let two_continuations_refused () =
+  Alcotest.(check string)
+    "refusal"
+    "loop uses a (2 words), b (2 words), c (2 words), d (2 words), e (2 \
+     words), g (2 words) and 1 more of enclosing functions, which with its \
+     own 2 words are 16 argument words, more than the 12 a call passes; use \
+     fewer of them, group them in a datatype, call loop from one place, or \
+     write loop as a val-bound fn, which holds them in a closure"
+    (refused_text (helper_text "loop 10 + loop 20"))
+
+(* Two local functions that tail-call one another, entered at one place,
+   make no call; a recursion that is not a tail recursion keeps its CALL. *)
+let mutual_tail_calls () =
+  let _, ssa =
+    compiled_exn
+      "fun f (k : int) =\n\
+      \  let fun ev (n : int) = if n = 0 then true else od (n - 1)\n\
+      \      and od (n : int) = if n = 0 then false else ev (n - 1)\n\
+      \  in ev k end\n\
+       fun fact (n : int) = if n = 0 then 1 else n * fact (n - 1)\n\
+       fun main () = (f 3, f 4, fact 5)\n"
+  in
+  Alcotest.(check (list string))
+    "functions" [ "main"; "f"; "fact" ] (function_names ssa);
+  Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"));
+  Alcotest.(check int)
+    "the CALL of fact" 1
+    (instruction_calls (function_named ssa "fact"))
+
+(* With [g] over the limits and reached only by [f]'s tail call, and [f]
+   called from two places, every call of [g] returns to [f]'s return: [g]
+   is built in [f] and the program is accepted. *)
+let dominated_by_a_function () =
+  let _, ssa =
+    compiled_exn
+      "fun f 0 = 0\n\
+      \  | f n = g (n, 1, 2, 3, 4, 5, 6)\n\
+       and g (n : int, a : i64, b : i64, c : i64, d : i64, e : i64, h : i64) =\n\
+      \  f (n - 1)\n\
+       fun main () = f 3 + f 4\n"
+  in
+  Alcotest.(check (list string)) "functions" [ "main"; "f" ] (function_names ssa);
+  Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"))
+
+(* [f], built in [main], keeps its call of [g] as a call that returns into
+   it, though [f] returns to [main]'s return: [g x + 1] needs [g]'s result
+   back.  The evaluator gives 5. *)
+let other_call_in_place_text =
+  "fun g (x : int) = x * 2\n\
+   fun main () = let fun f (x : int) = g x + 1 in f (g 1) end\n"
+
+let other_call_in_place () =
+  let _, ssa = compiled_exn other_call_in_place_text in
+  Alcotest.(check (list string)) "functions" [ "g"; "main" ]
+    (List.sort String.compare (function_names ssa));
+  let main = function_named ssa "main" in
+  Alcotest.(check int) "calls of g" 2 (instruction_calls main);
+  Alcotest.(check int) "no tail call" 2 (calls main)
+
+(* A recursive helper over 12 words whose self tail calls stand in the
+   rules of a [case] and an [if] is accepted and built with no call: tail
+   position passes into a match's rules. *)
+let tail_through_case_and_if () =
+  let _, ssa =
+    compiled_exn
+      "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
+      \  let fun go (n : int) =\n\
+      \        case n of\n\
+      \          0 => a + b + c + d + e + g\n\
+      \        | _ => if n < 5 then go (n - 1) else go (n - 2)\n\
+      \  in go 9 end\n\
+       fun main () = f (1, 2, 3, 4, 5, 6) + f (6, 5, 4, 3, 2, 1)\n"
+  in
+  Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"))
 
 (* The generator *)
 
@@ -942,6 +1062,46 @@ let trivial_parameters names (func : Ssa_ir.func) =
              block.parameters)
        func.blocks)
 
+(* [calls_in_place verdict block] counts the calls in a core block, and
+   the blocks inside it, of a function with one continuation, each of
+   which construction builds as a jump. *)
+let rec calls_in_place verdict (block : Core_ir.block) =
+  List.fold_left
+    (fun count (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Call { callee; _ } -> (
+          match verdict callee with
+          | One_continuation.In_place -> count + 1
+          | Own | Unreached -> count)
+      | Decide { joins; _ } ->
+          List.fold_left
+            (fun count (join : Core_ir.join) ->
+              count + calls_in_place verdict join.join_body)
+            count joins
+      | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
+      | Match _ ->
+          count)
+    0 block.bindings
+
+(* [expected_instructions core] is the instructions, tail calls and self
+   jumps construction makes of [core]: a leaf binding each, in every
+   function that runs, less the calls built as jumps into a function
+   with one continuation; and whether a fault may have cut that short. *)
+let expected_instructions (core : Core_ir.program) =
+  match Core_check.check core with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked ->
+      let continuations = One_continuation.derive checked in
+      let verdict = One_continuation.verdict continuations in
+      List.fold_left
+        (fun (count, fault) (func : Core_ir.func) ->
+          match verdict func.name with
+          | Unreached -> (count, fault)
+          | Own | In_place ->
+              let bindings, faults = leaf_bindings func.body in
+              (count + bindings - calls_in_place verdict func.body, fault || faults))
+        (0, false) core.functions
+
 let functions_built = ref 0
 
 let builds_and_counts self (generated : Program_gen.t) =
@@ -955,39 +1115,41 @@ let builds_and_counts self (generated : Program_gen.t) =
       match (compiled self closed, compiled self closed) with
       | Error message, _
         when String.starts_with ~prefix:"Ssa_check" message
-             || String.starts_with ~prefix:"Core_check" message ->
+             || String.starts_with ~prefix:"Core_check" message
+             || String.starts_with ~prefix:"One_continuation" message ->
           QCheck2.Test.fail_report message
       | Error _, _ ->
           (* a refusal before SSA, which the tests of lowering cover *)
           true
       | Ok _, Error message -> QCheck2.Test.fail_report message
-      | Ok (core, ssa), Ok (_, again) ->
-          if Ssa_print.program ssa <> Ssa_print.program again then
-            QCheck2.Test.fail_report "two builds differ"
-          else
-            List.for_all2
-              (fun (core : Core_ir.func) (func : Ssa_ir.func) ->
+      | Ok (core, ssa), Ok (_, again) -> (
+          let names = Core_print.names ssa.datatypes in
+          let trivial =
+            List.concat_map
+              (fun (func : Ssa_ir.func) ->
                 incr functions_built;
-                let expected, fault = leaf_bindings core.body in
-                let found = built func in
-                let names = Core_print.names ssa.datatypes in
-                match trivial_parameters names func with
-                | _ :: _ as trivial ->
-                    QCheck2.Test.fail_reportf "%s: trivial parameters %s:\n%s"
-                      (Core_name.func_text core.name)
-                      (String.concat ", " (List.map Core_name.var_text trivial))
-                      (Ssa_print.program ssa)
-                | [] ->
-                    if (fault && found <= expected) || found = expected then true
-                    else
-                      QCheck2.Test.fail_reportf
-                        "%s: %d instructions, tail calls and self jumps for \
-                         %d bindings:\n\
-                         %s"
-                        (Core_name.func_text core.name)
-                        found expected (Ssa_print.program ssa))
-              (List.filter (fun (func : Core_ir.func) -> not func.loop) core.functions)
-              ssa.functions)
+                trivial_parameters names func)
+              ssa.functions
+          in
+          let expected, fault = expected_instructions core in
+          let found =
+            List.fold_left (fun sum func -> sum + built func) 0 ssa.functions
+          in
+          match trivial with
+          | _ when Ssa_print.program ssa <> Ssa_print.program again ->
+              QCheck2.Test.fail_report "two builds differ"
+          | _ :: _ ->
+              QCheck2.Test.fail_reportf "trivial parameters %s:\n%s"
+                (String.concat ", " (List.map Core_name.var_text trivial))
+                (Ssa_print.program ssa)
+          | [] ->
+              if (fault && found <= expected) || found = expected then true
+              else
+                QCheck2.Test.fail_reportf
+                  "%d instructions, tail calls and self jumps for %d \
+                   bindings:\n\
+                   %s"
+                  found expected (Ssa_print.program ssa)))
 
 let generated name self =
   QCheck_alcotest.to_alcotest
@@ -1028,10 +1190,23 @@ let () =
           Alcotest.test_case "a constant into a loop" `Quick constant_into_loop;
           Alcotest.test_case "the switch leaves a while alone" `Quick
             while_under_switch;
-          Alcotest.test_case "a loop called inside itself" `Quick
-            loop_inside_itself;
           Alcotest.test_case "a while that continues" `Quick while_continues;
           Alcotest.test_case "a while in tail position" `Quick while_in_tail;
+        ] );
+      ( "one continuation",
+        [
+          Alcotest.test_case "a nested loop over the words" `Quick
+            nested_loop_in_place;
+          Alcotest.test_case "two continuations are refused" `Quick
+            two_continuations_refused;
+          Alcotest.test_case "mutual tail calls, a non-tail recursion" `Quick
+            mutual_tail_calls;
+          Alcotest.test_case "dominated by a function" `Quick
+            dominated_by_a_function;
+          Alcotest.test_case "another call in a function built in place"
+            `Quick other_call_in_place;
+          Alcotest.test_case "tail position through case and if" `Quick
+            tail_through_case_and_if;
         ] );
       ( "generator",
         [

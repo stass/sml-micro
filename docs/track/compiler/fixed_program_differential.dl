@@ -1,0 +1,17 @@
+item(id: :fixed_program_differential, title: "Hand-written programs are not run against the evaluator", severity: :medium) {
+  body(text: """
+    The differential test (compiler/test/differential.ml, `make check-differential`) runs only
+    the generator's programs on the evaluator and on the differential runner; the end-to-end
+    test (compiler/test/end_to_end/run.rb) builds its fixed programs but never runs them. So a
+    result a design names for a fixed program is checked only for its form. Example: design 8
+    "Tests of one continuation" requires `let fun f x = g x + 1 in f (g 1) end` with
+    `g x = x * 2` to give 5, as the evaluator does, with `f` built in `main` and its call of `g`
+    kept as a call (seed: make every call in a function built in place a tail call when its
+    continuation is the host's return, and it gives 4); compiler/test/test_ssa.ml checks only
+    that `f` is built in `main` and that its call of `g` stays a call. Wanted: the differential
+    harness also takes a directory of fixed programs (each with an int or bool `main`), runs each
+    on the evaluator and, compiled, on the runner, and compares, so such a case checks its
+    result. Shape it with M4.8b's harness on smlm (tracker differential_runner_stopgap) if that
+    lands first.
+    """).
+}

@@ -1,0 +1,120 @@
+(* Call_limits: each function's argument and result words, counted only
+   for the functions that stay functions of their own. *)
+
+let max_argument_words = 12
+
+let max_result_words = 12
+
+type reason =
+  | Too_many_argument_words of {
+      name : string;
+      own_words : int;
+      captured : (string * int) list;
+    }
+  | Too_many_result_words of { name : string; words : int }
+
+type error = { reason : reason; span : Span.t }
+
+(* The captured variables a refusal names; the rest it counts. *)
+let named_captures = 6
+
+let words_text words =
+  if words = 1 then "1 word" else Printf.sprintf "%d words" words
+
+let describe_error error =
+  match error.reason with
+  | Too_many_argument_words { name; own_words; captured = [] } ->
+      Printf.sprintf
+        "%s takes %d argument words, more than the %d a call passes; pass \
+         some of them in a datatype"
+        name own_words max_argument_words
+  | Too_many_argument_words { name; own_words; captured } ->
+      let total =
+        List.fold_left (fun sum (_, words) -> sum + words) own_words captured
+      in
+      let named =
+        List.filteri (fun index _ -> index < named_captures) captured
+      in
+      let more = List.length captured - List.length named in
+      let uses =
+        String.concat ", "
+          (List.map
+             (fun (name, words) ->
+               Printf.sprintf "%s (%s)" name (words_text words))
+             named)
+        ^ if more > 0 then Printf.sprintf " and %d more" more else ""
+      in
+      Printf.sprintf
+        "%s uses %s of enclosing functions, which with its own %s are %d \
+         argument words, more than the %d a call passes; use fewer of them, \
+         group them in a datatype, call %s from one place, or write %s as a \
+         val-bound fn, which holds them in a closure"
+        name uses (words_text own_words) total max_argument_words name name
+  | Too_many_result_words { name; words } ->
+      Printf.sprintf
+        "%s returns %d result words, more than the %d a call returns; return \
+         some of them in a datatype"
+        name words max_result_words
+
+exception Refused of error
+
+(* [split_at count list] is the first [count] elements of [list] and the
+   rest. *)
+let rec split_at count list =
+  match list with
+  | first :: rest when count > 0 ->
+      let taken, left = split_at (count - 1) rest in
+      (first :: taken, left)
+  | [] | _ :: _ -> ([], list)
+
+(* [own_and_captured layout func] is the words of [func]'s own
+   parameters, and each variable of an enclosing function it takes with
+   its words, but one of no words, such as a unit, which adds none and is
+   not named.  Core_check keeps the captured leaves within the
+   parameters. *)
+let own_and_captured layout (func : Core_ir.func) =
+  let types = List.map Core_name.var_type func.parameters in
+  let captured_leaves =
+    List.fold_left
+      (fun sum (capture : Core_ir.capture) -> sum + capture.leaves)
+      0 func.captured
+  in
+  let own, rest = split_at (List.length types - captured_leaves) types in
+  let rec named types (captured : Core_ir.capture list) =
+    match captured with
+    | [] -> []
+    | capture :: captured -> (
+        let leaves, types = split_at capture.leaves types in
+        match Layout.count layout leaves with
+        | 0 -> named types captured
+        | words ->
+            (Types.printed_name capture.variable, words) :: named types captured)
+  in
+  (Layout.count layout own, named rest func.captured)
+
+let check_function layout (func : Core_ir.func) =
+  let name = Types.printed_name (Core_name.func_name func.name) in
+  let span = Core_name.func_span func.name in
+  let own_words, captured = own_and_captured layout func in
+  let argument_words =
+    List.fold_left (fun sum (_, words) -> sum + words) own_words captured
+  in
+  if argument_words > max_argument_words then
+    raise (Refused { reason = Too_many_argument_words { name; own_words; captured }; span });
+  let result_words = Layout.count layout func.results in
+  if result_words > max_result_words then
+    raise (Refused { reason = Too_many_result_words { name; words = result_words }; span })
+
+let check layout checked =
+  let continuations = One_continuation.derive checked in
+  let own (func : Core_ir.func) =
+    match One_continuation.verdict continuations func.name with
+    | Own -> true
+    | In_place | Unreached -> false
+  in
+  match
+    List.iter (check_function layout)
+      (List.filter own (Core_check.program checked).functions)
+  with
+  | () -> Ok ()
+  | exception Refused error -> Error error

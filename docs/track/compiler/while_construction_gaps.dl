@@ -4,12 +4,11 @@ item(id: :while_construction_gaps, title: "Contified while loops: test coverage 
     blocks of its caller). (1) The program generator makes no `while`, so the generator's counting
     check in test_ssa (and design 8's "on every program of the generator") does not cover loop
     functions; only fixed tests do, and the nested-while test checks counts, not where the inner
-    loop exits to (a listing would). (2) Core_check's Loop_called_once also refuses a loop function
-    with no call outside itself, which prevents no wrong build (Ssa_build would drop it as dead
-    code) and would make a future dead-code pass delete loop functions with their calls; two dead
-    loops calling each other pass it anyway.
+    loop exits to (a listing would). (2) Core_check's Loop_called_once refused a loop function with
+    no call outside itself; it is gone with the loop mark (plan M4.5d): a function no path from
+    the root reaches is not built and has no verdict on the limits of a call (design 8).
     """).
   idea(name: :generator_makes_while, claim: "Program_gen emitting while loops (nested, in and out of tail position) lets the generator's counting check cover contification; settled when test_ssa's generator check counts a loop's instructions in its caller over the 2,000 programs", verdict: :untested, evidence: "").
-  idea(name: :loop_called_at_most_once, claim: "Relaxing Loop_called_once to at most one outside call removes a refusal that prevents no failure; settled by a dead-code pass that drops a loop's only call building without a Core_check refusal", verdict: :untested, evidence: "").
+  idea(name: :loop_called_at_most_once, claim: "Relaxing Loop_called_once to at most one outside call removes a refusal that prevents no failure; settled by a dead-code pass that drops a loop's only call building without a Core_check refusal", verdict: :implemented, evidence: "Plan M4.5d deleted Loop_called_once and the loop mark; One_continuation calls an unreached function Unreached, which Ssa_build does not build and Call_limits does not check.").
   tag(name: :simplify).
 }

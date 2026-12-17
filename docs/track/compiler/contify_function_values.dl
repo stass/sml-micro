@@ -1,0 +1,12 @@
+item(id: :contify_function_values, title: "One_continuation gives no root edge to a function a fn or a constant names", severity: :medium) {
+  body(text: """
+    Design 8 "One continuation": the root has an edge to every function a `fn` names, in code or in
+    a constant. The core IR has no function value yet (Mono refuses them), so
+    One_continuation.calls_in adds root edges only for entries. When function values land, the
+    exhaustive match in calls_in forces a decision for a new computation, but nothing forces one
+    for a function named inside a constant, which would get no root edge and could be built in
+    place. Fix with function values: find root edges by one fold over every function reference of
+    the program (computations and constants), not over call sites, with a test of a function
+    named only in a constant and called once.
+    """).
+}

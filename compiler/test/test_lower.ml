@@ -84,6 +84,15 @@ let check_listing ?basis ~call text expected =
   | None -> ());
   Alcotest.(check string) "listing" (String.concat "\n" expected ^ "\n") actual
 
+(* The verdict on the limits of a call (Call_limits) of [program],
+   lowered from [mono], which Core_check must accept. *)
+let call_limits mono program =
+  match Core_check.check program with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked -> Call_limits.check (Mono.layout mono) checked
+
+(* The refusal of lowering, or of the verdict on the limits of a call that
+   follows it, as its message and span. *)
 let refusal ~call text =
   let closed = checked_exn (with_main call text) in
   let written = written_back closed in
@@ -92,18 +101,29 @@ let refusal ~call text =
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       match Lower.program mono with
-      | Ok program -> Alcotest.fail ("accepted:\n" ^ Core_print.program program)
-      | Error error -> error)
+      | Error error -> (Lower.describe_error error, error.span)
+      | Ok program -> (
+          match call_limits mono program with
+          | Ok () -> Alcotest.fail ("accepted:\n" ^ Core_print.program program)
+          | Error error -> (Call_limits.describe_error error, error.span)))
 
 (* A refusal's message and the line and column its span starts at. *)
 let check_refusal ~call text ~line ~column expected =
-  let error = refusal ~call text in
-  Alcotest.(check string) "message" expected (Lower.describe_error error);
+  let message, (span : Span.t) = refusal ~call text in
+  Alcotest.(check string) "message" expected message;
   Alcotest.(check (pair int int))
     "start" (line, column)
-    (error.span.start.line, error.span.start.column)
+    (span.start.line, span.start.column)
 
-let accepted ~call text = ignore (listing ~call text)
+(* [text] lowers, Core_check accepts it, and so does the verdict on the
+   limits of a call. *)
+let accepted ~call text =
+  match lower (checked_exn (with_main call text)) with
+  | Error message -> Alcotest.fail message
+  | Ok (mono, program) -> (
+      match call_limits mono program with
+      | Ok () -> ()
+      | Error error -> Alcotest.fail (Call_limits.describe_error error))
 
 (* Constructs *)
 
@@ -293,7 +313,7 @@ let while_loop () =
       "fun f.1 (x.3 : int, b.4 : bool) : (int) =";
       "  let () = call while.7 (x.3, b.4)";
       "  in (x.3)";
-      "loop while.7 (x.5 : int, b.6 : bool) : () =";
+      "fun while.7 (x.5 : int, b.6 : bool) : () =";
       "  let t.9 : bool = match (b.6)";
       "    | true =>";
       "      let t.8 : bool = lt@int x.5 0:int";
@@ -358,16 +378,18 @@ let instances () =
 
 let over_words_nested =
   "fun f (a : i64, b : i64, c : i64, d : i64, e : i64) =\n\
-  \  let fun g (x : i64, y : i64) = a + b + c + d + e + x + y in g (a, b) end\n"
+  \  let fun g (x : i64, y : i64) = a + b + c + d + e + x + y\n\
+  \  in g (a, b) + g (b, a) end\n"
 
 (* The limits of a call, counted in the words of layout (design 6): each
-   at the bound and one past it. *)
+   at the bound and one past it.  A function refused is entered from two
+   places that continue differently, so it has no one continuation. *)
 let capture_words () =
   check_refusal ~call:"f (1, 2, 3, 4, 5)" over_words_nested ~line:2 ~column:11
     "g uses a (2 words), b (2 words), c (2 words), d (2 words), e (2 words) \
      of enclosing functions, which with its own 4 words are 14 argument \
      words, more than the 12 a call passes; use fewer of them, group them in \
-     a datatype, or write g as a val-bound fn, which holds them in a closure";
+     a datatype, call g from one place, or write g as a val-bound fn, which holds them in a closure";
   accepted ~call:"f (1, 2, 3, 4)"
     "fun f (a : i64, b : i64, c : i64, d : i64) =\n\
     \  let fun g (x : i64, y : i64) = a + b + c + d + x + y in g (a, b) end\n";
@@ -387,12 +409,12 @@ let capture_words () =
      fun f (a : t, b : t, c : t, d : t) =\n\
     \  let val e = 1 < 2\n\
     \      fun g () = if e then (a, b, c, d) else (d, c, b, a)\n\
-    \  in g () end\n"
+    \  in (g (); g ()) end\n"
     ~line:4 ~column:11
     "g uses a (3 words), b (3 words), c (3 words), d (3 words), e (1 word) \
      of enclosing functions, which with its own 0 words are 13 argument \
      words, more than the 12 a call passes; use fewer of them, group them in \
-     a datatype, or write g as a val-bound fn, which holds them in a closure";
+     a datatype, call g from one place, or write g as a val-bound fn, which holds them in a closure";
   (* A nested flat datatype brings its tag: [u32 option option] is three
      words, so four of them are 12. *)
   accepted ~call:"f (NONE, NONE, NONE, NONE)"
@@ -429,12 +451,12 @@ let option_words () =
     \      fun g () =\n\
     \        if e = 0 then (case p of N => a | S _ => b)\n\
     \        else (case q of N => c | S _ => d)\n\
-    \  in g () end\n"
+    \  in g () + g () end\n"
     ~line:5 ~column:11
     "g uses a (2 words), b (2 words), c (2 words), d (2 words), e (1 word), \
      p (2 words) and 1 more of enclosing functions, which with its own 0 \
      words are 13 argument words, more than the 12 a call passes; use fewer \
-     of them, group them in a datatype, or write g as a val-bound fn, which \
+     of them, group them in a datatype, call g from one place, or write g as a val-bound fn, which \
      holds them in a closure";
   accepted ~call:"f V"
     "datatype t = T of t option option\n\
@@ -445,20 +467,39 @@ let own_words
  () =
   accepted ~call:"f (1, 2, 3, 4, 5, 6)"
     "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) = a\n";
-  check_refusal ~call:"f (1, 2, 3, 4, 5, 6, 7)"
+  check_refusal ~call:"(f (1, 2, 3, 4, 5, 6, 7); f (7, 6, 5, 4, 3, 2, 1))"
     "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64, h : int) = \
      a\n"
     ~line:1 ~column:5
     "f takes 13 argument words, more than the 12 a call passes; pass some of \
      them in a datatype";
   accepted ~call:"#1 (f 1)" "fun f (x : i64) = (x, x, x, x, x, x)\n";
-  check_refusal ~call:"#1 (f 1)" "fun f (x : i64) = (x, x, x, x, x, x, 0)\n"
+  check_refusal ~call:"#1 (f 1) + #1 (f 2)"
+    "fun f (x : i64) = (x, x, x, x, x, x, 0)\n"
     ~line:1 ~column:5
     "f returns 13 result words, more than the 12 a call returns; return some \
      of them in a datatype"
 
-(* A [while] is never refused for the variables it uses: step 4 builds its
-   loop function as blocks of the function it stands in. *)
+(* A function with one continuation is never refused for its words: step
+   4 builds it as blocks of the function its calls return to.  A [while]
+   is one, and so is a nested function called once; the second refused
+   case of [option_words] with [g] called once is accepted, and so is a
+   function of 13 own words and one of 13 result words called once. *)
+let one_continuation_words () =
+  accepted ~call:"f (1, 2, 3, 4, 5)"
+    "datatype 'a opt = N | S of 'a\n\
+     fun f (a : i64, b : i64, c : i64, d : i64, e : int) =\n\
+    \  let val p : int list opt = N\n\
+    \      val q : int list opt = N\n\
+    \      fun g () =\n\
+    \        if e = 0 then (case p of N => a | S _ => b)\n\
+    \        else (case q of N => c | S _ => d)\n\
+    \  in g () end\n";
+  accepted ~call:"f (1, 2, 3, 4, 5, 6, 7)"
+    "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64, h : int) = \
+     a\n";
+  accepted ~call:"#1 (f 1)" "fun f (x : i64) = (x, x, x, x, x, x, 0)\n"
+
 let while_words () =
   accepted ~call:"f (1, 2, 3, 4, 5, 6)"
     "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
@@ -1237,6 +1278,8 @@ let () =
           Alcotest.test_case "option words" `Quick option_words;
           Alcotest.test_case "own words" `Quick own_words;
           Alcotest.test_case "while words" `Quick while_words;
+          Alcotest.test_case "one continuation, no limits" `Quick
+            one_continuation_words;
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;

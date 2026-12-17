@@ -44,6 +44,10 @@ let assigned_exn text =
             (describe_failure failure ^ "\n"
             ^ Slots_print.program (Ssa_check.program checked) slots))
 
+(* A function a test looks up, and each function it calls that the test
+   is about, is called from two places in main that continue differently,
+   so it has no one continuation and is built as a function of its own,
+   not as blocks of its caller (design 8, "One continuation"). *)
 let function_named (slots : Slots_ir.program) name =
   match
     List.find_opt
@@ -134,27 +138,32 @@ let check_listing name expected text =
 
 let loop_text =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
-   fun main () = sum (3, 0)\n"
+   fun main () = sum (3, 0) + sum (4, 0)\n"
 
 let loop_listing_expected =
   [
-    "fun main.0 : frame 2";
+    "fun main.0 : frame 5";
     "  block 0 ():";
-    "    move 0 <- 3:int.0";
-    "    move 1 <- 0:int.0";
-    "    tailcall sum.1 0 x2";
-    "fun sum.1 : frame 4";
-    "  block 0 (n.3@0, acc.4@1):";
+    "    move 1 <- 3:int.0";
     "    move 2 <- 0:int.0";
-    "    let t.5@2 = eq@int n.3 0:int";
-    "    switch t.5";
+    "    let t.2@1 = call sum.1 (3:int, 0:int) record 0 roots {}";
+    "    move 3 <- 4:int.0";
+    "    move 4 <- 0:int.0";
+    "    let t.3@3 = call sum.1 (4:int, 0:int) record 2 roots {}";
+    "    let t.4@1 = add@int t.2 t.3";
+    "    return 1 x1";
+    "fun sum.1 : frame 4";
+    "  block 0 (n.5@0, acc.6@1):";
+    "    move 2 <- 0:int.0";
+    "    let t.7@2 = eq@int n.5 0:int";
+    "    switch t.7";
     "  block 1 ():";
     "    return 1 x1";
     "  block 2 ():";
     "    move 2 <- 0";
     "    move 3 <- 1:int.0";
-    "    let t.6@2 = sub@int n.3 1:int scratch 3 x1";
-    "    let t.7@1 = add@int acc.4 n.3";
+    "    let t.8@2 = sub@int n.5 1:int scratch 3 x1";
+    "    let t.9@1 = add@int acc.6 n.5";
     "    move 0 <- 2";
     "    jump 0";
   ]
@@ -173,7 +182,7 @@ let loop_listing () =
 let in_place_text =
   "fun g (a : int, b : int) = a * b\n\
    fun f (x : int) = let val a = x + 1 val b = x + 2 in g (a, b) + x end\n\
-   fun main () = f 3\n"
+   fun main () = f 3 + f 4 + g (1, 2)\n"
 
 let in_place () =
   let _, _, slots = assigned_exn in_place_text in
@@ -189,7 +198,7 @@ let tail_swap () =
     assigned_exn
       "fun g (a : int, b : int) = a - b\n\
        fun f (a : int, b : int) = g (b, a)\n\
-       fun main () = f (1, 2)\n"
+       fun main () = f (1, 2) + f (3, 4) + g (5, 6)\n"
   in
   let f = function_named slots "f" in
   Alcotest.(check (pair int int)) "moves and frame of f" (1, 3) (move_count f, f.frame)
@@ -203,7 +212,7 @@ let tail_swap_two_of_three () =
     assigned_exn
       "fun g (a : int, b : int, c : int) = a - b - c\n\
        fun f (a : int, b : int, c : int) = g (b, a, c)\n\
-       fun main () = f (1, 2, 3)\n"
+       fun main () = f (1, 2, 3) + f (4, 5, 6) + g (7, 8, 9)\n"
   in
   let f = function_named slots "f" in
   Alcotest.(check (pair int int)) "moves and frame of f" (2, 4) (move_count f, f.frame)
@@ -215,7 +224,7 @@ let jump_swap () =
     assigned_exn
       "fun loop (a : int, b : int, n : int) =\n\
       \  if n = 0 then a else loop (b, a, n - 1)\n\
-       fun main () = loop (1, 2, 3)\n"
+       fun main () = loop (1, 2, 3) + loop (4, 5, 6)\n"
   in
   let loop = function_named slots "loop" in
   Alcotest.(check (pair int int))
@@ -226,7 +235,7 @@ let loop_in_place () =
   let _, _, slots =
     assigned_exn
       "fun sum (acc : int, n : int) = if n = 0 then acc else sum (acc + n, n - 1)\n\
-       fun main () = sum (0, 3)\n"
+       fun main () = sum (0, 3) + sum (0, 4)\n"
   in
   let sum = function_named slots "sum" in
   Alcotest.(check (pair int int)) "moves and frame of sum" (0, 3) (move_count sum, sum.frame)
@@ -241,7 +250,7 @@ let while_keeps_slots () =
   let _, _, slots =
     assigned_exn
       "fun f (x : int, b : bool) = (while b andalso x < 0 do (); x)\n\
-       fun main () = f (1, false)\n"
+       fun main () = f (1, false) + f (2, true)\n"
   in
   let f = function_named slots "f" in
   Alcotest.(check (pair int int)) "moves and frame of f" (1, 4) (move_count f, f.frame)
@@ -253,7 +262,7 @@ let nested_while_keeps_slots () =
   let _, _, slots =
     assigned_exn
       "fun f (x : int, b : bool) = (while b do (while b do (); ()); x)\n\
-       fun main () = f (1, false)\n"
+       fun main () = f (1, false) + f (2, false)\n"
   in
   let f = function_named slots "f" in
   Alcotest.(check (pair int int)) "moves and frame of f" (0, 2) (move_count f, f.frame)
@@ -267,7 +276,7 @@ let wide_text count =
     String.concat "\n"
       (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names)
   in
-  Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1\n"
+  Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1 + f 2\n"
     values (String.concat " + " names)
 
 let frame_at_bound () =
@@ -286,7 +295,7 @@ let frame_over_bound () =
 (* Constant operands.  x stays live after each operation, so a variable
    first operand is copied to the result's place. *)
 
-let subtract_text = "fun f (x : int) = (x - 1) * x\nfun main () = f 3\n"
+let subtract_text = "fun f (x : int) = (x - 1) * x\nfun main () = f 3 + f 4\n"
 
 (* x - 1: x is copied to the result, and 1, SUB's second operand, is
    loaded into one scratch word. *)
@@ -298,24 +307,25 @@ let non_commutative_constant () =
    place where x + y copies x: one move either way, no scratch word. *)
 let commutative_constant () =
   Alcotest.check figures "x + y" (0, 1, 0)
-    (constant_figures "fun f (x : int, y : int) = (x + y) * x\nfun main () = f (3, 4)\n");
+    (constant_figures
+       "fun f (x : int, y : int) = (x + y) * x\nfun main () = f (3, 4) + f (5, 6)\n");
   Alcotest.check figures "x + 1" (1, 0, 0)
-    (constant_figures "fun f (x : int) = (x + 1) * x\nfun main () = f 3\n");
+    (constant_figures "fun f (x : int) = (x + 1) * x\nfun main () = f 3 + f 4\n");
   Alcotest.check figures "1 + x" (1, 0, 0)
-    (constant_figures "fun f (x : int) = (1 + x) * x\nfun main () = f 3\n")
+    (constant_figures "fun f (x : int) = (1 + x) * x\nfun main () = f 3 + f 4\n")
 
 (* x < 5: LT is not commutative, so 5 takes a scratch word; the switch on
    the bool it gives branches on its slot. *)
 let comparison_constant () =
   Alcotest.check figures "loads, copies, scratch words" (1, 1, 1)
-    (constant_figures "fun f (x : int) = if x < 5 then x else 2\nfun main () = f 3\n")
+    (constant_figures "fun f (x : int) = if x < 5 then x else 2\nfun main () = f 3 + f 4\n")
 
 (* A switch over several constants loads each into one scratch word. *)
 let value_switch () =
   Alcotest.check figures "loads, copies, scratch words" (0, 0, 1)
     (constant_figures
        "fun f (x : int) = case x of 1 => 10 | 2 => 20 | 3 => 30 | _ => 0\n\
-        fun main () = f 3\n")
+        fun main () = f 3 + f 4\n")
 
 (* Constructors that allocate nothing, and switches by constructors.  t
    is flat: a tag word and the two payload words of B. *)
@@ -323,35 +333,45 @@ let flat_text =
   "datatype t = A of int | B of int * int\n\
    fun g (v : t) = case v of A n => n | B (_, m) => m\n\
    fun f (x : int) = g (A x) + x\n\
-   fun main () = f 3\n"
+   fun main () = f 3 + f 4 + g (A 5)\n"
 
 (* A x: the tag (A's number, 0) and the word B uses and A does not (0)
    loaded, x copied, since it is live after; no scratch word. *)
 let flat_construction () =
   Alcotest.check figures "loads, copies, scratch words" (2, 1, 0) (constant_figures flat_text);
-  (* t.5 at slots 2 to 4, in the call's window: the tag in 2, x in 3, the
-     zero in 4. *)
+  (* In f, t.10 at slots 2 to 4, in the call's window: the tag in 2, x in
+     3, the zero in 4. *)
   check_listing "listing"
     [
-      "fun main.0 : frame 1";
+      "fun main.0 : frame 6";
       "  block 0 ():";
-      "    move 0 <- 3:int.0";
-      "    tailcall f.1 0 x1";
+      "    move 1 <- 3:int.0";
+      "    let t.3@1 = call f.1 (3:int) record 0 roots {}";
+      "    move 3 <- 4:int.0";
+      "    let t.4@3 = call f.1 (4:int) record 2 roots {}";
+      "    let t.5@1 = add@int t.3 t.4";
+      "    move 3 <- 0:u32.0";
+      "    move 4 <- 5:int.0";
+      "    move 5 <- 0:u32.0";
+      "    let t.6@3 = A (5:int)";
+      "    let t.7@3 = call g.2 (t.6) record 2 roots {}";
+      "    let t.8@1 = add@int t.5 t.7";
+      "    return 1 x1";
       "fun f.1 : frame 5";
-      "  block 0 (x.4@0):";
+      "  block 0 (x.9@0):";
       "    move 2 <- 0:u32.0";
       "    move 3 <- 0";
       "    move 4 <- 0:u32.0";
-      "    let t.5@2 = A (x.4)";
-      "    let t.6@2 = call g.2 (t.5) record 1 roots {}";
-      "    let t.7@2 = add@int t.6 x.4";
+      "    let t.10@2 = A (x.9)";
+      "    let t.11@2 = call g.2 (t.10) record 1 roots {}";
+      "    let t.12@2 = add@int t.11 x.9";
       "    return 2 x1";
       "fun g.2 : frame 4";
-      "  block 0 (v.8@0):";
-      "    switch v.8 scratch 3 x1";
-      "  block 1 (n.9@3):";
+      "  block 0 (v.13@0):";
+      "    switch v.13 scratch 3 x1";
+      "  block 1 (n.14@3):";
       "    return 3 x1";
-      "  block 2 (m.10@3):";
+      "  block 2 (m.15@3):";
       "    return 3 x1";
     ]
     flat_text
@@ -370,7 +390,7 @@ let enumeration_switch () =
     (constant_figures
        "datatype c = R | G | B\n\
         fun f (c : c) = case c of R => 1 | G => 2 | B => 3\n\
-        fun main () = f G\n")
+        fun main () = f G + f B\n")
 
 (* W x, W the one constructor of w: its word is x's, so the result takes
    x's slot where x dies and nothing moves; where x stays live, one copy. *)
@@ -380,7 +400,7 @@ let untagged_in_place () =
       "datatype w = W of int\n\
        fun g (v : w) = case v of W a => a\n\
        fun f (x : int) = g (W x)%s\n\
-       fun main () = f 3\n"
+       fun main () = f 3 + f 4 + g (W 5)\n"
       use
   in
   Alcotest.check figures "x dies" (0, 0, 0) (constant_figures (text ""));
@@ -392,7 +412,7 @@ let nullable_text =
   "datatype l = N | C of int * l\n\
    fun h (y : int) = y + 1\n\
    fun g (x : l option, y : int) = (h y, x)\n\
-   fun main () = g (NONE, 2)\n"
+   fun main () = let val _ = g (NONE, 2) in g (NONE, h 3) end\n"
 
 let root_maps () =
   let _, _, slots = assigned_exn nullable_text in
@@ -444,20 +464,23 @@ let boxed_switch =
 (* N is an object of the image: a constant no instruction loads yet. *)
 let boxed_constant =
   refused_text
-    "datatype l = N | C of int * l\nfun g (x : l) = 1\nfun main () = g N\n"
+    "datatype l = N | C of int * l\nfun g (x : l) = 1\nfun main () = g N + g N\n"
     "test.sml:3:15: a constant of the boxed datatype declared at test.sml:1:1 is not \
      compiled yet"
 
 (* Forbidden samples *)
 
 let map_function name change (slots : Slots_ir.program) =
+  let named (func : Slots_ir.func) =
+    String.starts_with ~prefix:(name ^ ".") (Core_name.func_text func.name)
+  in
+  if not (List.exists named slots.functions) then
+    Alcotest.fail ("no function " ^ name ^ " to change: is it built in its caller?");
   {
     Slots_ir.functions =
       List.map
         (fun (func : Slots_ir.func) ->
-          if String.starts_with ~prefix:(name ^ ".") (Core_name.func_text func.name)
-          then change func
-          else func)
+          if named func then change func else func)
         slots.functions;
   }
 
@@ -496,7 +519,7 @@ let refused_by invariant text name change () =
 let compare64_text =
   "fun f (a : i64, x : int, k : int, b : i64) =\n\
   \  let val c = a < b in if c then k else (if a = b then k + 1 else 2) end\n\
-   fun main () = f (1, 2, 3, 4)\n"
+   fun main () = f (1, 2, 3, 4) + f (5, 6, 7, 8)\n"
 
 (* Puts [var_name] in the slot below [below_name]'s. *)
 let move_below var_name below_name (func : Slots_ir.func) =
@@ -514,7 +537,7 @@ let move_below var_name below_name (func : Slots_ir.func) =
 
 let jump_swap_text =
   "fun loop (a : int, b : int, n : int) = if n = 0 then a else loop (b, a, n - 1)\n\
-   fun main () = loop (1, 2, 3)\n"
+   fun main () = loop (1, 2, 3) + loop (4, 5, 6)\n"
 
 (* Changes the moves and scratch words of the computation of [f] in
    subtract_text that has scratch words, x - 1. *)

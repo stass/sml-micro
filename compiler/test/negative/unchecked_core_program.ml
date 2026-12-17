@@ -3,4 +3,5 @@
    a validated program (the locality check and the printer of its facts)
    with an invariant broken. *)
 
-let validated : Core_check.t = { Core_ir.datatypes = []; functions = [] }
+let validated : Core_check.t =
+  { Core_ir.datatypes = []; functions = []; entries = [] }

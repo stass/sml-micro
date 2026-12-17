@@ -167,17 +167,20 @@ and case =
           [tree] does not use it.  The variables are in scope in [tree]
           alone. *)
 
+(** A variable of an enclosing function that a nested function takes as
+    parameters: its name as the program writes it, kept for the
+    diagnostic on the limits of a call (Call_limits), and its leaves. *)
+type capture = { variable : string; leaves : int }
+
 (** A function: its parameter leaves, the types of its result leaves and
     its body.  Every function is closed: it uses only its parameters and
-    what its body defines.  [loop] marks a loop function, the one lowering
-    makes for a [while] (design 8, "Lowering"): it is called from exactly
-    one place outside itself, which Core_check keeps true, and the SSA
-    form builds it as blocks of the function holding that call
-    (Ssa_build). *)
+    what its body defines.  Its last parameters stand for the variables of
+    enclosing functions it uses, [captured] in order, each as many
+    parameters as its [leaves]; the others are its own. *)
 type func = {
   name : Core_name.func;
-  loop : bool;
   parameters : Core_name.var list;
+  captured : capture list;
   results : Core_type.leaf list;
   body : block;
 }
@@ -196,7 +199,10 @@ type datatype_declaration = {
   constructors : constructor_declaration list;
 }
 
+(** [entries] are the functions the program is entered at other than by
+    a call: the app's entry. *)
 type program = {
   datatypes : datatype_declaration list;
   functions : func list;
+  entries : Core_name.func list;
 }

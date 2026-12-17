@@ -143,6 +143,9 @@ val layout : t -> Layout.t
     use. *)
 val functions : t -> instance list
 
+(** The instances of the entries, in the order given. *)
+val entries : t -> instance list
+
 val func : instance -> Core_name.func
 
 (** The source function this is an instance of. *)

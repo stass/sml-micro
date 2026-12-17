@@ -84,20 +84,34 @@ let check_function emitted name expected =
 
 (* Listings *)
 
+(* Each function a listing shows is called at two places that continue
+   differently (twice by main, or once by main and once by another
+   function), so it has no one continuation and is built as a function of
+   its own, not as blocks of its caller (design 8, "One continuation"). *)
 let loop_text =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
-   fun main () = sum (3, 0)\n"
+   fun main () = sum (3, 0) + sum (4, 0)\n"
 
 (* The slots of test_slots.ml's loop listing, written in order.  Block 0:
-   0 loaded into t.5's place, EQ with n; the branch on t.5 goes to block
-   1 (acc, the then arm) when it holds, else jumps over block 1 to block
-   2.  Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD
+   0 loaded into the comparison's place, EQ with n; the branch on it goes
+   to block 1 (acc, the then arm) when it holds, else jumps over block 1
+   to block 2.  Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD
    into acc's slot, the jump's move of n - 1 to n's slot, and the jump to
    the entry, 16 units back from its own end. *)
 let loop_listing () =
   let emitted = emitted_exn loop_text in
   check_function emitted "main"
-    [ "last slot 1"; "LI r0,3"; "LI r1,0"; "TAILCALL r0,2,1" ];
+    [
+      "last slot 4";
+      "LI r1,3";
+      "LI r2,0";
+      "CALL r0,1";
+      "LI r3,4";
+      "LI r4,0";
+      "CALL r2,1";
+      "ADDO r1,r3";
+      "RET r1,1";
+    ];
   check_function emitted "sum"
     [
       "last slot 3";
@@ -144,7 +158,7 @@ let call_chain () =
     emitted_exn
       "fun g (a : int, b : int) = a * b\n\
        fun f (x : int) = let val a = x + 1 val b = x + 2 in g (a, b) + x end\n\
-       fun main () = f 3\n"
+       fun main () = f 3 + f 4 + g (5, 6)\n"
   in
   check_function emitted "g" [ "last slot 1"; "MULO r0,r1"; "RET r0,1" ];
   check_function emitted "f"
@@ -165,7 +179,7 @@ let value_switch () =
   let emitted =
     emitted_exn
       "fun f (x : int) = case x of 1 => 10 | 2 => 20 | 3 => 30 | _ => 0\n\
-       fun main () = f 3\n"
+       fun main () = f 3 + f 4\n"
   in
   check_function emitted "f"
     [
@@ -201,7 +215,7 @@ let flat_constructor_and_switch () =
       "datatype t = A of int | B of int * int\n\
        fun g (v : t) = case v of A n => n | B (_, m) => m\n\
        fun f (x : int) = g (A x) + x\n\
-       fun main () = f 3\n"
+       fun main () = f 3 + f 4 + g (A 5)\n"
   in
   check_function emitted "f"
     [
@@ -238,7 +252,7 @@ let conversions () =
     emitted_exn ~basis:true
       "fun f (b : int, c : i64) = \
        (U16.fromInt b, I8.truncate c, Int.toLarge b)\n\
-       fun main () = f (1, 2)\n"
+       fun main () = let val _ = f (1, 2) in f (3, 4) end\n"
   in
   check_function emitted "f"
     [
@@ -318,7 +332,8 @@ let check_refused expected diagnostic (layout, checked) =
 
 (* A loop whose body is 12,000 additions of a constant, at least three
    code units each (the load of 1 and the addition): the jump back to the
-   entry spans more than 32,768 units. *)
+   entry spans more than 32,768 units.  main calls f twice, so f is a
+   function of its own, which the diagnostic names. *)
 let branch_out_of_reach () =
   let additions = 12_000 in
   let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
@@ -326,7 +341,7 @@ let branch_out_of_reach () =
     Printf.sprintf
       "fun f (n : int, a0 : int) =\n\
       \  if n = 0 then a0 else let %s in f (n - 1, a%d) end\n\
-       fun main () = f (3, 0)\n"
+       fun main () = f (3, 0) + f (4, 0)\n"
       (String.concat "\n" (List.init additions binding))
       additions
   in

@@ -1,0 +1,15 @@
+item(id: :tail_position_one_walker, title: "How tail position passes into inner blocks is written in both walkers", severity: :medium) {
+  body(text: """
+    Review of plan M4.5d. One_continuation.passes_position (the leaf rule) is shared, but how a
+    block's position passes into the rules of a match or the joins of a decision is coded twice:
+    One_continuation.calls_in carries a `~tail` flag, Ssa_build its `continuation` constructors
+    (`Leave`, `Continue`, `written_tail`, `end_with`). They agree today. Design 8's region rule (a
+    call is in tail position only where the function has left every region it entered) depends on
+    the enclosing context, so when regions reach the core IR both walkers must learn it; if only
+    one does, a second call of an in-place function is an internal error, or a TAILCALL leaves a
+    live region (wrong code). Fix before regions land: one function decides the position of each
+    inner block, both walkers call it, and Ssa_build carries that boolean beside its continuation.
+    Placement: One_continuation exports gives_exactly, which Ssa_build also uses for join jumps;
+    it belongs with that shared function, or with the core IR if it grows an implementation.
+    """).
+}

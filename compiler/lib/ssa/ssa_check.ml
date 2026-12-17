@@ -385,84 +385,33 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
 
 (* The graph *)
 
-(* [reverse_postorder span blocks] is the blocks reachable from the entry
-   in reverse postorder, once every label a terminator names is a block;
-   a block not reached is a failure. *)
-let reverse_postorder blocks =
-  let count = Array.length blocks in
-  let seen = Array.make count false in
-  let order = ref [] in
-  let rec visit label =
-    if not seen.(label) then begin
-      seen.(label) <- true;
-      let block : Ssa_ir.block = blocks.(label) in
-      List.iter
-        (fun target ->
-          ignore (target_block block.span blocks target);
-          visit target)
-        (successors block.terminator);
-      order := label :: !order
-    end
+(* [dominators blocks] are the dominators of the blocks, once every label
+   a terminator names is a block and every block is reachable from the
+   entry; anything else is a failure. *)
+let dominators (blocks : Ssa_ir.block array) =
+  let successors =
+    Array.map
+      (fun (block : Ssa_ir.block) ->
+        let targets = successors block.terminator in
+        List.iter (fun target -> ignore (target_block block.span blocks target)) targets;
+        targets)
+      blocks
   in
-  visit 0;
+  let dominators = Dominators.of_successors successors in
   Array.iteri
-    (fun label reached ->
-      if not reached then
+    (fun label dominator ->
+      if dominator < 0 then
         fail Reachable (blocks.(label) : Ssa_ir.block).span
           (Printf.sprintf "block %d is not reachable from the entry" label))
-    seen;
-  !order
-
-(* [dominators blocks order] is the immediate dominator of each block, the
-   entry its own, by the iteration of Cooper, Harvey and Kennedy over the
-   reverse postorder [order]. *)
-let dominators blocks order =
-  let count = Array.length blocks in
-  let position = Array.make count 0 in
-  List.iteri (fun index label -> position.(label) <- index) order;
-  let predecessors = Array.make count [] in
-  Array.iteri
-    (fun label (block : Ssa_ir.block) ->
-      List.iter
-        (fun target -> predecessors.(target) <- label :: predecessors.(target))
-        (successors block.terminator))
-    blocks;
-  let idom = Array.make count (-1) in
-  idom.(0) <- 0;
-  let rec intersect a b =
-    if a = b then a
-    else if position.(a) > position.(b) then intersect idom.(a) b
-    else intersect a idom.(b)
-  in
-  let changed = ref true in
-  while !changed do
-    changed := false;
-    List.iter
-      (fun label ->
-        if label <> 0 then begin
-          let processed =
-            List.filter (fun p -> idom.(p) >= 0) predecessors.(label)
-          in
-          match processed with
-          | [] -> ()
-          | first :: rest ->
-              let found = List.fold_left intersect first rest in
-              if idom.(label) <> found then begin
-                idom.(label) <- found;
-                changed := true
-              end
-        end)
-      order
-  done;
-  idom
+    dominators.idom;
+  dominators
 
 let check_function cx (func : Ssa_ir.func) =
   let span = Core_name.func_span func.name in
   ignore (entry span func);
   List.iter (check_leaf cx span) func.results;
   let blocks = Array.of_list func.blocks in
-  let order = reverse_postorder blocks in
-  let idom = dominators blocks order in
+  let { Dominators.order; idom } = dominators blocks in
   let children = Array.make (Array.length blocks) [] in
   List.iter
     (fun label ->

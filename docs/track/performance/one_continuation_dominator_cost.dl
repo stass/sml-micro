@@ -1,0 +1,9 @@
+item(id: :one_continuation_dominator_cost, title: "Deriving one continuation on a crafted call graph may take many passes", severity: :low) {
+  body(text: """
+    One_continuation computes dominators of the graph of calls and continuations by the iteration
+    of Cooper, Harvey and Kennedy, twice per build (design 8 "Costs"). Its passes grow with the
+    loop-connectedness of the graph, so a crafted source (many mutually tail-calling local
+    functions) could make the derivation quadratic or worse. Unmeasured.
+    """).
+  idea(name: :dominator_passes_bounded, claim: "The dominator iteration over the call graph stays under a few passes on real programs and under a second on a crafted worst case of 10,000 functions; settled by timing the derivation on the generator's programs and on a generated chain of mutually tail-calling functions", verdict: :untested, evidence: "").
+}

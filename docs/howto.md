@@ -448,11 +448,16 @@ M0 in progress (repo + skeletons). Today:
   program; dominators by Cooper-Harvey-Kennedy; reachability first),
   `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
   calls selected while walking; `Jump_to_entry` / `Tail_call` = off
-  switch for self tail calls; a loop function (`Core_ir.func.loop`, set
-  only by `Lower.lower_while`) is contified: built as blocks of the
-  function holding its one outside call, no SSA function of its own, no
-  off switch; `Core_check` invariant `Loop_called_once` keeps that call
-  unique; at the end, per function, `without_trivial` removes every
+  switch for self tail calls; every function `One_continuation` (in
+  `lib/core`; graph of calls + continuation sites, dominators from
+  `Dominators`, shared w/ `Ssa_check`) calls `In_place` is contified:
+  built as blocks of its host where the walk first reaches a call of
+  it, every call of it a jump to its entry, no SSA function of its own,
+  no off switch (a `while` is no special case); `Unreached` not built;
+  verdict derived twice, never recorded (no mark on `Core_ir.func`):
+  here + `Call_limits`; trap: a test whose `main` calls `f` once sees
+  `f` built in `main`: give `f` two callers that continue differently
+  (`f 3 + f 4`); at the end, per function, `without_trivial` removes every
   trivial block parameter (Braun et al.; work list, chains resolved;
   entry + constructor-case targets never), so an unchanged loop variable
   or a join passed one operand is no parameter; no `Ssa_check` invariant
@@ -611,11 +616,13 @@ M0 in progress (repo + skeletons). Today:
   per `Mono.value_instances` (at `Mono.value_place`), its vars in
   `instance_env` keyed (var, `Mono.value_number`); `builder` collects bindings of the current
   block; params = own leaves then captures in binder order; `while` ->
-  extra func `while.N` after its instance. Refusals (`Refused` -> Error):
-  `Too_many_argument_words` / `Too_many_result_words` (one check per
-  source function at its declaration, `check_call_words`: own + captured
-  argument words <= 12, result words <= 12, in `Layout` words; a `while`
-  loop function is never checked: tracker `while_contification`),
+  extra func `while.N` after its instance, a plain recursive function
+  (no mark); `Core_ir.func.captured` names the enclosing variable each
+  added parameter stands for. Limits of a call not here: `Call_limits`
+  (`lib/core`, driver runs it on the checked core program before any
+  pass): per `Own` function at its declaration, own + captured argument
+  words <= 12, result words <= 12, in `Layout` words; `In_place` +
+  `Unreached` have no verdict. Refusals (`Refused` -> Error):
   `Hidden_value` (tracker
   `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker

@@ -1,7 +1,8 @@
 (* The stages before slot assignment, as the tests of Slots and Emit run
    them: typing and the match check, the evaluator's write-back,
-   monomorphization, lowering, match compilation and SSA construction, each
-   checked where the compiler checks it. *)
+   monomorphization, lowering with the verdict on the limits of a call,
+   match compilation and SSA construction, each checked where the compiler
+   checks it. *)
 
 let typed ?(basis = false) text =
   let closed =
@@ -33,6 +34,10 @@ let compiled self (closed : Match_check.checked) =
     ^ ": " ^ failure.what
   in
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
+  let* () =
+    Result.map_error Call_limits.describe_error
+      (Call_limits.check (Mono.layout mono) checked)
+  in
   let* decided =
     Result.map_error Match_compile.describe_error
       (Match_compile.program names Heuristic ~limit:Match_compile.max_work

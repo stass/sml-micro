@@ -13,20 +13,29 @@
     last binding of its block and defines exactly the leaves the block
     gives continues where that block continues; any other decision
     continues in a block whose parameters are the leaves it defines, made
-    only if a join body reaches it.  A call in tail position is a tail
-    call, and a tail call of the function itself is a jump to its entry
-    unless the switch below is off.
+    only if a join body reaches it.
 
-    A loop function (Core_ir.func's [loop]) is no function of the SSA
-    program: it is built as blocks of the function holding its one call
-    outside itself (contification), that call a jump to its entry block,
-    its self tail calls jumps back there, and its result going where the
-    call's would.  So a [while] makes no call and runs in its function's
-    frame.  Contification has no off switch, and the switch below does not
-    touch it: a loop whose variables pass the limits of a call has no
-    other way to run.  A call of a loop function inside itself that is not
-    its self tail call cannot be built in place: a compiler error, raised
-    as [Internal_error.Stop] at the call.
+    How each function is built is One_continuation's verdict, derived on
+    [checked] (design 8, "One continuation").  A function the root alone
+    dominates ([Own]) is a function of the SSA program.  A function with
+    one continuation ([In_place]) is not: it is built as blocks of its
+    host, the function its calls return to (design 8), where the walk of
+    the host's body first reaches a call of it (contification), and
+    every call of it, from the host, from itself or from its group, is a
+    jump to its entry block, its result going to its continuation, the
+    block after the call or the host's return.  So a [while] or a local
+    loop makes no call and runs in its host's frame.  A function that
+    never runs ([Unreached]) is not built.  Contification has no off
+    switch, and the switch below does not touch it: it is part of the
+    language, which accepts such a function over the limits of a call
+    because it is no call (design 8).  Any other call is a tail
+    call only when it is in tail position in the function as written and
+    its block's result returns from the host; otherwise it returns to the
+    point after it.  A tail call of the function itself is a jump to its
+    entry unless the switch below is off.  A call of an [In_place]
+    function that does not return to its one continuation contradicts the
+    verdict: a compiler error, raised as [Internal_error.Stop] at the
+    call.
 
     No block parameter of the result is trivial: one whose incoming
     operands, other than itself, are one operand, such as a loop's

@@ -6,12 +6,18 @@
    when it gets there, so labels follow the order blocks are first named
    and two builds of one program give one listing.
 
-   A loop function (Core_ir.func's [loop]) is built where its one call
-   outside itself stands (contification): that call ends its block with a
-   jump to the loop's entry block, the loop's body follows as blocks of
-   the same function, its self tail calls jump back to that entry, and
-   its result goes where the call's result would have gone.  The loop has
-   no function of its own in the SSA program.
+   The walk covers each function the root alone dominates
+   (One_continuation's [Own]).  A function with one continuation
+   ([In_place]) is built where the walk first reaches a call of it
+   (contification): its entry block takes its parameters, its body
+   follows as blocks of the same function, every call of it is a jump to
+   that entry, and its result goes where the call that first reached it
+   would have given it, since every call of it returns there.  Nothing
+   reaches it from anywhere else: whatever dominates it lies in the
+   function being walked, and the walk meets its outermost dominator
+   first (the consequence One_continuation's interface states).  It has
+   no function of its own in the SSA
+   program, and neither has a function that never runs.
 
    Once a function's blocks are built, its trivial block parameters are
    removed ([without_trivial], below the walk). *)
@@ -25,25 +31,29 @@ module Func_map = Map.Make (struct
 end)
 
 (* Where a core block's result goes when the block ends: returned from
-   the function (tail position), passed to a block that continues after
-   a decision or a loop, or returned from a loop being built in place,
-   which passes it on to [exit], where the loop's call would have given
-   it.  The continuation block is reserved only when a block reaches it
-   ([lazy]), so a decision whose every join body faults, or a loop that
-   never ends, makes none. *)
+   the function, passed to a block that continues after a decision or a
+   call built in place, or given by a function built in place to [exit],
+   where the call that built it would have given it.  The continuation
+   block is reserved only when a block reaches it ([lazy]), so a decision
+   whose every join body faults, or a loop that never ends, makes none.
+   A block ending at [Return_result] or [Leave] is in tail position in
+   the function as written, the host or one built in place; one ending
+   at [Return_result], or at a [Leave] whose exit leads to it, returns
+   from the host. *)
 type continuation =
   | Return_result
   | Continue of Ssa_ir.label Lazy.t
-  | Leave_loop of { loop : Core_name.func; entry : Ssa_ir.label; exit : continuation }
+  | Leave of continuation
 
 (* The function being built: its name, the self-tail-call switch, the
-   program's loop functions, the loops being built in place around the
-   walk, innermost first, and its blocks by label, each filled once. *)
+   program's functions with one continuation, the entry block of each
+   one built in this function so far, and its blocks by label, each
+   filled once. *)
 type fx = {
   name : Core_name.func;
   self : self_tail_call;
-  loops : Core_ir.func Func_map.t;
-  inside : Core_name.func list;
+  in_place : Core_ir.func Func_map.t;
+  mutable entries : Ssa_ir.label Func_map.t;
   blocks : Ssa_ir.block option Dynarray.t;
 }
 
@@ -72,17 +82,6 @@ let finish fx (block : open_block) span terminator =
         }
          : Ssa_ir.block))
 
-(* [gives_exactly defined result]: the operands [result] are the
-   variables [defined], in their order. *)
-let gives_exactly defined (result : Core_ir.operand list) =
-  List.compare_lengths defined result = 0
-  && List.for_all2
-    (fun var (operand : Core_ir.operand) ->
-      match operand with
-      | Var used -> Core_name.same_var var used
-      | Constant _ -> false)
-    defined result
-
 (* [end_block fx block span continuation result]: the core block's
    result goes where its continuation says. *)
 let rec end_block fx block span continuation result =
@@ -90,45 +89,54 @@ let rec end_block fx block span continuation result =
   | Return_result -> finish fx block span (Return result)
   | Continue label ->
       finish fx block span (Jump { target = Lazy.force label; arguments = result })
-  | Leave_loop { exit; _ } -> end_block fx block span exit result
+  | Leave exit -> end_block fx block span exit result
 
-(* [in_tail continuation]: a block ending there returns from the
-   function. *)
-let rec in_tail = function
+(* [written_tail continuation]: a block ending there is in tail position
+   in the function as written. *)
+let written_tail = function
+  | Return_result | Leave _ -> true
+  | Continue _ -> false
+
+(* [returns continuation]: a block ending there returns from the host. *)
+let rec returns = function
   | Return_result -> true
   | Continue _ -> false
-  | Leave_loop { exit; _ } -> in_tail exit
+  | Leave exit -> returns exit
 
 (* What a call is where it stands. *)
 type call_kind =
-  | Back_edge of Ssa_ir.label
-      (* the self tail call of the loop being built: a jump to its entry *)
-  | Loop_here of Core_ir.func
-      (* the one call of a loop function outside itself (Core_check):
-          the loop is built in place *)
-  | Tail  (* any other call in tail position *)
+  | Build_here of Core_ir.func
+      (* the first call reached of a function with one continuation: it
+         is built in place *)
+  | Enter of Ssa_ir.label
+      (* any later call of such a function, which is in tail position
+         as every call but the first reached is: a jump to its entry *)
+  | Tail  (* a call of a function of its own, in tail position in the
+             function as written, which returns from the host *)
   | Instruction  (* any other call *)
 
-(* [call_kind fx continuation ~last_and_exact span callee] classifies a
-   call of [callee] in a block whose result goes to [continuation].  A
-   call of a loop that encloses it is a back edge only as that loop's self
-   tail call; any other such call no block can stand for. *)
-let call_kind fx continuation ~last_and_exact span callee =
-  let inside = List.exists (Core_name.same_func callee) fx.inside in
-  match (Func_map.find_opt callee fx.loops, inside) with
-  | None, _ -> if last_and_exact && in_tail continuation then Tail else Instruction
-  | Some func, false -> Loop_here func
-  | Some _, true -> (
-      match continuation with
-      | Leave_loop { loop; entry; exit = _ }
-        when last_and_exact && Core_name.same_func loop callee ->
-          Back_edge entry
-      | Leave_loop _ | Return_result | Continue _ ->
-          Internal_error.at span
-            ("loop function " ^ Core_name.func_text callee
-           ^ " is called inside itself other than as its self tail call"))
+(* [call_kind fx continuation ~passes span callee] classifies a call of
+   [callee] in a block whose result goes to [continuation]; [passes]
+   says the call passes on its block's position
+   (One_continuation.passes_position).  Every call of a function with one
+   continuation but the first reached returns to it as that first did,
+   so it is in tail position in a function built in this host: anything
+   else is a call One_continuation would have counted as a second
+   continuation. *)
+let call_kind fx continuation ~passes span callee =
+  let tail = passes && written_tail continuation in
+  match (Func_map.find_opt callee fx.in_place, Func_map.find_opt callee fx.entries) with
+  | None, _ -> if tail && returns continuation then Tail else Instruction
+  | Some func, None -> Build_here func
+  | Some _, Some entry ->
+      if tail then Enter entry
+      else
+        Internal_error.at span
+          ("a second continuation of " ^ Core_name.func_text callee
+         ^ ", which has one")
 
-(* [tail_call fx callee arguments] is a call in tail position. *)
+(* [tail_call fx callee arguments] is a call of a function of its own in
+   tail position that returns from the host. *)
 let tail_call fx callee arguments : Ssa_ir.terminator =
   match fx.self with
   | Jump_to_entry when Core_name.same_func callee fx.name ->
@@ -144,16 +152,14 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
   | [] -> end_block fx block span continuation result
   | binding :: rest -> (
       let span = binding.span in
-      let last_and_exact =
-        List.is_empty rest && gives_exactly binding.defined result
-      in
+      let passes = One_continuation.passes_position ~rest binding ~result in
       match binding.computation with
       | Call { callee; arguments } as computation -> (
-          match call_kind fx continuation ~last_and_exact span callee with
-          | Back_edge entry -> finish fx block span (Jump { target = entry; arguments })
-          | Loop_here func ->
-              end_with fx span continuation binding ~last_and_exact rest result
-                (fun exit -> loop fx block span exit func arguments)
+          match call_kind fx continuation ~passes span callee with
+          | Enter entry -> finish fx block span (Jump { target = entry; arguments })
+          | Build_here func ->
+              end_with fx span continuation binding ~passes rest result
+                (fun exit -> in_place fx block span exit func arguments)
           | Tail -> finish fx block span (tail_call fx callee arguments)
           | Instruction ->
               instruction fx block span continuation binding computation rest result)
@@ -161,7 +167,7 @@ let rec bindings fx block span continuation (rest : Core_ir.binding list)
           instruction fx block span continuation binding computation rest result
       | Fault fault -> finish fx block span (Fault fault)
       | Decide { joins; tree } ->
-          end_with fx span continuation binding ~last_and_exact rest result
+          end_with fx span continuation binding ~passes rest result
             (fun exit -> decision fx block span exit joins tree)
       | Match _ ->
           invalid_arg "Ssa_build: a match is left after match compilation")
@@ -175,16 +181,15 @@ and instruction fx block span continuation (binding : Core_ir.binding)
     { defined = binding.defined; computation; span } :: block.instructions;
   bindings fx block span continuation rest result
 
-(* [end_with fx span continuation binding ~last_and_exact rest result
-   build]: [build exit] ends the open block with [binding], a decision or
-   a loop built in place, whose result goes to [exit].  [exit] is
-   [continuation] when [binding] is the last of its core block and
-   defines exactly its result; otherwise it is a new block with the
-   leaves [binding] defines, made only if [build] reaches it, where
-   [rest] follows. *)
-and end_with fx span continuation (binding : Core_ir.binding)
-    ~last_and_exact rest result build =
-  if last_and_exact then build continuation
+(* [end_with fx span continuation binding ~passes rest result build]:
+   [build exit] ends the open block with [binding], a decision or a call
+   built in place, whose result goes to [exit].  [exit] is
+   [continuation] when [binding] passes on its block's position;
+   otherwise it is a new block with the leaves [binding] defines, made
+   only if [build] reaches it, where [rest] follows. *)
+and end_with fx span continuation (binding : Core_ir.binding) ~passes rest
+    result build =
+  if passes then build continuation
   else
     let label = lazy (reserve fx) in
     build (Continue label);
@@ -193,17 +198,16 @@ and end_with fx span continuation (binding : Core_ir.binding)
         (start (Lazy.force label) binding.defined)
         span continuation rest result
 
-(* [loop fx block span exit func arguments]: [block] ends with the call of
-   the loop function [func] passing [arguments], built in place: a jump
-   to a new entry block with [func]'s parameters, where [func]'s body
-   follows, and [func]'s result goes to [exit]. *)
-and loop fx block span exit (func : Core_ir.func) arguments =
+(* [in_place fx block span exit func arguments]: [block] ends with the
+   first call reached of [func], a function with one continuation,
+   passing [arguments]: a jump to a new entry block with [func]'s
+   parameters, where [func]'s body follows, and [func]'s result goes to
+   [exit]. *)
+and in_place fx block span exit (func : Core_ir.func) arguments =
   let entry = reserve fx in
+  fx.entries <- Func_map.add func.name entry fx.entries;
   finish fx block span (Jump { target = entry; arguments });
-  bindings
-    { fx with inside = func.name :: fx.inside }
-    (start entry func.parameters) span
-    (Leave_loop { loop = func.name; entry; exit })
+  bindings fx (start entry func.parameters) span (Leave exit)
     func.body.bindings func.body.result
 
 (* [decision fx block span continuation joins tree]: [block] ends with the
@@ -257,7 +261,8 @@ and tree_terminator fx span labels (tree : Core_ir.tree) : Ssa_ir.terminator =
    otherwise a block of its own that ends with the tree. *)
 and subtree fx span labels parameters (tree : Core_ir.tree) =
   match tree with
-  | Jump { join; arguments } when gives_exactly parameters arguments ->
+  | Jump { join; arguments }
+    when One_continuation.gives_exactly parameters arguments ->
       labels.(join)
   | Jump _ | Switch _ ->
       let label = reserve fx in
@@ -496,9 +501,15 @@ let without_trivial blocks =
   let blocks = Array.of_list blocks in
   rewritten blocks (removals (edges blocks))
 
-let func self loops (func : Core_ir.func) : Ssa_ir.func =
+let func self in_place (func : Core_ir.func) : Ssa_ir.func =
   let fx =
-    { name = func.name; self; loops; inside = []; blocks = Dynarray.create () }
+    {
+      name = func.name;
+      self;
+      in_place;
+      entries = Func_map.empty;
+      blocks = Dynarray.create ();
+    }
   in
   let entry = start (reserve fx) func.parameters in
   bindings fx entry
@@ -515,12 +526,22 @@ let func self loops (func : Core_ir.func) : Ssa_ir.func =
 
 let program self checked : Ssa_ir.program =
   let program = Core_check.program checked in
-  let loops, functions =
-    List.partition (fun (func : Core_ir.func) -> func.loop) program.functions
+  let continuations = One_continuation.derive checked in
+  let verdict (func : Core_ir.func) =
+    One_continuation.verdict continuations func.name
   in
-  let loops =
+  let in_place =
     List.fold_left
-      (fun loops (loop : Core_ir.func) -> Func_map.add loop.name loop loops)
-      Func_map.empty loops
+      (fun in_place (func : Core_ir.func) ->
+        match verdict func with
+        | In_place -> Func_map.add func.name func in_place
+        | Own | Unreached -> in_place)
+      Func_map.empty program.functions
   in
-  { datatypes = program.datatypes; functions = List.map (func self loops) functions }
+  let own (func : Core_ir.func) =
+    match verdict func with Own -> true | In_place | Unreached -> false
+  in
+  {
+    datatypes = program.datatypes;
+    functions = List.map (func self in_place) (List.filter own program.functions);
+  }

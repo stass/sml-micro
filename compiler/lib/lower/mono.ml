@@ -263,6 +263,7 @@ type t = {
       (* in dependency order *)
   layout : Layout.t;  (* of the instances of [in_order] *)
   instances : instance list;  (* in work-list order *)
+  entries : instance list;  (* the entries' instances, in the order given *)
   values_made : value_instance list;  (* in order made *)
   supply : Core_name.supply;  (* the instances' names came from *)
   written : Write_back.t;  (* the program settled *)
@@ -277,6 +278,7 @@ let datatypes t = List.map snd t.in_order
 let layout t = t.layout
 
 let functions t = t.instances
+let entries t = t.entries
 
 let func instance = instance.func
 
@@ -1286,6 +1288,13 @@ let collect names written roots =
     in_order;
     layout = Layout.program (List.map snd in_order);
     instances = List.rev state.made_functions;
+    entries =
+      List.map
+        (fun var ->
+          Function_map.find
+            { Function_key.var; inside = None; arguments = [] }
+            state.function_table)
+        roots;
     values_made;
     supply = names;
     written;
