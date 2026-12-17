@@ -1,8 +1,11 @@
 item(id: :integer_bit_reinterpretation, title: "Integers: same-width signed and unsigned reinterpretation, and U*.fromInt on a negative", severity: :medium) {
   tag(name: :question).
   tag(name: :design).
-  asks(question: "U*.fromInt on a negative: (a) keep it checked (faults Overflow, like Base's of_int_exn) and add same-width fromBits and toBits reinterpretations (I16.fromBits : u16 -> i16, I16.toBits : i16 -> u16, likewise I8, Int, I64) plus a user-impact sentence in design 4 at the fromInt rule; or (b) make U*.fromInt wrap, as SML's Word.fromInt, MLton and OCaml do? Recommended: (a).").
   body(text: """
+    Owner answer, 17 December 2026: option (a). U*.fromInt stays checked (Overflow on a
+    negative); add same-width fromBits/toBits reinterpretations between each signed type and the
+    unsigned type of its width, and a user-impact sentence in design 4 at the fromInt rule.
+
     Problem: a negative signed value's bit pattern cannot be put into an unsigned type of the
     same width without arithmetic through i64, and reading a u16 register as i16 takes three
     conversions. Signed ADC and IMU values arriving as u16, CRC, hash and mask inputs, and

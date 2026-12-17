@@ -1,7 +1,12 @@
 item(id: :late_reply_after_timeout, title: "A reply that arrives after its request timed out lands in the mailbox", severity: :low) {
   tag(name: :question).
-  asks(question: "Late replies after a receiveBy timeout: (a) document the Basis pattern (request ids by convention, the program drops a stale reply) for 0.1, or (b) a one-shot cancelable reply registration like BEAM's alias, after which a send returns Closed and writes nothing? Recommended: (a) for 0.1, revisit with links.").
   body(text: """
+    Owner answer, 17 December 2026: do what Erlang does (option b). A one-shot reply
+    registration in the style of BEAM's alias (OTP 24 gen:call): the client creates a reply
+    target, sends its token with the request, and cancels it on timeout; a send to a canceled
+    target returns Closed and writes nothing, so a late reply never reaches the ring. Needs a
+    design 12 revision (and spec/mailbox) before code.
+
     Problem: request identifiers are by convention (design 12:18); when receiveBy gives up, the
     late reply still arrives, uses ring capacity, may make a later send fail with Full, and the
     program must recognize and drop it.

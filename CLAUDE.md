@@ -152,6 +152,9 @@ briefs, targeted tests).
   tests, reports, harnesses, tracker ([guide](docs/ruby-style.md)). Never
   on target. Release distribution carries generated sources -> building
   from it needs no Ruby.
+* **Standard ML** (SML '97 as SML/NJ reads it): only the SML/NJ
+  oracle's shim, classification, prelude (design 18); run by SML/NJ
+  under test, never built into anything or on target.
 * **DL specs** (`spec/`, Strata) + **TLA+** (`spec/tla/`), where
   principle 2 makes them simpler than code. Engines never run at app
   compile or on device.
@@ -165,8 +168,9 @@ briefs, targeted tests).
   Other language: stated reason + my OK first. Never port working code
   just to change language.
 
-Checkout build: clang >= 20, CMake, Ninja, OCaml + dune, Ruby; JVM +
-`tla2tools.jar` (`TLA_TOOLS_JAR`) for models. Firmware user w/ a release
+Checkout build: clang >= 20, CMake, Ninja, OCaml + dune, Ruby, SML/NJ
+>= 110.99.6 (Basis + evaluator oracle, design 18; subprocess only); JVM
++ `tla2tools.jar` (`TLA_TOOLS_JAR`) for models. Firmware user w/ a release
 distribution: clang >= 20 (RT) + their firmware's toolchain + released
 `smlmc`; never OCaml, Ruby, Java.
 

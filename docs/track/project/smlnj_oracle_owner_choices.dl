@@ -11,5 +11,5 @@ item(id: :smlnj_oracle_owner_choices, title: "The SML/NJ oracle needs Standard M
     formula smlnj 2026.3 on macOS (installed, probed), FreeBSD port lang/smlnj 110.99.6.1
     (amd64, i386; not probed); BSD-3-Clause. Linux packages for the CI hosts are unverified.
     """).
-  asks(question: "Two choices for the SML/NJ oracle of design 18. (a) Admit Standard ML (SML 97 as SML/NJ reads it) only for its shim, reference and prelude, run only by SML/NJ under test, never built into a product or run on a target? Recommended: yes; without exception, raise and handle the oracle cannot map SML exceptions to faults. (b) Add SML/NJ 110.99.6 or later to the checkout-build tools, so make gate fails with a diagnostic naming it when it is missing rather than skipping level 1? Recommended: yes, as the TLA+ tools are; a skip lets a gate pass without the Basis check.").
+  closed(as: :done, note: "Owner answered yes to both on 17 December 2026: Standard ML admitted for the oracle files only, and SML/NJ >= 110.99.6 added to the checkout-build tools in CLAUDE.md.").
 }
