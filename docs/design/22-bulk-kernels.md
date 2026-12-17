@@ -7,7 +7,7 @@
 - **The same bits and the same fuel everywhere.** A kernel gives its body's results and faults. Integer and fixed-point bodies are exact; float bodies round each operation once, with no fusion and no flush to zero, and reduce in one order that the body writes. A row's price is a figure of the table, which every implementation enabled on the reference board must fit, so no core, port or override changes a fuel count.
 - **Destination-passing, and one aliasing rule.** A kernel writes only into arrays its caller passes and allocates nothing. Destinations are whole mutable arrays and views are immutable sources, so two operands are different objects or the same one. Two sources may be the same object, and a destination may be the same array as a source, which gives the body's result; every other shared object is refused when the kernel starts.
 - **The scalar reference kernel is the only implementation until a measured override.** Every row has one in the portable runtime. The interface through which a port replaces a row, and the M55's MVE overrides (section 15), land with the first override that a measurement justifies; this section fixes their shape and their obligations now.
-- **CRC is the first row set.** Whether release 0.1 lands the family with the two `CRC` rows, or `CRC` as plain Basis code with the family after measurements, is the owner's open question (tracker `bulk_numeric_kernels`); the design is the same either way. The numeric rows and the `Dsp` structures follow after 0.1.
+- **CRC is the first row set, and the family's vertical slice in 0.1.** The two `CRC` rows land with the family: the instruction, the kernel run and the lowering are proven by them before release, and a release freezes only what they exercise ("What a release freezes"). The numeric rows and the `Dsp` structures follow after 0.1.
 
 ## Context and requirements
 
@@ -128,7 +128,7 @@ A body whose operands are all immutable, a CRC of a byte constant or a reduction
 
 ### Kernel sets and their order
 
-1. The two CRC rows, reflected and left-aligned: in 0.1 or as the family's first set after 0.1, by the owner's answer.
+1. The two CRC rows, reflected and left-aligned: in 0.1, as the family's vertical slice.
 2. Conversions with scale, from arrays and from little-endian views: how sampled data enters and leaves.
 3. Elementwise rows for the four structures.
 4. Reductions.
@@ -238,4 +238,3 @@ The least a bulk operation needs is one read of each source element and one writ
 - **Gains are unmeasured** (`bulk_kernel_speedup`).
 - **`MAXSTEP` and long filters.** If the measured price of a chunk that holds one `maxTaps` output exceeds `MAXSTEP`, the remedy is an output split across chunks, at the cost of a partial sum in the pending operation, or a revised profile; `maxTaps` stays.
 - **The Q15 element description** is assumed equal to `i16`'s; `spec/layout` decides it, and if it differs, the Q15 rows name their own.
-- **Owner question: when the family lands** (tracker `bulk_numeric_kernels`). One recommendation: 0.1 ships `CRC` as plain incremental Basis code, and the family follows after 0.1 once three measurements justify it: a CRC update over a loaned view, an in-place Q15 elementwise operation and an exact integer dot product, which together exercise views, mutation, aliasing, scalar results, wide accumulators, resumption and a real override. The other: the family lands in 0.1 with the CRC rows as its vertical slice, freezing only what CRC exercises, so the instruction, the pending operation's kind and the compiler's lowering are proven before release. Either way the numeric rows and the `Dsp` structures follow after 0.1.
