@@ -51,6 +51,8 @@ let commutative (opcode : Isa.opcode) =
       true
   | Opcode_fsub | Opcode_fdiv | Opcode_fsqrt | Opcode_flt | Opcode_fle
   | Opcode_fsub64 | Opcode_fdiv64 | Opcode_fsqrt64 | Opcode_flt64 | Opcode_fle64
+  | Opcode_f2d | Opcode_d2f | Opcode_i2f | Opcode_i2d | Opcode_l2f | Opcode_l2d
+  | Opcode_ul2f | Opcode_ul2d
   | Opcode_nop | Opcode_li | Opcode_mov | Opcode_sub | Opcode_jnz | Opcode_jmp
   | Opcode_halt | Opcode_yield | Opcode_enter | Opcode_leave | Opcode_get8
   | Opcode_shr | Opcode_subo | Opcode_quot | Opcode_rem | Opcode_div | Opcode_mod

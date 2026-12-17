@@ -407,6 +407,46 @@ let isa_vector_case line =
   | "FSQRT", [ "-"; _; _ ] -> None
   | _ -> Alcotest.failf "%s: not a vector: %s" isa_vectors_file line
 
+(* The exact integer an i64's bits hold. *)
+let of_i64 bits =
+  if Int64.compare bits 0L >= 0 then Exact.of_unsigned_int64 bits
+  else Exact.negate (Exact.of_unsigned_int64 (Int64.neg bits))
+
+(* The conversions into a float, each by the evaluator's operation for
+   it (Eval's Float_convert and Integer_to_float): B's bits, read at the
+   source's width, to A's pattern. *)
+let isa_conversion : string -> (Int64.t -> Float_pattern.t) option =
+  let of_i32 bits = of_i64 (Int64.of_int32 (Int64.to_int32 bits)) in
+  function
+  | "F2D" ->
+      Some (fun b -> Float_arithmetic.convert ~from:F32 ~into:F64 (pattern F32 b))
+  | "D2F" ->
+      Some (fun b -> Float_arithmetic.convert ~from:F64 ~into:F32 (pattern F64 b))
+  | "I2F" -> Some (fun b -> Float_rounding.of_integer F32 (of_i32 b))
+  | "I2D" -> Some (fun b -> Float_rounding.of_integer F64 (of_i32 b))
+  | "L2F" -> Some (fun b -> Float_rounding.of_integer F32 (of_i64 b))
+  | "L2D" -> Some (fun b -> Float_rounding.of_integer F64 (of_i64 b))
+  | "UL2F" ->
+      Some (fun b -> Float_rounding.of_integer F32 (Exact.of_unsigned_int64 b))
+  | "UL2D" ->
+      Some (fun b -> Float_rounding.of_integer F64 (Exact.of_unsigned_int64 b))
+  | _ -> None
+
+let isa_conversion_case line =
+  match String.split_on_char ' ' line with
+  | [ mnemonic; "-"; b; expected ] ->
+      Option.map
+        (fun convert ->
+          Alcotest.test_case line `Quick (fun () ->
+              Alcotest.(check string)
+                line
+                (Printf.sprintf "%LX" (Int64.of_string ("0x" ^ expected)))
+                (Printf.sprintf
+                   "%LX"
+                   (Float_pattern.bits (convert (Int64.of_string ("0x" ^ b)))))))
+        (isa_conversion mnemonic)
+  | _ -> None
+
 let isa_vectors () =
   In_channel.with_open_text isa_vectors_file In_channel.input_all
   |> String.split_on_char '\n'
@@ -415,7 +455,10 @@ let isa_vectors () =
          |> List.filter (( <> ) "")
          |> String.concat " ")
   |> List.filter (fun line -> line <> "" && line.[0] <> '#')
-  |> List.filter_map isa_vector_case
+  |> List.filter_map (fun line ->
+         match isa_conversion_case line with
+         | Some case -> Some case
+         | None -> isa_vector_case line)
 
 let () =
   Alcotest.run

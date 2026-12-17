@@ -31,12 +31,18 @@ item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point famil
     spec/isa holds the arithmetic and comparison rows (80-8F), their forms and spans
     (write_pair for a real square root), provisional prices, the canonical NaNs as the constants
     canonical_nan_f32 and canonical_nan_real_high (a word each: OCaml's int holds no
-    7ff8000000000000), the frame samples, and the vectors. Still to add (M4.12b to M4.12d): the
-    conversion and rounding rows with mixed spans and their Overflow, the overlap cases for
-    conversions that change width, and Float_arithmetic.canonical_nan read from the generated
-    table. Also missing, found in the review of M4.12a: a case pinning that a pair step reads
+    7ff8000000000000), the frame samples, and the vectors. The conversions
+    into a float (90-97, M4.12b) have their rows with mixed spans (conversion_words), results
+    computed by one rounding rule, and frame samples; Float_arithmetic.canonical_nan reads the
+    generated table. Still to add: the conversions to integers with their Overflow (M4.12c),
+    rounding to an integral value (M4.12d), and the overlap cases for conversions that change
+    width (F2D r1,r0 writes the slot after the one it reads; D2F r0,r1 reads the pair it
+    writes into), which the C steps (B read into a local) and the run hold by construction. Also missing, found in the review of M4.12a: a case pinning that a pair step reads
     before it writes when A and B overlap in part (FADD64 r1,r0; FSQRT64 r1,r0; FLT64 r1,r0),
     which the C steps (operands read into locals) and the run (state before the step) hold by
-    construction but no case shows.
+    construction but no case shows. Found in the review of M4.12b: float_conversion's from
+    column is an open symbol (a misspelled source is caught only because it gets no
+    conversion_words, so float_row_unlike_its_operation fires); a closed relation of the
+    sources (the float formats and integer_source) should type it.
     """).
 }

@@ -72,6 +72,7 @@
 #error "steps.h is the interpreter's own header; only interp.c includes it"
 #endif
 
+#include <float.h>
 #include <stdbool.h>
 #include <stdckdint.h>
 #include <stddef.h>
@@ -1427,6 +1428,166 @@ meaning_flt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_fle64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	r->slots[o->a] = f64_at(r->slots, o->a) <= f64_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * Conversions into a float.  Between the formats and from an i32, C's
+ * conversion is IEEE 754's on these binary formats, rounded once in the
+ * port's round-to-nearest environment (design section 14), as the
+ * arithmetic is; a NaN from F2D or D2F is made canonical like any result,
+ * and a conversion from an i32 gives no NaN, so its pattern is stored as
+ * it is.  From a 64-bit integer the result is the runtime's own integer
+ * routine below, never a C conversion: a 32-bit core calls a helper for
+ * that, and 32-bit x86 uses the x87, whose precision control rounds twice
+ * (design section 9).  B is read into a local before A is written.
+ */
+
+/* The number of significant bits of n: 0 for 0, else 1 to 64. */
+[[gnu::always_inline]] static inline unsigned
+bit_length(uint64_t n)
+{
+	unsigned length;
+
+	length = 0;
+	for (unsigned step = 32; step != 0; step >>= 1) {
+		if ((n >> step) != 0) {
+			n >>= step;
+			length += step;
+		}
+	}
+	return (length + (unsigned)n);
+}
+
+/*
+ * The pattern of the integer of sign negative and magnitude n, rounded
+ * once, to nearest with ties to even, into the binary format whose
+ * significand has p bits (implicit bit included), whose exponent bias is
+ * bias and whose pattern has width bits.  The kept bits t (p of them)
+ * round up when the dropped remainder is above half the weight of t's
+ * last bit, and at exactly half when t is odd.  The pattern is then
+ * below, the biased exponent of n's leading bit less one, shifted above
+ * the fraction bits, plus t: t's own leading bit adds the one back, so a
+ * carry out of t steps the exponent.  n is below 2^64, far inside either
+ * format's range, so the result is never subnormal or infinite.  0 is
+ * +0.
+ */
+[[gnu::always_inline]] static inline uint64_t
+float_of_integer(bool negative, uint64_t n, unsigned p, unsigned bias,
+    unsigned width)
+{
+	unsigned length, drop, below;
+	uint64_t t, rest, half;
+
+	if (n == 0)
+		return (0);
+	length = bit_length(n);
+	if (length <= p)
+		t = n << (p - length);
+	else {
+		drop = length - p;
+		t = n >> drop;
+		rest = n & ((UINT64_C(1) << drop) - 1u);
+		half = UINT64_C(1) << (drop - 1u);
+		t += rest > half || (rest == half && (t & 1u) != 0);
+	}
+	below = bias + length - 2u;
+	return (((uint64_t)negative << (width - 1u)) +
+	    ((uint64_t)below << (p - 1u)) + t);
+}
+
+static_assert(FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128 &&
+    DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
+    "float steps: f32 and real are binary32 and binary64");
+
+/* float_of_integer into f32 and into real. */
+[[gnu::always_inline]] static inline uint32_t
+f32_of_integer(bool negative, uint64_t n)
+{
+	return ((uint32_t)float_of_integer(negative, n, FLT_MANT_DIG,
+	    FLT_MAX_EXP - 1, 32));
+}
+
+[[gnu::always_inline]] static inline uint64_t
+f64_of_integer(bool negative, uint64_t n)
+{
+	return (float_of_integer(negative, n, DBL_MANT_DIG, DBL_MAX_EXP - 1,
+	    64));
+}
+
+/* The magnitude of the i64 v, which is negative if v > INT64_MAX. */
+[[gnu::always_inline]] static inline uint64_t
+i64_magnitude(uint64_t v)
+{
+	return (v > INT64_MAX ? 0u - v : v);
+}
+
+/* F2D A,B: the pair A becomes the f32 B as a real, exactly. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, (double)f32_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* D2F A,B: A becomes the real in the pair B rounded once to f32. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, (float)f64_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* I2F, I2D A,B: A becomes the i32 B, rounded once to f32 or exact. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_i2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = ((smlm_f32_t){
+	    .value = (float)signed_word(r->slots[o->b]) }).bits;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_i2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, ((smlm_f64_t){
+	    .value = (double)signed_word(r->slots[o->b]) }).bits);
+	return (SMLM_STEP_GO_ON);
+}
+
+/* L2F, L2D A,B: A becomes the i64 in the pair B rounded once. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_l2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t v;
+
+	v = pair_at(r->slots, o->b);
+	r->slots[o->a] = f32_of_integer(v > INT64_MAX, i64_magnitude(v));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_l2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t v;
+
+	v = pair_at(r->slots, o->b);
+	set_pair(r->slots, o->a, f64_of_integer(v > INT64_MAX, i64_magnitude(v)));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* UL2F, UL2D A,B: A becomes the u64 in the pair B rounded once. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ul2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f32_of_integer(false, pair_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ul2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, f64_of_integer(false, pair_at(r->slots, o->b)));
 	return (SMLM_STEP_GO_ON);
 }
 

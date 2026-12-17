@@ -16,8 +16,8 @@
     other format, which typing never admits, is an internal error. *)
 
 (** [canonical_nan format] is the NaN every arithmetic step of [format]
-    gives: quiet, positive, no payload; [7FC00000] for [F32] and
-    [7FF8000000000000] for [F64]. *)
+    gives: quiet, positive, no payload; the patterns [spec/isa] states,
+    read from the generated table [Isa]. *)
 val canonical_nan : Float_pattern.format -> Float_pattern.t
 
 (** [arithmetic format operation a b] is [a + b], [a - b], [a * b] or

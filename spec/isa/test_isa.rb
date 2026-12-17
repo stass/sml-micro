@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, 0x70, *0x80..0x8F, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, 0x70, *0x80..0x97, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -125,7 +125,7 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -938,9 +938,8 @@ class TestIsa < Minitest::Test
   # spec/isa's rules from the case that float_vectors.rb lays out, end with
   # each expected pattern.
   def test_float_vectors
-    rows = model.rows(:opcode)
     m = model("float_vectors")
-    FloatVectors.functions(rows).each_with_index do |f, i|
+    FloatVectors.functions(model).each_with_index do |f, i|
       assert_equal FloatVectors.slots(f), last_slots(m, :"float_vectors_#{i}"), "float_vectors_#{i}"
     end
   end
@@ -949,16 +948,30 @@ class TestIsa < Minitest::Test
   # of value (-0 below +0, -1 below -2). The seeded key is the pattern v
   # itself: "0 * s * w" adds nothing and leaves s and w in the rule.
   def test_float_vectors_seeded
-    rows = model.rows(:opcode)
     rules = patched("key: (1 - 2 * s) * band(v, shl(1, w - 1) - 1)" => "key: v + 0 * s * w")
     m = db("float_vectors", rules:).check!
-    ends = FloatVectors.functions(rows).each_index.map { last_slots(m, :"float_vectors_#{_1}") }
-    refute_equal FloatVectors.functions(rows).map { FloatVectors.slots(_1) }, ends
+    ends = FloatVectors.functions(model).each_index.map { last_slots(m, :"float_vectors_#{_1}") }
+    refute_equal FloatVectors.functions(model).map { FloatVectors.slots(_1) }, ends
+  end
+
+  # Seeded failures of the conversions' one rounding, each caught by the
+  # vectors: a tie rounded away from zero (2^24 + 1 to f32 gives 4b800001),
+  # and a subnormal quantum one bit too coarse (2^-149 to f32 gives
+  # 00800000, the least normal). "0 * t" leaves t in the rule.
+  def test_float_conversions_seeded
+    expected = FloatVectors.functions(model).map { FloatVectors.slots(_1) }
+    [{ "t: t, u: band(t, 1)) if" => "t: t, u: 1 + 0 * t) if" },
+     { "d: max(l - p, 2 - q - p - e)) if" => "d: max(l - p, 3 - q - p - e)) if" }].each do |seed|
+      m = db("float_vectors", rules: patched(seed)).check!
+      ends = expected.each_index.map { last_slots(m, :"float_vectors_#{_1}") }
+      refute_equal expected, ends, seed.keys.first
+    end
   end
 
   # The float rules, each fired by one broken fact: a canonical NaN with a
-  # payload, a real square root whose A is read as well as written, and a
-  # vector whose NaN result keeps its operand's payload.
+  # payload, a real square root whose A is read as well as written, a
+  # conversion from a real that reads one word of it, and a vector whose
+  # NaN result keeps its operand's payload.
   def test_float_rules
     rules = patched("constant(name: :canonical_nan_f32, value: 0x7FC00000)" =>
                     "constant(name: :canonical_nan_f32, value: 0x7FC00001)")
@@ -966,19 +979,22 @@ class TestIsa < Minitest::Test
     row = 'mnemonic: "FSQRT64", trailing: :none, a: :write_pair,'
     rules = patched(row => row.sub(":write_pair", ":update_pair"))
     assert_equal [%i[violation float_row_unlike_its_operation]], kinds(db(rules:))
+    row = 'mnemonic: "D2F",     trailing: :none, a: :write, b: :read_pair,'
+    rules = patched(row => row.sub(":read_pair", ":read"))
+    assert_equal [%i[violation float_row_unlike_its_operation]], kinds(db(rules:))
     payload = "float_result(mnemonic: \"FADD\", x: 0x7FC00042, y: 0x0, value: 0x7FC00042)."
     assert_equal [%i[violation float_nan_not_canonical]], kinds(db.with(text: payload))
   end
 
   # Design 9 "Floating point": real operands at 252 and 254 in a frame of
   # 256 slots are admitted and run; a pair moved to 255, as A of a sum, a
-  # comparison or a square root, or as B, is refused by slot_out_of_frame
-  # alone.
+  # comparison, a square root or a conversion to a real, or as B of a sum or
+  # of a conversion from an i64, is refused by slot_out_of_frame alone.
   def test_float_frame
     m = model("float_frame")
     assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
     { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 2,
-      float_frame_sqrt_255: 4 }.each do |name, pc|
+      float_frame_sqrt_255: 4, float_frame_widen_255: 8, float_frame_narrow_255: 10 }.each do |name, pc|
       assert_refused(sample(name), :float_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
     end
   end

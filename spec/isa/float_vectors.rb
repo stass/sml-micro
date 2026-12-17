@@ -5,38 +5,57 @@
 # laid out here and never written to a file: IsaSamples.database gives the
 # case float_vectors this text. Each function of the case loads the
 # distinct operand patterns of its vectors into slots from slot 0, then
-# computes each vector into slots of its own: an f32 result in one slot, a
-# real result in two, a real comparison's 0 or 1 in the first of two slots
-# whose second keeps the high word of A. A binary step's A is first a copy of
-# its first operand. The case also states the result of each arithmetic
-# vector as a float_result fact, by which spec/isa runs the step (isa.dl
-# says why). The functions are filled in file order while their fuel
-# stays within FUEL. test_isa.rb checks that spec/isa's run of the case ends
-# with the expected slots.
+# computes each vector into slots of its own, as many as A spans: an f32
+# result in one slot, a real result in two, a real comparison's 0 or 1 in
+# the first of two slots whose second keeps the high word of A. A binary
+# step's A is first a copy of its first operand; a step of one operand (a
+# square root, a conversion) reads B alone. Each operand takes the slots of
+# its role's span, so a conversion reads B at its source's width. The case
+# also states the result of each arithmetic vector as a float_result fact,
+# by which spec/isa runs the step (isa.dl says why); a comparison or a
+# conversion is computed by the rules and gets none. The functions are
+# filled in file order while their fuel stays within FUEL, and grouped
+# PROGRAM_FUNCTIONS to a program: process i runs function i mod 16 of
+# program i / 16. test_isa.rb
+# checks that spec/isa's run of the case ends with the expected slots.
 module FloatVectors
   module_function
 
   FILE = File.join(__dir__, "float_vectors.txt")
 
-  # mnemonic, A's pattern (nil for a square root), B's, the result.
-  Vector = Data.define(:mnemonic, :a, :b, :result) do
-    def words = mnemonic.end_with?("64") ? 2 : 1
+  # mnemonic, A's pattern (nil for a step of one operand), B's, the result;
+  # the slots A and B span; whether the result is a 0 or 1 (compares) and
+  # whether spec/isa takes it from a float_result fact (stated).
+  Vector = Data.define(:mnemonic, :a, :b, :result, :a_words, :b_words, :compares, :stated) do
     def unary? = a.nil?
-    def compares? = mnemonic.match?(/\AF(EQ|LT|LE)/)
   end
 
   # An operand a function loads: its pattern and the slots it takes (1 for
-  # an f32, 2 for a real).
+  # an f32 or an i32, 2 for a real or a 64-bit integer).
   Operand = Data.define(:pattern, :words)
 
   # The most fuel one function's run may take. Any bound works; a small one
   # keeps each run, and the report of a failing one, a few dozen steps.
   FUEL = 60
 
-  def vectors
+  # The most functions one program holds, so that each program stays an
+  # image the runtime's fuzz target takes whole as a seed
+  # (runtime/test/fuzz_admission.h: its function table and code bounds).
+  PROGRAM_FUNCTIONS = 16
+
+  # The vectors, each with its spans and kind from model, the checked model
+  # of spec/isa's rules: an operand's span is the larger of the words its
+  # role reads and writes (9 "Operand forms").
+  def vectors(model)
+    role = model.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes].max] }
+    rows = model.rows(:opcode).to_h { [_1.mnemonic, _1] }
+    compares = model.rows(:float_operation).select { _1.compares == 1 }.map(&:name)
+    ops = model.rows(:float_op).to_h { [_1.mnemonic, compares.include?(_1.operation)] }
     File.readlines(FILE, chomp: true).reject { _1.strip.empty? || _1.start_with?("#") }.map do |line|
       name, a, b, result = line.split
-      Vector.new(name, a == "-" ? nil : Integer(a, 16), Integer(b, 16), Integer(result, 16))
+      row = rows.fetch(name)
+      Vector.new(name, a == "-" ? nil : Integer(a, 16), Integer(b, 16), Integer(result, 16),
+                 role.fetch(row.a), role.fetch(row.b), ops[name] == true, ops[name] == false)
     end
   end
 
@@ -44,10 +63,10 @@ module FloatVectors
   Function = Data.define(:operands, :vectors) do
     # The fuel of its run, priced by cost (the opcode table's price of each
     # mnemonic): LI and LIH per operand word, then per vector a MOV per word
-    # of A unless it is a square root, and the step itself; then HALT.
+    # of A unless it reads B alone, and the step itself; then HALT.
     def fuel(cost)
       loads = operands.sum { (cost.fetch("LI") + cost.fetch("LIH")) * _1.words }
-      steps = vectors.sum { |v| cost.fetch(v.mnemonic) + (v.unary? ? 0 : cost.fetch("MOV") * v.words) }
+      steps = vectors.sum { |v| cost.fetch(v.mnemonic) + (v.unary? ? 0 : cost.fetch("MOV") * v.a_words) }
       loads + steps + cost.fetch("HALT")
     end
 
@@ -55,11 +74,11 @@ module FloatVectors
     def first_result = operands.sum(&:words)
   end
 
-  # The functions of the case, by the opcode table's rows (number and cost
-  # of each mnemonic).
-  def functions(rows)
-    cost = rows.to_h { [_1.mnemonic, _1.cost] }
-    vectors.each_with_object([]) do |v, fs|
+  # The functions of the case, laid out by model (the opcode table's number
+  # and cost of each mnemonic).
+  def functions(model)
+    cost = model.rows(:opcode).to_h { [_1.mnemonic, _1.cost] }
+    vectors(model).each_with_object([]) do |v, fs|
       grown = add(fs.last, v) if fs.last
       if grown && grown.fuel(cost) <= FUEL
         fs[-1] = grown
@@ -71,7 +90,8 @@ module FloatVectors
 
   def add(f, v)
     operands = f.operands.dup
-    [v.a, v.b].compact.map { Operand.new(_1, v.words) }.each { operands << _1 unless operands.include?(_1) }
+    loads = [v.a && Operand.new(v.a, v.a_words), Operand.new(v.b, v.b_words)].compact
+    loads.each { operands << _1 unless operands.include?(_1) }
     Function.new(operands, f.vectors + [v])
   end
 
@@ -79,7 +99,7 @@ module FloatVectors
   def slots(f)
     loaded = f.operands.flat_map { words(_1.pattern, _1.words) }
     loaded + f.vectors.flat_map do |v|
-      next words(v.result, v.words) unless v.compares? && v.words == 2
+      next words(v.result, v.a_words) unless v.compares && v.a_words == 2
 
       [v.result, words(v.a, 2)[1]]
     end
@@ -92,24 +112,25 @@ module FloatVectors
   # steps, and its constant wide_prefix makes the prefix of an operand
   # above 15.
   def case_text(model)
-    rows = model.rows(:opcode)
-    number = rows.to_h { [_1.mnemonic, _1.number] }
+    number = model.rows(:opcode).to_h { [_1.mnemonic, _1.number] }
     prefix = model.rows(:constant).find { _1.name == :wide_prefix }.value
     head = <<~DL
       # Design 9 "Floating point", the float vectors (spec/isa/float_vectors.txt),
       # laid out by spec/isa/float_vectors.rb, whose header says how.
-      program(id: :float_vectors, role: :test) {
     DL
-    fs = functions(rows)
-    fns = fs.each_with_index.map { |f, i| function_text(f, i, number, prefix) }
-    procs = fs.each_index.map do
-      "process(id: :float_vectors_#{_1}, prog: :float_vectors, entry: #{_1}, scratch: 0).\n"
+    programs = functions(model).each_slice(PROGRAM_FUNCTIONS).each_with_index.map do |fs, k|
+      fns = fs.each_with_index.map { |f, i| function_text(f, i, number, prefix) }
+      "program(id: :float_vectors_p#{k}, role: :test) {\n#{fns.join}}\n"
     end
-    results = vectors.reject(&:compares?).map do |v|
+    procs = functions(model).each_index.map do
+      format("process(id: :float_vectors_%d, prog: :float_vectors_p%d, entry: %d, scratch: 0).\n",
+             _1, _1 / PROGRAM_FUNCTIONS, _1 % PROGRAM_FUNCTIONS)
+    end
+    results = vectors(model).select(&:stated).map do |v|
       format("float_result(mnemonic: %s, x: 0x%X, y: 0x%X, value: 0x%X).\n",
              v.mnemonic.inspect, v.a || v.b, v.b, v.result)
     end
-    "#{head}#{fns.join}}\n#{procs.join}#{results.uniq.join}"
+    "#{head}#{programs.join}#{procs.join}#{results.uniq.join}"
   end
 
   def function_text(f, id, number, prefix)
@@ -124,13 +145,13 @@ module FloatVectors
     end
     at = f.first_result
     f.vectors.each do |v|
-      b = f.slot_of(Operand.new(v.b, v.words))
+      b = f.slot_of(Operand.new(v.b, v.b_words))
       unless v.unary?
-        a = f.slot_of(Operand.new(v.a, v.words))
-        v.words.times { units.concat(unit.("MOV", at + _1, a + _1)) }
+        a = f.slot_of(Operand.new(v.a, v.a_words))
+        v.a_words.times { units.concat(unit.("MOV", at + _1, a + _1)) }
       end
       units.concat(unit.(v.mnemonic, at, b))
-      at += v.words
+      at += v.a_words
     end
     units.concat(unit.("HALT", 0, 0))
     lines = units.each_with_index.map do |(value, note), i|

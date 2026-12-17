@@ -13,7 +13,8 @@ item(id: :fuzz_seeds_every_process, title: "Fuzz seeds run only function 0, so m
     cap rose to 252 bytes (63 functions) for the 36 functions of pairs; an entry byte
     (recommended: one seed per process, each run from its own entry) is about forty lines in
     fuzz_admission.c and the seed writer. The float cases have the shape too: function 0 of
-    float_vectors holds FADD alone and float_frame adds FADD64, FLT64 and FSQRT64, so the other
-    twelve float opcodes start no seed (review of M4.12a).
+    float_vectors is laid out in programs of 16 functions (float_vectors.rb), so the function 0
+    of each program starts a seed, and float_frame adds FADD64, FLT64, FSQRT64, I2D and L2F;
+    the float opcodes that no function 0 holds start no seed (review of M4.12a).
     """).
 }

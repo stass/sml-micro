@@ -9,4 +9,4 @@
 (library
  (name scalar)
  (wrapped false)
- (libraries syntax typing exact))
+ (libraries syntax typing exact tables))

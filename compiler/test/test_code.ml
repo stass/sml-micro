@@ -118,6 +118,17 @@ let wide_programs () =
        FLT64 r10,r12\nHALT r0\n"
     ~units:
       [ 0x8001; 0x8423; 0x8745; 0xFFFF; 0x88EC; 0x8C68; 0x8EAC; 0x0700 ];
+  (* The conversions into a float: A at its format's width, B at its
+     source's, a real result into a pair at 16 from a u64 pair at 254
+     under a prefix. *)
+  check_program
+    ~name:"float conversions"
+    ~text:
+      "F2D r0,r2\nD2F r4,r0\nI2F r5,r6\nI2D r6,r5\nL2F r8,r10\n\
+       UL2D r16,r254\nUL2F r12,r14\nL2D r14,r12\nHALT r0\n"
+    ~units:
+      [ 0x9002; 0x9140; 0x9256; 0x9365; 0x948A; 0xFF1F; 0x970E; 0x96CE;
+        0x95EC; 0x0700 ];
   (* Returns: three words from slot 1, thirteen from slot 16 under a
      prefix, and none, whose A is then 0. *)
   check_program

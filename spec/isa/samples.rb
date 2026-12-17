@@ -90,6 +90,8 @@ module IsaSamples
     float_frame_b_255: ["float_frame", :float_frame, [[:recode, 1, 0x88EF]]],
     float_frame_compare_255: ["float_frame", :float_frame, [[:recode, 3, 0x8EFE]]],
     float_frame_sqrt_255: ["float_frame", :float_frame, [[:recode, 5, 0x8CFC]]],
+    float_frame_widen_255: ["float_frame", :float_frame, [[:recode, 9, 0x93FF]]],
+    float_frame_narrow_255: ["float_frame", :float_frame, [[:recode, 11, 0x94FF]]],
     # Design 9 "Call and return", "Operands and prices", on the program ret:
     # RET r15,14 in function 2, whose last slot is 15, a count one above its
     # top whose span from A would also leave the frame (only the count is

@@ -290,6 +290,18 @@ opcode(number: 0x8C, mnemonic: "FSQRT64", trailing: :none, a: :write_pair, b: :r
 opcode(number: 0x8D, mnemonic: "FEQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x8E, mnemonic: "FLT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x8F, mnemonic: "FLE64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# The conversions into a float, A <- B, named as Arm's run-time ABI and the
+# JVM name them, source then result: F an f32, D a real, I an i32, L an
+# i64, UL a u64. A is written at its format's width and B read at its
+# source's (float_conversion below); every one rounds once and commits.
+opcode(number: 0x90, mnemonic: "F2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x91, mnemonic: "D2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x92, mnemonic: "I2F",     trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x93, mnemonic: "I2D",     trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x94, mnemonic: "L2F",     trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x95, mnemonic: "L2D",     trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x96, mnemonic: "UL2F",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x97, mnemonic: "UL2D",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
@@ -1543,13 +1555,14 @@ fit(proc: x, spent: sp, mnemonic: "FITU64", value: u, lo: 0, hi: shl(1, n) - 1) 
 # that remain. A comparison is computed here: by value, a NaN operand
 # unordered. An arithmetic step's result is IEEE 754's, rounded once to
 # nearest with ties to even, subnormals kept, every NaN result the
-# canonical NaN of its format. Strata's integers stay below 2^64, short of
-# a real product, quotient or root (106 bits and more), and this
-# specification computes no arithmetic result, not even those that would
-# fit: it states them as facts (float_result), the hand-worked vectors of
-# float_vectors.txt, and runs a step only on operands that a fact covers.
-# It checks of each fact what it can: a NaN result is the canonical NaN
-# (spec/isa/README.md, Findings).
+# canonical NaN of its format. A conversion into a float is computed here
+# too, by one rounding (float_rounded, below). Strata's integers stay below
+# 2^64, short of a real product, quotient or root (106 bits and more), and
+# this specification computes no result of add, sub, mul, div or sqrt, not
+# even those that would fit: it states them as facts (float_result), the
+# hand-worked vectors of float_vectors.txt, and runs such a step only on
+# operands that a fact covers. It checks of each fact what it can: a NaN
+# result is the canonical NaN (spec/isa/README.md, Findings 31 and 33).
 # ---------------------------------------------------------------------------
 
 relation float_format(name: symbol, bits: integer, precision: integer, emax: integer)
@@ -1727,6 +1740,139 @@ ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
 ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   float_step(proc: p, spent: sp, a: a, format: :f64, operation: o), float_operation(name: o, compares: 0),
   float_out(proc: p, spent: sp, value: v), word_bits(modulus: m).
+
+# Conversions into a float (design 9 "Floating point"; section 4
+# "Conversions are explicit"): A <- B, B a float of the other format or an
+# integer, A the float it rounds to once, to nearest with ties to even. A
+# NaN becomes the canonical NaN of A's format and an infinity stays one;
+# nothing faults. These results are computed here: every operand and every
+# pattern fits Strata's integers, and one rounding serves them all.
+relation integer_source(name: symbol, words: 1..2, signed: 0..1) lone per name.
+integer_source(name: :i32, words: 1, signed: 1).
+integer_source(name: :i64, words: 2, signed: 1).
+integer_source(name: :u64, words: 2, signed: 0).
+relation float_conversion(mnemonic: opcode, from: symbol, into: float_format) lone per mnemonic.
+float_conversion(mnemonic: "F2D",  from: :f32, into: :f64).
+float_conversion(mnemonic: "D2F",  from: :f64, into: :f32).
+float_conversion(mnemonic: "I2F",  from: :i32, into: :f32).
+float_conversion(mnemonic: "I2D",  from: :i32, into: :f64).
+float_conversion(mnemonic: "L2F",  from: :i64, into: :f32).
+float_conversion(mnemonic: "L2D",  from: :i64, into: :f64).
+float_conversion(mnemonic: "UL2F", from: :u64, into: :f32).
+float_conversion(mnemonic: "UL2D", from: :u64, into: :f64).
+
+# The words of each side: a float's from its width, an integer's stated. A
+# conversion's row writes A at its format's width and reads B at its
+# source's, so the run reads and admission checks the spans the step has;
+# a source of no known type has no row.
+relation conversion_words(mnemonic: opcode, from: integer, into: integer) lone per mnemonic.
+conversion_words(mnemonic: m, from: i, into: j) if
+  float_conversion(mnemonic: m, from: s, into: f), float_format(name: s, bits: v),
+  float_format(name: f, bits: w), constant(name: :slot_bits, value: k), i = v / k, j = w / k.
+conversion_words(mnemonic: m, from: i, into: j) if
+  float_conversion(mnemonic: m, from: s, into: f), integer_source(name: s, words: i),
+  float_format(name: f, bits: w), constant(name: :slot_bits, value: k), j = w / k.
+float_row(mnemonic: m) if
+  conversion_words(mnemonic: m, from: i, into: j), opcode(mnemonic: m, a: ra, b: rb),
+  operand(name: ra, reads: 0, writes: j, immediate: 0, counted: 0),
+  operand(name: rb, reads: i, writes: 0, immediate: 0, counted: 0).
+
+# The value a conversion's B holds: a float's pattern, or the integer, its
+# sign s and magnitude n apart.
+relation conversion_from(proc: process, spent: integer, a: integer, b: integer, from: symbol,
+                         into: float_format, pattern: integer) lone per (proc, spent).
+conversion_from(proc: x, spent: sp, a: a, b: b, from: s, into: f, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), float_conversion(mnemonic: name, from: s, into: f),
+  conversion_words(mnemonic: name, from: 1), read_slot(proc: x, spent: sp, slot: b),
+  slot(proc: x, spent: sp, slot: b, value: v).
+conversion_from(proc: x, spent: sp, a: a, b: b, from: s, into: f, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), float_conversion(mnemonic: name, from: s, into: f),
+  conversion_words(mnemonic: name, from: 2), pair(proc: x, spent: sp, slot: b, value: v).
+float_operand(format: f, pattern: v) if conversion_from(from: f, pattern: v), float_format(name: f).
+relation conversion_number(proc: process, spent: integer, sign: 0..1, n: integer, e: integer)
+  lone per (proc, spent).
+conversion_number(proc: x, spent: sp, sign: s, n: n, e: e) if
+  conversion_from(proc: x, spent: sp, from: f, pattern: v),
+  float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: n, e: e).
+conversion_number(proc: x, spent: sp, sign: 0, n: v, e: 0) if
+  conversion_from(proc: x, spent: sp, from: s, pattern: v), integer_source(name: s, signed: 0).
+relation signed_source(proc: process, spent: integer, value: integer) lone per (proc, spent).
+signed_source(proc: x, spent: sp, value: t) if
+  conversion_from(proc: x, spent: sp, b: b, from: s), integer_source(name: s, words: 1, signed: 1),
+  signed(proc: x, spent: sp, slot: b, value: t).
+signed_source(proc: x, spent: sp, value: t) if
+  conversion_from(proc: x, spent: sp, b: b, from: s), integer_source(name: s, words: 2, signed: 1),
+  pair(proc: x, spent: sp, slot: b, signed: t).
+conversion_number(proc: x, spent: sp, sign: 0, n: t, e: 0) if
+  signed_source(proc: x, spent: sp, value: t), t >= 0.
+conversion_number(proc: x, spent: sp, sign: 1, n: 0 - t, e: 0) if
+  signed_source(proc: x, spent: sp, value: t), t < 0.
+
+# One rounding, IEEE 754's to nearest with ties to even: the number
+# (-1)^s * n * 2^e (n below 2^64) into format f. L is n's bit length; the
+# quantum is 2^(e + d), d the larger of L - p (p bits kept) and the shift
+# that brings e to the least exponent of a subnormal's last bit, 2 - q - p.
+# The kept bits t round up (u = 1) above half the quantum, and at half
+# when t is odd. The pattern is then shl(e + d + p + q - 2, p - 1) + t + u:
+# for a normal t its biased exponent above its fraction, for a subnormal
+# the bits alone, and a carry out of t steps the exponent, as it should,
+# into the next binade or onto the infinity, the pattern no magnitude
+# passes.
+relation float_rounding(format: float_format, sign: 0..1, n: integer, e: integer).
+float_rounding(format: f, sign: s, n: n, e: e) if
+  conversion_from(proc: x, spent: sp, into: f), conversion_number(proc: x, spent: sp, sign: s, n: n, e: e).
+relation bit_count(n: integer).
+bit_count(n: 1).
+bit_count(n: n + 1) if bit_count(n: n), n < 64.
+relation bit_length(n: integer, bits: integer) lone per n.
+bit_length(n: n, bits: k) if float_rounding(n: n), bit_count(n: k), shr(n, k - 1) = 1.
+relation float_quantum(format: float_format, sign: 0..1, n: integer, e: integer, d: integer)
+  lone per (format, sign, n, e).
+float_quantum(format: f, sign: s, n: n, e: e, d: max(l - p, 2 - q - p - e)) if
+  float_rounding(format: f, sign: s, n: n, e: e), bit_length(n: n, bits: l),
+  float_format(name: f, precision: p, emax: q).
+relation float_kept(format: float_format, sign: 0..1, n: integer, e: integer, d: integer,
+                    t: integer, u: 0..1) lone per (format, sign, n, e).
+float_kept(format: f, sign: s, n: n, e: e, d: d, t: shl(n, 0 - d), u: 0) if
+  float_quantum(format: f, sign: s, n: n, e: e, d: d), d <= 0.
+float_kept(format: f, sign: s, n: n, e: e, d: d, t: 0, u: 0) if
+  float_quantum(format: f, sign: s, n: n, e: e, d: d), bit_length(n: n, bits: l), d > l.
+float_kept(format: f, sign: s, n: n, e: e, d: d, t: t, u: 1) if
+  float_quantum(format: f, sign: s, n: n, e: e, d: d), bit_length(n: n, bits: l), d > 0, d <= l,
+  t = shr(n, d), n - shl(t, d) > shl(1, d - 1).
+float_kept(format: f, sign: s, n: n, e: e, d: d, t: t, u: band(t, 1)) if
+  float_quantum(format: f, sign: s, n: n, e: e, d: d), bit_length(n: n, bits: l), d > 0, d <= l,
+  t = shr(n, d), n - shl(t, d) = shl(1, d - 1).
+float_kept(format: f, sign: s, n: n, e: e, d: d, t: t, u: 0) if
+  float_quantum(format: f, sign: s, n: n, e: e, d: d), bit_length(n: n, bits: l), d > 0, d <= l,
+  t = shr(n, d), n - shl(t, d) < shl(1, d - 1).
+relation float_rounded(format: float_format, sign: 0..1, n: integer, e: integer, pattern: integer)
+  lone per (format, sign, n, e).
+float_rounded(format: f, sign: s, n: n, e: e, pattern: shl(s, w - 1) + min(k, i)) if
+  float_kept(format: f, sign: s, n: n, e: e, d: d, t: t, u: u),
+  float_format(name: f, bits: w, precision: p, emax: q),
+  k = shl(e + d + p + q - 2, p - 1) + t + u, i = shl(shl(1, w - p) - 1, p - 1).
+float_rounded(format: f, sign: s, n: 0, e: e, pattern: shl(s, w - 1)) if
+  float_rounding(format: f, sign: s, n: 0, e: e), float_format(name: f, bits: w).
+
+# The pattern a conversion writes: the number rounded, an infinity of its
+# sign, or the canonical NaN.
+relation conversion_out(proc: process, spent: integer, a: integer, into: float_format,
+                        value: integer) one per (proc, spent), in conversion_from(proc, spent).
+conversion_out(proc: x, spent: sp, a: a, into: f, value: r) if
+  conversion_from(proc: x, spent: sp, a: a, into: f), conversion_number(proc: x, spent: sp, sign: s, n: n, e: e),
+  float_rounded(format: f, sign: s, n: n, e: e, pattern: r).
+conversion_out(proc: x, spent: sp, a: a, into: f, value: shl(s, w - 1) + shl(shl(1, w - p) - 1, p - 1)) if
+  conversion_from(proc: x, spent: sp, a: a, from: g, into: f, pattern: v),
+  float_decoded(format: g, pattern: v, sign: s, kind: :infinite), float_format(name: f, bits: w, precision: p).
+conversion_out(proc: x, spent: sp, a: a, into: f, value: r) if
+  conversion_from(proc: x, spent: sp, a: a, from: g, into: f, pattern: v),
+  float_decoded(format: g, pattern: v, kind: :nan), float_nan(format: f, pattern: r).
+ex_write(proc: p, spent: sp, slot: a, value: v) if conversion_out(proc: p, spent: sp, a: a, into: :f32, value: v).
+ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
+  conversion_out(proc: p, spent: sp, a: a, into: :f64, value: v), word_bits(modulus: m).
+ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
+  conversion_out(proc: p, spent: sp, a: a, into: :f64, value: v), word_bits(modulus: m).
 
 # A committed step writes the words of its destination, slots of the frame
 # it ran in.

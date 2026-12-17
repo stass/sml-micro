@@ -9,6 +9,10 @@ item(id: :float_results_computed_in_spec, title: "spec/isa states float arithmet
     README, finding 31): a step on operands no fact covers has no outcome, and a wrong vector
     is caught only by the evaluator's test and the runtime's steps disagreeing with it. A
     rounding written in the rules was tried and refused by Strata at shl(8388608, 51).
+    The conversions into a float are computed by one rounding rule, float_rounded (M4.12b,
+    spec/isa README finding 33): a number n * 2^e with n below 2^64 into either format, ties
+    to even, subnormals and overflow included. An arithmetic rule that gives its exact result
+    in that form, with a sticky bit folded into n, could reuse it (idea fitting_ops_in_rules).
     """).
   idea(name: :fitting_ops_in_rules, claim: "with guard, round and sticky bits every f32 operation and the real sum and difference fit below 2^64, so one rounding rule computes them and float_result facts remain only for the real product, quotient and root; settled by writing the rules and running them against float_vectors.txt (review of M4.12a)",
        verdict: :untested, evidence: "").
