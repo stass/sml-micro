@@ -36,7 +36,7 @@ let rec binder_types (dec : Typed_tree.dec) =
       List.map
         (fun (f : Typed_tree.function_binding) -> describe_one f.function_ty)
         functions
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
   | Local { hidden; visible } ->
       List.concat_map binder_types hidden @ List.concat_map binder_types visible
 
@@ -769,7 +769,7 @@ let wide_datatype () =
 let definition_of (dec : Typed_tree.dec) =
   match dec.desc with
   | Val [ { definition; _ } ] -> definition
-  | Val _ | Fun _ | Datatype _ | Abbreviation | Local _ | Open ->
+  | Val _ | Fun _ | Datatype _ | Local _ ->
       Alcotest.fail "expected one val binding"
 
 let only_definition text =
@@ -870,7 +870,7 @@ and dec_types (dec : Typed_tree.dec) =
           pat_types pattern @ exp_types definition)
         bindings
   | Fun { functions; _ } -> List.concat_map function_types functions
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
   | Local { hidden; visible } -> List.concat_map dec_types (hidden @ visible)
 
 and function_types (f : Typed_tree.function_binding) =
@@ -1087,7 +1087,7 @@ let rec value_names (dec : Typed_tree.dec) =
         (fun (f : Typed_tree.function_binding) -> Value_var.name f.var)
         functions
   | Local { hidden; visible } -> List.concat_map value_names (hidden @ visible)
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
 
 (* The typed program lists the Basis's declarations first, then the
    program's in source order, a structure's body in its place and none

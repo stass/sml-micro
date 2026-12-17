@@ -73,7 +73,7 @@ let binder_types (dec : Typed_tree.dec) =
       List.map
         (fun (f : Typed_tree.function_binding) -> f.function_ty)
         functions
-  | Datatype _ | Abbreviation | Local _ | Open -> []
+  | Datatype _ | Local _ -> []
 
 let print (generated : Program_gen.t) = Pretty.program generated.program
 

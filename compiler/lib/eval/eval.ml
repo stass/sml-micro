@@ -785,7 +785,7 @@ and declaration run depth env (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> value_bindings run depth env bindings
   | Fun { functions; _ } -> group_scope run dec.span functions env
-  | Datatype _ | Abbreviation | Open -> env
+  | Datatype _ -> env
   | Local { hidden; visible } ->
       declarations run depth (declarations run depth env hidden) visible
 
@@ -813,7 +813,7 @@ let rec visible_binders (dec : Typed_tree.dec) =
         bindings
   | Fun { functions; _ } ->
       List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
   | Local { visible; _ } -> List.concat_map visible_binders visible
 
 let visible_bindings scope dec =

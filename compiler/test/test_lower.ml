@@ -1004,7 +1004,7 @@ and written_dec times (dec : Typed_tree.dec) =
       List.fold_left
         (fun sum dec -> sum + written_dec times dec)
         0 (hidden @ visible)
-  | Fun _ | Datatype _ | Abbreviation | Open -> 0
+  | Fun _ | Datatype _ -> 0
 
 (* A polymorphic [val] is built once for each of its value instances. *)
 let written_by mono =

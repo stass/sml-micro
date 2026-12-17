@@ -79,7 +79,7 @@ and dec primitives (node : Typed_tree.dec) : Typed_tree.dec =
             hidden = List.map (dec primitives) hidden;
             visible = List.map (dec primitives) visible;
           }
-    | (Datatype _ | Abbreviation | Open) as desc -> desc
+    | Datatype _ as desc -> desc
   in
   { node with desc }
 

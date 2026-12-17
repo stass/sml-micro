@@ -85,7 +85,6 @@ and dec = dec_desc Ast.node
 and dec_desc =
   | Val of val_binding list
   | Fun of {
-      annotations : Annotation.t Ast.node list;
       functions : function_binding list;
       generalized : Types.variable list;
           (** quantified in the type of every function of the group *)
@@ -94,13 +93,7 @@ and dec_desc =
           [fn] rules are the clauses of one parameter each. *)
   | Datatype of datatype_declaration list
       (** the datatypes of one [datatype] declaration, mutually recursive *)
-  | Abbreviation
-      (** a [type] declaration: elaboration expanded each use of its
-          names, so nothing after typing reads it *)
   | Local of { hidden : dec list; visible : dec list }
-  | Open
-      (** [open A]: typing resolved each name it brought into scope, so
-          nothing after typing reads it *)
 
 and datatype_declaration = {
   datatype : Types.datatype;

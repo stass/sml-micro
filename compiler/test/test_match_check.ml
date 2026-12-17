@@ -284,7 +284,7 @@ let without_declaration () =
   let not_datatype (dec : Typed_tree.dec) =
     match dec.desc with
     | Datatype _ -> false
-    | Val _ | Fun _ | Abbreviation | Local _ | Open -> true
+    | Val _ | Fun _ | Local _ -> true
   in
   let described =
     match Match_check.program (List.filter not_datatype typed) with

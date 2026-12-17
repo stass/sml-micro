@@ -1033,38 +1033,42 @@ and infer_rules cx env ~param ~result rules =
       { Typed_tree.pat; body })
     rules
 
-and infer_decs cx env decs = sequence (infer_dec cx) env decs
+and infer_decs cx env decs =
+  let typed, bindings = sequence (infer_dec cx) env decs in
+  (List.concat typed, bindings)
 
+(* A declaration's node, if anything after typing reads one: a [type] or
+   an [open] leaves none, as a structure leaves none (infer_structures),
+   because typing expanded or resolved every name it declares. *)
 and infer_dec cx env (dec : Ast.dec) :
-    Typed_tree.dec * Env.binding list =
+    Typed_tree.dec list * Env.binding list =
   let span = dec.span in
+  let node (typed, bindings) = ([ typed ], bindings) in
   match dec.desc with
   | Val { tyvars = _ :: _; _ } | Fun { tyvars = _ :: _; _ } ->
       unsupported span Explicit_type_variables
   | Val { tyvars = []; recursive = false; bindings } ->
-      infer_val cx env span bindings
+      node (infer_val cx env span bindings)
   | Val { tyvars = []; recursive = true; bindings } ->
       let functions = List.map val_rec_function bindings in
-      infer_group cx env span ~annotations:[] functions
+      node (infer_group cx env span functions)
   | Fun { annotations = { desc; span } :: _; tyvars = []; _ } ->
       unsupported span (Effect_annotation desc)
-  | Fun { annotations; tyvars = []; functions } ->
+  | Fun { annotations = []; tyvars = []; functions } ->
       let functions =
         List.map
           (fun clauses -> fun_function span clauses)
           functions
       in
-      infer_group cx env span ~annotations functions
+      node (infer_group cx env span functions)
   | Type bindings ->
       check_distinct Duplicate_type_name (type_names bindings);
-      ( { desc = Abbreviation; span },
-        List.map (abbreviation cx env) bindings )
+      ([], List.map (abbreviation cx env) bindings)
   | Datatype { datatypes; withtypes } ->
-      infer_datatype cx env span datatypes withtypes
+      node (infer_datatype cx env span datatypes withtypes)
   | Local { hidden; visible } ->
-      local_dec ~decs:(infer_decs cx) env span hidden visible
-  | Open paths ->
-      ({ desc = Open; span }, List.map (open_structure cx env) paths)
+      node (local_dec ~decs:(infer_decs cx) env span hidden visible)
+  | Open paths -> ([], List.map (open_structure cx env) paths)
   | Structure _ -> fail span Nested_structure
 
 (* [val p1 = e1 and p2 = e2]: each definition sees the environment before
@@ -1109,7 +1113,7 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
 (* A recursive group: every function is bound, at its one monomorphic
    type, in the bodies of all of them; the group generalizes once all are
    typed. *)
-and infer_group cx env span ~annotations functions =
+and infer_group cx env span functions =
   check_distinct_functions functions;
   let members, typed =
     Types.with_inner_level cx.types (fun () ->
@@ -1137,7 +1141,6 @@ and infer_group cx env span ~annotations functions =
       Ast.desc =
         Typed_tree.Fun
           {
-            annotations;
             functions = typed;
             generalized = Types.generalized generalization;
           };
@@ -1352,9 +1355,7 @@ let rec walk_item cx env (dec : Ast.dec) =
           visible
       in
       ([ local ], bindings)
-  | Val _ | Fun _ | Type _ | Datatype _ | Open _ ->
-      let typed, bindings = infer_dec cx env dec in
-      ([ typed ], bindings)
+  | Val _ | Fun _ | Type _ | Datatype _ | Open _ -> infer_dec cx env dec
 
 (* An item of the declaration sequence of a program or of a structure
    (design 4, "Top-level declarations and their type variables"): a

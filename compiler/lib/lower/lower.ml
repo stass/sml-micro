@@ -177,7 +177,7 @@ and tally_dec tally (dec : Typed_tree.dec) =
       tally.nested <- tally.nested @ functions;
       List.iter (tally_clauses tally) functions
   | Local { hidden; visible } -> List.iter (tally_dec tally) (hidden @ visible)
-  | Datatype _ | Abbreviation | Open -> ()
+  | Datatype _ -> ()
 
 and tally_clauses tally (binding : Typed_tree.function_binding) =
   List.iter
@@ -1030,7 +1030,7 @@ and lower_decs cx builder ~whole decs continue =
           bind_patterns cx builder ~whole
             (List.concat_map (lower_definition cx builder) bindings)
             next
-      | Fun _ | Datatype _ | Abbreviation | Open -> next cx builder
+      | Fun _ | Datatype _ -> next cx builder
       | Local { hidden; visible } ->
           lower_decs cx builder ~whole (hidden @ visible) next)
 

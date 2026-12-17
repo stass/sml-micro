@@ -639,7 +639,7 @@ and check_dec state (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> List.iter (check_val_binding state) bindings
   | Fun { functions; _ } -> List.iter (check_function state) functions
-  | Datatype _ | Abbreviation | Open -> ()
+  | Datatype _ -> ()
   | Local { hidden; visible } -> List.iter (check_dec state) (hidden @ visible)
 
 (* A [val] pattern must match every value of its definition. *)

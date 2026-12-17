@@ -36,7 +36,7 @@ let rec typed_binders (dec : Typed_tree.dec) =
         functions
   | Local { hidden; visible } ->
       List.concat_map typed_binders (hidden @ visible)
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
 
 (* The conversions of design 4's naming rule: [toInt] and [fromInt], then
    [toI8] to [toU64] into option, each but the structure's own type. *)

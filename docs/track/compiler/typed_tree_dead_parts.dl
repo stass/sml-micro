@@ -1,4 +1,5 @@
 item(id: :typed_tree_dead_parts, title: "Typed-tree parts nothing after typing reads reach every consumer", severity: :low) {
+  closed(as: :done, note: "infer_dec returns no node for a type or an open declaration, as for a structure; Typed_tree.Abbreviation, Open and Fun.annotations are deleted with their skip arms in match_check, eval, write_back, lower, mono and the tests. eval.mli's float sentence went with eval_first_order_reading's change.").
   body(text: """
     M3 simplicity review (Opus; records:reviews/2026-12-17-opus-simplicity-m3.md,
     records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `Typed_tree.Abbreviation` and

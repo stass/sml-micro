@@ -178,7 +178,9 @@ M0 in progress (repo + skeletons). Today:
   `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:
-  none); `Open` carries nothing; infix =
+  none); a `type` or an `open` leaves none either (typing expanded or
+  resolved its names); `Fun` has no annotations (typing refuses them);
+  infix =
   operator applied to pair; `Operation of Primitive.t` (an operator's
   operation, `~`, `abs`, or a named primitive of the structure
   `Primitive`); `@ ^ o

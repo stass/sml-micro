@@ -33,7 +33,7 @@ let rec binders (dec : Typed_tree.dec) =
   | Fun { functions; _ } ->
       List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
   | Local { visible; _ } -> List.concat_map binders visible
-  | Datatype _ | Abbreviation | Open -> []
+  | Datatype _ -> []
 
 let basis_binder typed name =
   let basis_part =

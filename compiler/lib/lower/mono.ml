@@ -425,7 +425,6 @@ let rec register_dec code registry (dec : Typed_tree.dec) =
       List.fold_left register_clauses registry functions
   | Datatype declarations ->
       List.fold_left (register_datatype dec.span) registry declarations
-  | Abbreviation | Open -> registry
   | Local { hidden; visible } ->
       List.fold_left (register_dec code) registry (hidden @ visible)
 
@@ -487,7 +486,7 @@ let rec top_level_function var (dec : Typed_tree.dec) =
         functions
   | Local { hidden; visible } ->
       List.find_map (top_level_function var) (hidden @ visible)
-  | Val _ | Datatype _ | Abbreviation | Open -> None
+  | Val _ | Datatype _ -> None
 
 let is_unit ty =
   match Types.view ty with
@@ -1107,7 +1106,7 @@ and walk_rule cx (rule : Typed_tree.rule) =
 and walk_dec cx (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> List.iter (walk_val cx) bindings
-  | Fun _ | Datatype _ | Abbreviation | Open -> ()
+  | Fun _ | Datatype _ -> ()
   | Local { hidden; visible } -> List.iter (walk_dec cx) (hidden @ visible)
 
 and walk_val cx (binding : Typed_tree.val_binding) =
