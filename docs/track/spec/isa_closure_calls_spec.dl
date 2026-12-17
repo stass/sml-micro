@@ -1,0 +1,13 @@
+item(id: :isa_closure_calls_spec, title: "spec/isa gains CALLC and TAILCALLC with closures (M5)", severity: :medium) {
+  needs(on: :isa_call_family_spec).
+  tag(name: :spec).
+  body(text: """
+    The rest of the call family, which waits for M5's objects: the rows of CALLC and TAILCALLC
+    (design 9 "Call and return"), the A of CALLC naming two slots, the count in B of TAILCALLC
+    judged by immediate_out_of_range when it is 0 or above the largest count, and the sample
+    that breaks two rules at once (TAILCALLC with B 0 and A nonzero, refused by
+    unused_field_nonzero, which ranks first; external review of the revision, finding 7). A
+    closure call in 0.1 checks only that it found a closure and a function of the image
+    (g3_memory_abi_calls, answer (a)). The runtime's steps and vectors land with them.
+    """).
+}

@@ -424,14 +424,14 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	p->words = stack_words != 0 ? stack_words :
 	    function.last_slot.raw + 1 + SPARE_WORDS;
 	p->stack = smlm_unit_alloc(p->words * sizeof(uint32_t));
-	if (smlm_process_start(&(smlm_start_t){
+	if (!smlm_process_start(&(smlm_start_t){
 		.code = p->code,
 		.object = object,
 		.stack = p->stack,
 		.entry = smlm_function_id(entry),
 		.stack_words = smlm_words(p->words),
 		.scratch_bytes = scratch,
-	}, &p->storage, &p->process) != SMLM_STARTED) {
+	}, &p->storage, &p->process).started) {
 		close_process(p);
 		return (false);
 	}

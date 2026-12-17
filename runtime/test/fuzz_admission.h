@@ -51,7 +51,8 @@
 
 /*
  * What an input reached: the refusal, when admission refused it; the
- * outcome of the start, when it admitted it (zero otherwise); and each
+ * outcome of the start, when it admitted it (all fields zero, so not
+ * started, otherwise); and each
  * result some call of the run returned.
  */
 typedef struct smlm_fuzz_report smlm_fuzz_report_t;

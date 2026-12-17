@@ -55,13 +55,42 @@ module Gen
 
     def vectors = isa_cases + isa_samples + image_forms
 
-    # A process starts only from an admitted program; the model gives the
-    # others no point.
+    # The start of a process whose class has no argument words: its name,
+    # its program's vector, its entry function, the count of words of its
+    # stack and the class rule that refuses it as a C name (nil when it
+    # starts).
+    Start = Data.define(:name, :program, :entry, :stack_words, :refused)
+
+    # A process starts only from an admitted program and a class the class
+    # rules admit; the model gives the others no point. The runtime's start
+    # writes no argument word (design 9 "A slot machine"), so a process
+    # whose class has argument words has no vector.
     def processes
       IsaSamples::PROGRAM_CASES.flat_map do |file|
         model = case_model(file)
-        model.rows(:started).map { process(file, model, _1.proc) }
+        model.rows(:started).map(&:proc).select { without_arguments?(model, _1) }
+             .map { process(file, model, _1) }
       end
+    end
+
+    # Every start the runtime can make: each process of an admitted program
+    # whose class has no argument words, started or refused by a class rule.
+    def starts
+      IsaSamples::PROGRAM_CASES.flat_map do |file|
+        model = case_model(file)
+        admitted = model.rows(:admitted).map(&:prog)
+        model.rows(:process).select { admitted.include?(_1.prog) && without_arguments?(model, _1.id) }
+             .map { start(file, model, _1) }
+      end
+    end
+
+    def without_arguments?(model, proc) = model.fetch(:argument_words, proc:).words.zero?
+
+    def start(file, model, row)
+      refused = model.rows(:class_refusal, proc: row.id).first
+      Start.new(name: "isa/#{file}/#{row.id}", program: "isa/#{file}/#{row.prog}", entry: row.entry,
+                stack_words: model.fetch(:stack_words, proc: row.id).words,
+                refused: refused && c_name("smlm_isa_class_rule", refused.rule))
     end
 
     def process(file, model, proc)
@@ -196,9 +225,9 @@ module Gen
 
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
-    def render(vectors, processes, schedules)
+    def render(vectors, processes, starts, schedules)
       { "smlm_admission_vectors.h" => render_admission(vectors),
-        "smlm_process_vectors.h" => render_processes(vectors, processes, schedules) }
+        "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
     def render_admission(vectors)
@@ -266,7 +295,7 @@ module Gen
       C
     end
 
-    def render_processes(vectors, processes, schedules)
+    def render_processes(vectors, processes, starts, schedules)
       program = vectors.each_with_index.to_h { |v, i| [v.name, i] }
       schedule = schedules.keys.each_with_index.to_h
       quanta_arrays = schedules.values.each_with_index.filter_map do |quanta, i|
@@ -278,6 +307,12 @@ module Gen
         "\t{ \"#{Gen.plain(name, origin: 'schedule name')}\", #{list}, #{quanta.size} },\n"
       end
       rows = processes.each_with_index.map { |p, i| process_row(p, i, program.fetch(p.program)) }
+      start_rows = starts.map do |s|
+        verdict = s.refused ? ".starts = false, .refused = #{s.refused}" : ".starts = true"
+        "\t{\n\t\t.name = \"#{Gen.plain(s.name, origin: 'process name')}\",\n" \
+          "\t\t.program = &smlm_vectors[#{program.fetch(s.program)}],\n" \
+          "\t\t.entry = #{s.entry}, .stack_words = #{s.stack_words},\n\t\t#{verdict},\n\t},\n"
+      end
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -383,6 +418,26 @@ module Gen
         \tsmlm_isa_fault_t\t\t fault;
         };
 
+        /*
+         * The start of a process of spec/isa whose class has no argument
+         * words: its program, its entry function, the count of words of its
+         * stack, whether it starts, and, when it does not, the class rule that
+         * refuses it.
+         */
+        typedef struct smlm_start_vector smlm_start_vector_t;
+
+        struct smlm_start_vector {
+        \tconst char\t\t\t*name;
+        \tconst smlm_vector_t\t\t*program;
+        \tuint32_t\t\t\t entry;
+        \tuint32_t\t\t\t stack_words;
+        \tbool\t\t\t\t starts;
+        \tsmlm_isa_class_rule_t\t\t refused;
+        };
+
+        static const smlm_start_vector_t smlm_start_vectors[] = {
+        #{start_rows.join}};
+
         #{quanta_arrays.join("\n")}
         static const smlm_vector_schedule_t smlm_vector_schedules[] = {
         #{schedule_rows.join}};
@@ -481,7 +536,7 @@ module Gen
         return 2
       end
 
-      Gen.write(argv.first, render(vectors, processes, schedules))
+      Gen.write(argv.first, render(vectors, processes, starts, schedules))
       0
     rescue Strata::Rejected => e
       e.findings.each { err.puts(_1) }

@@ -113,8 +113,9 @@ test_short_inputs(smlm_unit_t *unit)
 	for (size = 0; size <= sizeof(zeros); size++) {
 		SMLM_CHECK_EQ(unit, smlm_fuzz_admission(size == 0 ? NULL :
 		    zeros, size, &report), SMLM_ADMITTED);
-		SMLM_CHECK_EQ(unit, report.start,
-		    SMLM_ENTRY_FUNCTION_MISSING);
+		SMLM_CHECK(unit, !report.start.started);
+		SMLM_CHECK_EQ(unit, report.start.refused,
+		    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING);
 	}
 }
 

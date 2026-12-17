@@ -471,7 +471,8 @@ M0 in progress (repo + skeletons). Today:
   `interp.{h,c}` + `steps.h` = process
   (`smlm_process_t`, complete only in `steps.h` + `interp.c`, in
   caller's `smlm_process_storage_t` + a
-  stack of `uint32_t` words) + M1 start `smlm_process_start` (refusals
+  stack of `uint32_t` words) + M1 start `smlm_process_start` (`smlm_start_outcome_t`: started or
+  the first generated `smlm_isa_class_rule_t` a request breaks,
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
   `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
@@ -563,7 +564,8 @@ M0 in progress (repo + skeletons). Today:
   the pattern, advances = a forward sum per run;
   `test_process.c` = start of every process of generated
   `smlm_process_vectors.h`, its calls + saved state under every schedule
-  of `spec/isa`, the two start rules; calls run in each mode, start
+  of `spec/isa`, every `smlm_start_vectors` start (refusal = spec's
+  first `class_rule`), the two start rules; calls run in each mode, start
   rules + seeded failure once (`modes.h`; `lend()`);
   `test_schedules.c` = M1.4: design 9's fuel contract under quanta
   (single step + table costs, below-cost calls,
@@ -675,7 +677,10 @@ M0 in progress (repo + skeletons). Today:
   (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
   each w/ the verdict its model derives) + `smlm_process_vectors.h`
   (processes of `spec/isa` cases that start, w/ every point of the run,
-  the end's payload, the schedules + the `call`/`final` rows of each run);
+  the end's payload, the schedules + the `call`/`final` rows of each run;
+  `smlm_start_vectors`: every process of admitted code w/o argument
+  words, started or its first `class_rule`; argument words -> no
+  vector: RT start takes none);
   RT test build runs it. Outputs
   only in build trees (RT + compiler builds run it themselves), never
   committed.

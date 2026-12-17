@@ -1,0 +1,38 @@
+# 9 "A slot machine": the three class rules and their order, G3's class
+# vectors. Function 0 has one slot and is RET 0,0; function 1 has two
+# slots and is RET 0,2; there is no function 2. With n argument words, the
+# frame F of the entry function and a stack of W words: n = 2, F = W = 1 is
+# refused by entry_arguments_exceed_frame; n = 0, F = 2, W = 1 and n = 3,
+# F = 2, W = 1 by entry_frame_exceeds_stack, which comes first; an entry
+# of function 2, with or without argument words, by entry_function_missing.
+# n = F = W = 2 starts with its arguments 7 and 9 in slots 0 and 1, and its
+# RET returns them (fuel 5).
+program(id: :classes, role: :test) {
+  function(id: 0, last_slot: 0) {
+    code(at: 0, value: 0x2200).                               # RET 0,0
+  }
+  function(id: 1, last_slot: 1) {
+    code(at: 0, value: 0x2202).                               # RET 0,2
+  }
+}
+process(id: :arguments_exceed, prog: :classes, entry: 0, scratch: 0).
+stack(proc: :arguments_exceed, words: 1).
+argument(proc: :arguments_exceed, index: 0, value: 1).
+argument(proc: :arguments_exceed, index: 1, value: 2).
+process(id: :frame_exceeds, prog: :classes, entry: 1, scratch: 0).
+stack(proc: :frame_exceeds, words: 1).
+process(id: :frame_first, prog: :classes, entry: 1, scratch: 0).
+stack(proc: :frame_first, words: 1).
+argument(proc: :frame_first, index: 0, value: 1).
+argument(proc: :frame_first, index: 1, value: 2).
+argument(proc: :frame_first, index: 2, value: 3).
+process(id: :entry_missing, prog: :classes, entry: 2, scratch: 0).
+stack(proc: :entry_missing, words: 1).
+process(id: :entry_first, prog: :classes, entry: 2, scratch: 0).
+stack(proc: :entry_first, words: 1).
+argument(proc: :entry_first, index: 0, value: 1).
+argument(proc: :entry_first, index: 1, value: 2).
+process(id: :two_arguments, prog: :classes, entry: 1, scratch: 0).
+stack(proc: :two_arguments, words: 2).
+argument(proc: :two_arguments, index: 0, value: 7).
+argument(proc: :two_arguments, index: 1, value: 9).

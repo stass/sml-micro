@@ -362,16 +362,17 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 	for (started = 0; started < SMLM_STRATEGIES; started++) {
 		report->start = lend(&scheduled[started], charged, object,
 		    words);
-		require(report->start == (has_entry ? SMLM_STARTED :
-		    SMLM_ENTRY_FUNCTION_MISSING), "the start broke its rules");
-		if (report->start != SMLM_STARTED) {
+		require(has_entry ? report->start.started :
+		    !report->start.started && report->start.refused ==
+		    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
+		    "the start broke its rules");
+		if (!report->start.started) {
 			release(&scheduled[started]);
 			break;
 		}
 	}
 	if (started == SMLM_STRATEGIES) {
-		require(lend(&reference, per_step, object, words) ==
-		    SMLM_STARTED,
+		require(lend(&reference, per_step, object, words).started,
 		    "a second start of the same code was refused");
 		spent = run_scheduled(charged, &entry, starts, scheduled, words,
 		    schedule, report, &last);

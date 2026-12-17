@@ -42,5 +42,8 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     the order shapes, schemas, constant form, functions, root maps, classes; the catalog stands only
     for verifier checks no step reads (of G4's, a constant's references). Cost in
     device_admission_table_rules_cost.
+    When a start takes the argument words of a class, the runtime vectors of spec/isa drop their
+    filter on argument words (tools/gen/vectors.rb without_arguments?), so case classes, whose
+    entry_arguments_exceed_frame no test request can break, becomes runtime vectors too.
     """).
 }

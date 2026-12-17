@@ -49,4 +49,5 @@ item(id: :isa_call_family_spec, title: "spec/isa gains the call family with M4.2
     first two; the run starts only processes whose rows exist), G3's two class-order vectors,
     and CALLC and TAILCALLC with closures (M5).
     """).
+  closed(as: :done, note: "The class rules landed with M4.2 part 3: class_rule (generated; the runtime's start reports smlm_isa_class_rule_t), argument words, class_breach and class_refusal against admitted code, case classes with G3's class vectors, sample classes_code_refused, three broken variants (entry_pc, slot, start_word), smlm_start_vectors in the runtime. CALLC and TAILCALLC move to isa_closure_calls_spec (M5); the scoped spans of an opening and a closing instruction land with their family in M9b.2, under the rule that a new instruction family brings its spec facts.").
 }

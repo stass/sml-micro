@@ -92,18 +92,22 @@ struct smlm_start {
 };
 
 /*
- * The outcome of a start: started, or refused by one of the start's two
- * rules, which name no place:
- * the request states the entry function and the stack itself.
+ * The outcome of a start: started, or refused by a class rule of spec/isa
+ * (design section 9 "A slot machine"), which names no place: the request
+ * states the entry function and the stack itself.  A request gives no
+ * argument words, so the start reports only the first two rules:
+ * SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING when the code has no function
+ * with the entry ID, and SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK when
+ * the entry function's frame has more slots than the stack words.
  */
-typedef enum smlm_start_outcome {
+typedef struct smlm_start_outcome smlm_start_outcome_t;
+
+struct smlm_start_outcome {
 	/* The process is ready at the entry of its entry function. */
-	SMLM_STARTED = 1,
-	/* The code has no function with the entry ID. */
-	SMLM_ENTRY_FUNCTION_MISSING,
-	/* The entry function's frame has more slots than the stack words. */
-	SMLM_ENTRY_FRAME_EXCEEDS_STACK,
-} smlm_start_outcome_t;
+	bool			 started;
+	/* When not started: the first class rule the request breaks. */
+	smlm_isa_class_rule_t	 refused;
+};
 
 /*
  * A bump offset and a ceiling, in bytes of the scratch reservation: the
@@ -146,12 +150,12 @@ struct smlm_call {
 };
 
 /*
- * Starts a process.  Returns SMLM_STARTED with *process set to a ready
- * process written into *storage: the PC at the entry of the entry
+ * Starts a process.  Returns an outcome that started, with *process set to
+ * a ready process written into *storage: the PC at the entry of the entry
  * function, every word of the stack zero, no region open, a bump offset of
  * zero and a ceiling equal to the scratch size, the test object bound to
- * it for its life.  Otherwise returns the first rule the request breaks,
- * in the order of smlm_start_outcome_t, and writes nothing.
+ * it for its life.  Otherwise returns the first class rule the request
+ * breaks, in the order of their ranks, and writes nothing.
  */
 smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
     smlm_process_storage_t *storage, smlm_process_t **process);

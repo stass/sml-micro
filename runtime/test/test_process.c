@@ -44,6 +44,8 @@
 
 #define	PROCESS_COUNT \
 	(sizeof(smlm_process_vectors) / sizeof(smlm_process_vectors[0]))
+#define	START_COUNT \
+	(sizeof(smlm_start_vectors) / sizeof(smlm_start_vectors[0]))
 
 /* What a start that writes nothing leaves in a byte of its storage. */
 #define	PATTERN		0xA5
@@ -138,6 +140,13 @@ start(lent_t *l, uint32_t entry, uint32_t scratch_bytes,
 	return (smlm_process_start(&request, &l->storage, &l->process));
 }
 
+/* Whether a start was refused, and by the class rule given. */
+static bool
+refused_by(smlm_start_outcome_t outcome, smlm_isa_class_rule_t rule)
+{
+	return (!outcome.started && outcome.refused == rule);
+}
+
 /*
  * Whether a start wrote nothing: no process is returned, and the stack and
  * the process storage still hold only the pattern.
@@ -217,14 +226,43 @@ test_vectors(smlm_unit_t *unit)
 		for (spare = 0; spare <= 3; spare += 3) {
 			words = p->stack_words + spare;
 			lend(p->program, words, &l);
-			if (start(&l, p->entry, p->scratch, &object) !=
-			    SMLM_STARTED || !state_is(&l, &p->points[0])) {
+			if (!start(&l, p->entry, p->scratch, &object).started ||
+			    !state_is(&l, &p->points[0])) {
 				fprintf(stderr, "test_process: %s, stack of "
 				    "%u words\n", p->name, words);
 				SMLM_CHECK(unit, false);
 			}
 			release(&l);
 		}
+	}
+}
+
+/*
+ * Every start of spec/isa whose class has no argument words, on a stack of
+ * the class's words: the start reports the class rule the specification
+ * reports first, or starts when it reports none, and a refused start
+ * writes nothing.
+ */
+static void
+test_start_vectors(smlm_unit_t *unit)
+{
+	const smlm_start_vector_t *s;
+	smlm_start_outcome_t outcome;
+	lent_t l;
+	size_t i;
+
+	for (i = 0; i < START_COUNT; i++) {
+		s = &smlm_start_vectors[i];
+		lend(s->program, s->stack_words, &l);
+		outcome = start(&l, s->entry, 0, NULL);
+		if (outcome.started != s->starts ||
+		    (!s->starts && (outcome.refused != s->refused ||
+		    !untouched(&l)))) {
+			fprintf(stderr, "test_process: start of %s\n",
+			    s->name);
+			SMLM_CHECK(unit, false);
+		}
+		release(&l);
 	}
 }
 
@@ -239,23 +277,23 @@ test_entry_function_missing(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 1, 0, NULL),
-	    SMLM_ENTRY_FUNCTION_MISSING);
+	SMLM_CHECK(unit, refused_by(start(&l, 1, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
-	SMLM_CHECK_EQ(unit, start(&l, UINT32_MAX, 0, NULL),
-	    SMLM_ENTRY_FUNCTION_MISSING);
+	SMLM_CHECK(unit, refused_by(start(&l, UINT32_MAX, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/two/two"), 0, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 2, 0, NULL),
-	    SMLM_ENTRY_FUNCTION_MISSING);
+	SMLM_CHECK(unit, refused_by(start(&l, 2, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("image/no_function_no_code"), 4, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
-	    SMLM_ENTRY_FUNCTION_MISSING);
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 }
@@ -271,29 +309,29 @@ test_entry_frame_exceeds_stack(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 0, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
-	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/golden/golden"), 2, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
-	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
+	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
 	release(&l);
 
 	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 255, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL),
-	    SMLM_ENTRY_FRAME_EXCEEDS_STACK);
+	SMLM_CHECK(unit, refused_by(start(&l, 0, 0, NULL),
+	    SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK));
 	SMLM_CHECK(unit, untouched(&l));
 	release(&l);
 
 	lend(smlm_vector_named("isa/wide_frame/wide_frame"), 256, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
+	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
 	release(&l);
 }
 
@@ -308,7 +346,7 @@ test_region_state(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/golden/golden"), 3, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 0, UINT32_MAX, NULL), SMLM_STARTED);
+	SMLM_CHECK(unit, start(&l, 0, UINT32_MAX, NULL).started);
 	region = smlm_process_region(l.process);
 	SMLM_CHECK_EQ(unit, region.bump, 0);
 	SMLM_CHECK_EQ(unit, region.ceiling, UINT32_MAX);
@@ -331,9 +369,9 @@ test_start_again(smlm_unit_t *unit)
 	lent_t l;
 
 	lend(smlm_vector_named("isa/two/two"), 4, &l);
-	SMLM_CHECK_EQ(unit, start(&l, 1, 16, NULL), SMLM_STARTED);
+	SMLM_CHECK(unit, start(&l, 1, 16, NULL).started);
 	l.stack[0] = PATTERN_WORD;
-	SMLM_CHECK_EQ(unit, start(&l, 0, 0, NULL), SMLM_STARTED);
+	SMLM_CHECK(unit, start(&l, 0, 0, NULL).started);
 	SMLM_CHECK_EQ(unit, smlm_process_pc(l.process).raw, 0);
 	SMLM_CHECK_EQ(unit, smlm_process_region(l.process).ceiling, 0);
 	SMLM_CHECK_EQ(unit, l.stack[0], 0);
@@ -408,7 +446,7 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	schedule = r->schedule;
 	*calls = 0;
 	lend(p->program, p->stack_words, &l);
-	if (start(&l, p->entry, p->scratch, &object) != SMLM_STARTED) {
+	if (!start(&l, p->entry, p->scratch, &object).started) {
 		release(&l);
 		return (false);
 	}
@@ -501,6 +539,7 @@ static const smlm_unit_case_t each_mode[] = {
 /* The start's rules and the seeded failure, run once. */
 static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_vectors),
+	SMLM_UNIT_CASE(test_start_vectors),
 	SMLM_UNIT_CASE(test_runs_seed),
 	SMLM_UNIT_CASE(test_entry_function_missing),
 	SMLM_UNIT_CASE(test_entry_frame_exceeds_stack),

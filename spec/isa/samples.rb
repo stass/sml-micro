@@ -17,7 +17,7 @@ module IsaSamples
   # The case files that state programs. The other cases add rows to the
   # opcode table.
   PROGRAM_CASES = %w[
-    alu calls checked division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
+    alu calls checked classes division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
     immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
@@ -97,6 +97,9 @@ module IsaSamples
     calls_call_last: ["calls", :calls, [[:cut, 6]]],
     calls_tail_count_14: ["calls", :calls, [[:recode, 4, 0x212E, 3]]],
     calls_tail_a_without_count: ["calls", :calls, [[:recode, 4, 0x2120, 3]]],
+    # 9 "A slot machine": every refusal of a function comes before every
+    # refusal of a class. RET 1,0 in function 0 of classes.
+    classes_code_refused: ["classes", :classes, [[:recode, 0, 0x2210]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.

@@ -211,6 +211,8 @@ class TestIsa < Minitest::Test
                   [:function_id_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
                   [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
+    assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
+                 m.rows(:class_rule).sort_by(&:rank).map(&:name)
     assert_equal %i[bounds divide_by_zero overflow region_limit stack_limit], m.rows(:fault).map(&:name).sort
     assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0 },
                  m.rows(:result).to_h { [_1.name, _1.ready] })
@@ -667,6 +669,67 @@ class TestIsa < Minitest::Test
                  kinds(db("calls", rules:))
     rules = patched("base: b - 1 - shr(r, w)) if" => "base: 0 * (b - 1 - shr(r, w))) if")
     assert_equal [%i[violation return_not_to_its_call]], kinds(db("calls", rules:))
+  end
+
+  # ---- design 9 "A slot machine": the class rules ----------------------------
+
+  def class_refusals(m) = m.rows(:class_refusal).to_h { [_1.proc, _1.rule] }
+  def class_breaches(m, proc) = m.rows(:class_breach, proc: proc).map(&:rule).sort
+
+  # G3's class vectors: each rule alone, the frame judged before the
+  # argument words (n = 3, F = 2, W = 1), and the entry before both. A
+  # class whose entry is not a function has no frame to judge. The class
+  # n = F = W = 2 starts with its argument words in slots 0 and 1.
+  def test_class_rules
+    m = model("classes")
+    assert_equal({ arguments_exceed: :entry_arguments_exceed_frame, frame_exceeds: :entry_frame_exceeds_stack,
+                   frame_first: :entry_frame_exceeds_stack, entry_missing: :entry_function_missing,
+                   entry_first: :entry_function_missing }, class_refusals(m))
+    assert_equal %i[entry_arguments_exceed_frame entry_frame_exceeds_stack], class_breaches(m, :frame_first)
+    assert_equal %i[entry_function_missing], class_breaches(m, :entry_first)
+    assert_equal %i[two_arguments], m.rows(:started).map(&:proc)
+    assert_equal [[0, 1, :ready], [5, 1, :returned]], points(m, :two_arguments)
+    assert_equal [7, 9], slots(m, :two_arguments, 0)
+    assert_equal [7, 9], stack_at(m, :two_arguments, 5)
+    assert_equal 2, m.fetch(:returned_count, proc: :two_arguments).count
+  end
+
+  # Only case classes states classes that are refused or have argument
+  # words, so a mistyped entry or stack elsewhere fails here instead of
+  # dropping its process from the runtime's vectors.
+  def test_classes_only_in_their_case
+    (IsaSamples::PROGRAM_CASES - %w[classes]).each do |file|
+      m = model(file)
+      admitted = m.rows(:admitted).map(&:prog)
+      assert_equal [], m.rows(:class_breach).map(&:proc), file
+      assert_equal [], m.rows(:argument).map(&:proc), file
+      assert_equal m.rows(:process).select { admitted.include?(_1.prog) }.map(&:id).sort,
+                   m.rows(:started).map(&:proc).sort, file
+    end
+  end
+
+  # Every refusal of a function comes before every refusal of a class: in
+  # refused code no class is judged and no process starts.
+  def test_class_after_code
+    m = assert_refused(sample(:classes_code_refused), :classes, [[0, 1, 0, :unused_field_nonzero]],
+                       [0, 0, :unused_field_nonzero])
+    assert_equal [], m.rows(:class_breach).to_a
+    assert_equal [], m.rows(:started).to_a
+  end
+
+  # Seeded failures, one class rule removed each. Without the entry rule a
+  # process starts with no entry PC (Missing entry_pc). Without the frame
+  # rule a frame of two slots starts on a stack of one word (Missing slot,
+  # the frame invariant). Without the argument rule an argument word lies
+  # past the entry frame and past the stack (Dangling start_word and
+  # stack_word).
+  def test_class_variants
+    rules = without_rule("class_breach(proc: x, rule: :entry_function_missing) if")
+    assert_equal [%i[missing entry_pc]], kinds(db("classes", rules:))
+    rules = without_rule("class_breach(proc: x, rule: :entry_frame_exceeds_stack) if")
+    assert_equal [%i[missing slot]], kinds(db("classes", rules:))
+    rules = without_rule("class_breach(proc: x, rule: :entry_arguments_exceed_frame) if")
+    assert_equal [%i[dangling stack_word], %i[dangling start_word]], kinds(db("classes", rules:))
   end
 
   # ---- design 9 "Integers": vectors ----------------------------------------
@@ -1397,8 +1460,11 @@ class TestIsa < Minitest::Test
       # The call after the gap has no call before it to start from.
       %(sched(name: "gap") { quantum(index: 1, size: 1). quantum(index: 3, size: 1). }) =>
         [[:violation, :quantum_gap, { s: "gap", i: 3, j: 2 }], [:missing, :call, { proc: :x, sched: "gap", index: 3 }]],
-      "process(id: :y, prog: :p, entry: 1, scratch: 0)." =>
-        [[:dangling, { id: :y, prog: :p, entry: 1, scratch: 0 }, :prog, :entry]] }.each do |text, expected|
+      # A process whose entry is not a function is refused by a class rule,
+      # not a finding; argument words with a gap are a finding (two of them
+      # exceed the one-slot frame, so the process does not run).
+      "argument(proc: :x, index: 1, value: 5). argument(proc: :x, index: 2, value: 6)." =>
+        [[:violation, :argument_gap, { x: :x, i: 1, j: 0 }]] }.each do |text, expected|
       assert_equal expected, findings(base.with(text: text)), text
     end
   end

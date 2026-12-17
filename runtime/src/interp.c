@@ -112,10 +112,14 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 
 	request = *start;
 	if (!smlm_code_function(request.code, request.entry, &entry))
-		return (SMLM_ENTRY_FUNCTION_MISSING);
+		return ((smlm_start_outcome_t){
+			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
+		});
 	/* The frame is slots 0 to last_slot, and last_slot is below 256. */
 	if (entry.last_slot.raw >= request.stack_words.raw)
-		return (SMLM_ENTRY_FRAME_EXCEEDS_STACK);
+		return ((smlm_start_outcome_t){
+			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK,
+		});
 
 	/* The stack holds no argument word, so all of it is zero. */
 	for (i = 0; i < request.stack_words.raw; i++)
@@ -131,7 +135,7 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	p->pc = entry.entry;
 	p->status = SMLM_ISA_STATUS_READY;
 	*process = p;
-	return (SMLM_STARTED);
+	return ((smlm_start_outcome_t){ .started = true });
 }
 
 /* ---- The switch strategy ---------------------------------------------- */
