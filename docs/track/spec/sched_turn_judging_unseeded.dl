@@ -11,4 +11,5 @@ item(id: :sched_turn_judging_unseeded, title: "No check shows that judging a tur
     (the RV2 H1 script under one grant of 32, two of 16 and single-step mode) as the check in
     the table; or give the pair module an expiry that both copies observe at the same fuel.
     """).
+  closed(as: :done, note: "Design 11's invariants table names the check that can fail: the pair module for hand-out boundaries and mode, and a test in both modes with a scope expiring between two tranches (one grant of 32, two of 16, single steps) that fails when the turn is judged after every call. The test lands with M2's scheduler tests.").
 }

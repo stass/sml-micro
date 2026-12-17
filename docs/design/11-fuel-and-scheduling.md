@@ -179,7 +179,7 @@ A fuel charge cannot bound the duration of C code. A synchronous import therefor
 |---|---|---|---|
 | No process escapes preemption | Every unit costs at most `MAXSTEP` and runs only if its cost, taken first, fits | An unsplit path longer than `MAXSTEP` × R cycles; a charge after the effect | `spec/isa`; B1's cycle table; the tests of section 9 |
 | `spent + left = grant`, and the fuel count is the sum of unit costs | Only a committing unit changes `left`, a credit, an account or the count | A free unit; a kept fragment; a tranche charged to a grant that cannot pay it | Scheduler model (`Conservation`, `EveryUnitPaid`, `NoOverdraw`); a counting test |
-| Decisions do not depend on the division of fuel, hand-out boundaries or mode | One rule after every unit; a turn judged only when next; an ended slot stays ready; a cost used only from the call just before | Judging a turn after every call; an ended slot not ready until its marks go; a cost kept across a change | Pair module (`SameSequence`, `SameAtSameSpend`); `HandOutStraight`; tests in both modes |
+| Decisions do not depend on the division of fuel, hand-out boundaries or mode | One rule after every unit; a turn judged only when next; an ended slot stays ready; a cost used only from the call just before | Judging a turn after every call; an ended slot not ready until its marks go; a cost kept across a change | Pair module (`SameSequence`, `SameAtSameSpend`) for hand-out boundaries and mode; `HandOutStraight`; for the turn judged only when next, which shows only when mandatory work ends a turn's worker, a test in both modes with a scope expiring between two tranches, run under one grant of 32, two of 16 and single steps, that fails when the turn is judged after every call |
 | The fuel needed is exact, and an opportunity commits a unit | The next unit is priced before a return; settling leaves a turn that can run; no clock reading between entry and first poll | A remainder handed to a worker it does not fit; an end of a turn that observes with no unit since the last | `NeedExact`, `FragmentBound`, `Settled`, `OpportunityCommits`, `ObserveAfterUnit` |
 | A stop is honored within `POLL` fuel and consumed once | A poll before every hand-out of at most `POLL`; every return exchanges the flag | A path with no poll, such as a yield loop; a flag only `STOP` clears | `StopWithinPoll`, `PollDistance` |
 | Mandatory work goes first and never waits for an app's fuel | It is the first branch of the rule and is paid from the grant | A turn resumed ahead of it; an entry that does not observe | `MandatoryFirst`, `ExpiredHolderNeverRuns`, `HaltedNeverRuns`, `MarksRemoved` |
@@ -206,7 +206,7 @@ Precise facts that several parties must agree on live in specifications, never h
 | Turn, round and period accounting, the books, the rotations | `spec/sched` |
 | Weights, app caps, the service cap and the period of a configuration; the mandatory figure per period and the planning test | `spec/budget` |
 | The restart allowance from which H follows | `spec/lifecycle` (planned) |
-| The engine's transition system, its properties and exported traces | Scheduler model and pair module, `spec/tla` (planned) |
+| The engine's transition system, its properties and exported traces | Scheduler model and pair module, `spec/tla` |
 | A queue's three words, their orders and arithmetic, and quiet | Ring model, `spec/tla` (planned) |
 
 ## Failure handling
