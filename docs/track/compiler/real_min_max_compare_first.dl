@@ -11,4 +11,5 @@ item(id: :real_min_max_compare_first, title: "Basis: Real.min and max compare fi
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 9.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "Real and F32 min and max compare first and test for a NaN only when neither comparison holds, as MLton does (basis/real.sml). compiler/test/test_basis.ml pins two NaNs (the first comes back) and equal zeros (the first comes back), and checks every pair of nine operands per structure against the previous NaN-first order; the old code fails the two-NaN pin.").
 }

@@ -15,6 +15,11 @@
    "Floating point").  The constants are written as their patterns, but
    the NaN, which is the canonical one any arithmetic step gives.
 
+   `min` and `max` compare first and test for a NaN only when neither
+   comparison holds, as MLton does: they return the other argument when
+   exactly one is a NaN, as SML has it, the first when both are, and the
+   first of two equal zeros.
+
    `compare` and `sign` are left out: each fails only on a NaN, and
    typing refuses a use with a diagnostic that names `compareReal`
    (design 4, "Where SML raises").  `F32.fromReal` rounds a `real` into
@@ -52,9 +57,9 @@ structure Real = struct
     else if == (x, y) then IEEEReal.EQUAL
     else IEEEReal.UNORDERED
   fun min (x, y) =
-    if isNan x then y else if isNan y then x else if y < x then y else x
+    if x <= y then x else if x > y then y else if isNan y then x else y
   fun max (x, y) =
-    if isNan x then y else if isNan y then x else if x < y then y else x
+    if x >= y then x else if x < y then y else if isNan y then x else y
   val fromInt = Primitive.i32ToF64
   val fromLargeInt = Primitive.i64ToF64
   fun toLarge (x : real) = x
@@ -91,9 +96,9 @@ structure F32 = struct
     else if == (x, y) then IEEEReal.EQUAL
     else IEEEReal.UNORDERED
   fun min (x, y) =
-    if isNan x then y else if isNan y then x else if y < x then y else x
+    if x <= y then x else if x > y then y else if isNan y then x else y
   fun max (x, y) =
-    if isNan x then y else if isNan y then x else if x < y then y else x
+    if x >= y then x else if x < y then y else if isNan y then x else y
   val fromInt = Primitive.i32ToF32
   val fromLargeInt = Primitive.i64ToF32
   val toLarge = Primitive.f32ToF64

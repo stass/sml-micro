@@ -1,0 +1,12 @@
+item(id: :list_index_sign_retest, title: "List.nth, tryNth and drop test the index's sign at every step", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    basis/list.sml: nth, tryNth and drop recurse on themselves, so the test `i < 0` (or
+    `n < 0`) runs once per element although only the first can be true. An inner loop after one
+    test at entry drops it. The audit judged it negligible
+    (records:reviews/2026-12-17-opus-audit-basis.md@153ee9d); the review of List.tryNth
+    raised it again.
+    """).
+  idea(name: :inner_loop_after_sign_test, claim: "One sign test at entry and an inner loop make nth, tryNth and drop measurably cheaper per element: settled by a bench/ count of instructions per element once M5 compiles lists",
+       verdict: :untested, evidence: "").
+}

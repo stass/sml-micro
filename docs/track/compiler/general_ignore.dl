@@ -12,4 +12,5 @@ item(id: :general_ignore, title: "Basis: ignore is missing from General and the 
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 8 (sources pinned in
     records:reviews/2026-12-17-audit-sources.md@153ee9d). Related: project/discarded_result_warning.
     """).
+  closed(as: :done, note: "General.ignore and the top-level ignore (basis/general.sml), named in design 4, Basis; tests in compiler/test/test_basis.ml (General, types).").
 }

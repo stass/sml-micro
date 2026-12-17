@@ -12,4 +12,5 @@ item(id: :list_total_nth, title: "Basis: List.nth has no total form; take and dr
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 5. Related:
     basis_list_allocation_counting (take's transient copy before faulting).
     """).
+  closed(as: :done, note: "List.tryNth returns NONE where nth faults, named after design 5's tryNewIn, the design's form that returns NONE where the plain one faults (basis/list.sml); design 4, Basis, names it and the length guard for take and drop, which keep no total form. Tests: partial lists and long lists in compiler/test/test_basis.ml.").
 }

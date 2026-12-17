@@ -14,4 +14,5 @@ item(id: :result_basics_and_fold, title: "Basis: Result predicates and conversio
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 3. Related:
     result_propagation_val_star, result_basis_datatype.
     """).
+  closed(as: :done, note: "Result.isOk, Result.toOption and Result.app (basis/result.sml); List.foldlResult, a direct tail loop that returns the step's first Err as given and does not call the step again (basis/list.sml); both named in design 4, Basis. Tests in compiler/test/test_basis.ml: Result cases, foldlResult with the probe (left to right, stops at the first Err), and long lists at Eval.max_depth + 1 elements; seeded faults (a fold that calls the step again, a fold whose recursive call is not a tail call) each fail their test.").
 }

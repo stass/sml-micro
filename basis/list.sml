@@ -4,7 +4,9 @@
    SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
    with `Bounds` (design 4), by the primitive `boundsFault`, and so does
    `tabulate` for a negative count, where SML raises `Size`; `hd`, `tl`
-   and `last` fault the same way on `[]`, where SML raises `Empty`.  Left
+   and `last` fault the same way on `[]`, where SML raises `Empty`.
+   `tryNth` returns `NONE` where `nth` faults, and `foldlResult` is
+   `foldl` with a step that can fail (design 4, "Basis").  Left
    out: `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
@@ -104,6 +106,14 @@ structure List = struct
      SML's recursion does, in constant stack: one cell per element. *)
   fun foldr f acc xs = foldl f acc (rev xs)
 
+  (* `foldl` with a step that can fail: the first `Err` is the result,
+     returned as the step gave it, and the step does not run again. *)
+  fun foldlResult _ acc [] = Ok acc
+    | foldlResult f acc (x :: xs) =
+        case f (x, acc) of
+          Ok next => foldlResult f next xs
+        | failed => failed
+
   fun exists _ [] = false
     | exists p (x :: xs) = p x orelse exists p xs
 
@@ -116,6 +126,14 @@ structure List = struct
       case xs of
         [] => Primitive.boundsFault ()
       | x :: rest => if i = 0 then x else nth (rest, i - 1)
+
+  (* `nth` with `NONE` where `nth` faults (design 4, "Basis"). *)
+  fun tryNth (xs, i) =
+    if i < 0 then NONE
+    else
+      case xs of
+        [] => NONE
+      | x :: rest => if i = 0 then SOME x else tryNth (rest, i - 1)
 
   fun hd [] = Primitive.boundsFault ()
     | hd (x :: _) = x

@@ -149,6 +149,8 @@ let float_types =
 let expected_types =
   [ "General.compose : ('a -> 'b) * ('c -> 'a) -> 'c -> 'b";
     "General.first : 'a * unit -> 'a";
+    "General.ignore : 'a -> unit";
+    "top.ignore : 'a -> unit";
     "Bool.not : bool -> bool";
     "top.not : bool -> bool";
     "Option.getOpt : 'a option * 'a -> 'a";
@@ -173,6 +175,9 @@ let expected_types =
      result";
     "Result.withDefault : 'a -> ('a, 'b) result -> 'a";
     "Result.fromOption : 'a -> 'b option -> ('b, 'a) result";
+    "Result.isOk : ('a, 'b) result -> bool";
+    "Result.toOption : ('a, 'b) result -> 'a option";
+    "Result.app : ('a -> unit) -> ('a, 'b) result -> unit";
     "List.null : 'a list -> bool";
     "List.count : int * 'a list -> int";
     "List.length : 'a list -> int";
@@ -194,9 +199,12 @@ let expected_types =
     "List.partition : ('a -> bool) -> 'a list -> 'a list * 'a list";
     "List.foldl : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
     "List.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
+    "List.foldlResult : ('a * 'b -> ('b, 'c) result) -> 'b -> 'a list -> \
+     ('b, 'c) result";
     "List.exists : ('a -> bool) -> 'a list -> bool";
     "List.all : ('a -> bool) -> 'a list -> bool";
     "List.nth : 'a list * int -> 'a";
+    "List.tryNth : 'a list * int -> 'a option";
     "List.hd : 'a list -> 'a";
     "List.tl : 'a list -> 'a list";
     "List.last : 'a list -> 'a";
@@ -301,7 +309,9 @@ let two_files () =
         (Type_error.describe error)
 
 let general =
-  [ ("val a = 1 before ()", [ "a = 1" ]) ]
+  [ ("val a = 1 before ()", [ "a = 1" ]);
+    ("val a = ignore 5 val b = General.ignore [true]", [ "a = ()"; "b = ()" ])
+  ]
 
 let bool =
   [ ( "val a = Bool.not true val b = Bool.not false val c = not true val d = \
@@ -358,7 +368,18 @@ let result =
       [ "a = 0"; "b = 5" ] );
     ( "val a = Result.fromOption 0 (SOME true) val b = Result.fromOption 0 \
        (NONE : bool option)",
-      [ "a = Ok true"; "b = Err 0" ] ) ]
+      [ "a = Ok true"; "b = Err 0" ] );
+    ( "val a = Result.isOk (Ok 1 : (int, bool) result) val b = Result.isOk \
+       (Err true : (int, bool) result) val c = Result.toOption (Ok 1 : (int, \
+       bool) result) val d = Result.toOption (Err true : (int, bool) result)",
+      [ "a = true"; "b = false"; "c = SOME 1"; "d = NONE" ] );
+    (* [app] runs its function on an [Ok] value only. *)
+    ( "val a = Result.app (fn x => ignore (x div 0)) (Err true : (int, bool) \
+       result)",
+      [ "a = ()" ] );
+    ( "val a = Result.app (fn x => ignore (x div 0)) (Ok 1 : (int, bool) \
+       result)",
+      [ "fault DivideByZero" ] ) ]
 
 let list =
   [ ( "val a = List.null ([] : int list) val b = List.null [1]",
@@ -554,6 +575,10 @@ let partial_lists =
     ("val a = hd ([] : int list)", [ "fault Bounds" ]);
     ("val a = List.nth ([1], 1)", [ "fault Bounds" ]);
     ("val a = List.nth ([1], ~1)", [ "fault Bounds" ]);
+    ( "val a = List.tryNth ([1, 2, 3], 0) val b = List.tryNth ([1, 2, 3], 2) \
+       val c = List.tryNth ([1, 2, 3], 3) val d = List.tryNth ([1], ~1) val e \
+       = List.tryNth ([] : int list, 0)",
+      [ "a = SOME 1"; "b = SOME 3"; "c = NONE"; "d = NONE"; "e = NONE" ] );
     ("val a = List.take ([1], 2)", [ "fault Bounds" ]);
     ("val a = List.take ([1], ~1)", [ "fault Bounds" ]);
     ("val a = List.drop ([1], 2)", [ "fault Bounds" ]);
@@ -671,6 +696,28 @@ let callback_order =
        = x) [2, 1]",
       [ "fault Bounds" ] ) ]
 
+(* [foldlResult] runs its step on the elements left to right and stops at
+   the first [Err]: with [probe] in the step, [2, 1] faults on the head of
+   [[]] before the division by zero, and the 1 after the [Err] in
+   [4, 5, 1], which would divide by zero, never reaches it. *)
+let fold_result =
+  let fold elements =
+    "List.foldlResult (fn (x, acc) => if x = 5 then Err x else Ok (probe x \
+     + acc)) 0 " ^ elements
+  in
+  [ (fold "([] : int list)", [ "r = Ok 0" ]);
+    (fold "[4, 6]", [ "r = Ok 10" ]);
+    (fold "[4, 5, 1]", [ "r = Err 5" ]);
+    (fold "[2, 1]", [ "fault Bounds" ]) ]
+
+let fold_result_case (expression, expected) =
+  Alcotest.test_case expression `Quick (fun () ->
+      Alcotest.check
+        (Alcotest.list Alcotest.string)
+        expression
+        expected
+        (textbook_outcome expression))
+
 (* A list longer than the evaluator's nesting bound: a function that
    recursed once per element would stop with "more than ... evaluations
    open at once" instead of giving the length.  The step bound charges
@@ -702,6 +749,18 @@ let long_lists =
       (Printf.sprintf "length (List.take (%s, %d))" big (long - 1), last);
       (Printf.sprintf "length (List.drop (%s, %d))" big long, "0");
       (Printf.sprintf "List.nth (%s, %d)" big (long - 1), last);
+      (Printf.sprintf "List.tryNth (%s, %d)" big (long - 1), "SOME " ^ last);
+      (Printf.sprintf "List.tryNth (%s, %d)" big long, "NONE");
+      ( Printf.sprintf
+          "List.foldlResult (fn (_, n) => Ok (n + 1) : (int, unit) result) 0 \
+           (%s)"
+          big,
+        "Ok " ^ count );
+      ( Printf.sprintf
+          "List.foldlResult (fn (x, n) => if x = %s then Err n else Ok (n + \
+           1)) 0 (%s)"
+          last big,
+        "Err " ^ last );
       (Printf.sprintf "List.last (%s)" big, last);
       (Printf.sprintf "List.app (fn _ => ()) (%s)" big, "()");
       (Printf.sprintf "List.find (fn x => x < 0) (%s)" big, "NONE");
@@ -799,7 +858,77 @@ let float_classification =
         "d = Real.fromBits 0wx3FF0000000000000";
         "e = Real.fromBits 0wx4000000000000000";
         "f = true";
-        "g = F32.fromBits 0wx40000000" ] ) ]
+        "g = F32.fromBits 0wx40000000" ] );
+    (* Of two NaNs the first comes back, and so does the first of two
+       equal zeros. *)
+    ( "val a = Real.min (Real.nan, Real.fromBits 0wxFFF8000000000001) val b = \
+       Real.max (Real.fromBits 0wxFFF8000000000001, Real.nan) val c = \
+       Real.min (0.0, ~0.0) val d = Real.min (~0.0, 0.0) val e = Real.max \
+       (0.0, ~0.0) val f = Real.max (~0.0, 0.0) val g = F32.min (F32.fromBits \
+       0wxFFC00001, F32.nan)",
+      [ "a = Real.fromBits 0wx7FF8000000000000";
+        "b = Real.fromBits 0wxFFF8000000000001";
+        "c = Real.fromBits 0wx0000000000000000";
+        "d = Real.fromBits 0wx8000000000000000";
+        "e = Real.fromBits 0wx0000000000000000";
+        "f = Real.fromBits 0wx8000000000000000";
+        "g = F32.fromBits 0wxFFC00001" ] ) ]
+
+(* [min] and [max] compare first and test for a NaN only when neither
+   comparison holds, as MLton does.  Each gives the same pattern as a
+   definition that tests for a NaN first ([nanFirstMin] and [nanFirstMax]
+   below) on every pair of operands but two NaNs. *)
+let min_max_operands =
+  [ ( "Real",
+      [ "Real.nan"; "Real.fromBits 0wxFFF8000000000001"; "0.0"; "~0.0"; "1.0";
+        "~2.5"; "Real.posInf"; "Real.negInf"; "Real.minPos" ] );
+    ( "F32",
+      [ "F32.nan"; "F32.fromBits 0wxFFC00001"; "(0.0 : f32)"; "(~0.0 : f32)";
+        "(1.0 : f32)"; "(~2.5 : f32)"; "F32.posInf"; "F32.negInf";
+        "F32.minPos" ] ) ]
+
+let min_max_nan_first (structure, operands) =
+  let pairs =
+    List.concat_map (fun x -> List.map (fun y -> (x, y)) operands) operands
+  in
+  let checks =
+    List.mapi
+      (fun i (x, y) -> Printf.sprintf "val p%d = agree (%s, %s)" i x y)
+      pairs
+  in
+  let program =
+    String.concat
+      "\n"
+      ([ Printf.sprintf
+           "fun nanFirstMin (x, y) = if %s.isNan x then y else if %s.isNan y then \
+            x else if y < x then y else x"
+           structure
+           structure;
+         Printf.sprintf
+           "fun nanFirstMax (x, y) = if %s.isNan x then y else if %s.isNan y then \
+            x else if x < y then y else x"
+           structure
+           structure;
+         Printf.sprintf "fun same (a, b) = %s.toBits a = %s.toBits b" structure
+           structure;
+         Printf.sprintf
+           "fun agree (x, y) = (%s.isNan x andalso %s.isNan y) orelse (same \
+            (%s.min (x, y), nanFirstMin (x, y)) andalso same (%s.max (x, y), \
+            nanFirstMax (x, y)))"
+           structure
+           structure
+           structure
+           structure ]
+      @ checks)
+  in
+  Alcotest.test_case (structure ^ " min and max") `Quick (fun () ->
+      Alcotest.check
+        (Alcotest.list Alcotest.string)
+        structure
+        (List.mapi (fun i _ -> Printf.sprintf "p%d = true" i) pairs)
+        (run program
+        |> List.filter (fun line -> not (String.ends_with ~suffix:" = fn" line))
+        ))
 
 (* [toBits] and [fromBits] keep the whole pattern, a NaN's payload and a
    signaling NaN's included. *)
@@ -921,19 +1050,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:101:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:103:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:117:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:127:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:120:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:138:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:123:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:141:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:126:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:144:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \
@@ -1035,6 +1164,7 @@ let () =
       ("float constants", List.map case float_constants);
       ("float equality", List.map case float_equality);
       ("float classification", List.map case float_classification);
+      ("float min and max", List.map min_max_nan_first min_max_operands);
       ("float bits", List.map case float_bits);
       ("integer to float", List.map case integer_to_float);
       ("float to integer", List.map case float_to_integer);
@@ -1042,6 +1172,7 @@ let () =
       ("partial lists", List.map case partial_lists);
       ("against the textbook", List.map textbook_case against_textbook);
       ("callback order", List.map case callback_order);
+      ("foldlResult", List.map fold_result_case fold_result);
       ("long lists", List.map long_case long_lists);
       ( "positions",
         List.map position_case positions
