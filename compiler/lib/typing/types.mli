@@ -41,8 +41,10 @@ val integer_range : integer -> range
 (** [integer_name integer] is the type's name in source: [int] for [I32]. *)
 val integer_name : integer -> string
 
-(** The float types of design 4: [F64] is [real]. *)
-type float_format = F32 | F64
+(** The float types of design 4: [F64] is [real].  The formats are
+    Float_pattern's, which the decimal conversion and the evaluator's
+    patterns name too. *)
+type float_format = Float_pattern.format = F32 | F64
 
 (** The type constructors the compiler knows before any declaration: the
     initial environment's (Initial). *)
@@ -151,6 +153,7 @@ type site =
           or [abs] *)
   | Integer_literal  (** [5], [~0x1F] *)
   | Word_literal  (** [0w5] *)
+  | Float_literal  (** [1.5], [6.02E23] *)
 
 type use = { site : site; span : Span.t }
 

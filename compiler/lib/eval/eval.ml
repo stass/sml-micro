@@ -90,13 +90,14 @@ let truth span (value : Value.t) =
   | Constructed { con; arg = None }
     when Constructor.equal con Constructor.bool_false ->
       false
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
-  | Integer _ | Char _ | String _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
       not_a span "a record"
 
 let field_value span (fields : 'a Ast.field list) label =
@@ -124,7 +125,7 @@ let field_in span map label =
 let in_data span (value : Value.t) =
   match value with
   | Function _ -> stop_at span (Unsupported Function_in_data)
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ -> value
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ -> value
 
 (* The cell at the head of a list value. *)
 type list_cell = Nil_cell | Cons_cell of { head : Value.t; tail : Value.t }
@@ -137,7 +138,8 @@ let list_cell span (value : Value.t) =
   | Constructed { con; arg = Some (Record [ head; tail ]) }
     when Constructor.equal con Constructor.cons ->
       Cons_cell { head = head.value; tail = tail.value }
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
       not_a span "a list"
 
 (* Types: what an operation or a literal is at. *)
@@ -145,7 +147,7 @@ let list_cell span (value : Value.t) =
 type scalar =
   | Integer_scalar of Types.integer
   | Char_scalar
-  | Float_scalar
+  | Float_scalar of Types.float_format
   | Not_ordered  (** a type with no arithmetic or ordering *)
 
 let scalar ty =
@@ -153,7 +155,7 @@ let scalar ty =
   | Constructed { tycon = Builtin (Integer integer); _ } ->
       Integer_scalar integer
   | Constructed { tycon = Builtin Char; _ } -> Char_scalar
-  | Constructed { tycon = Builtin (Float _); _ } -> Float_scalar
+  | Constructed { tycon = Builtin (Float format); _ } -> Float_scalar format
   | Constructed
       {
         tycon =
@@ -193,8 +195,19 @@ let integer_literal span ty ~negative magnitude =
       match Integer_arithmetic.literal integer ~negative magnitude with
       | Some n -> n
       | None -> Internal_error.at span "Eval: an integer literal out of range")
-  | Char_scalar | Float_scalar | Not_ordered ->
+  | Char_scalar | Float_scalar _ | Not_ordered ->
       Internal_error.at span "Eval: an integer literal not of an integer type"
+
+(* The compiler's own decimal conversion, which typing already ran on this
+   literal to refuse one that rounds to an infinity. *)
+let float_literal span ty text =
+  match scalar ty with
+  | Float_scalar format -> (
+      match Float_literal.round format text with
+      | Some pattern -> pattern
+      | None -> Internal_error.at span "Eval: a float literal typing refuses")
+  | Integer_scalar _ | Char_scalar | Not_ordered ->
+      Internal_error.at span "Eval: a float literal not of a float type"
 
 let literal_value span ty (literal : Ast.literal) : Value.t =
   match literal with
@@ -204,32 +217,33 @@ let literal_value span ty (literal : Ast.literal) : Value.t =
       Integer (integer_literal span ty ~negative:false magnitude)
   | Char c -> Char c
   | String s -> String s
-  | Real _ -> stop_at span (Unsupported Float)
+  | Real text -> Float (float_literal span ty text)
 
 (* Operations: design 4's [=] on scalars, arithmetic and ordering. *)
 
 let operands span (arg : Value.t) =
   match arg with
   | Record [ a; b ] -> (a.value, b.value)
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
       not_a span "a pair"
 
 let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
-  | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Float _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       not_a span "an integer"
 
 let char_of span (value : Value.t) =
   match value with
   | Char c -> c
-  | Integer _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | String _ | Record _ | Constructed _ | Function _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String s -> s
-  | Integer _ | Char _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Function _ ->
       not_a span "a string"
 
 (* [=] compares the scalars typing admits it on: integers, characters,
@@ -237,13 +251,15 @@ let string_of span (value : Value.t) =
 let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None } -> con
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record [] -> true
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
       not_a span "unit"
 
 let scalar_equal span (a : Value.t) b =
@@ -252,7 +268,8 @@ let scalar_equal span (a : Value.t) b =
   | Char x -> Source_text.compare_character x (char_of span b) = 0
   | Constructed { con; arg = None } -> Constructor.equal con (nullary_of span b)
   | Record [] -> is_unit span b
-  | String _ | Record _ | Constructed _ | Function _ -> not_a span "a scalar"
+  | Float _ | String _ | Record _ | Constructed _
+  | Function _ -> not_a span "a scalar"
 
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
   match result with
@@ -275,7 +292,7 @@ let arithmetic span operand operation a b =
            operation
            (integer_of span a)
            (integer_of span b))
-  | Float_scalar -> stop_at span (Unsupported Float)
+  | Float_scalar _ -> stop_at span (Unsupported Float)
   | Char_scalar | Not_ordered ->
       Internal_error.at span "Eval: arithmetic on a type that has none"
 
@@ -284,7 +301,7 @@ let comparison span operand a b =
   | Integer_scalar _ -> Exact.compare (integer_of span a) (integer_of span b)
   | Char_scalar ->
       Source_text.compare_character (char_of span a) (char_of span b)
-  | Float_scalar -> stop_at span (Unsupported Float)
+  | Float_scalar _ -> stop_at span (Unsupported Float)
   | Not_ordered ->
       Internal_error.at span "Eval: ordering on a type that has none"
 
@@ -320,7 +337,7 @@ let at_build_time : Primitive.t -> bool = function
 let integer_type span ty =
   match scalar ty with
   | Integer_scalar integer -> integer
-  | Float_scalar -> stop_at span (Unsupported Float)
+  | Float_scalar _ -> stop_at span (Unsupported Float)
   | Char_scalar | Not_ordered ->
       Internal_error.at span "Eval: a sign operation on a non-number"
 
@@ -409,7 +426,7 @@ let same_literal span (denoted : Value.t) value =
   | Integer n -> Exact.equal n (integer_of span value)
   | Char c -> Source_text.compare_character c (char_of span value) = 0
   | String s -> Source_text.compare s (string_of span value) = 0
-  | Record _ | Constructed _ | Function _ -> not_a span "a literal"
+  | Float _ | Record _ | Constructed _ | Function _ -> not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
   same_literal pat.span (literal_value pat.span pat.ty literal) value
@@ -435,7 +452,7 @@ and constructor_matches pat con arg value scope =
       if Constructor.equal con found then
         argument_matches pat arg found_arg scope
       else None
-  | Integer _ | Char _ | String _ | Record _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Function _ ->
       not_a pat.span "constructed"
 
 and argument_matches pat arg found scope =
@@ -587,7 +604,7 @@ and application depth env span func arg =
   let arg_value = evaluate (depth + 1) env arg in
   match func_value with
   | Function func -> apply_function depth span func arg_value
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->
       not_a span "a function"
 
 and conjunction depth env left right =
@@ -715,7 +732,7 @@ let program typed = top_level Binder_map.empty typed []
 
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
-  | Float -> "a float, which the evaluator does not run yet"
+  | Float -> "a float operation, which the evaluator does not run yet"
   | Function_in_data ->
       "a function value inside a tuple, record, list or constructor, which \
        the evaluator does not run yet"

@@ -412,7 +412,8 @@ let rec atoms (value : Value.t) =
   match value with
   | Record fields ->
       List.concat_map (fun (field : _ Ast.field) -> atoms field.value) fields
-  | Integer _ | Char _ | String _ | Constructed _ | Function _ -> [ value ]
+  | Integer _ | Float _ | Char _ | String _ | Constructed _
+  | Function _ -> [ value ]
 
 (* [nodes]: the constant nodes this use may still make, so a value whose
    sharing would unfold into a tree past [max_constant_nodes] is refused
@@ -441,7 +442,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           payload = value_constants state span nodes payload_types payload;
         }
   | ( (Integer _ | Bool | Char | Datatype _),
-      ( Integer _ | Char _ | String _ | Record _ | Constructed _
+      ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
 

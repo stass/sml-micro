@@ -43,7 +43,9 @@ M0 in progress (repo + skeletons). Today:
   `test/smlmc.t` = cram
   golden of binary (files, stdout, stderr, exit status).
   `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
-  `Span` (line + byte column from 1), `Infix` (the fixed infix set, its
+  `Internal_error` (the compiler's one stop funnel for impossible states;
+  here, the lowest lib, so every lib above reaches it; only the CLI
+  catches `Stop`), `Span` (line + byte column from 1), `Infix` (the fixed infix set, its
   spellings + design 4 meanings), `Annotation` (the closed set `@noheap`, `@noalloc`,
   `@nosuspend`; names reserved), `Source_text` (string + char literal
   contents, abstract: valid UTF-8 / one byte; only text out =
@@ -167,9 +169,10 @@ M0 in progress (repo + skeletons). Today:
   visible bindings (`check_visible`, descends via `Env.bindings` into a
   structure the same dec declared (`cx.declared`, by identity), each
   once, charging search + size; hidden `local` binders unchecked),
-  `Types.close_declaration`; float literals refused until M4.11;
-  unsupported constructs refused by name), `Internal_error` (the lib's
-  stop funnel),
+  `Types.close_declaration`; a float literal = overload site
+  `Float_literal` (floats only, default real), checked at close by
+  `Float_literal.round`, infinity -> `Float_literal_infinite`;
+  unsupported constructs refused by name),
   `Match_check` (M3.4; entry `program` over Infer's typed tree, a
   separate pass the elaboration stage runs after Infer: exhaustiveness +
   redundancy of every `case`, `fn`, `fun` clause set, `val rec`, `val`
@@ -186,13 +189,21 @@ M0 in progress (repo + skeletons). Today:
   literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact
   diagnostics w/ examples, char domain, bounds, QCheck).
+  `lib/exact/` (lib `exact`, unwrapped, pure; below typing) = exact
+  numbers: `Exact` (integers of any size, digits base 2^24; floor
+  div/mod, shifts, bit length), `Float_pattern` (a float = format +
+  bits; the formats `Types.float_format` re-exports), `Float_literal`
+  (the compiler's own decimal conversion, design 4 Alternatives: exact
+  fraction, digits past 800 -> sticky 1, restoring division over the
+  quotient's bits; `round format text` -> pattern or `None` =
+  infinity). Tests `test/test_float_literal.ml` (hand vectors, own
+  decoder round trip + midpoints, binary64 vs host `float_of_string`).
   `lib/scalar/` (lib `scalar`, unwrapped, pure; M3.6) = the one
   arithmetic of scalar types (design 8; constant folding to share it):
-  `Exact` (integers of any size, digits base 2^24; floor div/mod),
   `Integer_arithmetic` (design 4 integer ops: exact result, then width
   from `Types.integer_range` alone: signed -> `Overflow` outside range,
   unsigned -> modulo 2^w; zero divisor -> `Divide_by_zero`; min mod ~1
-  = 0; `literal` range check). Floats: M4.11 adds them here.
+  = 0; `literal` range check). Float arithmetic: M4.11b adds it here.
   `lib/eval/` (lib `eval`, unwrapped, pure; M3.6) = reference
   evaluator over Infer's + Match_check's typed tree: `Value` (type-only;
   tuple = record w/ labels 1..n, unit = `Record []`, fields in Types'
@@ -203,11 +214,13 @@ M0 in progress (repo + skeletons). Today:
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
   in order -> visible bindings + first stop w/ span + declaration span;
   one exception `Stop_at` caught per top-level dec; stops: `Fault`,
-  `Unsupported` (`Float`, `Function_in_data` via `in_data`, so `f o g`
+  `Unsupported` (`Float` = a float operation until M4.11b; a float
+  literal = `Value.Float` pattern, shown `Real.fromBits 0wx...`;
+  `Function_in_data` via `in_data`, so `f o g`
   stops at the pair: tracker
   `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
   evaluations (tail positions open none: tracker `eval_nesting_bound`);
-  impossible states -> typing's `Internal_error`, never a value). No CLI
+  impossible states -> `Internal_error`, never a value). No CLI
   subcommand. Trap: a tail position evaluated inside an exception
   handler keeps its host frame, and the depth count no longer bounds
   the host stack. Tests: `test/test_eval.ml`
@@ -376,7 +389,7 @@ M0 in progress (repo + skeletons). Today:
   4,096 nodes, a type var = one node per leaf) then spread; mode `Make`
   (collect, refuses via `refuse`, path from `from` node) vs `Find`
   (lowering's `leaves`/`callee`/`value_used`: lookup only, miss =
-  typing's `Internal_error`). Cap `max_instances` 4,096 datatype +
+  `Internal_error`). Cap `max_instances` 4,096 datatype +
   function + value together; refusal = counts per kind + 3 declarations
   w/ most instances. Every `Mono.error` has `path` entry -> instance.
   Datatypes listed in dependency order (DFS, explicit stack). Function

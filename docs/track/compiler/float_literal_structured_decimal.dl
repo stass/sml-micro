@@ -1,0 +1,10 @@
+item(id: :float_literal_structured_decimal, title: "The float literal grammar is read twice: by the lexer and again by Float_literal", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Ast.Real holds the literal's text, so Float_literal.read parses and validates again what
+    the lexer's `real` rule already matched, and keeps an internal error for text that cannot
+    occur. The lexer could produce a structured decimal (sign, significant digits, scale with
+    the exponent read saturating), as it produces `Int { negative; magnitude }`, which deletes
+    `read` and `malformed` and leaves the grammar in one place. From the review of M4.11a.
+    """).
+}

@@ -4,7 +4,8 @@
     A value carries no type: the typed tree has every type the evaluator
     needs at the node that needs it.  An integer is exact and lies within
     the range of its integer type (Integer_arithmetic), whatever that type
-    is.  A tuple, a record and [()] are one kind of value, as in SML: a
+    is.  A float is its pattern, which names its own format, since a
+    pattern is read only with its width.  A tuple, a record and [()] are one kind of value, as in SML: a
     tuple is the record with labels [1] to [n], [()] the record with no
     field, and fields stand in Types' label order.  [true], [false], [nil]
     and [::] are constructors like any declared one; [x :: xs] holds the
@@ -12,6 +13,8 @@
 
 type t =
   | Integer of Exact.t
+  | Float of Float_pattern.t
+      (** a float as its bit pattern (design 8, "Reference evaluator") *)
   | Char of Source_text.character
   | String of Source_text.t
   | Record of t Ast.field list

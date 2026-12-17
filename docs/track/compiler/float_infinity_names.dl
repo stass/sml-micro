@@ -1,0 +1,8 @@
+item(id: :float_infinity_names, title: "The refusal of an infinite float literal names Real.posInf and F32.negInf, which M4.11c must provide", severity: :low) {
+  body(text: """
+    Type_error's Float_literal_infinite names `Real.posInf`, `Real.negInf`, `F32.posInf` and
+    `F32.negInf`, SML's Basis names for the infinities. Design 4 says only that `Real` and `F32`
+    name them. When M4.11c adds the float structures, they must bind exactly these names, with a
+    test that evaluates each, or the diagnostic points at nothing. From the review of M4.11a.
+    """).
+}

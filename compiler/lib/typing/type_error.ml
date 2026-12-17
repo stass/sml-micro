@@ -23,7 +23,6 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
-  | Real_literals
 
 type problem =
   | Mismatch of {
@@ -58,6 +57,7 @@ type problem =
   | Val_rec_not_variable
   | Val_rec_not_fn
   | Literal_out_of_range of Types.integer
+  | Float_literal_infinite of Types.float_format
   | Float_literal_pattern
   | Equality_open
   | Undetermined_binding of { ty : Types.t; kept_application : bool }
@@ -99,7 +99,6 @@ let role_text = function
 let unsupported_text = function
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
-  | Real_literals -> "float literals"
 
 let bound_text : Types.bound -> string = function
   | Too_deep ->
@@ -159,6 +158,9 @@ let use_text ~here (use : Types.use) =
   | Word_literal ->
       if String.equal place "" then "this word literal"
       else "the word literal" ^ place
+  | Float_literal ->
+      if String.equal place "" then "this float literal"
+      else "the float literal" ^ place
 
 let overload_note ~here (use : Types.use) (overload : Overload.t) =
   match overload with
@@ -200,7 +202,7 @@ let fixed_note ~here = function
       | Overloaded overload ->
           if same_span use.span here then ""
           else overload_note ~here use overload
-      | Integer_literal | Word_literal -> "")
+      | Integer_literal | Word_literal | Float_literal -> "")
   | Some (Selection selection) -> selection_note ~here selection
 
 (* What kind of number a type is, for the division hints. *)
@@ -257,7 +259,7 @@ let overload_refused ~here (use : Types.use) (overload : Overload.t) ty =
 let not_admitted_text ~here (use : Types.use) ty =
   match use.site with
   | Overloaded overload -> overload_refused ~here use overload ty
-  | Integer_literal | Word_literal ->
+  | Integer_literal | Word_literal | Float_literal ->
       Printf.sprintf
         "%s cannot be of type %s"
         (use_text ~here use)
@@ -270,6 +272,23 @@ let range_text integer =
     else Printf.sprintf "-%Lu" negative_limit
   in
   Printf.sprintf "%s to %Lu" low positive_limit
+
+(* The Basis structure of a float format (design 4, "Basis"). *)
+let float_structure : Types.float_format -> string = function
+  | F64 -> "Real"
+  | F32 -> "F32"
+
+(* The overload of [first] when [second] is a float literal (Types puts a
+   literal second).  A float literal admits the floats alone, so the
+   overload is refused as on [real], the literal's default, with that
+   refusal's hint: [=] names [Real.==], [div] names [/]. *)
+let refused_by_float_literal (first : Types.use) (second : Types.use) =
+  match (first.site, second.site) with
+  | Overloaded overload, Float_literal -> Some overload
+  | Overloaded _, (Overloaded _ | Integer_literal | Word_literal)
+  | ( (Integer_literal | Word_literal | Float_literal),
+      (Overloaded _ | Integer_literal | Word_literal | Float_literal) ) ->
+      None
 
 let arguments count =
   Printf.sprintf "%d argument%s" count (if count = 1 then "" else "s")
@@ -286,11 +305,19 @@ let problem_text ~here = function
   | Not_admitted { use; ty; equality } ->
       not_admitted_text ~here use ty
       ^ fixed_note ~here (Option.map (fun use -> Types.Use use) equality)
-  | No_common_type { first; second } ->
-      Printf.sprintf
-        "no type admits both %s and %s"
-        (use_text ~here first)
-        (use_text ~here second)
+  | No_common_type { first; second } -> (
+      match refused_by_float_literal first second with
+      | Some overload ->
+          overload_refused
+            ~here
+            first
+            overload
+            (Types.constructed (Builtin (Float F64)) [])
+      | None ->
+          Printf.sprintf
+            "no type admits both %s and %s"
+            (use_text ~here first)
+            (use_text ~here second))
   | Cyclic { role; expected; found } ->
       let expected, found = two_types expected found in
       Printf.sprintf
@@ -333,6 +360,14 @@ let problem_text ~here = function
         "this literal is outside the range of %s, %s"
         (one_type (Types.constructed (Builtin (Integer integer)) []))
         (range_text integer)
+  | Float_literal_infinite format ->
+      let structure = float_structure format in
+      Printf.sprintf
+        "this literal rounds to an infinity in %s, which no literal \
+         denotes; `%s.posInf` and `%s.negInf` name the infinities"
+        (one_type (Types.constructed (Builtin (Float format)) []))
+        structure
+        structure
   | Float_literal_pattern ->
       "a float literal cannot be a pattern; compare with `Real.==` in the \
        clause body"

@@ -10,7 +10,7 @@ let primitives (bindings : Eval.binding list) =
       | Function (Primitive_function { primitive; ty = _ }) ->
           Binder_map.add binding.var primitive found
       | Function (Closure _ | Recursive _ | Constructor_function _)
-      | Integer _ | Char _ | String _ | Record _ | Constructed _ ->
+      | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->
           found)
     Binder_map.empty bindings
 

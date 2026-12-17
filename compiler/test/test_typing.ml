@@ -212,6 +212,18 @@ let type_cases =
     ("val n : i64 = ~9223372036854775808", [ "i64" ]);
     ("val n : u64 = 18446744073709551615", [ "u64" ]);
     ("fun z 0 = true | z (_ : u8) = false", [ "u8 -> bool" ]);
+    (* A float literal is real unless its expected type is f32 (design 4,
+       "Floating point"), and joins the float overloads. *)
+    ("val r = 1.5", [ "real" ]);
+    ("val r = ~6.02E23", [ "real" ]);
+    ("val r : f64 = 1E~9", [ "real" ]);
+    ("val f : f32 = 1.5", [ "f32" ]);
+    ("fun s (x : f32) = x * 2.0 + 0.5", [ "f32 -> f32" ]);
+    ("fun t x = x + 1.0", [ "real -> real" ]);
+    ("val p = (1.0 : f32, 1.0)", [ "f32 * real" ]);
+    ("val l = [1.0, 2.5E1]", [ "real list" ]);
+    ("val f : f32 = 3.4028235E38", [ "f32" ]);
+    ("val r = 1.7976931348623157E308", [ "real" ]);
     (* `=`: its operand type is resolved as an overload's, never
        generalized; on unit; on a nullary enum of one constructor; a type
        variable inside a known operand type generalizes. *)
@@ -477,7 +489,47 @@ let error_cases =
        x) end",
       "line 1, column 66: type mismatch in the argument of an application: \
        expected int, found bool" );
-    ("val x = 1.0", "line 1, column 9: typing does not support float literals");
+    (* A float literal that rounds to an infinity (design 4): binary64's
+       boundary lies between 1.7976931348623158E308, which rounds down,
+       and 1.7976931348623159E308; binary32's between 3.4028235677E38 and
+       3.4028235678E38, which binary64 holds apart. *)
+    ( "val x = 1.7976931348623159E308",
+      "line 1, column 9: this literal rounds to an infinity in real, which \
+       no literal denotes; `Real.posInf` and `Real.negInf` name the \
+       infinities" );
+    ( "val x = ~1E400",
+      "line 1, column 9: this literal rounds to an infinity in real, which \
+       no literal denotes; `Real.posInf` and `Real.negInf` name the \
+       infinities" );
+    ( "val x : f32 = 3.4028235678E38",
+      "line 1, column 15: this literal rounds to an infinity in f32, which \
+       no literal denotes; `F32.posInf` and `F32.negInf` name the \
+       infinities" );
+    ( "fun f (x : f32) = x + 1E39",
+      "line 1, column 23: this literal rounds to an infinity in f32, which \
+       no literal denotes; `F32.posInf` and `F32.negInf` name the \
+       infinities" );
+    ( "val x = 1.0 = 1.0",
+      "line 1, column 9: `=` does not apply to floats; compare them with \
+       `Real.==` and `Real.!=` (`F32.==` and `F32.!=` for f32), or their bit \
+       patterns with `toBits`" );
+    ( "val x : int = 1.0",
+      "line 1, column 5: type mismatch in a `val` pattern and its \
+       definition: expected int, found real" );
+    ( "fun f (x : real) = x + 1",
+      "line 1, column 20: type mismatch in the argument of an application: \
+       expected real * real, found real * int" );
+    ( "fun f (x : int) = x + 1.0",
+      "line 1, column 19: type mismatch in the argument of an application: \
+       expected int * int, found int * real" );
+    ( "val x = 1.0 div 2.0",
+      "line 1, column 9: `div` does not apply to real; `/` divides floats" );
+    ( "val x = 1 + 1.0",
+      "line 1, column 9: no type admits both the integer literal at line 1, \
+       column 9 and the float literal at line 1, column 13" );
+    ( "fun f x = case x of 1.5 => true | _ => false",
+      "line 1, column 21: a float literal cannot be a pattern; compare with \
+       `Real.==` in the clause body" );
     ( "val x = 1 / 2",
       "line 1, column 9: no type admits both `/` and the integer literal at \
        line 1, column 9" );

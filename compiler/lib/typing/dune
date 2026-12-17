@@ -3,11 +3,10 @@
 ; (Constructor), the typed tree (Typed_tree), the environment (Env)
 ; and its initial contents (Initial), the rule for `=` (Equality), type
 ; errors (Type_error), the inference walk and its entry point (Infer), the
-; exhaustiveness and redundancy of matches (Match_check), and the
-; library's internal-error funnel (Internal_error).  Pure: no I/O.
+; exhaustiveness and redundancy of matches (Match_check).  Pure: no I/O.
 
 (library
  (name typing)
  (wrapped false)
- (libraries syntax)
+ (libraries syntax exact)
  (modules_without_implementation typed_tree match_check_types))

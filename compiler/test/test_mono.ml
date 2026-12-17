@@ -473,6 +473,9 @@ let unsupported () =
   (* [any] answers at any type, so the use names the type. *)
   check_refusal "fun any () = any ()\nfun main () = (any () : real)\n" ~line:2
     ~column:16 "a float value is not compiled yet; instantiation path: main.0";
+  (* A float literal the evaluator runs is refused here, never lowered. *)
+  check_refusal "fun main () = if 1.5 < 2.0 then 1 else 0\n" ~line:1
+    ~column:18 "a float value is not compiled yet; instantiation path: main.0";
   check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
     ~column:16
     "a string or ref value is not compiled yet; instantiation path: main.0"

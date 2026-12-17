@@ -8,13 +8,16 @@
    negative.
 
    The evaluator's integers are at most 64 bits wide and a product of two
-   of them at most 128, so a digit list is a few digits long: the plain
-   recursive walks below nest a few frames, and the bit-by-bit long
-   division takes a few dozen steps per digit.  This is the oracle's
-   arithmetic, so it is written to be obviously right, not fast.
+   of them at most 128, so a digit list is a few digits long.  The longest
+   lists are Float_literal's, a few thousand bits, about 160 digits: the
+   plain recursive walks below nest at most that many frames, and the
+   bit-by-bit long division takes a few dozen steps per digit.  This is
+   the oracle's arithmetic, so it is written to be obviously right, not
+   fast.
 
    Read next: Integer_arithmetic, which applies an integer type's width to
-   these exact results. *)
+   these exact results, and Float_literal, which rounds a decimal with
+   them. *)
 
 let digit_bits = 24
 
@@ -197,21 +200,46 @@ let floor_divide a b = Option.map fst (floor_division a b)
 
 let floor_modulo a b = Option.map snd (floor_division a b)
 
-let ten = [ 10 ]
+(* Whole digits of the count as zero digits below, then the rest of it as
+   a one-digit factor. *)
+let shift_left n count =
+  if count < 0 then Internal_error.unlocated "Exact: a negative shift";
+  let place = List.init (count / digit_bits) (fun _ -> 0) in
+  let factor = 1 lsl (count mod digit_bits) in
+  signed
+    ~negative:n.negative
+    (at_place place (natural_scale n.magnitude factor))
 
-let decimal_digit remainder =
-  match remainder with
-  | [] -> "0"
-  | [ digit ] -> string_of_int digit
-  | _ :: _ :: _ -> Internal_error.unlocated "Exact: a decimal digit above 9"
+let bit_length n =
+  let rec bits_of digit = if digit = 0 then 0 else 1 + bits_of (digit lsr 1) in
+  match List.rev n.magnitude with
+  | [] -> 0
+  | top :: lower -> (List.length lower * digit_bits) + bits_of top
 
+(* Short division by a nonzero one-digit [divisor], from the most
+   significant digit down: one pass, where [natural_divide] takes one per
+   bit.  A digit below the base shifted up by one digit, plus a remainder
+   below the divisor, stays below 2^48. *)
+let natural_divide_digit digits divisor =
+  let quotient, remainder =
+    List.fold_left
+      (fun (quotient, remainder) digit ->
+        let current = (remainder lsl digit_bits) lor digit in
+        ((current / divisor) :: quotient, current mod divisor))
+      ([], 0)
+      (List.rev digits)
+  in
+  (normalize quotient, remainder)
+
+(* One decimal digit per short division by 10: a float literal's exact
+   decimal runs to hundreds of digits. *)
 let to_string n =
   let rec digits magnitude decimal =
     match magnitude with
     | [] -> decimal
     | _ :: _ ->
-        let quotient, remainder = natural_divide magnitude ten in
-        digits quotient (decimal_digit remainder :: decimal)
+        let quotient, remainder = natural_divide_digit magnitude 10 in
+        digits quotient (string_of_int remainder :: decimal)
   in
   let decimal =
     match n.magnitude with

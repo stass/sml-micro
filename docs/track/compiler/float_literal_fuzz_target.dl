@@ -1,0 +1,11 @@
+item(id: :float_literal_fuzz_target, title: "No fuzz or random-literal property drives the decimal conversion past its digit cut", severity: :low) {
+  body(text: """
+    Float_literal reads untrusted source text. Its tests cover the cut at 800 significant digits
+    with hand vectors (the 768-digit midpoint moved 900 digits, an f32 and a binary64 midpoint
+    followed by 2,000 zeros), and its random properties stay within about 800 digits; the
+    binary64 comparison with the host conversion uses at most 25 digits. The review of M4.11a
+    checked 12,000 literals of up to 2,400 digits against an exact-rational oracle with no
+    mismatch. A fuzz target or property with literals of random length, in both formats,
+    checked through the test's own decoder and nudged midpoints, would keep that coverage.
+    """).
+}

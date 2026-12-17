@@ -27,7 +27,8 @@
    overload still open takes its default, and an [=] whose operand type
    nothing fixed, or a selection whose record type nothing fixed, is
    refused (Types.settle_pending); each integer
-   literal must fit the type it got ([check_literal]); each binding the
+   literal must fit the type it got, and each float literal must round
+   to a finite value in its format ([check_literal]); each binding the
    declaration makes visible must have a type its scheme quantifies
    wholly ([check_visible]), so a variable the value restriction left
    open is refused even where a later declaration would fix it; and
@@ -88,11 +89,16 @@
 
 exception Failed of Type_error.t
 
-(* An integer or word literal, whose range waits for its type. *)
+(* What a literal's check reads besides its type: an integer or word
+   literal's value, or a float literal's text. *)
+type pending_value =
+  | Integer_value of { negative : bool; magnitude : Int64.t }
+  | Float_text of string
+
+(* A number literal, whose check waits for its type. *)
 type pending_literal = {
   literal_span : Span.t;
-  negative : bool;
-  magnitude : Int64.t;
+  value : pending_value;
   literal_ty : Types.t;
 }
 
@@ -449,24 +455,32 @@ let generalized_bindings generalization scope =
 
 (* Literals *)
 
-(* An integer or word literal stands for any integer type its use admits
-   (Types), whose range it is checked against when its declaration
-   closes ([check_literal]). *)
-let integer_literal cx span site ~negative magnitude =
+(* A number literal stands for any type its use admits (Types): an
+   integer or word literal for an integer type, whose range it is checked
+   against when its declaration closes, and a float literal for a float
+   format, into which it must round to a finite value ([check_literal]). *)
+let number_literal cx span site value =
   let literal_ty = Types.overloaded cx.types { site; span } in
-  cx.literals <-
-    { literal_span = span; negative; magnitude; literal_ty } :: cx.literals;
+  cx.literals <- { literal_span = span; value; literal_ty } :: cx.literals;
   literal_ty
 
 let literal_type cx span (literal : Ast.literal) =
   match literal with
   | Int { negative; magnitude } ->
-      integer_literal cx span Integer_literal ~negative magnitude
+      number_literal
+        cx
+        span
+        Integer_literal
+        (Integer_value { negative; magnitude })
   | Word magnitude ->
-      integer_literal cx span Word_literal ~negative:false magnitude
+      number_literal
+        cx
+        span
+        Word_literal
+        (Integer_value { negative = false; magnitude })
   | Char _ -> Initial.char
   | String _ -> Initial.string
-  | Real _ -> unsupported span Real_literals
+  | Real text -> number_literal cx span Float_literal (Float_text text)
 
 let pattern_literal_type cx span (literal : Ast.literal) =
   match literal with
@@ -1179,12 +1193,35 @@ let integer_of span ty =
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Internal_error.at span "an integer literal of a type no integer"
 
-let check_literal { literal_span; negative; magnitude; literal_ty } =
-  let integer = integer_of literal_span literal_ty in
-  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
-  let limit = if negative then negative_limit else positive_limit in
-  if Int64.unsigned_compare magnitude limit > 0 then
-    fail literal_span (Literal_out_of_range integer)
+let float_format_of span ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin (Float format); _ } -> format
+  | Constructed
+      {
+        tycon =
+          Builtin
+            (Integer _ | Bool | Char | String | List | Option | Result | Ref);
+        _;
+      }
+  | Constructed { tycon = Datatype _; _ }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Internal_error.at span "a float literal of a type no float"
+
+let check_literal { literal_span; value; literal_ty } =
+  match value with
+  | Integer_value { negative; magnitude } ->
+      let integer = integer_of literal_span literal_ty in
+      let { Types.negative_limit; positive_limit } =
+        Types.integer_range integer
+      in
+      let limit = if negative then negative_limit else positive_limit in
+      if Int64.unsigned_compare magnitude limit > 0 then
+        fail literal_span (Literal_out_of_range integer)
+  | Float_text text -> (
+      let format = float_format_of literal_span literal_ty in
+      match Float_literal.round format text with
+      | Some _ -> ()
+      | None -> fail literal_span (Float_literal_infinite format))
 
 (* A binding the declaration makes visible: its type may hold no variable
    its scheme leaves free (design 4, "Top-level declarations and their

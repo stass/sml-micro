@@ -68,7 +68,7 @@
 
 type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 
-type float_format = F32 | F64
+type float_format = Float_pattern.format = F32 | F64
 
 type builtin =
   | Integer of integer
@@ -97,7 +97,11 @@ type tycon = Builtin of builtin | Datatype of datatype
 
 type label = string
 
-type site = Overloaded of Overload.t | Integer_literal | Word_literal
+type site =
+  | Overloaded of Overload.t
+  | Integer_literal
+  | Word_literal
+  | Float_literal
 
 type use = { site : site; span : Span.t }
 
@@ -499,6 +503,7 @@ type demand =
   | Equality
   | Integer_constant  (* an integer literal *)
   | Word_constant  (* a word literal *)
+  | Float_constant  (* a float literal *)
 
 let operation_demand : Infix.operation -> demand = function
   | Arithmetic (Add | Subtract | Multiply) -> Arithmetic
@@ -517,13 +522,14 @@ let demand use =
   | Overloaded overload -> overload_demand overload
   | Integer_literal -> Integer_constant
   | Word_literal -> Word_constant
+  | Float_literal -> Float_constant
 
 (* Design 4: arithmetic over the integer and float types, [/] over the
    floats, [div] and [mod] over the integers, ordering also over [char],
    [=] over [unit], nullary enums and the scalars other than floats; an
    integer literal over the integer types, a word literal over the
-   unsigned ones; [~] as arithmetic, [abs] over the signed integer types
-   and the floats only. *)
+   unsigned ones, a float literal over the floats; [~] as arithmetic,
+   [abs] over the signed integer types and the floats only. *)
 let admitted = function
   | Arithmetic -> [ Signed; Unsigned; Floating ]
   | Absolute_value -> [ Signed; Floating ]
@@ -532,6 +538,7 @@ let admitted = function
   | Ordering -> [ Signed; Unsigned; Floating; Character ]
   | Equality -> [ Signed; Unsigned; Character; Enumerated ]
   | Word_constant -> [ Unsigned ]
+  | Float_constant -> [ Floating ]
 
 let demand_rank = function
   | Arithmetic -> 0
@@ -542,6 +549,7 @@ let demand_rank = function
   | Integer_constant -> 5
   | Word_constant -> 6
   | Absolute_value -> 7
+  | Float_constant -> 8
 
 let demands wanted use =
   Int.equal (demand_rank (demand use)) (demand_rank wanted)
@@ -582,7 +590,7 @@ let merge_uses uses more =
 
 let is_literal use =
   match use.site with
-  | Integer_literal | Word_literal -> true
+  | Integer_literal | Word_literal | Float_literal -> true
   | Overloaded _ -> false
 
 (* Two uses no one family admits, one of [first] and one of [second].
@@ -662,8 +670,8 @@ let join_uses other uses =
 let either first second =
   match first with Some _ -> first | None -> second
 
-(* A mismatch where a literal refuses: the literal is a constant of an
-   integer type, so the clash is the one the reader expects; an operator
+(* A mismatch where a literal refuses: the literal is a constant of a
+   number type, so the clash is the one the reader expects; an operator
    the variable also carries, an [=] first, is noted. *)
 let literal_clash uses =
   let operator = List.find_opt (fun use -> not (is_literal use)) uses in
@@ -1052,11 +1060,15 @@ type settling = Settled | No_default of use | Record_unknown of selection
 
 let unit_type = Product []
 
-(* Design 4: a word literal's default is [word], [/]'s is [real], every
-   other overload's [int]. *)
+(* Design 4: a word literal's default is [word], a float literal's and
+   [/]'s [real], every other overload's [int]. *)
 let default_builtin uses =
   if List.exists (demands Word_constant) uses then Integer U32
-  else if List.exists (demands Float_division) uses then Float F64
+  else if
+    List.exists
+      (fun use -> demands Float_division use || demands Float_constant use)
+      uses
+  then Float F64
   else Integer I32
 
 let default_variable variable uses =

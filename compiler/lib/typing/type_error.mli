@@ -28,7 +28,6 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
-  | Real_literals  (** float literals *)
 
 type problem =
   | Mismatch of {
@@ -81,6 +80,8 @@ type problem =
   | Val_rec_not_variable
   | Val_rec_not_fn
   | Literal_out_of_range of Types.integer
+  | Float_literal_infinite of Types.float_format
+      (** a float literal that rounds to an infinity in its format *)
   | Float_literal_pattern
   | Equality_open
       (** an [=] whose operand type nothing in its declaration fixes *)

@@ -1,10 +1,10 @@
 ; The arithmetic of the scalar types (design 8, "Reference evaluator"):
-; exact integers of any size (Exact) and the integer operations of design
-; 4, "Numbers", on them (Integer_arithmetic).  The evaluator computes with
-; it, and constant folding is to share it, so the two never hold two
+; the integer operations of design 4, "Numbers", on exact integers
+; (Integer_arithmetic, over the exact library).  The evaluator computes
+; with it, and constant folding is to share it, so the two never hold two
 ; definitions of one operation.  Pure: no I/O.
 
 (library
  (name scalar)
  (wrapped false)
- (libraries syntax typing))
+ (libraries syntax typing exact))

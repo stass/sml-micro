@@ -247,6 +247,34 @@ let unsupported =
     (* A branch not taken refuses nothing. *)
     ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
 
+(* A float literal is its pattern, rounded once into the format its type
+   selects (design 4, "Floating point"); the conversion's own vectors are
+   in test_float_literal.  An operation on floats is refused until the
+   evaluator runs them. *)
+let floats =
+  [ ( "val r = 1.5 val f : f32 = 1.5 val z = ~0.0",
+      [ "r = Real.fromBits 0wx3FF8000000000000";
+        "f = F32.fromBits 0wx3FC00000";
+        "z = Real.fromBits 0wx8000000000000000" ] );
+    (* Just below a binary32 midpoint that binary64 holds: one rounding
+       gives 3F800001, two would give 3F800002. *)
+    ( "val f : f32 = 1.00000017881393432617187499 val r = \
+       1.00000017881393432617187499",
+      [ "f = F32.fromBits 0wx3F800001";
+        "r = Real.fromBits 0wx3FF0000030000000" ] );
+    ( "val p = (SOME 4.9E~324, [1E~400 : f32])",
+      [ "p = (SOME (Real.fromBits 0wx0000000000000001), \
+         [F32.fromBits 0wx00000000])" ] );
+    ( "fun id (x : f32) = x val v = id 3.4028235E38",
+      [ "id = fn"; "v = F32.fromBits 0wx7F7FFFFF" ] );
+    ( "val v = 1.0 + 2.0",
+      [ at
+          ~line:1
+          ~column:9
+          ~declaration:1
+          "unsupported: a float operation, which the evaluator does not run \
+           yet" ] ) ]
+
 (* `@` runs the Basis's own `List.append`, whatever `List` means where it
    is written (design 4, "What each operator means"). *)
 let fixed_names =
@@ -307,6 +335,7 @@ let () =
       ("division", List.map case division);
       ("order", List.map case order);
       ("unsupported", List.map case unsupported);
+      ("floats", List.map case floats);
       ( "depth",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "wide components" `Quick wide_components ] ) ]

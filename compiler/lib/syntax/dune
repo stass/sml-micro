@@ -4,7 +4,8 @@
 ; (Source_text), the syntax tree (Ast), the lexer (Lexer, from
 ; lexer.mll), the grammar (Parser, from parser.mly), the core forms it
 ; refuses (Grammar_refusal), the nesting bound (Nesting), the entry point
-; (Parse) and the printer (Pretty).  Pure: no I/O.
+; (Parse) and the printer (Pretty); and, as the lowest library, the
+; compiler's one internal-error funnel (Internal_error).  Pure: no I/O.
 
 (library
  (name syntax)

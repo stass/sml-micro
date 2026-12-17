@@ -1,4 +1,4 @@
-(** The typing library's one internal-error funnel: a stop for a state that
+(** The compiler's one internal-error funnel: a stop for a state that
     a correct implementation never reaches, which the command line reports
     as an internal error rather than as a diagnostic about the program. *)
 

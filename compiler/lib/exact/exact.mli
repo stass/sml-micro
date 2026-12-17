@@ -31,6 +31,13 @@ val floor_divide : t -> t -> t option
 
 val floor_modulo : t -> t -> t option
 
+(** [shift_left n count] is [n * 2^count], for [count >= 0]. *)
+val shift_left : t -> int -> t
+
+(** [bit_length n] is the number of bits of [|n|] up to its highest 1 bit:
+    0 for zero, 1 for 1, 4 for [~8]. *)
+val bit_length : t -> int
+
 val compare : t -> t -> int
 
 val equal : t -> t -> bool

@@ -49,7 +49,8 @@ let list_elements value =
           arg = Some (Record [ { value = head; _ }; { value = tail; _ } ]) }
       when Constructor.equal con Constructor.cons ->
         walk tail (head :: elements)
-    | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+    | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+    | Function _ ->
         List.rev elements
   in
   walk value []
@@ -67,21 +68,34 @@ let constructed_pieces value (con : Constructor.t) arg =
     | None -> [ Text con.name ]
     | Some arg -> [ Text (con.name ^ " "); Argument arg ]
 
+(* A float as the application that rebuilds its exact pattern, a NaN's
+   payload included: [Real.fromBits 0wx3FF8000000000000] is 1.5.  A
+   decimal would need a shortest-digits algorithm, which is the Basis's
+   formatting (design 4, "Basis"), not the evaluator's. *)
+let float_text pattern =
+  let bits = Float_pattern.bits pattern in
+  match Float_pattern.format pattern with
+  | F64 -> Printf.sprintf "Real.fromBits 0wx%016LX" bits
+  | F32 -> Printf.sprintf "F32.fromBits 0wx%08LX" bits
+
 let pieces_of (value : Value.t) =
   match value with
   | Integer n -> [ Text (Exact.to_string n) ]
+  | Float pattern -> [ Text (float_text pattern) ]
   | Char c -> [ Text ("#\"" ^ Source_text.escaped_character c ^ "\"") ]
   | String s -> [ Text ("\"" ^ Source_text.escaped s ^ "\"") ]
   | Record fields -> record_pieces fields
   | Constructed { con; arg } -> constructed_pieces value con arg
   | Function _ -> [ Text "fn" ]
 
-(* A constructor's argument is parenthesized when it is itself a
-   constructor applied to an argument, as [SOME (SOME 1)]. *)
+(* A constructor's argument is parenthesized when it is itself an
+   application: a constructor applied to an argument, as [SOME (SOME 1)],
+   or a float's [fromBits]. *)
 let argument_pieces (value : Value.t) =
   match value with
   | Constructed { con; arg = Some _ } when not (is_list_constructor con) ->
       [ Text "("; Whole value; Text ")" ]
+  | Float _ -> [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       [ Whole value ]
 

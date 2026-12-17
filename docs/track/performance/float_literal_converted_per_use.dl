@@ -1,0 +1,22 @@
+item(id: :float_literal_converted_per_use, title: "A float literal's decimal is converted again at every use after typing", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :pattern_in_typed_tree,
+       claim: "Recording the rounded pattern in the typed tree when typing closes the declaration removes every later conversion and the evaluator's internal error for a literal typing refuses; timing a source of 10^5 literals such as 1E~323 through typing and build-time evaluation before and after settles the gain",
+       verdict: :untested, evidence: "").
+  idea(name: :powers_of_ten_by_squaring,
+       claim: "Computing 10^n by squaring in Float_literal cuts the cost of a literal near the subnormals (about 150 us measured for 1E~323) by most of its remaining part; the same timing settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    The typed tree keeps a float literal as its text (Ast.Real), as it keeps an integer
+    literal's magnitude. Typing rounds it once (Float_literal.round) to refuse one that rounds
+    to an infinity and drops the pattern; the evaluator rounds it again at every evaluation,
+    also in every iteration of a loop, and the lowering of floats (plan M4.13) would round it a
+    third time. Design 8 asks that work be done once, and the evaluator now holds an internal
+    error ("a float literal typing refuses") for a state that carrying the pattern would make
+    unrepresentable. Measured by the review of M4.11a on the Mac: 1.0 about 2 us,
+    3.141592653589793 about 6 us, 1E~323 or 9E307 about 150 us, a 1,000-digit literal near
+    1e-324 about 3 ms per conversion. The work is linear and bounded, so a hostile 1 MiB source
+    of short subnormal literals costs an estimated tens of seconds, paid twice; no crash or
+    hang.
+    """).
+}
