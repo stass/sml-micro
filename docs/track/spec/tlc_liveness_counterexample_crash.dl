@@ -2,6 +2,15 @@ item(id: :tlc_liveness_counterexample_crash, title: "TLC can crash while printin
   tag(name: :tooling).
   needs(on: :tla_tools_jar_unpinned).
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-tla-tools-version.md): a technical
+    decision, not an owner fork: move to TLA+ tools v1.8.0 (fix of upstream #597:
+    AbstractDiskGraph.getNode/getNodeFromDisk synchronized in 1.8.0, not in 1.7.4), minimum
+    version in plan section 2 with this reason, run.sh refuses an older jar by its banner, the
+    LIVENESS match becomes the named form, -noTE, trace rows add -fp and -lncheck final, TOOL
+    stays a failing uncached outcome, and every row is compared once under both jars (verdict
+    and states generated / distinct) before the move lands.
+
     TLA+ tools 1.7.4 (both hosts run release 1.7.4, rev 5a47802) can find a violated temporal
     property, print "Temporal properties were violated", and then die with
     java.lang.ArrayIndexOutOfBoundsException ("arraycopy: length -N is negative") before the first
