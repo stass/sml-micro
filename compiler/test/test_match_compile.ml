@@ -15,7 +15,7 @@
    first-match selection and the tree's run are small functions here. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 

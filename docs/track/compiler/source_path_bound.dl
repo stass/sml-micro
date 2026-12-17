@@ -1,0 +1,10 @@
+item(id: :source_path_bound, title: "A source path has no length bound before it is copied, escaped, into every diagnostic", severity: :low) {
+  body(text: """
+    Found by the deep review of span_source_file (L4). `Parse.program ~path` caps the text at
+    `max_source_bytes` but takes any path, which `Span.describe` copies escaped (up to four
+    times longer) into each diagnostic. Today paths come only from the Basis (`basis/NAME`) and
+    tests; a command-line path is bounded by the OS, a manifest's is not. Fix when the driver
+    reads paths: the reader that supplies a path (command line, manifest) refuses one above a
+    named maximum, and `Parse.program`'s contract states the bound it assumes.
+    """).
+}

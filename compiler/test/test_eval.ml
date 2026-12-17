@@ -7,7 +7,7 @@
    runs past it. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -43,7 +43,7 @@ let case (text, expected) =
 (* The first stop, from [Eval.describe_stop], after the given bindings. *)
 let at ~line ~column ~declaration why =
   Printf.sprintf
-    "%s at line %d, column %d, in the declaration at line 1, column %d"
+    "%s at test.sml:%d:%d, in the declaration at test.sml:1:%d"
     why
     line
     column
@@ -212,13 +212,13 @@ let order =
     (* The bindings before a stop keep their values; none after it runs. *)
     ( "val a = 1 val b = 1 div 0 val c = 3",
       [ "a = 1";
-        "fault DivideByZero at line 1, column 19, in the declaration at \
-         line 1, column 11" ] );
+        "fault DivideByZero at test.sml:1:19, in the declaration at \
+         test.sml:1:11" ] );
     (* A function's argument is evaluated before it is applied. *)
     ( "fun f x = 0 val v = f (1 div 0)",
       [ "f = fn";
-        "fault DivideByZero at line 1, column 24, in the declaration at \
-         line 1, column 13" ] ) ]
+        "fault DivideByZero at test.sml:1:24, in the declaration at \
+         test.sml:1:13" ] ) ]
 
 let unsupported =
   [ (* `o` applies `General.compose` to the pair of its operands, two
@@ -242,8 +242,8 @@ let unsupported =
            constructor, which the evaluator does not run yet" ] );
     ( "datatype f = F of int -> int val v = F (fn x => x)",
       [ "unsupported: a function value inside a tuple, record, list or \
-         constructor, which the evaluator does not run yet at line 1, \
-         column 38, in the declaration at line 1, column 30" ] );
+         constructor, which the evaluator does not run yet at test.sml:1:38, \
+         in the declaration at test.sml:1:30" ] );
     (* A branch not taken refuses nothing. *)
     ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
 

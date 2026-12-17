@@ -39,9 +39,9 @@ let max_nesting = 1000
 
 let fail span problem = raise (Failed { Parse_types.span; problem })
 
-let point position = { Span.start = position; stop = position }
+let point file position = { Span.file; start = position; stop = position }
 
-let text_start = point { Span.line = 1; column = 1 }
+let text_start file = point file { Span.line = 1; column = 1 }
 
 (* The line and column of the byte at [offset]. *)
 let position_at text offset =
@@ -53,9 +53,9 @@ let position_at text offset =
   done;
   { Span.line = !line; column = offset - !line_start + 1 }
 
-let check_size text =
+let check_size file text =
   if String.length text > max_source_bytes then
-    fail text_start Source_too_large
+    fail (text_start file) Source_too_large
 
 let rec first_invalid_utf_8 text offset =
   if offset >= String.length text then None
@@ -65,10 +65,10 @@ let rec first_invalid_utf_8 text offset =
       first_invalid_utf_8 text (offset + Uchar.utf_decode_length decoded)
     else Some offset
 
-let check_utf_8 text =
+let check_utf_8 file text =
   match first_invalid_utf_8 text 0 with
   | None -> ()
-  | Some offset -> fail (point (position_at text offset)) Invalid_utf_8
+  | Some offset -> fail (point file (position_at text offset)) Invalid_utf_8
 
 let lexeme_span lexbuf =
   Span.of_lexing (Lexing.lexeme_start_p lexbuf, Lexing.lexeme_end_p lexbuf)
@@ -138,8 +138,9 @@ and offer lexbuf ~previous checkpoint =
         ~current:(token, lexeme_span lexbuf)
         (I.offer checkpoint supplied)
 
-let parse text =
+let parse ~path text =
   let lexbuf = Lexing.from_string text in
+  Lexing.set_filename lexbuf path;
   offer lexbuf ~previous:None (Parser.Incremental.program lexbuf.lex_curr_p)
 
 let check_nesting program =
@@ -147,15 +148,19 @@ let check_nesting program =
   | None -> ()
   | Some span -> fail span Too_deep
 
-let read text =
-  check_size text;
-  check_utf_8 text;
-  let program = parse text in
+(* [path] becomes the lexer's file name, which every span the lexer and the
+   grammar make carries, and [file] is the same string for the spans Parse
+   makes itself: every span of the file shares the one value. *)
+let read ~path text =
+  let file = Source_text.path path in
+  check_size file text;
+  check_utf_8 file text;
+  let program = parse ~path text in
   check_nesting program;
   program
 
-let program text =
-  match read text with
+let program ~path text =
+  match read ~path text with
   | program -> Ok program
   | exception Failed error -> Error error
 

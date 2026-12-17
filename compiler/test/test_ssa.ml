@@ -12,7 +12,10 @@
    program (no copy, no binding dropped or doubled) and no trivial block
    parameter (no value with a second name). *)
 
-let at line = { Span.start = { line; column = 1 }; stop = { line; column = 2 } }
+let at line =
+  { Span.file = Source_text.path "test.sml";
+    start = { line; column = 1 };
+    stop = { line; column = 2 } }
 let names = Core_name.supply ()
 let datatypes = Core_type.supply ()
 let u32 n = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int n })
@@ -285,7 +288,7 @@ let forbidden =
 (* The pipeline from source *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 

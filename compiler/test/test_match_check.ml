@@ -6,7 +6,7 @@
    check answers every generated program that types, twice the same. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -83,95 +83,95 @@ let redundant_clause =
 (* Each source and the exact diagnostic of its first refusal. *)
 let refused_cases =
   [ ( "fun f b = case b of true => 1",
-      "line 1, column 11: " ^ missing "false" );
+      "test.sml:1:11: " ^ missing "false" );
     ( option ^ "fun f x = case x of SOME y => y",
-      "line 2, column 11: " ^ missing "NONE" );
+      "test.sml:2:11: " ^ missing "NONE" );
     (* The initial basis's own `option` and `result`. *)
-    ("fun f x = case x of SOME y => y", "line 1, column 11: " ^ missing "NONE");
-    ("fun f r = case r of Ok x => x", "line 1, column 11: " ^ missing "Err _");
+    ("fun f x = case x of SOME y => y", "test.sml:1:11: " ^ missing "NONE");
+    ("fun f r = case r of Ok x => x", "test.sml:1:11: " ^ missing "Err _");
     ( "fun f r = case r of Ok (SOME x) => x | Err _ => 0",
-      "line 1, column 11: " ^ missing "Ok NONE" );
+      "test.sml:1:11: " ^ missing "Ok NONE" );
     ( option ^ "fun f x = case x of NONE => 0 | SOME true => 1",
-      "line 2, column 11: " ^ missing "SOME false" );
-    ("fun f l = case l of [] => 0", "line 1, column 11: " ^ missing "_ :: _");
+      "test.sml:2:11: " ^ missing "SOME false" );
+    ("fun f l = case l of [] => 0", "test.sml:1:11: " ^ missing "_ :: _");
     ( "fun f l = case l of [] => 0 | [x] => x",
-      "line 1, column 11: " ^ missing "_ :: _ :: _" );
-    ("fun f l = case l of x :: _ => x", "line 1, column 11: " ^ missing "[]");
+      "test.sml:1:11: " ^ missing "_ :: _ :: _" );
+    ("fun f l = case l of x :: _ => x", "test.sml:1:11: " ^ missing "[]");
     ( "fun f l = case l of [] => 0 | [true] => 1 | _ :: _ :: _ => 2",
-      "line 1, column 11: " ^ missing "[false]" );
+      "test.sml:1:11: " ^ missing "[false]" );
     ( "fun f p = case p of (true, (false, _)) => 0 | (false, _) => 1",
-      "line 1, column 11: " ^ missing "(true, (true, _))" );
+      "test.sml:1:11: " ^ missing "(true, (true, _))" );
     ( "fun f r = case r of {a = true, b = _} => 0 | {b = true, a = false} \
        => 1",
-      "line 1, column 11: " ^ missing "{a = false, b = false}" );
+      "test.sml:1:11: " ^ missing "{a = false, b = false}" );
     ( "datatype tree = Leaf | Node of forest and forest = Nil | Cons of tree * \
        forest\n\
        fun f t = case t of Leaf => 0 | Node Nil => 1 | Node (Cons (Leaf, _)) \
        => 2",
-      "line 2, column 11: " ^ missing "Node (Cons (Node _, _))" );
+      "test.sml:2:11: " ^ missing "Node (Cons (Node _, _))" );
     ( "datatype color = Red | Green | Blue\n\
        fun f c = case c of Red => 0 | Blue => 2",
-      "line 2, column 11: " ^ missing "Green" );
+      "test.sml:2:11: " ^ missing "Green" );
     ( option ^ "fun f true NONE = 0 | f false _ = 1",
-      "line 2, column 5: " ^ missing_clause "true (SOME _)" );
+      "test.sml:2:5: " ^ missing_clause "true (SOME _)" );
     ( "val rec g = fn [] => 0",
-      "line 1, column 16: " ^ missing_clause "_ :: _" );
-    ("val g = fn true => 0", "line 1, column 9: " ^ missing "false");
+      "test.sml:1:16: " ^ missing_clause "_ :: _" );
+    ("val g = fn true => 0", "test.sml:1:9: " ^ missing "false");
     ( option ^ "val SOME x = SOME 1",
-      "line 2, column 5: this val pattern does not match every value: it \
+      "test.sml:2:5: this val pattern does not match every value: it \
        does not match NONE; match the value with case instead" );
     ( "val [x] = [1]",
-      "line 1, column 5: this val pattern does not match every value: it \
+      "test.sml:1:5: this val pattern does not match every value: it \
        does not match []; match the value with case instead" );
     (* a match inside another is checked *)
     ( "fun f x = case x of true => (fn [] => 0) | false => (fn _ => 1)",
-      "line 1, column 30: " ^ missing "_ :: _" );
+      "test.sml:1:30: " ^ missing "_ :: _" );
     (* records and tuples nested in constructors *)
     ( option
       ^ "fun f x = case x of NONE => 0 | SOME {a = (true, _), b = _} => 1",
-      "line 2, column 11: " ^ missing "SOME {a = (false, _), b = _}" );
+      "test.sml:2:11: " ^ missing "SOME {a = (false, _), b = _}" );
     (* parentheses in examples *)
     ( option ^ "fun f x = case x of NONE => 0 | SOME [] => 1",
-      "line 2, column 11: " ^ missing "SOME (_ :: _)" );
+      "test.sml:2:11: " ^ missing "SOME (_ :: _)" );
     ( "fun f l = case l of [] => 0 | [] :: _ => 1",
-      "line 1, column 11: " ^ missing "(_ :: _) :: _" );
+      "test.sml:1:11: " ^ missing "(_ :: _) :: _" );
     (* a datatype of a local declaration *)
     ( "local datatype t = A | B in fun f x = case x of A => 0 end",
-      "line 1, column 39: " ^ missing "B" );
+      "test.sml:1:39: " ^ missing "B" );
     (* redundancy *)
     ( "fun f n = case n of 1 => 0 | 0x1 => 1 | _ => 2",
-      "line 1, column 30: " ^ redundant_rule );
+      "test.sml:1:30: " ^ redundant_rule );
     ( "fun f (n : u32) = case n of 0w1 => 0 | 0wx1 => 1 | _ => 2",
-      "line 1, column 40: " ^ redundant_rule );
+      "test.sml:1:40: " ^ redundant_rule );
     ( "fun f b = case b of _ => 0 | true => 1",
-      "line 1, column 30: " ^ redundant_rule );
+      "test.sml:1:30: " ^ redundant_rule );
     ( "fun f n = case n of 1 => 0 | 2 => 1 | 1 => 2 | _ => 3",
-      "line 1, column 39: " ^ redundant_rule );
+      "test.sml:1:39: " ^ redundant_rule );
     ( "fun f n = case n of 0 => 0 | ~0 => 1 | _ => 2",
-      "line 1, column 30: " ^ redundant_rule );
+      "test.sml:1:30: " ^ redundant_rule );
     ( "fun f [] = 0 | f (x :: _) = x | f [y] = y",
-      "line 1, column 33: " ^ redundant_clause );
+      "test.sml:1:33: " ^ redundant_clause );
     ( option
       ^ "fun f x = case x of SOME _ => 0 | NONE => 1 | SOME (SOME _) => 2",
-      "line 2, column 47: " ^ redundant_rule );
+      "test.sml:2:47: " ^ redundant_rule );
     ( "fun f (r : {x : int, y : bool}) = case r of {y = true, ...} => 0",
-      "line 1, column 35: " ^ missing "{x = _, y = false}" );
+      "test.sml:1:35: " ^ missing "{x = _, y = false}" );
     (* a datatype declared inside [let] *)
     ( "fun f x = let datatype t = A | B in case A of A => 0 end",
-      "line 1, column 37: " ^ missing "B" );
+      "test.sml:1:37: " ^ missing "B" );
     (* exhaustiveness is checked before redundancy *)
     ( "fun f b = case b of true => 0 | true => 1",
-      "line 1, column 11: " ^ missing "false" );
+      "test.sml:1:11: " ^ missing "false" );
     (* literal domains: an int has 2^32 values and a string no bound, so
        both need a wildcard here; the example is the first value of 0, 1,
        2, ... or "", "0", "1", ... not listed *)
     ( "fun f n = case n of 0 => 0 | 1 => 1",
-      "line 1, column 11: " ^ missing "2" );
-    ("fun f n = case n of ~3 => 0", "line 1, column 11: " ^ missing "0");
+      "test.sml:1:11: " ^ missing "2" );
+    ("fun f n = case n of ~3 => 0", "test.sml:1:11: " ^ missing "0");
     ( "fun f s = case s of \"\" => 0 | \"0\" => 1",
-      "line 1, column 11: " ^ missing "\"1\"" );
+      "test.sml:1:11: " ^ missing "\"1\"" );
     ( "fun f c = case c of #\"\\000\" => 0",
-      "line 1, column 11: " ^ missing "#\"\\001\"" ) ]
+      "test.sml:1:11: " ^ missing "#\"\\001\"" ) ]
 
 let refused_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -194,7 +194,7 @@ let all_characters () =
 let one_character_missing () =
   Alcotest.(check string)
     "missing"
-    ("line 1, column 11: " ^ missing "#\"a\"")
+    ("test.sml:1:11: " ^ missing "#\"a\"")
     (diagnostic ("fun f c = case c of " ^ character_rules ~skip:97))
 
 let wildcard_after_all_characters () =
@@ -228,7 +228,7 @@ let too_much_work () =
   Alcotest.(check string)
     "work"
     (Printf.sprintf
-       "line 1, column 5: the matches of this program up to this one take \
+       "test.sml:1:5: the matches of this program up to this one take \
         more than %d steps to check: they have too many cases"
        Match_check.max_steps)
     (diagnostic (splitting_function 30))
@@ -253,7 +253,7 @@ let too_deep () =
   Alcotest.(check string)
     "depth"
     (Printf.sprintf
-       "line 1, column 11: the patterns of this match are too large to check: \
+       "test.sml:1:11: the patterns of this match are too large to check: \
         the search for an unmatched value goes more than %d levels deep"
        Match_check.max_depth)
     (diagnostic (long_lists 40_000))
@@ -270,7 +270,7 @@ let long_example () =
   let underscores = String.concat "" (List.init 38 (fun _ -> ", _")) in
   Alcotest.(check string)
     "example"
-    ("line 1, column 11: " ^ missing ("(false" ^ underscores ^ ", ...)"))
+    ("test.sml:1:11: " ^ missing ("(false" ^ underscores ^ ", ...)"))
     (diagnostic (Printf.sprintf "fun f t = case t of (%s) => 0" trues))
 
 (* The check reads a datatype's constructors from the datatype, never from
@@ -293,7 +293,7 @@ let without_declaration () =
   in
   Alcotest.(check string)
     "diagnostic"
-    ("line 1, column 30: " ^ missing "B")
+    ("test.sml:1:30: " ^ missing "B")
     described
 
 (* The check answers every generated program that types, with no

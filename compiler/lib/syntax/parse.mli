@@ -12,10 +12,13 @@ val max_source_bytes : int
     every recursive walk of the tree. *)
 val max_nesting : int
 
-(** [program text] is the declarations [text] spells, or the first error
-    in it.  [text] is untrusted: any string gets an answer. *)
-val program : string -> (Ast.program, error) result
+(** [program ~path text] is the declarations [text] spells, or the first
+    error in it; every span of either names the file [path], as given
+    (Source_text.path).  [text] and [path] are untrusted: any strings get
+    an answer. *)
+val program : path:string -> string -> (Ast.program, error) result
 
 (** [describe error] is one line of text that says where and what, without
-    a newline.  It quotes nothing from the source. *)
+    a newline.  It quotes nothing from the source, and names the file only
+    escaped (Span.describe). *)
 val describe : error -> string

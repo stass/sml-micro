@@ -1,13 +1,14 @@
-(** The contents of string and character literals: text of the source,
-    which is untrusted input.  It may hold control characters, bidi
-    overrides and invisible format characters, so it reaches output only
-    escaped: these types are abstract, and their only conversions to text
-    are [escaped] and [escaped_character], whose results are printable
-    ASCII.  Printing a literal raw does not compile (the negative compile
-    tests in compiler/test/negative).  A later stage that needs the
-    contents as a value (a character's ordinal, a string's bytes for an
-    image) gets a view named for that use, never a conversion to
-    [string] or [char]. *)
+(** The contents of string and character literals, and the names of source
+    files: text of the source and of the command line or manifest that
+    names it, which is untrusted input.  It may hold control characters,
+    bidi overrides and invisible format characters, so it reaches output
+    only escaped: these types are abstract, and their only conversions to
+    text are [escaped], [escaped_character] and [escaped_path], whose
+    results are printable ASCII.  Printing a literal or a path raw does not
+    compile (the negative compile tests in compiler/test/negative).  A
+    later stage that needs the contents as a value (a character's
+    ordinal, a string's bytes for an image) gets a view named for that
+    use, never a conversion to [string] or [char]. *)
 
 (** The text of a string literal after escapes: valid UTF-8. *)
 type t
@@ -50,3 +51,18 @@ val ordinal : character -> int
 (** [of_ordinal n] is the character with ordinal [n], if [n] is 0 to
     255. *)
 val of_ordinal : int -> character option
+
+(** The name of a source file, as the build was given it: a path from the
+    command line or a manifest, or "basis/NAME" for a file of the Basis.
+    It is kept as given, never made absolute, so a diagnostic names the
+    same file on every machine.  Any bytes, UTF-8 or not. *)
+type path
+
+val path : string -> path
+
+(** [escaped_path p] is [p] escaped as [escaped] escapes a byte: printable
+    ASCII. *)
+val escaped_path : path -> string
+
+(** [equal_path a b] is true when [a] and [b] are the same bytes. *)
+val equal_path : path -> path -> bool

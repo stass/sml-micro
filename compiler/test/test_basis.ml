@@ -4,10 +4,12 @@
    arguments, each worked out by hand from SML's meaning, faults
    included: where SML raises, the Basis faults as design 4 maps it. *)
 
-let parse_exn text =
-  match Parse.program text with
+let parse_file path text =
+  match Parse.program ~path text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
+
+let parse_exn text = parse_file "test.sml" text
 
 let describe_one ty =
   match Types.describe [ ty ] with
@@ -176,9 +178,9 @@ let basis_types () =
         (List.concat_map typed_binders typed)
 
 (* Each binder of the program as "name = value", then the stop, if any. *)
-let run text =
+let run_program program =
   let typed =
-    match Basis_fixture.infer (parse_exn text) with
+    match Basis_fixture.infer program with
     | Ok typed -> typed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
@@ -196,12 +198,15 @@ let run text =
   | None -> bound
   | Some stopped -> bound @ [ Eval.describe_stop stopped ]
 
+let run text = run_program (parse_exn text)
+
 let stop_reason line =
   match String.split_on_char (Char.chr 32) line with
   | "fault" :: name :: _ -> "fault " ^ name
   | _ -> line
 
-(* A stop line keeps its reason only: the spans are the program's. *)
+(* A stop line keeps its reason only: where Basis code faults moves with
+   every edit of the Basis, and [positions] checks that once. *)
 let run_reasons text =
   List.map
     (fun line ->
@@ -212,6 +217,32 @@ let run_reasons text =
 let case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
       Alcotest.(check (list string)) text expected (run_reasons text))
+
+let position_case (text, expected) =
+  Alcotest.test_case text `Quick (fun () ->
+      Alcotest.(check (list string)) text expected (run text))
+
+(* A program of two files, elaborated in order as the Basis's files are:
+   each diagnostic names the file of each place it reports. *)
+let two_files () =
+  let first = parse_file "app/first.sml" "fun f n = n div 0" in
+  let faulting = parse_file "app/second.sml" "val a = 1\nval b = f 4" in
+  Alcotest.(check (list string))
+    "fault"
+    [ "f = fn";
+      "a = 1";
+      "fault DivideByZero at app/first.sml:1:11, in the declaration at \
+       app/second.sml:2:1" ]
+    (run_program (first @ faulting));
+  let refused = parse_file "app/second.sml" "val a = 1\nval b = f true" in
+  match Basis_fixture.infer (first @ refused) with
+  | Ok _ -> Alcotest.fail "accepted"
+  | Error error ->
+      Alcotest.(check string)
+        "refusal"
+        "app/second.sml:2:11: type mismatch in the argument of an \
+         application: expected int, found bool"
+        (Type_error.describe error)
 
 let general =
   [ ("val a = 1 before ()", [ "a = 1" ]) ]
@@ -451,6 +482,20 @@ let partial_lists =
     ("val a = List.drop ([1], ~1)", [ "fault Bounds" ]);
   ]
 
+(* A fault inside Basis code is reported where the Basis faults, in the
+   Basis file that holds it; the declaration that ran into it is the
+   program's. *)
+let positions =
+  [ ( "val s = foldl op + 0 [2147483647, 1]",
+      [ "fault Overflow at basis/list.sml:67:40, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = List.nth ([1], 1)",
+      [ "fault Bounds at basis/list.sml:82:15, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = Char.chr ~1",
+      [ "fault Overflow at basis/char.sml:22:23, in the declaration at \
+         test.sml:1:1" ] ) ]
+
 (* Typing: [~] and [abs] default to [int]; [abs] is refused on an
    unsigned type with the replacement named; the structure [Primitive]
    is the Basis's alone. *)
@@ -466,21 +511,21 @@ let typing_cases =
     ("fun g x = abs x", "g : int -> int");
     ("fun h (x : u16) = ~ x", "h : u16 -> u16");
     ( "val a = abs (0w1 : u8)",
-      "refused: line 1, column 14: `abs` at line 1, column 9 does not apply \
+      "refused: test.sml:1:14: `abs` at test.sml:1:9 does not apply \
        to u8; an unsigned value is its own absolute value: use the value \
        itself" );
     ( "val f = Primitive.quotI32",
-      "refused: line 1, column 9: this structure name is not bound" );
+      "refused: test.sml:1:9: this structure name is not bound" );
     ( "val n = Primitive.boundsFault ()",
-      "refused: line 1, column 9: this structure name is not bound" );
+      "refused: test.sml:1:9: this structure name is not bound" );
     ( "val a = U8.fromLarge 0w1",
-      "refused: line 1, column 9: this name is not bound; an unsigned \
+      "refused: test.sml:1:9: this name is not bound; an unsigned \
        structure has no `fromLarge`, because SML's keeps the low bits: \
        `truncate` does that" );
     ( "val a = fromLarge 1",
-      "refused: line 1, column 9: this name is not bound" );
+      "refused: test.sml:1:9: this name is not bound" );
     ( "fun f (x : u64) = U64.fromLarge x",
-      "refused: line 1, column 19: this name is not bound; an unsigned \
+      "refused: test.sml:1:19: this name is not bound; an unsigned \
        structure has no `fromLarge`, because SML's keeps the low bits: \
        `truncate` does that" ) ]
 
@@ -510,6 +555,9 @@ let () =
       ("signs", List.map case signs);
       ("Char", List.map case char);
       ("partial lists", List.map case partial_lists);
+      ( "positions",
+        List.map position_case positions
+        @ [ Alcotest.test_case "two files" `Quick two_files ] );
       ( "typing",
         List.map typing_case typing_cases
         @ [ Alcotest.test_case "no re-export" `Quick reexport_refused ] ) ]

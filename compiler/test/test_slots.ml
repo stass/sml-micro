@@ -10,7 +10,7 @@
    built, assigned, accepted by Slots_check and the same each time. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -464,8 +464,8 @@ let refused_text text expected () =
 
 let boxed_construction =
   refused_text list_text
-    "line 3, column 31: constructing a value of the boxed datatype declared at line 1, \
-     column 1 is not compiled yet"
+    "test.sml:3:31: constructing a value of the boxed datatype declared at \
+     test.sml:1:1 is not compiled yet"
 
 let boxed_switch =
   refused_text
@@ -473,14 +473,14 @@ let boxed_switch =
      fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
      fun f (x : l option) = case x of NONE => 0 | SOME y => len y\n\
      fun main () = f NONE\n"
-    "line 2, column 19: a case on the boxed datatype declared at line 1, column 1 is not \
+    "test.sml:2:19: a case on the boxed datatype declared at test.sml:1:1 is not \
      compiled yet"
 
 (* N is an object of the image: a constant no instruction loads yet. *)
 let boxed_constant =
   refused_text
     "datatype l = N | C of int * l\nfun g (x : l) = 1\nfun main () = g N\n"
-    "line 3, column 15: a constant of the boxed datatype declared at line 1, column 1 is not \
+    "test.sml:3:15: a constant of the boxed datatype declared at test.sml:1:1 is not \
      compiled yet"
 
 (* Forbidden samples *)

@@ -774,7 +774,7 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
           source_result_ty = None;
           source_body = body;
         };
-      span = { Span.start = pat.span.start; stop = body.span.stop };
+      span = { pat.span with stop = body.span.stop };
     }
   in
   {

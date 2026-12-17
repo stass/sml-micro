@@ -6,7 +6,8 @@
 
 let origin = { Span.line = 0; column = 0 }
 
-let no_span = { Span.start = origin; stop = origin }
+let no_span =
+  { Span.file = Source_text.path ""; start = origin; stop = origin }
 
 let node desc : _ Ast.node = { desc; span = no_span }
 

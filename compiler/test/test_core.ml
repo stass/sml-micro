@@ -6,7 +6,10 @@
    on distinct lines, so a refusal's line says which construct it
    blames. *)
 
-let at line = { Span.start = { line; column = 1 }; stop = { line; column = 2 } }
+let at line =
+  { Span.file = Source_text.path "test.sml";
+    start = { line; column = 1 };
+    stop = { line; column = 2 } }
 
 let names = Core_name.supply ()
 

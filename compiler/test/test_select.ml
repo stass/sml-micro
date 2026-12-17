@@ -12,7 +12,10 @@
    x from word w, "sN" scratch word N, "rN" the result's word N, or the
    immediate number. *)
 
-let span = { Span.start = { line = 1; column = 1 }; stop = { line = 1; column = 1 } }
+let span =
+  { Span.file = Source_text.path "test.sml";
+    start = { line = 1; column = 1 };
+    stop = { line = 1; column = 1 } }
 let names = Core_name.supply ()
 let types = Core_type.supply ()
 

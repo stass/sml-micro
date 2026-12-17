@@ -136,17 +136,11 @@ let refused_text : Equality.refused -> string = function
       "a datatype with a constructor that takes an argument; compare these \
        with a function that matches both"
 
-let same_position (a : Span.position) (b : Span.position) =
-  Int.equal a.line b.line && Int.equal a.column b.column
-
-let same_span (a : Span.t) (b : Span.t) =
-  same_position a.start b.start && same_position a.stop b.stop
-
 (* A use, named as "this" where the diagnostic stands, else with its
    place. *)
 let use_text ~here (use : Types.use) =
   let place =
-    if same_span use.span here then ""
+    if Span.equal use.span here then ""
     else Printf.sprintf " at %s" (Span.describe use.span)
   in
   match use.site with
@@ -183,7 +177,7 @@ let selector_text ~here_text : Types.selector -> string = function
   | Flexible_pattern -> here_text ^ " record pattern with `...`"
 
 let selection_note ~here ({ selector; selection_span } : Types.selection) =
-  if same_span selection_span here then ""
+  if Span.equal selection_span here then ""
   else
     Printf.sprintf
       "; the record type of %s at %s is one type in its whole top-level \
@@ -200,7 +194,7 @@ let fixed_note ~here = function
   | Some (Types.Use use) -> (
       match use.site with
       | Overloaded overload ->
-          if same_span use.span here then ""
+          if Span.equal use.span here then ""
           else overload_note ~here use overload
       | Integer_literal | Word_literal | Float_literal -> "")
   | Some (Selection selection) -> selection_note ~here selection

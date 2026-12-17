@@ -78,7 +78,7 @@ let binder_types (dec : Typed_tree.dec) =
 let print (generated : Program_gen.t) = Pretty.program generated.program
 
 let round_trips (generated : Program_gen.t) =
-  match Parse.program (print generated) with
+  match Parse.program ~path:"test.sml" (print generated) with
   | Ok reparsed -> Strip.program reparsed = Strip.program generated.program
   | Error error -> QCheck2.Test.fail_report (Parse.describe error)
 

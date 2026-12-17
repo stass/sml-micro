@@ -7,7 +7,7 @@
    that typing answers every generated tree, twice the same. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -296,364 +296,364 @@ let out_of_range ty range =
 (* Each source and the exact diagnostic of its first type error. *)
 let error_cases =
   [ ( "fun f x = x x",
-      "line 1, column 13: cyclic type in the argument of an application: 'a \
+      "test.sml:1:13: cyclic type in the argument of an application: 'a \
        would have to equal 'a -> 'b, which contains it" );
     ( "val v = let val f = (fn x => x) (fn y => y) in (f 1, f true) end",
-      "line 1, column 56: type mismatch in the argument of an application: \
+      "test.sml:1:56: type mismatch in the argument of an application: \
        expected int, found bool" );
     ( "val f = (fn x => x) (fn y => y) val y = f 7",
-      "line 1, column 5: "
+      "test.sml:1:5: "
       ^ not_fixed_binding "'a -> 'a"
       ^ ", or a function written `fun f x = ...`, which generalizes" );
     ( "local val r = (fn x => x) [] in fun pair x = (x, r) end",
-      "line 1, column 37: " ^ not_fixed_binding "'a -> 'a * 'b list" );
+      "test.sml:1:37: " ^ not_fixed_binding "'a -> 'a * 'b list" );
     ( "fun f x = (f 1; f true; x)",
-      "line 1, column 19: type mismatch in the argument of an application: \
+      "test.sml:1:19: type mismatch in the argument of an application: \
        expected int, found bool" );
-    ("fun eq (x, y) = x = y", "line 1, column 17: " ^ not_fixed_equality);
+    ("fun eq (x, y) = x = y", "test.sml:1:17: " ^ not_fixed_equality);
     (* The operand type of `=` is never generalized: a helper used at two
        types is refused, naming the `=`, whichever use comes first. *)
     ( "val b = let fun eq (x, y) = x = y in eq (1, 2) andalso eq (true, \
        false) end",
-      "line 1, column 59: type mismatch in the argument of an application: \
+      "test.sml:1:59: type mismatch in the argument of an application: \
        expected int * int, found bool * bool; the operand type of `=` at \
-       line 1, column 29 " ^ one_helper_each );
+       test.sml:1:29 " ^ one_helper_each );
     ( "val b = let fun eq (x, y) = x = y in eq (true, false) andalso eq (1, \
        2) end",
-      "line 1, column 66: type mismatch in the argument of an application: \
+      "test.sml:1:66: type mismatch in the argument of an application: \
        expected bool * bool, found int * int; the operand type of `=` at \
-       line 1, column 29 " ^ one_helper_each );
+       test.sml:1:29 " ^ one_helper_each );
     ( "fun t (a : int, b : bool) = let fun eq (x, y) = x = y in eq (a, a) \
        andalso eq (b, b) end",
-      "line 1, column 79: type mismatch in the argument of an application: \
+      "test.sml:1:79: type mismatch in the argument of an application: \
        expected int * int, found bool * bool; the operand type of `=` at \
-       line 1, column 49 " ^ one_helper_each );
+       test.sml:1:49 " ^ one_helper_each );
     (* A literal among the refused uses makes a plain mismatch; the `=`
        applied right there is not blamed for its own operands. *)
     ( "fun f x = if x = 0 then \"zero\" else x",
-      "line 1, column 37: type mismatch in the branches of `if`: expected \
-       string, found int; the operand type of `=` at line 1, column 14 "
+      "test.sml:1:37: type mismatch in the branches of `if`: expected \
+       string, found int; the operand type of `=` at test.sml:1:14 "
       ^ one_helper_each );
     ( "val b = 1 = true",
-      "line 1, column 9: type mismatch in the argument of an application: \
+      "test.sml:1:9: type mismatch in the argument of an application: \
        expected int * int, found int * bool" );
     ( "val (f, n) = ((fn x => x) (fn y => y), 1)",
-      "line 1, column 6: " ^ not_fixed_binding "'a -> 'a" );
+      "test.sml:1:6: " ^ not_fixed_binding "'a -> 'a" );
     ( "fun g x = (x / x) = x",
-      "line 1, column 11: no type admits both `/` at line 1, column 12 and \
+      "test.sml:1:11: no type admits both `/` at test.sml:1:12 and \
        `=`" );
     ( "fun f x = x / x div x",
-      "line 1, column 11: no type admits both `/` at line 1, column 11 and \
+      "test.sml:1:11: no type admits both `/` at test.sml:1:11 and \
        `div`" );
     ( "val p = let fun double x = x + x in (double 1, double true) end",
-      "line 1, column 55: type mismatch in the argument of an application: \
-       expected int, found bool; `+` at line 1, column 28 is used at one type \
+      "test.sml:1:55: type mismatch in the argument of an application: \
+       expected int, found bool; `+` at test.sml:1:28 is used at one type \
        in its whole top-level declaration" );
-    ("val c = #\"a\" + #\"b\"", "line 1, column 9: `+` does not apply to char");
+    ("val c = #\"a\" + #\"b\"", "test.sml:1:9: `+` does not apply to char");
     ( "fun h (x : int) = x / x",
-      "line 1, column 19: `/` does not apply to int; `div` divides integers" );
+      "test.sml:1:19: `/` does not apply to int; `div` divides integers" );
     ( "fun h (x : real) = x mod x",
-      "line 1, column 20: `mod` does not apply to real; `/` divides floats" );
+      "test.sml:1:20: `mod` does not apply to real; `/` divides floats" );
     ( "fun e (x : real) = x = x",
-      "line 1, column 20: `=` does not apply to floats; compare them with \
+      "test.sml:1:20: `=` does not apply to floats; compare them with \
        `Real.==` and `Real.!=` (`F32.==` and `F32.!=` for f32), or their bit \
        patterns with `toBits`" );
     ( "fun e (x : f32, y : real) = x + y",
-      "line 1, column 29: type mismatch in the argument of an application: \
+      "test.sml:1:29: type mismatch in the argument of an application: \
        expected f32 * f32, found f32 * real" );
     ( "val x : int = 0w1",
-      "line 1, column 5: type mismatch in a `val` pattern and its \
+      "test.sml:1:5: type mismatch in a `val` pattern and its \
        definition: expected int, found u32" );
     ( "val x = 1 + true",
-      "line 1, column 9: type mismatch in the argument of an application: \
+      "test.sml:1:9: type mismatch in the argument of an application: \
        expected int * int, found int * bool" );
     ( "fun f (x, y) = x + true",
-      "line 1, column 16: `+` does not apply to bool" );
+      "test.sml:1:16: `+` does not apply to bool" );
     ( "datatype w = W of unit val b = W () = W ()",
-      "line 1, column 32: " ^ equality_on_datatype );
+      "test.sml:1:32: " ^ equality_on_datatype );
     (* Literal ranges, at each integer type's edges. *)
-    ("val x : u8 = 256", "line 1, column 14: " ^ out_of_range "u8" "0 to 255");
-    ("val x : u8 = ~1", "line 1, column 14: " ^ out_of_range "u8" "0 to 255");
+    ("val x : u8 = 256", "test.sml:1:14: " ^ out_of_range "u8" "0 to 255");
+    ("val x : u8 = ~1", "test.sml:1:14: " ^ out_of_range "u8" "0 to 255");
     ( "val x : u8 = 0w256",
-      "line 1, column 14: " ^ out_of_range "u8" "0 to 255" );
+      "test.sml:1:14: " ^ out_of_range "u8" "0 to 255" );
     ( "val x : i8 = 128",
-      "line 1, column 14: " ^ out_of_range "i8" "-128 to 127" );
+      "test.sml:1:14: " ^ out_of_range "i8" "-128 to 127" );
     ( "val x : i8 = ~129",
-      "line 1, column 14: " ^ out_of_range "i8" "-128 to 127" );
+      "test.sml:1:14: " ^ out_of_range "i8" "-128 to 127" );
     ( "val x : i16 = 32768",
-      "line 1, column 15: " ^ out_of_range "i16" "-32768 to 32767" );
+      "test.sml:1:15: " ^ out_of_range "i16" "-32768 to 32767" );
     ( "val x : u16 = 65536",
-      "line 1, column 15: " ^ out_of_range "u16" "0 to 65535" );
+      "test.sml:1:15: " ^ out_of_range "u16" "0 to 65535" );
     ( "val x = ~2147483649",
-      "line 1, column 9: "
+      "test.sml:1:9: "
       ^ out_of_range "int" "-2147483648 to 2147483647" );
     ( "val x : u32 = 4294967296",
-      "line 1, column 15: " ^ out_of_range "u32" "0 to 4294967295" );
+      "test.sml:1:15: " ^ out_of_range "u32" "0 to 4294967295" );
     ( "val x : i64 = 9223372036854775808",
-      "line 1, column 15: "
+      "test.sml:1:15: "
       ^ out_of_range "i64" "-9223372036854775808 to 9223372036854775807" );
     ( "val x : u64 = ~1",
-      "line 1, column 15: " ^ out_of_range "u64" "0 to 18446744073709551615" );
+      "test.sml:1:15: " ^ out_of_range "u64" "0 to 18446744073709551615" );
     ( "val b = [1] = [2]",
-      "line 1, column 9: `=` does not apply to lists; compare them with a \
+      "test.sml:1:9: `=` does not apply to lists; compare them with a \
        function that walks both" );
     ( "val b = \"a\" <> \"b\"",
-      "line 1, column 9: `<>` does not apply to strings; compare them with \
+      "test.sml:1:9: `<>` does not apply to strings; compare them with \
        `String.compare`" );
     ( "val b = (fn x => x) = (fn y => y)",
-      "line 1, column 9: `=` does not apply to functions, which have no \
+      "test.sml:1:9: `=` does not apply to functions, which have no \
        comparison" );
     ( "val b = (1, 2) = (1, 2)",
-      "line 1, column 9: `=` does not apply to tuples; compare their \
+      "test.sml:1:9: `=` does not apply to tuples; compare their \
        components" );
-    ("val x = y", "line 1, column 9: this name is not bound");
+    ("val x = y", "test.sml:1:9: this name is not bound");
     ( "val x = if true then 1 else false",
-      "line 1, column 29: type mismatch in the branches of `if`: expected \
+      "test.sml:1:29: type mismatch in the branches of `if`: expected \
        int, found bool" );
     ( "val x = if 1 then 2 else 3",
-      "line 1, column 12: type mismatch in the condition of `if`: expected \
+      "test.sml:1:12: type mismatch in the condition of `if`: expected \
        bool, found int" );
     ( "val x = 1 2",
-      "line 1, column 9: type mismatch in the applied expression, which must \
+      "test.sml:1:9: type mismatch in the applied expression, which must \
        be a function: expected 'a -> 'b, found int" );
     ( "val x = 1 andalso true",
-      "line 1, column 9: type mismatch in an operand of `andalso`: expected \
+      "test.sml:1:9: type mismatch in an operand of `andalso`: expected \
        bool, found int" );
     ( "val x = [1, true]",
-      "line 1, column 13: type mismatch in the elements of a list: expected \
+      "test.sml:1:13: type mismatch in the elements of a list: expected \
        int, found bool" );
     ( "val x = case 1 of true => 1 | _ => 2",
-      "line 1, column 19: type mismatch in the patterns of a match: expected \
+      "test.sml:1:19: type mismatch in the patterns of a match: expected \
        int, found bool" );
     ( "val x = fn 0 => 1 | _ => true",
-      "line 1, column 26: type mismatch in the bodies of a match: expected \
+      "test.sml:1:26: type mismatch in the bodies of a match: expected \
        int, found bool" );
     ( "val (a, b) = 1",
-      "line 1, column 5: type mismatch in a `val` pattern and its definition: \
+      "test.sml:1:5: type mismatch in a `val` pattern and its definition: \
        expected 'a * 'b, found int" );
     ( "fun f 0 = 1 | f true = 2",
-      "line 1, column 17: type mismatch in a parameter of a function's \
+      "test.sml:1:17: type mismatch in a parameter of a function's \
        clauses: expected int, found bool" );
     ( "fun f 0 = 1 | f _ = true",
-      "line 1, column 21: type mismatch in the results of a function's \
+      "test.sml:1:21: type mismatch in the results of a function's \
        clauses: expected int, found bool" );
     ( "fun f (x, x) = x",
-      "line 1, column 11: this name is bound twice in one binding" );
+      "test.sml:1:11: this name is bound twice in one binding" );
     ( "val a = 1 and a = 2",
-      "line 1, column 1: this name is bound twice in one binding" );
+      "test.sml:1:1: this name is bound twice in one binding" );
     ( "fun f x = 1 and f y = 2",
-      "line 1, column 17: this name is bound twice in one binding" );
+      "test.sml:1:17: this name is bound twice in one binding" );
     ( "fun f 0 = 1 | g n = n",
-      "line 1, column 15: this clause names another function than the first \
+      "test.sml:1:15: this clause names another function than the first \
        clause of its function" );
     ( "fun f 0 = 1 | f a b = 2",
-      "line 1, column 15: this clause takes another number of parameters than \
+      "test.sml:1:15: this clause takes another number of parameters than \
        the first clause of its function" );
-    ("val rec f = 1", "line 1, column 13: `val rec` binds a `fn` expression");
+    ("val rec f = 1", "test.sml:1:13: `val rec` binds a `fn` expression");
     ( "val rec (f, g) = fn x => x",
-      "line 1, column 9: `val rec` binds a name, not a pattern" );
+      "test.sml:1:9: `val rec` binds a name, not a pattern" );
     ( "val x = 2147483648",
-      "line 1, column 9: this literal is outside the range of int, \
+      "test.sml:1:9: this literal is outside the range of int, \
        -2147483648 to 2147483647" );
     ( "fun f 1.0 = 1",
-      "line 1, column 7: a float literal cannot be a pattern; compare with \
+      "test.sml:1:7: a float literal cannot be a pattern; compare with \
        `Real.==` in the clause body" );
     ( "fun f (op @ (a, b)) = a",
-      "line 1, column 8: `op @` is not a constructor: only `::` is one" );
+      "test.sml:1:8: `op @` is not a constructor: only `::` is one" );
     ( "fun f (g x) = x",
-      "line 1, column 8: this pattern applies a name that is not a \
+      "test.sml:1:8: this pattern applies a name that is not a \
        constructor" );
     ( "fun f (nil x) = x",
-      "line 1, column 8: this constructor takes no argument" );
+      "test.sml:1:8: this constructor takes no argument" );
     ( "fun f (nil as x) = x",
-      "line 1, column 8: this name is a constructor, which a binding cannot \
+      "test.sml:1:8: this name is a constructor, which a binding cannot \
        rebind" );
     ( "fun nil x = x",
-      "line 1, column 5: this name is a constructor, which a binding cannot \
+      "test.sml:1:5: this name is a constructor, which a binding cannot \
        rebind" );
     ( "fun true x = x val y = 1",
-      "line 1, column 5: this name is a constructor, which a binding cannot \
+      "test.sml:1:5: this name is a constructor, which a binding cannot \
        rebind" );
     ( "val rec nil = fn x => x",
-      "line 1, column 9: this name is a constructor, which a binding cannot \
+      "test.sml:1:9: this name is a constructor, which a binding cannot \
        rebind" );
     (* The value restriction keeps [r] at the level of [v]'s definition, so
        generalizing [s] there must not quantify it. *)
     ( "val v = let val r = (fn x => x) (fn y => y) val s = r in (s 1, s true) \
        end",
-      "line 1, column 66: type mismatch in the argument of an application: \
+      "test.sml:1:66: type mismatch in the argument of an application: \
        expected int, found bool" );
     (* [x] escapes into [g]'s type through unification, so [g] does not
        quantify the type of its elements, and its two uses clash. *)
     ( "fun f x = let val g = fn y => if true then x else [y] in (g 1; g true; \
        x) end",
-      "line 1, column 66: type mismatch in the argument of an application: \
+      "test.sml:1:66: type mismatch in the argument of an application: \
        expected int, found bool" );
     (* A float literal that rounds to an infinity (design 4): binary64's
        boundary lies between 1.7976931348623158E308, which rounds down,
        and 1.7976931348623159E308; binary32's between 3.4028235677E38 and
        3.4028235678E38, which binary64 holds apart. *)
     ( "val x = 1.7976931348623159E308",
-      "line 1, column 9: this literal rounds to an infinity in real, which \
+      "test.sml:1:9: this literal rounds to an infinity in real, which \
        no literal denotes; `Real.posInf` and `Real.negInf` name the \
        infinities" );
     ( "val x = ~1E400",
-      "line 1, column 9: this literal rounds to an infinity in real, which \
+      "test.sml:1:9: this literal rounds to an infinity in real, which \
        no literal denotes; `Real.posInf` and `Real.negInf` name the \
        infinities" );
     ( "val x : f32 = 3.4028235678E38",
-      "line 1, column 15: this literal rounds to an infinity in f32, which \
+      "test.sml:1:15: this literal rounds to an infinity in f32, which \
        no literal denotes; `F32.posInf` and `F32.negInf` name the \
        infinities" );
     ( "fun f (x : f32) = x + 1E39",
-      "line 1, column 23: this literal rounds to an infinity in f32, which \
+      "test.sml:1:23: this literal rounds to an infinity in f32, which \
        no literal denotes; `F32.posInf` and `F32.negInf` name the \
        infinities" );
     ( "val x = 1.0 = 1.0",
-      "line 1, column 9: `=` does not apply to floats; compare them with \
+      "test.sml:1:9: `=` does not apply to floats; compare them with \
        `Real.==` and `Real.!=` (`F32.==` and `F32.!=` for f32), or their bit \
        patterns with `toBits`" );
     ( "val x : int = 1.0",
-      "line 1, column 5: type mismatch in a `val` pattern and its \
+      "test.sml:1:5: type mismatch in a `val` pattern and its \
        definition: expected int, found real" );
     ( "fun f (x : real) = x + 1",
-      "line 1, column 20: type mismatch in the argument of an application: \
+      "test.sml:1:20: type mismatch in the argument of an application: \
        expected real * real, found real * int" );
     ( "fun f (x : int) = x + 1.0",
-      "line 1, column 19: type mismatch in the argument of an application: \
+      "test.sml:1:19: type mismatch in the argument of an application: \
        expected int * int, found int * real" );
     ( "val x = 1.0 div 2.0",
-      "line 1, column 9: `div` does not apply to real; `/` divides floats" );
+      "test.sml:1:9: `div` does not apply to real; `/` divides floats" );
     ( "val x = 1 + 1.0",
-      "line 1, column 9: no type admits both the integer literal at line 1, \
-       column 9 and the float literal at line 1, column 13" );
+      "test.sml:1:9: no type admits both the integer literal at \
+       test.sml:1:9 and the float literal at test.sml:1:13" );
     ( "fun f x = case x of 1.5 => true | _ => false",
-      "line 1, column 21: a float literal cannot be a pattern; compare with \
+      "test.sml:1:21: a float literal cannot be a pattern; compare with \
        `Real.==` in the clause body" );
     ( "val x = 1 / 2",
-      "line 1, column 9: no type admits both `/` and the integer literal at \
-       line 1, column 9" );
+      "test.sml:1:9: no type admits both `/` and the integer literal at \
+       test.sml:1:9" );
     (* Datatypes and constructors. *)
     ( "datatype t = A of int fun f A = 1",
-      "line 1, column 29: this constructor needs an argument" );
+      "test.sml:1:29: this constructor needs an argument" );
     ( "datatype t = B fun f (B x) = x",
-      "line 1, column 23: this constructor takes no argument" );
+      "test.sml:1:23: this constructor takes no argument" );
     ( "fun f (C x) = x",
-      "line 1, column 8: this pattern applies a name that is not a \
+      "test.sml:1:8: this pattern applies a name that is not a \
        constructor" );
     ( "datatype t = A | A",
-      "line 1, column 18: " ^ duplicate_constructor );
+      "test.sml:1:18: " ^ duplicate_constructor );
     ( "datatype t = A and u = A",
-      "line 1, column 24: " ^ duplicate_constructor );
-    ("datatype t = true | false", "line 1, column 14: " ^ initial_rebound);
-    ("datatype t = A | nil", "line 1, column 18: " ^ initial_rebound);
+      "test.sml:1:24: " ^ duplicate_constructor );
+    ("datatype t = true | false", "test.sml:1:14: " ^ initial_rebound);
+    ("datatype t = A | nil", "test.sml:1:18: " ^ initial_rebound);
     ( "type 'a t = 'b list",
-      "line 1, column 13: this type variable is not a parameter of its \
+      "test.sml:1:13: this type variable is not a parameter of its \
        declaration" );
     ( "type ('a, 'a) t = int",
-      "line 1, column 6: this declaration names a type parameter twice" );
+      "test.sml:1:6: this declaration names a type parameter twice" );
     ( "fun f {a = x, a = y} = x",
-      "line 1, column 19: this label appears twice in one record" );
+      "test.sml:1:19: this label appears twice in one record" );
     ( "val x : {a : int, a : int} = 1",
-      "line 1, column 23: this label appears twice in one record" );
+      "test.sml:1:23: this label appears twice in one record" );
     (* A constructor applied to an expansive argument is expansive: [b]
        stays monomorphic, and its two uses clash. *)
     ( "datatype 'a box = Box of 'a val v = let val b = Box ((fn x => x) (fn \
        y => y)) in ((case b of Box f => f 1), (case b of Box f => f true)) end",
-      "line 1, column 131: type mismatch in the argument of an application: \
+      "test.sml:1:131: type mismatch in the argument of an application: \
        expected int, found bool" );
     ( "datatype t = A of 'a",
-      "line 1, column 19: this type variable is not a parameter of its \
+      "test.sml:1:19: this type variable is not a parameter of its \
        declaration" );
     ( "datatype ('a, 'a) t = A",
-      "line 1, column 10: this declaration names a type parameter twice" );
+      "test.sml:1:10: this declaration names a type parameter twice" );
     ( "datatype t = A withtype t = int",
-      "line 1, column 24: " ^ duplicate_type_name );
-    ("type t = int and t = bool", "line 1, column 17: " ^ duplicate_type_name);
+      "test.sml:1:24: " ^ duplicate_type_name );
+    ("type t = int and t = bool", "test.sml:1:17: " ^ duplicate_type_name);
     (* Each declaration makes a new datatype. *)
     ( "datatype a = A datatype b = B val x = [A, B]",
-      "line 1, column 43: type mismatch in the elements of a list: expected \
+      "test.sml:1:43: type mismatch in the elements of a list: expected \
        a, found b" );
     (* Two declarations of one name make two types.  The diagnostic shows
        each by its name alone (tracker shadowed_datatype_names). *)
     ( "fun f () = let datatype state = A | B in A end fun g () = let \
        datatype state = A | B in A end val b = f () = g ()",
-      "line 1, column 103: type mismatch in the argument of an application: \
+      "test.sml:1:103: type mismatch in the argument of an application: \
        expected state * state, found state * state" );
     (* No abbreviation can name itself: it would be unbound. *)
-    ("type t = t", "line 1, column 10: " ^ unbound_type);
-    ("type 'a t = 'a t list", "line 1, column 13: " ^ unbound_type);
+    ("type t = t", "test.sml:1:10: " ^ unbound_type);
+    ("type 'a t = 'a t list", "test.sml:1:13: " ^ unbound_type);
     ( "datatype d = D of u withtype u = u list",
-      "line 1, column 34: " ^ unbound_type );
-    ("val x : foo = 1", "line 1, column 9: " ^ unbound_type);
+      "test.sml:1:34: " ^ unbound_type );
+    ("val x : foo = 1", "test.sml:1:9: " ^ unbound_type);
     ( "val x : (int, int) list = []",
-      "line 1, column 9: this type takes 1 argument, not 2" );
+      "test.sml:1:9: this type takes 1 argument, not 2" );
     ( "val x : list = []",
-      "line 1, column 9: this type takes 1 argument, not 0" );
+      "test.sml:1:9: this type takes 1 argument, not 0" );
     (* Records and selectors. *)
     ( "val r = {a = 1, a = 2}",
-      "line 1, column 21: this label appears twice in one record" );
+      "test.sml:1:21: this label appears twice in one record" );
     ( "val (r : {a : int, b : int}) = {a = 1}",
-      "line 1, column 6: type mismatch in a `val` pattern and its definition: \
+      "test.sml:1:6: type mismatch in a `val` pattern and its definition: \
        expected {a : int, b : int}, found {a : int}" );
     ( "fun f (r : {a : int}) = r val x = f {a = 1, b = 2}",
-      "line 1, column 37: type mismatch in the argument of an application: \
+      "test.sml:1:37: type mismatch in the argument of an application: \
        expected {a : int}, found {a : int, b : int}" );
     ( "fun f (r : {a : int}) = r val x = f {b = 1}",
-      "line 1, column 37: type mismatch in the argument of an application: \
+      "test.sml:1:37: type mismatch in the argument of an application: \
        expected {a : int}, found {b : int}" );
     ( "fun f r = #a r",
-      "line 1, column 11: the record type of the field selector `#a` is not \
+      "test.sml:1:11: the record type of the field selector `#a` is not \
        fixed by its declaration; an annotation is needed" );
     ( "fun f {x, ...} = x",
-      "line 1, column 7: the record type of this record pattern with `...` is \
+      "test.sml:1:7: the record type of this record pattern with `...` is \
        not fixed by its declaration; an annotation is needed" );
     ( "val g = #a",
-      "line 1, column 9: the record type of the field selector `#a` is not \
+      "test.sml:1:9: the record type of the field selector `#a` is not \
        fixed by its declaration; an annotation is needed" );
     ( "val p = let fun get r = #a r in (get {a = 1}, get {a = 1, b = 2}) end",
-      "line 1, column 51: type mismatch in the argument of an application: \
+      "test.sml:1:51: type mismatch in the argument of an application: \
        expected {a : int}, found {a : int, b : int}; the record type of the \
-       field selector `#a` at line 1, column 25 is one type in its whole \
+       field selector `#a` at test.sml:1:25 is one type in its whole \
        top-level declaration: write one helper for each record type, or \
        annotate it" );
     ( "val x = #b {a = 1}",
-      "line 1, column 12: type mismatch in the record a field selector \
+      "test.sml:1:12: type mismatch in the record a field selector \
        applies to: expected {b : 'a, ...}, found {a : int}" );
     ( "val x = #3 (1, 2)",
-      "line 1, column 12: type mismatch in the record a field selector \
+      "test.sml:1:12: type mismatch in the record a field selector \
        applies to: expected {3 : 'a, ...}, found int * int" );
     (* No overload admits a record type. *)
     ( "fun f r = (#a r; r + 1)",
-      "line 1, column 18: type mismatch in the argument of an application: \
+      "test.sml:1:18: type mismatch in the argument of an application: \
        expected int * int, found {a : 'a, ...} * int" );
     (* [r] would be its own field. *)
     ( "fun f r = #a r + r",
-      "line 1, column 11: cyclic type in the argument of an application: int \
+      "test.sml:1:11: cyclic type in the argument of an application: int \
        * int would have to equal int * {a : int, ...}, which contains it" );
     (* Annotations. *)
-    ("val x = (1 : bool)", "line 1, column 10: " ^ annotation_mismatch);
-    ("fun f x : bool = x + 1", "line 1, column 18: " ^ annotation_mismatch);
+    ("val x = (1 : bool)", "test.sml:1:10: " ^ annotation_mismatch);
+    ("fun f x : bool = x + 1", "test.sml:1:18: " ^ annotation_mismatch);
     ( "fun f (x : 'a) = x",
-      "line 1, column 12: typing does not support type variables in \
+      "test.sml:1:12: typing does not support type variables in \
        annotations" );
     (* `=` on datatypes and records. *)
     ( "datatype t = A of int | B val b = A 1 = B",
-      "line 1, column 35: " ^ equality_on_datatype );
+      "test.sml:1:35: " ^ equality_on_datatype );
     ( "val b = {a = 1} = {a = 1}",
-      "line 1, column 9: `=` does not apply to records; compare their fields" );
+      "test.sml:1:9: `=` does not apply to records; compare their fields" );
     ( "val x = Lists.map",
-      "line 1, column 9: this structure name is not bound" );
+      "test.sml:1:9: this structure name is not bound" );
     (* `^` and `:=` name Basis functions that wait for native primitives
        (tracker basis_primitive_binding). *)
     ( "val s = \"a\" ^ \"b\"",
-      "line 1, column 9: `^` names the Basis function `String.append`, \
+      "test.sml:1:9: `^` names the Basis function `String.append`, \
        which the Basis does not provide" );
     ( "val assign = op :=",
-      "line 1, column 14: `:=` names the Basis function `General.assign`, \
+      "test.sml:1:14: `:=` names the Basis function `General.assign`, \
        which the Basis does not provide" );
     ( "fun 'a f x = x",
-      "line 1, column 1: typing does not support explicit type variables \
+      "test.sml:1:1: typing does not support explicit type variables \
        after `val` or `fun`" ) ]
 
 let error_test (text, expected) =
@@ -983,47 +983,47 @@ let nested_structure =
    a structure, or in a `local` among them, not inside `let`"
 
 let structure_error_cases =
-  [ ("val x = A.y", "line 1, column 9: " ^ unbound_structure);
+  [ ("val x = A.y", "test.sml:1:9: " ^ unbound_structure);
     ( "structure A = struct end val x = A.y",
-      "line 1, column 34: this name is not bound" );
+      "test.sml:1:34: this name is not bound" );
     ( "structure A = struct val x = y val y = 1 end",
-      "line 1, column 30: this name is not bound" );
-    ("open B", "line 1, column 6: " ^ unbound_structure);
-    ("structure L = M", "line 1, column 11: " ^ unbound_structure);
-    ("val x : A.t = 1", "line 1, column 9: " ^ unbound_structure);
+      "test.sml:1:30: this name is not bound" );
+    ("open B", "test.sml:1:6: " ^ unbound_structure);
+    ("structure L = M", "test.sml:1:11: " ^ unbound_structure);
+    ("val x : A.t = 1", "test.sml:1:9: " ^ unbound_structure);
     ( "structure A = struct end val x : A.t = 1",
-      "line 1, column 34: this type name is not bound" );
+      "test.sml:1:34: this type name is not bound" );
     ( "structure A = struct val x = 1 end val A.x = 2",
-      "line 1, column 40: a qualified name in a pattern must name a \
+      "test.sml:1:40: a qualified name in a pattern must name a \
        constructor: a pattern binds a variable only by a name without a \
        structure" );
     ( "structure A = struct end and A = struct end",
-      "line 1, column 30: this structure name is bound twice in one \
+      "test.sml:1:30: this structure name is bound twice in one \
        declaration" );
     ( "val x = let structure A = struct end in 1 end",
-      "line 1, column 13: " ^ nested_structure );
+      "test.sml:1:13: " ^ nested_structure );
     ( "val x = let local structure A = struct end in end in 1 end",
-      "line 1, column 19: " ^ nested_structure );
+      "test.sml:1:19: " ^ nested_structure );
     (* A structure a [local] declares makes its bindings visible where the
        visible part names it, opens it or declares it: each is checked as
        a binding of the [local]. *)
     ( "local structure A = struct val f = (fn x => x) (fn y => y) end in \
        structure B = A end",
-      "line 1, column 32: " ^ not_fixed_binding "'a -> 'a"
+      "test.sml:1:32: " ^ not_fixed_binding "'a -> 'a"
       ^ ", or a function written `fun f x = ...`, which generalizes" );
     ( "local structure A = struct val f = (fn x => x) (fn y => y) end in \
        open A end",
-      "line 1, column 32: " ^ not_fixed_binding "'a -> 'a"
+      "test.sml:1:32: " ^ not_fixed_binding "'a -> 'a"
       ^ ", or a function written `fun f x = ...`, which generalizes" );
     ( "local in structure A = struct val f = (fn x => x) (fn y => y) end end",
-      "line 1, column 35: " ^ not_fixed_binding "'a -> 'a"
+      "test.sml:1:35: " ^ not_fixed_binding "'a -> 'a"
       ^ ", or a function written `fun f x = ...`, which generalizes" );
     (* The items of a structure close one by one: [add] is [int] by
        default before [n] uses it at [u32]. *)
     ( "structure A = struct val add = op + val n = add (0w1, 0w2) end",
-      "line 1, column 49: type mismatch in the argument of an application: \
+      "test.sml:1:49: type mismatch in the argument of an application: \
        expected int * int, found u32 * u32" );
-    ("datatype t = nil", "line 1, column 14: " ^ initial_rebound) ]
+    ("datatype t = nil", "test.sml:1:14: " ^ initial_rebound) ]
 
 (* `@` is the Basis's own `List.append`, whatever `List` means where it is
    written (design 4, "What each operator means"). *)
@@ -1111,7 +1111,7 @@ let open_bound () =
   in
   Alcotest.(check string)
     "refused"
-    "line 1, column 96886: the types of this program take more than \
+    "test.sml:1:96886: the types of this program take more than \
      20000000 steps to check: a type grows too large"
     refusal
 

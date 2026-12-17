@@ -5,7 +5,7 @@
    problem, including the bounds on size and nesting. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -106,7 +106,7 @@ let structure_test (source, expected) =
 
 (* Spans *)
 
-let span_text ({ start; stop } : Span.t) =
+let span_text ({ start; stop; _ } : Span.t) =
   Printf.sprintf "%d:%d-%d:%d" start.line start.column stop.line stop.column
 
 let only_val_binding (d : Ast.dec) =
@@ -151,7 +151,7 @@ let annotation_spans_test () =
 
 let bare desc : _ Ast.node =
   let origin = { Span.line = 0; column = 0 } in
-  { desc; span = { start = origin; stop = origin } }
+  { desc; span = { file = Source_text.path ""; start = origin; stop = origin } }
 
 let unqualified name = { Ast.qualifiers = []; name }
 
@@ -178,7 +178,7 @@ let operator_nodes_test () =
 (* Round trips *)
 
 let round_trips program =
-  match Parse.program (Pretty.program program) with
+  match Parse.program ~path:"test.sml" (Pretty.program program) with
   | Ok reparsed -> Strip.program reparsed = Strip.program program
   | Error _ -> false
 
@@ -211,180 +211,180 @@ let qualified = "SMLMicro 0.1 has no qualified operator names: "
 
 let error_cases =
   [ ( "val x = raise Fail",
-      "line 1, column 9: SMLMicro has no exceptions: return an `option` or \
+      "test.sml:1:9: SMLMicro has no exceptions: return an `option` or \
        a `result` for an expected failure; any other failure is a fault" );
-    ("exception E", "line 1, column 1: SMLMicro has no exceptions: return an \
+    ("exception E", "test.sml:1:1: SMLMicro has no exceptions: return an \
                      `option` or a `result` for an expected failure; any \
                      other failure is a fault");
     ( "val x = f y handle _ => 0",
-      "line 1, column 13: SMLMicro has no exceptions: return an `option` or \
+      "test.sml:1:13: SMLMicro has no exceptions: return an `option` or \
        a `result` for an expected failure; any other failure is a fault" );
     ( "abstype t = A with end",
-      "line 1, column 1: SMLMicro has no `abstype`: declare the type in a \
+      "test.sml:1:1: SMLMicro has no `abstype`: declare the type in a \
        structure with an opaque signature (`:>`)" );
     ( "infixr 5 ++",
-      "line 1, column 1: SMLMicro 0.1 has no fixity declarations: apply the \
+      "test.sml:1:1: SMLMicro 0.1 has no fixity declarations: apply the \
        function in prefix form" );
     ( "val with = 1",
-      "line 1, column 5: SMLMicro has no `abstype`: declare the type in a \
+      "test.sml:1:5: SMLMicro has no `abstype`: declare the type in a \
        structure with an opaque signature (`:>`)" );
     ( "functor F (X : S) = X",
-      "line 1, column 1: SMLMicro 0.1 has no functors or sharing \
+      "test.sml:1:1: SMLMicro 0.1 has no functors or sharing \
        constraints: write a structure for each use" );
     ( "fun f (x : ''a) = x",
-      "line 1, column 12: SMLMicro has no equality types: use a type \
+      "test.sml:1:12: SMLMicro has no equality types: use a type \
        variable such as `'a` and pass the comparison as a function" );
     ( "val v = #[1, 2]",
-      "line 1, column 9: `#[` is not SMLMicro 0.1 syntax: write `vector \
+      "test.sml:1:9: `#[` is not SMLMicro 0.1 syntax: write `vector \
        [e1, ..., en]`" );
     ( "signature S = sig end",
-      "line 1, column 1: this compiler does not read signatures: declare \
+      "test.sml:1:1: this compiler does not read signatures: declare \
        the structure without one, as `structure S = struct ... end`" );
     ( "structure S :> T = struct end",
-      "line 1, column 13: this compiler does not read signatures: declare \
+      "test.sml:1:13: this compiler does not read signatures: declare \
        the structure without one, as `structure S = struct ... end`" );
     ( "val y = x << 2",
-      "line 1, column 11: `<<` and `>>` delimit bit syntax, which this \
+      "test.sml:1:11: `<<` and `>>` delimit bit syntax, which this \
        compiler does not read; shifts are named functions" );
     ( "val y = x <<= 2",
-      "line 1, column 11: `<<` and `>>` delimit bit syntax, which this \
+      "test.sml:1:11: `<<` and `>>` delimit bit syntax, which this \
        compiler does not read; shifts are named functions" );
     ( "val x\xc3\xa9 = 1",
-      "line 1, column 6: a character that starts no token" );
-    ("val x = a . b", "line 1, column 11: a character that starts no token");
+      "test.sml:1:6: a character that starts no token" );
+    ("val x = a . b", "test.sml:1:11: a character that starts no token");
     ( "val x = 1 (* (* *) never",
-      "line 1, column 11: a comment that is not closed" );
+      "test.sml:1:11: a comment that is not closed" );
     ( "val s = \"abc\nval t = 1",
-      "line 1, column 9: a string that does not end on its line" );
+      "test.sml:1:9: a string that does not end on its line" );
     ( "val s = \"a\\qb\"",
-      "line 1, column 11: an escape that SML does not define" );
+      "test.sml:1:11: an escape that SML does not define" );
     ( "val s = \"\\uD800\"",
-      "line 1, column 10: an escape that SML does not define" );
+      "test.sml:1:10: an escape that SML does not define" );
     ( "val s = \"\\256\"",
-      "line 1, column 10: an escape that SML does not define" );
+      "test.sml:1:10: an escape that SML does not define" );
     ( "val s = \"a\tb\"",
-      "line 1, column 11: a control character in a literal: write it as an \
+      "test.sml:1:11: a control character in a literal: write it as an \
        escape, such as `\\t`" );
     ( "val s = \"\\255\"",
-      "line 1, column 9: the escapes of this literal spell no UTF-8 text" );
-    ("val c = #\"\\u00e9\"", "line 1, column 9: " ^ multibyte);
-    ("val c = #\"\xc3\xa9\"", "line 1, column 9: " ^ multibyte);
-    ("val c = #\"\\195\\169\"", "line 1, column 9: " ^ multibyte);
+      "test.sml:1:9: the escapes of this literal spell no UTF-8 text" );
+    ("val c = #\"\\u00e9\"", "test.sml:1:9: " ^ multibyte);
+    ("val c = #\"\xc3\xa9\"", "test.sml:1:9: " ^ multibyte);
+    ("val c = #\"\\195\\169\"", "test.sml:1:9: " ^ multibyte);
     ( "val c = #\"\"",
-      "line 1, column 9: a character literal must hold exactly one character" );
+      "test.sml:1:9: a character literal must hold exactly one character" );
     ( "val c = #\"ab\"",
-      "line 1, column 9: a character literal must hold exactly one character" );
+      "test.sml:1:9: a character literal must hold exactly one character" );
     ( "val n = 18446744073709551616",
-      "line 1, column 9: an integer literal above 2^64 - 1, the largest of \
+      "test.sml:1:9: an integer literal above 2^64 - 1, the largest of \
        any integer type" );
     ( "val n = 0wx10000000000000000",
-      "line 1, column 9: an integer literal above 2^64 - 1, the largest of \
+      "test.sml:1:9: an integer literal above 2^64 - 1, the largest of \
        any integer type" );
     ( "val x =",
-      "line 1, column 8: syntax error: the end of the text is not expected \
+      "test.sml:1:8: syntax error: the end of the text is not expected \
        here" );
     ( "val x = if a then b\nval y = 1",
-      "line 2, column 1: syntax error: `val` is not expected here" );
-    ("fun f = 1", "line 1, column 7: syntax error: `=` is not expected here");
+      "test.sml:2:1: syntax error: `val` is not expected here" );
+    ("fun f = 1", "test.sml:1:7: syntax error: `=` is not expected here");
     ( "val (x, y = 1",
-      "line 1, column 11: syntax error: `=` is not expected here" );
+      "test.sml:1:11: syntax error: `=` is not expected here" );
     ( "fun f x = case x of A => 1 | f y = 2",
-      "line 1, column 34: syntax error: `=` is not expected here" );
-    ("@noheap val x = 1", "line 1, column 1: `@noheap` " ^ misplaced);
-    ("val x = xs @noheap", "line 1, column 12: `@noheap` " ^ misplaced);
-    ("val x = (xs @noheap)", "line 1, column 13: `@noheap` " ^ misplaced);
-    ("val x = xs @noalloc ys", "line 1, column 12: `@noalloc` " ^ misplaced);
+      "test.sml:1:34: syntax error: `=` is not expected here" );
+    ("@noheap val x = 1", "test.sml:1:1: `@noheap` " ^ misplaced);
+    ("val x = xs @noheap", "test.sml:1:12: `@noheap` " ^ misplaced);
+    ("val x = (xs @noheap)", "test.sml:1:13: `@noheap` " ^ misplaced);
+    ("val x = xs @noalloc ys", "test.sml:1:12: `@noalloc` " ^ misplaced);
     ( "@noalloc @nosuspend type t = int",
-      "line 1, column 10: `@nosuspend` " ^ misplaced );
-    ("@noheap", "line 1, column 1: `@noheap` " ^ misplaced);
+      "test.sml:1:10: `@nosuspend` " ^ misplaced );
+    ("@noheap", "test.sml:1:1: `@noheap` " ^ misplaced);
     ( "val x = if a then b @noheap fun f x = x",
-      "line 1, column 21: syntax error: `@noheap` is not expected here" );
+      "test.sml:1:21: syntax error: `@noheap` is not expected here" );
     ( "val x = (a, b @noheap @noalloc fun f x = x",
-      "line 1, column 15: syntax error: `@noheap` is not expected here" );
+      "test.sml:1:15: syntax error: `@noheap` is not expected here" );
     ( "val x = xs@ys )",
-      "line 1, column 15: syntax error: `)` is not expected here" );
-    ("val c = #\"\\u0080\"", "line 1, column 9: " ^ multibyte);
+      "test.sml:1:15: syntax error: `)` is not expected here" );
+    ("val c = #\"\\u0080\"", "test.sml:1:9: " ^ multibyte);
     ( "val noheap = 1",
-      "line 1, column 5: `noheap` is reserved for the effect annotation \
+      "test.sml:1:5: `noheap` is reserved for the effect annotation \
        `@noheap`: choose another name" );
     ( "fun f nosuspend = 1",
-      "line 1, column 7: `nosuspend` is reserved for the effect annotation \
+      "test.sml:1:7: `nosuspend` is reserved for the effect annotation \
        `@nosuspend`: choose another name" );
     ( "val x = 1 + + 2",
-      "line 1, column 13: syntax error: `+` is not expected here" );
+      "test.sml:1:13: syntax error: `+` is not expected here" );
     ( "fun op + (a, b) = a",
-      "line 1, column 5: `+` is a fixed operator and cannot be rebound: bind a name \
+      "test.sml:1:5: `+` is a fixed operator and cannot be rebound: bind a name \
        of your own instead" );
     ( "val op = = fn _ => true",
-      "line 1, column 5: `=` is a fixed operator and cannot be rebound: bind a name \
+      "test.sml:1:5: `=` is a fixed operator and cannot be rebound: bind a name \
        of your own instead" );
     ( "val f = fn op :: => 1",
-      "line 1, column 12: `::` is a fixed operator and cannot be rebound: \
+      "test.sml:1:12: `::` is a fixed operator and cannot be rebound: \
        bind a name of your own instead" );
     ( "val (op o as p) = q",
-      "line 1, column 6: `o` is a fixed operator and cannot be rebound: bind a name \
+      "test.sml:1:6: `o` is a fixed operator and cannot be rebound: bind a name \
        of your own instead" );
     ( "val op div : int = 1",
-      "line 1, column 5: `div` is a fixed operator and cannot be rebound: \
+      "test.sml:1:5: `div` is a fixed operator and cannot be rebound: \
        bind a name of your own instead" );
     ( "fun f op + = 1",
-      "line 1, column 7: `+` is a fixed operator and cannot be rebound: bind a name \
+      "test.sml:1:7: `+` is a fixed operator and cannot be rebound: bind a name \
        of your own instead" );
     ( "fun x + y = x",
-      "line 1, column 7: `+` is a fixed operator, so no infix-form clause \
+      "test.sml:1:7: `+` is a fixed operator, so no infix-form clause \
        defines it: name a function of your own, as in `fun f (x, y) = ...`" );
     ( "fun (f o g) x = f (g x)",
-      "line 1, column 8: `o` is a fixed operator, so no infix-form clause \
+      "test.sml:1:8: `o` is a fixed operator, so no infix-form clause \
        defines it: name a function of your own, as in `fun f (x, y) = ...`" );
     ( "fun (x :: y) z = x",
-      "line 1, column 8: `::` is a fixed operator, so no infix-form clause \
+      "test.sml:1:8: `::` is a fixed operator, so no infix-form clause \
        defines it: name a function of your own, as in `fun f (x, y) = ...`" );
     ( "fun f 0 = 1 | (a, b) * c = 2",
-      "line 1, column 22: `*` is a fixed operator, so no infix-form clause \
+      "test.sml:1:22: `*` is a fixed operator, so no infix-form clause \
        defines it: name a function of your own, as in `fun f (x, y) = ...`" );
     ( "datatype t = A | op Op of int",
-      "line 1, column 18: SMLMicro has no `op` in a constructor binding: a \
+      "test.sml:1:18: SMLMicro has no `op` in a constructor binding: a \
        datatype declares no infix constructor, so write the name alone" );
     ( "datatype t = A | = of int",
-      "line 1, column 18: `=` is a fixed operator and cannot be rebound: \
+      "test.sml:1:18: `=` is a fixed operator and cannot be rebound: \
        bind a name of your own instead" );
     ( "datatype 'a t = :: of 'a",
-      "line 1, column 17: `::` is a fixed operator and cannot be rebound: \
+      "test.sml:1:17: `::` is a fixed operator and cannot be rebound: \
        bind a name of your own instead" );
     ( "val x = Int.+ (1, 2)",
-      "line 1, column 9: " ^ qualified ^ "write `op +`, annotated with its \
+      "test.sml:1:9: " ^ qualified ^ "write `op +`, annotated with its \
        type where nothing else fixes it" );
     ( "val x = a < Real.< b",
-      "line 1, column 13: " ^ qualified ^ "write `op <`, annotated with its \
+      "test.sml:1:13: " ^ qualified ^ "write `op <`, annotated with its \
        type where nothing else fixes it" );
     ( "val x = Int.div (7, 2)",
-      "line 1, column 9: " ^ qualified ^ "write `op div`, annotated with its \
+      "test.sml:1:9: " ^ qualified ^ "write `op div`, annotated with its \
        type where nothing else fixes it" );
     ( "val x = List.@ (a, b)",
-      "line 1, column 9: " ^ qualified ^ "write `List.append`, the function \
+      "test.sml:1:9: " ^ qualified ^ "write `List.append`, the function \
        `@` names" );
     ( "val x = String.^ (a, b)",
-      "line 1, column 9: " ^ qualified ^ "write `String.append`, the function \
+      "test.sml:1:9: " ^ qualified ^ "write `String.append`, the function \
        `^` names" );
     ( "val x = General.before (a, b)",
-      "line 1, column 9: " ^ qualified ^ "write `General.first`, the \
+      "test.sml:1:9: " ^ qualified ^ "write `General.first`, the \
        function `before` names" );
     ( "fun f (A.B.:: (h, _)) = h",
-      "line 1, column 8: " ^ qualified ^ "write `op ::`" );
+      "test.sml:1:8: " ^ qualified ^ "write `op ::`" );
     ( "val x = 1 and rec f = fn y => y",
-      "line 1, column 15: SMLMicro has no `rec` after `and` in a `val`: write \
+      "test.sml:1:15: SMLMicro has no `rec` after `and` in a `val`: write \
        the recursive group as `fun ... and ...`" );
     ( "print \"x\"",
-      "line 1, column 1: SMLMicro has no bare top-level expression: write \
+      "test.sml:1:1: SMLMicro has no bare top-level expression: write \
        `val _ = e`" );
     ( "val x = 1;\nf x; val y = 2",
-      "line 2, column 1: SMLMicro has no bare top-level expression: write \
+      "test.sml:2:1: SMLMicro has no bare top-level expression: write \
        `val _ = e`" );
     ( "val x = 1\n(* \xff *)",
-      "line 2, column 4: a byte that is not UTF-8 text" ) ]
+      "test.sml:2:4: a byte that is not UTF-8 text" ) ]
 
 let expect_error source expected () =
-  match Parse.program source with
+  match Parse.program ~path:"test.sml" source with
   | Ok _ -> Alcotest.fail "accepted"
   | Error error ->
       Alcotest.(check string) "diagnostic" expected (Parse.describe error)
@@ -395,10 +395,45 @@ let error_test (source, expected) =
     `Quick
     (expect_error source expected)
 
+(* The file a diagnostic names is the one the parse was given, as given. *)
+let refusal_names_file () =
+  match Parse.program ~path:"app/main.sml" "val x = 1;\nf x" with
+  | Ok _ -> Alcotest.fail "accepted"
+  | Error error ->
+      Alcotest.(check string)
+        "diagnostic"
+        "app/main.sml:2:1: SMLMicro has no bare top-level expression: write \
+         `val _ = e`"
+        (Parse.describe error)
+
+(* A path is untrusted text: an escape sequence, a newline, a bidi
+   override (U+202E) and a byte that is not UTF-8 reach the diagnostic as
+   decimal escapes, so it is printable ASCII on one line. *)
+let path_escaped () =
+  match Parse.program ~path:"a\027[2J\n\xe2\x80\xae\xff.sml" "val" with
+  | Ok _ -> Alcotest.fail "accepted"
+  | Error error ->
+      Alcotest.(check string)
+        "diagnostic"
+        "a\\027[2J\\010\\226\\128\\174\\255.sml:1:4: syntax error: the end \
+         of the text is not expected here"
+        (Parse.describe error)
+
+(* Every span of a file holds the file's one path value, not a copy: the
+   cost of the file to a span is one shared reference. *)
+let file_shared () =
+  match parse_exn "val x = 1\nval y = (x, x)" with
+  | [ first; second ] ->
+      Alcotest.(check bool)
+        "one value"
+        true
+        (first.span.file == second.span.file)
+  | _ -> Alcotest.fail "not two declarations"
+
 let too_large () =
   expect_error
     (String.make (Parse.max_source_bytes + 1) ' ')
-    "line 1, column 1: a source larger than 1048576 bytes"
+    "test.sml:1:1: a source larger than 1048576 bytes"
     ()
 
 (* A chain of 1100 additions nests 1100 deep on its left; the node at depth
@@ -407,7 +442,7 @@ let too_deep_chain () =
   let operands = List.init 1100 (fun _ -> "1") in
   expect_error
     ("val x = " ^ String.concat " + " operands)
-    "line 1, column 9: nested more than 1000 deep"
+    "test.sml:1:9: nested more than 1000 deep"
     ()
 
 (* Two hundred thousand nested lists: refused without exhausting the native
@@ -417,7 +452,7 @@ let too_deep_lists () =
   let source =
     "val x = " ^ String.make depth '[' ^ String.make depth ']'
   in
-  expect_error source "line 1, column 1008: nested more than 1000 deep" ()
+  expect_error source "test.sml:1:1008: nested more than 1000 deep" ()
 
 (* A type 1100 deep, `int list list ...`, in each place of the tree where
    one stands, and lets nested 600 deep, each two levels (the declaration
@@ -442,7 +477,7 @@ let too_deep_places =
 
 let too_deep_place source =
   Alcotest.test_case (String.sub source 0 20) `Quick (fun () ->
-      match Parse.program source with
+      match Parse.program ~path:"test.sml" source with
       | Ok _ -> Alcotest.fail "accepted"
       | Error error ->
           Alcotest.(check bool)
@@ -468,6 +503,11 @@ let () =
         [ Alcotest.test_case "spans" `Quick spans_test;
           Alcotest.test_case "annotation spans" `Quick annotation_spans_test ]
       );
+      ( "files",
+        [ Alcotest.test_case "refusal names the file" `Quick
+            refusal_names_file;
+          Alcotest.test_case "path escaped" `Quick path_escaped;
+          Alcotest.test_case "file shared" `Quick file_shared ] );
       ( "operators",
         [ Alcotest.test_case "op gives operators" `Quick operator_nodes_test ]
       );

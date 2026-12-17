@@ -8,7 +8,9 @@
    reference. *)
 
 let at =
-  { Span.start = { line = 1; column = 1 }; stop = { line = 1; column = 2 } }
+  { Span.file = Source_text.path "test.sml";
+    start = { line = 1; column = 1 };
+    stop = { line = 1; column = 2 } }
 
 let supply = Core_type.supply ()
 

@@ -1,0 +1,15 @@
+item(id: :one_position_format, title: "smlmc asm reports positions as line and column with no file, the front end as FILE:L:C", severity: :low) {
+  body(text: """
+    Found by the deep review of span_source_file (M2). The front end's diagnostics name a place
+    as `FILE:L:C` (`Span.describe`, the path escaped by `Source_text.escaped_path`), while
+    `Asm.describe` (compiler/lib/code/asm.ml) writes `line L, column C` and no file, which
+    `smlmc asm` prints. One compiler, two position formats. The `code` library sits below
+    `syntax` and cannot reach `Span` or `Source_text.path`; the fix moves the position, path
+    and its escaping into a small module of the lowest library both use, and Asm reports
+    through it. Also: the header of compiler/bin/smlmc.ml says errors name "the system's
+    reason, never a path"; once `smlmc build` reports front-end diagnostics, reword it as
+    "I/O errors name the system's reason; a diagnostic about source names its path,
+    escaped" (design 8, Pipeline step 1).
+    """).
+  tag(name: :simplify).
+}

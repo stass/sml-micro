@@ -12,7 +12,7 @@
    none; and that the same program gives the same listing twice. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
@@ -171,7 +171,7 @@ let basis_by_use () =
     [ "function main.0 = main"; "function twice.1 = twice [int]" ];
   check_refusal ~basis "fun main () = (1, applied 2)\n" ~line:2 ~column:26
     "a function value is not compiled yet; instantiation path: main.0 -> \
-     applied.1 (used at line 1, column 19)";
+     applied.1 (used at test.sml:1:19)";
   check_listing "fun main () = List.length [1, 2]\n"
     [
       "datatype list.0 = list [int]: nil | :: of int, list.0";
@@ -351,7 +351,7 @@ let captured_value () =
     ~line:1 ~column:53
     "a polymorphic value used inside a nested function or loop its val does \
      not stand in is not compiled yet; instantiation path: main.0 -> g.1 \
-     (used at line 1, column 58)";
+     (used at test.sml:1:58)";
   check_refusal
     "fun main () = let val e = [] in\n\
     \  (while false do (case 1 :: e of _ => ()); 0) end\n"
@@ -438,7 +438,7 @@ let variable_nodes () =
        fun main () = f " ^ t256_value ^ "\n")
     ~line:10 ~column:23
     "this type has more than 4096 nodes; instantiation path: main.0 -> f.1 \
-     (used at line 11, column 15)"
+     (used at test.sml:11:15)"
 
 (* A nested datatype makes a new instance from each, with no function. *)
 let check_path_start (path : Mono.step list) =
@@ -460,7 +460,7 @@ let instance_cap () =
         "counts" [ 4_095; 1; 0 ] [ datatypes; functions; values ];
       Alcotest.(check (list (pair string int)))
         "most"
-        [ ("t (line 1, column 1)", 4_095); ("main (line 2, column 5)", 1) ]
+        [ ("t (test.sml:1:1)", 4_095); ("main (test.sml:2:5)", 1) ]
         most;
       Alcotest.(check int)
         "path length" (Mono.max_instances + 1) (List.length error.path);
@@ -479,7 +479,7 @@ let cap_names_declarations () =
   match error.reason with
   | Too_many_instances { most; _ } ->
       Alcotest.(check (list string))
-        "most" [ "t (line 1, column 1)"; "list (built in)"; "main (line 2, column 5)" ]
+        "most" [ "t (test.sml:1:1)"; "list (built in)"; "main (test.sml:2:5)" ]
         (List.map fst most)
   | Too_many_leaves | Too_many_nodes | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))

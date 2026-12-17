@@ -10,7 +10,7 @@
    lowered to the computations design 8, "Lowering", gives it. *)
 
 let parse_exn text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 

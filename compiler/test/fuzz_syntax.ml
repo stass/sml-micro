@@ -60,13 +60,13 @@ let is_ascii_lines text =
   List.for_all is_ascii_line (String.split_on_char '\n' text)
 
 let answers_and_round_trips text =
-  match Parse.program text with
+  match Parse.program ~path:"test.sml" text with
   | Error error -> is_ascii_line (Parse.describe error)
   | Ok program -> (
       let printed = Pretty.program program in
       is_ascii_lines printed
       &&
-      match Parse.program printed with
+      match Parse.program ~path:"test.sml" printed with
       | Ok reparsed -> Strip.program reparsed = Strip.program program
       | Error _ -> false)
 

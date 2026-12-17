@@ -15,7 +15,10 @@ module Gen = QCheck2.Gen
 
 let origin = { Span.line = 0; column = 0 }
 
-let node desc : _ Ast.node = { desc; span = { start = origin; stop = origin } }
+let file = Source_text.path "generated.sml"
+
+let node desc : _ Ast.node =
+  { desc; span = { file; start = origin; stop = origin } }
 
 let alnum_names = [ "x"; "y'"; "f_1"; "SOME"; "nil" ]
 

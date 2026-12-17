@@ -48,12 +48,16 @@ M0 in progress (repo + skeletons). Today:
   `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
   `Internal_error` (the compiler's one stop funnel for impossible states;
   here, the lowest lib, so every lib above reaches it; only the CLI
-  catches `Stop`), `Span` (line + byte column from 1), `Infix` (the fixed infix set, its
+  catches `Stop`), `Span` (file + line + byte column from 1; `file` =
+  `Source_text.path`, the path as given (Basis `basis/NAME`), one shared
+  value per file (`pos_fname`); `describe` = `FILE:L:C`, path escaped;
+  a test builds one w/ `Source_text.path "test.sml"`), `Infix` (the fixed infix set, its
   spellings + design 4 meanings), `Annotation` (the closed set `@noheap`, `@noalloc`,
   `@nosuspend`; names reserved), `Source_text` (string + char literal
-  contents, abstract: valid UTF-8 / one byte; only text out =
-  `escaped`/`escaped_character`, printable ASCII; raw print won't
-  compile, `test/negative/print_*_literal.ml`), `Ast` (type-only
+  contents + source file paths, abstract: valid UTF-8 / one byte / any
+  bytes; only text out = `escaped`/`escaped_character`/`escaped_path`,
+  printable ASCII; raw print won't compile,
+  `test/negative/print_*_literal.ml`, `print_source_path.ml`), `Ast` (type-only
   `ast.mli`: SML core w/o exceptions + structures w/o signatures
   (`Structure`: `Struct` body or `Alias` path; `Open`), every node
   `{desc; span}`; `Fun` keeps its annotations; no name spells an infix identifier: `op +` =
@@ -71,7 +75,8 @@ M0 in progress (repo + skeletons). Today:
   `Grammar_refusal.Refused`, `Parse.drive` turns it into the error; new
   refusal = constructor there + text in `Parse.refused_form_text` + case
   in `error_cases`), `Nesting` (depth bound), `Parse`
-  (entry: size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
+  (entry `program ~path text`, tests pass `~path:"test.sml"`, so
+  goldens read `test.sml:L:C`; size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
   incremental API, nesting bound 1000; a syntax error at or right after
   an annotation = misplaced annotation, reported at it; `Unexpected`
   holds `Lexer.token_kind`, never the token, so `describe` can quote no
@@ -252,7 +257,7 @@ M0 in progress (repo + skeletons). Today:
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`
-  parses once. Native operations = `val name = Primitive.member` in
+  parses once, each file under its name `basis/NAME`. Native operations = `val name = Primitive.member` in
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop). Waiting: `^`, `:=`
   (`basis_string_and_ref_primitives`), hd tl last valOf
