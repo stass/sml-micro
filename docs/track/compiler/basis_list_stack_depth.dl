@@ -1,0 +1,21 @@
+item(id: :basis_list_stack_depth, title: "Basis list functions use one stack frame per element, so long lists fault with StackLimit", severity: :high) {
+  body(text: """
+    basis/list.sml's `append`, `concat`, `map`, `mapPartial`, `filter`, `partition`, `foldr`
+    and `take` recurse once per element, as in SML (the file's header says so). A process has a
+    fixed stack reservation (design 9, 12), so these fault with `StackLimit` on a list longer
+    than the reservation allows, far shorter than on a desktop SML, and the length is data: a
+    list built from peer or device input lets the peer stop the process (design 4 "A fault that
+    input can cause", design 12 restart allowance). Options: (1) keep SML's recursion and state
+    the limit; (2) reverse-then-build loops as `rev`/`revAppend` are (constant stack, two
+    allocations per element); (3) tail recursion modulo cons in the compiler (OCaml 4.14
+    `[@tail_mod_cons]`): `x :: f xs` becomes a loop that allocates the cell with an empty tail
+    and fills it next iteration (constant stack, one allocation; needs a design: writing a
+    fresh cell's field must fit G4's construction state, the collector's view of a half-built
+    list, regions and immutability); (4) a hybrid, recursing to a fixed depth then switching
+    to (2), as OCaml's List.map does. Coordinator's lean: (3) as the lasting fix, (2) until it
+    exists. To consult (Opus-max, Astra) before deciding. Found by the owner reading
+    list.sml, 17 December 2026.
+    """).
+  tag(name: :security).
+  tag(name: :design).
+}
