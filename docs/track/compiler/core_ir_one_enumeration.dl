@@ -1,0 +1,15 @@
+item(id: :core_ir_one_enumeration, title: "Core IR: the one enumeration that validation, the locality check and the fact printer read", severity: :medium) {
+  needs(on: :g5_locality).
+  tag(name: :design).
+  body(text: """
+    Design 5, "What the rules are checked on", has validation, the locality check and the printer
+    of facts read the core program "through the one enumeration of the core IR", so that a fact
+    the check relies on cannot be left out of one reader and kept in another. Core_check
+    (compiler/lib/core/core_check.ml) walks the IR on its own: no second reader exists yet, so a
+    shared enumeration would have one consumer. When the locality check and the fact printer
+    arrive (M6, after G5 settles the intermediate language the facts come from), the
+    enumeration of definitions and operands is defined once, in compiler/lib/core/, and
+    Core_check's walk is rewritten over it, with a test that a definition or operand the
+    enumeration leaves out fails validation.
+    """).
+}

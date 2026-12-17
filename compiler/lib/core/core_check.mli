@@ -1,0 +1,42 @@
+(** Core_check: the one checker of the core IR's invariants (design 8,
+    "Core IR"), which is the validation of the core program of design 5,
+    "What the rules are checked on".  Its verdict is the only way to a
+    validated program ([t]).  A failure is a compiler error, never a
+    diagnostic about the source program: it names the invariant the
+    program breaks and where. *)
+
+(** The invariants, each named by what it keeps true. *)
+type invariant =
+  | One_definition
+      (** every variable, function and datatype instance is defined once *)
+  | Scope
+      (** a use is the variable its definition made, after the definition,
+          in the same function and inside the block the definition lies
+          in *)
+  | Declared
+      (** every function, datatype instance and constructor named is one
+          the program declares, the very value declared *)
+  | Operand_type
+      (** every operand, pattern, block result and defined leaf is at the
+          leaf type its place takes *)
+  | Operation_type  (** every operation is at a type it is defined at *)
+  | Exact_leaves
+      (** a call, a constructor, a constant, a match and a block give and
+          take exactly as many leaves as their place takes, and a match has
+          a rule to give them *)
+  | Constant_range  (** every constant is a value of its type *)
+
+type failure = { invariant : invariant; span : Span.t; what : string }
+
+(** A program the checker accepted. *)
+type t
+
+(** [check program] is [program] validated, or the first invariant it
+    breaks, in the order of its declarations and of evaluation. *)
+val check : Core_ir.program -> (t, failure) result
+
+val program : t -> Core_ir.program
+
+(** [invariant_name invariant] is the invariant's name in messages:
+    ["one definition"], ["scope"] and so on. *)
+val invariant_name : invariant -> string

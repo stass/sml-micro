@@ -38,6 +38,9 @@ type range = { negative_limit : Int64.t; positive_limit : Int64.t }
 
 val integer_range : integer -> range
 
+(** [integer_name integer] is the type's name in source: [int] for [I32]. *)
+val integer_name : integer -> string
+
 (** The float types of design 4: [F64] is [real]. *)
 type float_format = F32 | F64
 

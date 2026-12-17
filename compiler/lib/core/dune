@@ -1,0 +1,10 @@
+; The core IR (design 8, "Core IR"): leaf types and datatype instances
+; (Core_type), variables and functions (Core_name), the program
+; (Core_ir, type-only), the checker of its invariants (Core_check) and
+; its printer (Core_print).  Pure: no I/O.
+
+(library
+ (name core)
+ (wrapped false)
+ (libraries syntax typing scalar)
+ (modules_without_implementation core_ir))

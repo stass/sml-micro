@@ -1,0 +1,24 @@
+(** Core_print: the core IR as text, for listings and tests (design 8,
+    "Core IR").  The text is not an interface: nothing reads it back.  It
+    prints any program, a refused one too, so a failure of Core_check can
+    be shown with the program that broke it.
+
+    The form, one line for each declaration, binding, rule and result:
+    {v
+    datatype shape.0 =
+      | Circle of u32
+      | Square of u32, u32
+    fun area.1 (s.2 : shape.0) : (u32) =
+      let a.3 : u32 = match (s.2)
+        | Circle (r.4) =>
+          let x.5 : u32 = mul@u32 r.4 r.4
+          in (x.5)
+        | Square (w.6, h.7) =>
+          let y.8 : u32 = mul@u32 w.6 h.7
+          in (y.8)
+      in (a.3)
+    v}
+    A name is its source name and its number; an integer constant carries
+    its type ([5:u32]), a character is written as in SML ([#"a"]). *)
+
+val program : Core_ir.program -> string

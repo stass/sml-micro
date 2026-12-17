@@ -1,0 +1,175 @@
+(* Core_print: writes a core program as indented text into one buffer,
+   declarations first, then functions, each block's bindings in order.
+   Constructor names come from the program's own declarations; a
+   constructor the program does not declare (a program Core_check would
+   refuse) is written by its datatype and index.  Entry point: [program],
+   at the end.  Callers: listings and the tests of the IR's stages. *)
+
+module Datatype_map = Map.Make (struct
+  type t = Core_type.datatype
+
+  let compare = Core_type.compare_datatype
+end)
+
+(* The printer's state: where text goes, and the program's datatype
+   declarations, which name their constructors. *)
+type cx = {
+  out : Buffer.t;
+  declarations : Core_ir.datatype_declaration Datatype_map.t;
+}
+
+let line cx depth text =
+  Buffer.add_string cx.out (String.make (2 * depth) ' ');
+  Buffer.add_string cx.out text;
+  Buffer.add_char cx.out '\n'
+
+let commas texts = String.concat ", " texts
+
+let parenthesized texts = "(" ^ commas texts ^ ")"
+
+(* Leaves *)
+
+let constructor_text cx ({ datatype; index } : Core_ir.constructor) =
+  let declared =
+    match Datatype_map.find_opt datatype cx.declarations with
+    | Some (declaration : Core_ir.datatype_declaration)
+      when index >= 0 && Core_type.same_datatype declaration.declared datatype
+      ->
+        List.nth_opt declaration.constructors index
+    | Some _ | None -> None
+  in
+  match declared with
+  | Some constructor -> constructor.constructor_name
+  | None -> Printf.sprintf "%s#%d" (Core_type.datatype_text datatype) index
+
+(* [applied name arguments]: a constructor alone, or applied to its
+   payload. *)
+let applied name = function
+  | [] -> name
+  | arguments -> name ^ " " ^ parenthesized arguments
+
+let rec constant_text cx (constant : Core_ir.constant) =
+  match constant with
+  | Integer { integer; value } ->
+      Printf.sprintf "%s:%s" (Exact.to_string value)
+        (Types.integer_name integer)
+  | Bool b -> Bool.to_string b
+  | Char c -> "#\"" ^ Source_text.escaped_character c ^ "\""
+  | Constructed { constructor; payload } ->
+      applied
+        (constructor_text cx constructor)
+        (List.map (constant_text cx) payload)
+
+let operand_text cx (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> Core_name.var_text var
+  | Constant constant -> constant_text cx constant
+
+let operands_text cx operands =
+  parenthesized (List.map (operand_text cx) operands)
+
+let typed_var_text var =
+  Printf.sprintf "%s : %s" (Core_name.var_text var)
+    (Core_type.text (Core_name.var_type var))
+
+let operation_name (operation : Infix.operation) =
+  match operation with
+  | Arithmetic Add -> "add"
+  | Arithmetic Subtract -> "sub"
+  | Arithmetic Multiply -> "mul"
+  | Arithmetic Float_divide -> "fdiv"
+  | Arithmetic Floor_divide -> "div"
+  | Arithmetic Floor_modulo -> "mod"
+  | Equality Equal_to -> "eq"
+  | Equality Not_equal_to -> "ne"
+  | Ordering Less_than -> "lt"
+  | Ordering Greater_than -> "gt"
+  | Ordering Less_or_equal -> "le"
+  | Ordering Greater_or_equal -> "ge"
+
+let rec pattern_text cx (pattern : Core_ir.pattern) =
+  match pattern with
+  | Pat_wildcard -> "_"
+  | Pat_constant constant -> constant_text cx constant
+  | Pat_constructor { constructor; payload } ->
+      applied
+        (constructor_text cx constructor)
+        (List.map (pattern_text cx) payload)
+  | Pat_bind { var; pattern = Pat_wildcard } -> Core_name.var_text var
+  | Pat_bind { var; pattern } ->
+      Core_name.var_text var ^ " as " ^ pattern_text cx pattern
+
+(* Blocks.  A binding's computation is on its line; a match's rules
+   follow it, one level deeper, each rule's block one level deeper still. *)
+
+let rec block cx depth (body : Core_ir.block) =
+  List.iter (binding cx depth) body.bindings;
+  line cx depth ("in " ^ operands_text cx body.result)
+
+and binding cx depth (binding : Core_ir.binding) =
+  let defined =
+    match binding.defined with
+    | [] -> "()"
+    | defined -> commas (List.map typed_var_text defined)
+  in
+  let start = Printf.sprintf "let %s = " defined in
+  match binding.computation with
+  | Match { subjects; rules } ->
+      line cx depth (start ^ "match " ^ operands_text cx subjects);
+      List.iter (rule cx (depth + 1)) rules
+  | Operation { operation; at; left; right } ->
+      line cx depth
+        (Printf.sprintf "%s%s@%s %s %s" start (operation_name operation)
+           (Core_type.text at) (operand_text cx left) (operand_text cx right))
+  | Call { callee; arguments } ->
+      line cx depth
+        (Printf.sprintf "%scall %s %s" start (Core_name.func_text callee)
+           (operands_text cx arguments))
+  | Construct { constructor; payload } ->
+      line cx depth
+        (start
+        ^ applied
+            (constructor_text cx constructor)
+            (List.map (operand_text cx) payload))
+
+and rule cx depth (rule : Core_ir.rule) =
+  line cx depth
+    ("| " ^ commas (List.map (pattern_text cx) rule.patterns) ^ " =>");
+  block cx (depth + 1) rule.body
+
+(* Declarations *)
+
+let constructor_declaration cx (declaration : Core_ir.constructor_declaration)
+    =
+  match declaration.payload_types with
+  | [] -> line cx 1 ("| " ^ declaration.constructor_name)
+  | payload ->
+      line cx 1
+        (Printf.sprintf "| %s of %s" declaration.constructor_name
+           (commas (List.map Core_type.text payload)))
+
+let datatype_declaration cx (declaration : Core_ir.datatype_declaration) =
+  line cx 0
+    (Printf.sprintf "datatype %s ="
+       (Core_type.datatype_text declaration.declared));
+  List.iter (constructor_declaration cx) declaration.constructors
+
+let func cx (func : Core_ir.func) =
+  line cx 0
+    (Printf.sprintf "fun %s %s : %s ="
+       (Core_name.func_text func.name)
+       (parenthesized (List.map typed_var_text func.parameters))
+       (parenthesized (List.map Core_type.text func.results)));
+  block cx 1 func.body
+
+let program (program : Core_ir.program) =
+  let declarations =
+    List.fold_left
+      (fun declarations (declaration : Core_ir.datatype_declaration) ->
+        Datatype_map.add declaration.declared declaration declarations)
+      Datatype_map.empty program.datatypes
+  in
+  let cx = { out = Buffer.create 1024; declarations } in
+  List.iter (datatype_declaration cx) program.datatypes;
+  List.iter (func cx) program.functions;
+  Buffer.contents cx.out

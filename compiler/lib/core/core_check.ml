@@ -1,0 +1,353 @@
+(* Core_check: checks a core program against the invariants of design 8,
+   "Core IR", in one walk: the datatype declarations, then each function's
+   parameters and body, a block's bindings in order.  Every check is a
+   guard that raises the module's one exception, [Violation], at the first
+   failure; the entry point [check] catches it and answers a result.
+
+   Scope is a map passed down the walk, from a variable's number to the
+   variable defined with it: a function starts with its parameters, a
+   binding adds what it defines for the rest of its block, after its own
+   computation is checked, and a rule adds what its patterns bind for its
+   body only, so a variable never leaves its block or its function.  A use
+   must be the very variable in scope (Core_name.same_var), and a datatype
+   leaf, a callee or a constructor the very instance or function declared,
+   so a number that two supplies both made cannot stand for another
+   value.  One definition is a set the walk keeps for the whole program.
+   A variable carries its type, so a use is at its definition's type, and
+   the type checks compare each operand with what its place takes.
+   Entry point: [check], at the end.  Callers: the stages that produce the
+   IR, and their tests. *)
+
+module Datatype_map = Map.Make (struct
+  type t = Core_type.datatype
+
+  let compare = Core_type.compare_datatype
+end)
+
+module Func_map = Map.Make (struct
+  type t = Core_name.func
+
+  let compare = Core_name.compare_func
+end)
+
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Var_set = Set.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+type invariant =
+  | One_definition
+  | Scope
+  | Declared
+  | Operand_type
+  | Operation_type
+  | Exact_leaves
+  | Constant_range
+
+type failure = { invariant : invariant; span : Span.t; what : string }
+
+type t = Core_ir.program
+
+exception Violation of failure
+
+let invariant_name = function
+  | One_definition -> "one definition"
+  | Scope -> "scope"
+  | Declared -> "declared"
+  | Operand_type -> "operand type"
+  | Operation_type -> "operation type"
+  | Exact_leaves -> "exact leaves"
+  | Constant_range -> "constant range"
+
+let fail invariant span what = raise (Violation { invariant; span; what })
+
+(* The walk's state: the program's declarations, and the variables it has
+   defined so far anywhere in the program. *)
+type cx = {
+  datatypes : Core_ir.datatype_declaration Datatype_map.t;
+  functions : Core_ir.func Func_map.t;
+  mutable defined : Var_set.t;
+}
+
+(* Guards on types and counts *)
+
+let expect_type span ~what ~expected found =
+  if not (Core_type.equal expected found) then
+    fail Operand_type span
+      (Printf.sprintf "%s: a leaf of type %s where %s is expected" what
+         (Core_type.text found)
+         (Core_type.text expected))
+
+let expect_count span ~what ~expected found =
+  if not (Int.equal expected found) then
+    fail Exact_leaves span
+      (Printf.sprintf "%s: %d leaves where its place takes %d" what found
+         expected)
+
+(* Declarations the walk looks up, each found only as the very value the
+   program declares. *)
+
+let declaration cx span datatype =
+  match Datatype_map.find_opt datatype cx.datatypes with
+  | Some (declaration : Core_ir.datatype_declaration)
+    when Core_type.same_datatype declaration.declared datatype ->
+      declaration
+  | Some _ | None ->
+      fail Declared span
+        (Printf.sprintf "datatype %s is not declared"
+           (Core_type.datatype_text datatype))
+
+let check_leaf cx span leaf =
+  match (leaf : Core_type.leaf) with
+  | Integer _ | Bool | Char -> ()
+  | Datatype datatype -> ignore (declaration cx span datatype)
+
+let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
+  let constructors = (declaration cx span datatype).constructors in
+  let found = if index < 0 then None else List.nth_opt constructors index in
+  match found with
+  | Some (constructor : Core_ir.constructor_declaration) ->
+      constructor.payload_types
+  | None ->
+      fail Declared span
+        (Printf.sprintf "constructor %d of datatype %s is not declared" index
+           (Core_type.datatype_text datatype))
+
+let callee cx span func =
+  match Func_map.find_opt func cx.functions with
+  | Some (declaration : Core_ir.func)
+    when Core_name.same_func declaration.name func ->
+      declaration
+  | Some _ | None ->
+      fail Declared span
+        (Printf.sprintf "function %s is not declared"
+           (Core_name.func_text func))
+
+(* Definitions and uses *)
+
+let define cx var =
+  let span = Core_name.var_span var in
+  if Var_set.mem var cx.defined then
+    fail One_definition span
+      (Printf.sprintf "%s is defined twice" (Core_name.var_text var));
+  check_leaf cx span (Core_name.var_type var);
+  cx.defined <- Var_set.add var cx.defined
+
+let add_scope scope vars =
+  List.fold_left (fun scope var -> Var_map.add var var scope) scope vars
+
+(* [constant_type cx span constant] is the constant's type, once it is a
+   value of that type. *)
+let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
+    =
+  match constant with
+  | Bool _ -> Bool
+  | Char _ -> Char
+  | Integer { integer; value } ->
+      if not (Integer_arithmetic.fits integer value) then
+        fail Constant_range span
+          (Printf.sprintf "%s is not a value of %s" (Exact.to_string value)
+             (Types.integer_name integer));
+      Integer integer
+  | Constructed { constructor; payload } ->
+      let payload_types = constructor_payload cx span constructor in
+      expect_count span ~what:"the constant's payload"
+        ~expected:(List.length payload_types)
+        (List.length payload);
+      List.iter2
+        (fun expected constant ->
+          expect_type span ~what:"the constant's payload" ~expected
+            (constant_type cx span constant))
+        payload_types payload;
+      Datatype constructor.datatype
+
+(* [operand_type cx scope span operand] is the operand's type, once it is
+   the variable in scope or a constant of its type. *)
+let operand_type cx scope span (operand : Core_ir.operand) =
+  match operand with
+  | Constant constant -> constant_type cx span constant
+  | Var var ->
+      (match Var_map.find_opt var scope with
+      | Some defined when Core_name.same_var defined var -> ()
+      | Some _ | None ->
+          fail Scope span
+            (Printf.sprintf "%s is used outside the scope of its definition"
+               (Core_name.var_text var)));
+      Core_name.var_type var
+
+(* [check_operands cx scope span ~what expected operands]: the operands
+   are exactly the leaves [expected] gives the types of. *)
+let check_operands cx scope span ~what expected operands =
+  expect_count span ~what
+    ~expected:(List.length expected)
+    (List.length operands);
+  List.iter2
+    (fun expected operand ->
+      expect_type span ~what ~expected (operand_type cx scope span operand))
+    expected operands
+
+let nullary_enumeration cx span datatype =
+  List.for_all
+    (fun (constructor : Core_ir.constructor_declaration) ->
+      List.is_empty constructor.payload_types)
+    (declaration cx span datatype).constructors
+
+(* [operation_result cx span operation at] is the type of the leaf the
+   operation defines at [at], or a failure where design 4 does not define
+   the operation at that type. *)
+let operation_result cx span (operation : Infix.operation)
+    (at : Core_type.leaf) : Core_type.leaf =
+  let undefined () =
+    fail Operation_type span
+      (Printf.sprintf "the operation is not defined at %s" (Core_type.text at))
+  in
+  match (operation, at) with
+  | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
+      Integer _ ) ->
+      at
+  | Ordering _, (Integer _ | Char) -> Bool
+  | Equality _, (Integer _ | Char | Bool) -> Bool
+  | Equality _, Datatype datatype ->
+      if nullary_enumeration cx span datatype then Bool else undefined ()
+  | Arithmetic Float_divide, (Integer _ | Bool | Char | Datatype _)
+  | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
+      (Bool | Char | Datatype _) )
+  | Ordering _, (Bool | Datatype _) ->
+      undefined ()
+
+(* The walk.  [result_types] is the types of the leaves a computation or a
+   block must give. *)
+
+let rec check_block cx scope span ~result_types (block : Core_ir.block) =
+  let scope = List.fold_left (check_binding cx) scope block.bindings in
+  check_operands cx scope span ~what:"the block's result" result_types
+    block.result
+
+and check_binding cx scope (binding : Core_ir.binding) =
+  let result_types = List.map Core_name.var_type binding.defined in
+  check_computation cx scope binding.span ~result_types binding.computation;
+  List.iter (define cx) binding.defined;
+  add_scope scope binding.defined
+
+and check_computation cx scope span ~result_types
+    (computation : Core_ir.computation) =
+  match computation with
+  | Operation { operation; at; left; right } ->
+      check_leaf cx span at;
+      check_operands cx scope span ~what:"the operands" [ at; at ]
+        [ left; right ];
+      check_gives span ~result_types [ operation_result cx span operation at ]
+  | Call { callee = func; arguments } ->
+      let declaration = callee cx span func in
+      let parameters = List.map Core_name.var_type declaration.parameters in
+      check_operands cx scope span ~what:"the arguments" parameters arguments;
+      check_gives span ~result_types declaration.results
+  | Construct { constructor; payload } ->
+      let payload_types = constructor_payload cx span constructor in
+      check_operands cx scope span ~what:"the payload" payload_types payload;
+      check_gives span ~result_types [ Datatype constructor.datatype ]
+  | Match { subjects = _; rules = [] } ->
+      fail Exact_leaves span "the match has no rule to give its leaves"
+  | Match { subjects; rules } ->
+      let subjects = List.map (operand_type cx scope span) subjects in
+      List.iter (check_rule cx scope span ~subjects ~result_types) rules
+
+and check_rule cx scope span ~subjects ~result_types (rule : Core_ir.rule) =
+  expect_count span ~what:"the rule's patterns"
+    ~expected:(List.length subjects)
+    (List.length rule.patterns);
+  let scope =
+    List.fold_left2 (check_pattern cx span) scope subjects rule.patterns
+  in
+  check_block cx scope span ~result_types rule.body
+
+and check_pattern cx span scope subject (pattern : Core_ir.pattern) =
+  match pattern with
+  | Pat_wildcard -> scope
+  | Pat_constant constant ->
+      expect_type span ~what:"the pattern" ~expected:subject
+        (constant_type cx span constant);
+      scope
+  | Pat_constructor { constructor; payload } ->
+      expect_type span ~what:"the pattern" ~expected:subject
+        (Datatype constructor.datatype);
+      let payload_types = constructor_payload cx span constructor in
+      expect_count span ~what:"the payload pattern"
+        ~expected:(List.length payload_types)
+        (List.length payload);
+      List.fold_left2 (check_pattern cx span) scope payload_types payload
+  | Pat_bind { var; pattern } ->
+      expect_type span ~what:(Core_name.var_text var) ~expected:subject
+        (Core_name.var_type var);
+      define cx var;
+      check_pattern cx span (Var_map.add var var scope) subject pattern
+
+(* [check_gives span ~result_types gives]: the binding defines exactly the
+   leaves its computation gives. *)
+and check_gives span ~result_types gives =
+  expect_count span ~what:"the binding"
+    ~expected:(List.length gives)
+    (List.length result_types);
+  List.iter2
+    (fun given defined ->
+      expect_type span ~what:"a defined leaf" ~expected:given defined)
+    gives result_types
+
+let check_function cx (func : Core_ir.func) =
+  let span = Core_name.func_span func.name in
+  List.iter (check_leaf cx span) func.results;
+  List.iter (define cx) func.parameters;
+  let scope = add_scope Var_map.empty func.parameters in
+  check_block cx scope span ~result_types:func.results func.body
+
+(* Declarations: each instance and function once; then every type a
+   payload names is declared, so instances may refer to each other. *)
+
+let declare_datatype datatypes (declaration : Core_ir.datatype_declaration) =
+  let datatype = declaration.declared in
+  if Datatype_map.mem datatype datatypes then
+    fail One_definition
+      (Core_type.datatype_span datatype)
+      (Printf.sprintf "datatype %s is declared twice"
+         (Core_type.datatype_text datatype));
+  Datatype_map.add datatype declaration datatypes
+
+let declare_function functions (func : Core_ir.func) =
+  if Func_map.mem func.name functions then
+    fail One_definition
+      (Core_name.func_span func.name)
+      (Printf.sprintf "function %s is declared twice"
+         (Core_name.func_text func.name));
+  Func_map.add func.name func functions
+
+let check_payload_types cx (declaration : Core_ir.datatype_declaration) =
+  let span = Core_type.datatype_span declaration.declared in
+  List.iter
+    (fun (constructor : Core_ir.constructor_declaration) ->
+      List.iter (check_leaf cx span) constructor.payload_types)
+    declaration.constructors
+
+let check_program (program : Core_ir.program) =
+  let datatypes =
+    List.fold_left declare_datatype Datatype_map.empty program.datatypes
+  in
+  let functions =
+    List.fold_left declare_function Func_map.empty program.functions
+  in
+  let cx = { datatypes; functions; defined = Var_set.empty } in
+  List.iter (check_payload_types cx) program.datatypes;
+  List.iter (check_function cx) program.functions
+
+let check program =
+  match check_program program with
+  | () -> Ok program
+  | exception Violation failure -> Error failure
+
+let program validated = validated

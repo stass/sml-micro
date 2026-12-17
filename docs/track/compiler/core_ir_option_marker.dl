@@ -1,0 +1,11 @@
+item(id: :core_ir_option_marker, title: "Core IR: a datatype declaration says whether it is an instance of option", severity: :low) {
+  body(text: """
+    Design 8, "Core IR", has each datatype declaration say whether it is an instance of the Basis
+    `option`, because design 6 lays out `option` of a non-nullable reference as a nullable
+    reference and never boxes it for a cycle, which a user datatype of the same shape does not
+    get. Core_ir.datatype_declaration (compiler/lib/core/core_ir.mli) carries a name for
+    listings and the payloads only. The marker matters once reference leaves exist (M5); it
+    joins the declaration then, set by monomorphization from the Basis datatype's identity, and
+    layout reads it.
+    """).
+}

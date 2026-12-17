@@ -1,0 +1,55 @@
+(** Core_name: the identities of the core IR's variables and functions
+    (design 8, "Core IR").  A variable is one leaf: it carries its leaf
+    type, so a use cannot read it at another type than its definition
+    gave it.  Both carry their source name, a lexed identifier kept for
+    listings and the checker's messages, and the span of their binder.
+
+    A variable or function is the value [var] or [func] made: its number
+    orders and names it, but two made by different supplies can share a
+    number, so Core_check requires a use to be the very value its
+    definition holds ([same_var], [same_func]), and refuses a second
+    definition with a number already defined as a definition twice: the
+    values of one program come from one supply. *)
+
+type var
+
+type func
+
+(** A source of variables and functions whose identities differ from each
+    other, numbered in the order they are made. *)
+type supply
+
+val supply : unit -> supply
+
+(** [var supply name leaf span] is a new variable of type [leaf] for the
+    source name [name], bound at [span]. *)
+val var : supply -> string -> Core_type.leaf -> Span.t -> var
+
+(** [func supply name span] is a new function for the source name [name],
+    declared at [span]. *)
+val func : supply -> string -> Span.t -> func
+
+val var_type : var -> Core_type.leaf
+
+val var_span : var -> Span.t
+
+(** [same_var a b]: [a] and [b] are one variable, made by one call of
+    [var]. *)
+val same_var : var -> var -> bool
+
+(** Orders variables by number. *)
+val compare_var : var -> var -> int
+
+val func_span : func -> Span.t
+
+(** [same_func a b]: [a] and [b] are one function, made by one call of
+    [func]. *)
+val same_func : func -> func -> bool
+
+(** Orders functions by number. *)
+val compare_func : func -> func -> int
+
+(** The name in listings: the source name and the number, as [x.3]. *)
+val var_text : var -> string
+
+val func_text : func -> string

@@ -10,7 +10,10 @@
   (glob_files *.ml)
   (glob_files ../../lib/code/.code.objs/byte/*.cmi)
   (glob_files ../../lib/tables/.tables.objs/byte/*.cmi)
-  (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi))
+  (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi)
+  (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
+  (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
+  (glob_files ../../lib/core/.core.objs/byte/*.cmi))
  (action
   (run
    sh
@@ -18,4 +21,7 @@
    %{ocamlc}
    ../../lib/code/.code.objs/byte
    ../../lib/tables/.tables.objs/byte
-   ../../lib/syntax/.syntax.objs/byte)))
+   ../../lib/syntax/.syntax.objs/byte
+   ../../lib/typing/.typing.objs/byte
+   ../../lib/scalar/.scalar.objs/byte
+   ../../lib/core/.core.objs/byte)))

@@ -190,6 +190,29 @@ M0 in progress (repo + skeletons). Today:
   the host stack. Tests: `test/test_eval.ml`
   (value per binder, faults at width edges w/ spans, evaluation order
   via which fault stops first, refusals, depth).
+  `lib/core/` (lib `core`, unwrapped, pure; M4.3a) = core IR (design 8
+  "Core IR", design 5's core program): `Core_type` (leaf types: integer,
+  bool, char, datatype instance = abstract identity w/ span; no tuple,
+  unit or type variable representable), `Core_name` (vars carry their
+  leaf type + binder span; funcs; one supply, numbers in creation order
+  -> listings deterministic; identity = the value (`same_var`), never
+  the number: two supplies collide), `Core_ir` (type-only: constants =
+  scalars + `Constructed` (a datatype value, e.g. a top-level value),
+  `Char` = `Source_text.character`; operands,
+  bindings `{defined; computation; span}`, computations `Operation`
+  (`Infix.operation` at a scalar leaf) / `Call` (direct) / `Construct` /
+  `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool),
+  blocks, flat list of closed functions, datatype declarations),
+  `Core_check` (the one checker = design 5 validation; named invariants
+  `One_definition`, `Scope`, `Declared`, `Operand_type`,
+  `Operation_type`, `Exact_leaves`, `Constant_range`; first failure w/
+  span + reason; abstract `Core_check.t` = only way to a validated
+  program, negative test `test/negative/unchecked_core_program.ml`),
+  `Core_print` (listing text, prints refused programs too; not read
+  back). Tests: `test/test_core.ml` (one program using every form,
+  printed exactly; each invariant broken once). Function values,
+  captures, objects, floats, regions, marks, the `option` marker +
+  M4.4's switches each join w/ their feature + checker rule.
   Well-typed programs: `test/program_gen.ml` (lib `program_testing`,
   M3.8) = type-directed QCheck generator of first-order integer programs
   (all widths, bool, tuples, enums + non-recursive datatypes, `if`,
