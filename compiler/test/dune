@@ -88,6 +88,11 @@
  (libraries exact alcotest qcheck-core qcheck-alcotest))
 
 (test
+ (name test_float_arithmetic)
+ (modules test_float_arithmetic)
+ (libraries syntax exact scalar alcotest qcheck-core qcheck-alcotest))
+
+(test
  (name test_eval)
  (modules test_eval)
  (libraries syntax typing scalar eval basis_testing alcotest))

@@ -1,0 +1,13 @@
+item(id: :scalar_operation_types, title: "Integer_arithmetic and Float_arithmetic take operations they can only refuse with an internal error", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Both modules take the whole of Infix.arithmetic: Integer_arithmetic.arithmetic stops with an
+    internal error on Float_divide, and Float_arithmetic.arithmetic on Floor_divide and
+    Floor_modulo. Typing never admits either (types.ml, Integer_division over integers only, `/`
+    over floats only), so no source program reaches them, but the API allows writing the call.
+    Fix: give each module its own operation type (integers: add, subtract, multiply, floor
+    divide, floor modulo; floats: add, subtract, multiply, divide) and have Eval, and constant
+    folding when it shares them, map Infix to it, so the invalid call cannot be written. From
+    the review of M4.11b.
+    """).
+}

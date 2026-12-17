@@ -1,6 +1,8 @@
 ; The arithmetic of the scalar types (design 8, "Reference evaluator"):
 ; the integer operations of design 4, "Numbers", on exact integers
-; (Integer_arithmetic, over the exact library).  The evaluator computes
+; (Integer_arithmetic, over the exact library), and the float operations
+; of design 4, "Floating point", on bit patterns (Float_arithmetic, the
+; one module that computes with OCaml floats).  The evaluator computes
 ; with it, and constant folding is to share it, so the two never hold two
 ; definitions of one operation.  Pure: no I/O.
 

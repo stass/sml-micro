@@ -249,8 +249,8 @@ let unsupported =
 
 (* A float literal is its pattern, rounded once into the format its type
    selects (design 4, "Floating point"); the conversion's own vectors are
-   in test_float_literal.  An operation on floats is refused until the
-   evaluator runs them. *)
+   in test_float_literal.  The operations run at the type typing gives
+   them; their own vectors are in test_float_arithmetic. *)
 let floats =
   [ ( "val r = 1.5 val f : f32 = 1.5 val z = ~0.0",
       [ "r = Real.fromBits 0wx3FF8000000000000";
@@ -267,13 +267,39 @@ let floats =
          [F32.fromBits 0wx00000000])" ] );
     ( "fun id (x : f32) = x val v = id 3.4028235E38",
       [ "id = fn"; "v = F32.fromBits 0wx7F7FFFFF" ] );
-    ( "val v = 1.0 + 2.0",
-      [ at
-          ~line:1
-          ~column:9
-          ~declaration:1
-          "unsupported: a float operation, which the evaluator does not run \
-           yet" ] ) ]
+    ( "val v = 1.0 + 2.0 val w : f32 = 0.1 + 0.2 val x = 0.1 + 0.2",
+      [ "v = Real.fromBits 0wx4008000000000000";
+        "w = F32.fromBits 0wx3E99999A";
+        "x = Real.fromBits 0wx3FD3333333333334" ] );
+    (* An f32 operation rounds into f32 when its type comes from a binder's
+       annotation, not from a literal's. *)
+    ( "fun third (x : f32) = x / 3.0 val t = third 1.0",
+      [ "third = fn"; "t = F32.fromBits 0wx3EAAAAAB" ] );
+    (* Never a fault: infinities, a canonical NaN, and negative zero. *)
+    ( "val i = 1.0 / ~0.0 val n = 0.0 / 0.0 val z = ~0.0 + 0.0 val m = 0.0 \
+       * ~1.0 val g : f32 = 3.4028235E38 * 2.0",
+      [ "i = Real.fromBits 0wxFFF0000000000000";
+        "n = Real.fromBits 0wx7FF8000000000000";
+        "z = Real.fromBits 0wx0000000000000000";
+        "m = Real.fromBits 0wx8000000000000000";
+        "g = F32.fromBits 0wx7F800000" ] );
+    (* `~` and `abs` act on the sign bit alone, so `~` of the canonical NaN
+       is a negative NaN; arithmetic on it gives the canonical NaN back. *)
+    ( "val n = ~ (0.0 / 0.0) val p = n * 1.0 val a = abs ~1.5 val z : f32 = \
+       ~ 0.0",
+      [ "n = Real.fromBits 0wxFFF8000000000000";
+        "p = Real.fromBits 0wx7FF8000000000000";
+        "a = Real.fromBits 0wx3FF8000000000000";
+        "z = F32.fromBits 0wx80000000" ] );
+    (* Ordering: false with a NaN on either side; the zeros are equal. *)
+    ( "val nan = 0.0 / 0.0 val a = nan < 1.0 val b = nan >= nan val c = ~0.0 \
+       < 0.0 val d = ~0.0 <= 0.0 val e = (1.0 : f32) > 0.5",
+      [ "nan = Real.fromBits 0wx7FF8000000000000";
+        "a = false";
+        "b = false";
+        "c = false";
+        "d = true";
+        "e = true" ] ) ]
 
 (* `@` runs the Basis's own `List.append`, whatever `List` means where it
    is written (design 4, "What each operator means"). *)

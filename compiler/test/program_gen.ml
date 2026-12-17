@@ -1,4 +1,5 @@
-(* Program_gen: random well-typed first-order integer programs.
+(* Program_gen: random well-typed first-order programs over integers and,
+   on request, floats.
 
    The generator is type directed: it fixes the type of each expression
    first, then draws a form of that type, reading the variables,
@@ -16,7 +17,14 @@
    variables, arithmetic that may overflow or divide by zero, ordering
    and equality, [andalso], [orelse], [if], [let] (of a value, a tuple
    taken apart, or a local function), [case], tuples, constructors,
-   calls and type constraints.
+   calls and type constraints.  With [~floats:true] the types include
+   [real] and [f32] as well: float literals (zeros of both signs, the
+   largest and least values of each format and small decimals),
+   arithmetic, [~], [abs] and ordering over them, and a float matched by a
+   catch-all only, as a float literal pattern is refused (design 4).
+   Without it the generator draws exactly as it would with no float in
+   it, so the lowering tests, which floats do not reach yet, see the same
+   programs.
 
    Four rules keep the programs well typed and finite:
    - A literal of a type other than [int] carries a constraint naming its
@@ -40,7 +48,8 @@
    multiplies along chains of calls and has no stated bound yet (tracker
    [generated_program_cost_bound]).
 
-   Entry point: [program].  Callers: test_program_gen. *)
+   Entry points: [generate], [program].  Callers: test_program_gen, and
+   the lowering tests through [program]. *)
 
 module Gen = QCheck2.Gen
 
@@ -52,6 +61,7 @@ let ( and+ ) = Gen.( and+ )
 
 type ty =
   | Integer of Types.integer
+  | Float of Types.float_format
   | Bool
   | Tuple of ty list
   | Data of datatype
@@ -86,6 +96,7 @@ type cx = {
   functions : signature list;
   datatypes : datatype list;
   typed_by_context : bool;
+  floats : bool;  (** whether a float type may be drawn *)
 }
 
 (* Syntax *)
@@ -152,6 +163,8 @@ let named_ty name = node (Ast.Ty_con { args = []; con = long_name name })
 let rec ast_ty_gen : ty -> Ast.ty Gen.t = function
   | Integer integer ->
       Gen.map named_ty (Gen.oneof_list (integer_type_names integer))
+  | Float F64 -> Gen.map named_ty (Gen.oneof_list [ "real"; "f64" ])
+  | Float F32 -> Gen.return (named_ty "f32")
   | Bool -> Gen.return (named_ty "bool")
   | Tuple components ->
       Gen.map
@@ -159,11 +172,19 @@ let rec ast_ty_gen : ty -> Ast.ty Gen.t = function
         (Gen.flatten_list (List.map ast_ty_gen components))
   | Data datatype -> Gen.return (named_ty datatype.datatype_name)
 
-(* A type of [depth] levels of tuples at most. *)
-let rec ty_gen datatypes depth =
+let float_formats = [ Types.F64; F32 ]
+
+(* A type of [depth] levels of tuples at most; a float format only when
+   [floats]. *)
+let rec ty_gen ~floats datatypes depth =
   let scalars =
     [ (4, Gen.map (fun integer -> Integer integer) (Gen.oneof_list integers));
       (2, Gen.return Bool) ]
+    @
+    if floats then
+      [ (2, Gen.map (fun format -> Float format) (Gen.oneof_list float_formats))
+      ]
+    else []
   in
   let data =
     match datatypes with
@@ -180,7 +201,9 @@ let rec ty_gen datatypes depth =
       [ ( 1,
           Gen.map
             (fun components -> Tuple components)
-            (Gen.list_size (Gen.int_range 2 3) (ty_gen datatypes (depth - 1)))
+            (Gen.list_size
+               (Gen.int_range 2 3)
+               (ty_gen ~floats datatypes (depth - 1)))
         ) ]
   in
   Gen.oneof_weighted (scalars @ data @ tuples)
@@ -197,6 +220,13 @@ let equality_types datatypes =
   @ List.filter_map
       (fun datatype -> if is_enum datatype then Some (Data datatype) else None)
       datatypes
+
+(* The types ordering applies to: integers, and floats when [cx.floats]. *)
+let ordered_types cx =
+  List.map (fun integer -> Integer integer) integers
+  @
+  if cx.floats then List.map (fun format -> Float format) float_formats
+  else []
 
 (* Literals *)
 
@@ -225,6 +255,27 @@ let literal_gen integer : Ast.literal Gen.t =
   if Int64.equal negative_limit 0L then positive
   else Gen.oneof [ positive; negative ]
 
+(* A float literal of [format]: a zero of either sign, the largest and
+   least values, or a small decimal.  None rounds to an infinity, which
+   typing refuses. *)
+let float_literal_gen (format : Types.float_format) =
+  let edges =
+    match format with
+    | F64 ->
+        [ "0.0"; "~0.0"; "1.0"; "~1.5"; "0.1"; "1.7976931348623157E308";
+          "~2.2250738585072014E~308"; "4.9E~324"; "1E300" ]
+    | F32 ->
+        [ "0.0"; "~0.0"; "1.0"; "~1.5"; "0.1"; "3.4028235E38";
+          "~1.17549435E~38"; "1E~45"; "16777217.0" ]
+  in
+  let+ text =
+    Gen.oneof
+      [ Gen.oneof_list edges;
+        (let+ whole = Gen.int_range 0 99 and+ tenths = Gen.int_range 0 9 in
+         Printf.sprintf "%d.%d" whole tenths) ]
+  in
+  Ast.Real text
+
 let constrained exp ty =
   Gen.map (fun ty -> node (Ast.Constraint { exp; ty })) (ast_ty_gen ty)
 
@@ -240,6 +291,17 @@ let literal_exp_gen ~typed_by_context integer =
   | Types.I32 -> optional
   | I8 | I16 | I64 | U8 | U16 | U32 | U64 ->
       if typed_by_context then optional else constrained exp (Integer integer)
+
+(* A float literal, with a constraint where nothing else would fix its
+   type: unless its context fixes it or its type is [real], the
+   default. *)
+let float_literal_exp_gen ~typed_by_context format =
+  let* literal = float_literal_gen format in
+  let exp = node (Ast.Literal literal) in
+  let optional = Gen.oneof [ Gen.return exp; constrained exp (Float format) ] in
+  match format with
+  | Types.F64 -> optional
+  | F32 -> if typed_by_context then optional else constrained exp (Float format)
 
 (* Patterns *)
 
@@ -307,6 +369,10 @@ and refined_cover_gen depth = function
         (fun literal -> Literal_pattern literal)
         (List.sort_uniq compare literals)
       @ [ last ]
+  | Float _ as ty ->
+      (* A float literal pattern is refused (design 4), so only a
+         catch-all covers a float. *)
+      Gen.map (fun pattern -> [ pattern ]) (catch_all_gen ty)
   | Bool as ty ->
       Gen.oneof
         [ Gen.map
@@ -393,6 +459,7 @@ type form =
   | Constrained
   | Call of signature
   | Arithmetic
+  | Sign  (** [~] or [abs] on a float *)
   | Comparison
   | Equality
   | Andalso
@@ -402,6 +469,7 @@ type form =
 
 let shaped_forms = function
   | Integer _ -> [ (5, Arithmetic) ]
+  | Float _ -> [ (5, Arithmetic); (1, Sign) ]
   | Bool -> [ (3, Comparison); (2, Equality); (1, Andalso); (1, Orelse) ]
   | Tuple components -> [ (2, Tuple_form components) ]
   | Data datatype -> [ (2, Construction datatype) ]
@@ -421,6 +489,8 @@ let forms cx ty =
 type let_kind = Let_value | Let_tuple | Let_function
 
 let arithmetic_operators = [ Infix.Plus; Minus; Times; Div; Mod ]
+
+let float_operators = [ Infix.Plus; Minus; Times; Divide ]
 
 let comparison_operators = [ Infix.Less; Greater; Less_equal; Greater_equal ]
 
@@ -449,6 +519,8 @@ let rec leaf_gen cx ty =
 and constant_gen cx = function
   | Integer integer ->
       literal_exp_gen ~typed_by_context:cx.typed_by_context integer
+  | Float format ->
+      float_literal_exp_gen ~typed_by_context:cx.typed_by_context format
   | Bool -> Gen.map (fun value -> name_exp (bool_name value)) Gen.bool
   | Tuple components ->
       Gen.map tuple_exp (Gen.flatten_list (List.map (leaf_gen cx) components))
@@ -479,16 +551,24 @@ and form_gen cx depth ty form =
       constrained exp ty
   | Call signature -> call_gen cx depth signature
   | Arithmetic ->
-      let+ operator = Gen.oneof_list arithmetic_operators
+      let operators =
+        match ty with
+        | Float _ -> float_operators
+        | Integer _ | Bool | Tuple _ | Data _ -> arithmetic_operators
+      in
+      let+ operator = Gen.oneof_list operators
       and+ left = inner ty
       and+ right = inner ty in
       infix operator left right
+  | Sign ->
+      let+ name = Gen.oneof_list [ "~"; "abs" ] and+ operand = inner ty in
+      apply name [ operand ]
   | Comparison ->
       let operand = exp_gen (unfixed cx) (depth - 1) in
-      let* integer = Gen.oneof_list integers in
+      let* operand_ty = Gen.oneof_list (ordered_types cx) in
       let+ operator = Gen.oneof_list comparison_operators
-      and+ left = operand (Integer integer)
-      and+ right = operand (Integer integer) in
+      and+ left = operand operand_ty
+      and+ right = operand operand_ty in
       infix operator left right
   | Equality ->
       let operand = exp_gen (unfixed cx) (depth - 1) in
@@ -523,13 +603,15 @@ and let_dec_gen cx depth =
   in
   match kind with
   | Let_value ->
-      let* ty = ty_gen cx.datatypes 1 in
+      let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
       let+ definition = exp_gen (unfixed cx) (depth - 1) ty in
       let name = binder_name depth 0 in
       (val_dec (name_pat name) definition, add_values cx [ (name, ty) ])
   | Let_tuple ->
       let* components =
-        Gen.list_size (Gen.int_range 2 3) (ty_gen cx.datatypes 0)
+        Gen.list_size
+          (Gen.int_range 2 3)
+          (ty_gen ~floats:cx.floats cx.datatypes 0)
       in
       let* pattern =
         Gen.map (fun row -> Tuple_pattern row)
@@ -547,7 +629,7 @@ and let_dec_gen cx depth =
       (dec, { cx with functions = signature :: cx.functions })
 
 and case_gen cx depth ty =
-  let* subject_ty = ty_gen cx.datatypes 1 in
+  let* subject_ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
   let* subject = exp_gen (unfixed cx) (depth - 1) subject_ty in
   let* patterns = cover_gen 2 subject_ty in
   let+ rules = Gen.flatten_list (List.map (rule_gen cx depth ty) patterns) in
@@ -572,8 +654,12 @@ and call_gen cx depth signature =
 (* A function declaration named [function_name], its binders named
    [level], its body nested [depth] levels at most; and its signature. *)
 and function_gen cx ~function_name ~level depth =
-  let* params = Gen.list_size (Gen.int_range 1 3) (ty_gen cx.datatypes 1) in
-  let* result = ty_gen cx.datatypes 1 in
+  let* params =
+    Gen.list_size
+      (Gen.int_range 1 3)
+      (ty_gen ~floats:cx.floats cx.datatypes 1)
+  in
+  let* result = ty_gen ~floats:cx.floats cx.datatypes 1 in
   let* fueled = Gen.bool in
   let signature = { function_name; params; result; fueled } in
   let named =
@@ -628,9 +714,10 @@ and recursive_body_gen cx ~level depth signature =
 
 (* Programs *)
 
-let datatype_gen earlier index =
+let datatype_gen ~floats earlier index =
   let argument_gen =
-    Gen.oneof [ Gen.return None; Gen.map Option.some (ty_gen earlier 1) ]
+    Gen.oneof
+      [ Gen.return None; Gen.map Option.some (ty_gen ~floats earlier 1) ]
   in
   let+ arguments = Gen.list_size (Gen.int_range 1 4) argument_gen in
   { datatype_name = Printf.sprintf "t%d" index;
@@ -665,18 +752,18 @@ let datatype_dec_gen datatype =
 
 (* [count] datatypes, each after [earlier] (newest first), whose
    constructors it may carry. *)
-let rec datatypes_gen earlier count =
+let rec datatypes_gen ~floats earlier count =
   if count = 0 then Gen.return (List.rev earlier)
   else
-    let* datatype = datatype_gen earlier (List.length earlier) in
-    datatypes_gen (datatype :: earlier) (count - 1)
+    let* datatype = datatype_gen ~floats earlier (List.length earlier) in
+    datatypes_gen ~floats (datatype :: earlier) (count - 1)
 
 (* One top-level declaration that binds [index]'s name: a function or a
    value; and what is in scope after it. *)
 type item = { dec : Ast.dec; binder : binder; after : cx }
 
 let value_item_gen cx index =
-  let* ty = ty_gen cx.datatypes 1 in
+  let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
   let* depth = Gen.int_range 0 4 in
   let+ definition = exp_gen (unfixed cx) depth ty in
   let binder_name = Printf.sprintf "v%d" index in
@@ -705,7 +792,7 @@ let function_item_gen cx index =
    not at build time as a top-level value does (design 8, "Top-level
    values"). *)
 let main_item_gen cx =
-  let* ty = ty_gen cx.datatypes 1 in
+  let* ty = ty_gen ~floats:cx.floats cx.datatypes 1 in
   let* depth = Gen.int_range 0 4 in
   let+ clause_body = exp_gen (unfixed cx) depth ty
   and+ result_ty = ast_ty_gen ty in
@@ -737,15 +824,22 @@ let rec items_gen cx items count =
     in
     items_gen item.after (item :: items) (count - 1)
 
-let program =
+let generate ~floats =
   let* datatype_count = Gen.int_range 0 3 in
-  let* datatypes = datatypes_gen [] datatype_count in
+  let* datatypes = datatypes_gen ~floats [] datatype_count in
   let* item_count = Gen.int_range 0 3 in
   let+ datatype_decs = Gen.flatten_list (List.map datatype_dec_gen datatypes)
   and+ items =
     items_gen
-      { values = []; functions = []; datatypes; typed_by_context = false }
-      [] item_count
+      { values = [];
+        functions = [];
+        datatypes;
+        typed_by_context = false;
+        floats }
+      []
+      item_count
   in
   { program = datatype_decs @ List.map (fun item -> item.dec) items;
     binders = List.map (fun item -> item.binder) items }
+
+let program = generate ~floats:false

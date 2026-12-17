@@ -234,6 +234,12 @@ let integer_of span (value : Value.t) =
   | Float _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       not_a span "an integer"
 
+let float_of span (value : Value.t) =
+  match value with
+  | Float pattern -> pattern
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      not_a span "a float"
+
 let char_of span (value : Value.t) =
   match value with
   | Char c -> c
@@ -292,25 +298,40 @@ let arithmetic span operand operation a b =
            operation
            (integer_of span a)
            (integer_of span b))
-  | Float_scalar _ -> stop_at span (Unsupported Float)
+  | Float_scalar format ->
+      Float
+        (Float_arithmetic.arithmetic
+           format
+           operation
+           (float_of span a)
+           (float_of span b))
   | Char_scalar | Not_ordered ->
       Internal_error.at span "Eval: arithmetic on a type that has none"
 
-let comparison span operand a b =
-  match scalar operand with
-  | Integer_scalar _ -> Exact.compare (integer_of span a) (integer_of span b)
-  | Char_scalar ->
-      Source_text.compare_character (char_of span a) (char_of span b)
-  | Float_scalar _ -> stop_at span (Unsupported Float)
-  | Not_ordered ->
-      Internal_error.at span "Eval: ordering on a type that has none"
-
-let holds (ordering : Infix.ordering) comparison =
+(* [ordering] holds of two totally ordered values whose [compare] gave
+   [comparison]. *)
+let holds_for_comparison (ordering : Infix.ordering) comparison =
   match ordering with
   | Less_than -> comparison < 0
   | Greater_than -> comparison > 0
   | Less_or_equal -> comparison <= 0
   | Greater_or_equal -> comparison >= 0
+
+(* Integers and characters are totally ordered; floats are not, as a NaN
+   is unordered with everything (Float_arithmetic.holds). *)
+let ordered span ordering operand a b =
+  match scalar operand with
+  | Integer_scalar _ ->
+      holds_for_comparison ordering
+        (Exact.compare (integer_of span a) (integer_of span b))
+  | Char_scalar ->
+      holds_for_comparison ordering
+        (Source_text.compare_character (char_of span a) (char_of span b))
+  | Float_scalar format ->
+      Float_arithmetic.holds format ordering (float_of span a)
+        (float_of span b)
+  | Not_ordered ->
+      Internal_error.at span "Eval: ordering on a type that has none"
 
 let operation_result span (operation : Infix.operation) operand arg =
   let a, b = operands span arg in
@@ -319,7 +340,7 @@ let operation_result span (operation : Infix.operation) operand arg =
   | Equality Not_equal_to -> bool (not (scalar_equal span a b))
   | Arithmetic arithmetic_operation ->
       arithmetic span operand arithmetic_operation a b
-  | Ordering ordering -> bool (holds ordering (comparison span operand a b))
+  | Ordering ordering -> bool (ordered span ordering operand a b)
 
 (* Primitives (design 8, "Primitives"): the value of each, and whether
    build-time evaluation may run it, by total matches over the closed
@@ -334,31 +355,33 @@ let at_build_time : Primitive.t -> bool = function
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault ) ->
       true
 
-let integer_type span ty =
-  match scalar ty with
-  | Integer_scalar integer -> integer
-  | Float_scalar _ -> stop_at span (Unsupported Float)
-  | Char_scalar | Not_ordered ->
-      Internal_error.at span "Eval: a sign operation on a non-number"
-
 let function_domain span ty =
   match Types.view ty with
   | Function { domain; _ } -> domain
   | Variable _ | Constructed _ | Tuple _ | Record _ ->
       Internal_error.at span "Eval: a primitive that is not a function"
 
+(* [~] or [abs] at the type of its argument: the integer operation, which
+   may fault, or the float one, a bit operation on the pattern. *)
+let sign_operation span ty arg integer_operation float_operation =
+  match scalar (function_domain span ty) with
+  | Integer_scalar integer ->
+      integer_result span (integer_operation integer (integer_of span arg))
+  | Float_scalar format ->
+      Value.Float (float_operation format (float_of span arg))
+  | Char_scalar | Not_ordered ->
+      Internal_error.at span "Eval: a sign operation on a non-number"
+
 let overload_result span (overload : Overload.t) ty arg =
   match overload with
   | Operator operation ->
       operation_result span operation (operand_type span ty) arg
   | Negate ->
-      let integer = integer_type span (function_domain span ty) in
-      integer_result span
-        (Integer_arithmetic.negate integer (integer_of span arg))
+      sign_operation span ty arg Integer_arithmetic.negate
+        Float_arithmetic.negate
   | Absolute ->
-      let integer = integer_type span (function_domain span ty) in
-      integer_result span
-        (Integer_arithmetic.absolute integer (integer_of span arg))
+      sign_operation span ty arg Integer_arithmetic.absolute
+        Float_arithmetic.absolute
 
 let integer_pair span arg =
   let a, b = operands span arg in
@@ -732,7 +755,6 @@ let program typed = top_level Binder_map.empty typed []
 
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
-  | Float -> "a float operation, which the evaluator does not run yet"
   | Function_in_data ->
       "a function value inside a tuple, record, list or constructor, which \
        the evaluator does not run yet"

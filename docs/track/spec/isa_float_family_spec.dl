@@ -25,6 +25,8 @@ item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point famil
     change width. External review of the floating-point design, finding M2 and the security pass
     (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883). Design section 4's
     conversion rules (which rounding, which form faults) need no spec beyond the rows. Aligned
-    once, at the end of the floating-point revision.
+    once, at the end of the floating-point revision. Until then the evaluator's
+    Float_arithmetic.canonical_nan (compiler/lib/scalar) writes the two canonical NaN patterns
+    as literals; with the spec facts it reads them from the generated OCaml table instead.
     """).
 }

@@ -206,20 +206,31 @@ M0 in progress (repo + skeletons). Today:
   `Integer_arithmetic` (design 4 integer ops: exact result, then width
   from `Types.integer_range` alone: signed -> `Overflow` outside range,
   unsigned -> modulo 2^w; zero divisor -> `Divide_by_zero`; min mod ~1
-  = 0; `literal` range check). Float arithmetic: M4.11b adds it here.
+  = 0; `literal` range check). `Float_arithmetic` (design 4 + 9 float
+  ops on `Float_pattern`; the one module computing w/ OCaml `float`:
+  step = one binary64 op, `f32` rounded once more by
+  `Int32.bits_of_float` (exact for + - * / [L5]), NaN result ->
+  `canonical_nan` before reading bits; `~`/`abs` on the sign bit
+  only; `holds` = IEEE ordering, NaN -> false). Tests
+  `test/test_float_arithmetic.ml` (hand vectors per op + sign ops +
+  ordering, exact-rational oracle: binary search over patterns w/
+  `Exact`, both formats). Trap: x86-64's own NaN for 0/0 is negative
+  (`FFF8...`), arm64's positive: a canonicalization bug shows on one
+  host only, so the vectors hold both kinds of NaN operand.
   `lib/eval/` (lib `eval`, unwrapped, pure; M3.6) = reference
   evaluator over Infer's + Match_check's typed tree: `Value` (type-only;
   tuple = record w/ labels 1..n, unit = `Record []`, fields in Types'
-  label order; bool/list = constructors; functions = `Closure`,
+  label order; bool/list = constructors; a float = `Float` pattern,
+  shown `Real.fromBits 0wx...`, computed by `Float_arithmetic` at the
+  format typing gives; functions = `Closure`,
   `Recursive` (fun group re-bound at each call, curried args
   collected), constructor/operation values), `Binder_map`
   (scopes by `Value_var`), `Value_text` (SML notation, explicit work
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
   in order -> visible bindings + first stop w/ span + declaration span;
   one exception `Stop_at` caught per top-level dec; stops: `Fault`,
-  `Unsupported` (`Float` = a float operation until M4.11b; a float
-  literal = `Value.Float` pattern, shown `Real.fromBits 0wx...`;
-  `Function_in_data` via `in_data`, so `f o g`
+  `Unsupported` (`Primitive_at_build_time`; `Function_in_data` via
+  `in_data`, so `f o g`
   stops at the pair: tracker
   `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
   evaluations (tail positions open none: tracker `eval_nesting_bound`);
@@ -460,7 +471,10 @@ M0 in progress (repo + skeletons). Today:
   Trap: Alcotest writes `_build/_tests` into the cwd: run test exes from
   the log dir, not the tree.
   Well-typed programs: `test/program_gen.ml` (lib `program_testing`,
-  M3.8) = type-directed QCheck generator of first-order integer programs
+  M3.8) = type-directed QCheck generator of first-order programs
+  (`generate ~floats`; `program` = `~floats:false`, used by the lowering
+  tests, draws exactly as w/o floats; `~floats:true` adds `real`/`f32`
+  literals, `+ - * /`, `~`, `abs`, ordering, catch-all covers only)
   (all widths, bool, tuples, enums + non-recursive datatypes, `if`,
   `let`, `case` w/ exhaustive non-redundant covers, local + recursive
   `fun`, faulting arithmetic); answers `Ast.program` + intended type
@@ -473,7 +487,8 @@ M0 in progress (repo + skeletons). Today:
   defaults to `int`; binder names carry the walk depth, so none
   shadows. `test/test_program_gen.ml` = round trip, intended types,
   match check, Eval answers values or a `Fault` (never `Unsupported`/
-  `Too_deep`/exception), same answer twice (seed 38, 2000 each).
+  `Too_deep`/exception), same answer twice (seed 38, 2000 each, over
+  `~floats:true`), and floats drawn in a fixed sample.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

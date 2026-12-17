@@ -3,12 +3,15 @@
    Infer types it and gives each top-level binder the type the generator
    intended, Match_check accepts every match in it, and Eval answers a
    value for each binder or stops at a language fault, never raising,
-   and the same answer each time. *)
+   and the same answer each time.  The programs compute with floats as
+   well ([Program_gen.generate ~floats:true]), so the last two hold of
+   float arithmetic too. *)
 
 (* The parts of a type the generator's types can be: Infer's type and the
    generator's are compared in these terms. *)
 type shape =
   | Integer_shape of Types.integer
+  | Float_shape of Types.float_format
   | Bool_shape
   | Tuple_shape of shape list
   | Datatype_shape of string
@@ -24,6 +27,8 @@ let rec shape_of_type ty =
   match Types.view ty with
   | Constructed { tycon = Builtin (Integer integer); args = _ } ->
       Integer_shape integer
+  | Constructed { tycon = Builtin (Float format); args = _ } ->
+      Float_shape format
   | Constructed { tycon = Builtin Bool; args = _ } -> Bool_shape
   | Constructed { tycon = Datatype _; args = _ } ->
       Datatype_shape (describe_one ty)
@@ -33,7 +38,7 @@ let rec shape_of_type ty =
         { domain = shape_of_type domain; range = shape_of_type range }
   | Constructed
       {
-        tycon = Builtin (Float _ | Char | String | List | Option | Result | Ref);
+        tycon = Builtin (Char | String | List | Option | Result | Ref);
         args = _;
       }
   | Variable _ | Record _ ->
@@ -41,6 +46,7 @@ let rec shape_of_type ty =
 
 let rec shape_of_ty : Program_gen.ty -> shape = function
   | Integer integer -> Integer_shape integer
+  | Float format -> Float_shape format
   | Bool -> Bool_shape
   | Tuple components -> Tuple_shape (List.map shape_of_ty components)
   | Data datatype -> Datatype_shape datatype.datatype_name
@@ -131,8 +137,37 @@ let evaluates (generated : Program_gen.t) =
 let evaluates_the_same generated =
   answer (checked_exn generated) = answer (checked_exn generated)
 
+let with_floats = Program_gen.generate ~floats:true
+
 let property name law =
-  QCheck2.Test.make ~name ~count:2_000 ~print Program_gen.program law
+  QCheck2.Test.make ~name ~count:2_000 ~print with_floats law
+
+let rec has_float = function
+  | Float_shape _ -> true
+  | Integer_shape _ | Bool_shape | Datatype_shape _ | Other_shape _ -> false
+  | Tuple_shape components -> List.exists has_float components
+  | Function_shape { domain; range } -> has_float domain || has_float range
+
+(* The properties above say nothing of floats unless the programs use
+   them: some of a fixed sample's binders have a float in their type. *)
+let floats_drawn () =
+  let sample =
+    QCheck2.Gen.generate ~rand:(Random.State.make [| 38 |]) ~n:200 with_floats
+  in
+  let count =
+    List.length
+      (List.filter
+         (fun (generated : Program_gen.t) ->
+           List.exists
+             (fun binder ->
+               has_float (shape_of_binder binder.Program_gen.binder_ty))
+             generated.binders)
+         sample)
+  in
+  Alcotest.(check bool)
+    (Printf.sprintf "%d of 200 programs bind a float" count)
+    true
+    (count >= 20)
 
 let properties =
   [ property "a generated program prints as text that parses back to it"
@@ -154,4 +189,5 @@ let () =
             QCheck_alcotest.to_alcotest
               ~rand:(Random.State.make [| 38 |])
               test)
-          properties ) ]
+          properties
+        @ [ Alcotest.test_case "floats are drawn" `Quick floats_drawn ] ) ]

@@ -1,0 +1,13 @@
+item(id: :ocaml_float_chokepoint_check, title: "No build check keeps OCaml float computation to Float_arithmetic", severity: :low) {
+  body(text: """
+    docs/ocaml-style.md and compiler/lib/scalar/dune say that Float_arithmetic is the one module
+    that computes with OCaml floats, so every float result is rounded once into its format and
+    every NaN result made canonical. Only review holds this today. A second site (constant folding,
+    a Basis primitive, a conversion) computing with `+.` or `Int64.float_of_bits` and skipping the
+    canonical NaN would make the evaluator disagree with the VM, silently until the float
+    differential tests of M4.13 exist. CLAUDE.md asks that an "only X may do Y" rule be a build
+    check: a check over compiler/ that fails on OCaml float operators, `Float.` and the
+    `*_bits_of_float`/`*_float_of_bits` functions outside float_arithmetic.ml, with a test that
+    plants one site and sees it fail. From the review of M4.11b.
+    """).
+}

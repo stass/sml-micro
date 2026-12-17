@@ -2,7 +2,6 @@
 
 (** What the evaluator does not run yet. *)
 type unsupported =
-  | Float  (** a float operation (plan M4.11b) *)
   | Function_in_data
       (** a function value placed in a tuple, record, list or constructor *)
   | Primitive_at_build_time of Primitive.t
