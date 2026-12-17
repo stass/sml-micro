@@ -35,11 +35,11 @@ type literal =
   | Real of string
       (** The literal as written, such as ["6.02E~23"]: design 4 rounds it
           once into the format its type selects, which typing knows. *)
-  | Char of char
+  | Char of Source_text.character
       (** [#"a"]: one 8-bit character, ordinal 0 to 255 (design 4,
           "Characters"); the lexer accepts only a literal that is one
           byte. *)
-  | String of string  (** The text after escapes: valid UTF-8. *)
+  | String of Source_text.t  (** The text after escapes: valid UTF-8. *)
 
 (** One field of a record type, pattern or expression, in source order. *)
 type 'value field = { label : label; value : 'value }

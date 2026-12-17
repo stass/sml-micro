@@ -43,25 +43,13 @@ let long_name ({ qualifiers; name } : Ast.long_name) =
    pattern. *)
 let written_with_op operator = "op " ^ Infix.spelling operator
 
-let escaped text =
-  let buffer = Buffer.create (String.length text) in
-  let add byte =
-    match byte with
-    | '"' -> Buffer.add_string buffer "\\\""
-    | '\\' -> Buffer.add_string buffer "\\\\"
-    | ' ' .. '~' -> Buffer.add_char buffer byte
-    | _ -> Buffer.add_string buffer (Printf.sprintf "\\%03d" (Char.code byte))
-  in
-  String.iter add text;
-  Buffer.contents buffer
-
 let literal : Ast.literal -> string = function
   | Int { negative; magnitude } ->
       (if negative then "~" else "") ^ Printf.sprintf "%Lu" magnitude
   | Word value -> Printf.sprintf "0w%Lu" value
   | Real text -> text
-  | Char byte -> "#\"" ^ escaped (String.make 1 byte) ^ "\""
-  | String text -> "\"" ^ escaped text ^ "\""
+  | Char character -> "#\"" ^ Source_text.escaped_character character ^ "\""
+  | String text -> "\"" ^ Source_text.escaped text ^ "\""
 
 let record fields value =
   let field ({ label; value = v } : _ Ast.field) = value label v in

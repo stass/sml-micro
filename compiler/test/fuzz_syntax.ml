@@ -53,11 +53,19 @@ let text_gen =
 let is_ascii_line text =
   String.for_all (fun byte -> byte >= ' ' && byte <= '~') text
 
+(* Pretty escapes literals, and the lexer admits only printable ASCII in
+   names and real literals, so printed text is ASCII lines. *)
+let is_ascii_lines text =
+  List.for_all is_ascii_line (String.split_on_char '\n' text)
+
 let answers_and_round_trips text =
   match Parse.program text with
   | Error error -> is_ascii_line (Parse.describe error)
   | Ok program -> (
-      match Parse.program (Pretty.program program) with
+      let printed = Pretty.program program in
+      is_ascii_lines printed
+      &&
+      match Parse.program printed with
       | Ok reparsed -> Strip.program reparsed = Strip.program program
       | Error _ -> false)
 

@@ -54,6 +54,11 @@ let structure_cases =
       {|val c = [#"a", #"\233", #"\010", #"\"", #"\000", #"A", #"b"]|} ^ "\n"
     );
     ("val c = #\"\\127\"", "val c = #\"\\127\"\n");
+    (* A bidi override, an escape and a C1 control are printed as
+       escapes, never as themselves. *)
+    ( {|val s = "\u202E\027[2J\u0085" val c = #"\155"|},
+      {|val s = "\226\128\174\027[2J\194\133"|} ^ "\n"
+      ^ {|val c = #"\155"|} ^ "\n" );
     ("@noheap fun f x = x", "@noheap fun f x = x\n");
     ( "@noalloc @nosuspend fun f x = g x and g y = y",
       "@noalloc @nosuspend fun f x = g x and g y = y\n" );

@@ -17,7 +17,13 @@ type outcome = Lexer_types.outcome
     comments and in string and character literals. *)
 val token : Lexing.lexbuf -> outcome
 
-(** [describe_token token] names the kind of [token] for a diagnostic,
-    such as "an identifier" or "`then`".  It quotes nothing from the
-    source. *)
-val describe_token : Parser.token -> string
+(** The kind of a token, such as an identifier or the reserved word
+    [then]: what a syntax error keeps of the token it met.  It holds
+    nothing of the token's payload, which may be text of the source. *)
+type token_kind
+
+val token_kind : Parser.token -> token_kind
+
+(** [describe_kind kind] names [kind] for a diagnostic, such as "an
+    identifier" or "`then`". *)
+val describe_kind : token_kind -> string

@@ -5,10 +5,8 @@ type problem =
   | Source_too_large  (** above Parse.max_source_bytes *)
   | Invalid_utf_8  (** the span is the first byte that is not *)
   | Lexical of Lexer.problem
-  | Unexpected of Parser.token
-      (** A syntax error at this token.  The token may carry text of the
-          source, which a diagnostic never shows: Parse.describe names
-          only its kind. *)
+  | Unexpected of Lexer.token_kind
+      (** a syntax error at a token of this kind *)
   | Misplaced_annotation of Annotation.t
       (** an annotation that does not stand before `fun` *)
   | Refused_form of Grammar_refusal.t

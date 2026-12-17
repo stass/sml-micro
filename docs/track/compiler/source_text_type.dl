@@ -11,4 +11,5 @@ item(id: :source_text_type, title: "Literal text from source is a plain string, 
     view that Pretty.escaped computes, and an `Unexpected` that holds the token's kind, not the
     token. Best done before M3.2 consumes the tree.
     """).
+  closed(as: :done, note: "Source_text (compiler/lib/syntax) holds string literal text (abstract, valid UTF-8 by construction) and the character literal's byte (abstract too: one byte alone can be ESC, a C1 control or not UTF-8); their only text out is escaped/escaped_character, printable ASCII. Parse_types.Unexpected holds an abstract Lexer.token_kind made from fixed spellings only. Negative compile tests print_string_literal.ml, print_char_literal.ml, unexpected_token_text.ml and unexpected_kind_from_text.ml pin them. Identifiers and real literals stay string: the lexer admits only printable ASCII in them, which fuzz_syntax checks on Pretty's output.").
 }

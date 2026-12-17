@@ -35,14 +35,20 @@ M0 in progress (repo + skeletons). Today:
   encoder-built oracle, refusals, asm errors, round-trip property;
   `test/fuzz_code.ml` = asm + dis fuzz targets (QCheck, fixed seeds);
   `test/negative/` = negative compile
-  tests (`expect_error.sh` compiles each sample w/ the build's `ocamlc`,
-  needs `(* expect-error: TEXT *)` first line); `test/smlmc.t` = cram
+  tests (`expect_error.sh` compiles each sample w/ the build's `ocamlc`
+  against the `.cmi` dirs its dune rule lists: a new lib's samples need
+  its dir added; needs `(* expect-error: TEXT *)` first line; OCaml
+  wraps a type error over two lines, so TEXT = one line of it);
+  `test/smlmc.t` = cram
   golden of binary (files, stdout, stderr, exit status).
   `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
   `Span` (line + byte column from 1), `Infix` (the fixed infix set, its
   spellings + design 4 meanings), `Annotation` (the closed set `@noheap`, `@noalloc`,
-  `@nosuspend`; names reserved), `Ast` (type-only `ast.mli`: SML core
-  w/o exceptions, every node `{desc; span}`; `Char` = one byte; `Fun`
+  `@nosuspend`; names reserved), `Source_text` (string + char literal
+  contents, abstract: valid UTF-8 / one byte; only text out =
+  `escaped`/`escaped_character`, printable ASCII; raw print won't
+  compile, `test/negative/print_*_literal.ml`), `Ast` (type-only
+  `ast.mli`: SML core w/o exceptions, every node `{desc; span}`; `Fun`
   keeps its annotations; no name spells an infix identifier: `op +` =
   `Operator`, `op :: p` = `Pat_op_con`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
@@ -59,8 +65,9 @@ M0 in progress (repo + skeletons). Today:
   in `error_cases`), `Nesting` (depth bound), `Parse`
   (entry: size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
   incremental API, nesting bound 1000; a syntax error at or right after
-  an annotation = misplaced annotation, reported at it; `describe` quotes
-  no source text),
+  an annotation = misplaced annotation, reported at it; `Unexpected`
+  holds `Lexer.token_kind`, never the token, so `describe` can quote no
+  source text: `test/negative/unexpected_*.ml`),
   `Pretty` (tree -> text that parses back; every infix operand
   parenthesized). Tests: `test/test_syntax.ml` (structure via Pretty,
   spans, corpus + QCheck round trip, exact diagnostics, size/depth

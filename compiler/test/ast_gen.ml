@@ -74,8 +74,10 @@ let literal_gen : Ast.literal Gen.t =
       Gen.map
         (fun text -> Ast.Real text)
         (Gen.oneof_list [ "1.5"; "~2.0"; "6.02E23"; "1E~9"; "0.0e0" ]);
-      Gen.map (fun byte -> Ast.Char byte) Gen.char;
-      Gen.map (fun text -> Ast.String text) text_gen ]
+      Gen.map (fun byte -> Ast.Char (Source_text.character byte)) Gen.char;
+      Gen.map
+        (fun text -> Ast.String (Option.get (Source_text.of_utf_8 text)))
+        text_gen ]
 
 (* Lists of up to [most] elements, and of [least] or more. *)
 let list_gen ~least ~most gen = Gen.list_size (Gen.int_range least most) gen

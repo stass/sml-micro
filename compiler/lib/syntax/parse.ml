@@ -109,7 +109,7 @@ let syntax_error lexbuf ~previous ~current =
   in
   match misplaced with
   | Some (annotation, span) -> fail span (Misplaced_annotation annotation)
-  | None -> fail span (Unexpected token)
+  | None -> fail span (Unexpected (Lexer.token_kind token))
 
 (* The parser between tokens: it runs until it needs the next token, takes
    the whole text, or meets a token it cannot take, which is [current];
@@ -255,8 +255,8 @@ let problem_text : problem -> string = function
       Printf.sprintf "a source larger than %d bytes" max_source_bytes
   | Invalid_utf_8 -> "a byte that is not UTF-8 text"
   | Lexical problem -> lexical_text problem
-  | Unexpected token ->
-      "syntax error: " ^ Lexer.describe_token token ^ " is not expected here"
+  | Unexpected kind ->
+      "syntax error: " ^ Lexer.describe_kind kind ^ " is not expected here"
   | Misplaced_annotation annotation ->
       Printf.sprintf
         "`%s` is an effect annotation, which stands only before `fun`; to \

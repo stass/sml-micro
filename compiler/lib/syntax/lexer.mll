@@ -177,8 +177,9 @@ type text_end =
   | Control_character  (** the span is the character *)
 
 let string_literal text : outcome =
-  if String.is_valid_utf_8 text then Token (LITERAL (Ast.String text))
-  else Problem Text_not_utf_8
+  match Source_text.of_utf_8 text with
+  | Some text -> Token (LITERAL (Ast.String text))
+  | None -> Problem Text_not_utf_8
 
 let is_one_character text =
   String.length text > 0
@@ -190,7 +191,8 @@ let is_one_character text =
    byte after escapes.  A character outside ASCII, written as itself or as
    an escape, is several bytes, and is refused as such. *)
 let char_literal text : outcome =
-  if String.length text = 1 then Token (LITERAL (Ast.Char text.[0]))
+  if String.length text = 1 then
+    Token (LITERAL (Ast.Char (Source_text.character text.[0])))
   else if is_one_character text then Problem Multibyte_character
   else Problem Not_one_character
 
@@ -265,7 +267,11 @@ let reserved_spelling token =
   | Some (spelling, _) -> quoted spelling
   | None -> "a reserved word"
 
-let describe_token (token : Parser.token) =
+(* A token's kind is the name a diagnostic gives it, built only from the
+   fixed spellings above, never from the token's payload. *)
+type token_kind = string
+
+let token_kind (token : Parser.token) : token_kind =
   match token with
   | ALNUM _ | SYMBOLIC _ -> "an identifier"
   | LONG_ALNUM _ | LONG_SYMBOLIC _ -> "a qualified identifier"
@@ -297,6 +303,8 @@ let describe_token (token : Parser.token) =
   | IN | LET | LOCAL | OF | OP | ORELSE | REC | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
       reserved_spelling token
+
+let describe_kind (kind : token_kind) = kind
 }
 
 let newline = '\n' | "\r\n"

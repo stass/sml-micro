@@ -9,11 +9,13 @@
   expect_error.sh
   (glob_files *.ml)
   (glob_files ../../lib/code/.code.objs/byte/*.cmi)
-  (glob_files ../../lib/tables/.tables.objs/byte/*.cmi))
+  (glob_files ../../lib/tables/.tables.objs/byte/*.cmi)
+  (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi))
  (action
   (run
    sh
    expect_error.sh
    %{ocamlc}
    ../../lib/code/.code.objs/byte
-   ../../lib/tables/.tables.objs/byte)))
+   ../../lib/tables/.tables.objs/byte
+   ../../lib/syntax/.syntax.objs/byte)))

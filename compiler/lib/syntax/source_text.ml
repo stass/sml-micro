@@ -1,0 +1,24 @@
+(* Literal contents behind abstract types.  Both are bytes; the types keep
+   them from output except through the escaping below. *)
+
+type t = string
+
+let of_utf_8 bytes = if String.is_valid_utf_8 bytes then Some bytes else None
+
+let escaped text =
+  let buffer = Buffer.create (String.length text) in
+  let add byte =
+    match byte with
+    | '"' -> Buffer.add_string buffer "\\\""
+    | '\\' -> Buffer.add_string buffer "\\\\"
+    | ' ' .. '~' -> Buffer.add_char buffer byte
+    | _ -> Buffer.add_string buffer (Printf.sprintf "\\%03d" (Char.code byte))
+  in
+  String.iter add text;
+  Buffer.contents buffer
+
+type character = char
+
+let character byte = byte
+
+let escaped_character byte = escaped (String.make 1 byte)
