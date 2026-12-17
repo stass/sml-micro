@@ -1,0 +1,21 @@
+item(id: :differential_runner_stopgap, title: "The differential harness runs programs on a private test runner, not on smlm", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    M4.8a's harness (tracker lowering_differential_check) runs each compiled program on a
+    private runner in runtime/test because smlm (M2.5b) does not exist yet. Its boundary, as
+    decided (records:reviews/2026-12-17-gpt-6.3-astra-consult-differential-runner.md): host
+    test build only, never installed or staged in $(BUILD)/bin; argv FUNCTIONS CODE ENTRY
+    only; files read through smlm-verify's bounded reader; calls only smlm_admit in the app
+    role, smlm_process_start with a fixed stack and scratch and no test object, and the
+    interpreter in each mode of runtime/test/support.h; a fixed quantum sweep, single steps
+    and a schedule derived from its input, YIELD resumed, a cap on total fuel; checks the VM
+    against itself; prints one line, the returned words or the fault's name, and the fuel;
+    knows no type or value. It never grows: a feature that needs more (output, processes,
+    grants, images) waits for M4.8b.
+
+    Replace at M4.8b, after M2.5b: smlm takes the runner's place in the harness, with the
+    grant sweep and the QEMU subset; the runner is deleted once smlm gives the same verdicts
+    over the harness's corpus (parity). Reading smlm's trace from the harness needs the
+    process model of M8.4, which the plan puts there.
+    """).
+}
