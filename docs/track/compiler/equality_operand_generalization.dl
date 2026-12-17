@@ -1,15 +1,15 @@
-item(id: :equality_operand_generalization, title: "Whether the operand type of `=` may be generalized by an inner `let`", severity: :medium) {
-  tag(name: :design).
+item(id: :equality_operand_generalization, title: "Typing: resolve the operand type of `=` with the overloads, never generalized", severity: :medium) {
   body(text: """
-    Design 4 says an overload is never generalized and is resolved in the smallest enclosing
-    top-level declaration, and that `=` needs an annotation where its operand type stays open
-    there; it does not say whether the operand type of `=` is kept from generalization as an
-    overload's is. In `val b = let fun eq (x, y) = x = y in eq (1, 2) end`, generalizing `eq`
-    leaves the operand type open (refused); keeping it monomorphic lets `eq (1, 2)` fix it to
-    int (accepted). Options: (a) generalize as any type variable, so an equality inside a
-    polymorphic local function always needs an annotation; (b) treat the operand type as an
-    overload's, never generalized, so later uses in the declaration fix it, as SML/NJ does for
-    overloaded operators. compiler/lib/typing/infer.ml implements (a), the reading that
-    refuses more; (b) shares M3.3's mechanism for overloads.
+    Decided (design 4, static rules; design 20): the operand type of `=` and `<>`, while it is
+    a type variable, is never generalized and is settled within the smallest enclosing
+    top-level declaration together with the overloads on the same type, adding the condition
+    that the type admit `=`; it has no default. `let fun eq (x, y) = x = y in eq (1, 2) end` is
+    accepted, the same helper at two types is refused naming the `=`, and
+    `fun f x = (x + x) = x` defaults to int. A variable inside an operand type already known
+    (`'b` in `'b proxy`) generalizes as usual. compiler/lib/typing/infer.ml generalizes the
+    operand variable and refuses it at declaration close, which accepts a subset. Code change:
+    keep the operand variable of each `=` on the pending-operator list M3.3 adds for
+    overloads, so generalization skips it and joint resolution checks it; lands with M3.3, with
+    the tests design 4 lists.
     """).
 }

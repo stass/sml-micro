@@ -1,19 +1,17 @@
-item(id: :top_level_open_types, title: "Which top-level type variables need an annotation, and what lowering does with open ones", severity: :medium) {
-  tag(name: :design).
+item(id: :top_level_open_types, title: "Typing: check free type variables on exported bindings only, fix unreachable ones to unit", severity: :medium) {
   body(text: """
-    Design 4 says "a binding whose type keeps a type variable needs an annotation" (top-level
-    values). Read literally it refuses `val id = fn x => x` and `val empty = []`, which SML
-    generalizes; read as SML '97 does, it refuses only a variable the value restriction kept
-    from generalization, as in `val f = (fn x => x) (fn y => y)`. compiler/lib/typing/infer.ml
-    implements the second reading: a generalized binding is polymorphic, and a top-level binder
-    whose type keeps an ungeneralized variable is refused (`val _ = (fn x => x) []` binds
-    nothing and is accepted). A whole `local ... in ... end` is one top-level declaration for
-    this check and for `=`, so a hidden binder that the visible part fixes is accepted; design
-    4 does not say. Separately, a type variable that no binder can reach any more stays open in
-    the typed tree: the type of `z` in `(fn _ => 1) (fn z => z)`, or of an unused binder inside
-    a function that the value restriction kept monomorphic (`fun f () = let val r = (fn x =>
-    x) (fn y => y) in 1 end`). Any type gives the same behavior, and lowering must pick one when
-    it monomorphizes, or typing could fix every open variable when a top-level declaration
-    closes. Design 4 should state the first rule and design 8 (step 3) the second.
+    Decided (design 4, "Top-level declarations and their type variables"; design 8 step 2;
+    design 20, the refusal by the owner): a top-level declaration is one item of a program's or
+    structure's declaration sequence, a whole `local ... in ... end` one item. A binding whose
+    type a scheme quantifies is fine; a type variable the value restriction left free in a
+    binding the declaration makes visible is refused, even where a later declaration would fix
+    it, with a diagnostic proposing an annotation or `fun f x = ...`. A type variable no binder
+    reaches when the declaration closes is fixed to `unit` by typing, so the typed tree holds
+    only scheme-quantified variables. Code change in compiler/lib/typing/infer.ml: replace
+    `check_binders`, which lists `Val`/`Fun`/`Local` and checks hidden binders, by a check of
+    the bindings `infer_dec` returns, which refuses any variable a scheme leaves free, also in a
+    function that quantifies its other variables (`pair` in design 4); after the declaration's refusals, fix every remaining
+    unbound variable to `unit`; give the refusal the diagnostic above; add the tests design 4
+    lists. Then the typed tree's type view for lowering can drop the unbound case.
     """).
 }
