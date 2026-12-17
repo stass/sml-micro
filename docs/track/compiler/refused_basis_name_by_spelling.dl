@@ -13,5 +13,9 @@ item(id: :refused_basis_name_by_spelling, title: "The refused Basis names (`from
     `F32` with diagnostics naming `compareReal`; Infer.float_order_structure keys them on the
     last qualifier's spelling, so `structure R = Real` then `R.compare` gets the plain unbound
     diagnostic, and a user's own `Real` without `compare` gets the float hint.
+
+    The float fromLarge refusal is a third spelling-keyed name; keep or drop it with the
+    owner's answer on float_conversion_names. (Drift review 2,
+    records:reviews/2026-12-17-opus-drift-review-2.md.)
     """).
 }

@@ -1,0 +1,13 @@
+item(id: :selection_carried_once, title: "Selection is recomputed by Slots, Slots_check and Emit; layout travels apart from the program", severity: :low) {
+  body(text: """
+    Select.computation runs up to six times per instruction per build (slots.ml, four places in
+    slots_check.ml, emit.ml) and Select.switch three times; the one shared selection of design 8
+    holds only because Select is pure. Slots_check should select once and carry it in
+    Slots_check.t to Emit. Layout is passed separately to Slots, Slots_check and Emit, and Emit
+    finds payload types by a linear scan of ssa.datatypes: Ssa_check.t should carry its
+    declarations' layout and Layout answer payload types and offsets (also settles
+    emit_review_residuals (1)). Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

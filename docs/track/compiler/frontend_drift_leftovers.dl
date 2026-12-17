@@ -1,0 +1,17 @@
+item(id: :frontend_drift_leftovers, title: "Front end: stale and duplicated facts found by drift review 2", severity: :low) {
+  body(text: """
+    (1) An overloaded primitive carries no resolved scalar type; Eval rebuilds it from the
+    node's function type (eval.ml ~180-212) with internal-error arms for states typing excludes:
+    typing should record it (extends primitive_lowering_cleanups (2), scalar_operation_types).
+    (2) A literal's value and fit are computed in typing, Eval and Lower: the typed tree's
+    Literal should carry the decoded value (extends float_literal_converted_per_use to
+    integers). (3) eval.mli ~26-29 still lists float operations as refused. (4) basis/char.sml
+    ~42-43 writes `if ... then false else true` where `not` exists. (5) Value_text is used only
+    by tests: move it into the basis_testing fixture with the line helper copied five times. (6)
+    Design 8 ~94 names Char.ord a primitive; the Basis builds it from two: change the example to
+    Char.toU8 or bind ord to a primitive. (8) The comment at infer.ml ~888-890 says design 4 refuses fromLarge on floats; design 4 does not (the refusal follows the consultants' common ground on float_conversion_names, which awaits the owner): correct the comment when that answer lands. (7) test_float_arithmetic.ml and test_ssa.ml have no
+    .mli; check why warning 70 does not fire. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

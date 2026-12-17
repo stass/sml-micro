@@ -15,5 +15,9 @@ item(id: :interp_unreachable_opcode_trap, title: "The interpreter traps on an op
     The trap is no defense against a broken loan: it catches one symptom, an opcode outside the
     table. A changed operand nibble or an SHR amount of 32 or more is as unchecked and becomes a
     write outside the frame or undefined behavior.
+
+    Also callee() (steps.h ~1320-1322) is a third __builtin_trap() site for a fact admission
+    proved (the function ID): route it to the same invariant-failure path. (Drift review 2,
+    records:reviews/2026-12-17-opus-drift-review-2.md.)
     """).
 }

@@ -1,0 +1,11 @@
+item(id: :instruction_end_one_definition, title: "Admission, the steps and the test decoder each work out instruction length", severity: :low) {
+  body(text: """
+    admission.c ~538-548 hard-codes 'trailing kind none means 1 unit, else 2'; steps.h
+    length()/past() and test/instr.c read the trailing unit column of spec/isa. A kind whose
+    unit disagrees would put admission's map of instruction starts and the interpreter's PC out
+    of step. Move the instruction end into load.h's one operand reader and use it everywhere;
+    same class as the closed branch_target_one_definition. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

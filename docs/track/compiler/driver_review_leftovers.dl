@@ -1,0 +1,16 @@
+item(id: :driver_review_leftovers, title: "Driver: internal-error detail, the check after match compilation, the name supply, unused exports", severity: :low) {
+  body(text: """
+    (1) A Slots_check failure is reported by invariant name only (driver.ml ~103-107), dropping
+    the function and `what` its .mli promises. (2) Core_check runs twice per build (after Lower
+    and after Match_compile, since Ssa_build takes a Core_check.t), against design 8 ~29: amend
+    the design. (3) The driver threads one name supply to Mono and Match_compile by hand while
+    Lower takes it from Mono.supply; a second supply collides silently until Core_check: carry
+    it in Core_check.t. (4) Exported but unused: Mono.max_leaves, Mono.max_nodes,
+    Mono.enclosing, Lower.max_argument_words, Lower.max_result_words, Lower.max_constant_nodes,
+    Driver.entry, Verifier.tool. (5) Emit and Code_sections both check the code-size and
+    function-count bounds; the total-size refusal names no function and has no span: state each
+    bound once (extends emit_review_residuals (3)). Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

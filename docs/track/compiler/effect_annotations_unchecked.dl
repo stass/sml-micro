@@ -1,0 +1,10 @@
+item(id: :effect_annotations_unchecked, title: "Effect annotations are accepted and ignored: the build seems to keep a promise it does not check", severity: :medium) {
+  body(text: """
+    @noheap, @noalloc and @nosuspend parse and reach Typed_tree.Fun.annotations (infer.ml
+    ~1049-1055, typed_tree.mli ~88); Mono, Lower and Eval match them with `_`, so `smlmc build`
+    emits an image for an annotated function with no check. Until M6.10's effect summaries,
+    typing refuses an annotation as unsupported (naming the milestone) with a negative test that
+    fails when the refusal is removed; parsing stays. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+}

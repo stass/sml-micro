@@ -1,0 +1,10 @@
+item(id: :instruction_operand_field_one_source, title: "Which Instruction field holds each operand is written in Instruction, Asm and Dis", severity: :low) {
+  body(text: """
+    instruction.ml ~116-119, asm.ml ~182-192 (twice) and dis.ml ~33 each say Immediate is in b
+    and Constant, Delta and Function in imm; adding Immediate and Function edited all four.
+    Export Instruction.operand_value and use it in Dis; Asm keys what it reads by operand and
+    builds through make. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

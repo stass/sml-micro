@@ -1,0 +1,9 @@
+item(id: :runtime_drift_leftovers, title: "Runtime: a chokepoint comment overstated", severity: :low) {
+  body(text: """
+    steps.h ~15-18 says the header and admission's rules are the only runtime sources that name
+    an opcode; the build check opcode_names.rb allows steps.h alone and admission.c names none:
+    say 'only this header'. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

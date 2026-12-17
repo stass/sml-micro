@@ -1,0 +1,10 @@
+item(id: :ssa_target_neutral_guard, title: "Nothing in the build keeps the core IR and SSA free of bytecode names", severity: :low) {
+  body(text: """
+    Design 8 makes the core IR and SSA program target-neutral. The ssa library holds Select,
+    Slots and Slots_check (which name Isa opcodes) beside Ssa_ir/Ssa_build/Ssa_check, and core
+    depends on tables only for Core_ir.fault = Isa.fault. Split a slots library out of ssa and
+    generate the fault list as its own module so core and ssa cannot reach Isa.opcode. Found by
+    drift review 2 (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :design).
+}

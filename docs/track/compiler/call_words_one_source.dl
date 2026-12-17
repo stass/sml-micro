@@ -1,0 +1,11 @@
+item(id: :call_words_one_source, title: "The 12-word call limit is written by hand in Lower and Slots", severity: :low) {
+  body(text: """
+    slots.ml ~29 (max_call_words = 12) and lower.ml ~38,40 restate the limit spec/isa states as
+    call_words = 13 (12 words plus the closure word); a spec change would leave the compiler's
+    limit and fail at the verifier as an internal error instead of a refusal at the declaration.
+    spec/isa names the language's 12 as its own fact (or derives it), and Lower and Slots read
+    the generated value. Extends slots_review_residuals (5). Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

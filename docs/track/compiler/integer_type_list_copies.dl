@@ -1,0 +1,9 @@
+item(id: :integer_type_list_copies, title: "The integer types are listed by hand beside the closed type", severity: :low) {
+  body(text: """
+    typing/primitive.ml ~34, test/program_gen.ml ~149 and test/test_select.ml ~187 each spell
+    the list of Types.integer; a new width compiles with one missing. Export one Types.integers
+    kept total by an exhaustive match and use it in all three. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

@@ -1,0 +1,12 @@
+item(id: :verifier_output_funnel, title: "smlm-verify's output is relayed through a filter of its own, echoing paths; Spawn's deadline uses the wall clock", severity: :low) {
+  body(text: """
+    compiler/host/verifier.ml ~28-56 filters the tool's output to printable ASCII as a plain
+    string, not through the compiler's escaping funnel; smlm-verify names the partial path when
+    it cannot read a file, so smlmc relays an argument (its header says none is echoed), in a
+    second escape style. Give Spawn's output an untrusted-text type and relay it through the one
+    funnel or as fixed text by exit status. spawn.ml measures its deadline with gettimeofday: a
+    clock jump kills early or late; use a monotonic clock (none in OCaml's Unix: a reviewed
+    dependency) or record the limitation. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+}

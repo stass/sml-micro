@@ -1,0 +1,14 @@
+item(id: :shipping_runtime_config_unbuilt, title: "The gate never compiles or link-checks the runtime configuration that ships", severity: :medium) {
+  body(text: """
+    With host tests on, CMake builds the one smlmicro library with SMLM_EVERY_DISPATCH, which
+    turns on SMLM_COUNT_FUEL_WORK (runtime/CMakeLists.txt ~164; test/CMakeLists.txt ~278); every
+    gate build counts fuel work and builds all strategies. The single-strategy, non-counting
+    archive firmware links is compiled nowhere, the #else branches (tail_keep_work's no-op,
+    empty count_run/count_check) never compile, and the static-state/smlm_ prefix link check
+    runs on the counting archive. Design 9 (~117) rejects an option because the build under test
+    would not be the build that ships. Fix: two archives (shipping and counting); the link
+    check, smlm-verify and tests that name no strategy use the shipping one; a compile and link
+    pass per offered strategy in the gate. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+}

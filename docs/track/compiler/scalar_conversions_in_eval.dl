@@ -1,0 +1,11 @@
+item(id: :scalar_conversions_in_eval, title: "The conversion rules sit in Eval, not in the shared scalar module", severity: :low) {
+  body(text: """
+    Design 8 makes one module the arithmetic of the scalar types, shared by the evaluator and
+    constant folding. Eval.conversion (the naming rule: Overflow, NONE, low bits; eval.ml
+    ~439-448) and the fit and Overflow after Float_rounding.to_integer (~493-498) are written in
+    Eval. Move them into Integer_arithmetic/Float_arithmetic as functions returning (value,
+    fault) result; update exact/dune's description to name Float_pattern and Float_rounding.
+    Found by drift review 2 (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :simplify).
+}

@@ -1,0 +1,14 @@
+item(id: :frame_record_fit_unchecked, title: "Nothing checks that the frame record holds the widest PC and A", severity: :medium) {
+  body(text: """
+    spec/isa states record_pc_bits = 24 with no constraint tying it to spec/image's
+    max_code_units or to A's widest value; steps.h ~415-418 asserts A against the literal
+    UINT8_MAX. If a format change widens A the assertion stays green, A << 24 drops A's high
+    bits, RET restores a base above the caller's, the frame invariant b + F <= W breaks and a
+    step can write past the stack. Fix: a spec/isa forbid (code units <= 2^record_pc_bits;
+    widest A < 2^(slot_bits - record_pc_bits)) with a broken variant, C assertions from the
+    generated field widths and SMLM_IMAGE_MAX_FRAME_SLOTS, and replace the 255/256/512 comments
+    at steps.h ~425, interp.c ~118, admission.c ~625. Found by drift review 2
+    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    """).
+  tag(name: :security).
+}
