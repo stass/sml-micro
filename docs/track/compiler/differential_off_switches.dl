@@ -1,0 +1,14 @@
+item(id: :differential_off_switches, title: "The differential suite does not run every optional optimization off and on", severity: :medium) {
+  body(text: """
+    CLAUDE.md requires every optional optimization to be disableable and the differential
+    suite to run it off and on. The switch search (Emit.switch_search) is now compiled both
+    ways by check-differential, but the self-tail-call switch (Jump_to_entry / Tail_call,
+    item self_tail_call_as_jump) and the match heuristic's off switch are never exercised by
+    the suite: a miscompilation in their off position, or a difference only the off position
+    exposes, goes unseen. Found by the switch-search work (17 December 2026).
+    Fix: one place in the differential runner that lists the optimization switches and
+    compiles each program under the all-on build and, where the code differs, under each
+    switch off (as switch_search does), so a new switch joins by being added to that list;
+    a seeded fault in one switch's off path caught by the suite.
+    """).
+}
