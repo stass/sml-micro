@@ -13,7 +13,8 @@ item(id: :integer_named_operations, title: "The named integer operations design 
     included, because a fault a peer's data can trigger spends the restart allowance (design
     12). Each signed operation that faults, addition, subtraction, multiplication, `~`, `abs`,
     `div` and `quot`, at every signed width (`i8`, `i16`, `int`, `i64`), needs a named form
-    that returns `NONE` where the operation faults; basis/integer.sml has none today. Choose
+    that returns `NONE` wherever the operation faults, a zero divisor included; `rem` and `mod`
+    fault only on a zero divisor and need none. basis/integer.sml has none today. Choose
     the names here, with boundary vectors (the maximum plus one, the minimum times -1, the
     minimum divided by -1, a zero divisor) and a test that each form returns NONE where the
     faulting form faults, which fails when the form is written over the faulting operation.

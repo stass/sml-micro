@@ -5,7 +5,9 @@ item(id: :unreachable_fault, title: "Add the `Unreachable` fault and `General.un
     deliberate fault"; design 20 "Decisions recorded", failure model). spec/isa lags the design:
     its `fault` relation gains `fault(name: :unreachable, number: 10)` after `:quota`, FAULT's
     `high` becomes 10 (fault_range_not_the_faults checks it), and spec/isa/cases/faults.dl and
-    any case that counts the faults are updated with a case showing the new number; the
+    any case that counts the faults are updated with a case showing the new number, and
+    the negative samples move with it (spec/isa/test_isa.rb: the forbidden `FAULT 10` becomes
+    `FAULT 11`; the seeded range and numbering-gap failures are revised); the
     generated C and OCaml fault tables follow from the spec, and the runtime's fault naming and
     reporting take the new member through them. Compiler: a primitive that faults with
     `Unreachable` (beside `Primitive.boundsFault`), typed `unit -> 'a`, which build-time

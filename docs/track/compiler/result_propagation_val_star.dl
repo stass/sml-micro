@@ -4,7 +4,8 @@ item(id: :result_propagation_val_star, title: "Implement `val*`, the declaration
   body(text: """
     Owner decision of 17 December 2026 (design 4 "Failure model", "Passing an error on";
     design 20 "Decisions recorded", failure model). Work: the lexer's `val*` token (`val`
-    directly before `*`); the parser's placement (only among a `let`'s declarations; refused
+    directly before a `*` that no other symbol character follows, so `val*?` stays `val` before
+    the identifier `*?`, as in SML); the parser's placement (only among a `let`'s declarations; refused
     at the top level, in a structure, in either part of a `local`, with `and` and with `rec`,
     each diagnostic naming the replacement); typing of the declaration as written (error type
     one through the chain, diagnostics naming `Result.mapErr` for differing error types,
