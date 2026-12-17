@@ -15,7 +15,8 @@ module Gen = QCheck2.Gen
 let words =
   [ "val"; "fun"; "fn"; "case"; "of"; "if"; "then"; "else"; "let"; "in";
     "end"; "local"; "datatype"; "type"; "withtype"; "and"; "andalso";
-    "orelse"; "as"; "op"; "rec"; "while"; "do"; "raise"; "structure"; "x";
+    "orelse"; "as"; "op"; "rec"; "while"; "do"; "raise"; "structure";
+    "struct"; "open"; "signature"; "A.B"; "x";
     "f"; "SOME"; "List.map"; "Int.+"; "'a"; "''a"; "("; ")"; "["; "]"; "{";
     "}"; ","; ";"; "..."; "_"; "|"; "=>"; "->"; "="; ":"; "::"; "*"; "+";
     "#"; "#1"; "#[" ; "<<"; "~"; "!"; "@"; "0"; "1"; "~7"; "0x1F"; "0w9";

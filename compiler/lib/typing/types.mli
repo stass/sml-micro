@@ -50,6 +50,8 @@ type builtin =
   | Char
   | String
   | List
+  | Option
+  | Result
   | Ref
 
 (** A datatype a program declares.  Each declaration makes a new one,
@@ -221,6 +223,11 @@ val max_steps : int
 
 (** The answer of a walk that may meet a bound. *)
 type 'a bounded = Within of 'a | Beyond of bound
+
+(** [charge cx steps] spends [steps] of the inference's work bound on
+    work typing does outside a walk of a type, such as bringing a
+    structure's names into scope with [open]. *)
+val charge : cx -> int -> unit bounded
 
 type unification =
   | Unified

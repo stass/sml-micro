@@ -244,6 +244,26 @@ and dec (d : Ast.dec) =
         " "
         ([ "local" ] @ List.map dec hidden @ [ "in" ] @ List.map dec visible
         @ [ "end" ])
+  | Structure bindings ->
+      "structure "
+      ^ String.concat " and " (List.map structure_binding bindings)
+  | Open paths ->
+      "open "
+      ^ String.concat
+          " "
+          (List.map
+             (fun (p : Ast.structure_path Ast.node) -> path p.desc)
+             paths)
+
+and path names = String.concat "." names
+
+and structure_binding (binding : Ast.structure_binding Ast.node) =
+  binding.desc.structure_name ^ " = "
+  ^
+  match binding.desc.structure_body with
+  | Struct decs ->
+      String.concat " " ([ "struct" ] @ List.map dec decs @ [ "end" ])
+  | Alias names -> path names
 
 and val_binding (binding : Ast.val_binding) =
   pat_at Any binding.pattern ^ " = " ^ exp_at Any binding.definition

@@ -2,7 +2,7 @@
     its datatype and its position among the datatype's constructors, in
     declaration order; its type scheme lives in the environment that binds
     its name (Env).  Declared datatypes add their own; these are the
-    constructors of the initial [bool] and [list]. *)
+    constructors of the initial [bool], [list], [option] and [result]. *)
 
 type t = private {
   tycon : Types.tycon;
@@ -20,6 +20,21 @@ val nil : t
 (** [::], the constructor that the operator [::] always names. *)
 val cons : t
 
+(** [NONE] and [SOME] of ['a option]. *)
+val none : t
+
+val some : t
+
+(** [Ok] and [Err] of [('ok, 'err) result] (design 4, "Failure model"). *)
+val ok : t
+
+val err : t
+
+(** [of_builtin builtin] is every constructor of a datatype the compiler
+    declares (Initial), in declaration order; none for another built-in
+    type. *)
+val of_builtin : Types.builtin -> t list
+
 (** [of_datatype datatype] is every constructor of a declared [datatype],
     in declaration order (Types.constructors). *)
 val of_datatype : Types.datatype -> t list
@@ -27,5 +42,11 @@ val of_datatype : Types.datatype -> t list
 (** [sibling constructor index] is the constructor at [index] of the type
     [constructor] belongs to, if it has one, without listing the others. *)
 val sibling : t -> int -> t option
+
+(** [redeclarable constructor] says whether a [datatype] may declare a
+    constructor of [constructor]'s name again: not one of [bool] or
+    [list], whose meaning [if], list patterns and literals rely on, as in
+    SML. *)
+val redeclarable : t -> bool
 
 val equal : t -> t -> bool

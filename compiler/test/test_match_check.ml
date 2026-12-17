@@ -86,6 +86,11 @@ let refused_cases =
       "line 1, column 11: " ^ missing "false" );
     ( option ^ "fun f x = case x of SOME y => y",
       "line 2, column 11: " ^ missing "NONE" );
+    (* The initial basis's own `option` and `result`. *)
+    ("fun f x = case x of SOME y => y", "line 1, column 11: " ^ missing "NONE");
+    ("fun f r = case r of Ok x => x", "line 1, column 11: " ^ missing "Err _");
+    ( "fun f r = case r of Ok (SOME x) => x | Err _ => 0",
+      "line 1, column 11: " ^ missing "Ok NONE" );
     ( option ^ "fun f x = case x of NONE => 0 | SOME true => 1",
       "line 2, column 11: " ^ missing "SOME false" );
     ("fun f l = case l of [] => 0", "line 1, column 11: " ^ missing "_ :: _");
@@ -279,7 +284,7 @@ let without_declaration () =
   let not_datatype (dec : Typed_tree.dec) =
     match dec.desc with
     | Datatype _ -> false
-    | Val _ | Fun _ | Abbreviation | Local _ -> true
+    | Val _ | Fun _ | Abbreviation | Local _ | Open -> true
   in
   let described =
     match Match_check.program (List.filter not_datatype typed) with

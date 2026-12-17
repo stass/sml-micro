@@ -62,6 +62,19 @@
    record or tuple type, and a pattern with [...] lists only some of its
    type's fields.
 
+   Structures, without signatures.  A structure means the environment
+   its body made (Env), and a qualified name is looked up in the
+   structure its qualifiers name ([qualifying]); since every binder has
+   its own identity, a qualified use resolves to the binder as a plain
+   one does; so a structure leaves no node, and its body's declarations
+   take its place in the typed tree.  [open] merges a structure into the
+   scope, at the cost of its size, charged to the work bound
+   ([open_structure]).  Each item of a program's or a structure's
+   declaration sequence is a top-level declaration closed on its own
+   ([infer_item]); a structure inside [let] or [local] is refused, so no
+   item closes inside another.  The Basis's items come first, then the
+   program's ([infer_program]).
+
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
    diagnostics here ([within]).
@@ -196,13 +209,29 @@ let check_distinct_labels (fields : _ Ast.node Ast.field list) =
 
 (* Type expressions *)
 
+(* The structure a path names, which must be bound. *)
+let structure_at span env path =
+  match Env.find_structure env path with
+  | Some structure -> structure
+  | None -> fail span Unbound_structure
+
+(* [open A]: A's names, each merged into the scope at one step's cost,
+   so a program that opens a large structure many times meets the work
+   bound instead of exhausting memory. *)
+let open_structure cx env (path : Ast.structure_path Ast.node) =
+  let structure = structure_at path.span env path.desc in
+  within path.span (Types.charge cx.types (Env.size structure));
+  Env.Opened structure
+
+(* The environment a qualified name is looked up in: the structure its
+   qualifiers name, or, for a name without them, the scope itself. *)
+let qualifying span env (long_name : Ast.long_name) =
+  structure_at span env long_name.qualifiers
+
 let lookup_type span env (long_name : Ast.long_name) =
-  match long_name.qualifiers with
-  | _ :: _ -> unsupported span Qualified_names
-  | [] -> (
-      match Env.find_type env long_name.name with
-      | Some definition -> definition
-      | None -> fail span Unbound_type_name)
+  match Env.find_type (qualifying span env long_name) long_name.name with
+  | Some definition -> definition
+  | None -> fail span Unbound_type_name
 
 let type_variable span tyvars name =
   match tyvars with
@@ -275,9 +304,10 @@ let abbreviation cx env (binding : Ast.type_binding Ast.node) =
   in
   Env.Type_name { name = type_name; definition }
 
-(* The constructors of a [datatype] declaration are distinct, and none is
-   an initial constructor: [true], [false] and [nil] keep their meaning,
-   which [if], list patterns and literals rely on, as in SML. *)
+(* The constructors of a [datatype] declaration are distinct, and each
+   one already in scope may be declared again (Constructor.redeclarable):
+   not [true], [false] or [nil], whose meaning [if], list patterns and
+   literals rely on, as in SML. *)
 let check_constructor_names env (datatypes : Ast.datatype_binding Ast.node list)
     =
   let constructors =
@@ -289,11 +319,10 @@ let check_constructor_names env (datatypes : Ast.datatype_binding Ast.node list)
   List.iter
     (fun (constructor : Ast.constructor_binding Ast.node) ->
       match Env.find env constructor.desc.constructor_name with
-      | Some (Constructor { con = { tycon = Builtin _; _ }; _ }) ->
-          fail constructor.span Initial_constructor_rebound
-      | Some (Constructor { con = { tycon = Datatype _; _ }; _ } | Value _)
-      | None ->
-          ())
+      | Some (Constructor { con; _ }) ->
+          if not (Constructor.redeclarable con) then
+            fail constructor.span Initial_constructor_rebound
+      | Some (Value _) | None -> ())
     constructors;
   check_distinct Duplicate_constructor
     (List.map
@@ -431,9 +460,7 @@ let pattern_literal_type cx span (literal : Ast.literal) =
 (* Names and operators *)
 
 let lookup span env (long_name : Ast.long_name) =
-  match long_name.qualifiers with
-  | _ :: _ -> unsupported span Qualified_names
-  | [] -> Env.find env long_name.name
+  Env.find (qualifying span env long_name) long_name.name
 
 (* An operation on a pair of one operand type, an overloaded variable
    that carries this use: arithmetic gives the operand type, [=] and
@@ -555,6 +582,7 @@ and infer_pat_name cx env scope span long_name =
       if con.has_argument then fail span Constructor_needs_argument;
       pat_node (Pat_con { con; arg = None }) (instantiate cx span scheme) span
   | Some (Value _) | None ->
+      if long_name.qualifiers <> [] then fail span Qualified_variable;
       let ty = fresh cx in
       let var = bind_variable cx env scope span long_name.name ty in
       pat_node (Pat_bind var) ty span
@@ -595,7 +623,7 @@ and infer_pat_as cx env scope span alias pat =
    datatype constructor, and false of [ref], which allocates a cell. *)
 let builds_value (con : Constructor.t) =
   match con.tycon with
-  | Builtin (Bool | List) | Datatype _ -> true
+  | Builtin (Bool | List | Option | Result) | Datatype _ -> true
   | Builtin Ref -> false
   | Builtin (Integer _ | Float _ | Char | String) ->
       Internal_error.unlocated "a constructor of a type that has none"
@@ -632,9 +660,13 @@ let close cx span ~generalizable types =
 
 let check_distinct_names span (bindings : Env.binding list) =
   check_distinct Duplicate_binder
-    (List.map
+    (List.concat_map
        (function
-         | Env.Value_name { name; _ } | Type_name { name; _ } -> (name, span))
+         | Env.Value_name { name; _ }
+         | Type_name { name; _ }
+         | Structure_name { name; _ } ->
+             [ (name, span) ]
+         | Opened _ -> [])
        bindings)
 
 let check_distinct_functions functions =
@@ -709,6 +741,22 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
   }
 
 (* Expressions and declarations *)
+
+(* Declarations in order, each seeing those before it; the answer's
+   bindings are all they add, in order. *)
+let sequence infer_one env decs =
+  let env = ref env in
+  let added = ref [] in
+  let typed =
+    List.map
+      (fun dec ->
+        let typed, bindings = infer_one !env dec in
+        env := Env.extend !env bindings;
+        added := List.rev_append bindings !added;
+        typed)
+      decs
+  in
+  (typed, List.rev !added)
 
 let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
   let span = exp.span in
@@ -901,21 +949,7 @@ and infer_rules cx env ~param ~result rules =
       { Typed_tree.pat; body })
     rules
 
-(* Declarations in order, each seeing those before it; the answer's
-   bindings are all they add, in order. *)
-and infer_decs cx env decs =
-  let env = ref env in
-  let added = ref [] in
-  let typed =
-    List.map
-      (fun dec ->
-        let typed, bindings = infer_dec cx !env dec in
-        env := Env.extend !env bindings;
-        added := List.rev_append bindings !added;
-        typed)
-      decs
-  in
-  (typed, List.rev !added)
+and infer_decs cx env decs = sequence (infer_dec cx) env decs
 
 and infer_dec cx env (dec : Ast.dec) :
     Typed_tree.dec * Env.binding list =
@@ -947,6 +981,9 @@ and infer_dec cx env (dec : Ast.dec) :
         infer_decs cx (Env.extend env hidden_bindings) visible
       in
       ({ desc = Local { hidden; visible }; span }, visible_bindings)
+  | Open paths ->
+      ({ desc = Open; span }, List.map (open_structure cx env) paths)
+  | Structure _ -> fail span Nested_structure
 
 (* [val p1 = e1 and p2 = e2]: each definition sees the environment before
    the declaration, and no name is bound twice across the bindings. *)
@@ -1085,7 +1122,12 @@ let integer_of span ty =
   match Types.view ty with
   | Constructed { tycon = Builtin (Integer integer); _ } -> integer
   | Constructed
-      { tycon = Builtin (Float _ | Bool | Char | String | List | Ref); _ }
+      {
+        tycon =
+          Builtin
+            (Float _ | Bool | Char | String | List | Option | Result | Ref);
+        _;
+      }
   | Constructed { tycon = Datatype _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Internal_error.at span "an integer literal of a type no integer"
@@ -1113,7 +1155,9 @@ let check_visible cx (binding : Env.binding) =
                ty = scheme.body;
                kept_application = List.exists (Value_var.equal var) cx.kept;
              })
-  | Value_name { entry = Constructor _; _ } | Type_name _ -> ()
+  | Value_name { entry = Constructor _; _ }
+  | Type_name _ | Structure_name _ | Opened _ ->
+      ()
 
 (* A declaration at the top level: its walk, then the steps that wait for
    its end, in the order the header gives. *)
@@ -1127,20 +1171,58 @@ let infer_top_dec cx env dec =
   Types.close_declaration cx.types;
   (typed, bindings)
 
-let infer_program program =
+(* An item of the declaration sequence of a program or of a structure
+   (design 4, "Top-level declarations and their type variables"): a
+   top-level declaration, closed on its own, or a structure declaration,
+   each of whose body's items is one.  A structure leaves no node: its
+   body's items take its place in the typed tree, so the tree lists every
+   top-level declaration in evaluation order.  A structure inside [let] or
+   [local] is refused (infer_dec), so no item closes inside another. *)
+let rec infer_item cx env (dec : Ast.dec) =
+  match dec.desc with
+  | Structure bindings ->
+      check_distinct
+        Duplicate_structure_name
+        (List.map
+           (fun (binding : Ast.structure_binding Ast.node) ->
+             (binding.desc.structure_name, binding.span))
+           bindings);
+      let structures = List.map (infer_structure cx env) bindings in
+      (List.concat_map fst structures, List.map snd structures)
+  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Open _ ->
+      let typed, bindings = infer_top_dec cx env dec in
+      ([ typed ], bindings)
+
+and infer_items cx env decs =
+  let typed, bindings = sequence (infer_item cx) env decs in
+  (List.concat typed, bindings)
+
+(* A structure means what its body bound, or the structure it names. *)
+and infer_structure cx env (binding : Ast.structure_binding Ast.node) =
+  let name = binding.desc.structure_name in
+  match binding.desc.structure_body with
+  | Struct decs ->
+      let body, bindings = infer_items cx env decs in
+      let structure = Env.extend Env.empty bindings in
+      (body, Env.Structure_name { name; structure })
+  | Alias path ->
+      let structure = structure_at binding.span env path in
+      ([], Env.Structure_name { name; structure })
+
+(* The Basis's items, then the program's in the environment the Basis
+   leaves: one sequence, the order of build-time evaluation. *)
+let infer_program ~basis program =
   let types = Types.start () in
   let cx =
     { types; vars = Value_var.supply (); literals = []; kept = [] }
   in
-  let env = ref Initial.environment in
-  List.map
-    (fun dec ->
-      let typed, bindings = infer_top_dec cx !env dec in
-      env := Env.extend !env bindings;
-      typed)
-    program
+  let basis, basis_bindings = infer_items cx Initial.environment basis in
+  let program, _ =
+    infer_items cx (Env.extend Initial.environment basis_bindings) program
+  in
+  basis @ program
 
-let program program =
-  match infer_program program with
+let program ?(basis = []) program =
+  match infer_program ~basis program with
   | typed -> Ok typed
   | exception Failed error -> Error error

@@ -8,6 +8,6 @@ item(id: :equality_through_opaque_types, title: "Whether `=` applies to an abstr
     SMLMicro has no equality type variables, and design 4 does not mention `eqtype`. Seeing
     through would break the abstraction (a module could not change the representation without
     changing which programs compile); refusing would make every abstract handle need a named
-    comparison. Typing (M3.2) and signatures (M3.5) need the answer.
+    comparison. Typing (M3.2) and signatures (M6.4) need the answer.
     """).
 }

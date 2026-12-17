@@ -35,7 +35,7 @@ let rec binder_types (dec : Typed_tree.dec) =
       List.map
         (fun (f : Typed_tree.function_binding) -> describe_one f.function_ty)
         functions
-  | Datatype _ | Abbreviation -> []
+  | Datatype _ | Abbreviation | Open -> []
   | Local { hidden; visible } ->
       List.concat_map binder_types hidden @ List.concat_map binder_types visible
 
@@ -260,7 +260,7 @@ let duplicate_type_name = "this type name is bound twice in one declaration"
 let unbound_type = "this type name is not bound"
 
 let initial_rebound =
-  "a datatype cannot declare a constructor of the initial environment again"
+  "a datatype cannot declare a constructor of `bool` or `list` again"
 
 let annotation_mismatch =
   "type mismatch in a type annotation: expected bool, found int"
@@ -592,8 +592,7 @@ let error_cases =
     ( "val b = {a = 1} = {a = 1}",
       "line 1, column 9: `=` does not apply to records; compare their fields" );
     ( "val x = List.map",
-      "line 1, column 9: typing does not support qualified names, which need \
-       structures" );
+      "line 1, column 9: this structure name is not bound" );
     ( "fun 'a f x = x",
       "line 1, column 1: typing does not support explicit type variables \
        after `val` or `fun`" ) ]
@@ -698,7 +697,7 @@ let wide_datatype () =
 let definition_of (dec : Typed_tree.dec) =
   match dec.desc with
   | Val [ { definition; _ } ] -> definition
-  | Val _ | Fun _ | Datatype _ | Abbreviation | Local _ ->
+  | Val _ | Fun _ | Datatype _ | Abbreviation | Local _ | Open ->
       Alcotest.fail "expected one val binding"
 
 let only_definition text =
@@ -799,7 +798,7 @@ and dec_types (dec : Typed_tree.dec) =
           pat_types pattern @ exp_types definition)
         bindings
   | Fun { functions; _ } -> List.concat_map function_types functions
-  | Datatype _ | Abbreviation -> []
+  | Datatype _ | Abbreviation | Open -> []
   | Local { hidden; visible } -> List.concat_map dec_types (hidden @ visible)
 
 and function_types (f : Typed_tree.function_binding) =
@@ -838,10 +837,195 @@ let generated_answers =
     (fun program ->
       String.equal (answer program) (answer program))
 
+(* Structures and the initial basis *)
+
+(* The types of the binders, structure bodies in place (binder_types). *)
+let structure_cases =
+  [ ( "structure A = struct val x = 1 fun f y = y + x end val z = A.f A.x",
+      [ "int"; "int -> int"; "int" ] );
+    (* Nested structures and a qualified path. *)
+    ( "structure A = struct structure B = struct val x = #\"c\" end end \
+       val y = A.B.x",
+      [ "char"; "char" ] );
+    (* Another name for a structure. *)
+    ( "structure A = struct val x = 1 end structure L = A val y = L.x",
+      [ "int"; "int" ] );
+    (* Qualified type names and constructors, in types, expressions and
+       patterns. *)
+    ( "structure S = struct datatype t = C of int | D type u = t list end \
+       val v : S.u = [S.C 1, S.D] fun g (S.C n) = n | g S.D = 0",
+      [ "t list"; "t -> int" ] );
+    (* `open` brings values, constructors and types into scope. *)
+    ( "structure A = struct val x = 1 datatype t = K end open A \
+       val y : t * int = (K, x)",
+      [ "int"; "t * int" ] );
+    ( "structure A = struct val x = 1 end val n = let open A in x + 1 end",
+      [ "int"; "int" ] );
+    (* A structure's body sees the scope around it and its own earlier
+       declarations; a later structure of one name shadows the earlier;
+       a value and a structure may have one name. *)
+    ( "val k = true structure A = struct val x = k val y = x end",
+      [ "bool"; "bool"; "bool" ] );
+    ( "structure A = struct val x = 1 end structure A = struct val x = \"s\" \
+       end val y = A.x",
+      [ "int"; "string"; "string" ] );
+    ( "val a = 1 structure a = struct val a = true end val p = (a, a.a)",
+      [ "int"; "bool"; "int * bool" ] );
+    (* `structure ... and ...`: each body sees the scope before the
+       declaration, not the other. *)
+    ( "structure A = struct val x = 1 end structure A = struct val x = true \
+       end and B = struct val y = A.x end",
+      [ "int"; "bool"; "int" ] );
+    (* Each item of a structure is a top-level declaration: overloads
+       settle at its own end. *)
+    ( "structure A = struct val add = op + val n = add (1, 2) end",
+      [ "int * int -> int"; "int" ] );
+    (* The initial basis's datatypes. *)
+    ( "val a = SOME 1 val b = NONE val c : (int, string) result = Ok 1 \
+       val d = Err \"e\"",
+      [ "int option"; "'a option"; "(int, string) result";
+        "('a, string) result" ] );
+    (* A program may declare `option`'s constructors again, as in SML. *)
+    ( "datatype 'a option = NONE | SOME of 'a val x = SOME 1",
+      [ "int option" ] ) ]
+
+let unbound_structure = "this structure name is not bound"
+
+let nested_structure =
+  "a structure is declared only among the declarations of a program or of \
+   a structure, not inside `let` or `local`"
+
+let structure_error_cases =
+  [ ("val x = A.y", "line 1, column 9: " ^ unbound_structure);
+    ( "structure A = struct end val x = A.y",
+      "line 1, column 34: this name is not bound" );
+    ( "structure A = struct val x = y val y = 1 end",
+      "line 1, column 30: this name is not bound" );
+    ("open B", "line 1, column 6: " ^ unbound_structure);
+    ("structure L = M", "line 1, column 11: " ^ unbound_structure);
+    ("val x : A.t = 1", "line 1, column 9: " ^ unbound_structure);
+    ( "structure A = struct end val x : A.t = 1",
+      "line 1, column 34: this type name is not bound" );
+    ( "structure A = struct val x = 1 end val A.x = 2",
+      "line 1, column 40: a qualified name in a pattern must name a \
+       constructor: a pattern binds a variable only by a name without a \
+       structure" );
+    ( "structure A = struct end and A = struct end",
+      "line 1, column 30: this structure name is bound twice in one \
+       declaration" );
+    ( "val x = let structure A = struct end in 1 end",
+      "line 1, column 13: " ^ nested_structure );
+    ( "local structure A = struct end in end",
+      "line 1, column 7: " ^ nested_structure );
+    (* The items of a structure close one by one: [add] is [int] by
+       default before [n] uses it at [u32]. *)
+    ( "structure A = struct val add = op + val n = add (0w1, 0w2) end",
+      "line 1, column 49: type mismatch in the argument of an application: \
+       expected int * int, found u32 * u32" );
+    ("datatype t = nil", "line 1, column 14: " ^ initial_rebound) ]
+
+(* `@` is the Basis's own `List.append`, whatever `List` means where it is
+   written (design 4, "What each operator means"). *)
+let append_ignores_user_list () =
+  let typed =
+    typed_exn
+      "structure List = struct fun append (x, y) = x end val z = [1] @ [2]"
+  in
+  match List.rev typed with
+  | last :: _ ->
+      let func, _ = application (definition_of last) in
+      Alcotest.(check string) "meaning" "List.append" (head func);
+      Alcotest.(check string)
+        "type"
+        "int list * int list -> int list"
+        (describe_one func.ty)
+  | [] -> Alcotest.fail "no declarations"
+
+(* The names the declarations of a typed program bind, in its order. *)
+let rec value_names (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.filter_map
+        (fun ({ pattern; _ } : Typed_tree.val_binding) ->
+          match pattern.desc with
+          | Pat_bind var -> Some (Value_var.name var)
+          | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
+          | Pat_record _ | Pat_list _ | Pat_as _ ->
+              None)
+        bindings
+  | Fun { functions; _ } ->
+      List.map
+        (fun (f : Typed_tree.function_binding) -> Value_var.name f.var)
+        functions
+  | Local { hidden; visible } -> List.concat_map value_names (hidden @ visible)
+  | Datatype _ | Abbreviation | Open -> []
+
+(* The typed program lists the Basis's declarations first, then the
+   program's in source order, a structure's body in its place and none
+   for an alias; a declaration inside [let] is no top-level one. *)
+let evaluation_order () =
+  let basis = parse_exn "structure B = struct val z = 0 end" in
+  let program =
+    parse_exn
+      "val a = B.z structure S = struct val b = 2 local val c = 3 in fun d () \
+       = c end structure T = struct val e = let val inner = 1 in inner end \
+       end end and U = struct val f = 6 end structure V = S val g = V.T.e"
+  in
+  match Infer.program ~basis program with
+  | Error error -> Alcotest.fail (Type_error.describe error)
+  | Ok typed ->
+      Alcotest.(check (list string))
+        "order"
+        [ "z"; "a"; "b"; "c"; "d"; "e"; "f"; "g" ]
+        (List.concat_map value_names typed)
+
+(* [open] charges the size of the structure it opens to the work bound,
+   so opening a large structure many times stops with a diagnostic
+   instead of exhausting memory. *)
+let open_bound () =
+  let names =
+    String.concat " " (List.init 2_000 (Printf.sprintf "val x%d = 0"))
+  in
+  let opens = String.concat " " (List.init 10_001 (fun _ -> "open A")) in
+  let text = "structure A = struct " ^ names ^ " end " ^ opens in
+  Alcotest.(check string)
+    "refused"
+    "line 1, column 96886: the types of this program take more than \
+     20000000 steps to check: a type grows too large"
+    (error_of text)
+
+(* The program sees what the Basis declares, and may shadow it. *)
+let basis_scope () =
+  let basis =
+    parse_exn
+      "structure Option = struct fun isSome x = case x of SOME _ => true | \
+       NONE => false end"
+  in
+  let program =
+    parse_exn
+      "val a = Option.isSome (SOME 1) structure Option = struct val isSome = \
+       0 end val b = Option.isSome"
+  in
+  match Infer.program ~basis program with
+  | Error error -> Alcotest.fail (Type_error.describe error)
+  | Ok typed ->
+      Alcotest.(check (list string))
+        "types"
+        [ "'a option -> bool"; "bool"; "int"; "int" ]
+        (List.concat_map binder_types typed)
+
 let () =
   Alcotest.run
     "typing"
     [ ("types", List.map type_test type_cases);
+      ( "structures",
+        List.map type_test structure_cases
+        @ List.map error_test structure_error_cases
+        @ [ Alcotest.test_case "@ ignores a user List" `Quick
+              append_ignores_user_list;
+            Alcotest.test_case "evaluation order" `Quick evaluation_order;
+            Alcotest.test_case "basis scope" `Quick basis_scope;
+            Alcotest.test_case "open bound" `Quick open_bound ] );
       ("errors", List.map error_test error_cases);
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;

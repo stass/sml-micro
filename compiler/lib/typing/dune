@@ -1,6 +1,6 @@
 ; Typing (design 4 "Static and dynamic rules", design 8 step 2): the type
 ; representation (Types), value binders (Value_var), constructors
-; (Constructor), the typed tree (Typed_tree), the value environment (Env)
+; (Constructor), the typed tree (Typed_tree), the environment (Env)
 ; and its initial contents (Initial), the rule for `=` (Equality), type
 ; errors (Type_error), the inference walk and its entry point (Infer), the
 ; exhaustiveness and redundancy of matches (Match_check), and the

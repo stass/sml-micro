@@ -20,6 +20,7 @@ let builtin_refusal : Types.builtin -> refused = function
   | Float _ -> On_float
   | String -> On_text
   | List -> On_list
+  | Option | Result -> On_datatype
   | Ref -> On_ref
   | Integer _ | Bool | Char -> admitted_here ()
 

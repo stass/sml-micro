@@ -100,5 +100,20 @@ fun isSeparator c = c = #" " orelse c = #"\t" orelse c = #"\044"
 and count xs = List.length (xs @ys)
 |}
 
+let structures =
+  {|(* Structures, qualified names and `open`. *)
+structure Queue = struct
+  datatype 'a t = Queue of 'a list * 'a list
+  val empty = Queue ([], []);
+  structure Inner = struct val depth = 1 end
+end
+and Alias = List
+structure Q = Queue
+open Queue Q.Inner
+val q : int Queue.t = Q.empty
+val n = let open Q in Inner.depth end
+|}
+
 let programs =
-  [ counter; lists; datatypes; expressions; declarations; annotations ]
+  [ counter; lists; datatypes; expressions; declarations; annotations;
+    structures ]

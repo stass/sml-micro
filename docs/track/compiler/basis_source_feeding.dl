@@ -1,0 +1,32 @@
+item(id: :basis_source_feeding, title: "How the Basis source enters a build, and what `@` and its peers resolve to then", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by M3.5. Design 8 says a build compiles "the app's modules plus the parts of the Basis
+    it uses" and evaluates every top-level `val` of the closed program in one order "derived
+    from the module graph and the source order", but not how the Basis's SMLMicro source reaches
+    typing. Options: (a) the Basis's declarations are the first top-level declarations of the
+    closed program, elaborated in the environment the compiler declares (`Initial`: built-in
+    types, `bool`, `list`, `option`, `result` and their constructors), with the program
+    elaborated in the environment they leave, one typed tree, Basis first; (b) the Basis is
+    compiled once into a saved initial environment plus a typed tree that each build loads,
+    which adds a serialized format; (c) a hand-written OCaml initial environment for every
+    Basis function, which writes each type twice. M3.5 implements (a): `Infer.program ~basis`
+    elaborates the Basis's declarations first, the typed program lists the Basis's top-level
+    declarations before the program's (the order build-time evaluation follows), and a
+    program's own `structure List` shadows the Basis's. Once decided, design 8 "Order" should
+    say it in one sentence: the Basis's declarations are the first items of the closed
+    program.
+
+    Left for M3.7, which writes the Basis source: (1) where the compiler gets the text (built
+    into `smlmc` from `basis/`, or read beside it) and that `basis` becomes required, not
+    defaulting to none; (2) a span carries no source file, so a diagnostic in Basis source
+    cannot say which file; (3) `@`, `^`, `o`, `before` and `:=` still take their types from
+    `Initial.basis_function_scheme` and reach the typed tree as `Basis_function` by name; once
+    the Basis declares `List.append` and the others, each should resolve to the Basis's own
+    binder, looked up in the environment the Basis leaves (never the program's), and the
+    table in `Initial` goes, so the Basis declaration is the one source of each type
+    (design 4, "What each operator means"). (4) `Eval.program` reports every top-level binding of the typed
+    program, so with a Basis it reports the Basis's bindings too; whether a report or test
+    shows them is M3.7's call.
+    """).
+}

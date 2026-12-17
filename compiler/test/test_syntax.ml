@@ -112,7 +112,7 @@ let span_text ({ start; stop } : Span.t) =
 let only_val_binding (d : Ast.dec) =
   match d.desc with
   | Val { bindings = [ binding ]; tyvars = _; recursive = _ } -> binding
-  | Val _ | Fun _ | Type _ | Datatype _ | Local _ ->
+  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Structure _ | Open _ ->
       Alcotest.fail "not one val binding"
 
 let check_span name expected (span : Span.t) =
@@ -140,7 +140,7 @@ let annotation_spans_test () =
        | Fun { annotations = [ first; second ]; tyvars = _; functions = _ } ->
            check_span "first annotation" "2:1-2:8" first.span;
            check_span "second annotation" "2:10-2:18" second.span
-       | Fun _ | Val _ | Type _ | Datatype _ | Local _ ->
+       | Fun _ | Val _ | Type _ | Datatype _ | Local _ | Structure _ | Open _ ->
            Alcotest.fail "not a fun with two annotations");
       check_span "plain dec" "3:1-3:12" plain.span
   | _ -> Alcotest.fail "not three declarations"
@@ -237,9 +237,12 @@ let error_cases =
     ( "val v = #[1, 2]",
       "line 1, column 9: `#[` is not SMLMicro 0.1 syntax: write `vector \
        [e1, ..., en]`" );
-    ( "structure S = struct end",
-      "line 1, column 1: this compiler does not read structures and \
-       signatures" );
+    ( "signature S = sig end",
+      "line 1, column 1: this compiler does not read signatures: declare \
+       the structure without one, as `structure S = struct ... end`" );
+    ( "structure S :> T = struct end",
+      "line 1, column 13: this compiler does not read signatures: declare \
+       the structure without one, as `structure S = struct ... end`" );
     ( "val y = x << 2",
       "line 1, column 11: `<<` and `>>` delimit bit syntax, which this \
        compiler does not read; shifts are named functions" );

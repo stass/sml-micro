@@ -154,7 +154,12 @@ let scalar ty =
       Integer_scalar integer
   | Constructed { tycon = Builtin Char; _ } -> Char_scalar
   | Constructed { tycon = Builtin (Float _); _ } -> Float_scalar
-  | Constructed { tycon = Builtin (Bool | String | List | Ref) | Datatype _; _ }
+  | Constructed
+      {
+        tycon =
+          Builtin (Bool | String | List | Option | Result | Ref) | Datatype _;
+        _;
+      }
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Not_ordered
 
@@ -558,7 +563,7 @@ and declaration depth env (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> value_bindings depth env bindings
   | Fun { functions; _ } -> group_scope functions env
-  | Datatype _ | Abbreviation -> env
+  | Datatype _ | Abbreviation | Open -> env
   | Local { hidden; visible } ->
       declarations depth (declarations depth env hidden) visible
 
@@ -586,7 +591,7 @@ let rec visible_binders (dec : Typed_tree.dec) =
         bindings
   | Fun { functions; _ } ->
       List.map (fun (f : Typed_tree.function_binding) -> f.var) functions
-  | Datatype _ | Abbreviation -> []
+  | Datatype _ | Abbreviation | Open -> []
   | Local { visible; _ } -> List.concat_map visible_binders visible
 
 let visible_bindings scope dec =

@@ -199,7 +199,9 @@ let refused_form_text : Grammar_refusal.t -> string = function
       "SMLMicro has no bare top-level expression: write `val _ = e`"
 
 let unsupported_text : Lexer.unsupported -> string = function
-  | Modules -> "this compiler does not read structures and signatures"
+  | Signatures ->
+      "this compiler does not read signatures: declare the structure \
+       without one, as `structure S = struct ... end`"
   | Bit_syntax ->
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"

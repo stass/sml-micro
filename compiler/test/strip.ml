@@ -100,6 +100,18 @@ and dec (d : Ast.dec) : Ast.dec =
              withtypes = List.map type_binding withtypes }
      | Local { hidden; visible } ->
          Local { hidden = List.map dec hidden; visible = List.map dec visible }
+     | Structure bindings ->
+         Structure
+           (List.map
+              (fun (b : Ast.structure_binding Ast.node) ->
+                node
+                  { b.desc with
+                    structure_body =
+                      (match b.desc.structure_body with
+                       | Struct decs -> Struct (List.map dec decs)
+                       | Alias _ as alias -> alias) })
+              bindings)
+     | Open paths -> Open (List.map (fun (p : _ Ast.node) -> node p.desc) paths)
       : Ast.dec_desc)
 
 and val_binding ({ pattern; definition } : Ast.val_binding) : Ast.val_binding

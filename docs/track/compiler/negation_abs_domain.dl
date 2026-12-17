@@ -10,6 +10,7 @@ item(id: :negation_abs_domain, title: "Which types `~` and `abs` are overloaded 
 
     M3.3 left `~` and `abs` out of the initial environment: they need this answer and a
     typed-tree form for an overloaded name that is not infix (an `Operation` is an infix
-    operator's); `0 - x` serves meanwhile. They land with M3.5's initial basis.
+    operator's); `0 - x` serves meanwhile. M3.5's initial basis left them out for the same two
+    reasons; they land once design 4 answers the domain question.
     """).
 }

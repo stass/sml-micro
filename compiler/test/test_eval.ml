@@ -50,6 +50,12 @@ let at ~line ~column ~declaration why =
 
 let constructs =
   [ ("val x = 1 + 2", [ "x = 3" ]);
+    (* A structure's body runs where it stands; qualified names, an alias
+       and `open` name the same binders. *)
+    ( "structure A = struct val x = 1 structure B = struct val y = x + 1 end \
+       end structure C = A val z = C.B.y + A.x val w = let open A in SOME x \
+       end",
+      [ "x = 1"; "y = 2"; "z = 3"; "w = SOME 1" ] );
     ("val u = ()", [ "u = ()" ]);
     ( "val p = (1, true, #\"c\", \"s\")",
       [ "p = (1, true, #\"c\", \"s\")" ] );

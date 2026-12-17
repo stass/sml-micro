@@ -23,7 +23,6 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
-  | Qualified_names
   | Real_literals
 
 type problem =
@@ -61,6 +60,10 @@ type problem =
   | Unbound_type_variable
   | Duplicate_type_parameter
   | Duplicate_type_name
+  | Unbound_structure
+  | Qualified_variable
+  | Duplicate_structure_name
+  | Nested_structure
   | Duplicate_constructor
   | Initial_constructor_rebound
   | Duplicate_label
@@ -90,7 +93,6 @@ let role_text = function
 let unsupported_text = function
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
-  | Qualified_names -> "qualified names, which need structures"
   | Real_literals -> "float literals"
 
 let bound_text : Types.bound -> string = function
@@ -200,7 +202,7 @@ type number = Integer_number | Float_number | Not_a_number
 let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
-  | Bool | Char | String | List | Ref -> Not_a_number
+  | Bool | Char | String | List | Option | Result | Ref -> Not_a_number
 
 let number_of ty =
   match Types.view ty with
@@ -329,10 +331,19 @@ let problem_text ~here = function
   | Duplicate_type_parameter ->
       "this declaration names a type parameter twice"
   | Duplicate_type_name -> "this type name is bound twice in one declaration"
+  | Unbound_structure -> "this structure name is not bound"
+  | Qualified_variable ->
+      "a qualified name in a pattern must name a constructor: a pattern \
+       binds a variable only by a name without a structure"
+  | Duplicate_structure_name ->
+      "this structure name is bound twice in one declaration"
+  | Nested_structure ->
+      "a structure is declared only among the declarations of a program or \
+       of a structure, not inside `let` or `local`"
   | Duplicate_constructor ->
       "this constructor name is bound twice in one declaration"
   | Initial_constructor_rebound ->
-      "a datatype cannot declare a constructor of the initial environment \
+      "a datatype cannot declare a constructor of `bool` or `list` \
        again"
   | Duplicate_label -> "this label appears twice in one record"
   | Record_unknown selector ->

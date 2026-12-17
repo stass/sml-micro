@@ -1,10 +1,14 @@
-(** Env: the environment, what each value name and each type name in scope
-    means.  The two are separate name spaces, as in SML: a type and a value
-    may have one name. *)
+(** Env: the environment, what each value name, type name and structure
+    name in scope means.  The three are separate name spaces, as in SML: a
+    value, a type and a structure may have one name.  A structure means the
+    environment its body made, what its declarations bound and nothing of
+    the scope around it. *)
 
 type entry =
   | Value of { var : Value_var.t; scheme : Types.scheme }
   | Constructor of { con : Constructor.t; scheme : Types.scheme }
+
+type t
 
 (** One name a declaration or pattern binds.  A type name's [definition]
     quantifies its parameters, in order, over the type it stands for
@@ -13,8 +17,10 @@ type entry =
 type binding =
   | Value_name of { name : string; entry : entry }
   | Type_name of { name : string; definition : Types.scheme }
-
-type t
+  | Structure_name of { name : string; structure : t }
+  | Opened of t
+      (** every name a structure binds, as [open] adds them, each
+          shadowing a binding of its name in its name space *)
 
 val empty : t
 
@@ -26,6 +32,15 @@ val find : t -> string -> entry option
     [env], if it is bound. *)
 val find_type : t -> string -> Types.scheme option
 
+(** [find_structure env path] is the structure [path] names in [env], if
+    each name along it is bound: [["A"; "B"]] is the structure [B] that
+    [A] declares.  The empty path names [env] itself. *)
+val find_structure : t -> string list -> t option
+
 (** [extend env bindings] is [env] with [bindings] added in order, each
     shadowing an earlier binding of its name in its name space. *)
 val extend : t -> binding list -> t
+
+(** [size env] is how many names [env] binds, in all three name spaces:
+    the work of opening it. *)
+val size : t -> int

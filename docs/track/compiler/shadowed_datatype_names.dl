@@ -11,6 +11,9 @@ item(id: :shadowed_datatype_names, title: "Show a datatype that is shadowed or o
     points. The same holds for a constructor the match check prints in the example of a
     non-exhaustive match: `datatype t = A | B fun f (x : t) = let datatype u = A | C in case x
     of B => 0 end` gives "no rule matches A", where `A` names `u`'s constructor, so the rule
-    the example suggests cannot be written there.
+    the example suggests cannot be written there. Structures make this the common case: SML
+    style names each structure's main type `t`, so `(A.C : B.t)` with `datatype t = C` in each
+    of `A` and `B` gives "expected t, found t"; the qualified path where the datatype was
+    declared would tell them apart.
     """).
 }

@@ -48,11 +48,13 @@ M0 in progress (repo + skeletons). Today:
   contents, abstract: valid UTF-8 / one byte; only text out =
   `escaped`/`escaped_character`, printable ASCII; raw print won't
   compile, `test/negative/print_*_literal.ml`), `Ast` (type-only
-  `ast.mli`: SML core w/o exceptions, every node `{desc; span}`; `Fun`
-  keeps its annotations; no name spells an infix identifier: `op +` =
+  `ast.mli`: SML core w/o exceptions + structures w/o signatures
+  (`Structure`: `Struct` body or `Alias` path; `Open`), every node
+  `{desc; span}`; `Fun` keeps its annotations; no name spells an infix identifier: `op +` =
   `Operator`, `op :: p` = `Pat_op_con`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
-  qualified name ending in an infix identifier among them;
+  qualified name ending in an infix identifier among them; signature
+  words + `:>` unsupported (M6.4);
   `*_types.mli` hold answer types; `@` + word = annotation only if the
   word names one, else the rule gives the word back and answers append),
   `Parser` (`parser.mly`, Menhir
@@ -102,21 +104,36 @@ M0 in progress (repo + skeletons). Today:
   closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
   definition, `apply` expands it), `Value_var` (binder identity + span),
-  `Constructor` (datatype + index; initial `bool`, `list`; `of_datatype`
-  = a declared datatype's, which `Types.constructors` carries),
-  `Typed_tree` (type-only: every node `{desc; ty; span}`; infix =
+  `Constructor` (datatype + index; `of_builtin` = the one list of the
+  initial datatypes' constructors (bool list option result);
+  `of_datatype` = a declared datatype's, which `Types.constructors`
+  carries; `redeclarable` = allow-list of what a `datatype` may declare
+  again),
+  `Typed_tree` (type-only: every node `{desc; ty; span}`; `program` =
+  every top-level dec in build-time evaluation order, Basis first; a
+  structure leaves no node, its body's decs stand in its place (alias:
+  none); `Open` carries nothing; infix =
   operator applied to pair; `Operation of Infix.operation`,
   `Basis_function`; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
   `fn r => #lab r`); `Pat_record` of a `...` pattern lists some fields; an
   annotation leaves no node; decs keep `generalized` vars, the only vars
   left in the tree; `Datatype` keeps constructors + schemes for M3.4),
-  `Env` (value + type name spaces; `Value_name`/`Type_name` bindings),
-  `Initial` (minimal env: integer + float types incl. aliases word byte
-  i32 f64, bool char string list ref unit, false true nil ::, types of
-  the Basis functions operators name; M3.5's Basis replaces it; no `~`,
-  `abs` yet: `negation_abs_domain`), `Equality` (names why `=` refuses
-  a type; Types decides), `Type_error` (problems +
-  text; never source text), `Infer` (entry `program`; one exception;
+  `Env` (value, type + structure name spaces; a structure = the env its
+  body made; `find_structure` walks a path; `Opened` binding = what
+  `open` adds, merged map by map; `size` = its cost), `Initial` (what the compiler declares: integer + float types
+  incl. aliases word byte i32 f64, char string unit ref, datatypes bool
+  list option result as `Builtin` w/ false true nil :: NONE SOME Ok Err,
+  types of the Basis functions operators name; no `~`, `abs` yet:
+  `negation_abs_domain`; a datatype may redeclare option/result
+  constructors, not bool/list's), `Equality`
+  (names why `=` refuses a type; Types decides), `Type_error` (problems +
+  text; never source text), `Infer` (entry `program ?basis`: Basis decs
+  elaborated first, program in the env they leave
+  (`basis_source_feeding`); `infer_item` = an item of a program's or
+  structure's dec sequence, each closed alone by `infer_top_dec`; a
+  `structure` inside `let`/`local` refused (`structure_in_local`);
+  qualified names via `qualifying`; `open_structure` charges the
+  structure's size to the work bound (`Types.charge`); one exception;
   `new_binder` = the one way a value name gets a binder, refuses
   constructor names; `elaborate` = type expressions (abbreviation scope
   = names bound before, so no cycle); `infer_datatype` declares a group's

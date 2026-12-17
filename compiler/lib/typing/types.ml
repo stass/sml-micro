@@ -77,6 +77,8 @@ type builtin =
   | Char
   | String
   | List
+  | Option
+  | Result
   | Ref
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
@@ -222,7 +224,9 @@ let builtin_rank = function
   | Char -> 11
   | String -> 12
   | List -> 13
-  | Ref -> 14
+  | Option -> 14
+  | Result -> 15
+  | Ref -> 16
 
 let same_tycon a b =
   match (a, b) with
@@ -232,7 +236,8 @@ let same_tycon a b =
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
-  | Builtin (List | Ref) -> 1
+  | Builtin (List | Option | Ref) -> 1
+  | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
 
 let integer_name = function
@@ -253,6 +258,8 @@ let tycon_name = function
   | Builtin Char -> "char"
   | Builtin String -> "string"
   | Builtin List -> "list"
+  | Builtin Option -> "option"
+  | Builtin Result -> "result"
   | Builtin Ref -> "ref"
   | Datatype datatype -> datatype.name
 
@@ -453,6 +460,11 @@ let bounded walk =
       Stopped (Clash | Cycle | Fixed_clash _ | Refused _ | Disjoint _) ->
       Internal_error.unlocated "unification stop outside unify"
 
+let charge cx steps =
+  bounded (fun () ->
+      if steps > cx.steps_left then raise (Stopped (Bound Too_much_work));
+      cx.steps_left <- cx.steps_left - steps)
+
 (* Overloads *)
 
 (* The families of types an overload may stand for: [Enumerated] is
@@ -538,7 +550,7 @@ let builtin_family = function
   | Float _ -> Some Floating
   | Char -> Some Character
   | Bool -> Some Enumerated
-  | String | List | Ref -> None
+  | String | List | Option | Result | Ref -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =

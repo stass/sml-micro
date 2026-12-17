@@ -67,7 +67,10 @@ let reserved_words =
     ("of", Keyword Parser.OF);
     ("op", Keyword Parser.OP);
     ("orelse", Keyword Parser.ORELSE);
+    ("open", Keyword Parser.OPEN);
     ("rec", Keyword Parser.REC);
+    ("struct", Keyword Parser.STRUCT);
+    ("structure", Keyword Parser.STRUCTURE);
     ("then", Keyword Parser.THEN);
     ("type", Keyword Parser.TYPE);
     ("val", Keyword Parser.VAL);
@@ -84,13 +87,10 @@ let reserved_words =
     ("functor", Refused_word Lexer_types.Functors);
     ("sharing", Refused_word Lexer_types.Functors);
     ("eqtype", Refused_word Lexer_types.Equality_types);
-    ("structure", Unsupported_word Lexer_types.Modules);
-    ("signature", Unsupported_word Lexer_types.Modules);
-    ("struct", Unsupported_word Lexer_types.Modules);
-    ("sig", Unsupported_word Lexer_types.Modules);
-    ("open", Unsupported_word Lexer_types.Modules);
-    ("include", Unsupported_word Lexer_types.Modules);
-    ("where", Unsupported_word Lexer_types.Modules) ]
+    ("signature", Unsupported_word Lexer_types.Signatures);
+    ("sig", Unsupported_word Lexer_types.Signatures);
+    ("include", Unsupported_word Lexer_types.Signatures);
+    ("where", Unsupported_word Lexer_types.Signatures) ]
 
 (* Runs of symbolic characters that are reserved, other than infix
    identifiers. *)
@@ -100,7 +100,7 @@ let reserved_symbols =
     ("=>", Keyword Parser.DARROW);
     ("->", Keyword Parser.ARROW);
     ("#", Keyword Parser.HASH);
-    (":>", Unsupported_word Lexer_types.Modules);
+    (":>", Unsupported_word Lexer_types.Signatures);
     ("<<", Unsupported_word Lexer_types.Bit_syntax);
     (">>", Unsupported_word Lexer_types.Bit_syntax) ]
 
@@ -300,7 +300,8 @@ let token_kind (token : Parser.token) : token_kind =
   | UNDERSCORE -> quoted "_"
   | EOF -> "the end of the text"
   | AND | ANDALSO | AS | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
-  | IN | LET | LOCAL | OF | OP | ORELSE | REC | THEN | TYPE | VAL | WHILE
+  | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | STRUCT | STRUCTURE
+  | THEN | TYPE | VAL | WHILE
   | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
       reserved_spelling token
 

@@ -32,7 +32,10 @@ let rec shape_of_type ty =
       Function_shape
         { domain = shape_of_type domain; range = shape_of_type range }
   | Constructed
-      { tycon = Builtin (Float _ | Char | String | List | Ref); args = _ }
+      {
+        tycon = Builtin (Float _ | Char | String | List | Option | Result | Ref);
+        args = _;
+      }
   | Variable _ | Record _ ->
       Other_shape (describe_one ty)
 
@@ -64,7 +67,7 @@ let binder_types (dec : Typed_tree.dec) =
       List.map
         (fun (f : Typed_tree.function_binding) -> f.function_ty)
         functions
-  | Datatype _ | Abbreviation | Local _ -> []
+  | Datatype _ | Abbreviation | Local _ | Open -> []
 
 let print (generated : Program_gen.t) = Pretty.program generated.program
 

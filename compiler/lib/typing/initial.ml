@@ -1,8 +1,7 @@
-(* Initial: the minimal initial environment.  No operation changes a
-   generic variable, so these schemes are constants every inference
-   shares.  Entry points:
-   [environment], [constructor_scheme], [basis_function_scheme].  Callers:
-   Infer. *)
+(* Initial: the initial environment, what the compiler itself declares.
+   No operation changes a generic variable, so these schemes are constants
+   every inference shares.  Entry points: [environment],
+   [constructor_scheme], [basis_function_scheme].  Callers: Infer. *)
 
 let int = Types.constructed (Builtin (Integer I32)) []
 
@@ -16,6 +15,10 @@ let unit = Types.tuple []
 
 let list element = Types.constructed (Builtin List) [ element ]
 
+let option content = Types.constructed (Builtin Option) [ content ]
+
+let result ok err = Types.constructed (Builtin Result) [ ok; err ]
+
 let reference content = Types.constructed (Builtin Ref) [ content ]
 
 let pair first second = Types.tuple [ first; second ]
@@ -26,18 +29,38 @@ let one_variable build = function
   | [ a ] -> build a
   | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
 
+let two_variables build = function
+  | [ a; b ] -> build a b
+  | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
+
 let three_variables build = function
   | [ a; b; c ] -> build a b c
   | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
 
+(* A constructor's scheme: a nullary one is its type, one with an
+   argument a function from the argument to its type. *)
 let constructor_scheme (con : Constructor.t) =
+  let scheme ~arity ~argument ~result =
+    Types.generic_scheme ~arity (fun parameters ->
+        let result = result parameters in
+        if con.has_argument then arrow (argument parameters) result
+        else result)
+  in
   match con.tycon with
   | Builtin Bool -> Types.monomorphic bool
   | Builtin List ->
-      if con.has_argument then
-        Types.generic_scheme ~arity:1
-          (one_variable (fun a -> arrow (pair a (list a)) (list a)))
-      else Types.generic_scheme ~arity:1 (one_variable list)
+      scheme ~arity:1
+        ~argument:(one_variable (fun a -> pair a (list a)))
+        ~result:(one_variable list)
+  | Builtin Option ->
+      scheme ~arity:1 ~argument:(one_variable Fun.id)
+        ~result:(one_variable option)
+  | Builtin Result ->
+      let carried ok err =
+        if Constructor.equal con Constructor.ok then ok else err
+      in
+      scheme ~arity:2 ~argument:(two_variables carried)
+        ~result:(two_variables result)
   | Builtin (Integer _ | Float _ | Char | String | Ref) | Datatype _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
@@ -68,6 +91,10 @@ let integer_names : (string * Types.integer) list =
 let float_names : (string * Types.float_format) list =
   [ ("real", F64); ("f64", F64); ("f32", F32) ]
 
+(* The datatypes the compiler declares, by name. *)
+let datatype_names : (string * Types.builtin) list =
+  [ ("bool", Bool); ("list", List); ("option", Option); ("result", Result) ]
+
 let environment =
   let constructor (con : Constructor.t) =
     Env.Value_name
@@ -76,20 +103,30 @@ let environment =
         entry = Constructor { con; scheme = constructor_scheme con };
       }
   in
+  (* [::] is bound to no name: the operator always means it. *)
+  let named (con : Constructor.t) =
+    not (Constructor.equal con Constructor.cons)
+  in
   Env.extend
     Env.empty
-    (List.map constructor
-       [ Constructor.bool_false; Constructor.bool_true; Constructor.nil ]
+    (List.map
+       (fun (name, builtin) -> builtin_type name builtin)
+       datatype_names
+    @ List.map
+        constructor
+        (List.filter
+           named
+           (List.concat_map
+              (fun (_, builtin) -> Constructor.of_builtin builtin)
+              datatype_names))
     @ List.map
         (fun (name, integer) -> builtin_type name (Integer integer))
         integer_names
     @ List.map
         (fun (name, format) -> builtin_type name (Float format))
         float_names
-    @ [ builtin_type "bool" Bool;
-        builtin_type "char" Char;
+    @ [ builtin_type "char" Char;
         builtin_type "string" String;
-        builtin_type "list" List;
         builtin_type "ref" Ref;
         Env.Type_name
           { name = "unit"; definition = Types.monomorphic unit } ])

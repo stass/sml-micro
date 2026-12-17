@@ -140,6 +140,24 @@ and dec_desc =
       withtypes : type_binding node list;
     }
   | Local of { hidden : dec list; visible : dec list }
+  | Structure of structure_binding node list
+      (** [structure A = ... and B = ...]: each body sees the environment
+          before the declaration *)
+  | Open of structure_path node list  (** [open A B.C], one or more *)
+
+(** A structure name, possibly qualified: [A.B] is [["A"; "B"]], never
+    empty. *)
+and structure_path = string list
+
+and structure_binding = {
+  structure_name : string;
+  structure_body : structure_expression;
+}
+
+and structure_expression =
+  | Struct of dec list  (** [struct ... end] *)
+  | Alias of structure_path
+      (** [structure L = List]: another name for a structure *)
 
 and val_binding = { pattern : pat; definition : exp }
 

@@ -155,7 +155,12 @@ let literal_domain cx ty =
   | Constructed { tycon = Builtin Char; _ } -> Finite 256
   | Constructed { tycon = Builtin (Integer integer); _ } -> integer_domain integer
   | Constructed { tycon = Builtin String; _ } -> Unbounded
-  | Constructed { tycon = Builtin (Float _ | Bool | List | Ref) | Datatype _; _ }
+  | Constructed
+      {
+        tycon =
+          Builtin (Float _ | Bool | List | Option | Result | Ref) | Datatype _;
+        _;
+      }
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Internal_error.at cx.span "a literal pattern of a type without literals"
 
@@ -634,7 +639,7 @@ and check_dec state (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> List.iter (check_val_binding state) bindings
   | Fun { functions; _ } -> List.iter (check_function state) functions
-  | Datatype _ | Abbreviation -> ()
+  | Datatype _ | Abbreviation | Open -> ()
   | Local { hidden; visible } -> List.iter (check_dec state) (hidden @ visible)
 
 (* A [val] pattern must match every value of its definition. *)

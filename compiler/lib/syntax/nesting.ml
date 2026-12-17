@@ -119,6 +119,14 @@ and dec cx depth (d : Ast.dec) =
   | Local { hidden; visible } ->
       List.iter inner hidden;
       List.iter inner visible
+  | Structure bindings ->
+      List.iter
+        (fun (binding : Ast.structure_binding Ast.node) ->
+          match binding.desc.structure_body with
+          | Struct decs -> List.iter inner decs
+          | Alias _ -> ())
+        bindings
+  | Open _ -> ()
 
 and val_binding cx depth ({ pattern; definition } : Ast.val_binding) =
   pat cx depth pattern;

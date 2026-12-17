@@ -95,6 +95,9 @@ and dec_desc =
       (** a [type] declaration: elaboration expanded each use of its
           names, so nothing after typing reads it *)
   | Local of { hidden : dec list; visible : dec list }
+  | Open
+      (** [open A]: typing resolved each name it brought into scope, so
+          nothing after typing reads it *)
 
 and datatype_declaration = {
   datatype : Types.datatype;
@@ -118,4 +121,12 @@ and function_binding = {
 
 and clause = { params : pat list; clause_body : exp }
 
+(** Every top-level declaration (design 4) of the closed program, in the
+    order build-time evaluation runs them (design 8, "Order"): the
+    Basis's, then the program's, each in source order.  A structure
+    leaves no node: typing resolved every name it declares to its binder,
+    constructor or type, so its body's declarations stand where it stood,
+    and a structure that names another, [structure L = List], adds none.
+    A [local] is one top-level declaration, its hidden part run before its
+    visible part. *)
 type program = dec list

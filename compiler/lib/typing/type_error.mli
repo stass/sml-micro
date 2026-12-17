@@ -28,7 +28,6 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
-  | Qualified_names
   | Real_literals  (** float literals *)
 
 type problem =
@@ -86,6 +85,16 @@ type problem =
       (** a type variable that is no parameter of its declaration *)
   | Duplicate_type_parameter
   | Duplicate_type_name  (** a type name bound twice in one declaration *)
+  | Unbound_structure
+      (** a structure path, or the qualifier of a name, names no
+          structure in scope *)
+  | Qualified_variable
+      (** a qualified name in a pattern that names no constructor *)
+  | Duplicate_structure_name
+      (** a structure name bound twice in one declaration *)
+  | Nested_structure
+      (** a [structure] declaration inside [let] or [local], which may
+          hold only core declarations *)
   | Duplicate_constructor
       (** a constructor name bound twice in one declaration *)
   | Initial_constructor_rebound

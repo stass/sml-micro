@@ -82,7 +82,7 @@ let binder loc = function
 %token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
-%token OP ORELSE REC THEN TYPE VAL WHILE WITHTYPE
+%token OP OPEN ORELSE REC STRUCT STRUCTURE THEN TYPE VAL WHILE WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
 %token COMMA COLON SEMICOLON DOTS UNDERSCORE BAR ARROW DARROW HASH
 %token EOF
@@ -358,6 +358,23 @@ dec:
       { node $loc (Ast.Datatype { datatypes; withtypes }) }
   | LOCAL hidden = decs IN visible = decs END
       { node $loc (Ast.Local { hidden; visible }) }
+  | STRUCTURE bindings = separated_nonempty_list(AND, structure_binding)
+      { node $loc (Ast.Structure bindings) }
+  | OPEN paths = nonempty_list(structure_path)
+      { node $loc (Ast.Open paths) }
+
+structure_binding:
+  | structure_name = ALNUM EQUALS body = structure_expression
+      { node $loc { Ast.structure_name; structure_body = body } }
+
+structure_expression:
+  | STRUCT decs = decs END { Ast.Struct decs }
+  | path = structure_path { Ast.Alias path.desc }
+
+(* A structure name, plain or qualified: `A.B` is one LONG_ALNUM token. *)
+structure_path:
+  | name = ALNUM { node $loc [ name ] }
+  | name = LONG_ALNUM { node $loc (name.qualifiers @ [ name.name ]) }
 
 (* An annotation marks the `fun` it stands before.  Anywhere else the
    grammar has no place for it, and Parse reports it as misplaced. *)

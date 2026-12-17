@@ -1,7 +1,7 @@
 (* Constructor: datatype constructors, identified by datatype and position.
-   Entry points: the initial constructors, [of_datatype], [sibling],
-   [equal].  Callers: Initial, Infer, and the stages that read the typed
-   tree. *)
+   Entry points: the initial constructors, [of_builtin], [of_datatype],
+   [sibling], [redeclarable], [equal].  Callers: Initial, Infer, and the
+   stages that read the typed tree. *)
 
 type t = {
   tycon : Types.tycon;
@@ -10,16 +10,41 @@ type t = {
   has_argument : bool;
 }
 
-let builtin tycon ~index ~name ~has_argument =
-  { tycon = Types.Builtin tycon; index; name; has_argument }
+(* The constructors of each built-in datatype, in declaration order: the
+   one statement of their names and positions. *)
+let builtin_constructors : Types.builtin -> (string * bool) list = function
+  | Bool -> [ ("false", false); ("true", false) ]
+  | List -> [ ("nil", false); ("::", true) ]
+  | Option -> [ ("NONE", false); ("SOME", true) ]
+  | Result -> [ ("Ok", true); ("Err", true) ]
+  | Integer _ | Float _ | Char | String | Ref -> []
 
-let bool_false = builtin Bool ~index:0 ~name:"false" ~has_argument:false
+let of_builtin builtin =
+  List.mapi
+    (fun index (name, has_argument) ->
+      { tycon = Types.Builtin builtin; index; name; has_argument })
+    (builtin_constructors builtin)
 
-let bool_true = builtin Bool ~index:1 ~name:"true" ~has_argument:false
+let initial builtin index =
+  match List.nth_opt (of_builtin builtin) index with
+  | Some constructor -> constructor
+  | None -> Internal_error.unlocated "no initial constructor at this index"
 
-let nil = builtin List ~index:0 ~name:"nil" ~has_argument:false
+let bool_false = initial Bool 0
 
-let cons = builtin List ~index:1 ~name:"::" ~has_argument:true
+let bool_true = initial Bool 1
+
+let nil = initial List 0
+
+let cons = initial List 1
+
+let none = initial Option 0
+
+let some = initial Option 1
+
+let ok = initial Result 0
+
+let err = initial Result 1
 
 let of_declared datatype index (declared : Types.declared_constructor) =
   {
@@ -34,12 +59,18 @@ let of_datatype datatype =
 
 let sibling constructor index =
   match constructor.tycon with
-  | Builtin Bool -> List.nth_opt [ bool_false; bool_true ] index
-  | Builtin List -> List.nth_opt [ nil; cons ] index
-  | Builtin (Integer _ | Float _ | Char | String | Ref) -> None
+  | Builtin builtin -> List.nth_opt (of_builtin builtin) index
   | Datatype datatype ->
       Option.map
         (of_declared datatype index)
         (Types.constructor_at datatype index)
+
+(* The allow-list: a declared datatype's constructors, and those of
+   [option] and [result], which no typing rule names. *)
+let redeclarable constructor =
+  match constructor.tycon with
+  | Datatype _ | Builtin (Option | Result) -> true
+  | Builtin (Bool | List | Ref | Integer _ | Float _ | Char | String) ->
+      false
 
 let equal a b = Types.same_tycon a.tycon b.tycon && Int.equal a.index b.index
