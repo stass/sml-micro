@@ -8,5 +8,10 @@ item(id: :emission_block_order, title: "Emission writes blocks in SSA order, whi
     whose default block is not next; and a branched constructor case that moves payload words,
     which runs a stub after the blocks and jumps back. Measure with the M4.8 harness, as
     two_address_mov_share and constant_operand_steps do.
+
+    OCaml's bytecode compiler tests a while loop at the bottom, one branch per iteration
+    (bytegen.ml:844-851 of its 5.3.0 tree), and removes a NOT before a branch by inverting it
+    (636-641); see records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62.
     """).
+  idea(name: :bottom_tested_loops, claim: "Where a loop of the corpus ends in a top test and a JMP back, testing at the bottom (one conditional branch per iteration, the entry test hoisted or kept once) removes that JMP from each iteration without lengthening the code; the count of JMP steps per iteration over the loops of the M4 corpus and generator programs under smlm, with and without the layout, settles it", verdict: :untested, evidence: "").
 }

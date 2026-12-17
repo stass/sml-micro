@@ -5,5 +5,12 @@ item(id: :wide_prefix_share, title: "Share of WIDE-prefixed instructions in comp
   body(text: """
     Every operand above slot 15 needs the WIDE prefix, a second code unit. Arguments placed above
     the caller's slots under the window ABI may push more operands past 15.
+    A small hot loop can matter far more than the static share: measure the dynamic share of
+    prefixed steps and the distribution of operands above 15 by source of slot pressure
+    (argument windows, scratch constants, frame placement), and whether placing hot values in
+    narrow slots keeps hot steps narrow without adding MOVs, argument shuffling or frame size.
+    The productive counterpart of OCaml's short access forms is slot allocation
+    (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62); the cost of the WIDE test on
+    every step is decode_after_dispatch.
     """).
 }

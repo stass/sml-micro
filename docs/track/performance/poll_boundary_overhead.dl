@@ -7,5 +7,15 @@ item(id: :poll_boundary_overhead, title: "Leaving and re-entering interpret at e
     (min(timer, 1000) ticks) or BEAM (4000 reductions), and each poll returns from interpret to
     the engine loop. The estimate is 10 to 15% on simple code. The quantum is already an input of
     interpret, so the measurement needs no new mechanism.
+
+    OCaml bytecode lessons (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62):
+    OCaml 5.3.0 polls only at call targets, loop heads (bytegen.ml:847, 860), minor allocations
+    and POPTRAP, delivers asynchronous requests by moving the allocation limit so that one
+    compare serves both, and never leaves the interpreter to poll (interp.c:1015-1030;
+    domain.h:38-52). That does not bound arbitrary untrusted code (a valid image can loop past
+    every poll point) and an in-interpreter stop conflicts with intakes (design 11:7-8), so it is
+    not a model for us; what it shows is the price of the alternative, a return to the engine at
+    every POLL. If the 5% bound is missed, the two cheap options stay a larger POLL (design 11
+    bounds the stop interval by POLL times R) and inlining interpret into the turn.
     """).
 }

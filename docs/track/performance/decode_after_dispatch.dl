@@ -1,0 +1,21 @@
+item(id: :decode_after_dispatch, title: "Every strategy reads the operand fields before it selects the step", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :prefix_in_table, claim: "Fetching only the opcode unit, giving the WIDE prefix its own table entry and letting each step call the one operand reader removes the WIDE test and the A/B extraction from the path of every unprefixed step, and lowers cycles per step on the E8 under each strategy by a margin B1.6 states; the M55 -O2 disassembly of the dispatch sequence of each strategy and cycles per step on the sum-down loop with and without the change settle it", verdict: :untested, evidence: "").
+  idea(name: :decode_cost_per_strategy, claim: "The share of a step's native instructions spent on the WIDE test and field extraction before the step is chosen is the same under switch, computed goto and tail calls, so one change serves all three; counting the instructions from the three disassemblies settles it", verdict: :untested, evidence: "").
+  body(text: """
+    All three strategies run smlm_operands_at (the WIDE test and the A/B extraction) before they
+    select the step (runtime/src/interp.c:182, 228-231; runtime/src/load.h:114-118, 138-146).
+    OCaml fetches operands inside each handler and dispatches on the opcode alone, one indirect
+    jump with no table load (interp.c:65 of its 5.3.0 tree); its instructions mostly carry no
+    operand. The tail strategy additionally decodes again after the step before it chose the
+    next one (dispatch_strategy_per_platform, idea tail_decodes_once); this item asks the same
+    of all three and keeps the instruction set and the image unchanged, so it needs no opcode and
+    no spec row. Obligation: every step still reaches the operand reader through one function, so
+    a prefixed and an unprefixed form stay one logical step (design 9, "Operands and prices").
+    Cost to weigh: a second table entry for WIDE and one more dispatch for every prefixed step,
+    which wide_prefix_share (dynamic share) prices.
+    Source: OCaml bytecode lessons, records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62,
+    from records:reviews/2026-12-17-opus-study-ocaml-bytecode.md@bfb4c2c (lesson 2).
+    """).
+  needs(on: :wide_prefix_share).
+}

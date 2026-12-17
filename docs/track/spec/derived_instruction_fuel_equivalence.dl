@@ -1,0 +1,34 @@
+item(id: :derived_instruction_fuel_equivalence, title: "How design 9's rule on fused and derived steps applies to a fused step", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 9 (Instruction families, around line 513) allows a fused binary instruction only
+    with "the same logical costs, interruption states and fault locations" as the unfused form,
+    and says the same of a derived operation and of a switch on a dense range. Does that rule
+    govern (a) the compiler's choice of an operation, (b) an architectural fused instruction,
+    (c) an internal dispatch optimization? Options: (1) it governs (b) and (c) alike, so a fused
+    opcode keeps both steps' prices and both stop points, and only (c) can meet it; (2) it
+    governs (c) only, and (b) is a new instruction whose price, stop point and reported need the
+    design states, as every instruction's are; (3) it governs (a) and (c), and a fused opcode
+    of (b) is accepted when it is measured against the unfused form and the table states its
+    price. Recommendation: (3) with a stated reading, because a one-fuel run of compare then
+    branch stops after the compare today and an atomic opcode stops before it, which no
+    instruction table can hide, and the table already prices each instruction as a unit.
+    Consult Opus-max and Astra before it goes to the owner as an asks.
+
+    Both OCaml studies raised it (records:reviews/2026-12-17-opus-study-ocaml-bytecode.md@bfb4c2c
+    lesson 3; records:reviews/2026-12-17-gpt-6.3-astra-study-ocaml-bytecode.md@209bf8e 4.5 and
+    section 7; synthesis records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62, 2.3).
+    Decision cases: (1) a quantum with one fuel unit left at a comparison followed by a branch on
+    its result: unfused, the comparison commits, its Boolean is visible in its destination, the
+    process stops at the branch and reports a need of 1; a fused step of price 2 stops before the
+    comparison and reports a different need, and a compiler-proven dead Boolean does not by itself
+    restore the interruption state. (2) A dense switch (switch_jump_table): the table's accounting
+    and stop points need resolving before fewer executed dispatches count as less logical fuel.
+    A paid-run fusion (paid_run_superinstructions) cannot be cut inside the run and so meets the
+    rule by construction; immediate forms (constant_operand_steps) replace two steps by one and
+    meet the question the same way as a fused compare. Until settled, no fused or immediate
+    opcode is added and every dispatch-level saving is reported as dispatches, never as fuel.
+    The design change, when decided, goes to design 9 first, in its own commit, with the spec
+    case showing the difference.
+    """).
+}

@@ -28,5 +28,12 @@ item(id: :block_fuel_charging, title: "Charging fuel per run of plain steps, exa
     block_charge_saves_10_percent is refuted on the E8. Simplicity review at the M1 exit:
     records:reviews/2026-12-16-opus-simplicity-m1.md and
     records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m1.md.
+    OCaml bytecode lessons (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62): the
+    B1.3 measurement also records the distribution of paid-run lengths, the frequency of check
+    points, the interaction with each dispatch strategy, short branch-heavy workloads (so that
+    long regular loops do not hide the check point cost) and the proportion of execution in
+    fully paid runs that paid_run_superinstructions could fuse. The deletion criterion stands.
+    OCaml polls only at call targets, loop heads and allocations, which cannot bound untrusted
+    code, so it offers no alternative to this accounting.
     """).
 }

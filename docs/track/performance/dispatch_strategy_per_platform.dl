@@ -8,7 +8,22 @@ item(id: :dispatch_strategy_per_platform, title: "Each platform's default dispat
        verdict: :untested, evidence: "").
   idea(name: :fastest_on_esp32_s3_and_p4, claim: "On the ESP32-S3 and the ESP32-P4 the fastest offered strategy is settled by bench/ when their ports exist, after 0.1; musttail may not be offered on the S3 (guaranteed_tail_calls_on_later_targets)",
        verdict: :untested, evidence: "").
+  idea(name: :pc_pointer_in_hot_state, claim: "Holding the program counter as a pointer to the instruction in the hot state, and the code index only at write-back, removes the base-plus-index address computation from every fetch and branch and lowers cycles per step on the E8 under at least one strategy; disassembly of the fetch path and B1.6 cycles per step with and without it settle it", verdict: :untested, evidence: "").
+  idea(name: :label_tables_in_tcm, claim: "Placing the computed-goto and tail-call label tables (about 1 KiB each, two tables each under computed goto) in TCM shortens the table load of every dispatch on the E8 against the tables in flash by a margin worth the TCM bytes; B1.6 cycles per step with the tables placed each way settle it", verdict: :untested, evidence: "").
+  idea(name: :bytecode_staged_in_fast_memory, claim: "The same unchanged bytecode staged in fast memory runs faster than read in place from flash by enough to justify the RAM it costs, and so decides whether translated or staged code is worth another look after the cheaper items; B1 cycles per step for each placement settle it", verdict: :untested, evidence: "").
   body(text: """
+    OCaml bytecode lessons (records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62): record
+    for every strategy the native disassembly, measured spills, instruction fetches, duplicate
+    decodes (decode_after_dispatch), indirect-transfer sites and linked size, and on the E8 the
+    core revision and the effective branch prediction configuration (the Arm documents give the
+    r1 core limited static prediction with defaults that differ between r1p0 and r1p1; the E8's
+    were not verified). Arguments for computed goto from desktop processors with many
+    independently predicted indirect branches cannot be assumed on an in-order four-stage core.
+    OCaml's load-time threaded code is rejected for us (design 9, Dispatch strategies,
+    Alternatives considered); its register-resident hot state has the counterpart of
+    hot_state_write_back. The compile-only M55 sizes of interpreter_step_copies (switch 1,642,
+    computed goto 2,118 plus 2,048 table, tail calls 4,836 plus 2,048 bytes) predate the present
+    instruction set and need a fresh report.
     Owner's decision of 2026-12-16 (design section 20, Decisions recorded): three dispatch
     strategies built from one definition of each step, a default per platform chosen by
     measurement and named in the platform's build configuration beside the citation of its
