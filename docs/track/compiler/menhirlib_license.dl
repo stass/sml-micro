@@ -1,9 +1,8 @@
 item(id: :menhirlib_license, title: "MenhirLib is linked into smlmc under LGPL-2 with a static-linking exception", severity: :medium) {
-  tag(name: :question).
-  asks(question: "The parser uses Menhir's table back end (for the incremental interface and an engine that keeps deep nesting off the native stack), which links MenhirLib into the released `smlmc`. MenhirLib's license is the LGPL-2 with a static-linking exception (its LICENSE file in the opam switch, lines 21-36). Is that acceptable for a component of the release? Options: (a) accept, and record license and status in the plan's toolchain table; (b) Menhir's code back end, which links no library, if it proves equally safe on deep input (unchecked); (c) a hand-written parser. Recommendation: (a).").
   body(text: """
     CLAUDE.md: what is linked into the released smlmc must be compatible with BSD-2-Clause, and
     copyleft needs the owner's OK. docs/implementation-plan.md section 2 lists Menhir without a
     license or a status.
     """).
+  closed(as: :done, note: "The owner accepted MenhirLib under the LGPL-2 with a static-linking exception on 16 December 2026; recorded in the plan toolchain table and section 6.").
 }
