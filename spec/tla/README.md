@@ -163,16 +163,38 @@ return disarms atomically.
 `POLL` 3, Q 4); the three cases gate G2 lists use the design's constants (16,
 32, 128).
 
+**Gate and deep.** The rows marked deep run only under `make spec-deep`.
+What makes them large is not one variable or one constant: the
+environment's independent choices between and inside runs (a stop request,
+`smlm_stop`, a host call changing a pending unit, a publication, the clock)
+each multiply the space, and the ghost variables and a bound on the depth
+remove too little. The gate rows split the scenarios instead:
+`Sched_turns`, `Sched_turns_step` and `Sched_scopes_small` keep the two apps
+and drop the stop requests, the host calls, the source and run deadlines;
+`Sched_host` has the stop requests, `smlm_stop`, the host calls and run
+deadlines with one app and no source. What only the deep rows check is
+these together with two apps or with a source, and stops and `smlm_stop`
+beside scopes and halts. The broken configurations all stay in the gate on
+their large scenarios, where they stop at the first violation. Every property is listed by at least one
+gate configuration and fails in at least one gate broken configuration.
+`Sched_progress` checks `AppProgress` and `SourceProgress` together beside a
+scope holder; the gate checks each in `Sched_slots`, `Sched_sources` and the
+grants configurations.
+
 | Config | Contains |
 |---|---|
-| `Sched.cfg` | Two apps, one capped, one source: turns, books, rounds, alternation, grants below and above `MAXSTEP`, run deadlines, stops, host changes of a pending unit, period boundaries |
-| `Sched_step.cfg` | The same in single-step mode |
-| `Sched_scopes.cfg` | Scopes, expiry, the mandatory queue, the alarm, a halting fault and `smlm_stop`, cleanup in the app's turns |
+| `Sched.cfg` (deep) | Two apps, one capped, one source: turns, books, rounds, alternation, grants below and above `MAXSTEP`, run deadlines, stops, host changes of a pending unit, period boundaries |
+| `Sched_step.cfg` (deep) | The same in single-step mode |
+| `Sched_turns.cfg` | `Sched.cfg` without the source, run deadlines, stops and host calls, with grants of 4: turns, books, rounds, a cap, alternation between the apps, period boundaries |
+| `Sched_turns_step.cfg` | The same in single-step mode |
+| `Sched_scopes.cfg` (deep) | Scopes, expiry, the mandatory queue, the alarm, a halting fault and `smlm_stop`, cleanup in the app's turns |
+| `Sched_scopes_small.cfg` | `Sched_scopes.cfg` without run deadlines, stop requests and `smlm_stop`, with grants of 2, a period of 1 and durations of 1 |
+| `Sched_host.cfg` | One app with one process and no source: stop requests, `smlm_stop`, host calls changing the pending unit, run deadlines, grants below and above `MAXSTEP` |
 | `Sched_grants.cfg` | A cap of 16 supplied by grants of 16 while ordinary service takes one fuel of each: the app and the source still progress |
 | `Sched_grants_svccap.cfg` | The same with a service cap of 16 |
 | `Sched_deadline.cfg` | A deadline observed at the end of an exhausted grant of 16, tranches of 6 and 4: marks removed, expiry reclaimed |
 | `Sched_alarm.cfg` | One alarm shared by the run's deadline and a scope opened in the turn, later and earlier; stops from the alarm only |
-| `Sched_progress.cfg` | The liveness properties: a busy capped app beside a scope holder, one source |
+| `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a scope holder, one source |
 | `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
 | `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
 | `Sched_broken_<fault>.cfg` | Twenty-five broken configurations: twenty-two faults selected by the constant `Fault` and a duration of zero, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll) |
@@ -198,7 +220,5 @@ The model checks `AlarmEarliest` inside the calls of a turn.
 **Remaining** (tracker `sched_tla_model`): witness rows for the liveness
 properties, scripted witness configs and exported traces, the pair module
 `SchedPair.tla`, G6's churn and cleanup cases, timers as a source, several
-marks per process, and the review findings the tracker item lists. The
-large safety configurations and `Sched_progress` dominate `make gate`
-(tracker `tla_gate_time`).
+marks per process, and the review findings the tracker item lists.
 
