@@ -26,11 +26,11 @@ item(id: :float_conversion_names, title: "Names of the float conversions design 
     new mechanism. SML's REAL page [L6]: `toInt`, `toLargeInt` and `fromLarge` take
     `IEEEReal.rounding_mode`.
 
-    Design 9's test rows still name conversions to `u32` and `u64` (`~0.75` floored to `u32`,
-    2^64 for `u64`), which the decision reaches only by composing, so the instruction set
-    converts to `i32` and `i64` only (plan M4.12c); and its vector `u64` `0x8000008000000001` to
-    `f32` needs `u64` to `f32`, beside the decided `fromLargeWord : u64 -> real`: spec/isa has
-    both (UL2F, UL2D; spec/isa README finding 34). When design 4's Basis text takes the
-    decision, design 9's test rows follow it.
+    Design 9's test row of conversions to integers follows the decision: `i32` and `i64` in
+    each rounding, and `~0.75` to `u32` through `U32.fromInt` composed with a conversion to
+    `int`; the instruction set converts to `i32` and `i64` only (plan M4.12c). Its vector `u64`
+    `0x8000008000000001` to `f32` needs `u64` to `f32`, beside the decided `fromLargeWord : u64
+    -> real`: spec/isa has both (UL2F, UL2D; spec/isa README finding 34, closed). Design 4's
+    Basis text has yet to take the decision.
     """).
 }
