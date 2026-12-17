@@ -1,5 +1,6 @@
 item(id: :advance_reverse_sum, title: "Advances are derived by decoding each instruction and loading its successor's advance", severity: :medium) {
   tag(name: :simplify).
+  closed(as: :done, note: "derive_advances walks the start map backward with one running sum: a step that is not plain starts a new sum, a plain one adds its price, a step whose price the table does not fix starts a sum past every entry, and the sum is stored where an entry holds it. Removed the successor calculation, the zero propagation rule and decode_admitted; test_long_run pins the not-kept advances of a run past SMLM_ADVANCE_MAX and of 2^24 units.").
   body(text: """
     Astra M2: derive_advances decodes a complete instruction, computes and loads the successor's
     advance, and looks up plainness again. Walk the start bitmap backward with one running sum: a

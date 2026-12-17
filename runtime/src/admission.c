@@ -98,8 +98,6 @@ static bool	branch_lands(const smlm_function_t *function,
 static uint32_t	breach(smlm_isa_reason_t rule);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
-static void	decode_admitted(const smlm_code_t *code, uint32_t pc,
-    smlm_decoded_t *decoded);
 static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
     smlm_advance_t *advances);
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
@@ -431,57 +429,59 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
  * The advances of admitted code (design section 9, "Admission derives the
  * advances"), into its count of units entries: the advance of the run at
  * each instruction start, and zero at every other unit.  One pass from the
- * last instruction start to the first suffices, because the advance at a
- * start is the price of its step plus, when that step is plain, the advance
- * at the next start, which the pass has already found: a plain step is
- * never the last of its function (runs_off_end), so its run goes on in the
- * same function.
+ * last unit to the first carries one running sum, the advance of the run at
+ * the start it passed last.  A step that is not plain ends its run, so it
+ * starts a new sum with its price; a plain step adds its price to the sum,
+ * which is that of the next start, in the same function: a plain step is
+ * never the last of its function (runs_off_end).
  *
- * An entry is zero, no advance kept, for two reasons.  A step whose price
- * the table does not fix belongs to no run and prices itself.  A sum that
- * an entry cannot hold is not kept, so that an entry is never cut down to a
- * figure that would charge a run less than its price.  Zero is never a real
- * advance (every price is at least 1), so it stops the sum: neither is any
- * advance kept at the plain steps before such a step, whose run would reach
- * it.  No sum wraps: each is at most SMLM_ADVANCE_MAX plus a price.
+ * An entry is zero, no advance kept, where the sum is past what it holds,
+ * so that an entry is never cut down to a figure that would charge a run
+ * less than its price.  A step whose price the table does not fix belongs
+ * to no run and prices itself: it starts a sum past every entry.  A sum
+ * only grows toward the start of its run, so no advance is kept that
+ * contains one not kept.
  */
+#define	SUM_NOT_KEPT	((uint32_t)SMLM_ADVANCE_MAX + 1)
+
+/* Summed in 64 bits, so that SUM_NOT_KEPT itself is proven not to wrap. */
+static_assert((uint64_t)SMLM_ADVANCE_MAX + 1 +
+    (uint64_t)SMLM_IMAGE_MAX_CODE_UNITS * SMLM_ISA_MAXSTEP <= UINT32_MAX,
+    "the sum of a run could wrap: a section's prices sum past 32 bits");
+
 static void
 derive_advances(const smlm_code_t *code, const uint8_t *map,
     smlm_advance_t *advances)
 {
-	smlm_decoded_t decoded;
-	uint32_t at, next, price, rest, sum;
+	smlm_isa_opcode_info_t step = { .cost = 0 };
+	smlm_operands_t o;
+	uint32_t at, sum;
 
+	/*
+	 * The last start of the code is the last of a function, so it is not
+	 * plain (runs_off_end): it sets the sum before any price is added.
+	 */
+	sum = 0;
 	for (at = code->units; at > 0; at--) {
 		advances[at - 1] = 0;
 		if (!map_has(map, at - 1))
 			continue;
-		decode_admitted(code, at - 1, &decoded);
-		price = (uint32_t)decoded.opcode.cost;
-		next = at - 1 + decoded.units;
-		if (decoded.opcode.pricing != SMLM_ISA_PRICING_TABLE)
-			sum = 0;
-		else if (!smlm_plain(decoded.op))
-			sum = price;
-		else {
-			rest = next < code->units ? advances[next] : 0;
-			sum = rest == 0 ? 0 : price + rest;
-		}
-		advances[at - 1] = sum <= SMLM_ADVANCE_MAX ?
-		    (smlm_advance_t)sum : 0;
+		/*
+		 * A start that decode() admitted: its instruction word lies in
+		 * the code, as smlm_operands_at requires (load.h), and its
+		 * opcode has a row.
+		 */
+		smlm_operands_at(code->code, at - 1, &o);
+		(void)smlm_isa_opcode_lookup((uint8_t)o.op, &step);
+		if (step.pricing != SMLM_ISA_PRICING_TABLE)
+			sum = SUM_NOT_KEPT;
+		else if (smlm_plain((smlm_isa_opcode_t)step.number))
+			sum += (uint32_t)step.cost;
+		else
+			sum = (uint32_t)step.cost;
+		if (sum <= SMLM_ADVANCE_MAX)
+			advances[at - 1] = (smlm_advance_t)sum;
 	}
-}
-
-/*
- * Decodes the instruction at pc, an instruction start of admitted code, so
- * one that decodes.
- */
-static void
-decode_admitted(const smlm_code_t *code, uint32_t pc, smlm_decoded_t *decoded)
-{
-	smlm_isa_reason_t rule;
-
-	(void)decode(code, pc, code->units, decoded, &rule);
 }
 
 /* Whether the next instruction in the code can follow this one. */

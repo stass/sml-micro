@@ -478,6 +478,116 @@ test_golden_advances(smlm_unit_t *unit)
 }
 
 /*
+ * The units admit_run() places ahead of its long run: two NOPs and a YIELD,
+ * which is not plain and goes on to the next instruction, so it ends a
+ * short run of its own and the long run begins after it.
+ */
+#define	RUN_LEAD	3
+
+/* Writes one code unit holding the opcode op at pc. */
+static void
+put_op(uint8_t *code, size_t pc, smlm_isa_opcode_t op, uint32_t shift)
+{
+	uint32_t unit = (uint32_t)op << shift;
+
+	code[pc * SMLM_ISA_CODE_UNIT_BYTES] = (uint8_t)unit;
+	code[pc * SMLM_ISA_CODE_UNIT_BYTES + 1] = (uint8_t)(unit >> 8);
+}
+
+/*
+ * One function of the given count of units, every last slot 0, admitted in
+ * the test role: NOP, NOP and YIELD, then NOPs up to a HALT in its last
+ * unit.  Two runs: one of RUN_LEAD units and one of the rest.
+ */
+static void
+admit_run(size_t units, admission_t *out)
+{
+	smlm_isa_word_field_info_t op = { .width = 0 };
+	smlm_image_word_info_t word = { .bytes = 0 };
+	uint8_t *code, *table;
+
+	if (!smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word) ||
+	    !smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op)) {
+		fprintf(stderr, "test_admission: no function word or opcode\n");
+		exit(1);
+	}
+	/* Zeroed: entry 0 and last slot 0; a code unit of zero is a NOP. */
+	table = smlm_unit_alloc(word.bytes);
+	code = smlm_unit_alloc(units * SMLM_ISA_CODE_UNIT_BYTES);
+	put_op(code, RUN_LEAD - 1, SMLM_ISA_OPCODE_YIELD, op.shift);
+	put_op(code, units - 1, SMLM_ISA_OPCODE_HALT, op.shift);
+	admit_at(SMLM_ISA_ROLE_TEST, table, word.bytes, code,
+	    units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
+	free(code);
+	free(table);
+}
+
+/* The price of op from the generated tables; plainness is not asked. */
+static uint64_t
+price_of(smlm_isa_opcode_t op)
+{
+	bool plain;
+
+	return (price(op, &plain));
+}
+
+/*
+ * Whether the advances of admit_run()'s code of the given count of units
+ * are the sums of the prices from each unit to the end of its run, where
+ * an entry holds them, and zero at every unit whose sum it does not hold
+ * (design section 9, "What an entry holds"): the sum at a unit contains the
+ * sum at every later unit of its run, and no entry is cut down.  Each sum
+ * is counted from the run's shape, apart from admission's backward walk.
+ */
+static bool
+run_advances_are(const smlm_advance_t *advances, size_t units)
+{
+	uint64_t sum;
+	size_t pc;
+
+	for (pc = 0; pc < units; pc++) {
+		if (pc < RUN_LEAD)
+			sum = (RUN_LEAD - 1 - pc) * price_of(SMLM_ISA_OPCODE_NOP) +
+			    price_of(SMLM_ISA_OPCODE_YIELD);
+		else
+			sum = (units - 1 - pc) * price_of(SMLM_ISA_OPCODE_NOP) +
+			    price_of(SMLM_ISA_OPCODE_HALT);
+		if (advances[pc] != (sum <= SMLM_ADVANCE_MAX ? sum : 0))
+			return (false);
+	}
+	return (true);
+}
+
+/*
+ * A run longer than an entry holds: its advance is not kept at the units
+ * whose sum is past SMLM_ADVANCE_MAX, and is kept from the first that fits.
+ * The short run ahead of it is kept whole: a step that is not plain starts
+ * a new sum however large the one after it.  The code of 2^24 units, the
+ * most a code section holds, gives the largest sum admission makes from the
+ * cheapest steps; it is admitted in the plain build alone, for the reason
+ * test_bounds gives.
+ */
+static void
+test_long_run(smlm_unit_t *unit)
+{
+	admission_t a;
+	size_t units;
+
+	units = RUN_LEAD + (size_t)SMLM_ADVANCE_MAX + 2;
+	admit_run(units, &a);
+	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED && a.modes_agree &&
+	    run_advances_are(a.advances, units));
+	release(&a);
+
+#ifndef SMLM_SANITIZED
+	admit_run(SMLM_IMAGE_MAX_CODE_UNITS, &a);
+	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED && a.modes_agree &&
+	    run_advances_are(a.advances, SMLM_IMAGE_MAX_CODE_UNITS));
+	release(&a);
+#endif
+}
+
+/*
  * A branch whose target lies below unit 0 is refused (design section 9,
  * "Execution contract"; load.h): the golden program's JNZ at PC 8 ends at
  * 10, and a delta of -11 (unit FFF5 in place of FFFC) gives -1, which the
@@ -682,6 +792,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_advances_too_small),
 	SMLM_UNIT_CASE(test_golden_advances),
+	SMLM_UNIT_CASE(test_long_run),
 	SMLM_UNIT_CASE(test_branch_below_zero),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_role_fails_closed),

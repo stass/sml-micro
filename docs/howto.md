@@ -56,7 +56,7 @@ M0 in progress (repo + skeletons). Today:
   `smlm_code_bytes` (code section, for the interpreter); block charging
   (M1.6, design 9): caller lends
   `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
-  `derive_advances()` fills it once every function passed (backward pass,
+  `derive_advances()` fills it once every function passed (backward running sum,
   zero = not kept), `smlm_code_advances()` for the interpreter,
   `smlm_plain()` (admission.h) = the one plainness rule both use, entry
   max `SMLM_ADVANCE_MAX` derived from `smlm_advance_t`, checked vs
