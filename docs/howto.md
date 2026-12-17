@@ -184,8 +184,14 @@ M0 in progress (repo + skeletons). Today:
   resolved its names); `Fun` has no annotations (typing refuses them);
   infix =
   operator applied to pair; `Operation of Primitive.t` (an operator's
-  operation, `~`, `abs`, or a named primitive of the structure
-  `Primitive`); `@ ^ o
+  operation, `~`, `abs` at the type typing decided, a closed type per
+  overload: `Primitive.overload`; or a named primitive of the structure
+  `Primitive`); generic over undecided parts (`'operation exp_of`):
+  Infer builds `Primitive.reference` trees, `Decide.dec` rewrites each
+  top-level dec once at its close (`close_top_dec`) into the decided
+  aliases (`exp`, `dec`, ...) every later stage reads; a new decision =
+  a parameter + a case in `Decide`, never a consumer re-deriving it
+  from `ty`; `@ ^ o
   before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
   `fn r => #lab r`); `Pat_record` of a `...` pattern lists some fields; an
   annotation leaves no node; decs keep `generalized` vars, the only vars

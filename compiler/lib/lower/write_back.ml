@@ -8,7 +8,7 @@ let primitives (bindings : Eval.binding list) =
   List.fold_left
     (fun found (binding : Eval.binding) ->
       match binding.value with
-      | Function (Primitive_function { primitive; ty = _ }) ->
+      | Function (Primitive_function primitive) ->
           Binder_map.add binding.var primitive found
       | Function (Closure _ | Recursive _ | Constructor_function _)
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->

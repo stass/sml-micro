@@ -12,7 +12,7 @@ module Names = Map.Make (String)
 type entry =
   | Value of { var : Value_var.t; scheme : Types.scheme }
   | Constructor of { con : Constructor.t; scheme : Types.scheme }
-  | Primitive of Primitive.t
+  | Primitive of Primitive.reference
 
 type t = {
   values : entry Names.t;

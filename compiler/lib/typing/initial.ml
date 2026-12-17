@@ -168,7 +168,7 @@ let environment =
           Env.Value_name
             {
               name = Overload.spelling overload;
-              entry = Primitive (Overloaded overload);
+              entry = Primitive (Overload_reference overload);
             })
         Overload.named)
 
@@ -178,7 +178,7 @@ let primitives =
     (List.map
        (fun named ->
          Env.Value_name
-           { name = Primitive.name named; entry = Primitive (Named named) })
+           { name = Primitive.name named; entry = Primitive (Named_reference named) })
        Primitive.all)
 
 let basis_environment =

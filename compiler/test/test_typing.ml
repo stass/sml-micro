@@ -777,15 +777,33 @@ let only_definition text =
   | [ dec ] -> definition_of dec
   | _ -> Alcotest.fail "expected one declaration"
 
+(* The operations the checks below name, each at the type typing decided
+   for it. *)
+let named_operations : (Primitive.t * string) list =
+  let less_than (at : Types.integer) : Primitive.t =
+    Overloaded
+      (Operator
+         (Ordering
+            { ordering = Less_than; at = Ordered_number (Integer_number at) }))
+  in
+  [ (less_than I32, "less than at int");
+    (less_than U32, "less than at u32");
+    (Overloaded (Negate (Float_number F64)), "negation at real");
+    ( Overloaded
+        (Operator (Equality { equality = Equal_to; at = Equal_enumerated })),
+      "equality at an enumeration" );
+    ( Overloaded
+        (Operator (Equality { equality = Not_equal_to; at = Equal_enumerated })),
+      "inequality at an enumeration" ) ]
+
 (* What an applied expression is, in words, for the checks below. *)
 let head (exp : Typed_tree.exp) =
   match exp.desc with
   | Var var -> "binder " ^ Value_var.name var
   | Con con -> "constructor " ^ con.name
   | Operation operation ->
-      if operation = Primitive.Overloaded (Operator (Ordering Less_than)) then
-        "less than"
-      else "another operation"
+      Option.value ~default:"another operation"
+        (List.assoc_opt operation named_operations)
   | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
   | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       "another expression"
@@ -803,8 +821,11 @@ let application (exp : Typed_tree.exp) =
 let meaning_cases =
   [ ("val x = [1] @ [2]", "binder append", "int list * int list -> int list");
     ("val x = 1 :: [2]", "constructor ::", "int * int list -> int list");
-    ("val x = 1 < 2", "less than", "int * int -> bool");
-    ("val x = 0w1 < 2", "less than", "u32 * u32 -> bool") ]
+    ("val x = 1 < 2", "less than at int", "int * int -> bool");
+    ("val x = 0w1 < 2", "less than at u32", "u32 * u32 -> bool");
+    ("val x = ~ 1.5", "negation at real", "real -> real");
+    ("val x = true = false", "equality at an enumeration", "bool * bool -> bool");
+    ("val x = () <> ()", "inequality at an enumeration", "unit * unit -> bool") ]
 
 let meaning_test (text, expected_head, expected_type) =
   Alcotest.test_case text `Quick (fun () ->

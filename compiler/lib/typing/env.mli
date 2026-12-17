@@ -7,7 +7,7 @@
 type entry =
   | Value of { var : Value_var.t; scheme : Types.scheme }
   | Constructor of { con : Constructor.t; scheme : Types.scheme }
-  | Primitive of Primitive.t
+  | Primitive of Primitive.reference
       (** a primitive the compiler computes: an overloaded initial name
           ([~], [abs]), typed at each use, or a member of the structure
           [Primitive] the Basis is elaborated with *)

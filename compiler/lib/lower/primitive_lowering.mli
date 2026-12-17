@@ -13,11 +13,12 @@ type form =
   | Operation of Infix.operation  (** one operation on the pair *)
   | Integer_operation of Core_ir.integer_operation
       (** one integer operation on the pair, at the type of its result *)
-  | Negate
-      (** at an integer type, [0 - x], which faults where [~x] does; a
-          float's sign operation is not this (design 8, "Lowering") *)
-  | Absolute
-      (** at an integer type, a match on [x < 0] whose [true] rule
+  | Negate of Types.integer
+      (** at its integer type, [0 - x], which faults where [~x] does; a
+          float's sign operation is a [Float_primitive] (design 8,
+          "Lowering") *)
+  | Absolute of Types.integer
+      (** at its integer type, a match on [x < 0] whose [true] rule
           computes [0 - x] *)
   | Complement  (** [xorb] with the constant whose every bit is set *)
   | Convert of Core_ir.misfit

@@ -188,19 +188,6 @@ let scalar ty =
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Not_ordered
 
-let first_component span domain =
-  match Types.view domain with
-  | Tuple [ operand; _ ] -> operand
-  | Variable _ | Constructed _ | Function _ | Tuple _ | Record _ ->
-      Internal_error.at span "Eval: an operation not of a pair"
-
-(* The operand type of an operation, a function of a pair of them. *)
-let operand_type span ty =
-  match Types.view ty with
-  | Function { domain; _ } -> first_component span domain
-  | Variable _ | Constructed _ | Tuple _ | Record _ ->
-      Internal_error.at span "Eval: an operation that is not a function"
-
 (* The labels of a record type in Types' label order. *)
 let type_labels span ty =
   match Types.view ty with
@@ -300,14 +287,21 @@ let is_unit span (value : Value.t) =
   | Function _ ->
       not_a span "unit"
 
-let scalar_equal span (a : Value.t) b =
+(* An enumerated type's values ([unit], [bool], a nullary enum) are equal
+   when they are the same constructor. *)
+let enumerated_equal span (a : Value.t) b =
   match a with
-  | Integer x -> Exact.equal x (integer_of span b)
-  | Char x -> Source_text.compare_character x (char_of span b) = 0
   | Constructed { con; arg = None } -> Constructor.equal con (nullary_of span b)
   | Record [] -> is_unit span b
-  | Float _ | String _ | Record _ | Constructed _
-  | Function _ -> not_a span "a scalar"
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
+      not_a span "an enumerated value"
+
+let equal span (at : Primitive.equality_type) a b =
+  match at with
+  | Equal_integer _ -> Exact.equal (integer_of span a) (integer_of span b)
+  | Equal_char -> Source_text.compare_character (char_of span a) (char_of span b) = 0
+  | Equal_enumerated -> enumerated_equal span a b
 
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
   match result with
@@ -320,25 +314,25 @@ let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
       in
       stop_at span (Fault fault)
 
-let arithmetic span operand operation a b =
-  match scalar operand with
-  | Integer_scalar integer ->
-      integer_result
-        span
-        (Integer_arithmetic.arithmetic
-           integer
-           operation
-           (integer_of span a)
+let arithmetic span (at : Primitive.number) operation a b =
+  match at with
+  | Integer_number integer ->
+      integer_result span
+        (Integer_arithmetic.arithmetic integer operation (integer_of span a)
            (integer_of span b))
-  | Float_scalar format ->
+  | Float_number format ->
       Float
-        (Float_arithmetic.arithmetic
-           format
-           operation
-           (float_of span a)
+        (Float_arithmetic.arithmetic format operation (float_of span a)
            (float_of span b))
-  | Char_scalar | Not_ordered ->
-      Internal_error.at span "Eval: arithmetic on a type that has none"
+
+let ring : Primitive.ring -> Infix.arithmetic = function
+  | Add -> Add
+  | Subtract -> Subtract
+  | Multiply -> Multiply
+
+let division : Primitive.division -> Infix.arithmetic = function
+  | Floor_divide -> Floor_divide
+  | Floor_modulo -> Floor_modulo
 
 (* [ordering] holds of two totally ordered values whose [compare] gave
    [comparison]. *)
@@ -351,28 +345,30 @@ let holds_for_comparison (ordering : Infix.ordering) comparison =
 
 (* Integers and characters are totally ordered; floats are not, as a NaN
    is unordered with everything (Float_arithmetic.holds). *)
-let ordered span ordering operand a b =
-  match scalar operand with
-  | Integer_scalar _ ->
+let ordered span ordering (at : Primitive.ordered) a b =
+  match at with
+  | Ordered_number (Integer_number _) ->
       holds_for_comparison ordering
         (Exact.compare (integer_of span a) (integer_of span b))
-  | Char_scalar ->
+  | Ordered_char ->
       holds_for_comparison ordering
         (Source_text.compare_character (char_of span a) (char_of span b))
-  | Float_scalar format ->
+  | Ordered_number (Float_number format) ->
       Float_arithmetic.holds format ordering (float_of span a)
         (float_of span b)
-  | Not_ordered ->
-      Internal_error.at span "Eval: ordering on a type that has none"
 
-let operation_result span (operation : Infix.operation) operand arg =
+(* Design 4's operators at the operand type typing decided. *)
+let operator_result span (operator : Primitive.operator) arg =
   let a, b = operands span arg in
-  match operation with
-  | Equality Equal_to -> bool (scalar_equal span a b)
-  | Equality Not_equal_to -> bool (not (scalar_equal span a b))
-  | Arithmetic arithmetic_operation ->
-      arithmetic span operand arithmetic_operation a b
-  | Ordering ordering -> bool (ordered span ordering operand a b)
+  match operator with
+  | Ring { operation; at } -> arithmetic span at (ring operation) a b
+  | Float_divide format ->
+      arithmetic span (Float_number format) Float_divide a b
+  | Integer_division { operation; at } ->
+      arithmetic span (Integer_number at) (division operation) a b
+  | Ordering { ordering; at } -> bool (ordered span ordering at a b)
+  | Equality { equality = Equal_to; at } -> bool (equal span at a b)
+  | Equality { equality = Not_equal_to; at } -> bool (not (equal span at a b))
 
 (* Primitives (design 8, "Primitives"): the value of each, and whether
    build-time evaluation may run it, by total matches over the closed
@@ -381,7 +377,7 @@ let operation_result span (operation : Infix.operation) operand arg =
 (* Design 8, "What may run": every primitive here computes its result
    from its operands alone, or faults. *)
 let at_build_time : Primitive.t -> bool = function
-  | Overloaded (Operator _ | Negate | Absolute) -> true
+  | Overloaded (Operator _ | Negate _ | Absolute _) -> true
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Float_equal _
@@ -389,32 +385,23 @@ let at_build_time : Primitive.t -> bool = function
       | Integer_to_float _ | Float_to_integer _ ) ->
       true
 
-let function_domain span ty =
-  match Types.view ty with
-  | Function { domain; _ } -> domain
-  | Variable _ | Constructed _ | Tuple _ | Record _ ->
-      Internal_error.at span "Eval: a primitive that is not a function"
-
-(* [~] or [abs] at the type of its argument: the integer operation, which
-   may fault, or the float one, a bit operation on the pattern. *)
-let sign_operation span ty arg integer_operation float_operation =
-  match scalar (function_domain span ty) with
-  | Integer_scalar integer ->
+(* [~] or [abs] at its number type: the integer operation, which may
+   fault, or the float one, a bit operation on the pattern. *)
+let sign_operation span (at : Primitive.number) arg integer_operation
+    float_operation =
+  match at with
+  | Integer_number integer ->
       integer_result span (integer_operation integer (integer_of span arg))
-  | Float_scalar format ->
-      Value.Float (float_operation format (float_of span arg))
-  | Char_scalar | Not_ordered ->
-      Internal_error.at span "Eval: a sign operation on a non-number"
+  | Float_number format -> Value.Float (float_operation format (float_of span arg))
 
-let overload_result span (overload : Overload.t) ty arg =
+let overload_result span (overload : Primitive.overload) arg =
   match overload with
-  | Operator operation ->
-      operation_result span operation (operand_type span ty) arg
-  | Negate ->
-      sign_operation span ty arg Integer_arithmetic.negate
+  | Operator operator -> operator_result span operator arg
+  | Negate at ->
+      sign_operation span at arg Integer_arithmetic.negate
         Float_arithmetic.negate
-  | Absolute ->
-      sign_operation span ty arg Integer_arithmetic.absolute
+  | Absolute at ->
+      sign_operation span at arg Integer_arithmetic.absolute
         Float_arithmetic.absolute
 
 let integer_pair span arg =
@@ -487,11 +474,11 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | Some n when Integer_arithmetic.fits into n -> Integer n
       | Some _ | None -> stop_at span (Fault Overflow))
 
-let primitive_result span (primitive : Primitive.t) ty arg =
+let primitive_result span (primitive : Primitive.t) arg =
   if not (at_build_time primitive) then
     stop_at span (Unsupported (Primitive_at_build_time primitive));
   match primitive with
-  | Overloaded overload -> overload_result span overload ty arg
+  | Overloaded overload -> overload_result span overload arg
   | Named named -> named_result span named arg
 
 (* Patterns: [matches pat value scope] is [scope] with the binders of [pat]
@@ -639,7 +626,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | Var var -> lookup exp.span var env
   | Con con -> constructor_value con
   | Operation primitive ->
-      Function (Primitive_function { primitive; ty = exp.ty })
+      Function (Primitive_function primitive)
   | Tuple exps -> Record (evaluated_fields run depth env (positional exps))
   | Select { label; record } ->
       let fields =
@@ -735,8 +722,7 @@ and apply_function run depth span (func : Value.func) arg =
       apply_recursive run depth span ~group ~env ~name ~supplied arg
   | Constructor_function con ->
       Constructed { con; arg = Some arg }
-  | Primitive_function { primitive; ty } ->
-      primitive_result span primitive ty arg
+  | Primitive_function primitive -> primitive_result span primitive arg
 
 (* A curried function collects its arguments, one step for each held and
    for each function of its group it looks through; with the last, its

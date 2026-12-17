@@ -34,7 +34,8 @@
    open is refused even where a later declaration would fix it; and
    every variable left, which no binder reaches, becomes [unit]
    (Types.close_declaration).  The typed tree then holds only variables
-   some scheme quantifies.
+   some scheme quantifies, and Decide rewrites it once with each
+   primitive at the type of its use.
 
    Types written in the source.  A type expression is elaborated into a
    type ([elaborate]): each type name applies its definition in the
@@ -94,6 +95,19 @@ exception Failed of Type_error.t
 type pending_value =
   | Integer_value of { negative : bool; magnitude : Int64.t }
   | Float_text of string
+
+(* The tree as Infer builds it, each primitive as its name refers to it:
+   decided when its top-level declaration closes (Decide). *)
+type pending_exp = Primitive.reference Typed_tree.exp_of
+
+type pending_rule = Primitive.reference Typed_tree.rule_of
+
+type pending_dec = Primitive.reference Typed_tree.dec_of
+
+type pending_val_binding = Primitive.reference Typed_tree.val_binding_of
+
+type pending_function_binding =
+  Primitive.reference Typed_tree.function_binding_of
 
 (* A number literal, whose check waits for its type. *)
 type pending_literal = {
@@ -167,7 +181,7 @@ let fail span problem = raise (Failed { Type_error.span; problem })
 
 let unsupported span what = fail span (Unsupported what)
 
-let exp_node desc ty span : Typed_tree.exp = { desc; ty; span }
+let exp_node desc ty span : pending_exp = { desc; ty; span }
 
 let pat_node desc ty span : Typed_tree.pat = { desc; ty; span }
 
@@ -201,7 +215,7 @@ let function_parts span t =
   | Variable _ | Constructed _ | Tuple _ | Record _ ->
       Internal_error.at span "a constructor's type is no function type"
 
-let last_type span (exps : Typed_tree.exp list) =
+let last_type span (exps : pending_exp list) =
   match List.rev exps with
   | last :: _ -> last.ty
   | [] -> Internal_error.at span "an empty sequence"
@@ -508,9 +522,9 @@ let overload_type cx span (overload : Overload.t) =
 
 (* A primitive's type at one use: an overload's, or an instance of a
    named one's scheme (Initial.primitive_scheme). *)
-let primitive_type cx span : Primitive.t -> Types.t = function
-  | Overloaded overload -> overload_type cx span overload
-  | Named named -> instantiate cx span (Initial.primitive_scheme named)
+let primitive_type cx span : Primitive.reference -> Types.t = function
+  | Overload_reference overload -> overload_type cx span overload
+  | Named_reference named -> instantiate cx span (Initial.primitive_scheme named)
 
 (* The Basis's own binder of the function an operator names, never what
    the name means where the operator is written. *)
@@ -527,13 +541,13 @@ let basis_function cx span operator ~structure ~name =
       fail span (Undeclared_basis_function { operator; structure; name })
 
 (* The operator as a value, with its fixed meaning. *)
-let infer_operator cx span operator : Typed_tree.exp =
+let infer_operator cx span operator : pending_exp =
   match Infix.meaning operator with
   | Constructor ->
       let scheme = Initial.constructor_scheme Constructor.cons in
       exp_node (Con Constructor.cons) (instantiate cx span scheme) span
   | Operation operation ->
-      let primitive : Primitive.t = Overloaded (Operator operation) in
+      let primitive : Primitive.reference = Overload_reference (Operator operation) in
       exp_node (Operation primitive) (primitive_type cx span primitive) span
   | Basis_function { structure; name } ->
       basis_function cx span operator ~structure ~name
@@ -672,7 +686,7 @@ let builds_value (con : Constructor.t) =
   | Builtin (Integer _ | Float _ | Char | String) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
-let is_value_constructor (exp : Typed_tree.exp) =
+let is_value_constructor (exp : pending_exp) =
   match exp.desc with
   | Con con -> builds_value con
   | Literal _ | Var _ | Operation _ | Tuple _ | Select _
@@ -685,14 +699,14 @@ let is_value_constructor (exp : Typed_tree.exp) =
    generalized only if its definition is one.  An annotation left no node,
    so an annotated expression is non-expansive when what it annotates
    is.  [#lab e] is SML's application of a [fn], so it is expansive. *)
-let rec nonexpansive (exp : Typed_tree.exp) =
+let rec nonexpansive (exp : pending_exp) =
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ | Fn _ -> true
   | Select _ -> false
   | Tuple exps | List exps -> List.for_all nonexpansive exps
   | Record fields ->
       List.for_all
-        (fun ({ value; _ } : Typed_tree.exp Ast.field) -> nonexpansive value)
+        (fun ({ value; _ } : pending_exp Ast.field) -> nonexpansive value)
         fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
   | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ -> false
@@ -807,7 +821,7 @@ let sequence infer_one env decs =
    ([walk_item]).  The visible part sees the hidden part's bindings; only
    its own leave the [local]. *)
 let local_dec ~decs env span hidden visible :
-    Typed_tree.dec * Env.binding list =
+    pending_dec * Env.binding list =
   let hidden, hidden_bindings = decs env hidden in
   let visible, visible_bindings =
     decs (Env.extend env hidden_bindings) visible
@@ -829,7 +843,7 @@ let refused_float_name (long_name : Ast.long_name) =
       Some (Type_error.Unbound_float_name { structure; name })
   | _, _ -> None
 
-let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
+let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
   let span = exp.span in
   match exp.desc with
   | Literal literal ->
@@ -846,7 +860,7 @@ let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
       let exps = List.map (infer_exp cx env) exps in
       exp_node
         (Tuple exps)
-        (Types.tuple (List.map (fun (e : Typed_tree.exp) -> e.ty) exps))
+        (Types.tuple (List.map (fun (e : pending_exp) -> e.ty) exps))
         span
   | Sequence exps ->
       let exps = List.map (infer_exp cx env) exps in
@@ -902,7 +916,7 @@ and infer_list cx env span exps =
   let element = fresh cx in
   let exps = List.map (infer_exp cx env) exps in
   List.iter
-    (fun (e : Typed_tree.exp) ->
+    (fun (e : pending_exp) ->
       unify cx e.span List_elements ~expected:element ~found:e.ty)
     exps;
   exp_node (List exps) (Initial.list element) span
@@ -918,7 +932,7 @@ and infer_record cx env span fields =
   let record_ty =
     Types.record
       (List.map
-         (fun ({ label; value } : Typed_tree.exp Ast.field) ->
+         (fun ({ label; value } : pending_exp Ast.field) ->
            (label, value.ty))
          fields)
   in
@@ -948,7 +962,7 @@ and infer_selector cx span label =
   in
   let var = Value_var.fresh cx.vars "record" span in
   let record = exp_node (Var var) record_ty span in
-  let rule : Typed_tree.rule =
+  let rule : pending_rule =
     {
       pat = pat_node (Pat_bind var) record_ty span;
       body = exp_node (Select { label; record }) field_ty span;
@@ -963,7 +977,7 @@ and infer_let cx env span decs body =
 
 (* Application: the function's type is [domain -> range], and the
    argument's type is [domain]. *)
-and infer_apply cx span (func : Typed_tree.exp) (arg : Typed_tree.exp) =
+and infer_apply cx span (func : pending_exp) (arg : pending_exp) =
   let domain = fresh cx in
   let range = fresh cx in
   unify cx func.span Applied_function
@@ -1041,7 +1055,7 @@ and infer_decs cx env decs =
    an [open] leaves none, as a structure leaves none (infer_structures),
    because typing expanded or resolved every name it declares. *)
 and infer_dec cx env (dec : Ast.dec) :
-    Typed_tree.dec list * Env.binding list =
+    pending_dec list * Env.binding list =
   let span = dec.span in
   let node (typed, bindings) = ([ typed ], bindings) in
   match dec.desc with
@@ -1105,7 +1119,7 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
   let generalization =
     close cx definition.span ~generalizable [ pattern.ty ]
   in
-  let typed : Typed_tree.val_binding =
+  let typed : pending_val_binding =
     { pattern; definition; generalized = Types.generalized generalization }
   in
   (typed, generalized_bindings generalization scope)
@@ -1163,7 +1177,7 @@ and group_member cx env source =
     member_ty = curried param_tys result_ty;
   }
 
-and infer_function cx env member : Typed_tree.function_binding =
+and infer_function cx env member : pending_function_binding =
   {
     var = member.member_var;
     function_ty = member.member_ty;
@@ -1299,7 +1313,7 @@ let close_top_dec cx span walk =
   List.iter check_literal (List.rev cx.literals);
   List.iter (check_visible cx span) bindings;
   Types.close_declaration cx.types;
-  (typed, bindings)
+  (List.map Decide.dec typed, bindings)
 
 (* A declaration sequence, each declaration walked by [item] in the
    environment the ones before it leave. *)
@@ -1377,12 +1391,12 @@ type closed = { typed : Typed_tree.program; environment : Env.t }
    Basis line that opens or renames [Primitive] stops the compiler. *)
 let rec refuse_primitive_export (binding : Env.binding) =
   match binding with
-  | Value_name { entry = Primitive (Named named); name } ->
+  | Value_name { entry = Primitive (Named_reference named); name } ->
       Internal_error.unlocated
         (Printf.sprintf "the Basis exports the primitive %s as %s"
            (Primitive.name named) name)
   | Value_name
-      { entry = Value _ | Constructor _ | Primitive (Overloaded _); _ }
+      { entry = Value _ | Constructor _ | Primitive (Overload_reference _); _ }
   | Type_name _ ->
       ()
   | Structure_name { structure; name = _ } | Opened structure ->

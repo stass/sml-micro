@@ -874,10 +874,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Integer_operation operation, [ at; _ ], [ left; right ] ->
       let at = integer_at exp.span at in
       compute builder (Integer_operation { operation; at; left; right })
-  | Negate, [ at ], [ x ] ->
-      compute builder (negation (integer_at exp.span at) x)
-  | Absolute, [ at ], [ x ] ->
-      let at = integer_at exp.span at in
+  | Negate at, [ _ ], [ x ] -> compute builder (negation at x)
+  | Absolute at, [ _ ], [ x ] ->
       let negative =
         define cx builder "negative" exp.span [ Bool ]
           (Operation
@@ -918,7 +916,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Fault fault, _, _ -> compute builder (Fault fault)
   | Float_primitive, _, _ ->
       Internal_error.at exp.span "a float primitive Mono refused"
-  | ( ( Operation _ | Integer_operation _ | Negate | Absolute | Complement
+  | ( ( Operation _ | Integer_operation _ | Negate _ | Absolute _ | Complement
       | Convert _ | Convert_option _ ),
       _,
       _ ) ->

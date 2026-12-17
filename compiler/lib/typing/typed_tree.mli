@@ -27,6 +27,16 @@
     use inside its own recursive group carries the group's own type
     variables, as recursion is monomorphic. *)
 
+
+(** Decisions.  What typing can decide only once a top-level declaration
+    has closed, when every overloaded variable in it is fixed, is a
+    parameter of the tree: Infer builds the tree with each primitive as
+    its name refers to it ([Primitive.reference]), and the declaration's
+    close (Infer) decides each and gives the tree every later stage reads,
+    the instance [exp] below, where an [Operation] is the primitive at its
+    type ([Primitive.t]).  So no stage after typing meets an undecided
+    node, and none re-derives a decision from a node's type. *)
+
 type 'desc node = { desc : 'desc; ty : Types.t; span : Span.t }
 
 type pat = pat_desc node
@@ -46,46 +56,51 @@ and pat_desc =
   | Pat_list of pat list
   | Pat_as of { var : Value_var.t; pat : pat }
 
-type exp = exp_desc node
+type 'operation exp_of = 'operation exp_desc_of node
 
-and exp_desc =
+and 'operation exp_desc_of =
   | Literal of Ast.literal
   | Var of Value_var.t
   | Con of Constructor.t
       (** as a value: a function when the constructor takes an argument *)
-  | Operation of Primitive.t
+  | Operation of 'operation
       (** a primitive (design 8, "Primitives") as a function value at the
           node's type: an operator's operation is a function of a pair,
           [int * int -> bool] for [<] at [int]; [~] at [u8] is
           [u8 -> u8]; a named one has its one type, or for
           [boundsFault] an instance of it *)
-  | Tuple of exp list  (** none, or two or more *)
-  | Select of { label : Ast.label; record : exp }
+  | Tuple of 'operation exp_of list  (** none, or two or more *)
+  | Select of { label : Ast.label; record : 'operation exp_of }
       (** [#lab record], at the type of the field; [record]'s type is a
           record or tuple type with the field.  A selector not applied is
           the [Fn] that selects from its parameter. *)
-  | Record of exp Ast.field list
+  | Record of 'operation exp_of Ast.field list
       (** in source order, the order of evaluation; the node's type is a
           tuple type where the labels are [1] to [n] *)
-  | Sequence of exp list  (** two or more; the value is the last's *)
-  | List of exp list
-  | Let of { decs : dec list; body : exp }
-  | Apply of { func : exp; arg : exp }
-  | Andalso of { left : exp; right : exp }
-  | Orelse of { left : exp; right : exp }
-  | If of { condition : exp; consequent : exp; alternative : exp }
-  | While of { condition : exp; body : exp }
-  | Case of { subject : exp; rules : rule list }
-  | Fn of rule list
+  | Sequence of 'operation exp_of list
+      (** two or more; the value is the last's *)
+  | List of 'operation exp_of list
+  | Let of { decs : 'operation dec_of list; body : 'operation exp_of }
+  | Apply of { func : 'operation exp_of; arg : 'operation exp_of }
+  | Andalso of { left : 'operation exp_of; right : 'operation exp_of }
+  | Orelse of { left : 'operation exp_of; right : 'operation exp_of }
+  | If of {
+      condition : 'operation exp_of;
+      consequent : 'operation exp_of;
+      alternative : 'operation exp_of;
+    }
+  | While of { condition : 'operation exp_of; body : 'operation exp_of }
+  | Case of { subject : 'operation exp_of; rules : 'operation rule_of list }
+  | Fn of 'operation rule_of list
 
-and rule = { pat : pat; body : exp }
+and 'operation rule_of = { pat : pat; body : 'operation exp_of }
 
-and dec = dec_desc Ast.node
+and 'operation dec_of = 'operation dec_desc_of Ast.node
 
-and dec_desc =
-  | Val of val_binding list
+and 'operation dec_desc_of =
+  | Val of 'operation val_binding_of list
   | Fun of {
-      functions : function_binding list;
+      functions : 'operation function_binding_of list;
       generalized : Types.variable list;
           (** quantified in the type of every function of the group *)
     }
@@ -93,7 +108,7 @@ and dec_desc =
           [fn] rules are the clauses of one parameter each. *)
   | Datatype of datatype_declaration list
       (** the datatypes of one [datatype] declaration, mutually recursive *)
-  | Local of { hidden : dec list; visible : dec list }
+  | Local of { hidden : 'operation dec_of list; visible : 'operation dec_of list }
 
 and datatype_declaration = {
   datatype : Types.datatype;
@@ -101,21 +116,39 @@ and datatype_declaration = {
       (** every constructor, in declaration order (Constructor.index) *)
 }
 
-and val_binding = {
+and 'operation val_binding_of = {
   pattern : pat;
-  definition : exp;
+  definition : 'operation exp_of;
   generalized : Types.variable list;
       (** quantified in the type of every variable of the pattern; none
           when the value restriction applies *)
 }
 
-and function_binding = {
+and 'operation function_binding_of = {
   var : Value_var.t;
   function_ty : Types.t;
-  clauses : clause Ast.node list;
+  clauses : 'operation clause_of Ast.node list;
 }
 
-and clause = { params : pat list; clause_body : exp }
+and 'operation clause_of = { params : pat list; clause_body : 'operation exp_of }
+
+(** {1 The decided tree} every stage after typing reads. *)
+
+type exp = Primitive.t exp_of
+
+type exp_desc = Primitive.t exp_desc_of
+
+type rule = Primitive.t rule_of
+
+type dec = Primitive.t dec_of
+
+type dec_desc = Primitive.t dec_desc_of
+
+type val_binding = Primitive.t val_binding_of
+
+type function_binding = Primitive.t function_binding_of
+
+type clause = Primitive.t clause_of
 
 (** Every top-level declaration (design 4) of the closed program, in the
     order build-time evaluation runs them (design 8, "Order"): the

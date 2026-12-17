@@ -1,8 +1,8 @@
 type form =
   | Operation of Infix.operation
   | Integer_operation of Core_ir.integer_operation
-  | Negate
-  | Absolute
+  | Negate of Types.integer
+  | Absolute of Types.integer
   | Complement
   | Convert of Core_ir.misfit
   | Convert_option of Types.integer
@@ -20,9 +20,11 @@ let shift : Primitive.shift -> Core_ir.integer_operation = function
   | Right_arithmetic -> Shift_right_arithmetic
 
 let form : Primitive.t -> form = function
-  | Overloaded (Operator operation) -> Operation operation
-  | Overloaded Negate -> Negate
-  | Overloaded Absolute -> Absolute
+  | Overloaded (Operator operator) -> Operation (Primitive.operation operator)
+  | Overloaded (Negate (Integer_number at)) -> Negate at
+  | Overloaded (Absolute (Integer_number at)) -> Absolute at
+  | Overloaded (Negate (Float_number _) | Absolute (Float_number _)) ->
+      Float_primitive
   | Named (Quotient _) -> Integer_operation Quotient
   | Named (Remainder _) -> Integer_operation Remainder
   | Named (Bitwise { operation; at = _ }) ->

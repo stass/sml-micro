@@ -29,7 +29,140 @@ type named =
       rounding : Float_rounding.rounding;
     }
 
-type t = Overloaded of Overload.t | Named of named
+type reference = Overload_reference of Overload.t | Named_reference of named
+
+type number = Integer_number of Types.integer | Float_number of Types.float_format
+
+type ordered = Ordered_number of number | Ordered_char
+
+type equality_type = Equal_integer of Types.integer | Equal_char | Equal_enumerated
+
+type ring = Add | Subtract | Multiply
+
+type division = Floor_divide | Floor_modulo
+
+type operator =
+  | Ring of { operation : ring; at : number }
+  | Float_divide of Types.float_format
+  | Integer_division of { operation : division; at : Types.integer }
+  | Ordering of { ordering : Infix.ordering; at : ordered }
+  | Equality of { equality : Infix.equality; at : equality_type }
+
+type overload =
+  | Operator of operator
+  | Negate of number
+  | Absolute of number
+
+type t = Overloaded of overload | Named of named
+
+(* Resolution reads the operand type of a use whose declaration has
+   closed.  Typing admitted the use only at a type the overload policy
+   (Types) allows, so each refusal below is a typing mistake. *)
+let refused ty =
+  Internal_error.unlocated
+    ("an overload at a type its policy refuses: "
+    ^ String.concat " " (Types.describe [ ty ]))
+
+(* What an operand type is, as far as any overload can be at it. *)
+type kind =
+  | Integer_kind of Types.integer
+  | Float_kind of Types.float_format
+  | Char_kind
+  | Enumerated_kind  (* [unit], [bool], a nullary enum *)
+  | Other_kind
+
+let kind ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin builtin; _ } -> (
+      match builtin with
+      | Integer integer -> Integer_kind integer
+      | Float format -> Float_kind format
+      | Char -> Char_kind
+      | Bool -> Enumerated_kind
+      | String | List | Option | Result | Ref -> Other_kind)
+  | Constructed { tycon = Datatype datatype; _ } ->
+      if Types.nullary_enum datatype then Enumerated_kind else Other_kind
+  | Tuple [] -> Enumerated_kind
+  | Tuple (_ :: _) | Variable _ | Function _ | Record _ -> Other_kind
+
+let number ty =
+  match kind ty with
+  | Integer_kind integer -> Integer_number integer
+  | Float_kind format -> Float_number format
+  | Char_kind | Enumerated_kind | Other_kind -> refused ty
+
+let integer ty =
+  match kind ty with
+  | Integer_kind integer -> integer
+  | Float_kind _ | Char_kind | Enumerated_kind | Other_kind -> refused ty
+
+let float_format ty =
+  match kind ty with
+  | Float_kind format -> format
+  | Integer_kind _ | Char_kind | Enumerated_kind | Other_kind -> refused ty
+
+let ordered ty =
+  match kind ty with
+  | Char_kind -> Ordered_char
+  | Integer_kind _ | Float_kind _ | Enumerated_kind | Other_kind ->
+      Ordered_number (number ty)
+
+let equality_type ty =
+  match kind ty with
+  | Integer_kind integer -> Equal_integer integer
+  | Char_kind -> Equal_char
+  | Enumerated_kind -> Equal_enumerated
+  | Float_kind _ | Other_kind -> refused ty
+
+
+let operator (operation : Infix.operation) ~operand =
+  match operation with
+  | Arithmetic Add -> Ring { operation = Add; at = number operand }
+  | Arithmetic Subtract -> Ring { operation = Subtract; at = number operand }
+  | Arithmetic Multiply -> Ring { operation = Multiply; at = number operand }
+  | Arithmetic Float_divide -> Float_divide (float_format operand)
+  | Arithmetic Floor_divide ->
+      Integer_division { operation = Floor_divide; at = integer operand }
+  | Arithmetic Floor_modulo ->
+      Integer_division { operation = Floor_modulo; at = integer operand }
+  | Ordering ordering -> Ordering { ordering; at = ordered operand }
+  | Equality equality -> Equality { equality; at = equality_type operand }
+
+(* An overload at its function type: an operator takes a pair of its
+   operand type, [~] and [abs] their operand. *)
+let overload_at (overload : Overload.t) ty =
+  match Types.view ty with
+  | Function { domain; _ } -> (
+      match (overload, Types.view domain) with
+      | Operator operation, Tuple [ operand; _ ] ->
+          Operator (operator operation ~operand)
+      | Negate, _ -> Negate (number domain)
+      | Absolute, _ -> Absolute (number domain)
+      | Operator _, (Tuple _ | Variable _ | Constructed _ | Function _ | Record _)
+        ->
+          refused ty)
+  | Variable _ | Constructed _ | Tuple _ | Record _ -> refused ty
+
+let resolve reference ty =
+  match reference with
+  | Overload_reference overload -> Overloaded (overload_at overload ty)
+  | Named_reference named -> Named named
+
+let operation : operator -> Infix.operation = function
+  | Ring { operation = Add; _ } -> Arithmetic Add
+  | Ring { operation = Subtract; _ } -> Arithmetic Subtract
+  | Ring { operation = Multiply; _ } -> Arithmetic Multiply
+  | Float_divide _ -> Arithmetic Float_divide
+  | Integer_division { operation = Floor_divide; _ } -> Arithmetic Floor_divide
+  | Integer_division { operation = Floor_modulo; _ } -> Arithmetic Floor_modulo
+  | Ordering { ordering; _ } -> Ordering ordering
+  | Equality { equality; _ } -> Equality equality
+
+let source : overload -> Overload.t = function
+  | Operator operator -> Operator (operation operator)
+  | Negate _ -> Negate
+  | Absolute _ -> Absolute
+
 
 let integers : Types.integer list = [ I8; I16; I32; I64; U8; U16; U32; U64 ]
 
@@ -147,5 +280,5 @@ let name = function
       ^ "To" ^ integer_name into ^ rounding_name rounding
 
 let spelling = function
-  | Overloaded overload -> Overload.spelling overload
+  | Overloaded overload -> Overload.spelling (source overload)
   | Named named -> "Primitive." ^ name named

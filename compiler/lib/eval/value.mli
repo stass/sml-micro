@@ -35,9 +35,8 @@ and func =
       (** a function of a [fun] group, or of [val rec] *)
   | Constructor_function of Constructor.t
       (** a constructor that takes an argument, as a value *)
-  | Primitive_function of { primitive : Primitive.t; ty : Types.t }
-      (** a primitive (design 8, "Primitives"), with the function type
-          its use has: an overload's operand type is read from it *)
+  | Primitive_function of Primitive.t
+      (** a primitive (design 8, "Primitives") at the type of its use *)
 
 (** The values bound in a scope, by binder. *)
 and env = t Binder_map.t

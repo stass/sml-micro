@@ -66,7 +66,64 @@ type named =
       (** the integer [rounding] gives; faults [Overflow] for a NaN, an
           infinity or a value that does not fit [into] *)
 
-type t = Overloaded of Overload.t | Named of named
+(** A primitive as a name or an operator refers to it, before typing has
+    settled an overload's type: what the environment holds and what Infer
+    types at each use. *)
+type reference = Overload_reference of Overload.t | Named_reference of named
+
+(** {1 An overload at its type}
+
+    Typing settles every overload's type when its top-level declaration
+    closes ([resolve]); the typed tree holds the operation at that type.
+    Each type below is the closed set of types the overload policy
+    (design 4, "What each operator means") admits for one kind of
+    operation, so an operation at a type the policy refuses, such as [~]
+    at [bool] or [/] at [int], cannot be written. *)
+
+(** A number type: what [+], [-], [*], [~] and [abs] are over.  [abs] is
+    over the signed integer types and the floats; at an unsigned type it
+    would be the identity, which typing never asks for. *)
+type number = Integer_number of Types.integer | Float_number of Types.float_format
+
+(** What [<], [>], [<=] and [>=] are over: the numbers and [char]. *)
+type ordered = Ordered_number of number | Ordered_char
+
+(** What [=] and [<>] are over: the integer types, [char], and the
+    enumerated types ([unit], [bool] and every nullary enum), whose values
+    are equal when they are the same constructor. *)
+type equality_type = Equal_integer of Types.integer | Equal_char | Equal_enumerated
+
+type ring = Add | Subtract | Multiply
+
+(** [div] and [mod], both floor. *)
+type division = Floor_divide | Floor_modulo
+
+(** An operator's operation at its operand type. *)
+type operator =
+  | Ring of { operation : ring; at : number }  (** [+], [-], [*] *)
+  | Float_divide of Types.float_format  (** [/] *)
+  | Integer_division of { operation : division; at : Types.integer }
+  | Ordering of { ordering : Infix.ordering; at : ordered }
+  | Equality of { equality : Infix.equality; at : equality_type }
+
+(** An overload (Overload.t) at its type. *)
+type overload =
+  | Operator of operator
+  | Negate of number  (** [~] *)
+  | Absolute of number  (** [abs] *)
+
+(** A primitive at the type of its use, as the typed tree holds it. *)
+type t = Overloaded of overload | Named of named
+
+(** [resolve reference ty] is [reference] at [ty], the function type of a
+    use whose top-level declaration has closed, so every overloaded
+    variable in it is fixed to a type.  The one place an overload's type
+    is read: a type the overload policy refused is an internal error
+    here, never in a consumer. *)
+val resolve : reference -> Types.t -> t
+
+(** [operation operator] is the operation the operator denotes. *)
+val operation : operator -> Infix.operation
 
 (** Every named primitive, in a fixed order: the members of the structure
     [Primitive].  A [Convert] from a type to itself is not one, and one
