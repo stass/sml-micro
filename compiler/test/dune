@@ -196,3 +196,10 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+; Select's tables, each row derived by hand from designs 8 and 9.
+
+(test
+ (name test_select)
+ (modules test_select)
+ (libraries syntax typing scalar core tables ssa alcotest))

@@ -226,6 +226,11 @@ let expected fx (operand : Core_ir.operand) =
       | None -> []
       | Some first -> List.init (width fx var) (fun offset -> Original (first + offset)))
   | Constant constant ->
+      (match Select.constant_not_compiled fx.layout constant with
+      | Some _ ->
+          failf fx Shape "the constant %s is one selection does not compile"
+            (Core_print.constant fx.names constant)
+      | None -> ());
       let spelling = Core_print.constant fx.names constant in
       List.init (operand_width fx operand) (fun word ->
           Loaded { constant = spelling; word })
@@ -354,7 +359,25 @@ let assigned_terminator_kind (terminator : Slots_ir.terminator) =
   | Tail_call _ -> "a tail call"
   | Fault -> "a fault"
 
+(* What selection does not compile has no assignment (Slots refuses it). *)
+let refuse_not_compiled fx label (block : Ssa_ir.block) =
+  List.iteri
+    (fun index (instruction : Ssa_ir.instruction) ->
+      match Select.computation fx.layout instruction.computation with
+      | Not_compiled _ ->
+          failf fx Shape "instruction %d of block %d is one selection does not compile" index
+            label
+      | Selected _ | By_convention -> ())
+    block.instructions;
+  match block.terminator with
+  | Switch { subject; _ } -> (
+      match Select.switch fx.layout subject with
+      | Unswitched _ -> failf fx Shape "the switch of block %d is one selection does not compile" label
+      | Static | Branch | Compare _ -> ())
+  | Jump _ | Return _ | Tail_call _ | Fault _ -> ()
+
 let shape_of_block fx label (block : Ssa_ir.block) =
+  refuse_not_compiled fx label block;
   let assigned = fx.assigned.(label) in
   if List.length block.instructions <> List.length assigned.instructions then
     failf fx Shape "block %d has %d instructions, its slots %d" label
@@ -550,14 +573,19 @@ let operand_overlap fx =
       (* The result may take the first slot of its selection's first
          operand, the two-address form's, where the instruction is its
          last use. *)
-      let shared_first result =
+      let first =
         match Select.computation fx.layout instruction.computation with
-        | Some { first = Var first; _ }
+        | Selected selection -> Select.first selection
+        | By_convention | Not_compiled _ -> None
+      in
+      let shared_first result =
+        match first with
+        | Some first
           when (not (Var_set.mem first live_after))
                && Option.equal Int.equal (Var_map.find_opt result fx.first)
                     (Var_map.find_opt first fx.first) ->
             Var_set.remove first operand_vars
-        | Some { first = Var _ | Constant _; _ } | None -> operand_vars
+        | Some _ | None -> operand_vars
       in
       match call_parts instruction.computation with
       | Some _ -> ()
@@ -657,24 +685,29 @@ let scratch_count fx what (scratch : Slots_ir.scratch option) needed =
     failf fx Simultaneous "%s has %d scratch words for the %d its selection loads" what found
       needed
 
-(* A computation's moves place its selection's first operand at its
-   result's place and its scratch constants in its scratch words, as one
+(* A computation's moves place its selection's parts at its result's
+   place and its scratch constants in its scratch words, as one
    simultaneous assignment that keeps what is live across it and what
    its steps still read. *)
 let compute_placement fx label index (instruction : Ssa_ir.instruction) moves scratch =
   let what = Printf.sprintf "instruction %d of block %d" index label in
   let selection = Select.computation fx.layout instruction.computation in
   scratch_count fx what scratch
-    (match selection with Some selection -> Select.scratch_words fx.layout selection | None -> 0);
+    (match selection with
+    | Selected selection -> Select.scratch_words fx.layout selection
+    | By_convention | Not_compiled _ -> 0);
   let wanted, read =
     match (selection, instruction.defined) with
-    | Some selection, [ result ] ->
+    | Selected selection, [ result ] ->
+        let part_contents (part : Select.part) =
+          List.filteri (fun word _ -> word < part.words) (expected fx part.operand)
+        in
         let first_wanted =
           match Var_map.find_opt result fx.first with
           | Some first ->
-              List.filteri
-                (fun word _ -> word < selection.placed)
-                (wanted_from fx first [ selection.first ])
+              List.mapi
+                (fun offset content -> (first + offset, content))
+                (List.concat_map part_contents selection.parts)
           | None -> []
         in
         let scratch_wanted =
@@ -685,7 +718,7 @@ let compute_placement fx label index (instruction : Ssa_ir.instruction) moves sc
           | None -> []
         in
         (first_wanted @ scratch_wanted, Var_set.of_list (Select.step_values selection))
-    | Some _, ([] | _ :: _ :: _) | None, _ -> ([], Var_set.empty)
+    | Selected _, ([] | _ :: _ :: _) | (By_convention | Not_compiled _), _ -> ([], Var_set.empty)
   in
   let defined = Var_set.of_list instruction.defined in
   placement fx ("the moves of " ^ what)
@@ -722,11 +755,11 @@ let simultaneous fx =
           span fx label "the return" operands first words moves
       | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
           span fx label "the tail call" arguments first words moves
-      | Switch { subject; cases; _ }, Switch { scratch } ->
+      | Switch { subject; _ }, Switch { scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
             scratch
-            (Select.switch_words (Select.switch fx.layout subject cases))
+            (Select.switch_words (Select.switch fx.layout subject))
       | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
           (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())

@@ -23,7 +23,7 @@
         move 0 <- 2
         jump 0
     v}
-    A computation lists the moves that place its first operand at its
+    A computation lists the moves that place its selection's parts at its
     result's place and load its scratch constants, then the computation
     with its scratch words, if any, as [scratch 3 x1]; a switch that
     compares its subject with constants its scratch words likewise.

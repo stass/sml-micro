@@ -1,6 +1,7 @@
 (* Slot assignment (design 8, "SSA and slots"): a validated SSA program
    and its Layout in, the slots of each function (Slots_ir) out, or the
-   first function whose frame exceeds 256 slots.
+   first function whose frame exceeds 256 slots or that holds what
+   selection does not compile (Select.not_compiled).
 
    For each function: liveness by backward dataflow over the blocks to a
    fixed point, then the live set after each instruction; then one walk of
@@ -13,13 +14,16 @@
    The frame size is read off the result.  Slots_check checks the result
    with a liveness of its own; read it next, then Slots_print. *)
 
-type refusal = { func : Core_name.func }
+type reason = Frame_full | Not_compiled of { span : Span.t; what : Select.not_compiled }
+type refusal = { func : Core_name.func; reason : reason }
 
-(* A slot at or above [max_frame] was needed: the function is refused as
-   soon as that is known, so no search runs past the frame bound.  Raised
-   where a slot is fixed (pin, place_call, placement, span_moves), caught
-   once in [program]. *)
-exception Frame_exceeded
+(* A slot at or above [max_frame] was needed, which is known as soon as a
+   slot is fixed (pin, place_call, placement, span_moves), so no search
+   runs past the frame bound; or selection named an instruction, switch or
+   constant it does not compile (place_instruction, terminator_slots,
+   sources).  Caught once
+   in [program]. *)
+exception Refused of reason
 
 let max_frame = Image.max_frame_slots
 let max_call_words = 12
@@ -148,14 +152,14 @@ let operands span (computation : Core_ir.computation) =
       Internal_error.at span "slot assignment met an instruction that is not a leaf computation"
 
 (* The words an instruction writes from its result's first slot: the
-   result's own, or the words of its selection's first operand placed
+   result's own, or the words of its selection's parts placed
    there when more (design 8, "SSA and slots": a comparison of two 64-bit
    values writes two). *)
-let written_width layout (selection : Select.t option) result =
+let written_width layout (selection : Select.selection) result =
   let own = width layout result in
   match selection with
-  | Some selection -> max own selection.placed
-  | None -> own
+  | Selected selection -> max own (Select.placed selection)
+  | By_convention | Not_compiled _ -> own
 
 let terminator_operands (terminator : Ssa_ir.terminator) =
   match terminator with
@@ -283,8 +287,10 @@ let reference_slots cx vars =
 let sources cx span (operand : Core_ir.operand) : Slots_ir.source list =
   let count = Layout.count cx.layout [ operand_leaf operand ] in
   match operand with
-  | Constant constant ->
-      List.init count (fun word -> Slots_ir.Constant_word { constant; word })
+  | Constant constant -> (
+      match Select.constant_not_compiled cx.layout constant with
+      | Some what -> raise (Refused (Not_compiled { span; what }))
+      | None -> List.init count (fun word -> Slots_ir.Constant_word { constant; word }))
   | Var var -> (
       match slot cx var with
       | Some first -> List.init count (fun offset -> Slots_ir.Slot (first + offset))
@@ -315,7 +321,7 @@ let placement ~preserve (moves : Slots_ir.move list) =
       preserve moves
   in
   let rec free slot =
-    if slot >= max_frame then raise Frame_exceeded
+    if slot >= max_frame then raise (Refused Frame_full)
     else if Int_set.mem slot busy then free (slot + 1)
     else slot
   in
@@ -359,14 +365,14 @@ let fits ~avoid ~shared ~width start =
       || not (List.exists (fun slot -> Int_set.mem slot shared_words) range)
 
 let pin cx var first =
-  if first + width cx.layout var > max_frame then raise Frame_exceeded;
+  if first + width cx.layout var > max_frame then raise (Refused Frame_full);
   cx.first_slots <- Var_map.add var first cx.first_slots;
   cx.placed <- { Slots_ir.var; first } :: cx.placed
 
 (* The lowest run of [width] slots that [fit] accepts. *)
 let lowest fit width =
   let rec from start =
-    if start + width > max_frame then raise Frame_exceeded
+    if start + width > max_frame then raise (Refused Frame_full)
     else if fit start then start
     else from (start + 1)
   in
@@ -435,14 +441,14 @@ let place_parameters cx label =
 
 (* Instructions *)
 
-(* The first operand of a two-address form (its selection's), when the
+(* The first operand of a two-address form, or the first payload leaf of
+   a constructor without a tag (its selection's first part), when the
    instruction is its last use: the result may take its first slot. *)
-let shared_first cx (selection : Select.t option) live_after =
-  match selection with
-  | Some { first = Var first; _ }
-    when (not (Var_set.mem first live_after)) && Option.is_some (slot cx first) ->
+let shared_first cx selection live_after =
+  match Select.first selection with
+  | Some first when (not (Var_set.mem first live_after)) && Option.is_some (slot cx first) ->
       Some first
-  | Some { first = Var _ | Constant _; _ } | None -> None
+  | Some _ | None -> None
 
 (* A result avoids what is live after its instruction and every operand
    but a shared first one. *)
@@ -469,7 +475,7 @@ let place_results cx (instruction : Ssa_ir.instruction) selection ~live_after =
     (fun result ->
       place cx ~avoid:!avoid ~shared
         ~preferred:(shared_slot @ preferred_by_uses cx result)
-        ~written:(written_width cx.layout selection result)
+        ~written:(written_width cx.layout (Selected selection) result)
         result;
       avoid := Int_set.union !avoid (words cx (Var_set.singleton result)))
     instruction.defined
@@ -480,20 +486,21 @@ let written_words cx var written =
   | Some first -> Int_set.of_list (List.init written (fun offset -> first + offset))
   | None -> Int_set.empty
 
-(* A selected computation's moves: its first operand placed at its
-   result's place (the two-address copy, or the load of a constant, which
-   replaces it) and its scratch constants loaded into scratch words that
-   avoid what is live across it, its operands and its result's place; run
-   as one simultaneous placement that keeps what is live across it and
-   what its steps still read. *)
-let compute cx (instruction : Ssa_ir.instruction) selection ~live_after :
+(* A selected computation's moves: its parts placed at its result's place
+   (the two-address copy, or the load of a constant, which replaces it;
+   a constructor's tag, payload and unused words) and its scratch
+   constants loaded into scratch words that avoid what is live across it,
+   its operands and its result's place; run as one simultaneous placement
+   that keeps what is live across it and what its steps still read. *)
+let compute cx (instruction : Ssa_ir.instruction) (selection : Select.t) ~live_after :
     Slots_ir.instruction =
   let span = instruction.span in
-  match (selection, instruction.defined) with
-  | None, _ -> Compute { moves = []; scratch = None }
-  | Some (selection : Select.t), [ result ] ->
+  match instruction.defined with
+  | [ result ] ->
       let across = Var_set.diff live_after (Var_set.singleton result) in
-      let result_words = written_words cx result (written_width cx.layout (Some selection) result) in
+      let result_words =
+        written_words cx result (written_width cx.layout (Selected selection) result)
+      in
       let scratch =
         place_scratch
           ~avoid:
@@ -505,13 +512,13 @@ let compute cx (instruction : Ssa_ir.instruction) selection ~live_after :
       let into first sources =
         List.mapi (fun offset source -> { Slots_ir.destination = first + offset; source }) sources
       in
+      let part_sources (part : Select.part) =
+        List.filteri (fun word _ -> word < part.words) (sources cx span part.operand)
+      in
       let first_moves =
         match slot cx result with
-        | Some first ->
-            into first
-              (List.filteri
-                 (fun word _ -> word < selection.placed)
-                 (sources cx span selection.first))
+        | Some first -> into first (List.concat_map part_sources selection.parts)
+        | None when Select.placed selection = 0 -> []
         | None -> Internal_error.at span "slot assignment placed no result of a selected computation"
       in
       let scratch_moves =
@@ -523,8 +530,7 @@ let compute cx (instruction : Ssa_ir.instruction) selection ~live_after :
       in
       let preserve = words cx (Var_set.union across (Var_set.of_list (Select.step_values selection))) in
       Compute { moves = placement ~preserve (first_moves @ scratch_moves); scratch }
-  | Some _, ([] | _ :: _ :: _) ->
-      Internal_error.at span "a selected computation defines other than one leaf"
+  | [] | _ :: _ :: _ -> Internal_error.at span "a selected computation defines other than one leaf"
 
 let over_limit span what words =
   if words > max_call_words then
@@ -547,7 +553,7 @@ let place_call cx (instruction : Ssa_ir.instruction) ~live_after arguments :
     max (total_width cx.layout arguments)
       (Layout.count cx.layout (List.map Core_name.var_type instruction.defined))
   in
-  if record + 1 + window > max_frame then raise Frame_exceeded;
+  if record + 1 + window > max_frame then raise (Refused Frame_full);
   ignore
     (List.fold_left
        (fun first result ->
@@ -573,18 +579,14 @@ let place_instruction cx label index (instruction : Ssa_ir.instruction) :
   match instruction.computation with
   | Call { arguments; _ } -> place_call cx instruction ~live_after arguments
   | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
-  | Match _ | Decide _ ->
-      let selection = Select.computation cx.layout instruction.computation in
-      place_results cx instruction selection ~live_after;
-      if collection_point cx.layout instruction.computation then
-        let operands = operands instruction.span instruction.computation in
-        let live_on_entry =
-          Var_set.union
-            (Var_set.diff live_after (Var_set.of_list instruction.defined))
-            (var_set operands)
-        in
-        Collect { roots = reference_slots cx live_on_entry }
-      else compute cx instruction selection ~live_after
+  | Match _ | Decide _ -> (
+      match Select.computation cx.layout instruction.computation with
+      | Selected selection ->
+          place_results cx instruction selection ~live_after;
+          compute cx instruction selection ~live_after
+      | Not_compiled what -> raise (Refused (Not_compiled { span = instruction.span; what }))
+      | By_convention ->
+          Internal_error.at instruction.span "selection placed by the calling convention no call")
 
 let place_block cx label =
   place_parameters cx label;
@@ -659,15 +661,14 @@ let terminator_slots cx label : Slots_ir.terminator =
   match block.terminator with
   | Jump { target; arguments } ->
       Jump { moves = jump_moves cx block.span target arguments }
-  | Switch { subject; cases; _ } ->
+  | Switch { subject; _ } -> (
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
       let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ subject ])) in
-      Switch
-        {
-          scratch =
-            place_scratch ~avoid (Select.switch_words (Select.switch cx.layout subject cases));
-        }
+      match Select.switch cx.layout subject with
+      | Unswitched what -> raise (Refused (Not_compiled { span = block.span; what }))
+      | (Static | Branch | Compare _) as switch ->
+          Switch { scratch = place_scratch ~avoid (Select.switch_words switch) })
   | Return operands ->
       let first, words, moves = span_moves cx block.span "a return" operands in
       Return { first; words; moves }
@@ -853,10 +854,23 @@ let program layout checked =
     | func :: rest -> (
         match assign_function layout func with
         | slots -> assign (slots :: assigned) rest
-        | exception Frame_exceeded -> Error { func = func.name })
+        | exception Refused reason -> Error { func = func.name; reason })
   in
   assign [] (Ssa_check.program checked).functions
 
-let describe { func } =
-  Printf.sprintf "%s needs more than the %d slots a frame holds"
-    (Core_name.func_text func) max_frame
+let not_compiled_text (what : Select.not_compiled) =
+  let boxed datatype =
+    "the boxed datatype declared at " ^ Span.describe (Core_type.datatype_span datatype)
+  in
+  match what with
+  | Boxed_construction datatype -> "constructing a value of " ^ boxed datatype
+  | Boxed_switch datatype -> "a case on " ^ boxed datatype
+  | Boxed_constant datatype -> "a constant of " ^ boxed datatype
+
+let describe { func; reason } =
+  match reason with
+  | Frame_full ->
+      Printf.sprintf "%s needs more than the %d slots a frame holds" (Core_name.func_text func)
+        max_frame
+  | Not_compiled { span; what } ->
+      Printf.sprintf "%s: %s is not compiled yet" (Span.describe span) (not_compiled_text what)

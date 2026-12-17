@@ -1,11 +1,13 @@
 (** Instruction selection (design 9, "Integers"; design 8, "SSA and
-    slots"): the steps a leaf computation runs as, and how a switch by
-    constants compares.  It is the one place that decides which operands an
+    slots"): the steps a leaf computation runs as, and how a switch
+    compares.  It is the one place that decides which operands an
     instruction reads from a slot, by the B role (spec/isa) of each opcode
     it picks: slot assignment places the words that need, Slots_check
     checks them, and emission writes the steps.  A constant that a step
     reads from a slot is loaded into the instruction's scratch words first;
-    one that an opcode's B holds as an immediate takes no word. *)
+    one that an opcode's B holds as an immediate takes no word.  It also
+    names what it does not compile ([not_compiled]): slot assignment
+    refuses it with a diagnostic. *)
 
 (** What a step's B field gives it, by its opcode's B role. *)
 type second =
@@ -15,54 +17,83 @@ type second =
   | Scratch of int
       (** B reads a slot: the instruction's scratch words from this
           offset *)
-  | Immediate of int  (** B holds this number *)
+  | Result_word of int
+      (** B reads a slot: the result's own place, at this word (the low
+          word a widening extends into its high word) *)
+  | Immediate of int
+      (** B holds this number; for [LI], whose B takes none, the number
+          its trailing unit loads *)
 
 (** One step: A is the result's place from word [word]. *)
 type step = { opcode : Isa.opcode; word : int; second : second }
 
-(** A leaf computation in the two-address form of design 9: the first
-    [placed] words of [first] are put at the result's place, copied from
-    its slots or loaded when it is a constant; the words of the [scratch]
-    constants are loaded, in order, into the scratch words; then [steps]
-    run in order.  A constant first operand takes no scratch word, and
-    neither does the constant of a commutative operation, which selection
-    makes [first]. *)
-type t = {
-  first : Core_ir.operand;
-  placed : int;
-  scratch : Core_ir.constant list;
-  steps : step list;
-}
+(** The first [words] words of [operand], put at the result's place. *)
+type part = { operand : Core_ir.operand; words : int }
 
-(** [computation layout computation] is the selection of an operation or
-    an integer operation, and of a conversion's first operand; None for a
-    call or a constructor, whose operands go where the calling convention
-    or the layout puts them.  A conversion's steps (design 9,
-    "Conversions") are fits, extensions and moves on the result's own
-    words, and a narrowing fit of a 64-bit value that reads the source
-    pair in place; they are selected with emission (tracker
-    select_conversion_steps), so its [steps] is empty here and only its
-    [first] and [placed] bind. *)
-val computation : Layout.t -> Core_ir.computation -> t option
+(** A leaf computation in the two-address form of design 9: its [parts]
+    are put at the result's place one after another from its first word,
+    each copied from its operand's slots or loaded when it is a constant;
+    the words of the [scratch] constants are loaded, in order, into the
+    scratch words; then [steps] run in order.  An operation's or a
+    conversion's one part is its first operand; a constant first operand
+    takes no scratch word, and neither does the constant of a commutative
+    operation, which selection makes the first.  A constructor that
+    allocates nothing (design 8) is its parts alone: its tag, its payload
+    and the zero words its constructor does not use. *)
+type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
+
+(** What selection does not compile: the constructor of a boxed datatype,
+    which allocates, a switch on one, which reads its object's tag, and a
+    constant of one, a reference to an object of the image.  None of these
+    instructions is in spec/isa. *)
+type not_compiled =
+  | Boxed_construction of Core_type.datatype
+  | Boxed_switch of Core_type.datatype
+  | Boxed_constant of Core_type.datatype
+
+type selection =
+  | Selected of t
+  | By_convention  (** a call: its operands go where the calling convention puts them *)
+  | Not_compiled of not_compiled
+
+(** [computation layout computation] is the selection of an operation, an
+    integer operation, a conversion (design 9, "Conversions": a fit, an
+    extension, a widening into the result's high word, or nothing) or a
+    constructor. *)
+val computation : Layout.t -> Core_ir.computation -> selection
+
+(** [constant_not_compiled layout constant]: the boxed datatype of
+    [constant] or of a constant inside it, if any.  Every word of a
+    constant that slot assignment places passes this test. *)
+val constant_not_compiled : Layout.t -> Core_ir.constant -> not_compiled option
+
+(** The operand whose slot the result may take where the instruction is
+    its last use: the operand of [t]'s first part, when that part starts
+    at the result's first word with a value. *)
+val first : t -> Core_name.var option
+
+(** The words [t]'s parts put at the result's place. *)
+val placed : t -> int
 
 (** The scratch words [t] loads: the words of its [scratch] constants. *)
 val scratch_words : Layout.t -> t -> int
 
-(** The values [t]'s steps read from their own slots once [first] is
+(** The values [t]'s steps read from their own slots once its parts are
     placed, so no load may write over them. *)
 val step_values : t -> Core_name.var list
 
-(** How a switch compares its subject with its cases' constants. *)
+(** How a switch compares its subject with its cases. *)
 type switch =
   | Static  (** a subject of one value or a constant: the case is known *)
-  | Branch  (** a [bool] subject: a branch on its slot *)
+  | Branch  (** a [bool] or a nullable reference: a branch on its slot *)
   | Compare of Isa.opcode
-      (** each case's constant is loaded into the switch's scratch words,
-          A of [opcode], which compares it with the subject in B *)
-  | Constructors
-      (** a datatype subject by its constructors, read by its layout *)
+      (** each case's constant, or constructor number, is loaded into the
+          switch's scratch words, A of [opcode], which compares it with
+          the subject in B: a scalar's words, an enumeration's word or a
+          flat datatype's tag word *)
+  | Unswitched of not_compiled  (** a boxed subject *)
 
-val switch : Layout.t -> Core_ir.operand -> Ssa_ir.case list -> switch
+val switch : Layout.t -> Core_ir.operand -> switch
 
 (** The scratch words a switch takes: as many as A of its comparison
     reads, and none for any other switch. *)

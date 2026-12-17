@@ -7,14 +7,10 @@ item(id: :select_review_residuals, title: "Instruction selection: findings of it
     opcode") makes it the same comparison under a branch of the other polarity. Fix in SSA
     construction (plain comparison, switch targets exchanged) so Select needs no context, and
     narrow design 8's "the 1 that negates a comparison" to where a value is needed.
-    (2) No table test of Select.computation's steps: opcodes by signedness and width, the
-    operand exchange for >, <= and >=, the negation, width steps, narrow shifts with a constant
-    count below, at and above w, 64-bit constants in two scratch words; with one seeded fault
-    (Greater_or_equal's operands exchanged). Needed before emission (M4.6) consumes the steps.
-    (3) Coverage is a list: frame size and no-clobber hold only for the computations Select
-    covers (constructors and conversion steps are construct_and_tag_slots and
-    select_conversion_steps). Emission writing LI or MOV only by interpreting Slots_ir moves and
-    scratch (an abstract emitter type) would make an uncovered case fail to compile instead of
+    (3) Coverage: frame size and no-clobber hold for every computation and switch Select
+    selects; a boxed constructor or switch is Select.Not_compiled and refused by Slots
+    (construct_and_tag_slots). Emission writing LI or MOV only by interpreting Slots_ir moves and
+    scratch (an abstract emitter type) would make a case Select missed fail to compile instead of
     undercounting the frame.
     (4) Smaller: Select's scratch accumulator is filled by the order of calls in binary (the B
     operand before the after steps), correct but implicit; the name scratch means three things
@@ -22,5 +18,20 @@ item(id: :select_review_residuals, title: "Instruction selection: findings of it
     reports under Simultaneous where a rule of its own would name it; a non-leaf computation now
     reaches Internal_error.unlocated through Select instead of Internal_error.at with its span;
     a value switch with only a default still reserves a scratch word.
+    (5) From the review of flat constructors and conversion steps: the words an instruction
+    writes are Slots.written_width, the parts' words, not derived from its steps' A roles, and
+    Slots_check borrows that function from the module it checks; a step written past the parts
+    would pass both. Derive the written width in Select from each step's word and A role in
+    spec/isa, have Slots_check call Select, and check the written words in Frame_bound.
+    (6) A Not_compiled diagnostic names the span and the datatype's declaration, not the
+    datatype's name or the function.
+    (7) Unprobed: Select.switch is Static for any constant subject, and a constructor case of a
+    switch on a constant (case NONE of ... | SOME y => ...) binds payload leaves Slots never
+    places; check whether lowering or match compilation can leave such a switch, and if so
+    fold it there.
+    (2), the table test of Select's steps, is compiler/test/test_select.ml: operations by
+    signedness and width, the operand exchange and negation, width steps, narrow shifts with a
+    constant count below, at and above w, a 64-bit constant in two scratch words; its seeded
+    fault (Greater_or_equal's operands exchanged) fails the operations row.
   """).
 }

@@ -1,0 +1,11 @@
+item(id: :construct_payload_in_place, title: "A constructor's payload leaf already at its place in the result still moves", severity: :low) {
+  body(text: """
+    A constructor that allocates nothing is a placement of its parts at the result's place
+    (design 8, "SSA and slots"), and the result may take only its first part's slot, the rule
+    of the two-address forms. W (x, y), W the one constructor of a datatype of two words, with x
+    and y dying at it in adjacent slots, could be built where they are with no move; slot
+    assignment avoids y's word for the result and copies both (2 moves, least 0). The same
+    holds for a tagged value whose payload sits one word above a free tag word.
+  """).
+  idea(name: :parts_in_place, claim: "Letting a constructor's result take any run of slots where each dying payload leaf already sits at its own offset removes those moves; settled by counting the moves of constructions over the generator's programs and in a benchmark with flat values in loops before and after, kept only if the count drops measurably", verdict: :untested, evidence: "").
+}

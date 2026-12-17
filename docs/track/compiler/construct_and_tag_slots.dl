@@ -1,16 +1,20 @@
-item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a constructor's constant payload or a constructor switch's tag comparison", severity: :high) {
+item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a boxed constructor's allocation or a boxed switch's tag read", severity: :high) {
   tag(name: :design).
   body(text: """
-    Select (compiler/lib/ssa/select.mli) covers operations, integer operations and the first
-    operand of a conversion, and value switches; it returns None for a constructor and
-    Select.Constructors for a switch by constructors, so Slots gives them no moves and no scratch
-    words. Emission (M4.6) needs: for a boxed constructor (Collect), the slots its allocation and
-    stores read, a constant payload leaf among them; for a flat, nullable or enumeration
-    constructor (Compute), the moves or loads that put its payload or tag in the result's words;
-    for a switch by constructors on an enumeration or a boxed datatype, the word where the tag is
-    read and compared with each case's tag. Until then frames can undercount by those words and
-    their writes lie outside Slots_check's No_clobber and Simultaneous checks, as constants did
-    before slots_scratch_words. Settle with the allocation instruction's design (no opcode in
-    spec/isa yet); extend Select so the opcodes' roles decide, and give Collect moves then.
+    Select (compiler/lib/ssa/select.mli) selects every constructor that allocates nothing (an
+    enumeration, a nullable reference, a flat datatype: its tag, payload and zero words as parts
+    placed at the result) and every switch by constructors on such a subject (the enumeration's
+    word or the flat tag word against one scratch word; a branch on a nullable reference), as
+    design 8 "SSA and slots" states. The boxed half is open: a boxed datatype's constructor
+    allocates and a switch on one reads its object's tag, and neither instruction is in spec/isa
+    (section 9's family 30-3F, M5), and neither is the load of a boxed constant, a reference to
+    an object of the image (N of a list, or SOME N). Select names all three Select.Not_compiled
+    and Slots.program refuses them with a diagnostic ("... is not compiled yet"), never an
+    internal error; Slots_check refuses an assignment holding one. Settle with the allocation
+    instruction's design: Select gives Collect the slots its allocation and stores read, a
+    constant payload leaf among them, and the tag read's word. Until then Slots builds no
+    Collect: Slots_ir.Collect, Slots.collection_point and Slots_check's collection-point shape
+    and root maps stay for it, unreached; root maps of calls are tested with a nullable
+    reference passed in as NONE.
   """).
 }

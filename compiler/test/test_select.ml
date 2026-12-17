@@ -1,0 +1,324 @@
+(* Tables of instruction selection (Select; design 9, "Integers" and
+   "Conversions"; design 8, "SSA and slots"): the parts, scratch
+   constants and steps of each conversion between integer types under
+   both misfits, of each constructor that allocates nothing, of the
+   operations by signedness and width, and the comparison of each kind of
+   switch, every row derived by hand from the designs, not from Select.
+
+   A selection is written "parts / scratch / steps": a part is its
+   operand (a variable by its name, a constant by its value) and its
+   words, a scratch constant its value and words, and a step its
+   mnemonic, "@w" when A is the result's word w, then B: "x.w" a slot of
+   x from word w, "sN" scratch word N, "rN" the result's word N, or the
+   immediate number. *)
+
+let span = { Span.start = { line = 1; column = 1 }; stop = { line = 1; column = 1 } }
+let names = Core_name.supply ()
+let types = Core_type.supply ()
+
+let declare ?(option = false) name constructors : Core_ir.datatype_declaration =
+  {
+    declared = Core_type.datatype types name span;
+    option;
+    constructors =
+      List.map
+        (fun (constructor_name, payload_types) ->
+          { Core_ir.constructor_name; payload_types })
+        constructors;
+  }
+
+(* An enumeration, a list (boxed: recursive), an option of the list (a
+   nullable reference), a flat datatype with a tag, one with a tag and a
+   64-bit payload, and one without a tag. *)
+let colour = declare "colour" [ ("R", []); ("G", []); ("B", []) ]
+let list_type = Core_type.datatype types "list" span
+
+let list : Core_ir.datatype_declaration =
+  {
+    declared = list_type;
+    option = false;
+    constructors =
+      [
+        { constructor_name = "N"; payload_types = [] };
+        { constructor_name = "C"; payload_types = [ Integer I32; Datatype list_type ] };
+      ];
+  }
+
+let maybe = declare ~option:true "option" [ ("NONE", []); ("SOME", [ Datatype list_type ]) ]
+let pair = declare "pair" [ ("A", [ Integer I32 ]); ("B", [ Integer I32; Integer I32 ]) ]
+let large = declare "large" [ ("P", [ Integer I64 ]); ("Q", []) ]
+let wrap = declare "wrap" [ ("W", [ Integer I32; Bool ]) ]
+let layout = Layout.program [ colour; list; maybe; pair; large; wrap ]
+let var name leaf : Core_ir.operand = Var (Core_name.var names name leaf span)
+let integer integer value : Core_ir.operand = Constant (Integer { integer; value = Exact.of_int value })
+
+let base_name text =
+  match String.index_opt text '.' with Some dot -> String.sub text 0 dot | None -> text
+
+let constant_text (constant : Core_ir.constant) =
+  match constant with
+  | Integer { value; _ } -> (
+      match Exact.to_small_int value with Some number -> string_of_int number | None -> "big")
+  | Bool value -> string_of_bool value
+  | Char _ -> "char"
+  | Constructed _ -> "constructed"
+
+let operand_text (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> base_name (Core_name.var_text var)
+  | Constant constant -> constant_text constant
+
+let step_text ({ opcode; word; second } : Select.step) =
+  let a = if word = 0 then "" else Printf.sprintf "@%d" word in
+  let b =
+    match second with
+    | Value { var; word } -> Printf.sprintf "%s.%d" (base_name (Core_name.var_text var)) word
+    | Scratch offset -> Printf.sprintf "s%d" offset
+    | Result_word offset -> Printf.sprintf "r%d" offset
+    | Immediate number -> string_of_int number
+  in
+  Printf.sprintf "%s%s %s" (Isa.opcode_info opcode).mnemonic a b
+
+let selection_text (selection : Select.selection) =
+  match selection with
+  | Selected t ->
+      let parts =
+        List.map
+          (fun (part : Select.part) -> Printf.sprintf "%s:%d" (operand_text part.operand) part.words)
+          t.parts
+      in
+      let scratch =
+        List.map
+          (fun constant ->
+            Printf.sprintf "%s:%d" (constant_text constant)
+              (Layout.count layout [ Select.operand_leaf (Constant constant) ]))
+          t.scratch
+      in
+      String.concat " / "
+        [
+          String.concat " " parts;
+          String.concat " " scratch;
+          String.concat ", " (List.map step_text t.steps);
+        ]
+  | By_convention -> "by convention"
+  | Not_compiled (Boxed_construction _) -> "boxed construction"
+  | Not_compiled (Boxed_switch _) -> "boxed switch"
+  | Not_compiled (Boxed_constant _) -> "boxed constant"
+
+let check_rows name rows =
+  List.iter
+    (fun (computation, expected) ->
+      Alcotest.(check string) name expected (selection_text (Select.computation layout computation)))
+    rows
+
+(* Conversions: each pair of integer types, faulting and keeping the low
+   bits.  A conversion every value survives is the same both ways. *)
+
+let leaf_of (integer : Types.integer) : Core_type.leaf = Integer integer
+
+let conversion_rows : (Types.integer * Types.integer * string * string) list =
+  let same text = (text, text) in
+  let row (from : Types.integer) (into : Types.integer) (fault, keep) = (from, into, fault, keep) in
+  [
+    row I8 I16 (same "x:1 /  / ");
+    row I8 I32 (same "x:1 /  / ");
+    row I8 I64 (same "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I8 U8 ("x:1 /  / FITU 7", "x:1 /  / ZEXT 8");
+    row I8 U16 ("x:1 /  / FITU 7", "x:1 /  / ZEXT 16");
+    row I8 U32 ("x:1 /  / FITU 7", "x:1 /  / ");
+    row I8 U64 ("x:1 /  / FITU 7, LI@1 0", "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I16 I8 ("x:1 /  / FITS 8", "x:1 /  / SEXT 8");
+    row I16 I32 (same "x:1 /  / ");
+    row I16 I64 (same "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I16 U8 ("x:1 /  / FITU 8", "x:1 /  / ZEXT 8");
+    row I16 U16 ("x:1 /  / FITU 15", "x:1 /  / ZEXT 16");
+    row I16 U32 ("x:1 /  / FITU 15", "x:1 /  / ");
+    row I16 U64 ("x:1 /  / FITU 15, LI@1 0", "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I32 I8 ("x:1 /  / FITS 8", "x:1 /  / SEXT 8");
+    row I32 I16 ("x:1 /  / FITS 16", "x:1 /  / SEXT 16");
+    row I32 I64 (same "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I32 U8 ("x:1 /  / FITU 8", "x:1 /  / ZEXT 8");
+    row I32 U16 ("x:1 /  / FITU 16", "x:1 /  / ZEXT 16");
+    row I32 U32 ("x:1 /  / FITU 31", "x:1 /  / ");
+    row I32 U64 ("x:1 /  / FITU 31, LI@1 0", "x:1 /  / MOV@1 r0, SAR@1 31");
+    row I64 I8 ("x:2 /  / FITS64 8", "x:1 /  / SEXT 8");
+    row I64 I16 ("x:2 /  / FITS64 16", "x:1 /  / SEXT 16");
+    row I64 I32 ("x:2 /  / FITS64 32", "x:1 /  / ");
+    row I64 U8 ("x:2 /  / FITU64 8", "x:1 /  / ZEXT 8");
+    row I64 U16 ("x:2 /  / FITU64 16", "x:1 /  / ZEXT 16");
+    row I64 U32 ("x:2 /  / FITU64 32", "x:1 /  / ");
+    row I64 U64 ("x:2 /  / FITU64 63", "x:2 /  / ");
+    row U8 I8 ("x:1 /  / FITU 7", "x:1 /  / SEXT 8");
+    row U8 I16 (same "x:1 /  / ");
+    row U8 I32 (same "x:1 /  / ");
+    row U8 I64 (same "x:1 /  / LI@1 0");
+    row U8 U16 (same "x:1 /  / ");
+    row U8 U32 (same "x:1 /  / ");
+    row U8 U64 (same "x:1 /  / LI@1 0");
+    row U16 I8 ("x:1 /  / FITU 7", "x:1 /  / SEXT 8");
+    row U16 I16 ("x:1 /  / FITU 15", "x:1 /  / SEXT 16");
+    row U16 I32 (same "x:1 /  / ");
+    row U16 I64 (same "x:1 /  / LI@1 0");
+    row U16 U8 ("x:1 /  / FITU 8", "x:1 /  / ZEXT 8");
+    row U16 U32 (same "x:1 /  / ");
+    row U16 U64 (same "x:1 /  / LI@1 0");
+    row U32 I8 ("x:1 /  / FITU 7", "x:1 /  / SEXT 8");
+    row U32 I16 ("x:1 /  / FITU 15", "x:1 /  / SEXT 16");
+    row U32 I32 ("x:1 /  / FITU 31", "x:1 /  / ");
+    row U32 I64 (same "x:1 /  / LI@1 0");
+    row U32 U8 ("x:1 /  / FITU 8", "x:1 /  / ZEXT 8");
+    row U32 U16 ("x:1 /  / FITU 16", "x:1 /  / ZEXT 16");
+    row U32 U64 (same "x:1 /  / LI@1 0");
+    row U64 I8 ("x:2 /  / FITU64 7", "x:1 /  / SEXT 8");
+    row U64 I16 ("x:2 /  / FITU64 15", "x:1 /  / SEXT 16");
+    row U64 I32 ("x:2 /  / FITU64 31", "x:1 /  / ");
+    row U64 I64 ("x:2 /  / FITU64 63", "x:2 /  / ");
+    row U64 U8 ("x:2 /  / FITU64 8", "x:1 /  / ZEXT 8");
+    row U64 U16 ("x:2 /  / FITU64 16", "x:1 /  / ZEXT 16");
+    row U64 U32 ("x:2 /  / FITU64 32", "x:1 /  / ");
+  ]
+
+let convert ~from ~into misfit operand : Core_ir.computation = Convert { from; into; misfit; operand }
+
+let conversions () =
+  let all = [ Types.I8; I16; I32; I64; U8; U16; U32; U64 ] in
+  Alcotest.(check int)
+    "every ordered pair of different integer types has a row"
+    (List.length all * (List.length all - 1))
+    (List.length
+       (List.sort_uniq compare (List.map (fun (from, into, _, _) -> (from, into)) conversion_rows)));
+  List.iter
+    (fun (from, into, fault, keep) ->
+      let operand = var "x" (leaf_of from) in
+      let convert misfit = convert ~from:(leaf_of from) ~into:(leaf_of into) misfit operand in
+      check_rows "conversion" [ (convert Fault_overflow, fault); (convert Keep_low_bits, keep) ])
+    conversion_rows;
+  check_rows "char and u8"
+    [
+      (convert ~from:Char ~into:(Integer U8) Fault_overflow (var "x" Char), "x:1 /  / ");
+      (convert ~from:(Integer U8) ~into:Char Fault_overflow (var "x" (Integer U8)), "x:1 /  / ");
+    ]
+
+(* Constructors that allocate nothing: the tag or an enumeration's word,
+   the payload's words, a zero in each word the constructor does not
+   use. *)
+
+let construct (declaration : Core_ir.datatype_declaration) index payload : Core_ir.computation =
+  Construct { constructor = { datatype = declaration.declared; index }; payload }
+
+let constructions () =
+  check_rows "constructor"
+    [
+      (construct colour 2 [], "2:1 /  / ");
+      (construct maybe 1 [ var "x" (Datatype list_type) ], "x:1 /  / ");
+      (construct maybe 0 [], "0:1 /  / ");
+      (construct pair 0 [ var "x" (Integer I32) ], "0:1 x:1 0:1 /  / ");
+      (construct pair 1 [ var "x" (Integer I32); integer I32 7 ], "1:1 x:1 7:1 /  / ");
+      (construct large 0 [ var "x" (Integer I64) ], "0:1 x:2 /  / ");
+      (construct large 1 [], "1:1 0:1 0:1 /  / ");
+      (construct wrap 0 [ var "x" (Integer I32); var "b" Bool ], "x:1 b:1 /  / ");
+      (construct list 1 [ var "x" (Integer I32); var "t" (Datatype list_type) ], "boxed construction");
+    ];
+  let constructed (declaration : Core_ir.datatype_declaration) index payload : Core_ir.constant =
+    Constructed { constructor = { datatype = declaration.declared; index }; payload }
+  in
+  let nil = constructed list 0 [] in
+  List.iter
+    (fun (constant, expected) ->
+      Alcotest.(check bool)
+        "a constant of a boxed datatype, or holding one" expected
+        (Option.is_some (Select.constant_not_compiled layout constant)))
+    [
+      (nil, true);
+      (constructed maybe 1 [ nil ], true);
+      (constructed maybe 0 [], false);
+      (constructed pair 0 [ Integer { integer = I32; value = Exact.of_int 1 } ], false);
+      (constructed colour 1 [], false);
+    ]
+
+(* Operations: opcodes by signedness and width, the operands exchanged
+   for > and <=, the negation of <=, >= and <>, the width step of a
+   narrow type, constants in scratch words (two for a 64-bit one) or at
+   the result's place, and shifts by a constant below, at and above the
+   width. *)
+
+let operation operation at left right : Core_ir.computation = Operation { operation; at; left; right }
+
+let integer_operation operation at left right : Core_ir.computation =
+  Integer_operation { operation; at; left; right }
+
+let operations () =
+  let a at = var "a" (leaf_of at) and b at = var "b" (leaf_of at) in
+  let add at = operation (Arithmetic Add) (leaf_of at) (a at) (b at) in
+  let order ordering at = operation (Ordering ordering) (leaf_of at) (a at) (b at) in
+  let shift kind at count = integer_operation kind at (a at) (integer U32 count) in
+  check_rows "operation"
+    [
+      (add I32, "a:1 /  / ADDO b.0");
+      (add U32, "a:1 /  / ADD b.0");
+      (add I8, "a:1 /  / ADDO b.0, FITS 8");
+      (add U16, "a:1 /  / ADD b.0, ZEXT 16");
+      (add I64, "a:2 /  / ADDO64 b.0");
+      (operation (Arithmetic Add) (Integer I32) (a I32) (integer I32 1), "1:1 /  / ADDO a.0");
+      (operation (Arithmetic Subtract) (Integer I32) (a I32) (integer I32 1), "a:1 / 1:1 / SUBO s0");
+      (operation (Arithmetic Subtract) (Integer I64) (a I64) (integer I64 5), "a:2 / 5:2 / SUBO64 s0");
+      (operation (Arithmetic Floor_divide) (Integer U32) (a U32) (b U32), "a:1 /  / DIVU b.0");
+      (order Less_than I32, "a:1 /  / LT b.0");
+      (order Less_than U32, "a:1 /  / LTU b.0");
+      (order Less_than I64, "a:2 /  / LT64 b.0");
+      (order Less_than U64, "a:2 /  / LTU64 b.0");
+      (order Greater_than I32, "b:1 /  / LT a.0");
+      (order Less_or_equal I32, "b:1 / true:1 / LT a.0, XOR s0");
+      (order Greater_or_equal I32, "a:1 / true:1 / LT b.0, XOR s0");
+      (operation (Equality Not_equal_to) (Integer I64) (a I64) (b I64), "a:2 / true:1 / EQ64 b.0, XOR s0");
+      (integer_operation Quotient I8 (a I8) (b I8), "a:1 /  / QUOT b.0, FITS 8");
+      (integer_operation Remainder U32 (a U32) (b U32), "a:1 /  / REMU b.0");
+      (integer_operation And I64 (a I64) (b I64), "a:2 /  / AND b.0, AND@1 b.1");
+      (shift Shift_left I8 3, "a:1 /  / SHL 3, SEXT 8");
+      (shift Shift_left I8 8, "0:1 /  / ");
+      (shift Shift_right_arithmetic I8 9, "a:1 /  / SAR 7");
+      (shift Shift_right_logical I8 1, "a:1 /  / ZEXT 8, SHR 1, SEXT 8");
+      (shift Shift_right_logical U8 1, "a:1 /  / SHR 1");
+      (integer_operation Shift_left I32 (a I32) (var "n" (Integer U32)), "a:1 /  / SHLV n.0");
+      (operation (Arithmetic Add) (Integer I32) (integer I32 2) (integer I32 3), "2:1 / 3:1 / ADDO s0");
+    ]
+
+(* Switches compare by the subject's representation. *)
+
+let switch_text (switch : Select.switch) =
+  match switch with
+  | Static -> "static"
+  | Branch -> "branch"
+  | Compare opcode ->
+      Printf.sprintf "%s, %d scratch" (Isa.opcode_info opcode).mnemonic (Select.switch_words switch)
+  | Unswitched _ -> "boxed switch"
+
+let switches () =
+  List.iter
+    (fun (subject, expected) ->
+      Alcotest.(check string) "switch" expected (switch_text (Select.switch layout subject)))
+    [
+      (var "s" (Integer I32), "EQ, 1 scratch");
+      (var "s" (Integer U64), "EQ64, 2 scratch");
+      (var "s" Char, "EQ, 1 scratch");
+      (var "s" Bool, "branch");
+      (var "s" (Datatype colour.declared), "EQ, 1 scratch");
+      (var "s" (Datatype pair.declared), "EQ, 1 scratch");
+      (var "s" (Datatype large.declared), "EQ, 1 scratch");
+      (var "s" (Datatype wrap.declared), "static");
+      (var "s" (Datatype maybe.declared), "branch");
+      (var "s" (Datatype list_type), "boxed switch");
+      (integer I32 1, "static");
+    ]
+
+let () =
+  Alcotest.run "select"
+    [
+      ( "table",
+        [
+          Alcotest.test_case "conversions" `Quick conversions;
+          Alcotest.test_case "constructors" `Quick constructions;
+          Alcotest.test_case "operations" `Quick operations;
+          Alcotest.test_case "switches" `Quick switches;
+        ] );
+    ]

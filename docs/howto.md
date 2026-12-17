@@ -349,9 +349,12 @@ M0 in progress (repo + skeletons). Today:
   (boxed `Construct` = collection point, `Slots.collection_point`) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /
   return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
-  -> slots or `refusal` (first slot past 256 stops it: bounded search),
+  -> slots or `refusal` {func; reason}: `Frame_full` (first slot past 256
+  stops it: bounded search) or `Not_compiled` (boxed construction / boxed
+  switch, w/ span; one exception `Refused`, caught in `program`),
   `Slots.describe`; `Slots.written_width` = words a two-address op writes
-  (a 64-bit compare writes a pair; takes the `Select.t option`); 12-word call
+  (a 64-bit compare or 64-bit fit writes a pair; takes a
+  `Select.selection`); 12-word call
   limits = `Internal_error`), `Slots_check` (only way to `Slots_check.t`;
   own liveness by walking up from uses, simulates every move list on
   symbolic slots; invariants named), `Slots_print` (listing w/ `v@slot`).
@@ -363,24 +366,39 @@ M0 in progress (repo + skeletons). Today:
   in-place (self) moves, or the temporary can land on a word in place;
   the temporary is sought only when a cycle needs one.
   `Select` (same lib) = the one instruction selection, shared w/ emission:
-  per operation / integer operation the first operand placed at the
-  result (`first`, `placed` words), the `scratch` constants, and steps
-  whose B comes from the opcode's role in generated `Isa` (`Value` slot,
-  `Scratch` offset, `Immediate`); `Select.commutative` = the one list of
-  commutative opcodes (constant exchanged into A: loaded into the result,
-  no scratch); `Select.switch` = how a switch compares (`Compare` -> one
-  scratch run, `Branch` on bool). Conversions: `first` + `placed` only,
-  steps left to emission (tracker `select_conversion_steps`). Constants =
-  `Compute` moves w/ `Constant_word` sources, checked by
-  `Slots_check.compute_placement` like a call's window.
+  `Select.computation` -> `Selected t` / `By_convention` (call) /
+  `Not_compiled` (boxed). `t.parts` = operands placed one after another
+  at the result (`Select.first` = shareable first part, `Select.placed` =
+  their words), the `scratch` constants, and steps whose B comes from
+  the opcode's role in generated `Isa` (`Value` slot, `Scratch` offset,
+  `Result_word` = result's own word, `Immediate`, also LI's constant);
+  `Select.commutative` = the one list of commutative opcodes (constant
+  exchanged into A: loaded into the result, no scratch). Conversions:
+  design 9 sequences (`fit` by source signedness, 64-bit fit places the
+  pair, widening `MOV`+`SAR 31` or `LI 0` on word 1). Flat / enum /
+  nullable `Construct` = parts only (tag = u32 constant of the
+  constructor's number, payload, u32 zero fill). `Select.switch` (by the
+  subject's type + representation) = `Compare` (one scratch run: scalar,
+  enum word, flat tag word), `Branch` (bool, nullable), `Static`,
+  `Unswitched` (boxed). Constants = `Compute` moves w/ `Constant_word`
+  sources, checked by `Slots_check.compute_placement` like a call's
+  window.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
   invariant broken once, generator both self-call modes, refusal at 257
-  slots). Generator programs hold no boxed datatype, so their root maps
-  are empty; the references come from the hand tests. Constant-operand
-  counting tests (loads, copies, scratch words) + forbidden samples for
-  loads; the 256 sample is `x - i` (each value + one scratch word).
-  Gap: a constructor's payload constants and a constructor switch's tag
-  comparison get no slot yet (tracker `construct_and_tag_slots`).
+  slots, boxed refusals). Generator programs w/ a boxed construction or
+  switch or a boxed constant are refused + skipped; the rest (flat +
+  enum constructors, > 500 counted) go through `Slots_check`. Boxed
+  refused (`Select.constant_not_compiled` guards every constant word
+  `Slots.sources` places) -> the only references are nullable ones passed
+  in as `NONE`: the root-map test uses one (tracker
+  `construct_and_tag_slots`).
+  Constant-operand counting tests (loads, copies, scratch words) +
+  forbidden samples for loads; the 256 sample is `x - i` (each value +
+  one scratch word). `test/test_select.ml` = Select's hand table (every
+  conversion pair both misfits, constructors, operations, switches) on
+  Core_ir built directly w/ `Layout.program` over hand declarations.
+  Trap: counting tests can't see which constant a load writes (a
+  dropped tag hides behind the zero fill): pin a listing or a table row.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
   `Ast.long_name list`) first checks every entry, in order, before any

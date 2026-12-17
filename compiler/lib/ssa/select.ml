@@ -3,17 +3,24 @@
    its type, as design 9 "Integers" gives them; [second] then gives each
    step its B from the opcode's role in spec/isa, so whether an operand is
    read from a slot, held as an immediate, or loaded into scratch words is
-   decided there alone. *)
+   decided there alone.  A conversion's steps act on the result's own
+   words and a constructor that allocates nothing is parts alone, so
+   neither reads through [second]. *)
 
-type second = Value of { var : Core_name.var; word : int } | Scratch of int | Immediate of int
+type second =
+  | Value of { var : Core_name.var; word : int }
+  | Scratch of int
+  | Result_word of int
+  | Immediate of int
+
 type step = { opcode : Isa.opcode; word : int; second : second }
-
-type t = {
-  first : Core_ir.operand;
-  placed : int;
-  scratch : Core_ir.constant list;
-  steps : step list;
-}
+type part = { operand : Core_ir.operand; words : int }
+type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
+type not_compiled =
+  | Boxed_construction of Core_type.datatype
+  | Boxed_switch of Core_type.datatype
+  | Boxed_constant of Core_type.datatype
+type selection = Selected of t | By_convention | Not_compiled of not_compiled
 
 let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
   match constant with
@@ -96,7 +103,7 @@ let is_constant (operand : Core_ir.operand) =
    the opcode's B role: a slot of a value, the scratch words a constant is
    loaded into (gathered here, once for all the steps that read it), or
    an immediate. *)
-let second scratch opcode (operand : Core_ir.operand) =
+let second (scratch : scratch) opcode (operand : Core_ir.operand) =
   let role = b_role opcode in
   if role.reads > 0 then
     match operand with
@@ -116,13 +123,11 @@ let second scratch opcode (operand : Core_ir.operand) =
         Internal_error.unlocated "selection gave an immediate that is no integer constant"
   else Internal_error.unlocated "selection gave an operand to an opcode whose B takes none"
 
+(* Every word of [operand]. *)
+let whole layout operand = { operand; words = Layout.count layout [ operand_leaf operand ] }
+
 let selection scratch ~first steps =
-  {
-    first;
-    placed = Layout.count scratch.layout [ operand_leaf first ];
-    scratch = List.rev scratch.constants;
-    steps;
-  }
+  { parts = [ whole scratch.layout first ]; scratch = List.rev scratch.constants; steps }
 
 (* [opcode] on [left] and [right] at [words] words, one step for each word
    when [per_word] (a bitwise operation on a pair), then [after].  The
@@ -295,51 +300,161 @@ let integer_operation scratch (operation : Core_ir.integer_operation) integer ~l
   | Shift_right_logical, _, _ -> shift scratch Right_logical integer ~left ~count:right
   | Shift_right_arithmetic, _, _ -> shift scratch Right_arithmetic integer ~left ~count:right
 
+(* Conversions (design 9, "Conversions").  A char is a u8.  A conversion
+   that every value survives is nothing, or a widening into the result's
+   high word; any other is a fit, which tests the whole source in the
+   result's place, or for [Keep_low_bits] the low word and the target's
+   extension. *)
+
+let integer_of (leaf : Core_type.leaf) : Types.integer =
+  match leaf with
+  | Integer integer -> integer
+  | Char -> U8
+  | Bool | Datatype _ -> Internal_error.unlocated "selection met a conversion of no integer"
+
+let words_of integer = if wide integer then 2 else 1
+
+(* Whether every value of [source] is a value of [target]. *)
+let holds ~source ~target =
+  if signed source = signed target then bits target >= bits source
+  else (not (signed source)) && bits target > bits source
+
+(* The fit that tests a [source] value, read with the source's
+   signedness, against [target]'s range: the signed fit to the target's
+   bits between signed types; otherwise the unsigned fit, below a signed
+   target's sign bit, and below a signed source's, which refuses every
+   negative value. *)
+let fit ~source ~target =
+  let both_signed = signed source && signed target in
+  let opcode : Isa.opcode =
+    match (both_signed, wide source) with
+    | true, false -> Opcode_fits
+    | true, true -> Opcode_fits64
+    | false, false -> Opcode_fitu
+    | false, true -> Opcode_fitu64
+  in
+  let width =
+    match (signed source, signed target) with
+    | true, true -> bits target
+    | false, true -> bits target - 1
+    | true, false -> min (bits target) (bits source - 1)
+    | false, false -> bits target
+  in
+  immediate opcode width
+
+(* The high word of a 32-bit value widened to 64 bits: its sign, the low
+   word moved and shifted right by 31, or zero. *)
+let high_word ~negative =
+  if negative then
+    [
+      { opcode = Opcode_mov; word = 1; second = Result_word 0 };
+      { opcode = Opcode_sar; word = 1; second = Immediate 31 };
+    ]
+  else [ { opcode = Opcode_li; word = 1; second = Immediate 0 } ]
+
+let conversion ~from ~into (misfit : Core_ir.misfit) operand =
+  let source = integer_of from and target = integer_of into in
+  let widening ~negative = if wide target && not (wide source) then high_word ~negative else [] in
+  (* Every value survives; the fit tests the whole source; the low bits
+     are the low words both types have, extended to a narrow target. *)
+  let words, steps =
+    if holds ~source ~target then (words_of source, widening ~negative:(signed source))
+    else
+      match misfit with
+      | Fault_overflow -> (words_of source, fit ~source ~target :: widening ~negative:false)
+      | Keep_low_bits ->
+          let extension =
+            if narrow target then [ immediate (extension target) (bits target) ] else []
+          in
+          ( min (words_of source) (words_of target),
+            extension @ widening ~negative:(signed source) )
+  in
+  { parts = [ { operand; words } ]; scratch = []; steps }
+
+(* Constructors that allocate nothing (design 8; design 6, "Representation
+   of datatypes"): the tag or an enumeration's word, the constructor's
+   number; the payload's words; then a zero, null for a reference, in
+   every word the constructor does not use. *)
+
+let word_constant value : part =
+  { operand = Constant (Integer { integer = U32; value }); words = 1 }
+
+let construction layout (constructor : Core_ir.constructor) payload =
+  let filled tag =
+    let parts = tag @ List.map (whole layout) payload in
+    let used = List.fold_left (fun used (part : part) -> used + part.words) 0 parts in
+    let unused = Layout.count layout [ Datatype constructor.datatype ] - used in
+    if unused < 0 then Internal_error.unlocated "selection met a payload wider than its datatype"
+    else
+      Selected
+        { parts = parts @ List.init unused (fun _ -> word_constant Exact.zero); scratch = []; steps = [] }
+  in
+  match Layout.representation layout constructor.datatype with
+  | Enumeration | Flat { tagged = true; _ } -> filled [ word_constant (Exact.of_int constructor.index) ]
+  | Nullable | Flat { tagged = false; _ } -> filled []
+  | Boxed -> Not_compiled (Boxed_construction constructor.datatype)
+
 let computation layout (computation : Core_ir.computation) =
   let scratch = { layout; constants = []; words = 0 } in
   match computation with
   | Operation { operation = infix; at; left; right } ->
-      Some (operation scratch infix at ~left ~right)
+      Selected (operation scratch infix at ~left ~right)
   | Integer_operation { operation; at; left; right } ->
-      Some (integer_operation scratch operation at ~left ~right)
-  | Convert { from; into; operand; _ } ->
-      let placed =
-        match operand with
-        | Var _ -> min (Layout.count layout [ from ]) (Layout.count layout [ into ])
-        | Constant _ -> Layout.count layout [ from ]
-      in
-      Some { first = operand; placed; scratch = []; steps = [] }
-  | Call _ | Construct _ -> None
+      Selected (integer_operation scratch operation at ~left ~right)
+  | Convert { from; into; misfit; operand } -> Selected (conversion ~from ~into misfit operand)
+  | Construct { constructor; payload } -> construction layout constructor payload
+  | Call _ -> By_convention
   | Fault _ | Match _ | Decide _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
 
+(* A constant of a boxed datatype, or holding one, is a reference to an
+   object of the image, which no instruction loads. *)
+let rec constant_not_compiled layout (constant : Core_ir.constant) =
+  match constant with
+  | Integer _ | Bool _ | Char _ -> None
+  | Constructed { constructor; payload } -> (
+      match Layout.representation layout constructor.datatype with
+      | Boxed -> Some (Boxed_constant constructor.datatype)
+      | Enumeration | Nullable | Flat _ -> List.find_map (constant_not_compiled layout) payload)
+
+let first t =
+  match t.parts with
+  | { operand = Var var; _ } :: _ -> Some var
+  | { operand = Constant _; _ } :: _ | [] -> None
+
+let placed t = List.fold_left (fun placed (part : part) -> placed + part.words) 0 t.parts
 let scratch_words layout t = Layout.count layout (List.map constant_leaf t.scratch)
 
 let step_values t =
   List.filter_map
-    (fun step -> match step.second with Value { var; _ } -> Some var | Scratch _ | Immediate _ -> None)
+    (fun step ->
+      match step.second with
+      | Value { var; _ } -> Some var
+      | Scratch _ | Result_word _ | Immediate _ -> None)
     t.steps
 
-type switch = Static | Branch | Compare of Isa.opcode | Constructors
+type switch = Static | Branch | Compare of Isa.opcode | Unswitched of not_compiled
 
-let switch layout (subject : Core_ir.operand) (cases : Ssa_ir.case list) =
-  let by_constructor (case : Ssa_ir.case) =
-    match case with Constructor_case _ -> true | Value_case _ -> false
-  in
+(* A datatype is compared by its representation: an enumeration's word
+   and a flat datatype's tag, its first word, as a word. *)
+let datatype_switch layout datatype =
+  match Layout.representation layout datatype with
+  | Enumeration | Flat { tagged = true; _ } -> Compare Opcode_eq
+  | Flat { tagged = false; _ } -> Static
+  | Nullable -> Branch
+  | Boxed -> Unswitched (Boxed_switch datatype)
+
+let switch layout (subject : Core_ir.operand) =
   match subject with
   | Constant _ -> Static
-  | Var _ when List.exists by_constructor cases -> Constructors
   | Var var -> (
       match Core_name.var_type var with
       | Bool -> Branch
-      | (Integer _ | Char | Datatype _) as leaf -> (
-          match Layout.count layout [ leaf ] with
-          | 0 -> Static
-          | 1 -> Compare Opcode_eq
-          | 2 -> Compare Opcode_eq64
-          | _ -> Internal_error.unlocated "selection met a switch on more than two words"))
+      | Datatype datatype -> datatype_switch layout datatype
+      | Integer integer -> if wide integer then Compare Opcode_eq64 else Compare Opcode_eq
+      | Char -> Compare Opcode_eq)
 
 let switch_words switch =
   match switch with
   | Compare opcode -> (Isa.operand_info (Isa.opcode_info opcode).a).reads
-  | Static | Branch | Constructors -> 0
+  | Static | Branch | Unswitched _ -> 0

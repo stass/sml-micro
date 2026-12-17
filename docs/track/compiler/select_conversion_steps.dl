@@ -9,4 +9,5 @@ item(id: :select_conversion_steps, title: "Select gives a conversion only its fi
     by the source's signedness as design 9 gives it; a narrowing fit of a 64-bit value reads the
     pair in place before the low word is taken, which the placed figure must then still allow.
   """).
+  closed(as: :done, note: "Select selects every conversion pair under both misfits as design 9 gives it: a fit chosen by the source's signedness (a 64-bit fit places the whole pair at the result's place, so written_width covers the second word), the target's extension for Keep_low_bits, and a widening into the result's high word (MOV from Select.Result_word 0 and SAR 31, or LI 0). compiler/test/test_select.ml pins all 56 ordered pairs of integer types under both misfits and char<->u8 against a hand-derived table.").
 }

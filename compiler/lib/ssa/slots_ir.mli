@@ -32,8 +32,9 @@ type scratch = { first : int; words : int }
 type instruction =
   | Compute of { moves : move list; scratch : scratch option }
       (** neither a collection point nor a call: [moves], in the order
-          they run, place its selection's first operand at its result's
-          place (the two-address copy, or the load of a constant) and load
+          they run, place its selection's parts at its result's place (the
+          two-address copy, or the load of a constant; a constructor's
+          tag, payload and zero words) and load
           its scratch constants, in Select's order, into [scratch] *)
   | Collect of { roots : int list }
       (** a collection point (an allocation): [roots] is the reference

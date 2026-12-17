@@ -1,6 +1,6 @@
 (* Tests of slot assignment (design 8, "SSA and slots"): listings of small
    programs worked out by hand (a loop, a call whose arguments are
-   computed in place, a recursive datatype's root maps); counting tests of
+   computed in place, a nullable reference's root map); counting tests of
    moves and frame sizes against least figures derived by hand (no move
    for arguments already in place, one temporary for a swap, a while and a
    nested while keeping their caller's slots, the frame
@@ -352,7 +352,100 @@ let value_switch () =
        "fun f (x : int) = case x of 1 => 10 | 2 => 20 | 3 => 30 | _ => 0\n\
         fun main () = f 3\n")
 
-(* Root maps *)
+(* Constructors that allocate nothing, and switches by constructors.  t
+   is flat: a tag word and the two payload words of B. *)
+let flat_text =
+  "datatype t = A of int | B of int * int\n\
+   fun g (v : t) = case v of A n => n | B (_, m) => m\n\
+   fun f (x : int) = g (A x) + x\n\
+   fun main () = f 3\n"
+
+(* A x: the tag (A's number, 0) and the word B uses and A does not (0)
+   loaded, x copied, since it is live after; no scratch word. *)
+let flat_construction () =
+  Alcotest.check figures "loads, copies, scratch words" (2, 1, 0) (constant_figures flat_text);
+  (* t.5 at slots 2 to 4, in the call's window: the tag in 2, x in 3, the
+     zero in 4. *)
+  check_listing "listing"
+    [
+      "fun main.0 : frame 1";
+      "  block 0 ():";
+      "    move 0 <- 3:int.0";
+      "    tailcall f.1 0 x1";
+      "fun f.1 : frame 5";
+      "  block 0 (x.4@0):";
+      "    move 2 <- 0:u32.0";
+      "    move 3 <- 0";
+      "    move 4 <- 0:u32.0";
+      "    let t.5@2 = A (x.4)";
+      "    let t.6@2 = call g.2 (t.5) record 1 roots {}";
+      "    let t.7@2 = add@int t.6 x.4";
+      "    return 2 x1";
+      "fun g.2 : frame 4";
+      "  block 0 (v.8@0):";
+      "    switch v.8 scratch 3 x1";
+      "  block 1 (n.9@3):";
+      "    return 3 x1";
+      "  block 2 (m.10@3):";
+      "    return 3 x1";
+    ]
+    flat_text
+
+(* The switch on v compares its tag word with each case's number, loaded
+   into one scratch word. *)
+let flat_switch () =
+  let _, _, slots = assigned_exn flat_text in
+  let g = function_named slots "g" in
+  Alcotest.check figures "loads, copies, scratch words" (0, 0, 1)
+    (loads g, copies g, scratch_words g)
+
+(* An enumeration's switch compares its one word the same way. *)
+let enumeration_switch () =
+  Alcotest.check figures "loads, copies, scratch words" (0, 0, 1)
+    (constant_figures
+       "datatype c = R | G | B\n\
+        fun f (c : c) = case c of R => 1 | G => 2 | B => 3\n\
+        fun main () = f G\n")
+
+(* W x, W the one constructor of w: its word is x's, so the result takes
+   x's slot where x dies and nothing moves; where x stays live, one copy. *)
+let untagged_in_place () =
+  let text use =
+    Printf.sprintf
+      "datatype w = W of int\n\
+       fun g (v : w) = case v of W a => a\n\
+       fun f (x : int) = g (W x)%s\n\
+       fun main () = f 3\n"
+      use
+  in
+  Alcotest.check figures "x dies" (0, 0, 0) (constant_figures (text ""));
+  Alcotest.check figures "x stays live" (0, 1, 0) (constant_figures (text " + x"))
+
+(* Root maps.  x, an option of the boxed l and so a nullable reference,
+   is live across the call of h in slot 0: the call's root map. *)
+let nullable_text =
+  "datatype l = N | C of int * l\n\
+   fun h (y : int) = y + 1\n\
+   fun g (x : l option, y : int) = (h y, x)\n\
+   fun main () = g (NONE, 2)\n"
+
+let root_maps () =
+  let _, _, slots = assigned_exn nullable_text in
+  let g = function_named slots "g" in
+  let maps =
+    List.concat_map
+      (fun (block : Slots_ir.block) ->
+        List.filter_map
+          (fun (instruction : Slots_ir.instruction) ->
+            match instruction with
+            | Compute _ | Collect _ -> None
+            | Call { roots; _ } -> Some roots)
+          block.instructions)
+      g.blocks
+  in
+  Alcotest.(check (list (list int))) "root maps of g" [ [ 0 ] ] maps
+
+(* Boxed datatypes *)
 
 let list_text =
   "datatype l = N | C of int * l\n\
@@ -360,27 +453,35 @@ let list_text =
    fun f (n : int) = let val y = C (n, N) val z = C (n, y) in len z + len y end\n\
    fun main () = f 2\n"
 
-(* y is live across the first call (slot 1, a reference) and is the
-   second call's argument; the second construction reads y. *)
-let root_maps () =
-  let _, _, slots = assigned_exn list_text in
-  let f = function_named slots "f" in
-  let maps =
-    List.concat_map
-      (fun (block : Slots_ir.block) ->
-        List.filter_map
-          (fun (instruction : Slots_ir.instruction) ->
-            match instruction with
-            | Compute _ -> None
-            | Collect { roots } -> Some ("collect", roots)
-            | Call { roots; _ } -> Some ("call", roots))
-          block.instructions)
-      f.blocks
-  in
-  Alcotest.(check (list (pair string (list int))))
-    "root maps of f"
-    [ ("collect", []); ("collect", [ 1 ]); ("call", [ 1 ]); ("call", []) ]
-    maps
+(* A boxed datatype's constructor allocates, and a switch on one reads
+   its object's tag: neither instruction is in spec/isa, so slot
+   assignment refuses the first it meets, by name, as a diagnostic. *)
+let refused_text text expected () =
+  let layout, checked = compiled_exn text in
+  match Slots.program layout checked with
+  | Ok _ -> Alcotest.fail "a boxed datatype is assigned slots"
+  | Error refusal -> Alcotest.(check string) "diagnostic" expected (Slots.describe refusal)
+
+let boxed_construction =
+  refused_text list_text
+    "line 3, column 31: constructing a value of the boxed datatype declared at line 1, \
+     column 1 is not compiled yet"
+
+let boxed_switch =
+  refused_text
+    "datatype l = N | C of int * l\n\
+     fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
+     fun f (x : l option) = case x of NONE => 0 | SOME y => len y\n\
+     fun main () = f NONE\n"
+    "line 2, column 19: a case on the boxed datatype declared at line 1, column 1 is not \
+     compiled yet"
+
+(* N is an object of the image: a constant no instruction loads yet. *)
+let boxed_constant =
+  refused_text
+    "datatype l = N | C of int * l\nfun g (x : l) = 1\nfun main () = g N\n"
+    "line 3, column 15: a constant of the boxed datatype declared at line 1, column 1 is not \
+     compiled yet"
 
 (* Forbidden samples *)
 
@@ -560,30 +661,73 @@ let forbidden =
           | Compute _ | Collect _ -> instruction) );
     ( "a root map missing a live reference",
       Root_maps,
-      list_text,
-      "f",
+      nullable_text,
+      "g",
       map_instructions (fun (instruction : Slots_ir.instruction) ->
           match instruction with
           | Call call -> Call { call with roots = [] }
           | Compute _ | Collect _ -> instruction) );
+    ( "a constructor's tag not loaded",
+      Simultaneous,
+      flat_text,
+      "f",
+      map_instructions (fun (instruction : Slots_ir.instruction) ->
+          match instruction with
+          | Compute { moves; scratch } ->
+              let loads = List.filter is_load moves in
+              let lowest =
+                List.fold_left
+                  (fun lowest (move : Slots_ir.move) -> min lowest move.destination)
+                  max_int loads
+              in
+              Compute
+                {
+                  moves =
+                    List.filter
+                      (fun (move : Slots_ir.move) ->
+                        not (is_load move && move.destination = lowest))
+                      moves;
+                  scratch;
+                }
+          | Call _ | Collect _ -> instruction) );
+    ( "a tag's scratch word over a live value",
+      No_clobber,
+      flat_text,
+      "g",
+      map_blocks (fun _ (block : Slots_ir.block) ->
+          match block.terminator with
+          | Switch { scratch = Some scratch } ->
+              { block with terminator = Switch { scratch = Some { scratch with first = 0 } } }
+          | Switch { scratch = None } | Jump _ | Return _ | Tail_call _ | Fault -> block) );
     ( "a 64-bit comparison writing over a live value",
       No_clobber,
       compare64_text,
       "f",
       move_below "c" "k" );
-    ( "a collection point as a computation",
-      Shape,
-      list_text,
-      "f",
-      map_instructions (fun (instruction : Slots_ir.instruction) ->
-          match instruction with
-          | Collect _ -> Compute { moves = []; scratch = None }
-          | Call _ | Compute _ -> instruction) );
   ]
 
 (* The generator *)
 
 let functions_assigned = ref 0
+
+(* Constructors of flat, enumerated or nullable datatypes assigned. *)
+let constructors_assigned = ref 0
+
+let constructors (ssa : Ssa_ir.program) =
+  List.fold_left
+    (fun count (func : Ssa_ir.func) ->
+      List.fold_left
+        (fun count (block : Ssa_ir.block) ->
+          List.fold_left
+            (fun count (instruction : Ssa_ir.instruction) ->
+              match instruction.computation with
+              | Construct _ -> count + 1
+              | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _ | Match _
+              | Decide _ ->
+                  count)
+            count block.instructions)
+        count func.blocks)
+    0 ssa.functions
 
 let assigns_and_checks self (generated : Program_gen.t) =
   match typed generated.program with
@@ -597,8 +741,14 @@ let assigns_and_checks self (generated : Program_gen.t) =
       | Ok (layout, checked) -> (
           let ssa = Ssa_check.program checked in
           match (Slots.program layout checked, Slots.program layout checked) with
-          | Error refusal, _ | _, Error refusal ->
-              QCheck2.Test.fail_report (Slots.describe refusal)
+          | Error refusal, Error _ -> (
+              (* A boxed datatype's constructor or switch (about 2 in
+                 100 programs). *)
+              match refusal.reason with
+              | Not_compiled _ -> true
+              | Frame_full -> QCheck2.Test.fail_report (Slots.describe refusal))
+          | Error refusal, Ok _ | Ok _, Error refusal ->
+              QCheck2.Test.fail_report ("one of two assignments refused: " ^ Slots.describe refusal)
           | Ok slots, Ok again -> (
               if Slots_print.program ssa slots <> Slots_print.program ssa again then
                 QCheck2.Test.fail_report "two assignments differ"
@@ -607,6 +757,7 @@ let assigns_and_checks self (generated : Program_gen.t) =
                 | Ok _ ->
                     functions_assigned :=
                       !functions_assigned + List.length slots.functions;
+                    constructors_assigned := !constructors_assigned + constructors ssa;
                     true
                 | Error failure ->
                     QCheck2.Test.fail_reportf "%s\n%s" (describe_failure failure)
@@ -621,8 +772,9 @@ let generated name self =
 
 let generator_reaches () =
   Alcotest.(check bool)
-    "functions assigned from the generator's programs" true
-    (!functions_assigned > 1_000)
+    "functions assigned from the generator's programs" true (!functions_assigned > 1_000);
+  Alcotest.(check bool)
+    "constructors assigned from the generator's programs" true (!constructors_assigned > 500)
 
 let () =
   Alcotest.run "slots"
@@ -631,6 +783,9 @@ let () =
         [
           Alcotest.test_case "listing of a loop" `Quick loop_listing;
           Alcotest.test_case "a call's arguments computed in place" `Quick in_place;
+          Alcotest.test_case "a boxed construction is refused" `Quick boxed_construction;
+          Alcotest.test_case "a switch on a boxed datatype is refused" `Quick boxed_switch;
+          Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
           Alcotest.test_case "root maps" `Quick root_maps;
         ] );
       ( "count",
@@ -650,6 +805,10 @@ let () =
           Alcotest.test_case "a constant second operand of a comparison" `Quick
             comparison_constant;
           Alcotest.test_case "a switch over several constants" `Quick value_switch;
+          Alcotest.test_case "a flat construction" `Quick flat_construction;
+          Alcotest.test_case "a switch on a flat datatype" `Quick flat_switch;
+          Alcotest.test_case "a switch on an enumeration" `Quick enumeration_switch;
+          Alcotest.test_case "a constructor without a tag in place" `Quick untagged_in_place;
           Alcotest.test_case "a frame of 256 slots" `Quick frame_at_bound;
           Alcotest.test_case "a frame of 257 slots is refused" `Quick frame_over_bound;
         ] );
