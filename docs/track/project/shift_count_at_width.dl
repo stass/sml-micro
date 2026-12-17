@@ -1,7 +1,6 @@
 item(id: :shift_count_at_width, title: "Shift counts at or above the width: a fault, or SML's total shifts?", severity: :low) {
   tag(name: :question).
   tag(name: :design).
-  asks(question: "Design 4 refuses a constant shift count at or above the width and faults on one at run time. SML's words give 0 (or the sign fill for ~>>) for every such count. SML's rule makes every shift total: no fault in the six variable shift instructions, no compile-time refusal, and one step less for a narrow-type shift by a variable count. Recommended: adopt SML's rule, which is familiar to SML programmers and simpler; keep design 4's only if a count at the width should be caught as a bug. Keep the fault, or adopt SML's rule?").
   body(text: """
     Design 9 "Integers" follows design 4 as written: a shift by an immediate is kept below the
     width by admission, and a shift by a count in a slot faults with Overflow unless the count,
@@ -12,4 +11,5 @@ item(id: :shift_count_at_width, title: "Shift counts at or above the width: a fa
     The C of the step tests the count either way, since C leaves a shift by the width
     undefined. Open question 3 of design section 20.
     """).
+  closed(as: :done, note: "Owner on 2026-12-16, \"SML's rule: total\": a shift by a count at or above the width gives 0, or the sign fill for an arithmetic right shift; the variable shift instructions have no fault, no constant count is refused, and a narrow shift by a variable count takes no fit of its count (designs 4 and 9, decision in design 20). The reference evaluator has no shifts yet.").
 }
