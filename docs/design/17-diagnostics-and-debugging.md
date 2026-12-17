@@ -2,7 +2,9 @@
 
 ## Build output
 
-Every build emits a readable listing with stable IDs, function slots, image bytes, maximum known stack and scratch, root maps, effect summaries, inlining cost and native dependencies, next to the placement report of section 5 and the planning report of section 16. The debug section of an image maps every PC to source locations, including the chain of inlined functions. A production image may leave the section out. The build then keeps it as a separate file indexed by the build ID, and `smlm-inspect` and the log formatter read it from there.
+A build writes, to the file that `smlmc build --listing` names, a readable listing with stable IDs, function slots, image bytes, maximum known stack and scratch, root maps, effect summaries, inlining cost and native dependencies, next to the placement report of section 5 and the planning report of section 16. The listing is text for a reader and not an interface, so no tool reads it back. It writes each instruction with its PC, its code units and its source chain, which is the readable form of the source map, and it ends with the size report: the code units of each function, and the units, words and bytes of each section. Asking for the listing changes no byte of the image, and a build written twice writes the same listing.
+
+The debug section of an image maps every PC to source locations, including the chain of inlined functions: the location of the construct the instruction computes, then each call site at which its function was inlined, outward to the function whose code holds the instruction. The debug section is the source map that tools read, so its layout is a fact of the image specification (`spec/image`), read as untrusted input by every tool that takes it. A production image may leave the section out. The build then keeps it as a separate file indexed by the build ID, and `smlm-inspect` and the log formatter read it from there.
 
 ## Three runtime profiles
 
