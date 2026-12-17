@@ -1,5 +1,17 @@
 item(id: :loop_parameter_copies, title: "A contified loop's parameters are second names of its caller's variables", severity: :medium) {
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-loop-parameters.md): (a') SSA construction
+    removes every trivial block parameter, one whose incoming arguments are all one operand or
+    the parameter itself (Braun et al., CC 2013), at the end of construction, resolving chains
+    and rewriting uses once; this also covers match join points and decision continuations that
+    receive one value. The entry block and constructor-case targets are never trivial. No
+    Core_check rule and no SSA checker invariant yet (it prevents cost, not wrong code); the
+    generator counting test checks none is left. Slot assignment and its checker stay ignorant
+    of aliases. Options (a) loop-only substitution and (b) coalescing in slot assignment
+    rejected: (a) is the loop-only case and binds step-3 passes to a new rule; (b) fixes only
+    slot assignment and makes the checker accept two live values in one word.
+
     Ssa_build builds a while loop function in place with an entry block whose parameters are the
     loop's own (closed) parameters, entered by one jump that passes the caller's variables, and
     whose back edge passes exactly those parameters. Where a caller's variable is still live after
@@ -11,7 +23,7 @@ item(id: :loop_parameter_copies, title: "A contified loop's parameters are secon
     where they are" but states no obligation that gives this. Found by the review of the
     contification change.
     """).
-  asks(question: "Which fixes it: (a) Ssa_build substitutes the loop call's arguments for the loop's parameters (entry block takes nothing, back edge passes nothing; needs a substitution over every operand of the loop body and a Core_check rule that a loop's self call passes exactly its own parameters), or (b) design 8 slot assignment states that a block parameter whose every incoming argument is one value or the parameter itself shares that value's slot? Recommendation: (b), since it adds no rewriting to construction and slot assignment is being written now; decide before slot assignment lands.").
   idea(name: :loop_parameter_shares_slot, claim: "A loop entry parameter whose incoming arguments are one caller value or itself shares that value's slot, so a while with a variable live after it and a nested while move nothing per iteration; settled by slot-assignment counting tests over (while ...; x) and a nested while", verdict: :untested, evidence: "").
   tag(name: :design).
+  idea(name: :trivial_parameter_removal, claim: "Construction leaves no trivial block parameter over the 2,000-program generator; (while ...; x) and a nested while move nothing and take one slot per captured word", verdict: :untested, evidence: "").
 }

@@ -1,0 +1,9 @@
+item(id: :ssa_passes_trivial_parameters, title: "The first SSA pass that edits edges or operands must keep trivial block parameters removed", severity: :low) {
+  body(text: """
+    SSA construction removes trivial block parameters (tracker loop_parameter_copies), and no
+    checker invariant states it because no SSA pass exists yet. The first pass that edits edges or
+    operands (design 8 step 4's dominated range checks, inlining) either reruns the removal or
+    makes "no trivial parameter" an Ssa_check invariant with a forbidden sample.
+    """).
+  tag(name: :design).
+}
