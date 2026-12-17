@@ -1,0 +1,9 @@
+item(id: :design8_top_level_ref_objects, title: "Design 8 lists refs and arrays among the objects a top-level constant references, which build-time evaluation refuses", severity: :low) {
+  body(text: """
+    Design 8 ("A top-level value enters as constants", ~:27) names "a ref, array" among the
+    objects a top-level value's constants reference, while design 4:57 and design 8's build-time
+    allow-list (~:239) refuse refs and arrays at build time. Either the sentence is stale or it
+    means something the text does not say; fix it in design 8. Found by the Opus-max
+    consultation of 17 December 2026 on top_level_generalization.
+    """).
+}

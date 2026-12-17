@@ -1,5 +1,9 @@
 item(id: :shared_collection_reserve, title: "Every process keeps a second heap space it rarely uses", severity: :medium) {
+  idea(name: :sliding_mark_compact_fuel, claim: "At equal RAM, a sliced sliding mark-compact spends no more collection fuel per allocated word than Cheney at 30% occupancy and above, and at most 2x below it; a scratch C probe on synthetic heaps settles it, B2 confirms", verdict: :untested, evidence: "").
+  idea(name: :shared_spare_pool, claim: "A per-app or per-class shared spare space saves RAM without breaking isolation or the M5 exit", verdict: :refuted, evidence: "By analysis in both consultations of 17 December 2026: a wait that is not a receive, contiguity, leak-on-end-path stalls; a private sliding collector saves more RAM with fewer mechanisms.").
+  asks(question: "Collector for 0.1 (decide before M5.6): (a) keep a Cheney pair per process (Astra; no new mechanism, 2.06H of RAM per process) or (c) one private sliced sliding mark-compact (Opus-max; about 1.1-1.33H, more fuel per collection, fewer collections, reopens G4 only inside the collector). Both reject a shared spare. Coordinator: run the one-day fuel probe first, then (c) if its fuel at equal RAM is within 2x of Cheney's at 30% occupancy and above, else (a).").
   tag(name: :design).
+  tag(name: :question).
   body(text: """
     Problem: a Cheney pair per process means 8 processes of heap H reserve 16H; one shared spare
     would need about 9H. On the target, RAM is the scarce resource.
@@ -20,5 +24,23 @@ item(id: :shared_collection_reserve, title: "Every process keeps a second heap s
     not run while collected).
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 1. Related:
     collection_overhead_visibility.
+
+    Consultation, 17 December 2026
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-collection-reserve-and-value-restriction.md
+    and
+    ds:reviews/2026-12-17-opus-max-consult-collection-reserve-and-value-restriction.md@eb64dc4):
+    both reject a shared spare in any form: it adds a wait that is not a receive (design 12:26),
+    breaks the M5 exit "a collecting process does not stall another" (plan:88), breaks block
+    contiguity (6:89) unless offsets go pool-relative (isolation by check) or the result is
+    copied back, and a spare leaked on one end path stalls the app with no fault. They differ on
+    0.1: Astra keeps the per-process Cheney pair (high confidence) and measures before looking
+    at a private sliced sliding collector; Opus-max recommends a private sliced sliding
+    mark-compact (mark bitmap and block offset table, bounded mark stack; about 1.1-1.33H per
+    process against 2.06H; about 1.5-2.5x fuel per collection but fewer collections at equal
+    RAM) decided before M5.6, reopening G4 only inside the collector (about 60%), with (a) as
+    the defensible alternative. The four-app envelope is already 2.25 KiB over (design 16:27).
+    Settling measurement: a scratch C probe (about a day) counting words touched per phase,
+    Cheney against sliding, on synthetic heaps at 10-70% occupancy, at equal RAM and equal
+    usable heap.
     """).
 }

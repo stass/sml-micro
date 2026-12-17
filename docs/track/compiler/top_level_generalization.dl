@@ -1,5 +1,7 @@
 item(id: :top_level_generalization, title: "Typing: does the value restriction protect anything at top level here", severity: :low) {
+  asks(question: "Top-level value restriction for 0.1: (a) keep SML '97, as SML/NJ and MLton (Astra; stated in design 4 as kept for familiarity, not soundness), or (b) relax at top level only (Opus-max; sound here, removes one refusal, accepts e.g. val f = (fn x => x) (fn y => y) at two types). Relaxing everywhere is rejected by both. Coordinator: (a): the gain is small (List.rev o List.rev stays refused anyway), it keeps parity with the SML/NJ oracle, and (b) can come later without breaking any program.").
   tag(name: :design).
+  tag(name: :question).
   body(text: """
     Problem: SML's value restriction refuses `val revrev = List.rev o List.rev` and
     `val e = List.rev []` at top level (a free type variable left, design 4:29). The restriction
@@ -17,5 +19,19 @@ item(id: :top_level_generalization, title: "Typing: does the value restriction p
     options (keep SML '97, relax at top level only, relax everywhere). Related:
     top_level_open_types, mono_polymorphic_local_value.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 7.
+
+    Consultation, 17 December 2026
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-collection-reserve-and-value-restriction.md
+    and
+    ds:reviews/2026-12-17-opus-max-consult-collection-reserve-and-value-restriction.md@eb64dc4):
+    both find generalizing expansive top-level bindings sound for 0.1 as designed (Astra high,
+    Opus-max about 90%), because build-time evaluation refuses every cell and captured closures
+    have no constant form; the dependency must be stated at the rule (future build-time refs or
+    arrays, the host-VM initializer, functors would break it). `List.rev o List.rev` stays
+    refused either way, as a captured closure (its diagnostic should propose `fun`). Relaxing
+    everywhere is rejected by both (OCaml's rule needs variance annotations, and an expansive
+    local is built once per instantiation here, so a send inside it would run twice). They
+    differ on the rule: Astra keeps SML '97 for 0.1 (medium) until real programs show demand;
+    Opus-max relaxes at top level only (about 65-70%), which removes the design 4:55 refusal.
     """).
 }
