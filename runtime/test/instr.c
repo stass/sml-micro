@@ -30,18 +30,43 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 	smlm_operands_at(bytes, pc, &o);
 	if (o.op > UINT8_MAX ||
 	    !smlm_isa_opcode_lookup((uint8_t)o.op, &got.opcode) ||
-	    !smlm_isa_form_lookup(got.opcode.form, &got.form))
+	    !smlm_isa_trailing_lookup(got.opcode.trailing, &got.trailing))
 		return (false);
 	got.a = o.a;
 	got.b = o.b;
-	got.units = o.word_at - pc + (uint32_t)got.form.units;
+	got.units = o.word_at - pc + (got.trailing.unit ? 2 : 1);
 	if (got.units > units - pc)
 		return (false);
-	/* The trailing unit, where the form has one, follows the word. */
-	trailing = got.form.trailing == SMLM_ISA_TRAILING_NONE ? 0 :
+	/* The trailing unit, where the opcode has one, follows the word. */
+	trailing = !got.trailing.unit ? 0 :
 	    smlm_code_unit_at(bytes, o.word_at + 1);
-	got.imm = got.form.trailing == SMLM_ISA_TRAILING_S ?
+	got.imm = got.opcode.trailing == SMLM_ISA_TRAILING_S ?
 	    smlm_branch_delta(trailing) : (int32_t)trailing;
 	*instr = got;
 	return (true);
+}
+
+/* Whether one operand field of an instruction of opcode holds v. */
+static bool
+field_fits(const smlm_isa_opcode_info_t *opcode, smlm_isa_operand_t role,
+    uint32_t v, uint32_t last_slot)
+{
+	smlm_isa_operand_info_t info = { .immediate = false };
+	uint32_t span;
+
+	(void)smlm_isa_operand_lookup(role, &info);
+	span = info.reads > info.writes ? info.reads : info.writes;
+	if (info.immediate)
+		return (v >= opcode->low && v <= opcode->high);
+	if (span == 0)
+		return (v == 0);
+	return (v + span - 1 <= last_slot);
+}
+
+bool
+smlm_test_operands_fit(const smlm_test_instr_t *instr, uint32_t last_slot)
+{
+	return (field_fits(&instr->opcode, instr->opcode.a, instr->a,
+	    last_slot) && field_fits(&instr->opcode, instr->opcode.b,
+	    instr->b, last_slot));
 }

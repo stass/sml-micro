@@ -2,10 +2,10 @@
 # frozen_string_literal: true
 
 # The build check on opcode names (design section 9, "Dispatch strategies",
-# "One definition of each step"): no runtime source names an opcode except
-# the step definitions (src/steps.h), admission's rules (src/admission.c,
-# which states a rule of one opcode, as spec/isa does) and the tables
-# generated from spec/isa, which are build outputs and not scanned.  A
+# "One definition of each step"; "Operands and prices"): no runtime source
+# names an opcode except the step definitions (src/steps.h) and the tables
+# generated from spec/isa, which are build outputs and not scanned.
+# Admission reads an opcode's roles, range and price from its row.  A
 # dispatch strategy reaches every step through the generated list of
 # opcodes, so a special case for one instruction under one strategy fails
 # the build.
@@ -29,7 +29,7 @@ module OpcodeNames
   Finding = Data.define(:rule, :path, :line, :name)
 
   # The runtime sources that may name an opcode, relative to the runtime.
-  ALLOWED = %w[src/steps.h src/admission.c].freeze
+  ALLOWED = %w[src/steps.h].freeze
   # The directories of runtime sources.
   SOURCES = %w[src include ports].freeze
 

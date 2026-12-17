@@ -8,4 +8,5 @@ item(id: :form_syntax_restates_columns, title: "form.syntax in spec/isa restates
     trailing :s. The assembler and disassembler (compiler/lib/code, Instruction.operands) read the
     columns, and nothing else reads syntax, which the generators still emit into C and OCaml.
     """).
+  closed(as: :superseded, note: "spec/isa has no form relation: each opcode row gives fields A and B an operand role and the trailing kind, from which the code module derives its syntax.").
 }

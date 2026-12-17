@@ -18,7 +18,7 @@ module IsaSamples
   # opcode table.
   PROGRAM_CASES = %w[
     alu enter_first get8 golden jump_forward_after_jmp leave_unopened
-    refusals region_marks_full regions two wide_frame wide_ok yield zero_view
+    immediates refusals region_marks_full regions two wide_frame wide_ok yield zero_view
   ].freeze
 
   # A refused program by name: [case file, program, steps]. A step gives a
@@ -45,8 +45,10 @@ module IsaSamples
     # NOP uses neither field: B = 1, then A = 1.
     alu_nop_b: ["alu", :alu, [[:recode, 11, 0x0001]]],
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
-    # SHR r0,32 in place of SHR r0,1.
-    alu_shr_32: ["alu", :alu, [[:recode, 10, 0x0020]]],
+    # SHR r1,32 in place of SHR r1,31: the prefix's B nibble 2.
+    immediates_shr_32: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E10]]],
+    # SHR r2,32 in a frame whose last slot is 1.
+    immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.
     wide_last_slot_35: ["wide_ok", :wide, [[:reslot, 35]]],
     # JNZ at 2 ends at 4; delta +2 lands on 6, the word after the prefix.

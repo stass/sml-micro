@@ -226,15 +226,23 @@ field_width(smlm_isa_word_field_t f)
 	return (info.width);
 }
 
-static smlm_isa_form_info_t
-form_of(uint32_t op)
+static smlm_isa_opcode_info_t
+opcode_of(uint32_t op)
 {
 	smlm_isa_opcode_info_t opcode = { .cost = 0 };
-	smlm_isa_form_info_t form = { .units = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
-	(void)smlm_isa_form_lookup(opcode.form, &form);
-	return (form);
+	return (opcode);
+}
+
+/* Whether an instruction of op has a trailing unit. */
+static bool
+has_trailing(uint32_t op)
+{
+	smlm_isa_trailing_info_t trailing = { .unit = false };
+
+	(void)smlm_isa_trailing_lookup(opcode_of(op).trailing, &trailing);
+	return (trailing.unit);
 }
 
 /*
@@ -252,7 +260,7 @@ wide(uint32_t a, uint32_t b)
 static uint32_t
 instr_units(uint32_t op, uint32_t a, uint32_t b)
 {
-	return ((wide(a, b) ? 1 : 0) + form_of(op).units);
+	return ((wide(a, b) ? 1 : 0) + (has_trailing(op) ? 2 : 1));
 }
 
 static void
@@ -290,7 +298,7 @@ emit(program_t *p, uint32_t op, uint32_t a, uint32_t b, uint32_t k)
 		    a >> wa) | field(SMLM_ISA_WORD_FIELD_B, b >> wb));
 	emit_unit(p, field(SMLM_ISA_WORD_FIELD_OP, op) |
 	    field(SMLM_ISA_WORD_FIELD_A, a) | field(SMLM_ISA_WORD_FIELD_B, b));
-	if (form_of(op).trailing != SMLM_ISA_TRAILING_NONE)
+	if (has_trailing(op))
 		emit_unit(p, k);
 }
 
@@ -1126,7 +1134,7 @@ falls_through(uint32_t op)
 static bool
 branches(uint32_t op)
 {
-	return (form_of(op).trailing == SMLM_ISA_TRAILING_S);
+	return (opcode_of(op).trailing == SMLM_ISA_TRAILING_S);
 }
 
 /*
@@ -1168,6 +1176,25 @@ draw_opcode(rng_t *r, bool loops, bool last)
 	}
 }
 
+/*
+ * A random value of an operand field of role that admission admits: a slot
+ * whose span lies in a frame whose last slot is last_slot, a number in the
+ * opcode's range for an immediate, and 0 for an unused field.
+ */
+static uint32_t
+draw_field(rng_t *r, const smlm_isa_opcode_info_t *opcode,
+    smlm_isa_operand_t role, uint32_t last_slot)
+{
+	smlm_isa_operand_info_t info = { .immediate = false };
+	uint32_t span;
+
+	(void)smlm_isa_operand_lookup(role, &info);
+	if (info.immediate)
+		return (opcode->low + draw(r, opcode->high - opcode->low + 1u));
+	span = info.reads > info.writes ? info.reads : info.writes;
+	return (span == 0 ? 0 : draw(r, last_slot + 2 - span));
+}
+
 /* A draft instruction of op with random operands inside the frame. */
 static draft_t
 draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
@@ -1175,19 +1202,14 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 	static const uint32_t trailing[] = {
 		0, 1, 2, 3, 7, 8, 16, 31, 64, 0xFFFF,
 	};
-	smlm_isa_form_info_t form;
+	smlm_isa_opcode_info_t opcode;
 	draft_t d = { .op = op };
 
-	form = form_of(op);
-	if (form.slots_a > 0)
-		d.a = draw(r, last_slot + 2 - form.slots_a);
-	if (form.slots_b > 0)
-		d.b = draw(r, last_slot + 2 - form.slots_b);
+	opcode = opcode_of(op);
+	d.a = draw_field(r, &opcode, opcode.a, last_slot);
+	d.b = draw_field(r, &opcode, opcode.b, last_slot);
 	d.k = draw(r, 2) == 0 ? pick(r, trailing,
 	    sizeof(trailing) / sizeof(trailing[0])) : draw(r, 1u << 16);
-	/* Admission's shift_amount_not_below_32. */
-	if (op == SMLM_ISA_OPCODE_SHR)
-		d.k %= SMLM_ISA_SLOT_BITS;
 	return (d);
 }
 

@@ -1,6 +1,25 @@
 item(id: :isa_integer_family_spec, title: "spec/isa gains the operand model and the integer family with M4.1a and M4.1b", severity: :medium) {
   tag(name: :spec).
   body(text: """
+    In spec/isa: each opcode row gives fields A and B a role from the closed set operand
+    (reads, writes, immediate), an immediate's range (low, high) and faults (an opcode that
+    can fault states its own commit); spans are derived; immediate_out_of_range replaces
+    shift_amount_not_below_32, ranked before slot_out_of_frame; SHR's count is in B; the run
+    keeps every slot outside the slots A writes. Admission (field_breach) names no opcode and
+    the build check's exemption for admission.c is gone. Remaining for M4.1a: the 23 new
+    32-bit rows (MUL, the checked ADD/SUB/MUL, QUOT, REM, DIV, MOD, unsigned DIV/REM, XOR,
+    SHL and SAR by an immediate, the three shifts by a slot, signed and unsigned less-than,
+    the two extensions, the two fits, the load of a high half) with their run in spec/isa,
+    the faults Overflow and DivideByZero, the integers family rows for 10-1F and C0-DF, steps,
+    forbidden samples per immediate opcode, vectors, byte fixture, independent decoder check,
+    fuzz corpus entry; a sample whose result shows SHR by exactly 31 (a value with bit 31
+    set, once the load of a high half exists), and samples of the top of the range and above
+    for every opcode with an immediate. Open from the operand model's review: the range
+    columns are unchecked for rows without an immediate (low = high = 0 is convention) and
+    for low > high (fails safe: every use refused); span (max of reads and writes) and
+    instruction length are each recomputed by C admission, steps.h, the test decoder and the
+    OCaml decoder, where a generated column could carry them. M4.1b: the 64-bit forms and roles of two slots. Counted operands and
+    the table-plus-count price land with the call family (isa_call_family_spec).
     Design 9 "Operands and prices" and "Integers" decide the family at design level; spec/isa
     states none of it. With M4.1a and M4.1b:
     (1) Operand model. Each operand field's role (slot operand with a width of 1, 2, 3 or the

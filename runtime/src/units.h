@@ -24,7 +24,7 @@
  * Sizes and counts of bytes stay plain integers.  So do counts that name
  * what they count (smlm_code_function_count, smlm_process_depth), which
  * no interface passes beside a value they could be mistaken for, and the
- * operands of an instruction, whose unit depends on its form.  Offsets
+ * operands of an instruction, whose unit depends on its opcode.  Offsets
  * into distinct spaces of bytes (heap, scratch, image) get a type for each
  * space when an interface first carries one.
  */

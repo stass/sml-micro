@@ -296,10 +296,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		    !smlm_isa_flow_lookup(instr.opcode.flow, &flow))
 			return (false);
 		last = function->last_slot.raw;
-		if ((instr.form.slots_a > 0 &&
-		    instr.a + instr.form.slots_a - 1 > last) ||
-		    (instr.form.slots_b > 0 &&
-		    instr.b + instr.form.slots_b - 1 > last))
+		if (!smlm_test_operands_fit(&instr, last))
 			return (false);
 		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)
@@ -325,7 +322,7 @@ branches_land(const smlm_code_t *code, const smlm_function_t *function,
 	    pc += instr.units) {
 		if (!smlm_test_instr_at(code, pc, &instr))
 			return (false);
-		if (instr.form.trailing != SMLM_ISA_TRAILING_S)
+		if (instr.opcode.trailing != SMLM_ISA_TRAILING_S)
 			continue;
 		target = (int64_t)pc + instr.units + instr.imm;
 		if (target < function->entry.raw ||

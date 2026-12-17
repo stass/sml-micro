@@ -11,8 +11,8 @@ program(id: :alu, role: :test) {
     code(at: 6,  value: 0x0F01).  # OR r0,r1      r0 = 14
     code(at: 7,  value: 0x0C21).  # EQ r2,r1      r2 = 0 (8 != 10)
     code(at: 8,  value: 0x0C11).  # EQ r1,r1      r1 = 1
-    code(at: 9,  value: 0x0E00).  # SHR r0,1      r0 = 7
-    code(at: 10, value: 0x0001).
+    code(at: 9,  value: 0x0E01).  # SHR r0,1      r0 = 7
+    code(at: 10, value: 0x0000).  # NOP
     code(at: 11, value: 0x0000).  # NOP
     code(at: 12, value: 0x0700).  # HALT r0
   }

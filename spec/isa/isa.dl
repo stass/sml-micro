@@ -57,32 +57,29 @@ forbid word_fields_overlap if
   f < g, s1 < s2 + w2, s2 < s1 + w1.
 
 # ---------------------------------------------------------------------------
-# Operand forms (design 9). trailing: :none, :k (zero-extended u16) or :s
-# (the same unit read signed, a branch delta in code units from the end of
-# the instruction). slots_a, slots_b: how many consecutive slots operand A or
-# B names, from that slot on: 0 when the form has no such operand, 1 for a
-# word, 3 for a view (GET8's B). `trailing` and `form` are stated here only,
-# so both are closed domains: a rule naming another does not build.
+# Operands (design 9 "Operands and prices"). An instruction word has the
+# operand fields A and B; the opcode's row gives each one an operand role.
+# A slot operand names the first slot of a value: the step reads `reads`
+# consecutive slots from there and writes `writes`, so its span is the longer
+# of the two. An immediate is the number in the field itself, judged against
+# the range the opcode's row states. A field whose role reads, writes and
+# carries nothing is unused and must be zero. The trailing unit is :none, :k
+# (zero-extended u16) or :s (the same unit read signed, a branch delta in
+# code units from the end of the instruction); `unit` is 1 when it is a unit
+# after the instruction word. `operand` and `trailing` are stated here
+# only, so both are closed domains: a rule naming another does not build.
 # ---------------------------------------------------------------------------
 
-relation trailing(name: symbol).
-trailing(name: :none). trailing(name: :k). trailing(name: :s).
+relation operand(name: symbol, reads: 0..3, writes: 0..3, immediate: 0..1) lone per name.
+operand(name: :none,      reads: 0, writes: 0, immediate: 0).
+operand(name: :read,      reads: 1, writes: 0, immediate: 0).  # a word read
+operand(name: :write,     reads: 0, writes: 1, immediate: 0).  # a word written
+operand(name: :update,    reads: 1, writes: 1, immediate: 0).  # read, then written
+operand(name: :view,      reads: 3, writes: 0, immediate: 0).  # a view (GET8's B)
+operand(name: :immediate, reads: 0, writes: 0, immediate: 1).  # a number in the field
 
-relation form(name: symbol, units: 1..2, slots_a: 0..3, slots_b: 0..3,
-              trailing: trailing) lone per name.
-
-form(name: :none, units: 1, slots_a: 0, slots_b: 0, trailing: :none).
-form(name: :ab,   units: 1, slots_a: 1, slots_b: 1, trailing: :none).
-form(name: :a,    units: 1, slots_a: 1, slots_b: 0, trailing: :none).
-form(name: :ak,   units: 2, slots_a: 1, slots_b: 0, trailing: :k).
-form(name: :as,   units: 2, slots_a: 1, slots_b: 0, trailing: :s).
-form(name: :s,    units: 2, slots_a: 0, slots_b: 0, trailing: :s).
-form(name: :k,    units: 2, slots_a: 0, slots_b: 0, trailing: :k).
-form(name: :avk,  units: 2, slots_a: 1, slots_b: 3, trailing: :k).
-
-# A form with a trailing unit occupies two units, otherwise one.
-forbid form_units_mismatch if form(name: f, units: u, trailing: t), t = :none, u != 1.
-forbid form_units_mismatch if form(name: f, units: u, trailing: t), t != :none, u != 2.
+relation trailing(name: symbol, unit: 0..1) lone per name.
+trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
 
 # ---------------------------------------------------------------------------
 # What each instruction does to control (design 9 "Execution contract").
@@ -112,8 +109,13 @@ relation pricing(name: symbol).
 pricing(name: :table).
 
 # ---------------------------------------------------------------------------
-# Opcode table (design 9 "Bring-up instruction slice", "Runs and advances").
-# flow: what a step does to control. writes: 1 if a step writes slot A.
+# Opcode table (design 9 "Bring-up instruction slice", "Operands and
+# prices", "Runs and advances"). trailing: the unit after the word. a, b:
+# the role of each operand field. low, high: the range of an immediate, 0 and
+# 0 for an opcode without one. flow: what a step does to control.
+# faults: 1 if a step can fault, in which case the run below states the
+# condition under which it commits ("Writes and commits"); every step of an
+# opcode with 0 commits.
 # cost: the price of a step, as pricing says. intake: 1 if any step of the
 # opcode can take an intake (11 "One intake"), as the crossing of a native
 # import does. collection_point: 1 for a RESERVE-like instruction (11 "Four
@@ -127,27 +129,34 @@ pricing(name: :table).
 # design table's column order: number, mnemonic, contract, fuel.
 # ---------------------------------------------------------------------------
 
-relation opcode(mnemonic: string, number: 0x00..0xFF, form: form, flow: flow,
-                writes: 0..1, cost: integer, pricing: pricing, intake: 0..1,
+relation opcode(mnemonic: string, number: 0x00..0xFF, trailing: trailing,
+                a: operand, b: operand, low: 0..255, high: 0..255, flow: flow,
+                faults: 0..1, cost: integer, pricing: pricing, intake: 0..1,
                 collection_point: 0..1, test_only: 0..1)
   lone per number, lone per mnemonic.
 
-opcode(number: 0x00, mnemonic: "NOP",   form: :none, flow: :seq,   writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x01, mnemonic: "LI",    form: :ak,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x02, mnemonic: "MOV",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x03, mnemonic: "ADD",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x04, mnemonic: "SUB",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x05, mnemonic: "JNZ",   form: :as,   flow: :cond,  writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x06, mnemonic: "JMP",   form: :s,    flow: :jump,  writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x07, mnemonic: "HALT",  form: :a,    flow: :end,   writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
-opcode(number: 0x08, mnemonic: "YIELD", form: :none, flow: :pause, writes: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x09, mnemonic: "ENTER", form: :k,    flow: :seq,   writes: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0A, mnemonic: "LEAVE", form: :none, flow: :seq,   writes: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0B, mnemonic: "GET8",  form: :avk,  flow: :seq,   writes: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0C, mnemonic: "EQ",    form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0D, mnemonic: "AND",   form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0E, mnemonic: "SHR",   form: :ak,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0x0F, mnemonic: "OR",    form: :ab,   flow: :seq,   writes: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x01, mnemonic: "LI",    trailing: :k, a: :write, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x02, mnemonic: "MOV",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x03, mnemonic: "ADD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x04, mnemonic: "SUB",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x05, mnemonic: "JNZ",   trailing: :s, a: :read, b: :none, low: 0, high: 0, flow: :cond, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x06, mnemonic: "JMP",   trailing: :s, a: :none, b: :none, low: 0, high: 0, flow: :jump, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x07, mnemonic: "HALT",  trailing: :none, a: :read, b: :none, low: 0, high: 0, flow: :end, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
+opcode(number: 0x08, mnemonic: "YIELD", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :pause, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x09, mnemonic: "ENTER", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0A, mnemonic: "LEAVE", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0B, mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x0F, mnemonic: "OR",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+
+# 9 "Operands and prices": an immediate is a number written in B, and the
+# destinations of the table are A's slots (the run below keeps every slot
+# outside them; asm and disasm place an immediate in B).
+forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1).
+forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
@@ -206,8 +215,8 @@ reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :redundant_prefix,          pass: 1, rank: 3).
 reason(name: :unused_field_nonzero,      pass: 1, rank: 4).
-reason(name: :slot_out_of_frame,         pass: 1, rank: 5).
-reason(name: :shift_amount_not_below_32, pass: 1, rank: 6).
+reason(name: :immediate_out_of_range,    pass: 1, rank: 5).
+reason(name: :slot_out_of_frame,         pass: 1, rank: 6).
 reason(name: :test_only_in_app,          pass: 1, rank: 7).
 reason(name: :branch_target_not_start,   pass: 2, rank: 8).
 reason(name: :runs_off_end,              pass: 2, rank: 9).
@@ -321,12 +330,12 @@ word(prog: p, fn: f, pc: pc, at: pc + 1, wa: pa, wb: pb, pre: 1) if
 # units counts the prefix unit too. An operand is its prefix nibble shifted
 # left by the field's width, plus the field.
 head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
-     a: shl(wa, na) + a, b: shl(wb, nb) + b, units: n + pre, trailing: t) if
+     a: shl(wa, na) + a, b: shl(wb, nb) + b, units: 1 + n + pre, trailing: t) if
   word(prog: p, fn: f, pc: pc, at: at, wa: wa, wb: wb, pre: pre),
   unit_field(prog: p, pc: at, field: :op, value: op),
   unit_field(prog: p, pc: at, field: :a, value: a, width: na),
   unit_field(prog: p, pc: at, field: :b, value: b, width: nb),
-  opcode(number: op, mnemonic: name, form: fm), form(name: fm, units: n, trailing: t).
+  opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
 # A decoded instruction; imm is 0 without a trailing unit, k for :k and the
 # two's complement reading of the unit for :s.
@@ -359,7 +368,7 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k - shl(1
 relation branch(prog: program, fn: integer, pc: integer, target: integer).
 branch(prog: p, fn: f, pc: pc, target: pc + n + imm) if
   instr(prog: p, fn: f, pc: pc, op: op, units: n, imm: imm),
-  opcode(number: op, form: fm), form(name: fm, trailing: :s).
+  opcode(number: op, trailing: :s).
 
 # ---------------------------------------------------------------------------
 # Admission (design 9 "Admission"). A breach is one rule broken at one
@@ -385,27 +394,32 @@ breach(prog: p, fn: f, pc: pc, reason: :truncated_instruction) if
 # Both nibbles of a prefix are zero: the instruction would have two encodings.
 breach(prog: p, fn: f, pc: pc, reason: :redundant_prefix) if
   prefix(prog: p, fn: f, pc: pc, pa: 0, pb: 0).
-# An operand field the form does not use is not zero, its prefix nibble
+# Each operand field of a decoded instruction with its value, the prefix
+# nibble included, and the role its opcode gives it.
+relation operand_at(prog: program, fn: integer, pc: integer, field: word_field,
+                    value: integer, operand: operand).
+operand_at(prog: p, fn: f, pc: pc, field: :a, value: a, operand: r) if
+  head(prog: p, fn: f, pc: pc, op: op, a: a), opcode(number: op, a: r).
+operand_at(prog: p, fn: f, pc: pc, field: :b, value: b, operand: r) if
+  head(prog: p, fn: f, pc: pc, op: op, b: b), opcode(number: op, b: r).
+# An operand field the opcode does not use is not zero, its prefix nibble
 # included.
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
-  head(prog: p, fn: f, pc: pc, op: op, a: a), a != 0,
-  opcode(number: op, form: fm), form(name: fm, slots_a: 0).
-breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
-  head(prog: p, fn: f, pc: pc, op: op, b: b), b != 0,
-  opcode(number: op, form: fm), form(name: fm, slots_b: 0).
-# A slot an operand names lies past the function's last slot.
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), v != 0,
+  operand(name: r, reads: 0, writes: 0, immediate: 0).
+# An immediate lies outside the range its opcode's row states.
+breach(prog: p, fn: f, pc: pc, reason: :immediate_out_of_range) if
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), operand(name: r, immediate: 1),
+  head(prog: p, fn: f, pc: pc, op: op), opcode(number: op, low: lo), v < lo.
+breach(prog: p, fn: f, pc: pc, reason: :immediate_out_of_range) if
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), operand(name: r, immediate: 1),
+  head(prog: p, fn: f, pc: pc, op: op), opcode(number: op, high: hi), v > hi.
+# A slot of an operand's span lies past the function's last slot. The span
+# is the longer of the slots the step reads and the slots it writes.
 breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
-  head(prog: p, fn: f, pc: pc, op: op, a: a),
-  opcode(number: op, form: fm), form(name: fm, slots_a: n), n > 0,
-  function(prog: p, id: f, last_slot: l), a + n - 1 > l.
-breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
-  head(prog: p, fn: f, pc: pc, op: op, b: b),
-  opcode(number: op, form: fm), form(name: fm, slots_b: n), n > 0,
-  function(prog: p, id: f, last_slot: l), b + n - 1 > l.
-# SHR's k is below the width of a slot.
-breach(prog: p, fn: f, pc: pc, reason: :shift_amount_not_below_32) if
-  instr(prog: p, fn: f, pc: pc, mnemonic: "SHR", imm: k),
-  constant(name: :slot_bits, value: m), k >= m.
+  operand_at(prog: p, fn: f, pc: pc, value: v, operand: r),
+  operand(name: r, reads: rd, writes: wr), n = max(rd, wr), n > 0,
+  function(prog: p, id: f, last_slot: l), v + n - 1 > l.
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -610,9 +624,10 @@ fault_of(proc: x, spent: sp, fault: :bounds) if
 
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
+# 9 "Writes and commits": a step of an opcode that cannot fault commits;
+# an opcode that can states its own condition below.
 outcome(proc: x, spent: sp, effect: :commit) if
-  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name),
-  name != "ENTER", name != "LEAVE", name != "GET8".
+  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, faults: 0).
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: "ENTER"),
   region(proc: x, spent: sp, depth: d),
@@ -696,8 +711,8 @@ ex_write(proc: x, spent: sp, slot: a, value: (v + shl(1, w) - y) mod shl(1, w)) 
   slot(proc: x, spent: sp, slot: b, value: y),
   constant(name: :slot_bits, value: w).
 # 9: EQ sets A to 1 if u32 A equals u32 B, otherwise 0. AND and OR are
-# bitwise. SHR shifts A right by k, filling with zeros (admission keeps k
-# below slot_bits).
+# bitwise. SHR shifts A right by its immediate B, filling with zeros
+# (admission keeps B in the range of SHR's row).
 ex_write(proc: x, spent: sp, slot: a, value: 1) if
   ex(proc: x, spent: sp, mnemonic: "EQ", a: a, b: b),
   slot(proc: x, spent: sp, slot: a, value: v),
@@ -714,8 +729,8 @@ ex_write(proc: x, spent: sp, slot: a, value: bor(v, y)) if
   ex(proc: x, spent: sp, mnemonic: "OR", a: a, b: b),
   slot(proc: x, spent: sp, slot: a, value: v),
   slot(proc: x, spent: sp, slot: b, value: y).
-ex_write(proc: x, spent: sp, slot: a, value: shr(v, k)) if
-  ex(proc: x, spent: sp, mnemonic: "SHR", a: a, imm: k),
+ex_write(proc: x, spent: sp, slot: a, value: shr(v, n)) if
+  ex(proc: x, spent: sp, mnemonic: "SHR", a: a, b: n),
   slot(proc: x, spent: sp, slot: a, value: v).
 # GET8: slot A becomes byte k of the view, zero-extended.
 ex_write(proc: x, spent: sp, slot: a, value: v) if
@@ -728,16 +743,19 @@ slot(proc: x, spent: sp + k, slot: i, value: w) if
   ex(proc: x, spent: sp, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
   ex_write(proc: x, spent: sp, slot: i, value: w).
+# A committed step keeps every slot outside the slots its A operand writes:
+# those from A, as many as A's role writes (none for a role that writes
+# nothing). Only A is a destination in this table; a row whose B wrote would
+# give its slots two values, a Duplicate finding.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
-  ex(proc: x, spent: sp, mnemonic: name, cost: k),
+  ex(proc: x, spent: sp, a: a, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
-  opcode(mnemonic: name, writes: 0),
-  slot(proc: x, spent: sp, slot: i, value: v).
+  slot(proc: x, spent: sp, slot: i, value: v), i < a.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
-  opcode(mnemonic: name, writes: 1),
-  slot(proc: x, spent: sp, slot: i, value: v), i != a.
+  opcode(mnemonic: name, a: r), operand(name: r, writes: w),
+  slot(proc: x, spent: sp, slot: i, value: v), i >= a + w.
 # A faulting step writes no slot.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
   ex(proc: x, spent: sp, cost: k),

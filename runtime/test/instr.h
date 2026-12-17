@@ -21,7 +21,8 @@
 #include "smlm_isa.h"
 
 /*
- * An instruction: the rows of its opcode and its form, and the rest of its
+ * An instruction: the row of its opcode and that of its trailing kind, and the
+ * rest of its
  * normal form as admission.c's smlm_decoded_t defines it (the opcode is
  * opcode.number).
  */
@@ -29,7 +30,7 @@ typedef struct smlm_test_instr smlm_test_instr_t;
 
 struct smlm_test_instr {
 	smlm_isa_opcode_info_t	opcode;
-	smlm_isa_form_info_t	form;
+	smlm_isa_trailing_info_t trailing;
 	int32_t			imm;
 	uint32_t		a;
 	uint32_t		b;
@@ -45,5 +46,14 @@ struct smlm_test_instr {
  */
 bool	smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
     smlm_test_instr_t *instr);
+
+/*
+ * Whether each operand field of instr holds what its role admits in a frame
+ * whose last slot is last_slot: zero where the role is unused, a value in
+ * the opcode's range for an immediate, and a span inside the frame for a
+ * slot operand.  Stated from spec/isa's roles, apart from admission.c.
+ */
+bool	smlm_test_operands_fit(const smlm_test_instr_t *instr,
+    uint32_t last_slot);
 
 #endif /* !SMLM_INSTR_H */

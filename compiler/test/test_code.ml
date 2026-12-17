@@ -93,6 +93,7 @@ let sample_values (operand : Instruction.operand) =
   match operand with
   | Slot_a -> [ 0; 15; 16; 255 ]
   | Slot_b -> [ 0; 15; 16; 253; 254; 255 ]
+  | Immediate -> [ 0; 15; 16; 31; 32; 255 ]
   | Constant -> [ 0; 1; 31; 32; 65535 ]
   | Delta -> [ -32768; -1; 0; 1; 32767 ]
 
@@ -109,7 +110,7 @@ let make_exn opcode assignment =
   let value operand =
     match List.assoc_opt operand assignment with
     | Some value -> value
-    | None -> Alcotest.fail "make asked for an operand the form lacks"
+    | None -> Alcotest.fail "make asked for an operand the opcode lacks"
   in
   match Instruction.make opcode value with
   | Ok t -> t
@@ -148,9 +149,7 @@ let all_slots operand_used =
   if operand_used then List.init 256 Fun.id else [ 0 ]
 
 let has_trailing opcode =
-  match (Isa.form_info (Isa.opcode_info opcode).form).trailing with
-  | Trailing_none -> false
-  | Trailing_k | Trailing_s -> true
+  (Isa.trailing_info (Isa.opcode_info opcode).trailing).unit
 
 (* The units of an encoding before its trailing unit. *)
 let leading_units opcode units =
@@ -164,17 +163,21 @@ let leading_units_table () =
     let t =
       make_exn
         opcode
-        [ (Instruction.Slot_a, a); (Slot_b, b); (Constant, 0); (Delta, 0) ]
+        [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
+          (Delta, 0) ]
     in
     let units = Instruction.encode t in
     Hashtbl.replace table (leading_units opcode units) (t, List.length units)
   in
   let add_opcode opcode =
     let operands = Instruction.operands opcode in
-    let slots operand = all_slots (List.mem operand operands) in
     List.iter
-      (fun a -> List.iter (fun b -> add opcode a b) (slots Slot_b))
-      (slots Slot_a)
+      (fun a ->
+        List.iter (fun b -> add opcode a b)
+          (all_slots
+             (List.mem Instruction.Slot_b operands
+             || List.mem Instruction.Immediate operands)))
+      (all_slots (List.mem Instruction.Slot_a operands))
   in
   List.iter add_opcode Isa.opcode_list;
   table
@@ -313,7 +316,7 @@ let error_messages () =
 let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
-  | Slot_a | Slot_b -> List.init (high - low + 1) (fun i -> low + i)
+  | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
   | Constant | Delta -> [ low; high ]
 
 let check_line_fits ~per_unit_limit t =

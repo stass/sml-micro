@@ -254,7 +254,8 @@ M0 in progress (repo + skeletons). Today:
   code unit + function word, admission + interpreter) + unit fields from
   `smlm_isa.h` + the one operand reader `smlm_operands_at` (WIDE prefix +
   word -> opcode field, A, B, `word_at`; admission's `decode()` and the
-  interpreter's; instruction ends at `word_at` + form units; never decode
+  interpreter's; instruction ends at `word_at` + 1 + its trailing kind's
+  `unit`; never decode
   A/B elsewhere; precondition: `smlm_word_at(code, pc)` < units, which
   admission checks first) + the one branch-target calculation
   `smlm_branch_target` (+ `smlm_branch_delta`; admission's `decode()`
@@ -272,7 +273,7 @@ M0 in progress (repo + skeletons). Today:
   counts), counted only where `interp.c` derives
   `SMLM_COUNT_FUEL_WORK` from `SMLM_EVERY_DISPATCH`); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
-  only runtime source but `admission.c` that may name an opcode) = one
+  only runtime source that may name an opcode) = one
   meaning `meaning_<mnemonic>(r, o, end)` per instruction (type
   `smlm_meaning_t`; `end` = PC past it; checks + commit only, names no
   opcode; answers `SMLM_STEP_GO_ON` when it commits + goes on (moves
@@ -377,7 +378,7 @@ M0 in progress (repo + skeletons). Today:
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
   `link_seeds/` breaking one each), `opcode_names.rb` (build check
   `opcode_named`: opcode enumerator or `meaning_<mnemonic>` outside
-  `src/steps.h` + `src/admission.c`; seed `source_seeds/`),
+  `src/steps.h`; seed `source_seeds/`),
   `dispatch_not_offered_refused` (configure w/ `SMLM_DISPATCH=threaded`,
   no strategy, must fail naming strategy + platform; a known strategy
   refused is not testable on a host), `interp_builds_<S>` (`interp.c`
@@ -407,7 +408,11 @@ M0 in progress (repo + skeletons). Today:
   16 "Benchmark set"; suite pins + hashes = appendix C P1-P7. No ports yet.
 * `docs/track/` tracker facts; areas `gates`, `spec`, `boards`,
   `performance`, `runtime`, `project`; `release.dl` = criteria + tag names.
-* `spec/<name>/`: `isa` (instruction table + word fields, admission by
+* `spec/<name>/`: `isa` (instruction table + word fields; operand roles
+  (`operand`: reads, writes, immediate) on each opcode row as `a`, `b`, an
+  immediate's range as `low`/`high`, `faults` for an opcode that states its
+  own commit; admission's `field_breach()` reads these and names no
+  opcode; new instruction = row + meaning, no admission case; admission by
   function w/ refusals as rows, run of a process derived once, calls under
   finite schedules; G1),
   `image` (container), `layout` (datatype representation), `locality`

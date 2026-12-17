@@ -131,13 +131,19 @@ class TestIsa < Minitest::Test
                  model.rows(:word_field).to_h { [_1.name, [_1.shift, _1.width]] })
   end
 
-  def test_forms
+  # Design 9 "Operands and prices": the roles of an operand field, the units
+  # each trailing kind adds, and the roles and range of two rows.
+  def test_operands
     m = model
-    assert_equal({ none: [1, 0, 0], ab: [1, 1, 1], a: [1, 1, 0], ak: [2, 1, 0], as: [2, 1, 0],
-                   s: [2, 0, 0], k: [2, 0, 0], avk: [2, 1, 3] },
-                 m.rows(:form).to_h { [_1.name, [_1.units, _1.slots_a, _1.slots_b]] })
-    assert_equal :s, m.fetch(:form, name: :as).trailing
-    assert_equal :avk, m.fetch(:opcode, mnemonic: "GET8").form
+    assert_equal({ none: [0, 0, 0], read: [1, 0, 0], write: [0, 1, 0], update: [1, 1, 0],
+                   view: [3, 0, 0], immediate: [0, 0, 1] },
+                 m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate]] })
+    assert_equal({ none: 0, k: 1, s: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    get8 = m.fetch(:opcode, mnemonic: "GET8")
+    assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
+    shr = m.fetch(:opcode, mnemonic: "SHR")
+    assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
+    assert_equal %w[ENTER GET8 LEAVE], m.rows(:opcode, faults: 1).map(&:mnemonic).sort
   end
 
   # Only JMP and HALT cannot fall through; only HALT and YIELD end a call.
@@ -153,9 +159,9 @@ class TestIsa < Minitest::Test
   # advances") does not build, so no later row can be summed into an advance
   # for want of one.
   def test_a_row_must_state_every_fact_of_its_step
-    %w[flow: cost: pricing: intake: collection_point:].each do |column|
-      row = 'opcode(number: 0x00, mnemonic: "NOP",   form: :none, flow: :seq,   writes: 0, ' \
-            "cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0)."
+    %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point:].each do |column|
+      row = 'opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, ' \
+            "high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0)."
       cut = row.sub(/ #{column} [^,]+,/, "")
       refute_equal row, cut
       error = assert_raises(Strata::ProgramError) { patched(row => cut) }
@@ -166,7 +172,7 @@ class TestIsa < Minitest::Test
   def test_closed_sets
     m = model
     assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
-                  [:unused_field_nonzero, 1], [:slot_out_of_frame, 1], [:shift_amount_not_below_32, 1],
+                  [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
                   [:test_only_in_app, 1], [:branch_target_not_start, 2], [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[bounds region_limit], m.rows(:fault).map(&:name).sort
@@ -180,7 +186,8 @@ class TestIsa < Minitest::Test
   def test_misspelt_names_do_not_build
     { 'mnemonic: "LI", a: a, imm: imm)' => 'mnemonic: "LII", a: a, imm: imm)',
       "opcode(mnemonic: name, flow: :jump)" => "opcode(mnemonic: name, flow: :jmp)",
-      "t = :none, u != 1." => "t = :nil, u != 1.",
+      "opcode(number: op, trailing: :s)." => "opcode(number: op, trailing: :sign).",
+      "operand(name: r, reads: 0, writes: 0, immediate: 0)." => "operand(name: :unusd, reads: 0, writes: 0, immediate: 0).",
       "program(id: p, role: :app)" => "program(id: p, role: :application)",
       "family: :poll_profile)" => "family: :poll)",
       "reason: :runs_off_end) if" => "reason: :runs_of_end) if",
@@ -233,15 +240,6 @@ class TestIsa < Minitest::Test
     assert_equal [[:violation, :poll_below_maxstep, { p: 15, m: 16 }],
                   [:violation, :turn_below_maxstep, { t: 8, m: 16 }]],
                  findings(db(rules: rules))
-  end
-
-  # One label, two constraints: a form without a trailing unit has one unit,
-  # a form with one has two.
-  def test_form_units_mismatch
-    rules = patched('form(name: :none, units: 1' => 'form(name: :none, units: 2')
-    assert_equal [[:violation, :form_units_mismatch, { f: :none, u: 2, t: :none }]], findings(db(rules: rules))
-    rules = patched('form(name: :k,    units: 2' => 'form(name: :k,    units: 1')
-    assert_equal [[:violation, :form_units_mismatch, { f: :k, u: 1, t: :k }]], findings(db(rules: rules))
   end
 
   def test_test_only_outside_70_7f
@@ -379,10 +377,24 @@ class TestIsa < Minitest::Test
                    [[0, 1, 11, :unused_field_nonzero]], [0, 11, :unused_field_nonzero])
   end
 
-  # SHR r0,32 in place of SHR r0,1.
-  def test_shift_amount_not_below_32
-    assert_refused(sample(:alu_shr_32), :alu,
-                   [[0, 1, 9, :shift_amount_not_below_32]], [0, 9, :shift_amount_not_below_32])
+  # Design 9 "Operands and prices": SHR r1,32 in place of SHR r1,31 is above
+  # the top of its range. With A also past the frame the instruction breaks
+  # two rules, and the immediate's ranks first, so a count is judged before
+  # a span is derived.
+  def test_immediate_out_of_range
+    assert_refused(sample(:immediates_shr_32), :immediates,
+                   [[0, 1, 4, :immediate_out_of_range]], [0, 4, :immediate_out_of_range])
+    assert_refused(sample(:immediates_shr_32_slot_2), :immediates,
+                   [[0, 1, 4, :immediate_out_of_range], [0, 1, 4, :slot_out_of_frame]],
+                   [0, 4, :immediate_out_of_range])
+  end
+
+  # The top of SHR's range, with and without WIDE, is admitted and shifts.
+  def test_immediates
+    m = model("immediates")
+    assert_equal [[1, 0x8000], [1, 0]], [3, 4].map { slots(m, :immediates, _1) }
+    assert_equal [5, 6, :halted], ending(m, :immediates)
+    assert_equal 1, m.fetch(:halt_value, proc: :immediates).value
   end
 
   # The prefixed ADD names slot 36 and the frame ends at 35.
@@ -544,7 +556,7 @@ class TestIsa < Minitest::Test
     state = ->(spent) { slots(m, :alu, spent) }
     assert_equal [[12, 10, 0], [12, 10, 12], [12, 10, 8], [14, 10, 8], [14, 10, 0], [14, 1, 0], [7, 1, 0], [7, 1, 0]],
                  (2..9).map { state.(_1) }
-    assert_equal [10, 12, :halted], ending(m, :alu)
+    assert_equal [11, 12, :halted], ending(m, :alu)
     assert_equal 7, m.fetch(:halt_value, proc: :alu).value
   end
 
@@ -752,6 +764,25 @@ class TestIsa < Minitest::Test
     assert_equal [%i[duplicate call], %i[misfit at], %i[misfit call], %i[misfit paid]], kinds(database)
     misfits = database.check.findings.grep(Strata::Misfit)
     assert_equal [[:left, -1]], misfits.map { [_1.column, _1.row.left] }.uniq
+  end
+
+  # Design 9 "Operands and prices": an immediate in A, and a B that writes,
+  # are refused by the table's constraints.
+  def test_immediate_in_a_and_b_written
+    rules = patched('mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate' =>
+                    'mnemonic: "SHR",   trailing: :none, a: :immediate, b: :immediate')
+    assert_equal [[:violation, :immediate_in_a, { n: 14, r: :immediate }]], findings(rules.database)
+    rules = patched('mnemonic: "MOV",   trailing: :none, a: :write, b: :read' =>
+                    'mnemonic: "MOV",   trailing: :none, a: :write, b: :update')
+    assert_equal [[:violation, :b_written, { n: 2, r: :update, w: 1 }]], findings(rules.database)
+  end
+
+  # GET8 marked as an opcode that cannot fault: a step that faults also
+  # commits, two outcomes at one point.
+  def test_variant_get8_without_faults
+    rules = patched('mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 1,' =>
+                    'mnemonic: "GET8",  trailing: :k, a: :write, b: :view, low: 0, high: 0, flow: :seq, faults: 0,')
+    assert_includes kinds(rules.database(text: File.read(File.join(DIR, "cases/zero_view.dl")))), %i[duplicate outcome]
   end
 
   def test_variant_leave_unopened_also_commits

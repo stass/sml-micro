@@ -93,7 +93,7 @@ smlm_unit_field_width(smlm_isa_word_field_t field)
  * prefix's nibbles above the word's fields; and word_at, the position of
  * the instruction word, which is the instruction's start or, after a WIDE
  * prefix, the unit after it.  The instruction ends at word_at plus the
- * units of its form, and a trailing unit is the one at word_at + 1.
+ * units of its trailing kind, and a trailing unit is the one at word_at + 1.
  */
 typedef struct smlm_operands smlm_operands_t;
 

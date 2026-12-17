@@ -102,7 +102,7 @@ module Gen
       constants: :constant,
       enums: [EnumSource.new(relation: :word_field, name: :name),
               EnumSource.new(relation: :trailing, name: :name),
-              EnumSource.new(relation: :form, name: :name),
+              EnumSource.new(relation: :operand, name: :name),
               EnumSource.new(relation: :flow, name: :name),
               EnumSource.new(relation: :pricing, name: :name),
               EnumSource.new(relation: :opcode, name: :mnemonic, key: :number),

@@ -11,7 +11,7 @@
 
    Each line is read in three steps: [tokens] splits it into words and
    commas, ending at a stray character if there is one; [read_instruction]
-   takes the mnemonic and then the operands of its form, in order, each
+   takes the mnemonic and then the operands of its opcode, in order, each
    checked against its range as it is read ([operand_value]), so the error
    reported is the leftmost on its line; [build] makes the instruction.
    The first error stops the assembly: one exception, [Failed], raised
@@ -48,7 +48,7 @@ type token_kind =
 
 type token = { kind : token_kind; text : string; start : position }
 
-(* The value of each operand as written, and where; a field the form does
+(* The value of each operand as written, and where; a field the opcode does
    not use keeps 0 and the place of the mnemonic, and Instruction.make never
    asks for it. *)
 type written = { value : int; place : position }
@@ -166,7 +166,7 @@ let spelled_value (operand : Instruction.operand) text =
   | Slot_a | Slot_b when String.starts_with ~prefix:"r" text ->
     decimal (after_first text)
   | Slot_a | Slot_b -> Malformed
-  | Constant -> decimal text
+  | Immediate | Constant -> decimal text
   | Delta -> signed text
 
 let operand_value operand token =
@@ -182,13 +182,13 @@ let operand_value operand token =
 let with_written found (operand : Instruction.operand) written =
   match operand with
   | Slot_a -> { found with a = written }
-  | Slot_b -> { found with b = written }
+  | Slot_b | Immediate -> { found with b = written }
   | Constant | Delta -> { found with imm = written }
 
 let written_of found (operand : Instruction.operand) =
   match operand with
   | Slot_a -> found.a
-  | Slot_b -> found.b
+  | Slot_b | Immediate -> found.b
   | Constant | Delta -> found.imm
 
 (* Before every operand but the first: a comma. *)
@@ -306,6 +306,7 @@ let operand_description operand =
   in
   match (operand : Instruction.operand) with
   | Slot_a | Slot_b -> "a slot, " ^ span
+  | Immediate -> "a number, " ^ span
   | Constant -> "a constant, " ^ span
   | Delta -> "a delta with its sign, " ^ span
 

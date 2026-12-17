@@ -16,5 +16,10 @@ item(id: :gen_rules_settled_by_first_consumers, title: "tools/gen leaves naming,
     two runs into one directory at once can race on its temporary files;
     the refusal of a column type the generator does not render (tables.rb, Reader.type) has no
     negative test, since no column of today's specifications reaches it.
+    The prefix rule bit when spec/isa's form relation gave way to operand roles: Isa's word
+    fields lost their clash with the form :a and became Op, A and B (the code module was
+    renamed to match), and the role that names no operand is :none, not :unused, so that
+    trailing keeps Trailing_none. A fixed rule (always prefix, or prefix every enumeration but
+    the opcodes) would stop one spec's new closed set renaming another's constructors.
     """).
 }

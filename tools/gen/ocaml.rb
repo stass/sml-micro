@@ -27,7 +27,7 @@ module Gen
     end
 
     # Enumerations sharing a constructor name: their constructors carry the
-    # type's name as a prefix (Form_none, Trailing_none).
+    # type's name as a prefix (Operand_none, Trailing_none).
     def clashing(enums)
       names = enums.flat_map { |enum| enum.members.map { _1.name.snake }.uniq }
       shared = names.tally.select { |_, n| n > 1 }.keys

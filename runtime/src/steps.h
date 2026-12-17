@@ -458,11 +458,11 @@ meaning_and(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_GO_ON);
 }
 
-/* SHR A,k: admission refuses a k of 32 or more. */
+/* SHR A,n: admission keeps the immediate n in its range, 0 to 31. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_shr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	r->slots[o->a] >>= trailing(r, o);
+	r->slots[o->a] >>= o->b;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -562,11 +562,11 @@ static inline uint32_t
 length(smlm_isa_opcode_t op)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
-	smlm_isa_form_info_t form = { .units = 0 };
+	smlm_isa_trailing_info_t trailing = { .unit = false };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	(void)smlm_isa_form_lookup(info.form, &form);
-	return (form.units);
+	(void)smlm_isa_trailing_lookup(info.trailing, &trailing);
+	return (trailing.unit ? 2 : 1);
 }
 
 /* The PC just past the instruction of op whose operands are *o. */

@@ -26,8 +26,8 @@
  * the advances of block fuel charging when its caller lends storage for
  * them (derive_advances), so refused code leaves none behind.
  *
- * Every field position, width, opcode, form, flow and bound comes from the
- * generated tables; a code unit and a function word are read through the
+ * Every field position, width, opcode, operand role, flow and bound comes
+ * from the generated tables; a code unit and a function word are read through the
  * one load function (load.h), byte by byte, so the sections may lie at any
  * address.
  */
@@ -75,18 +75,17 @@ _Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
 #define	NO_BREACH	((smlm_isa_reason_t)0)
 
 /*
- * An instruction as the passes decode it: its rows of the opcode table and
- * of the form table; its normal form, which is the opcode, the operands A
- * and B from 0 to 255 with a prefix's nibbles included, the trailing unit
- * (zero extended for k, signed for s, 0 without one) and the length in code
- * units, which counts the prefix; where it lands when it branches (its form
- * has a delta); and whether it has a prefix.
+ * An instruction as the passes decode it: its row of the opcode table; its
+ * normal form, which is the opcode, the
+ * operands A and B from 0 to 255 with a prefix's nibbles included, the
+ * trailing unit (zero extended for k, signed for s, 0 without one) and the
+ * length in code units, which counts the prefix; where it lands when it
+ * branches (its trailing unit is a delta); and whether it has a prefix.
  */
 typedef struct smlm_decoded smlm_decoded_t;
 
 struct smlm_decoded {
 	smlm_isa_opcode_info_t	 opcode;
-	smlm_isa_form_info_t	 form;
 	smlm_isa_opcode_t	 op;
 	int32_t			 imm;
 	uint32_t		 a;
@@ -106,6 +105,9 @@ static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
     uint32_t units);
 static bool	falls_through(const smlm_decoded_t *decoded);
+static void	field_breach(smlm_isa_reason_t *least,
+    const smlm_isa_opcode_info_t *opcode, smlm_isa_operand_t use, uint32_t v,
+    uint32_t last_slot);
 static bool	first_pass(const smlm_code_t *code,
     const smlm_function_t *function, uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
@@ -422,7 +424,7 @@ static bool
 branch_lands(const smlm_function_t *function, const uint8_t *map,
     const smlm_decoded_t *decoded)
 {
-	if (decoded->form.trailing != SMLM_ISA_TRAILING_S)
+	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_S)
 		return (true);
 	return (decoded->target >= function->entry.raw &&
 	    decoded->target < function->end.raw &&
@@ -531,12 +533,11 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	at = o.word_at;
 	decoded->prefixed = at != pc;
 	if (o.op > UINT8_MAX ||
-	    !smlm_isa_opcode_lookup((uint8_t)o.op, &decoded->opcode) ||
-	    !smlm_isa_form_lookup(decoded->opcode.form, &decoded->form)) {
+	    !smlm_isa_opcode_lookup((uint8_t)o.op, &decoded->opcode)) {
 		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
 		return (false);
 	}
-	if (decoded->form.trailing != SMLM_ISA_TRAILING_NONE &&
+	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_NONE &&
 	    end - at < 2) {
 		*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
 		return (false);
@@ -545,9 +546,10 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	decoded->op = (smlm_isa_opcode_t)decoded->opcode.number;
 	decoded->a = o.a;
 	decoded->b = o.b;
-	decoded->units = at - pc + decoded->form.units;
+	decoded->units = at - pc +
+	    (decoded->opcode.trailing != SMLM_ISA_TRAILING_NONE ? 2 : 1);
 
-	switch (decoded->form.trailing) {
+	switch (decoded->opcode.trailing) {
 	case SMLM_ISA_TRAILING_NONE:
 		decoded->imm = 0;
 		break;
@@ -570,15 +572,14 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 
 /*
  * The rules of the first pass that judge a decoded instruction:
- * redundant_prefix, unused_field_nonzero, slot_out_of_frame,
- * shift_amount_not_below_32 and test_only_in_app: the one of least rank
- * that it breaks, or NO_BREACH.
+ * redundant_prefix, the three rules on each operand field
+ * (field_breach), and test_only_in_app: the one of least rank that it
+ * breaks, or NO_BREACH.
  */
 static smlm_isa_reason_t
 operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
     smlm_isa_role_t role)
 {
-	const smlm_isa_form_info_t *form = &decoded->form;
 	smlm_isa_reason_t least;
 
 	least = NO_BREACH;
@@ -594,24 +595,44 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
 	    (decoded->b >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B)) == 0)
 		breach(&least, SMLM_ISA_REASON_REDUNDANT_PREFIX);
 
-	/* An operand the form does not use is zero, prefix nibble included. */
-	if ((form->slots_a == 0 && decoded->a != 0) ||
-	    (form->slots_b == 0 && decoded->b != 0))
-		breach(&least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
-
-	/* Every slot an operand names, its first and the rest of its span. */
-	if ((form->slots_a > 0 && decoded->a + form->slots_a - 1 > last_slot) ||
-	    (form->slots_b > 0 && decoded->b + form->slots_b - 1 > last_slot))
-		breach(&least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
-
-	if (decoded->op == SMLM_ISA_OPCODE_SHR &&
-	    decoded->imm >= SMLM_ISA_SLOT_BITS)
-		breach(&least, SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
+	field_breach(&least, &decoded->opcode, decoded->opcode.a, decoded->a,
+	    last_slot);
+	field_breach(&least, &decoded->opcode, decoded->opcode.b, decoded->b,
+	    last_slot);
 
 	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
 	return (least);
+}
+
+/*
+ * The rules on one operand field of an instruction of opcode, whose value
+ * is v, a prefix's nibble included, and whose operand role is use (design 9
+ * "Operands and prices"): a field whose role reads, writes and carries
+ * nothing is zero (unused_field_nonzero); an immediate lies in the range of
+ * the opcode's row (immediate_out_of_range); every slot of a slot operand's
+ * span, the longer of the slots the step reads and writes, lies in the
+ * frame (slot_out_of_frame).  The row names no opcode here, so a new
+ * instruction brings a role and a range and no case.  v is at most 255 and
+ * a span at most 3, so no sum wraps.
+ */
+static void
+field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,
+    smlm_isa_operand_t use, uint32_t v, uint32_t last_slot)
+{
+	smlm_isa_operand_info_t info = { .immediate = false };
+	uint32_t span;
+
+	/* A use with no row reads as unused, so its field must be zero. */
+	(void)smlm_isa_operand_lookup(use, &info);
+	span = info.reads > info.writes ? info.reads : info.writes;
+	if (span == 0 && !info.immediate && v != 0)
+		breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+	if (info.immediate && (v < opcode->low || v > opcode->high))
+		breach(least, SMLM_ISA_REASON_IMMEDIATE_OUT_OF_RANGE);
+	if (span > 0 && v + span - 1 > last_slot)
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 }
 
 /*
