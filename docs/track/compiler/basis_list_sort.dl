@@ -13,4 +13,5 @@ item(id: :basis_list_sort, title: "Basis: no list sort", severity: :medium) {
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 4. Related:
     basis_list_stack_depth, basis_list_allocation_counting.
     """).
+  closed(as: :done, note: "List.sort (basis/list.sml): one sort, stable, so no second form; a bottom-up merge sort in constant stack whose passes alternate direction as OCaml stable_sort merges do, comparison returning order. Design 4, Basis, states stability, the comparison type against SML/NJ ListMergeSort, at most n ceil(log2 n) comparisons and about n (ceil(log2 n) + 4) cells; the cell count joins basis_list_allocation_counting. Tests in compiler/test/test_basis.ml: a stable insertion sort as oracle over lengths 0 to 17 with repeated keys, a long list; a seeded unstable merge fails them. The in-place Array sort stays later work with Array.").
 }

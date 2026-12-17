@@ -357,6 +357,8 @@ M0 in progress (repo + skeletons). Today:
   `List`).
   `basis/` (M3.7) = the Basis in SM: `general.sml` (`order`, `General`
   compose + first), `option.sml`, `result.sml`, `list.sml`,
+  `list_pair.sml` (`ListPair`; one loop per plain/`Eq` pair, flag
+  `exact`),
   `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign,
   conversions incl. toLarge fromLarge (signed only) truncate, quot rem
   (signed), bit ops + named shifts (unsigned), `~` `abs`), `char.sml`

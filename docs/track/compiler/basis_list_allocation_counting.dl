@@ -11,5 +11,11 @@ item(id: :basis_list_allocation_counting, title: "Design 4's cells per element o
     reversed copy of `xs` before it faults `Bounds`, the same result as the textbook recursion
     but one cell per element of transient heap; the design's figure does not mention it. Found
     by the code review of the Basis list loops.
+    The same holds for `ListPair` (two cells per pair for a builder, one for `foldr`, three for
+    `unzip`) and `List.sort` (about n (ceil (log2 n) + 4) cells). `List.sort`'s bound of n ceil (log2 n) comparisons
+    needs no allocation count: a comparison that bumps a `ref` counts them once the evaluator
+    runs refs (plan M5.2).
     """).
+  idea(name: :sort_fewer_cells, claim: "List.sort can drop about 3n of its n (ceil (log2 n) + 4) cells: two-element runs built straight from the input instead of singletons, and the first pass direction chosen from the parity of ceil (log2 n) so no final reverse; worth its lines only if a counted sort of 1024 elements shows the saving matters next to the n log n of the passes",
+       verdict: :untested, evidence: "").
 }

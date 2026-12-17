@@ -14,4 +14,5 @@ item(id: :basis_list_pair, title: "Basis: no ListPair structure", severity: :med
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 6. Related:
     basis_list_stack_depth.
     """).
+  closed(as: :done, note: "ListPair (basis/list_pair.sml) with SML LIST_PAIR functions and meanings; the Eq forms fault Bounds where SML raises UnequalLengths (design 4, Failure model, maps UnequalLengths to Bounds, as for Dsp operands of unequal length), find unequal lengths lazily as the SML Basis asks [L19], and allEq gives false. Constant stack; cells per pair in design 4. Tests in compiler/test/test_basis.ml: every function, empty and unequal lists both ways, callback order, long lists; a seeded recursive mapEq fails them.").
 }

@@ -6,7 +6,8 @@
    `tabulate` for a negative count, where SML raises `Size`; `hd`, `tl`
    and `last` fault the same way on `[]`, where SML raises `Empty`.
    `tryNth` returns `NONE` where `nth` faults, and `foldlResult` is
-   `foldl` with a step that can fail (design 4, "Basis").  Left
+   `foldl` with a step that can fail, and `sort` a stable merge sort by a
+   comparison that returns `order` (design 4, "Basis").  Left
    out: `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
@@ -173,6 +174,59 @@ structure List = struct
     in
       if n < 0 then Primitive.boundsFault () else build (0, [])
     end
+
+  (* `sort` is a stable bottom-up merge sort (design 4, "Basis"): each
+     pass of `mergeRuns` merges neighboring runs, each run sorted, until
+     one is left.  A merge conses onto an accumulator, so its result runs
+     the other way, and a pass conses its results onto `merged`, so it
+     reverses the order of the runs; the passes alternate direction
+     instead of reversing back.  With `up`, each run ascends and the list
+     of runs holds them first to last; otherwise each run descends and the
+     list holds them last to first, so `first` is the earlier run of a
+     pair with `up` and the later one without.
+
+     `mergeOnto` always asks `compare (earlier, later)` and moves the
+     later run's element ahead only on `GREATER`, as OCaml's
+     `stable_sort` does, so equal elements keep their order even under a
+     comparison that never answers `EQUAL`.  Ascending, it takes the
+     smaller head; descending, the larger, and a tie takes the later
+     run's, which consing then puts after the earlier run's.
+
+     The singleton runs take two cells per element; a pass conses one
+     cell per element, reversing a last run left without a partner to the
+     new direction, and one per run it makes; a descending final run is
+     reversed.  So `sort` makes at most about n (ceil (log2 n) + 4) cells,
+     and all but the result's n are garbage when it returns. *)
+  local
+    fun mergeOnto (_, _, [], second, acc) = revAppend (second, acc)
+      | mergeOnto (_, _, first, [], acc) = revAppend (first, acc)
+      | mergeOnto
+          (compare, up, first as x :: restFirst, second as y :: restSecond,
+           acc) =
+          let
+            val takeSecond =
+              if up then compare (x, y) = GREATER
+              else compare (y, x) = GREATER
+          in
+            if takeSecond then
+              mergeOnto (compare, up, first, restSecond, y :: acc)
+            else mergeOnto (compare, up, restFirst, second, x :: acc)
+          end
+
+    fun mergeRuns (_, [], _, []) = []
+      | mergeRuns (_, [run], up, []) = if up then run else rev run
+      | mergeRuns (compare, [], up, merged) =
+          mergeRuns (compare, merged, not up, [])
+      | mergeRuns (compare, [run], up, merged) =
+          mergeRuns (compare, [], up, rev run :: merged)
+      | mergeRuns (compare, first :: second :: rest, up, merged) =
+          let val run = mergeOnto (compare, up, first, second, [])
+          in mergeRuns (compare, rest, up, run :: merged) end
+  in
+    fun sort compare xs =
+      mergeRuns
+        (compare, foldl (fn (x, runs) => [x] :: runs) [] xs, false, [])
+  end
 
 end
 

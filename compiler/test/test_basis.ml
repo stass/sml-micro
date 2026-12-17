@@ -213,6 +213,11 @@ let expected_types =
     "List.take : 'a list * int -> 'a list";
     "List.drop : 'a list * int -> 'a list";
     "List.tabulate : int * (int -> 'a) -> 'a list";
+    "List.mergeOnto : ('a * 'a -> order) * bool * 'a list * 'a list * 'a \
+     list -> 'a list";
+    "List.mergeRuns : ('a * 'a -> order) * 'a list list * bool * 'a list \
+     list -> 'a list";
+    "List.sort : ('a * 'a -> order) -> 'a list -> 'a list";
     "top.null : 'a list -> bool";
     "top.hd : 'a list -> 'a";
     "top.tl : 'a list -> 'a list";
@@ -221,7 +226,35 @@ let expected_types =
     "top.app : ('a -> unit) -> 'a list -> unit";
     "top.map : ('a -> 'b) -> 'a list -> 'b list";
     "top.foldl : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
-    "top.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b" ]
+    "top.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
+    "ListPair.atEnd : bool * 'a list * 'b list -> unit";
+    "ListPair.pairsOnto : bool * 'a list * 'b list * ('a * 'b) list -> ('a * \
+     'b) list";
+    "ListPair.appBoth : bool * ('a * 'b -> unit) * 'a list * 'b list -> unit";
+    "ListPair.mapOnto : bool * ('a * 'b -> 'c) * 'a list * 'b list * 'c list \
+     -> 'c list";
+    "ListPair.foldlBoth : bool * ('a * 'b * 'c -> 'c) * 'c * 'a list * 'b \
+     list -> 'c";
+    "ListPair.foldrBoth : bool * ('a * 'b * 'c -> 'c) * 'c * 'a list * 'b \
+     list -> 'c";
+    "ListPair.zip : 'a list * 'b list -> ('a * 'b) list";
+    "ListPair.zipEq : 'a list * 'b list -> ('a * 'b) list";
+    "ListPair.app : ('a * 'b -> unit) -> 'a list * 'b list -> unit";
+    "ListPair.appEq : ('a * 'b -> unit) -> 'a list * 'b list -> unit";
+    "ListPair.map : ('a * 'b -> 'c) -> 'a list * 'b list -> 'c list";
+    "ListPair.mapEq : ('a * 'b -> 'c) -> 'a list * 'b list -> 'c list";
+    "ListPair.foldl : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> 'c";
+    "ListPair.foldlEq : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> \
+     'c";
+    "ListPair.foldr : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> 'c";
+    "ListPair.foldrEq : ('a * 'b * 'c -> 'c) -> 'c -> 'a list * 'b list -> \
+     'c";
+    "ListPair.splitOnto : ('a * 'b) list * 'a list * 'b list -> 'a list * \
+     'b list";
+    "ListPair.unzip : ('a * 'b) list -> 'a list * 'b list";
+    "ListPair.all : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
+    "ListPair.exists : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
+    "ListPair.allEq : ('a * 'b -> bool) -> 'a list * 'b list -> bool" ]
   @ signed "Int" "int" @ signed "I8" "i8" @ signed "I16" "i16"
   @ signed "I64" "i64" @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
@@ -429,7 +462,81 @@ let list =
       [ "n = 100000" ] );
     ( "val a = map (fn x => x + 1) [1] val b = foldr op + 0 [1, 2] val c = \
        foldl op - 0 [1] val d = null [()] val e = app (fn _ => ()) [1]",
-      [ "a = [2]"; "b = 3"; "c = 1"; "d = false"; "e = ()" ] ) ]
+      [ "a = [2]"; "b = 3"; "c = 1"; "d = false"; "e = ()" ] );
+    ( "val a = List.sort Int.compare [3, 1, 2, 1] val b = List.sort \
+       Int.compare ([] : int list) val c = List.sort Int.compare [5] val d = \
+       List.sort (fn (x, y) => Int.compare (y, x)) [1, 3, 2]",
+      [ "a = [1, 1, 2, 3]"; "b = []"; "c = [5]"; "d = [3, 2, 1]" ] );
+    (* Equal keys keep their order. *)
+    ( "val a = List.sort (fn ((x, _), (y, _)) => Int.compare (x, y)) [(2, \
+       0), (1, 1), (2, 2), (1, 3), (0, 4), (2, 5), (1, 6)]",
+      [ "a = [(0, 4), (1, 1), (1, 3), (1, 6), (2, 0), (2, 2), (2, 5)]" ] );
+    (* ... also under a comparison that never answers [EQUAL], as one
+       written from a greater-than predicate does. *)
+    ( "val a = List.sort (fn ((x, _), (y, _)) => if x > y then GREATER else \
+       LESS) [(2, 0), (1, 1), (2, 2), (1, 3), (0, 4), (2, 5), (1, 6)]",
+      [ "a = [(0, 4), (1, 1), (1, 3), (1, 6), (2, 0), (2, 2), (2, 5)]" ] ) ]
+
+(* ListPair (design 4, "Basis"): the plain forms stop at the shorter
+   list's end, whichever it is; the [Eq] forms' faults are in
+   [partial_lists]. *)
+let list_pair =
+  [ ( "val a = ListPair.zip ([1, 2, 3], [4, 5]) val b = ListPair.zip ([1], \
+       [4, 5]) val c = ListPair.zip ([] : int list, [] : int list) val d = \
+       ListPair.zipEq ([1, 2], [3, 4])",
+      [ "a = [(1, 4), (2, 5)]"; "b = [(1, 4)]"; "c = []";
+        "d = [(1, 3), (2, 4)]" ] );
+    ( "val a = ListPair.unzip [(1, true), (2, false)] val b = ListPair.unzip \
+       ([] : (int * bool) list)",
+      [ "a = ([1, 2], [true, false])"; "b = ([], [])" ] );
+    ( "val a = ListPair.map (fn (x, y) => x - y) ([5, 7, 9], [1, 2]) val b = \
+       ListPair.mapEq (fn (x, y) => x - y) ([5, 7], [1, 2]) val c = \
+       ListPair.map (fn (x, y) => x - y) ([] : int list, [1])",
+      [ "a = [4, 5]"; "b = [4, 5]"; "c = []" ] );
+    ( "val a = ListPair.app (fn _ => ()) ([1, 2], [3]) val b = \
+       ListPair.appEq (fn _ => ()) ([1], [3])",
+      [ "a = ()"; "b = ()" ] );
+    ( "val a = ListPair.foldl (fn (x, y, acc) => (x, y) :: acc) [] ([1, 2, \
+       3], [4, 5]) val b = ListPair.foldr (fn (x, y, acc) => (x, y) :: acc) \
+       [] ([1, 2, 3], [4, 5]) val c = ListPair.foldlEq (fn (x, y, acc) => (x, \
+       y) :: acc) [] ([1, 2], [4, 5]) val d = ListPair.foldrEq (fn (x, y, \
+       acc) => (x, y) :: acc) [] ([1, 2], [4, 5]) val e = ListPair.foldr (fn \
+       (x, y, acc) => x + y + acc) 7 ([] : int list, [1])",
+      [ "a = [(2, 5), (1, 4)]"; "b = [(1, 4), (2, 5)]";
+        "c = [(2, 5), (1, 4)]"; "d = [(1, 4), (2, 5)]"; "e = 7" ] );
+    ( "val a = ListPair.all (fn (x, y) => x < y) ([1, 2, 9], [2, 3]) val b \
+       = ListPair.all (fn (x, y) => x < y) ([1, 5], [2, 3]) val c = \
+       ListPair.exists (fn (x, y) => x = y) ([1, 9], [2, 3, 9]) val d = \
+       ListPair.exists (fn (x, y) => x = y) ([1, 3], [2, 3]) val e = \
+       ListPair.all (fn _ => false) ([] : int list, [1])",
+      [ "a = true"; "b = false"; "c = false"; "d = true"; "e = true" ] );
+    (* [allEq] is [false] for unequal lengths, where [all] ignores the
+       longer list's rest. *)
+    ( "val a = ListPair.allEq (fn (x, y) => x < y) ([1, 2], [2, 3]) val b = \
+       ListPair.allEq (fn (x, y) => x < y) ([1, 2], [2, 3, 4]) val c = \
+       ListPair.allEq (fn (x, y) => x < y) ([1, 5], [2, 3]) val d = \
+       ListPair.allEq (fn _ => false) ([] : int list, [] : int list)",
+      [ "a = true"; "b = false"; "c = false"; "d = true" ] );
+    (* The functions run on the pairs left to right, and an [Eq] form that
+       calls one calls it on the pairs before the shorter list ends: the
+       division by zero of the second pair comes before the [Bounds] fault
+       of the third, and the overflow of the first before both.
+       [foldrEq] pairs the lists first, so it faults before its function
+       runs. *)
+    ( "val a = ListPair.appEq (fn (x, y) => ignore (x div y)) ([1, 2, 3], \
+       [1, 0])",
+      [ "fault DivideByZero" ] );
+    ( "val a = ListPair.mapEq (fn (x, y) => x div y + 2147483647) ([1, 2, \
+       3], [1, 0])",
+      [ "fault Overflow" ] );
+    ( "val a = ListPair.foldlEq (fn (x, y, acc) => x div y + acc) 0 ([1, 2, \
+       3], [1, 0])",
+      [ "fault DivideByZero" ] );
+    ( "val a = ListPair.foldrEq (fn (x, y, acc) => x div y + acc) 0 ([1, 2, \
+       3], [1, 0])",
+      [ "fault Bounds" ] );
+    ( "val a = ListPair.allEq (fn (x, y) => x div y > 0) ([1, 2, 3], [1, 0])",
+      [ "fault DivideByZero" ] ) ]
 
 let integer =
   [ ( "val a = Int.compare (1, 2) val b = Int.compare (2, 2) val c = \
@@ -598,6 +705,20 @@ let partial_lists =
        fn i => i)",
       [ "a = [0, 1, 4]"; "b = []" ] );
     ("val a = List.tabulate (~1, fn i => i)", [ "fault Bounds" ]);
+    (* The [Eq] forms of [ListPair] fault where SML raises
+       [UnequalLengths], whichever list is the longer. *)
+    ("val a = ListPair.zipEq ([1, 2], [3])", [ "fault Bounds" ]);
+    ("val a = ListPair.zipEq ([] : int list, [3])", [ "fault Bounds" ]);
+    ( "val a = ListPair.mapEq (fn (x, y) => x + y) ([1], [2, 3])",
+      [ "fault Bounds" ] );
+    ( "val a = ListPair.appEq (fn _ => ()) ([1, 2], [] : int list)",
+      [ "fault Bounds" ] );
+    ( "val a = ListPair.foldlEq (fn (x, y, acc) => x + y + acc) 0 ([1], [2, \
+       3])",
+      [ "fault Bounds" ] );
+    ( "val a = ListPair.foldrEq (fn (x, y, acc) => x + y + acc) 0 ([1, 2], \
+       [3])",
+      [ "fault Bounds" ] );
   ]
 
 (* The List builders and [foldr] loop by tail calls (design 4, "Basis"),
@@ -697,6 +818,53 @@ let against_textbook =
       @ with_fold "foldr" "tFoldr" "fn (x, acc) => probe x - 2 * acc" "7" )
   ]
 
+(* [List.sort] gives what a stable insertion sort gives: the comparison
+   looks at the key only, so a sort that let equal keys change places
+   would show another order of the tags.  The lengths reach 17, so every
+   pass count up to five meets an odd number of runs; the keys repeat
+   and come ascending, descending and mixed. *)
+let sort_against_insertion =
+  let insertion =
+    "fun tInsert (x, []) = [x] | tInsert (x, y :: ys) = if byKey (x, y) = \
+     LESS then x :: y :: ys else y :: tInsert (x, ys)\n\
+     fun tSort xs = List.foldl tInsert [] xs\n"
+  in
+  let keyed n key =
+    "(["
+    ^ String.concat
+        ", "
+        (List.init n (fun tag -> Printf.sprintf "(%d, %d)" (key n tag) tag))
+    ^ "] : (int * int) list)"
+  in
+  let keys =
+    [ (fun n tag -> (tag * 5 + n) mod 4);
+      (fun _ tag -> tag / 3);
+      (fun n tag -> (n - tag) / 2) ]
+  in
+  List.concat_map
+    (fun key ->
+      List.init 18 (fun n ->
+          let xs = keyed n key in
+          ( xs,
+            "fun byKey ((a, _), (b, _)) = Int.compare (a, b)\n" ^ insertion
+            ^ "val r = List.sort byKey " ^ xs,
+            "fun byKey ((a, _), (b, _)) = Int.compare (a, b)\n" ^ insertion
+            ^ "val r = tSort " ^ xs )))
+    keys
+
+let sort_case (name, library, insertion) =
+  Alcotest.test_case name `Quick (fun () ->
+      let value text =
+        List.filter
+          (fun line -> not (String.ends_with ~suffix:" = fn" line))
+          (run_reasons text)
+      in
+      Alcotest.check
+        (Alcotest.list Alcotest.string)
+        library
+        (value insertion)
+        (value library))
+
 let textbook_case (name, pairs) =
   Alcotest.test_case name `Quick (fun () -> List.iter same_as_textbook pairs)
 
@@ -779,7 +947,36 @@ let long_lists =
       (Printf.sprintf "List.all (fn x => x >= 0) (%s)" big, "true");
       (Printf.sprintf "List.foldl (fn (_, n) => n + 1) 0 (%s)" big, count);
       (Printf.sprintf "List.foldr (fn (_, n) => n + 1) 0 (%s)" big, count);
-      (Printf.sprintf "length (List.rev (%s))" big, count) ]
+      (Printf.sprintf "length (List.rev (%s))" big, count);
+      (* A sort takes about 17 passes over this list, near the step
+         bound, so each case sorts once, by [Int.compare] itself, and
+         reads one end; the order itself is checked against insertion
+         above. *)
+      (Printf.sprintf "List.hd (List.sort Int.compare (%s))" big, "0");
+      ( Printf.sprintf "List.last (List.sort Int.compare (List.rev (%s)))" big,
+        last );
+      ( Printf.sprintf "length (ListPair.zip (%s, %s))" big big, count );
+      ( Printf.sprintf "length (ListPair.zipEq (%s, %s))" big big, count );
+      ( Printf.sprintf
+          "let val (xs, ys) = ListPair.unzip (ListPair.zip (%s, %s)) in \
+           length xs + length ys end"
+          big big,
+        string_of_int (2 * long) );
+      ( Printf.sprintf "length (ListPair.mapEq op + (%s, %s))" big big, count );
+      ( Printf.sprintf "ListPair.appEq (fn _ => ()) (%s, %s)" big big, "()" );
+      ( Printf.sprintf "ListPair.foldlEq (fn (_, _, n) => n + 1) 0 (%s, %s)"
+          big big,
+        count );
+      ( Printf.sprintf "ListPair.foldrEq (fn (_, _, n) => n + 1) 0 (%s, %s)"
+          big big,
+        count );
+      ( Printf.sprintf "ListPair.allEq (fn (x, y) => x = y) (%s, %s)" big big,
+        "true" );
+      ( Printf.sprintf "ListPair.exists (fn (x, y) => x <> y) (%s, %s)" big big,
+        "false" );
+      (* The plain forms but [all] share their loop with the [Eq] forms. *)
+      ( Printf.sprintf "ListPair.all (fn (x, y) => x = y) (%s, %s)" big big,
+        "true" ) ]
 
 let long_case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -1061,19 +1258,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:103:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:104:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:127:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:128:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:138:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:139:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:141:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:142:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:144:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:145:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \
@@ -1179,6 +1376,8 @@ let () =
       ("Option", List.map case option);
       ("Result", List.map case result);
       ("List", List.map case list);
+      ("ListPair", List.map case list_pair);
+      ("List.sort against insertion", List.map sort_case sort_against_insertion);
       ("integers", List.map case integer);
       ("conversions", List.map case conversions_and_division);
       ("truncate and large", List.map case large);

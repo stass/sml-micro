@@ -25,6 +25,7 @@
    %{workspace_root}/basis/option.sml
    %{workspace_root}/basis/result.sml
    %{workspace_root}/basis/list.sml
+   %{workspace_root}/basis/list_pair.sml
    %{workspace_root}/basis/integer.sml
    %{workspace_root}/basis/char.sml
    %{workspace_root}/basis/real.sml))
