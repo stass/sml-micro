@@ -26,5 +26,14 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     the same offset; anything else faults with Bounds. A build's write phase is one straight run of
     the builder family that admission keeps together, its position in the construction record.
     The record's fields, the mark field (G7b) and the negative cases stay with M7.5 and G7b.
+    Second external review of G4 (M1), written into design sections 6, 7 and 9: only a run's
+    reserve names the destination (a writer by its opening number, kept in the construction record
+    and resolved at each step); emit, copy, seal and discard are admitted only inside a run that a
+    reserve begins and a seal or discard ends, with no reserve inside it; a reserve that returns
+    Err TooLarge or Err Full continues after its run; the construction record holds the position,
+    the writer record only the committed count. spec/isa gains the run rule with forbidden samples
+    (a seal at a function's entry, a seal after a discard, an emit with no reserve, a reserve
+    inside a run); M7.5 tests a refused append followed by its emits and two writers open with an
+    append to each stopped at every chunk.
     """).
 }

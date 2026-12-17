@@ -96,5 +96,22 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     limit. Remains: acceptance; spec alignment (layout_spec_lags_g4, vector_specs_lag_design,
     isa_spec_lags_g4, image_spec_constant_section, image_spec_root_map_tables,
     budget_spec_lags_g4, message_codec_spec, the step sizes in cost_profile_in_specs).
+    Second external review (records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round2.md@cd5c174:
+    two High, four Medium, three Low; round-1 H7 partly closed), answered in the design text:
+    every count is a non-negative int whatever its element occupies, established by every
+    creation, constant admission and the decode (H1, sections 6, 10, 12); a receive's span is the
+    message's slots plus every word its form delivers, a table-derived operand width in section 9
+    (H2, receive_span_includes_form_words); a builder run whose reserve alone names the
+    destination, continuations admitted only inside a run, a refused reserve continuing after
+    its run, progress only in the construction record and the committed count only in the writer
+    record (M1, sections 6, 7, 9); no codec entry that no wire byte or object pays for, the visit
+    figure left to spec/image and w counted at slot width (M2, section 12); a decoded vector as the
+    third way a vector comes into being (M3); merging compares no role, the entry's lack of a
+    closure parameter being a fact of the functions the compiler makes and not a rule merging
+    keeps (M4, declined as proposed: roles are not an invariant anything reads, and preserving
+    the entry role alone would not cover a closure function merged with a directly called one);
+    a closure call's StackLimit outcome (L1); counting tests that attribute copies to
+    construction, freeze or collection, and the empty-environment exception (L2); M5.9 without
+    checked heap copies (L3). Next: simplicity review, then the owner.
     """).
 }

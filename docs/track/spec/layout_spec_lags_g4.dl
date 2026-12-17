@@ -18,5 +18,7 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     Region limits (decision of 2026-12-17, region_limit_range): ENTER reads a 32-bit limit, so a
     region object has the size field's limit, as an image object does. A case: a region byte
     string of 262,136 bytes accepted, 262,137 ObjectTooLarge.
+    Second external review of G4 (H1): the range of every count, a non-negative int whatever its
+    element occupies, as a named bound beside the limits by location.
     """).
 }

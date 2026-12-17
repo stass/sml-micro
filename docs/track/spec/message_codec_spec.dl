@@ -27,5 +27,15 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     counted and never visited; a decode writes at most w words. Cases: an out-of-range tag refused
     at send with nothing written; a unit vector of count 2^31 - 1 sent and received in constant
     work; a u8 option vector whose decoded words reach w.
+    From the second external review of G4 (H1, M2, M3), written into design sections 6 and 12: a
+    vector's length on the wire is a non-negative int and any other is a record that does not
+    decode; a codec table has no entry that neither reads or writes wire bytes nor opens an object,
+    besides the end mark of a datatype entry (tuples, records, unit and a one-constructor flat
+    datatype have none; a one-constructor datatype entry is boxed), as a schema rule with a
+    forbidden sample; the most entries a walk visits per encoded byte and per object stated as a
+    figure the receive price uses; w counts each element at its slot width (64 u8 option elements:
+    129 words); a vector decodes under its vector shape. Cases: a corpus record of length 2^31
+    refused by both decoders; a chain of one-constructor wrappers around a u8 with no entry of its
+    own.
     """).
 }

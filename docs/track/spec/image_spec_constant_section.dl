@@ -22,5 +22,8 @@ item(id: :image_spec_constant_section, title: "spec/image states only the kind o
     object start of the section is a verifier check of the compiler's output, which no step relies
     on and for which the catalog stands on a device. The start map is derived after every rule has
     passed, by a second walk.
+    Second external review of G4 (H1): each count is also a non-negative int, at most 2^31 - 1,
+    which for an element that occupies no slot is the only bound. Forbidden sample: a unit vector
+    constant of count 2^31, the same size as the admitted one of count 2^31 - 1.
     """).
 }

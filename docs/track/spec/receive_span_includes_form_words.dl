@@ -1,0 +1,18 @@
+item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must derive the destination span from the form and the descriptor together", severity: :high) {
+  needs(on: :g6_messaging).
+  tag(name: :spec).
+  tag(name: :security).
+  body(text: """
+    Second external review of G4 (H2,
+    records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round2.md@cd5c174): a span taken
+    from the message descriptor alone lets a receive write its origin, count or deadline outcome
+    beyond the frame. Design sections 9 (Operands) and 12 (Interfaces) now make a receive's
+    destination one operand whose width admission derives from the descriptor plus every word the
+    form's row adds: the outcome of a form with a deadline, the origin and count of a receiveFrom
+    form. spec/isa gains, with the messaging rows, the words each form adds, and forbidden samples
+    refused by slot_out_of_frame alone: a one-word message received by receiveFrom into the last
+    slot of a frame; a message that fills the frame from its slot, received by receiveBy; a
+    zero-slot message received by receiveFromBy at slot 255 of a 256-slot frame. Related:
+    receive_from_slot_limit (the nine-slot limit is a source rule and bounds nothing in the frame).
+    """).
+}
