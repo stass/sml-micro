@@ -3,14 +3,13 @@ item(id: :eval_step_charges_by_construction, title: "The evaluator's step charge
   body(text: """
     Found by the deep review of M4.10a. The build-time step bound holds only if every
     operation whose work grows with a size in the program charges per element: Eval charges
-    labels and fields (Select, record patterns, record expressions), string-pattern bytes, fun
-    group size, held arguments and arity, each by its own `charge` call. Only one count is
-    pinned by hand (`val y = 2`, three steps) and the allocation test uses 2-tuples, so removing
-    the label, string or group charge passes every test, and an uncharged operation that
+    string-pattern bytes, fun group size, held arguments and arity, each by its own `charge`
+    call (a field is found by its position, so a selection, record pattern or record expression
+    costs only its nodes). Only one count is pinned by hand (`val y = 2`, three steps) and the
+    allocation test uses 2-tuples, so removing the string or group charge passes every test, and an uncharged operation that
     allocates nothing (a comparison, a List.length) escapes the allocation test entirely. Fix by
     construction: one function giving each typed node and function binding its work weight,
     charged where every expression and pattern is counted; and adversarial cases, each shown
-    failing with its charge removed (a wide record with long labels selected in a loop, a long
-    string-literal pattern, a large fun group, a curried function of many parameters).
+    failing with its charge removed (a long string-literal pattern, a large fun group, a curried function of many parameters).
     """).
 }

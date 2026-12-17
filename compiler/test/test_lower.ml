@@ -639,6 +639,44 @@ let integer_operations () =
       "  in (t.15, t.16, t.17, t.18, t.19, t.20, t.22, t.23, t.24)";
     ]
 
+(* Each form carries the operand type typing decided (Primitive.t), so
+   lowering never reads an operation's type from its operand's leaves. *)
+let forms_carry_decided_types () =
+  let check name (expected : Primitive_lowering.form)
+      (primitive : Primitive.t) =
+    Alcotest.(check bool) name true (Primitive_lowering.form primitive = expected)
+  in
+  check "< at char"
+    Primitive_lowering.(
+      Operation { operation = Infix.(Ordering Less_than); at = Core_type.Char })
+    Primitive.(
+      Overloaded
+        (Operator (Ordering { ordering = Infix.Less_than; at = Ordered_char })));
+  check "+ at u16"
+    Primitive_lowering.(
+      Operation
+        { operation = Infix.(Arithmetic Add); at = Core_type.Integer U16 })
+    Primitive.(
+      Overloaded (Operator (Ring { operation = Add; at = Integer_number U16 })));
+  check "= at bool"
+    Primitive_lowering.(Enumerated_equality Infix.Equal_to)
+    Primitive.(
+      Overloaded
+        (Operator (Equality { equality = Infix.Equal_to; at = Equal_enumerated })));
+  check "quot at i8"
+    Primitive_lowering.(
+      Integer_operation { operation = Core_ir.Quotient; at = Types.I8 })
+    Primitive.(Named (Quotient I8));
+  check "charToU8"
+    Primitive_lowering.(
+      Convert
+        {
+          from = Core_type.Char;
+          into = Core_type.Integer U8;
+          misfit = Core_ir.Fault_overflow;
+        })
+    Primitive.(Named Char_to_u8)
+
 let conversions () =
   check_listing ~basis:true ~call:"f (0w1, 2, 3, #\"c\")"
     "fun f (a : u8, b : int, c : i8, e : char) =\n\
@@ -977,7 +1015,7 @@ let rec written times (exp : Typed_tree.exp) =
   | List parts -> List.length parts + all parts
   | Select { record; _ } -> written record
   | Record fields ->
-      all (List.map (fun (field : _ Ast.field) -> field.value) fields)
+      all (List.map (fun { Typed_tree.value; _ } -> value) fields)
   | Let { decs; body } ->
       List.fold_left (fun sum dec -> sum + written_dec dec) 0 decs
       + written body
@@ -1136,6 +1174,8 @@ let () =
         [
           Alcotest.test_case "negate and absolute" `Quick negate_and_absolute;
           Alcotest.test_case "integer operations" `Quick integer_operations;
+          Alcotest.test_case "forms carry decided types" `Quick
+            forms_carry_decided_types;
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "large conversions" `Quick large_conversions;
           Alcotest.test_case "primitive binding, no call" `Quick

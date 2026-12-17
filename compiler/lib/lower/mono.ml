@@ -388,7 +388,7 @@ let rec pattern_binders (pat : Typed_tree.pat) =
   | Pat_tuple parts | Pat_list parts -> List.concat_map pattern_binders parts
   | Pat_record fields ->
       List.concat_map
-        (fun (field : _ Ast.field) -> pattern_binders field.value)
+        (fun (field : (_, _) Typed_tree.field) -> pattern_binders field.value)
         fields
 
 (* A [val] inside a function whose type generalizes variables: each
@@ -442,7 +442,7 @@ and register_exp code registry (exp : Typed_tree.exp) =
   | Tuple parts | Sequence parts | List parts -> exps registry parts
   | Select { record; _ } -> exps registry [ record ]
   | Record fields ->
-      exps registry (List.map (fun (field : _ Ast.field) -> field.value) fields)
+      exps registry (List.map (fun { Typed_tree.value; _ } -> value) fields)
   | Let { decs; body } ->
       exps (List.fold_left (register_dec code) registry decs) [ body ]
   | Apply { func; arg } -> exps registry [ func; arg ]
@@ -1061,7 +1061,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | Tuple parts | Sequence parts | List parts -> walk parts
   | Select { record; _ } -> walk [ record ]
   | Record fields ->
-      walk (List.map (fun (field : _ Ast.field) -> field.value) fields)
+      walk (List.map (fun { Typed_tree.value; _ } -> value) fields)
   | Let { decs; body } ->
       List.iter (walk_dec cx) decs;
       walk [ body ]
@@ -1126,7 +1126,7 @@ and walk_pat cx (pat : Typed_tree.pat) =
   | Pat_tuple parts | Pat_list parts -> List.iter (walk_pat cx) parts
   | Pat_record fields ->
       List.iter
-        (fun (field : _ Ast.field) -> walk_pat cx field.value)
+        (fun (field : (_, _) Typed_tree.field) -> walk_pat cx field.value)
         fields
 
 let walk_instance state instance =

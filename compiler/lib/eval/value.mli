@@ -5,9 +5,10 @@
     needs at the node that needs it.  An integer is exact and lies within
     the range of its integer type (Integer_arithmetic), whatever that type
     is.  A float is its pattern, which names its own format, since a
-    pattern is read only with its width.  A tuple, a record and [()] are one kind of value, as in SML: a
-    tuple is the record with labels [1] to [n], [()] the record with no
-    field, and fields stand in Types' label order.  [true], [false], [nil]
+    pattern is read only with its width.  A tuple, a record and [()] are
+    one kind of value, as in SML: its fields in Types' label order, the
+    tuple's components in order, none for [()].  A value holds no label:
+    typing decided each field's position.  [true], [false], [nil]
     and [::] are constructors like any declared one; [x :: xs] holds the
     pair [(x, xs)].  A function holds what applying it needs. *)
 
@@ -17,7 +18,9 @@ type t =
       (** a float as its bit pattern (design 8, "Reference evaluator") *)
   | Char of Source_text.character
   | String of Source_text.t
-  | Record of t Ast.field list
+  | Record of t iarray
+      (** the fields in Types' label order, each at its position
+          (Typed_tree.position) *)
   | Constructed of { con : Constructor.t; arg : t option }
   | Function of func
 

@@ -186,13 +186,16 @@ M0 in progress (repo + skeletons). Today:
   operator applied to pair; `Operation of Primitive.t` (an operator's
   operation, `~`, `abs` at the type typing decided, a closed type per
   overload: `Primitive.overload`; or a named primitive of the structure
-  `Primitive`); generic over undecided parts (`'operation exp_of`):
-  Infer builds `Primitive.reference` + `Ast.literal` trees,
+  `Primitive`); generic over undecided parts (`('operation, 'literal, 'label) exp_of`):
+  Infer builds `Primitive.reference` + `Ast.literal` + `Ast.label` trees,
   `Decide.dec` rewrites each top-level dec once at its close
   (`close_top_dec`, after `settle_pending`; refuses a literal out of
   range or rounding to infinity) into the decided aliases (`exp`, `dec`,
   ...) every later stage reads (`Literal` = `Typed_tree.literal`: integer
-  value w/ its type, float pattern); a new decision =
+  value w/ its type, float pattern; a field's `label` = its
+  `Typed_tree.position` in its type's label order, `Record` fields in
+  source order = evaluation order; Decide binds children in source
+  order so the first refusal is the first in source); a new decision =
   a parameter + a case in `Decide`, never a consumer re-deriving it
   from `ty`; `@ ^ o
   before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
@@ -215,8 +218,9 @@ M0 in progress (repo + skeletons). Today:
   `equalF64`, `f32ToBits`, `i64ToF32`, `f64ToI32Floor`); each stage states
   its fact by a total match: type `Initial.primitive_scheme` / `Infer`,
   value + build-time flag `Eval` (`named_result`, `at_build_time`),
-  core computations `Primitive_lowering.form` (lower lib; `Lower`
-  builds them; instructions = back end's, M4.6; float primitives ->
+  core computations `Primitive_lowering.form` (lower lib; each form
+  carries the decided operand type, `Lower` builds them, reading an
+  operand's leaves only for an enumerated `=`'s instance; instructions = back end's, M4.6; float primitives ->
   `Float_primitive`, never built: Mono refuses the float first); new
   primitive -> add a
   constructor, the build names every stage that must state it;
@@ -301,8 +305,8 @@ M0 in progress (repo + skeletons). Today:
   host only, so the vectors hold both kinds of NaN operand.
   `lib/eval/` (lib `eval`, unwrapped, pure; M3.6) = reference
   evaluator over Infer's + Match_check's typed tree: `Value` (type-only;
-  tuple = record w/ labels 1..n, unit = `Record []`, fields in Types'
-  label order; bool/list = constructors; a float = `Float` pattern,
+  `Record` = fields as an `iarray` by position, no labels; tuple =
+  record, unit = empty; `Value_text` shows every record as a tuple; bool/list = constructors; a float = `Float` pattern,
   shown `Real.fromBits 0wx...`, computed by `Float_arithmetic` at the
   format typing gives; functions = `Closure`,
   `Recursive` (fun group re-bound at each call, curried args
@@ -323,7 +327,7 @@ M0 in progress (repo + skeletons). Today:
   subcommand. Traps: a tail position evaluated inside an exception
   handler keeps its host frame, and the depth count no longer bounds
   the host stack; a new construct or operation whose work grows with a
-  size in the program (fields, labels, group, arguments, bytes) must
+  size in the program (group, arguments, bytes) must
   `charge` per element, else steps no longer bound time + memory
   (counting test: test_eval "steps", <= 400 B allocated/step); a test
   over 10M steps passes `~step_bound`. End to end:

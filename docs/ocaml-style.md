@@ -79,7 +79,9 @@ One flag set, applied by root `env` stanza in every profile w/o
   objects/classes.
 * No functors, GADTs, first-class modules of our own w/o design reason;
   applying stdlib functor (`Map.Make (String)`) OK. Compiler-enforced
-  distinction = own abstract type, not type parameter.
+  distinction = own abstract type, not type parameter. Type parameter of
+  our own only for one structure w/ instances a stage converts between
+  (`Typed_tree`: undecided -> decided parts); its header states why.
 * Values passed between stages immutable. Mutable state (`ref`, `mutable`,
   `Hashtbl`, `Buffer`, `Bytes`) stays in owning function/module. Interface
   collections: `iarray`, `list`, `string`; `array` crosses module boundary

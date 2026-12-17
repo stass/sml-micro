@@ -9,16 +9,6 @@ type piece =
   | Whole of Value.t  (** a value standing alone *)
   | Argument of Value.t  (** a value applied to by a constructor *)
 
-(* A tuple is a record whose labels are 1 to n, n not 1 (design 4). *)
-let is_tuple (fields : Value.t Ast.field list) =
-  List.length fields <> 1
-  && List.for_all
-       Fun.id
-       (List.mapi
-          (fun index (field : Value.t Ast.field) ->
-            String.equal field.label (string_of_int (index + 1)))
-          fields)
-
 (* [separated pieces_of items] writes the items with commas between, by a
    loop: a list value may have any number of elements. *)
 let separated pieces_of items =
@@ -30,25 +20,20 @@ let separated pieces_of items =
     items;
   List.rev !reversed
 
-let component (field : Value.t Ast.field) = [ Whole field.value ]
-
-let labeled (field : Value.t Ast.field) =
-  [ Text (field.label ^ " = "); Whole field.value ]
-
+(* A record or tuple as its fields in parentheses, in its type's label
+   order: a value holds no label (Value), so a record shows as the tuple
+   of its fields. *)
 let record_pieces fields =
-  if is_tuple fields then
-    (Text "(" :: separated component fields) @ [ Text ")" ]
-  else (Text "{" :: separated labeled fields) @ [ Text "}" ]
+  (Text "(" :: separated (fun v -> [ Whole v ]) (Iarray.to_list fields))
+  @ [ Text ")" ]
 
 (* The elements of a list, by a loop along its spine. *)
 let list_elements value =
   let rec walk (value : Value.t) elements =
     match value with
-    | Constructed
-        { con;
-          arg = Some (Record [ { value = head; _ }; { value = tail; _ } ]) }
-      when Constructor.equal con Constructor.cons ->
-        walk tail (head :: elements)
+    | Constructed { con; arg = Some (Record cell) }
+      when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
+        walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
     | Function _ ->
         List.rev elements

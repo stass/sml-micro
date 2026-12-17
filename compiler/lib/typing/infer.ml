@@ -93,19 +93,22 @@ exception Failed of Type_error.t
 (* The tree as Infer builds it, each primitive as its name refers to it
    and each literal as written: decided when its top-level declaration
    closes (Decide). *)
-type pending_pat = Ast.literal Typed_tree.pat_of
+type pending_pat = (Ast.literal, Ast.label) Typed_tree.pat_of
 
-type pending_exp = (Primitive.reference, Ast.literal) Typed_tree.exp_of
+type pending_exp =
+  (Primitive.reference, Ast.literal, Ast.label) Typed_tree.exp_of
 
-type pending_rule = (Primitive.reference, Ast.literal) Typed_tree.rule_of
+type pending_rule =
+  (Primitive.reference, Ast.literal, Ast.label) Typed_tree.rule_of
 
-type pending_dec = (Primitive.reference, Ast.literal) Typed_tree.dec_of
+type pending_dec =
+  (Primitive.reference, Ast.literal, Ast.label) Typed_tree.dec_of
 
 type pending_val_binding =
-  (Primitive.reference, Ast.literal) Typed_tree.val_binding_of
+  (Primitive.reference, Ast.literal, Ast.label) Typed_tree.val_binding_of
 
 type pending_function_binding =
-  (Primitive.reference, Ast.literal) Typed_tree.function_binding_of
+  (Primitive.reference, Ast.literal, Ast.label) Typed_tree.function_binding_of
 
 type cx = {
   types : Types.cx;
@@ -595,12 +598,13 @@ and infer_pat_record cx env scope span ~flexible fields =
   let fields =
     List.map
       (fun ({ label; value } : Ast.pat Ast.field) ->
-        { Ast.label; value = infer_pat cx env scope value })
+        { Typed_tree.label; value = infer_pat cx env scope value })
       fields
   in
   let labeled =
     List.map
-      (fun ({ label; value } : pending_pat Ast.field) -> (label, value.ty))
+      (fun ({ label; value } : (Ast.label, pending_pat) Typed_tree.field) ->
+        (label, value.ty))
       fields
   in
   let record_ty =
@@ -686,7 +690,8 @@ let rec nonexpansive (exp : pending_exp) =
   | Tuple exps | List exps -> List.for_all nonexpansive exps
   | Record fields ->
       List.for_all
-        (fun ({ value; _ } : pending_exp Ast.field) -> nonexpansive value)
+        (fun ({ value; _ } : (Ast.label, pending_exp) Typed_tree.field) ->
+          nonexpansive value)
         fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
   | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ -> false
@@ -906,13 +911,13 @@ and infer_record cx env span fields =
   let fields =
     List.map
       (fun ({ label; value } : Ast.exp Ast.field) ->
-        { Ast.label; value = infer_exp cx env value })
+        { Typed_tree.label; value = infer_exp cx env value })
       fields
   in
   let record_ty =
     Types.record
       (List.map
-         (fun ({ label; value } : pending_exp Ast.field) ->
+         (fun ({ label; value } : (Ast.label, pending_exp) Typed_tree.field) ->
            (label, value.ty))
          fields)
   in

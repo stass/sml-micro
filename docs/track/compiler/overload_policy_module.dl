@@ -1,4 +1,4 @@
-item(id: :overload_policy_module, title: "The overload policy is one table inside Types; `=` admission has a second statement in Equality", severity: :low) {
+item(id: :overload_policy_module, title: "The overload policy is one table inside Types; Equality and Primitive restate what it admits", severity: :medium) {
   tag(name: :simplify).
   body(text: """
     Found by the review of M3.3. compiler/lib/typing/types.ml (about 1,040 lines) holds the
@@ -15,5 +15,13 @@ item(id: :overload_policy_module, title: "The overload policy is one table insid
     (pass the refused uses as head and tail); the overloaded arm of `generalize` and
     `keep_monomorphic`'s `lower` both move a variable to the current level (one helper); and
     `Types.generalized` is an identity function that can go.
+
+    From the review of typing_resolves_once (medium): the policy is stated twice, as Types
+    `admitted` and `family_of` and as Primitive's closed types (`kind`, `number`, `ordered`,
+    `equality_type`), so widening `admitted` would make typing accept a use that
+    `Primitive.resolve` refuses as an internal error. Derive one from the other: one module
+    holding the policy as the closed types, with admission computed from them. Then
+    `Absolute of number` should not admit the unsigned types the policy refuses (a signed-only
+    type), and `Primitive.refused` should take the span Decide holds (low).
     """).
 }

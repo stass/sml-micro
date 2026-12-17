@@ -1,12 +1,12 @@
 (* Decide: one walk over a top-level declaration's tree, after its
    overloads have settled, that rebuilds it with every decision made.
-   Each node keeps its type and span; only the decided parts change.  The
-   first literal its type refuses stops the walk ([Refused], caught by
-   [dec] alone). *)
+   Each node keeps its type and span; only the decided parts change: an
+   operation, a literal, a field's label.  The first literal its type
+   refuses stops the walk ([Refused], caught by [dec] alone). *)
 
 open Typed_tree
 
-type pending_exp = (Primitive.reference, Ast.literal) exp_of
+type pending_exp = (Primitive.reference, Ast.literal, Ast.label) exp_of
 
 exception Refused of Type_error.t
 
@@ -60,7 +60,37 @@ let literal span ty : Ast.literal -> literal = function
   | Char character -> Char_value character
   | String text -> String_value text
 
-let rec pat (node : Ast.literal pat_of) : Typed_tree.pat =
+
+(* A field's position in [ty], the record or tuple type it is a field of:
+   Infer unified [ty] with a record type that has [label], and the settled
+   declaration leaves no record type open. *)
+let position span ty label : position =
+  let found =
+    match Types.view ty with
+    | Record fields ->
+        List.find_index
+          (fun (field : Types.field) -> String.equal field.label label)
+          fields
+    | Tuple components ->
+        Option.bind (Types.tuple_position label) (fun component ->
+            if component <= List.length components then Some (component - 1)
+            else None)
+    | Variable _ | Constructed _ | Function _ -> None
+  in
+  match found with
+  | Some position -> position
+  | None -> Internal_error.at span "a field its record type does not have"
+
+let positioned span ty decide_value ({ label; value } : (Ast.label, _) field)
+    : (position, _) field =
+  let value = decide_value value in
+  { label = position span ty label; value }
+
+(* The walk binds every child before the next, in source order, so the
+   first literal refused is the first in the source: OCaml evaluates the
+   arguments of a constructor in no specified order. *)
+
+let rec pat (node : (Ast.literal, Ast.label) pat_of) : Typed_tree.pat =
   let desc : Typed_tree.pat_desc =
     match node.desc with
     | Pat_wildcard -> Pat_wildcard
@@ -69,11 +99,7 @@ let rec pat (node : Ast.literal pat_of) : Typed_tree.pat =
     | Pat_con { con; arg } -> Pat_con { con; arg = Option.map pat arg }
     | Pat_tuple parts -> Pat_tuple (List.map pat parts)
     | Pat_record fields ->
-        Pat_record
-          (List.map
-             (fun (field : _ Ast.field) ->
-               { field with value = pat field.value })
-             fields)
+        Pat_record (List.map (positioned node.span node.ty pat) fields)
     | Pat_list elements -> Pat_list (List.map pat elements)
     | Pat_as { var; pat = inner } -> Pat_as { var; pat = pat inner }
   in
@@ -87,37 +113,48 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
     | Con con -> Con con
     | Operation reference -> Operation (Primitive.resolve reference node.ty)
     | Tuple parts -> Tuple (List.map exp parts)
-    | Select { label; record } -> Select { label; record = exp record }
-    | Record fields -> Record (List.map field fields)
+    | Select { label; record } ->
+        let record = exp record in
+        Select { label = position node.span record.ty label; record }
+    | Record fields ->
+        Record (List.map (positioned node.span node.ty exp) fields)
     | Sequence parts -> Sequence (List.map exp parts)
     | List elements -> List (List.map exp elements)
-    | Let { decs; body } -> Let { decs = List.map dec decs; body = exp body }
-    | Apply { func; arg } -> Apply { func = exp func; arg = exp arg }
-    | Andalso { left; right } -> Andalso { left = exp left; right = exp right }
-    | Orelse { left; right } -> Orelse { left = exp left; right = exp right }
+    | Let { decs; body } ->
+        let decs = List.map dec decs in
+        Let { decs; body = exp body }
+    | Apply { func; arg } ->
+        let func = exp func in
+        Apply { func; arg = exp arg }
+    | Andalso { left; right } ->
+        let left = exp left in
+        Andalso { left; right = exp right }
+    | Orelse { left; right } ->
+        let left = exp left in
+        Orelse { left; right = exp right }
     | If { condition; consequent; alternative } ->
-        If
-          {
-            condition = exp condition;
-            consequent = exp consequent;
-            alternative = exp alternative;
-          }
+        let condition = exp condition in
+        let consequent = exp consequent in
+        If { condition; consequent; alternative = exp alternative }
     | While { condition; body } ->
-        While { condition = exp condition; body = exp body }
+        let condition = exp condition in
+        While { condition; body = exp body }
     | Case { subject; rules } ->
-        Case { subject = exp subject; rules = List.map rule rules }
+        let subject = exp subject in
+        Case { subject; rules = List.map rule rules }
     | Fn rules -> Fn (List.map rule rules)
   in
   { node with desc }
 
-and field (field : pending_exp Ast.field) : Typed_tree.exp Ast.field =
-  { field with value = exp field.value }
+and rule
+    ({ pat = written; body } :
+      (Primitive.reference, Ast.literal, Ast.label) rule_of) : Typed_tree.rule
+    =
+  let pat = pat written in
+  { pat; body = exp body }
 
-and rule ({ pat = written; body } : (Primitive.reference, Ast.literal) rule_of)
-    : Typed_tree.rule =
-  { pat = pat written; body = exp body }
-
-and dec (node : (Primitive.reference, Ast.literal) dec_of) : Typed_tree.dec =
+and dec (node : (Primitive.reference, Ast.literal, Ast.label) dec_of) :
+    Typed_tree.dec =
   let desc : Typed_tree.dec_desc =
     match node.desc with
     | Val bindings -> Val (List.map val_binding bindings)
@@ -125,29 +162,30 @@ and dec (node : (Primitive.reference, Ast.literal) dec_of) : Typed_tree.dec =
         Fun { functions = List.map function_binding functions; generalized }
     | Datatype declarations -> Datatype declarations
     | Local { hidden; visible } ->
-        Local { hidden = List.map dec hidden; visible = List.map dec visible }
+        let hidden = List.map dec hidden in
+        Local { hidden; visible = List.map dec visible }
   in
   { node with desc }
 
 and val_binding
     ({ pattern; definition; generalized } :
-      (Primitive.reference, Ast.literal) val_binding_of) :
+      (Primitive.reference, Ast.literal, Ast.label) val_binding_of) :
     Typed_tree.val_binding =
-  { pattern = pat pattern; definition = exp definition; generalized }
+  let pattern = pat pattern in
+  { pattern; definition = exp definition; generalized }
 
 and function_binding
     ({ var; function_ty; clauses } :
-      (Primitive.reference, Ast.literal) function_binding_of) :
+      (Primitive.reference, Ast.literal, Ast.label) function_binding_of) :
     Typed_tree.function_binding =
   { var; function_ty; clauses = List.map clause clauses }
 
-and clause (node : (Primitive.reference, Ast.literal) clause_of Ast.node) :
+and clause
+    (node : (Primitive.reference, Ast.literal, Ast.label) clause_of Ast.node) :
     Typed_tree.clause Ast.node =
   let { params; clause_body } = node.desc in
-  {
-    node with
-    desc = { params = List.map pat params; clause_body = exp clause_body };
-  }
+  let params = List.map pat params in
+  { node with desc = { params; clause_body = exp clause_body } }
 
 let dec typed =
   match dec typed with

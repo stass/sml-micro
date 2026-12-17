@@ -30,7 +30,7 @@ let rec exp primitives (node : Typed_tree.exp) : Typed_tree.exp =
     | Record fields ->
         Record
           (List.map
-             (fun (field : _ Ast.field) ->
+             (fun (field : (_, _) Typed_tree.field) ->
                { field with value = exp field.value })
              fields)
     | Sequence parts -> Sequence (List.map exp parts)

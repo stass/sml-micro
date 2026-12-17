@@ -374,6 +374,11 @@ let error_cases =
     (* Literal ranges, at each integer type's edges. *)
     ("val x : u8 = 256", "test.sml:1:14: " ^ out_of_range "u8" "0 to 255");
     ("val x : u8 = ~1", "test.sml:1:14: " ^ out_of_range "u8" "0 to 255");
+    (* Of two refused literals, the first in source order. *)
+    ( "val x = (fn (n : u8) => n + 256) (300 : u8)",
+      "test.sml:1:29: " ^ out_of_range "u8" "0 to 255" );
+    ( "val (x, 256 : u8) = (1, 300 : u8)",
+      "test.sml:1:9: " ^ out_of_range "u8" "0 to 255" );
     ( "val x : u8 = 0w256",
       "test.sml:1:14: " ^ out_of_range "u8" "0 to 255" );
     ( "val x : i8 = 128",
@@ -852,7 +857,7 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
   | Select { record; _ } -> exp_types record
   | Record fields ->
       List.concat_map
-        (fun ({ value; _ } : Typed_tree.exp Ast.field) -> exp_types value)
+        (fun { Typed_tree.value; _ } -> exp_types value)
         fields
   | Let { decs; body } -> List.concat_map dec_types decs @ exp_types body
   | Apply { func = left; arg = right }
@@ -880,7 +885,7 @@ and pat_types (pat : Typed_tree.pat) =
   | Pat_tuple pats | Pat_list pats -> List.concat_map pat_types pats
   | Pat_record fields ->
       List.concat_map
-        (fun ({ value; _ } : Typed_tree.pat Ast.field) -> pat_types value)
+        (fun { Typed_tree.value; _ } -> pat_types value)
         fields)
 
 and dec_types (dec : Typed_tree.dec) =

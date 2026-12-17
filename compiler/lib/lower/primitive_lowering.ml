@@ -1,11 +1,19 @@
 type form =
-  | Operation of Infix.operation
-  | Integer_operation of Core_ir.integer_operation
+  | Operation of { operation : Infix.operation; at : Core_type.leaf }
+  | Enumerated_equality of Infix.equality
+  | Integer_operation of {
+      operation : Core_ir.integer_operation;
+      at : Types.integer;
+    }
   | Negate of Types.integer
   | Absolute of Types.integer
-  | Complement
-  | Convert of Core_ir.misfit
-  | Convert_option of Types.integer
+  | Complement of Types.integer
+  | Convert of {
+      from : Core_type.leaf;
+      into : Core_type.leaf;
+      misfit : Core_ir.misfit;
+    }
+  | Convert_option of { from : Types.integer; into : Types.integer }
   | Fault of Core_ir.fault
   | Float_primitive
 
@@ -19,29 +27,50 @@ let shift : Primitive.shift -> Core_ir.integer_operation = function
   | Right_logical -> Shift_right_logical
   | Right_arithmetic -> Shift_right_arithmetic
 
+(* An operator's operation at its decided operand type. *)
+let operator (operator : Primitive.operator) =
+  let operation = Primitive.operation operator in
+  let at_integer at = Operation { operation; at = Integer at } in
+  match operator with
+  | Ring { at = Integer_number at; _ }
+  | Integer_division { at; _ }
+  | Ordering { at = Ordered_number (Integer_number at); _ }
+  | Equality { at = Equal_integer at; _ } ->
+      at_integer at
+  | Ordering { at = Ordered_char; _ } | Equality { at = Equal_char; _ } ->
+      Operation { operation; at = Char }
+  | Equality { equality; at = Equal_enumerated } -> Enumerated_equality equality
+  | Ring { at = Float_number _; _ }
+  | Float_divide _
+  | Ordering { at = Ordered_number (Float_number _); _ } ->
+      Float_primitive
+
 let form : Primitive.t -> form = function
-  | Overloaded (Operator operator) -> Operation (Primitive.operation operator)
+  | Overloaded (Operator operation) -> operator operation
   | Overloaded (Negate (Integer_number at)) -> Negate at
   | Overloaded (Absolute (Integer_number at)) -> Absolute at
   | Overloaded (Negate (Float_number _) | Absolute (Float_number _)) ->
       Float_primitive
-  | Named (Quotient _) -> Integer_operation Quotient
-  | Named (Remainder _) -> Integer_operation Remainder
-  | Named (Bitwise { operation; at = _ }) ->
-      Integer_operation (bitwise operation)
-  | Named (Complement _) -> Complement
-  | Named (Shift { shift = direction; at = _ }) ->
-      Integer_operation (shift direction)
+  | Named (Quotient at) -> Integer_operation { operation = Quotient; at }
+  | Named (Remainder at) -> Integer_operation { operation = Remainder; at }
+  | Named (Bitwise { operation; at }) ->
+      Integer_operation { operation = bitwise operation; at }
+  | Named (Complement at) -> Complement at
+  | Named (Shift { shift = direction; at }) ->
+      Integer_operation { operation = shift direction; at }
   (* Primitive.misfit to the core IR's: an [option] result is a match
      around a conversion that cannot fault, so the core IR has no
      [None_option]. *)
-  | Named (Convert { misfit = Fault_overflow; from = _; into = _ }) ->
-      Convert Fault_overflow
-  | Named (Convert { misfit = None_option; into; from = _ }) ->
-      Convert_option into
-  | Named (Convert { misfit = Keep_low_bits; from = _; into = _ }) ->
-      Convert Keep_low_bits
-  | Named (Char_to_u8 | U8_to_char) -> Convert Fault_overflow
+  | Named (Convert { misfit = Fault_overflow; from; into }) ->
+      Convert { from = Integer from; into = Integer into; misfit = Fault_overflow }
+  | Named (Convert { misfit = None_option; from; into }) ->
+      Convert_option { from; into }
+  | Named (Convert { misfit = Keep_low_bits; from; into }) ->
+      Convert { from = Integer from; into = Integer into; misfit = Keep_low_bits }
+  | Named Char_to_u8 ->
+      Convert { from = Char; into = Integer U8; misfit = Fault_overflow }
+  | Named U8_to_char ->
+      Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
   | Named
       ( Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _

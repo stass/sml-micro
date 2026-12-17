@@ -72,8 +72,6 @@ type signature =
   | Complete of head list  (** every head of the type, in order *)
   | Incomplete of pattern  (** a value no head of the column matches *)
 
-module Label_map = Map.Make (String)
-
 (* What the walk of one program keeps: the steps left. *)
 type state = { mutable steps_left : int }
 
@@ -179,20 +177,16 @@ let cons first tail =
 let list_pattern elements =
   List.fold_left (fun tail element -> cons element tail) nil (List.rev elements)
 
-(* A record type's shape and labels, in the type's order. *)
-let record_labels cx ty =
+(* A record type's shape and width: a record type's labels, in the type's
+   order, name its fields in an example. *)
+let record_shape cx ty =
   match Types.view ty with
   | Record fields ->
       let labels = List.map (fun (field : Types.field) -> field.label) fields in
-      (Record_shape labels, labels)
-  | Tuple components ->
-      let label index _ = Int.to_string (index + 1) in
-      (Tuple_shape, List.mapi label components)
+      (Record_shape labels, List.length labels)
+  | Tuple components -> (Tuple_shape, List.length components)
   | Variable _ | Constructed _ | Function _ ->
       Internal_error.at cx.span "a record pattern of a type without fields"
-
-let add_field map (field : Typed_tree.pat Ast.field) =
-  Label_map.add field.label field.value map
 
 let rec simplify cx (pat : Typed_tree.pat) =
   match pat.desc with
@@ -221,17 +215,16 @@ and product_node shape args =
    a column shares; a field a pattern with [...] leaves out matches any
    value. *)
 and record cx ty fields =
-  let by_label = List.fold_left add_field Label_map.empty fields in
-  let shape, labels = record_labels cx ty in
+  let shape, width = record_shape cx ty in
   (* A pattern with [...] may stand for a much wider type: each field is
      a step, so its width is paid for. *)
-  step cx (List.length labels);
-  let field_pattern label =
-    match Label_map.find_opt label by_label with
-    | Some pat -> simplify cx pat
-    | None -> Any
-  in
-  product_node shape (List.map field_pattern labels)
+  step cx width;
+  let args = Array.make width Any in
+  List.iter
+    (fun { Typed_tree.label = position; value } ->
+      args.(position) <- simplify cx value)
+    fields;
+  product_node shape (Array.to_list args)
 
 (* Signatures *)
 
@@ -639,7 +632,7 @@ let rec check_exp state (exp : Typed_tree.exp) =
       check_rules state exp.span rules
   | Fn rules -> check_rules state exp.span rules
 
-and check_field state (field : Typed_tree.exp Ast.field) =
+and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value
 
 (* The rules of a [case] or [fn], then the matches in their bodies. *)

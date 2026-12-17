@@ -113,11 +113,8 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
   | Bool -> Con ((fst (constructed value)).index, None)
   | Tuple tys -> (
       match value with
-      | Record fields when List.compare_lengths tys fields = 0 ->
-          Tup
-            (List.map2
-               (fun ty (field : _ Ast.field) -> of_value ty field.value)
-               tys fields)
+      | Record fields when List.length tys = Iarray.length fields ->
+          Tup (List.map2 of_value tys (Iarray.to_list fields))
       | Record _ -> mismatch ()
       | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
           mismatch ())

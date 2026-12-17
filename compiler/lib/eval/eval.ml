@@ -70,22 +70,14 @@ let not_a span what =
 
 (* Values. *)
 
-let unit = Value.Record []
+let unit = Value.Record (Iarray.of_list [])
 
 let bool b =
   Value.Constructed
     { con = (if b then Constructor.bool_true else Constructor.bool_false);
       arg = None }
 
-(* The label of a tuple's component at [index], from 0. *)
-let position_label index = string_of_int (index + 1)
-
-let positional items =
-  List.mapi
-    (fun index value -> { Ast.label = position_label index; value })
-    items
-
-let tuple components = Value.Record (positional components)
+let tuple components = Value.Record (Iarray.of_list components)
 
 let cons head tail =
   Value.Constructed
@@ -94,11 +86,7 @@ let cons head tail =
 let nil = Value.Constructed { con = Constructor.nil; arg = None }
 
 (* The list of the elements, first first, built from its end by a loop. *)
-let list_value (elements : Value.t Ast.field list) =
-  List.fold_left
-    (fun tail (element : Value.t Ast.field) -> cons element.value tail)
-    nil
-    (List.rev elements)
+let list_value elements = List.fold_left (Fun.flip cons) nil (List.rev elements)
 
 let truth span (value : Value.t) =
   match value with
@@ -118,35 +106,21 @@ let record_fields span (value : Value.t) =
   | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
       not_a span "a record"
 
-let field_value span (fields : 'a Ast.field list) label =
-  let labeled (f : 'a Ast.field) = String.equal f.label label in
-  match List.find_opt labeled fields with
-  | Some field -> field.value
-  | None -> Internal_error.at span "Eval: a record without the field selected"
+(* The field at [position] (Typed_tree.position): a value's fields stand
+   in its type's label order, so finding one reads no label. *)
+let field span fields position =
+  if position < Iarray.length fields then Iarray.get fields position
+  else Internal_error.at span "Eval: a record without the field at a position"
 
-(* Fields by label, for a record or tuple of any width. *)
-module Label_map = Map.Make (String)
-
-let label_map span (value : Value.t) =
-  List.fold_left
-    (fun map (field : Value.t Ast.field) ->
-      Label_map.add field.label field.value map)
-    Label_map.empty
-    (record_fields span value)
-
-(* The steps of finding fields by label, which a selection, a record
-   pattern and a record expression take: one for each field and for each
-   byte of its label, which a comparison may read. *)
-let label_work (fields : 'a Ast.field list) =
-  List.fold_left
-    (fun work (field : 'a Ast.field) -> work + 1 + String.length field.label)
-    0
-    fields
-
-let field_in span map label =
-  match Label_map.find_opt label map with
-  | Some value -> value
-  | None -> Internal_error.at span "Eval: a record without the field matched"
+(* The two fields of a pair: [x :: xs] holds [(x, xs)], an operator's
+   operation applies to [(a, b)]. *)
+let pair span (value : Value.t) =
+  match value with
+  | Record fields when Iarray.length fields = 2 ->
+      (Iarray.get fields 0, Iarray.get fields 1)
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
+      not_a span "a pair"
 
 (* The cell at the head of a list value. *)
 type list_cell = Nil_cell | Cons_cell of { head : Value.t; tail : Value.t }
@@ -156,21 +130,13 @@ let list_cell span (value : Value.t) =
   | Constructed { con; arg = None }
     when Constructor.equal con Constructor.nil ->
       Nil_cell
-  | Constructed { con; arg = Some (Record [ head; tail ]) }
+  | Constructed { con; arg = Some cell }
     when Constructor.equal con Constructor.cons ->
-      Cons_cell { head = head.value; tail = tail.value }
+      let head, tail = pair span cell in
+      Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Function _ ->
       not_a span "a list"
-
-(* The labels of a record type in Types' label order. *)
-let type_labels span ty =
-  match Types.view ty with
-  | Record fields -> List.map (fun (field : Types.field) -> field.label) fields
-  | Tuple components ->
-      List.mapi (fun index _ -> position_label index) components
-  | Variable _ | Constructed _ | Function _ ->
-      Internal_error.at span "Eval: a record expression not of a record type"
 
 (* Literals: the value typing decided. *)
 let literal_value (literal : Typed_tree.literal) : Value.t =
@@ -182,12 +148,7 @@ let literal_value (literal : Typed_tree.literal) : Value.t =
 
 (* Operations: design 4's [=] on scalars, arithmetic and ordering. *)
 
-let operands span (arg : Value.t) =
-  match arg with
-  | Record [ a; b ] -> (a.value, b.value)
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
-      not_a span "a pair"
+let operands span (arg : Value.t) = pair span arg
 
 let integer_of span (value : Value.t) =
   match value with
@@ -233,7 +194,7 @@ let nullary_of span (value : Value.t) =
 
 let is_unit span (value : Value.t) =
   match value with
-  | Record [] -> true
+  | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Function _ ->
       not_a span "unit"
@@ -243,7 +204,7 @@ let is_unit span (value : Value.t) =
 let enumerated_equal span (a : Value.t) b =
   match a with
   | Constructed { con; arg = None } -> Constructor.equal con (nullary_of span b)
-  | Record [] -> is_unit span b
+  | Record fields when Iarray.length fields = 0 -> is_unit span b
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
   | Function _ ->
       not_a span "an enumerated value"
@@ -455,8 +416,7 @@ let literal_work (literal : Typed_tree.literal) =
   | String_value s -> Source_text.length s
   | Integer_value _ | Float_value _ | Char_value _ -> 0
 
-(* Each pattern node matched counts a step; a tuple or record pattern
-   also the label work of the value's fields, which [label_map] reads. *)
+(* Each pattern node matched counts a step. *)
 let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
   charge run pat.span 1;
   match pat.desc with
@@ -469,14 +429,10 @@ let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
       if literal_matches pat literal value then Some scope else None
   | Pat_con { con; arg } -> constructor_matches run pat con arg value scope
   | Pat_tuple pats ->
-      fields_match run pat.span (positional pats) (fields_of run pat value) scope
+      components_match run pat.span pats (record_fields pat.span value) 0 scope
   | Pat_record fields ->
-      fields_match run pat.span fields (fields_of run pat value) scope
+      fields_match run pat.span fields (record_fields pat.span value) scope
   | Pat_list pats -> list_matches run pat.span pats value scope
-
-and fields_of run (pat : Typed_tree.pat) value =
-  charge run pat.span (label_work (record_fields pat.span value));
-  label_map pat.span value
 
 and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
@@ -494,13 +450,24 @@ and argument_matches run pat arg found scope =
   | None, Some _ | Some _, None ->
       Internal_error.at pat.span "Eval: a constructor with another argument"
 
-and fields_match run span (pats : Typed_tree.pat Ast.field list) map scope =
+(* A tuple pattern's components from [position] on. *)
+and components_match run span pats fields position scope =
   match pats with
   | [] -> Some scope
   | pat :: rest ->
+      Option.bind (matches run pat (field span fields position) scope)
+        (fun scope ->
+          components_match run span rest fields (position + 1) scope)
+
+and fields_match run span
+    (pats : (Typed_tree.position, Typed_tree.pat) Typed_tree.field list) fields
+    scope =
+  match pats with
+  | [] -> Some scope
+  | { label = position; value = pat } :: rest ->
       Option.bind
-        (matches run pat.value (field_in span map pat.label) scope)
-        (fields_match run span rest map)
+        (matches run pat (field span fields position) scope)
+        (fields_match run span rest fields)
 
 and list_matches run span pats value scope =
   match (pats, list_cell span value) with
@@ -530,7 +497,8 @@ let rec pattern_binders (pat : Typed_tree.pat) =
   | Pat_tuple pats | Pat_list pats -> List.concat_map pattern_binders pats
   | Pat_record fields ->
       List.concat_map
-        (fun (field : Typed_tree.pat Ast.field) -> pattern_binders field.value)
+        (fun (field : (_, Typed_tree.pat) Typed_tree.field) ->
+          pattern_binders field.value)
         fields
 
 let lookup span var scope =
@@ -580,16 +548,15 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | Con con -> constructor_value con
   | Operation primitive ->
       Function (Primitive_function primitive)
-  | Tuple exps -> Record (evaluated_fields run depth env (positional exps))
-  | Select { label; record } ->
+  | Tuple exps -> tuple (evaluated run depth env exps)
+  | Select { label = position; record } ->
       let fields =
         record_fields exp.span (evaluate run (depth + 1) env record)
       in
-      charge run exp.span (label_work fields);
-      field_value exp.span fields label
-  | Record fields -> record_value run depth env exp fields
+      field exp.span fields position
+  | Record fields -> record_value run depth env fields
   | Sequence exps -> sequence run depth env exps
-  | List exps -> list_value (evaluated_fields run depth env (positional exps))
+  | List exps -> list_value (evaluated run depth env exps)
   | Let { decs; body } ->
       evaluate run depth (declarations run depth env decs) body
   | Apply { func; arg } -> application run depth env exp.span func arg
@@ -607,28 +574,26 @@ and constructor_value (con : Constructor.t) : Value.t =
   if con.has_argument then Function (Constructor_function con)
   else Constructed { con; arg = None }
 
-(* Each field, left to right, by a loop. *)
-and evaluated_fields run depth env (fields : Typed_tree.exp Ast.field list) =
-  let rec gather (fields : Typed_tree.exp Ast.field list) evaluated =
-    match fields with
-    | [] -> List.rev evaluated
-    | field :: rest ->
-        let exp = field.value in
-        let value = evaluate run (depth + 1) env exp in
-        gather rest ({ field with value } :: evaluated)
+(* Each expression, left to right, by a loop. *)
+and evaluated run depth env exps =
+  let rec gather (exps : Typed_tree.exp list) values =
+    match exps with
+    | [] -> List.rev values
+    | exp :: rest -> gather rest (evaluate run (depth + 1) env exp :: values)
   in
-  gather fields []
+  gather exps []
 
-(* The fields in source order, which is the order of evaluation, then
-   placed in the type's label order. *)
-and record_value run depth env exp fields =
-  let in_source_order = evaluated_fields run depth env fields in
-  charge run exp.span (label_work in_source_order);
-  let map = label_map exp.span (Value.Record in_source_order) in
-  Record
-    (List.map
-       (fun label -> { Ast.label; value = field_in exp.span map label })
-       (type_labels exp.span exp.ty))
+(* The fields in source order, which is the order of evaluation, each
+   placed at its position.  A record expression has every field of its
+   type, so the positions are [0] to [n - 1], each once (Decide). *)
+and record_value run depth env fields =
+  let slots = Array.make (List.length fields) unit in
+  List.iter
+    (fun ({ label = position; value = exp } :
+           (Typed_tree.position, Typed_tree.exp) Typed_tree.field) ->
+      slots.(position) <- evaluate run (depth + 1) env exp)
+    fields;
+  Record (Iarray.of_array slots)
 
 and sequence run depth env exps =
   match exps with

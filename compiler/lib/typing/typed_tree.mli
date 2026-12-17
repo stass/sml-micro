@@ -36,32 +36,46 @@
     written ([Ast.literal]), and the declaration's close (Infer, Decide)
     decides each and gives the tree every later stage reads, the instance
     [exp] below, where an [Operation] is the primitive at its type
-    ([Primitive.t]) and a literal its value ([literal]).  So no stage
-    after typing meets an undecided node, and none re-derives a decision
-    from a node's type or converts a literal's spelling. *)
+    ([Primitive.t]), a literal its value ([literal]) and a field's label
+    its position in its record type ([position]).  So no stage after
+    typing meets an undecided node, and none re-derives a decision from a
+    node's type, converts a literal's spelling or looks a field up by its
+    label.
+
+    The three decisions are three type parameters, ['operation],
+    ['literal] and ['label], rather than a functor over a module of the
+    decided types: the two instances are the only ones, Infer and Decide
+    are the only code that names the undecided one, and a parameter keeps
+    every constructor at one path ([Typed_tree.Select]) for both. *)
 
 type 'desc node = { desc : 'desc; ty : Types.t; span : Span.t }
 
-type 'literal pat_of = 'literal pat_desc_of node
+(** One field of a record expression or pattern, or a selection's field:
+    its label as written ([Ast.label]) until its declaration closes, then
+    its position. *)
+type ('label, 'value) field = { label : 'label; value : 'value }
 
-and 'literal pat_desc_of =
+type ('literal, 'label) pat_of = ('literal, 'label) pat_desc_of node
+
+and ('literal, 'label) pat_desc_of =
   | Pat_wildcard
   | Pat_literal of 'literal
   | Pat_bind of Value_var.t
-  | Pat_con of { con : Constructor.t; arg : 'literal pat_of option }
+  | Pat_con of { con : Constructor.t; arg : ('literal, 'label) pat_of option }
       (** [x :: xs] is [::] applied to the pair pattern [(x, xs)]. *)
-  | Pat_tuple of 'literal pat_of list  (** none, or two or more *)
-  | Pat_record of 'literal pat_of Ast.field list
+  | Pat_tuple of ('literal, 'label) pat_of list  (** none, or two or more *)
+  | Pat_record of ('label, ('literal, 'label) pat_of) field list
       (** in source order: every field of the record type, or, for a
           pattern with [...], some of them, and the others match any
           value; the node's type is a record type, or a tuple type when
           the type's labels are [1] to [n] *)
-  | Pat_list of 'literal pat_of list
-  | Pat_as of { var : Value_var.t; pat : 'literal pat_of }
+  | Pat_list of ('literal, 'label) pat_of list
+  | Pat_as of { var : Value_var.t; pat : ('literal, 'label) pat_of }
 
-type ('operation, 'literal) exp_of = ('operation, 'literal) exp_desc_of node
+type ('operation, 'literal, 'label) exp_of =
+  ('operation, 'literal, 'label) exp_desc_of node
 
-and ('operation, 'literal) exp_desc_of =
+and ('operation, 'literal, 'label) exp_desc_of =
   | Literal of 'literal
   | Var of Value_var.t
   | Con of Constructor.t
@@ -72,60 +86,67 @@ and ('operation, 'literal) exp_desc_of =
           [int * int -> bool] for [<] at [int]; [~] at [u8] is
           [u8 -> u8]; a named one has its one type, or for
           [boundsFault] an instance of it *)
-  | Tuple of ('operation, 'literal) exp_of list
+  | Tuple of ('operation, 'literal, 'label) exp_of list
       (** none, or two or more *)
-  | Select of { label : Ast.label; record : ('operation, 'literal) exp_of }
+  | Select of {
+      label : 'label;
+      record : ('operation, 'literal, 'label) exp_of;
+    }
       (** [#lab record], at the type of the field; [record]'s type is a
           record or tuple type with the field.  A selector not applied is
           the [Fn] that selects from its parameter. *)
-  | Record of ('operation, 'literal) exp_of Ast.field list
-      (** in source order, the order of evaluation; the node's type is a
-          tuple type where the labels are [1] to [n] *)
-  | Sequence of ('operation, 'literal) exp_of list
+  | Record of ('label, ('operation, 'literal, 'label) exp_of) field list
+      (** every field of the node's type, in source order, which is the
+          order of evaluation (SML evaluates fields left to right as
+          written); each field's label places its value.  The node's type
+          is a record type, or a tuple type when the labels are [1] to
+          [n]. *)
+  | Sequence of ('operation, 'literal, 'label) exp_of list
       (** two or more; the value is the last's *)
-  | List of ('operation, 'literal) exp_of list
+  | List of ('operation, 'literal, 'label) exp_of list
   | Let of {
-      decs : ('operation, 'literal) dec_of list;
-      body : ('operation, 'literal) exp_of;
+      decs : ('operation, 'literal, 'label) dec_of list;
+      body : ('operation, 'literal, 'label) exp_of;
     }
   | Apply of {
-      func : ('operation, 'literal) exp_of;
-      arg : ('operation, 'literal) exp_of;
+      func : ('operation, 'literal, 'label) exp_of;
+      arg : ('operation, 'literal, 'label) exp_of;
     }
   | Andalso of {
-      left : ('operation, 'literal) exp_of;
-      right : ('operation, 'literal) exp_of;
+      left : ('operation, 'literal, 'label) exp_of;
+      right : ('operation, 'literal, 'label) exp_of;
     }
   | Orelse of {
-      left : ('operation, 'literal) exp_of;
-      right : ('operation, 'literal) exp_of;
+      left : ('operation, 'literal, 'label) exp_of;
+      right : ('operation, 'literal, 'label) exp_of;
     }
   | If of {
-      condition : ('operation, 'literal) exp_of;
-      consequent : ('operation, 'literal) exp_of;
-      alternative : ('operation, 'literal) exp_of;
+      condition : ('operation, 'literal, 'label) exp_of;
+      consequent : ('operation, 'literal, 'label) exp_of;
+      alternative : ('operation, 'literal, 'label) exp_of;
     }
   | While of {
-      condition : ('operation, 'literal) exp_of;
-      body : ('operation, 'literal) exp_of;
+      condition : ('operation, 'literal, 'label) exp_of;
+      body : ('operation, 'literal, 'label) exp_of;
     }
   | Case of {
-      subject : ('operation, 'literal) exp_of;
-      rules : ('operation, 'literal) rule_of list;
+      subject : ('operation, 'literal, 'label) exp_of;
+      rules : ('operation, 'literal, 'label) rule_of list;
     }
-  | Fn of ('operation, 'literal) rule_of list
+  | Fn of ('operation, 'literal, 'label) rule_of list
 
-and ('operation, 'literal) rule_of = {
-  pat : 'literal pat_of;
-  body : ('operation, 'literal) exp_of;
+and ('operation, 'literal, 'label) rule_of = {
+  pat : ('literal, 'label) pat_of;
+  body : ('operation, 'literal, 'label) exp_of;
 }
 
-and ('operation, 'literal) dec_of = ('operation, 'literal) dec_desc_of Ast.node
+and ('operation, 'literal, 'label) dec_of =
+  ('operation, 'literal, 'label) dec_desc_of Ast.node
 
-and ('operation, 'literal) dec_desc_of =
-  | Val of ('operation, 'literal) val_binding_of list
+and ('operation, 'literal, 'label) dec_desc_of =
+  | Val of ('operation, 'literal, 'label) val_binding_of list
   | Fun of {
-      functions : ('operation, 'literal) function_binding_of list;
+      functions : ('operation, 'literal, 'label) function_binding_of list;
       generalized : Types.variable list;
           (** quantified in the type of every function of the group *)
     }
@@ -134,8 +155,8 @@ and ('operation, 'literal) dec_desc_of =
   | Datatype of datatype_declaration list
       (** the datatypes of one [datatype] declaration, mutually recursive *)
   | Local of {
-      hidden : ('operation, 'literal) dec_of list;
-      visible : ('operation, 'literal) dec_of list;
+      hidden : ('operation, 'literal, 'label) dec_of list;
+      visible : ('operation, 'literal, 'label) dec_of list;
     }
 
 and datatype_declaration = {
@@ -144,23 +165,23 @@ and datatype_declaration = {
       (** every constructor, in declaration order (Constructor.index) *)
 }
 
-and ('operation, 'literal) val_binding_of = {
-  pattern : 'literal pat_of;
-  definition : ('operation, 'literal) exp_of;
+and ('operation, 'literal, 'label) val_binding_of = {
+  pattern : ('literal, 'label) pat_of;
+  definition : ('operation, 'literal, 'label) exp_of;
   generalized : Types.variable list;
       (** quantified in the type of every variable of the pattern; none
           when the value restriction applies *)
 }
 
-and ('operation, 'literal) function_binding_of = {
+and ('operation, 'literal, 'label) function_binding_of = {
   var : Value_var.t;
   function_ty : Types.t;
-  clauses : ('operation, 'literal) clause_of Ast.node list;
+  clauses : ('operation, 'literal, 'label) clause_of Ast.node list;
 }
 
-and ('operation, 'literal) clause_of = {
-  params : 'literal pat_of list;
-  clause_body : ('operation, 'literal) exp_of;
+and ('operation, 'literal, 'label) clause_of = {
+  params : ('literal, 'label) pat_of list;
+  clause_body : ('operation, 'literal, 'label) exp_of;
 }
 
 (** {1 The decided tree} every stage after typing reads. *)
@@ -174,25 +195,31 @@ type literal =
   | Char_value of Source_text.character
   | String_value of Source_text.t
 
-type pat = literal pat_of
+(** A field's position: the index, from 0, of its label among the labels
+    of its record type in Types' label order, which for a tuple type is
+    the component's index.  Values and the leaves of a record lie in this
+    order, so a field is found by its position, never by its label. *)
+type position = int
 
-type pat_desc = literal pat_desc_of
+type pat =(literal, position) pat_of
 
-type exp = (Primitive.t, literal) exp_of
+type pat_desc = (literal, position) pat_desc_of
 
-type exp_desc = (Primitive.t, literal) exp_desc_of
+type exp = (Primitive.t, literal, position) exp_of
 
-type rule = (Primitive.t, literal) rule_of
+type exp_desc = (Primitive.t, literal, position) exp_desc_of
 
-type dec = (Primitive.t, literal) dec_of
+type rule = (Primitive.t, literal, position) rule_of
 
-type dec_desc = (Primitive.t, literal) dec_desc_of
+type dec = (Primitive.t, literal, position) dec_of
 
-type val_binding = (Primitive.t, literal) val_binding_of
+type dec_desc = (Primitive.t, literal, position) dec_desc_of
 
-type function_binding = (Primitive.t, literal) function_binding_of
+type val_binding = (Primitive.t, literal, position) val_binding_of
 
-type clause = (Primitive.t, literal) clause_of
+type function_binding = (Primitive.t, literal, position) function_binding_of
+
+type clause = (Primitive.t, literal, position) clause_of
 
 (** Every top-level declaration (design 4) of the closed program, in the
     order build-time evaluation runs them (design 8, "Order"): the

@@ -48,4 +48,5 @@ item(id: :typing_resolves_once, title: "Typing leaves labels, literal values and
     to the guide.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "Every decision typing finishes at declaration close is in the typed tree: overloads at their type, literal values, and fields by position (Select, Record, Pat_record; record expressions in source order). Eval values are positional (no tuple labels, no per-label step charge), lowering finds fields by position and reads each primitive's operand type from its decided form (Primitive_lowering), and Decide binds children in source order (two-refused-literal tests). The second statement of the overload policy, Absolute at unsigned types and the unlocated Primitive.refused move to overload_policy_module.").
 }

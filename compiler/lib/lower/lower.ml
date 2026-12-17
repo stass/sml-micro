@@ -129,7 +129,7 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Tuple parts | Sequence parts | List parts -> each parts
   | Select { record; _ } -> each [ record ]
   | Record fields ->
-      each (List.map (fun (field : _ Ast.field) -> field.value) fields)
+      each (List.map (fun { Typed_tree.value; _ } -> value) fields)
   | Let { decs; body } ->
       List.iter (tally_dec tally) decs;
       each [ body ]
@@ -162,7 +162,7 @@ and tally_pat tally (pat : Typed_tree.pat) =
   | Pat_tuple parts | Pat_list parts -> List.iter (tally_pat tally) parts
   | Pat_record fields ->
       List.iter
-        (fun (field : _ Ast.field) -> tally_pat tally field.value)
+        (fun (field : (_, _) Typed_tree.field) -> tally_pat tally field.value)
         fields
 
 and tally_dec tally (dec : Typed_tree.dec) =
@@ -402,7 +402,7 @@ let nullary_constant cx span ty (con : Constructor.t) : Core_ir.constant =
 let rec atoms (value : Value.t) =
   match value with
   | Record fields ->
-      List.concat_map (fun (field : _ Ast.field) -> atoms field.value) fields
+      List.concat_map atoms (Iarray.to_list fields)
   | Integer _ | Float _ | Char _ | String _ | Constructed _
   | Function _ -> [ value ]
 
@@ -449,17 +449,13 @@ and value_constants state span nodes leaves atoms =
 
 (* Records and tuples *)
 
-(* The fields of a record or tuple type in the order of its leaves. *)
-let fields_of span ty =
+(* The types of the fields of a record or tuple type, by position
+   (Typed_tree.position), which is the order of its leaves. *)
+let field_types span ty =
   match Types.view ty with
   | Record fields ->
-      List.map
-        (fun (field : Types.field) -> (field.label, field.field_ty))
-        fields
-  | Tuple components ->
-      List.mapi
-        (fun index component -> (string_of_int (index + 1), component))
-        components
+      List.map (fun (field : Types.field) -> field.field_ty) fields
+  | Tuple components -> components
   | Variable _ | Constructed _ | Function _ ->
       Internal_error.at span "a field of a type with no fields"
 
@@ -482,13 +478,15 @@ let rec simple (pat : Typed_tree.pat) =
   | Pat_as { pat; _ } -> simple pat
   | Pat_tuple parts -> List.for_all simple parts
   | Pat_record fields ->
-      List.for_all (fun (field : _ Ast.field) -> simple field.value) fields
+      List.for_all (fun { Typed_tree.value; _ } -> simple value) fields
   | Pat_literal _ | Pat_con _ | Pat_list _ -> false
 
-let field_pattern fields label =
+(* The pattern a record pattern gives the field at [position], if any:
+   one with [...] leaves some out. *)
+let field_pattern fields position =
   List.find_map
-    (fun (field : _ Ast.field) ->
-      if field.label = label then Some field.value else None)
+    (fun ({ label; value } : (Typed_tree.position, _) Typed_tree.field) ->
+      if label = position then Some value else None)
     fields
 
 (* [simple pat] bound to [found], the operands of its leaves. *)
@@ -507,16 +505,17 @@ let rec bind_simple cx env (pat : Typed_tree.pat) found =
       in
       List.fold_left2 (bind_simple cx) env parts (split counts found)
   | Pat_record fields ->
-      let typed = fields_of pat.span pat.ty in
+      let types = field_types pat.span pat.ty in
       let counts =
-        List.map (fun (_, ty) -> List.length (leaves cx pat.span ty)) typed
+        List.map (fun ty -> List.length (leaves cx pat.span ty)) types
       in
-      List.fold_left2
-        (fun env (label, _) run ->
-          match field_pattern fields label with
+      List.fold_left
+        (fun env (position, run) ->
+          match field_pattern fields position with
           | Some field -> bind_simple cx env field run
           | None -> env)
-        env typed (split counts found)
+        env
+        (List.mapi (fun position run -> (position, run)) (split counts found))
   | Pat_literal _ | Pat_con _ | Pat_list _ ->
       Internal_error.at pat.span "a pattern that can fail bound without a match"
 
@@ -534,12 +533,13 @@ let rec pattern_vars cx (pat : Typed_tree.pat) =
   | Pat_wildcard -> named "_" pat.ty
   | Pat_tuple parts -> List.concat_map (pattern_vars cx) parts
   | Pat_record fields ->
-      List.concat_map
-        (fun (label, ty) ->
-          match field_pattern fields label with
-          | Some field -> pattern_vars cx field
-          | None -> named "_" ty)
-        (fields_of pat.span pat.ty)
+      List.concat
+        (List.mapi
+           (fun position ty ->
+             match field_pattern fields position with
+             | Some field -> pattern_vars cx field
+             | None -> named "_" ty)
+           (field_types pat.span pat.ty))
   | Pat_literal _ | Pat_con _ | Pat_list _ ->
       Internal_error.at pat.span "parameters for a pattern that can fail"
 
@@ -586,8 +586,8 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
   | Pat_record fields ->
       let patterns, env =
         List.fold_left
-          (fun (found, env) (label, ty) ->
-            match field_pattern fields label with
+          (fun (found, env) (position, ty) ->
+            match field_pattern fields position with
             | Some field ->
                 let patterns, env = lower_pat cx env field in
                 (found @ patterns, env)
@@ -597,7 +597,10 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
                       (fun _ -> Core_ir.Pat_wildcard)
                       (leaves cx pat.span ty),
                   env ))
-          ([], env) (fields_of pat.span pat.ty)
+          ([], env)
+          (List.mapi
+             (fun position ty -> (position, ty))
+             (field_types pat.span pat.ty))
       in
       (patterns, env)
   | Pat_list elements ->
@@ -630,12 +633,6 @@ and lower_pats cx env pats =
 
 let integer_constant integer value : Core_ir.operand =
   Constant (Integer { integer; value })
-
-let integer_at span (leaf : Core_type.leaf) =
-  match leaf with
-  | Integer integer -> integer
-  | Bool | Char | Datatype _ ->
-      Internal_error.at span "an integer primitive at another type"
 
 (* The least and the greatest value of [integer]. *)
 let integer_bounds integer =
@@ -695,22 +692,24 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
       Internal_error.at exp.span "a function value Mono refused"
   | Tuple parts -> List.concat (lower_each cx builder parts)
   | Record fields ->
+      (* Lowered in source order, the order of evaluation, then laid out
+         by position: each position is one field's (Decide). *)
       let lowered =
         List.combine
-          (List.map (fun (field : _ Ast.field) -> field.label) fields)
+          (List.map (fun { Typed_tree.label; _ } -> label) fields)
           (lower_each cx builder
-             (List.map (fun (field : _ Ast.field) -> field.value) fields))
+             (List.map (fun { Typed_tree.value; _ } -> value) fields))
       in
-      List.concat_map
-        (fun (label, _) -> List.assoc label lowered)
-        (fields_of exp.span exp.ty)
-  | Select { label; record } ->
+      List.concat_map snd
+        (List.sort (fun (a, _) (b, _) -> Int.compare a b) lowered)
+  | Select { label = position; record } ->
       let found = lower_exp cx builder record in
-      let typed = fields_of record.span record.ty in
       let counts =
-        List.map (fun (_, ty) -> List.length (leaves cx record.span ty)) typed
+        List.map
+          (fun ty -> List.length (leaves cx record.span ty))
+          (field_types record.span record.ty)
       in
-      List.assoc label (List.combine (List.map fst typed) (split counts found))
+      List.nth (split counts found) position
   | Sequence parts -> (
       match List.rev (lower_each cx builder parts) with
       | last :: _ -> last
@@ -843,27 +842,29 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       Internal_error.at head.span "a function value Mono refused"
 
 (* A primitive applied: its operand, then the computations
-   Primitive_lowering states for it, at the leaf types of the operand and
-   of [result]. *)
+   Primitive_lowering states for it, at the operand type typing decided;
+   the operand's leaves only give an enumerated type's instance. *)
 and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
     (primitive : Primitive.t) (arg : Typed_tree.exp) =
   let found = lower_exp cx builder arg in
   let compute builder computation =
     define cx builder name exp.span result computation
   in
-  match
-    (Primitive_lowering.form primitive, leaves cx arg.span arg.ty, found)
-  with
-  (* Equality on unit: every value is equal, after the operands ran. *)
-  | Operation operation, [], [] ->
-      [ Constant (Bool (operation = Equality Equal_to)) ]
-  | Operation operation, [ at; _ ], [ left; right ] ->
+  match (Primitive_lowering.form primitive, found) with
+  | Operation { operation; at }, [ left; right ] ->
       compute builder (Operation { operation; at; left; right })
-  | Integer_operation operation, [ at; _ ], [ left; right ] ->
-      let at = integer_at exp.span at in
+  | Enumerated_equality equality, found -> (
+      match (leaves cx arg.span arg.ty, found) with
+      (* Equality on unit: every value is equal, after the operands ran. *)
+      | [], [] -> [ Constant (Bool (equality = Equal_to)) ]
+      | [ at; _ ], [ left; right ] ->
+          compute builder
+            (Operation { operation = Equality equality; at; left; right })
+      | _, _ -> Internal_error.at exp.span "an enumerated pair of another shape")
+  | Integer_operation { operation; at }, [ left; right ] ->
       compute builder (Integer_operation { operation; at; left; right })
-  | Negate at, [ _ ], [ x ] -> compute builder (negation at x)
-  | Absolute at, [ _ ], [ x ] ->
+  | Negate at, [ x ] -> compute builder (negation at x)
+  | Absolute at, [ x ] ->
       let negative =
         define cx builder "negative" exp.span [ Bool ]
           (Operation
@@ -883,8 +884,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
                  ~on_true:(fun builder -> compute builder (negation at x))
                  ~on_false:(fun _ -> [ x ]);
            })
-  | Complement, [ at ], [ x ] ->
-      let at = integer_at exp.span at in
+  | Complement at, [ x ] ->
       compute builder
         (Integer_operation
            {
@@ -893,20 +893,15 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
              left = x;
              right = integer_constant at (every_bit at);
            })
-  | Convert misfit, [ from ], [ operand ] -> (
-      match result with
-      | [ into ] -> compute builder (Convert { from; into; misfit; operand })
-      | [] | _ :: _ :: _ ->
-          Internal_error.at exp.span "a conversion to other than one leaf")
-  | Convert_option into, [ from ], [ x ] ->
-      lower_convert_option ~name cx builder exp result
-        ~from:(integer_at exp.span from) ~into x
-  | Fault fault, _, _ -> compute builder (Fault fault)
-  | Float_primitive, _, _ ->
+  | Convert { from; into; misfit }, [ operand ] ->
+      compute builder (Convert { from; into; misfit; operand })
+  | Convert_option { from; into }, [ x ] ->
+      lower_convert_option ~name cx builder exp result ~from ~into x
+  | Fault fault, _ -> compute builder (Fault fault)
+  | Float_primitive, _ ->
       Internal_error.at exp.span "a float primitive Mono refused"
-  | ( ( Operation _ | Integer_operation _ | Negate _ | Absolute _ | Complement
-      | Convert _ | Convert_option _ ),
-      _,
+  | ( ( Operation _ | Integer_operation _ | Negate _ | Absolute _
+      | Complement _ | Convert _ | Convert_option _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 
