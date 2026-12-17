@@ -84,7 +84,8 @@
  * A process.  What it started with: its code, a copy of the caller's
  * admitted code in code_storage; its stack; its test byte object (owner 0
  * when it has none).  Its saved state: the PC, the status, the payload of
- * its end (the value of a HALT, the fault of a step that could not commit)
+ * its end (the value of a HALT, the count of a RET that ended it, the fault
+ * of a step that could not commit)
  * and the region state, which is the current bump offset and ceiling and
  * the marks in use, marks[0] the outermost and marks[depth - 1] the
  * innermost.  The words of the frame are the stack's.
@@ -100,7 +101,7 @@ struct smlm_process {
 	uint32_t		 depth;
 	smlm_code_units_t	 pc;
 	smlm_isa_status_t	 status;
-	uint32_t		 value;		/* when halted */
+	uint32_t		 value;		/* halted: slot A; returned: B */
 	smlm_isa_fault_t	 fault;		/* when faulted */
 };
 
@@ -179,8 +180,7 @@ typedef smlm_step_next_t smlm_meaning_t(smlm_hot_t *r,
     const smlm_operands_t *o, uint32_t end);
 
 static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
-    smlm_isa_opcode_t op);
-static inline uint32_t cost(smlm_isa_opcode_t op);
+    smlm_isa_opcode_t op, const smlm_operands_t *o);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
@@ -252,11 +252,10 @@ check_point(smlm_hot_t *r)
  * unoptimized build (-O0, the sanitizer build) calls it out of line, with
  * the same answers.
  *
- * Paid by itself, the step first charges the price of op and does nothing
- * else if it does not fit; paid by its run, it charges nothing.  The price
- * is op's fixed price from the table, the only pricing spec/isa has (the
- * static assertion below fails the build when another is added, so that
- * step() learns to keep such a price out of its fixed charge).  Then the
+ * Paid by itself, the step first charges its price and does nothing else
+ * if it does not fit; paid by its run, it charges nothing.  The price is
+ * the one price function's, smlm_price() of op and the operands (every
+ * pricing kind of spec/isa is fixed; admission.h asserts it).  Then the
  * meaning commits, yields or ends the process.
  *
  * A plain step that commits goes on to the next instruction, and this is
@@ -265,17 +264,13 @@ check_point(smlm_hot_t *r)
  * it anywhere else, and the step stays in the same run.  A step that is not
  * plain has moved the PC itself, and the dispatch goes on to a check point.
  */
-static_assert(SMLM_ISA_PRICING_COUNT == 1,
-    "step() charges every opcode its table price; a pricing kind set by "
-    "the operands or the state needs a charge of its own");
-
 [[gnu::always_inline]] static inline smlm_step_next_t
 step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
     smlm_hot_t *r, const smlm_operands_t *o)
 {
 	smlm_step_next_t next;
 
-	if (!charge(payment, r, op))
+	if (!charge(payment, r, op, o))
 		return (SMLM_STEP_OUT_OF_FUEL);
 	next = meaning(r, o, past(op, o));
 	if (next != SMLM_STEP_GO_ON)
@@ -295,18 +290,19 @@ step(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_meaning_t *meaning,
  * The per-step path meets no check point, so there a step that is not
  * plain goes on like any other.  A step that ends the process inside a
  * paid run, which only a fault can do before the run's end, leaves the PC
- * at itself: it has run, so the advance there less its price is what the
- * run holds for its steps not run, and that goes back to the fuel left.
- * At the run's last step that is zero.
+ * at itself: it has run, so the advance there less its price, by the one
+ * price function, is what the run holds for its steps not run, and that
+ * goes back to the fuel left.  At the run's last step that is zero, so a
+ * RET that ends the process gives nothing back.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-after(smlm_payment_t payment, smlm_isa_opcode_t op, smlm_step_next_t next,
-    smlm_hot_t *r)
+after(smlm_payment_t payment, smlm_isa_opcode_t op, const smlm_operands_t *o,
+    smlm_step_next_t next, smlm_hot_t *r)
 {
 	if (next == SMLM_STEP_CHECK_POINT && payment == SMLM_PER_STEP)
 		return (SMLM_STEP_GO_ON);
 	if (next == SMLM_STEP_ENDED && payment == SMLM_PAID_RUN)
-		r->left += r->advances[r->pc] - cost(op);
+		r->left += r->advances[r->pc] - smlm_price(op, o->b);
 	return (next);
 }
 
@@ -384,6 +380,29 @@ meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
 {
 	r->pc = end;
 	return (SMLM_STEP_YIELDED);
+}
+
+/*
+ * RET A,B (design section 9, "Call and return"): the B words from slot A
+ * move to slot 0 upward, in ascending order, which reads every source
+ * before it writes it because the destination lies below the source.  A
+ * function whose result is already in slot 0 moves nothing.  No instruction
+ * of the table makes a frame, so every RET is in the entry frame and ends
+ * the process with the result returned: its words are the first B words of
+ * the stack, and the PC stays at the RET.  Admission keeps the B slots from
+ * A in the frame and B at most MAXSTEP less RET's cost.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t i;
+
+	if (o->a != 0)
+		for (i = 0; i < o->b; i++)
+			r->slots[i] = r->slots[o->a + i];
+	r->process->status = SMLM_ISA_STATUS_RETURNED;
+	r->process->value = o->b;
+	return (SMLM_STEP_ENDED);
 }
 
 /*
@@ -1130,20 +1149,21 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
- * Charges the cost of op, a constant where op is one, and returns true if
- * it fits the fuel left; otherwise returns false with the cost as the fuel
- * needed and charges nothing.  A step of a paid run is charged nothing
- * here: its run's advance paid for it.
+ * Charges the price of the step of op whose operands are *o (smlm_price()),
+ * and returns true if it fits the fuel left; otherwise returns false with
+ * the price as the fuel needed and charges nothing.  A step of a paid run
+ * is charged nothing here: its run's advance paid for it.
  */
 [[gnu::always_inline]] static inline bool
-charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op)
+charge(smlm_payment_t payment, smlm_hot_t *r, smlm_isa_opcode_t op,
+    const smlm_operands_t *o)
 {
 	uint32_t need;
 
 	if (payment == SMLM_PAID_RUN)
 		return (true);
 	count_check(r);
-	need = cost(op);
+	need = smlm_price(op, o->b);
 	if (need > r->left) {
 		r->need = need;
 		return (false);
@@ -1202,16 +1222,6 @@ fault(smlm_hot_t *r, smlm_isa_fault_t f)
  * calls them with the opcode its strategy passed, a constant, so they fold
  * to constants of the step.
  */
-
-/* The fuel a step of op costs: from 1 to MAXSTEP (spec/isa). */
-static inline uint32_t
-cost(smlm_isa_opcode_t op)
-{
-	smlm_isa_opcode_info_t info = { .cost = 0 };
-
-	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	return ((uint32_t)info.cost);
-}
 
 /* The length of an instruction of op in code units, without a prefix. */
 static inline uint32_t

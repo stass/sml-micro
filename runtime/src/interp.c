@@ -172,7 +172,7 @@ switch_steps(smlm_payment_t payment, smlm_hot_t *r)
 
 	do {
 		op = decode(r->code, r->pc, &o);
-		next = after(payment, op, switch_step(payment, op, r, &o), r);
+		next = after(payment, op, &o, switch_step(payment, op, r, &o), r);
 	} while (next == SMLM_STEP_GO_ON);
 	return (next);
 }
@@ -228,7 +228,7 @@ switch_call(smlm_hot_t *home)
  */
 #define	GOTO_STEP(table, payment, opcode, name)				\
 table##_##name:								\
-	next = after(payment, opcode,					\
+	next = after(payment, opcode, &o,				\
 	    step(payment, opcode, meaning_##name, &h, &o), &h);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		GOTO_NEXT(table);					\
@@ -389,7 +389,7 @@ table##_##name(TAIL_PARAMS)						\
 									\
 	r = tail_hot(home, code, slots, pc, left);			\
 	(void)decode(code, pc, &o);					\
-	next = after(payment, opcode,					\
+	next = after(payment, opcode, &o,				\
 	    step(payment, opcode, meaning_##name, &r, &o), &r);		\
 	if (next == SMLM_STEP_GO_ON)					\
 		TAIL_NEXT(table);					\
@@ -602,19 +602,36 @@ cleared(smlm_process_storage_t *storage)
 	return ((smlm_process_t *)(void *)storage);
 }
 
-/* The result of an ended process, which every call on it returns. */
+/*
+ * The result of an ended process, which every call on it returns.  The
+ * switch names every status and has no default, so a status added to
+ * spec/isa fails the build here (-Wswitch-enum) until it has its result.
+ */
 static smlm_call_t
 ended(const smlm_process_t *process, smlm_fuel_t left)
 {
-	if (process->status == SMLM_ISA_STATUS_HALTED)
+	switch (process->status) {
+	case SMLM_ISA_STATUS_HALTED:
 		return ((smlm_call_t){
 			.result = SMLM_ISA_RESULT_HALTED,
 			.value = process->value,
 			.left = left,
 		});
-	return ((smlm_call_t){
-		.result = SMLM_ISA_RESULT_FAULTED,
-		.fault = process->fault,
-		.left = left,
-	});
+	case SMLM_ISA_STATUS_RETURNED:
+		return ((smlm_call_t){
+			.result = SMLM_ISA_RESULT_RETURNED,
+			.words = process->value,
+			.left = left,
+		});
+	case SMLM_ISA_STATUS_FAULTED:
+		return ((smlm_call_t){
+			.result = SMLM_ISA_RESULT_FAULTED,
+			.fault = process->fault,
+			.left = left,
+		});
+	case SMLM_ISA_STATUS_READY:
+		break;
+	}
+	/* Not reached: interpret() calls this only for a process that ended. */
+	__builtin_trap();
 }

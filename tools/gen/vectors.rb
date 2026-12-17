@@ -35,7 +35,8 @@ module Gen
     # One process: name, the name of its program's vector, its entry
     # function and scratch size, its test byte object (owner 0 and no bytes
     # when it has none), every point of its run in order of fuel spent (the
-    # first is its start), the payload of its end (the halt value, or the
+    # first is its start), the payload of its end (the halt value, the
+    # count of words returned, or the
     # fault as a C name; nil when it does not end that way) and its runs.
     Process = Data.define(:name, :program, :entry, :scratch, :owner, :bytes, :points,
                           :value, :fault, :runs)
@@ -68,11 +69,12 @@ module Gen
       object = model.rows(:object, proc:).first
       bytes = model.rows(:object_byte, proc:).sort_by(&:index).map(&:value)
       points = model.rows(:point, proc:).map(&:spent).sort.map { point(model, proc, _1) }
-      halt = model.rows(:halt_value, proc:).first
+      payload = model.rows(:halt_value, proc:).first&.value ||
+                model.rows(:returned_count, proc:).first&.count
       fault = model.rows(:fault_name, proc:).first
       Process.new(name: "isa/#{file}/#{proc}", program: "isa/#{file}/#{row.prog}",
                   entry: row.entry, scratch: row.scratch, owner: object ? object.owner : 0,
-                  bytes:, points:, value: halt&.value,
+                  bytes:, points:, value: payload,
                   fault: fault && c_name("smlm_isa_fault", fault.fault),
                   runs: runs(model, proc))
     end
@@ -355,8 +357,8 @@ module Gen
          * and no bytes when it has none), every point of its run in order of
          * fuel spent (the first is its start), its runs under every
          * schedule, its entry function and its scratch size, and the payload
-         * of its end: the value of its HALT, or its fault (0 when it does
-         * not end that way).
+         * of its end: the value of its HALT or the count of words its RET
+         * returned, or its fault (0 when it does not end that way).
          */
         typedef struct smlm_process_vector smlm_process_vector_t;
 

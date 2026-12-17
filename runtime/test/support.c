@@ -81,7 +81,8 @@ bool
 smlm_is_end(smlm_isa_result_t result)
 {
 	return (result == SMLM_ISA_RESULT_HALTED ||
-	    result == SMLM_ISA_RESULT_FAULTED);
+	    result == SMLM_ISA_RESULT_FAULTED ||
+	    result == SMLM_ISA_RESULT_RETURNED);
 }
 
 bool
@@ -91,6 +92,8 @@ smlm_same_end(const smlm_call_t *a, const smlm_call_t *b)
 		return (false);
 	if (a->result == SMLM_ISA_RESULT_HALTED)
 		return (a->value == b->value);
+	if (a->result == SMLM_ISA_RESULT_RETURNED)
+		return (a->words == b->words);
 	return (a->result == SMLM_ISA_RESULT_FAULTED && a->fault == b->fault);
 }
 
@@ -106,6 +109,8 @@ smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b)
 		return (a->value == b->value);
 	case SMLM_ISA_RESULT_FAULTED:
 		return (a->fault == b->fault);
+	case SMLM_ISA_RESULT_RETURNED:
+		return (a->words == b->words);
 	case SMLM_ISA_RESULT_YIELDED:
 		return (true);
 	}

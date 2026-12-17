@@ -64,8 +64,13 @@ let span role =
 
 let is_immediate role = (Isa.operand_info role).immediate
 
-(* A field whose role reads, writes and carries nothing must be zero. *)
-let unused role = span role = 0 && not (is_immediate role)
+(* A counted operand names the B slots from A that a return or a tail call
+   moves; it names none when B is 0. *)
+let is_counted role = (Isa.operand_info role).counted
+
+(* A field whose role reads, writes, counts and carries nothing must be
+   zero. *)
+let unused role = span role = 0 && not (is_immediate role) && not (is_counted role)
 
 let has_unit (trailing : Isa.trailing) = (Isa.trailing_info trailing).unit
 
@@ -81,7 +86,9 @@ let operands opcode =
   let info = Isa.opcode_info opcode in
   if is_immediate info.a then
     invalid_arg "Instruction.operands: spec/isa gives A an immediate";
-  let slot role operand = if span role > 0 then [ operand ] else [] in
+  let slot role operand =
+    if span role > 0 || is_counted role then [ operand ] else []
+  in
   slot info.a Slot_a
   @ (if is_immediate info.b then [ Immediate ] else slot info.b Slot_b)
   @ trailing_operand info.trailing
@@ -117,7 +124,11 @@ let make opcode value =
   | Some (operand, _) -> Error operand
   | None ->
     let unused = { opcode; a = 0; b = 0; imm = 0 } in
-    Ok (List.fold_left with_operand unused given)
+    let t = List.fold_left with_operand unused given in
+    (* A counted A names no slot when its count is 0, so it is 0 then. *)
+    if is_counted (Isa.opcode_info opcode).a && t.b = 0 && t.a <> 0 then
+      Error Slot_a
+    else Ok t
 
 let needs_prefix t =
   t.a > field_max A || t.b > field_max B
@@ -189,7 +200,10 @@ let decode_at units ~pc =
   if prefixed && redundant first then raise (Refused Redundant_prefix);
   let a = operand_of ~prefix ~word A in
   let b = operand_of ~prefix ~word B in
-  if (unused info.a && a <> 0) || (unused info.b && b <> 0) then
+  let names_no_slot role v =
+    (unused role || (is_counted role && b = 0)) && v <> 0
+  in
+  if names_no_slot info.a a || names_no_slot info.b b then
     raise (Refused Unused_field_nonzero);
   let imm = read_imm units info.trailing ~at:(at + 1) in
   { instruction = { opcode; a; b; imm }; length }

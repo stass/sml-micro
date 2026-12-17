@@ -227,9 +227,10 @@ bool		smlm_code_function(const smlm_code_t *code,
  * Whether a step of op is plain (design section 9, "Runs and advances"):
  * its price is fixed, it goes on to the next instruction unless it faults,
  * it takes no intake and it is no collection point.  Every row of the
- * generated table states each of these facts, and only a price the table
- * states (SMLM_ISA_PRICING_TABLE) counts as fixed, so a kind of price added
- * later is not plain until this function learns it.  A run is the plain
+ * generated table states each of these facts.  Every pricing kind of the
+ * table is fixed (smlm_price() below), whose assertion stops the build when
+ * a kind is added, so that this function, smlm_price() and admission's
+ * derive_advances() learn whether a step of it is fixed.  A run is the plain
  * steps from an instruction start up to and including the first step that
  * is not plain, when that step's price is fixed.  Admission derives the
  * advances from this and the interpreter ends a paid run by it, so the two
@@ -242,9 +243,36 @@ smlm_plain(smlm_isa_opcode_t op)
 	smlm_isa_opcode_info_t info = { .flow = SMLM_ISA_FLOW_END };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
-	return (info.pricing == SMLM_ISA_PRICING_TABLE &&
-	    info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
+	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
 	    !info.collection_point);
+}
+
+/*
+ * The price of a step of op whose B field is b (design section 9,
+ * "Prices"): the row's cost, plus b for the kind that includes a count.
+ * This is the one price function: admission sums it into the advances, the
+ * per-step path charges it and a fault inside a paid run gives back the
+ * advance less it, so no two of them can price a step differently.  Every
+ * kind of spec/isa is fixed, the opcode and the operands giving the price;
+ * the assertion fails the build when a kind is added, so that this
+ * function and smlm_plain() learn whether it is.  Admission keeps a count
+ * at most MAXSTEP less the cost, so the price is at most MAXSTEP.  Called
+ * with a constant op, it folds to the cost or to the cost plus b.
+ */
+static_assert(SMLM_ISA_PRICING_COUNT == 2,
+    "smlm_price(), smlm_plain() and derive_advances() know the fixed "
+    "kinds table and table_plus_count only; a kind the state sets "
+    "belongs to no run");
+
+static inline uint32_t
+smlm_price(smlm_isa_opcode_t op, uint32_t b)
+{
+	smlm_isa_opcode_info_t info = { .cost = 0 };
+
+	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
+	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
+		return ((uint32_t)info.cost + b);
+	return ((uint32_t)info.cost);
 }
 
 #endif

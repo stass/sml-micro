@@ -114,13 +114,13 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x1F, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x1F, 0x22, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF },
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
-    assert_equal [:table], m.rows(:opcode).map(&:pricing).uniq
+    assert_equal ["RET"], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [*0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -140,10 +140,10 @@ class TestIsa < Minitest::Test
   # each trailing kind adds, and the roles and range of two rows.
   def test_operands
     m = model
-    assert_equal({ none: [0, 0, 0], read: [1, 0, 0], write: [0, 1, 0], update: [1, 1, 0],
-                   view: [3, 0, 0], immediate: [0, 0, 1], read_pair: [2, 0, 0], update_pair: [2, 2, 0],
-                   compare_pair: [2, 1, 0] },
-                 m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate]] })
+    assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
+                   view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
+                   update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], moved: [0, 0, 0, 1] },
+                 m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
@@ -153,11 +153,18 @@ class TestIsa < Minitest::Test
                     MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
-    # extensions from 1 to 31 bits, fits to 0 bits and up to below the width.
+    # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
+    # and RET's count up to MAXSTEP less its cost of 3, derived.
+    immediates = m.rows(:opcode, b: :immediate).map(&:mnemonic)
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "SHL64" => [0, 63],
-                   "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63] },
-                 m.rows(:opcode, b: :immediate).to_h { [_1.mnemonic, [_1.low, _1.high]] })
+                   "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
+                   "RET" => [0, 13] },
+                 m.rows(:range).select { immediates.include?(_1.mnemonic) }
+                  .to_h { [_1.mnemonic, [_1.low, _1.high]] })
+    ret = m.fetch(:opcode, mnemonic: "RET")
+    assert_equal [:none, :moved, :immediate, 3, :table_plus_count, 0],
+                 [ret.trailing, ret.a, ret.b, ret.cost, ret.pricing, ret.high]
     # A fit reads A and writes nothing.
     assert_equal [[:read, :immediate]] * 2, %w[FITS FITU].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.a, _1.b] }
     # The second forms: pairs, a count in one slot, a comparison writing the
@@ -169,11 +176,12 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
   end
 
-  # Only JMP and HALT cannot fall through; only HALT and YIELD end a call.
+  # Only JMP, HALT and RET cannot fall through; only HALT and YIELD end a
+  # call whatever the frame.
   def test_flows
     m = model
     flow = ->(op) { m.fetch(:flow, name: op.flow) }
-    assert_equal %w[HALT JMP], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
+    assert_equal %w[HALT JMP RET], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
     assert_equal %w[HALT YIELD], m.rows(:opcode).reject { flow.(_1).continues == 1 }.map(&:mnemonic).sort
   end
 
@@ -199,8 +207,9 @@ class TestIsa < Minitest::Test
                   [:test_only_in_app, 1], [:branch_target_not_start, 2], [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[bounds divide_by_zero overflow region_limit], m.rows(:fault).map(&:name).sort
-    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0 }, m.rows(:result).to_h { [_1.name, _1.ready] })
-    assert_equal({ ready: 1, halted: 0, faulted: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
+    assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0 },
+                 m.rows(:result).to_h { [_1.name, _1.ready] })
+    assert_equal({ ready: 1, halted: 0, faulted: 0, returned: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
   end
 
   # A rule or constraint that names a member of a closed domain the
@@ -210,7 +219,7 @@ class TestIsa < Minitest::Test
     { 'mnemonic: "LI", a: a, imm: imm)' => 'mnemonic: "LII", a: a, imm: imm)',
       "opcode(mnemonic: name, flow: :jump)" => "opcode(mnemonic: name, flow: :jmp)",
       "opcode(number: op, trailing: :s)." => "opcode(number: op, trailing: :sign).",
-      "operand(name: r, reads: 0, writes: 0, immediate: 0)." => "operand(name: :unusd, reads: 0, writes: 0, immediate: 0).",
+      "operand(name: r, reads: 0, writes: 0, immediate: 0, counted: 0)." => "operand(name: :unusd, reads: 0, writes: 0, immediate: 0, counted: 0).",
       "program(id: p, role: :app)" => "program(id: p, role: :application)",
       "family: :poll_profile)" => "family: :poll)",
       "reason: :runs_off_end) if" => "reason: :runs_of_end) if",
@@ -448,6 +457,78 @@ class TestIsa < Minitest::Test
     assert_equal [[1, 0x8000], [1, 0]], [3, 4].map { slots(m, :immediates, _1) }
     assert_equal [5, 6, :halted], ending(m, :immediates)
     assert_equal 1, m.fetch(:halt_value, proc: :immediates).value
+  end
+
+  # ---- design 9 "Call and return": RET in the entry frame ------------------
+
+  # Each RET moves its words to slot 0 upward, reading every source first,
+  # and ends the process with the count returned; its price is 3 plus B,
+  # also for a word already in place. Functions 0 to 3 of ret start at PCs
+  # 0, 7, 8 and 11.
+  def test_ret
+    m = model("ret")
+    assert_equal [5, 6, 7, 7], last_slots(m, :ret_three)[0, 4]
+    assert_equal [9, 6, :returned], ending(m, :ret_three)
+    assert_equal [3, 7, :returned], ending(m, :ret_none)
+    assert_equal [5, 10, :returned], ending(m, :ret_in_place)
+    assert_equal [4] + [0] * 15, last_slots(m, :ret_in_place)
+    assert_equal [17, 14, :returned], ending(m, :ret_thirteen)
+    assert_equal [1] + [0] * 15 + [1] + [0] * 15, last_slots(m, :ret_thirteen)
+    assert_equal({ ret_three: 3, ret_none: 0, ret_in_place: 1, ret_thirteen: 13 },
+                 m.rows(:returned_count).to_h { [_1.proc, _1.count] })
+    # A RET of thirteen words needs MAXSTEP: a quantum of 15 runs the LI and
+    # stops out of fuel needing 16; a quantum of 16 runs it.
+    assert_equal [[:out_of_fuel, 14, 16, 1], [:out_of_fuel, 15, 16, 1]], calls(m, :ret_thirteen, "u15")[0, 2]
+    assert_equal [[:out_of_fuel, 15, 16, 1], [:returned, 0, 0, 17]], calls(m, :ret_thirteen, "u16")[0, 2]
+    assert_equal [[:returned, 47, 0, 17]], calls(m, :ret_thirteen, "whole")
+  end
+
+  # The counts and spans of RET (design 9 "Operands and prices"): a count
+  # above its top is refused before a span is derived from it, under WIDE
+  # too; a span past the frame; an A that names no slot.
+  def test_ret_refusals
+    assert_refused(sample(:ret_count_14), :ret, [[2, 1, 10, :immediate_out_of_range]],
+                   [2, 10, :immediate_out_of_range])
+    assert_refused(sample(:ret_count_16_wide), :ret, [[3, 1, 14, :immediate_out_of_range]],
+                   [3, 14, :immediate_out_of_range])
+    assert_refused(sample(:ret_span_past_frame), :ret, [[2, 1, 10, :slot_out_of_frame]],
+                   [2, 10, :slot_out_of_frame])
+    assert_refused(sample(:ret_a_without_count), :ret, [[1, 1, 7, :unused_field_nonzero]],
+                   [1, 7, :unused_field_nonzero])
+  end
+
+# The rules on a counted operand, each fired by a RET row broken in one
+  # column: priced by the table alone, its A not counted, its B not an
+  # immediate, its B counted, a top stated for its count.
+  def test_count_rules
+    ret = 'opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count,'
+    broken = ->(old, new) { findings(db(rules: patched(ret => ret.sub(old, new)))) }
+    assert_equal [[:violation, :count_without_its_price, { n: 0x22, r: :moved, k: :table }]],
+                 broken.("pricing: :table_plus_count", "pricing: :table")
+    assert_equal [[:violation, :price_without_its_count, { n: 0x22, r: :update }]],
+                 broken.("a: :moved", "a: :update")
+    assert_equal [[:violation, :count_not_in_b, { n: 0x22, r: :moved, rb: :read }]],
+                 broken.("b: :immediate", "b: :read")
+    assert_equal [[:violation, :count_top_stated, { n: 0x22, h: 13 }]], broken.("high: 0", "high: 13")
+    assert_equal [[:violation, :count_not_in_b, { n: 0x22, r: :moved, rb: :moved }],
+                  [:violation, :counted_in_b, { n: 0x22, r: :moved }]],
+                 broken.("b: :immediate", "b: :moved").sort_by { _1[1] }
+  end
+  
+  # Seeded failures. A RET that costs 4 plus its count moves at most 12
+  # words: the move limit refuses the profile. A price without its count:
+  # the thirteen-word RET runs in the first quantum of 4. A slot rule that
+  # judges a span from a count above its top: the refusal of RET r15,14 also
+  # names slot_out_of_frame.
+  def test_ret_variants
+    rules = patched("cost: 3, pricing: :table_plus_count" => "cost: 4, pricing: :table_plus_count")
+    assert_equal [[:violation, :moves_below_call_words, { n: 0x22, c: 4, m: 16, w: 13 }]],
+                 findings(db(rules:))
+    rules = patched("cost: c + b) if" => "cost: c) if")
+    assert_equal [[:returned, 0, 0, 4]], calls(db("ret", rules:).check!, :ret_thirteen, "u4")[0, 1]
+    rules = patched("  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),\n  n >= lo, n <= hi,\n  n > 0," => "  n > 0,")
+    m = IsaSamples.sample(:ret_count_14, rules:).first.check!
+    assert_equal [[2, 1, 10, :immediate_out_of_range], [2, 1, 10, :slot_out_of_frame]], refusals(m, :ret)
   end
 
   # ---- design 9 "Integers": vectors ----------------------------------------

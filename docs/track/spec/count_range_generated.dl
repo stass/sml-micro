@@ -1,0 +1,14 @@
+item(id: :count_range_generated, title: "Generate the derived top of a count's range instead of recomputing it", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    spec/isa derives the top of the count that a price includes (`range`: MAXSTEP less the
+    row's cost, the row stating 0), but the generators emit only the `opcode` row, so the
+    runtime recomputes it in admission.c immediate_high() and the test oracles in instr.c
+    field_fits() and test_schedules.c draw_field(); the price cost + B is likewise restated
+    in test_admission.c price(), test_schedules.c pending_cost() and fuzz_admission.c beside
+    smlm_price(). Any reader of the generated `high` (C, or OCaml Isa.opcode_info) sees 0..0
+    for RET. Fix: emit `range` (or a derived high) from tools/gen so that admission and the
+    oracles read one generated value. Deep review of M4.2 part 1 (RET), finding M2.
+    """).
+}

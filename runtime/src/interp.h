@@ -134,6 +134,13 @@ struct smlm_call {
 		uint32_t		 value;
 		/* result SMLM_ISA_RESULT_FAULTED */
 		smlm_isa_fault_t	 fault;
+		/*
+		 * result SMLM_ISA_RESULT_RETURNED: the count of words that
+		 * the RET of the entry frame returned, the first words of the
+		 * process's stack, which stay as they are until the caller
+		 * discards the process (design section 9, "Call and return")
+		 */
+		uint32_t		 words;
 	};
 	smlm_fuel_t		 left;
 };

@@ -523,6 +523,9 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 	case SMLM_ISA_RESULT_FAULTED:
 		want = SMLM_ISA_STATUS_FAULTED;
 		break;
+	case SMLM_ISA_RESULT_RETURNED:
+		want = SMLM_ISA_STATUS_RETURNED;
+		break;
 	case SMLM_ISA_RESULT_OUT_OF_FUEL:
 	case SMLM_ISA_RESULT_YIELDED:
 		want = SMLM_ISA_STATUS_READY;
@@ -543,8 +546,10 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 	require(call->needed.raw > call->left.raw,
 	    "out of fuel with the pending step's cost in the fuel left");
 	require(smlm_test_instr_at(code, pc, &instr) &&
-	    (int64_t)call->needed.raw == instr.opcode.cost,
-	    "out of fuel names other than the pending step's cost");
+	    call->needed.raw == (uint32_t)instr.opcode.cost +
+	    (instr.opcode.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT ?
+	    instr.b : 0),
+	    "out of fuel names other than the pending step's price");
 }
 
 /*

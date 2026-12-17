@@ -1,0 +1,31 @@
+# 9 "Call and return": RET A,B in the entry frame moves B words from slot A
+# to slot 0 upward and ends the process with the result returned. Its price
+# is 3 plus B, wherever A lies.
+# Function 0: three words from slot 1 move down by one, overlapping (price 6).
+# Function 1: a RET of no word (price 3). Function 2: one word already in
+# place still pays for it (price 4). Function 3: thirteen words from slot 16,
+# under WIDE, the most a move reaches (price 16, MAXSTEP).
+program(id: :ret, role: :test) {
+  function(id: 0, last_slot: 31) {
+    code(at: 0, value: 0x0110). code(at: 1, value: 5).        # LI r1,5
+    code(at: 2, value: 0x0120). code(at: 3, value: 6).        # LI r2,6
+    code(at: 4, value: 0x0130). code(at: 5, value: 7).        # LI r3,7
+    code(at: 6, value: 0x2213).                               # RET r1,3
+  }
+  function(id: 1, last_slot: 0) {
+    code(at: 0, value: 0x2200).                               # RET 0,0
+  }
+  function(id: 2, last_slot: 15) {
+    code(at: 0, value: 0x0100). code(at: 1, value: 4).        # LI r0,4
+    code(at: 2, value: 0x2201).                               # RET r0,1
+  }
+  function(id: 3, last_slot: 31) {
+    code(at: 0, value: 0xFF10). code(at: 1, value: 0x0100).   # LI r16,1
+    code(at: 2, value: 1).
+    code(at: 3, value: 0xFF10). code(at: 4, value: 0x220D).   # RET r16,13
+  }
+}
+process(id: :ret_three, prog: :ret, entry: 0, scratch: 0).
+process(id: :ret_none, prog: :ret, entry: 1, scratch: 0).
+process(id: :ret_in_place, prog: :ret, entry: 2, scratch: 0).
+process(id: :ret_thirteen, prog: :ret, entry: 3, scratch: 0).

@@ -394,7 +394,10 @@ M0 in progress (repo + skeletons). Today:
   `smlm_advance_t[smlm_admission_advance_count()]` (NULL = off switch),
   `derive_advances()` fills it once every function passed (backward running sum,
   zero = not kept), `smlm_code_advances()` for the interpreter,
-  `smlm_plain()` (admission.h) = the one plainness rule both use, entry
+  `smlm_plain()` (admission.h) = the one plainness rule both use,
+  `smlm_price(op, b)` (admission.h) = the one price function (cost, + B
+  for `:table_plus_count`) of advances, per-step charge + give-back; its
+  `static_assert` names every pricing kind; entry
   max `SMLM_ADVANCE_MAX` derived from `smlm_advance_t`, checked vs
   `SMLM_ISA_POLL` by `static_assert`; `load.h` = the
   one load function `smlm_load_le` (every
@@ -425,13 +428,16 @@ M0 in progress (repo + skeletons). Today:
   `smlm_meaning_t`; `end` = PC past it; checks + commit only, names no
   opcode; answers `SMLM_STEP_GO_ON` when it commits + goes on (moves
   the PC itself only if not plain), `YIELDED` or `ENDED`) run through
-  the one `step(payment, op, meaning, r, o)` (charge of the table price
+  the one `step(payment, op, meaning, r, o)` (charge of `smlm_price()`
   on the per-step path, then the meaning, then the one place a plain
   step moves its PC; same run vs check point); a strategy passes `op` +
   `meaning_##name` from one generated list entry, so the interpreter's
   part of a new instruction = one meaning (rest: CLAUDE.md "New
-  instruction family"); trap: a pricing kind other than `:table` fails
-  the `static_assert` beside `step()`, which must learn to charge it;
+  instruction family"); trap: a new pricing kind fails the
+  `static_assert` beside `smlm_price()`, which (+ `smlm_plain()`) must
+  learn it; a count's range top is derived (MAXSTEP - cost; row states
+  0): admission's `immediate_high()`, test oracles `instr.c`,
+  `test_schedules.c` `draw_field()` + `pending_cost()`, `fuzz_admission.c`;
   `smlm_payment_t` constant per instantiation (`SMLM_PER_STEP` = the
   per-step path: off switch + a run that does not fit, runs to the end
   of the call, meets no check point; `SMLM_PAID_RUN`); all always

@@ -166,16 +166,19 @@ release(admission_t *a)
 }
 
 /*
- * The price of op from the generated tables, and whether it is plain.  The
- * slice prices every step by its table cost, so every step can end a run.
+ * The price of a step of op whose B is b, from the generated tables, and
+ * whether it is plain: the row's cost, plus b where the price counts it
+ * (design section 9, "Prices"), computed here apart from smlm_price().
  */
 static uint32_t
-price(smlm_isa_opcode_t op, bool *plain)
+price(smlm_isa_opcode_t op, uint32_t b, bool *plain)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	*plain = smlm_plain(op);
+	if (info.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
+		return ((uint32_t)info.cost + b);
 	return ((uint32_t)info.cost);
 }
 
@@ -200,7 +203,8 @@ advances_are(const smlm_advance_t *advances, const smlm_vector_t *v)
 			sum = 0;
 			plain = true;
 			for (m = n; m < v->instr_count && plain; m++)
-				sum += price(v->instrs[m].op, &plain);
+				sum += price(v->instrs[m].op, v->instrs[m].b,
+				    &plain);
 			want = sum <= SMLM_ADVANCE_MAX ? sum : 0;
 			n++;
 		}
@@ -522,13 +526,16 @@ admit_run(size_t units, admission_t *out)
 	free(table);
 }
 
-/* The price of op from the generated tables; plainness is not asked. */
+/*
+ * The price of a step of op with B 0 from the generated tables; plainness
+ * is not asked.
+ */
 static uint64_t
 price_of(smlm_isa_opcode_t op)
 {
 	bool plain;
 
-	return (price(op, &plain));
+	return (price(op, 0, &plain));
 }
 
 /*

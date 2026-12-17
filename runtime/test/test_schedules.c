@@ -587,7 +587,10 @@ table_costs(void)
 	return (costs);
 }
 
-/* The cost of the instruction at the saved PC, or 0 if none starts there. */
+/*
+ * The price of the instruction at the saved PC, or 0 if none starts there:
+ * its opcode's cost, plus its B for the pricing kind that counts it.
+ */
 static uint32_t
 pending_cost(const process_t *p, const costs_t *costs)
 {
@@ -596,6 +599,8 @@ pending_cost(const process_t *p, const costs_t *costs)
 	if (!smlm_test_instr_at(p->code, smlm_process_pc(p->process).raw,
 	    &instr))
 		return (0);
+	if (instr.opcode.pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
+		return (costs->of[instr.opcode.number] + instr.b);
 	return (costs->of[instr.opcode.number]);
 }
 
@@ -645,6 +650,8 @@ status_agrees(const process_t *p, smlm_isa_result_t result)
 		return (status == SMLM_ISA_STATUS_READY);
 	case SMLM_ISA_RESULT_HALTED:
 		return (status == SMLM_ISA_STATUS_HALTED);
+	case SMLM_ISA_RESULT_RETURNED:
+		return (status == SMLM_ISA_STATUS_RETURNED);
 	case SMLM_ISA_RESULT_FAULTED:
 		return (status == SMLM_ISA_STATUS_FAULTED);
 	}
@@ -817,8 +824,9 @@ steps_through_points(const smlm_process_vector_t *v, interp_t *in,
 			(*at)++;
 	}
 	if (broken == NULL && s.ended &&
-	    (s.last.result == SMLM_ISA_RESULT_HALTED ?
-	    s.last.value != v->value : s.last.fault != v->fault))
+	    (s.last.result == SMLM_ISA_RESULT_HALTED ? s.last.value != v->value :
+	    s.last.result == SMLM_ISA_RESULT_RETURNED ? s.last.words != v->value :
+	    s.last.fault != v->fault))
 		broken = "the end is not the specification's";
 	close_process(&p);
 	return (broken);
@@ -1150,6 +1158,7 @@ mostly_ends(uint32_t op)
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
 	return (opcode.flow == SMLM_ISA_FLOW_END ||
+	    opcode.flow == SMLM_ISA_FLOW_RETURN ||
 	    op == SMLM_ISA_OPCODE_GET8 || op == SMLM_ISA_OPCODE_LEAVE);
 }
 
@@ -1179,19 +1188,31 @@ draw_opcode(rng_t *r, bool loops, bool last)
 /*
  * A random value of an operand field of role that admission admits: a slot
  * whose span lies in a frame whose last slot is last_slot, a number in the
- * opcode's range for an immediate, and 0 for an unused field.
+ * opcode's range for an immediate, and 0 for an unused field.  A count that
+ * the price includes runs to MAXSTEP less the cost, and to no more slots
+ * than the frame has; count is the instruction's B, drawn first, which a
+ * counted operand spans.
  */
 static uint32_t
 draw_field(rng_t *r, const smlm_isa_opcode_info_t *opcode,
-    smlm_isa_operand_t role, uint32_t last_slot)
+    smlm_isa_operand_t role, uint32_t count, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t info = { .immediate = false };
-	uint32_t span;
+	uint32_t high, span;
 
 	(void)smlm_isa_operand_lookup(role, &info);
-	if (info.immediate)
-		return (opcode->low + draw(r, opcode->high - opcode->low + 1u));
+	if (info.immediate) {
+		high = opcode->high;
+		if (opcode->pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT) {
+			high = SMLM_ISA_MAXSTEP - (uint32_t)opcode->cost;
+			if (high > last_slot + 1)
+				high = last_slot + 1;
+		}
+		return (opcode->low + draw(r, high - opcode->low + 1u));
+	}
 	span = info.reads > info.writes ? info.reads : info.writes;
+	if (info.counted)
+		span = count;
 	return (span == 0 ? 0 : draw(r, last_slot + 2 - span));
 }
 
@@ -1206,8 +1227,8 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 	draft_t d = { .op = op };
 
 	opcode = opcode_of(op);
-	d.a = draw_field(r, &opcode, opcode.a, last_slot);
-	d.b = draw_field(r, &opcode, opcode.b, last_slot);
+	d.b = draw_field(r, &opcode, opcode.b, 0, last_slot);
+	d.a = draw_field(r, &opcode, opcode.a, d.b, last_slot);
 	d.k = draw(r, 2) == 0 ? pick(r, trailing,
 	    sizeof(trailing) / sizeof(trailing[0])) : draw(r, 1u << 16);
 	return (d);
@@ -1746,7 +1767,8 @@ test_equal_prefixes(smlm_unit_t *unit)
 	free(bytes);
 	SMLM_CHECK(unit, !fixed || (reads > 0 && results == (1u <<
 	    SMLM_ISA_RESULT_OUT_OF_FUEL | 1u << SMLM_ISA_RESULT_YIELDED |
-	    1u << SMLM_ISA_RESULT_HALTED | 1u << SMLM_ISA_RESULT_FAULTED)));
+	    1u << SMLM_ISA_RESULT_HALTED | 1u << SMLM_ISA_RESULT_FAULTED |
+	    1u << SMLM_ISA_RESULT_RETURNED)));
 }
 
 /*
@@ -1888,6 +1910,9 @@ call_is(const process_t *p, const smlm_call_t *got,
 		break;
 	case SMLM_ISA_RESULT_HALTED:
 		payload = got->value;
+		break;
+	case SMLM_ISA_RESULT_RETURNED:
+		payload = got->words;
 		break;
 	case SMLM_ISA_RESULT_FAULTED:
 		payload = (uint32_t)got->fault;

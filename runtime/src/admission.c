@@ -107,7 +107,7 @@ static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
 static bool	falls_through(const smlm_decoded_t *decoded);
 static void	field_breach(smlm_isa_reason_t *least,
     const smlm_isa_opcode_info_t *opcode, smlm_isa_operand_t use, uint32_t v,
-    uint32_t last_slot);
+    uint32_t count, uint32_t last_slot);
 static bool	first_pass(const smlm_code_t *code,
     const smlm_function_t *function, uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
@@ -119,6 +119,7 @@ static uint32_t	function_field(const smlm_code_t *code, uint32_t id,
 static void	function_of(const smlm_code_t *code, uint32_t id,
     smlm_function_t *function);
 static uint32_t	function_word_bytes(void);
+static uint32_t	immediate_high(const smlm_isa_opcode_info_t *opcode);
 static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
@@ -439,27 +440,26 @@ branch_lands(const smlm_function_t *function, const uint8_t *map,
  * the start it passed last.  A step that is not plain ends its run, so it
  * starts a new sum with its price; a plain step adds its price to the sum,
  * which is that of the next start, in the same function: a plain step is
- * never the last of its function (runs_off_end).
+ * never the last of its function (runs_off_end).  Every price is the one
+ * price function's (smlm_price()), from the step's opcode and operands,
+ * which admission has judged by then, so a count is within its range.
  *
  * An entry is zero, no advance kept, where the sum is past what it holds,
  * so that an entry is never cut down to a figure that would charge a run
- * less than its price.  A step whose price the table does not fix belongs
- * to no run and prices itself: it starts a sum past every entry.  A sum
- * only grows toward the start of its run, so no advance is kept that
- * contains one not kept.
+ * less than its price.  A sum only grows toward the start of its run, so
+ * no advance is kept that contains one not kept.
  */
-#define	SUM_NOT_KEPT	((uint32_t)SMLM_ADVANCE_MAX + 1)
 
-/* Summed in 64 bits, so that SUM_NOT_KEPT itself is proven not to wrap. */
-static_assert((uint64_t)SMLM_ADVANCE_MAX + 1 +
-    (uint64_t)SMLM_IMAGE_MAX_CODE_UNITS * SMLM_ISA_MAXSTEP <= UINT32_MAX,
+/* A price is at most MAXSTEP, so no sum of a section's prices wraps. */
+static_assert((uint64_t)SMLM_IMAGE_MAX_CODE_UNITS * SMLM_ISA_MAXSTEP <=
+    UINT32_MAX,
     "the sum of a run could wrap: a section's prices sum past 32 bits");
 
 static void
 derive_advances(const smlm_code_t *code, const uint8_t *map,
     smlm_advance_t *advances)
 {
-	smlm_isa_opcode_info_t step = { .cost = 0 };
+	smlm_isa_opcode_t op;
 	smlm_operands_t o;
 	uint32_t at, sum;
 
@@ -478,13 +478,11 @@ derive_advances(const smlm_code_t *code, const uint8_t *map,
 		 * opcode has a row.
 		 */
 		smlm_operands_at(code->code, at - 1, &o);
-		(void)smlm_isa_opcode_lookup((uint8_t)o.op, &step);
-		if (step.pricing != SMLM_ISA_PRICING_TABLE)
-			sum = SUM_NOT_KEPT;
-		else if (smlm_plain((smlm_isa_opcode_t)step.number))
-			sum += (uint32_t)step.cost;
+		op = (smlm_isa_opcode_t)o.op;
+		if (smlm_plain(op))
+			sum += smlm_price(op, o.b);
 		else
-			sum = (uint32_t)step.cost;
+			sum = smlm_price(op, o.b);
 		if (sum <= SMLM_ADVANCE_MAX)
 			advances[at - 1] = (smlm_advance_t)sum;
 	}
@@ -596,9 +594,9 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
 		breach(&least, SMLM_ISA_REASON_REDUNDANT_PREFIX);
 
 	field_breach(&least, &decoded->opcode, decoded->opcode.a, decoded->a,
-	    last_slot);
+	    decoded->b, last_slot);
 	field_breach(&least, &decoded->opcode, decoded->opcode.b, decoded->b,
-	    last_slot);
+	    decoded->b, last_slot);
 
 	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);
@@ -613,13 +611,15 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
  * nothing is zero (unused_field_nonzero); an immediate lies in the range of
  * the opcode's row (immediate_out_of_range); every slot of a slot operand's
  * span, the longer of the slots the step reads and writes, lies in the
- * frame (slot_out_of_frame).  The row names no opcode here, so a new
- * instruction brings a role and a range and no case.  v is at most 255 and
- * a span at most 3, so no sum wraps.
+ * frame (slot_out_of_frame).  The span of a counted operand is count, the
+ * instruction's B, once that count lies in its range, and with a count of
+ * 0 the operand names no slot and is unused.  The row names no opcode here,
+ * so a new instruction brings a role and a range and no case.  v and count
+ * are at most 255 and a span at most 255, so no sum wraps.
  */
 static void
 field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,
-    smlm_isa_operand_t use, uint32_t v, uint32_t last_slot)
+    smlm_isa_operand_t use, uint32_t v, uint32_t count, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t info = { .immediate = false };
 	uint32_t span;
@@ -627,12 +627,35 @@ field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,
 	/* A use with no row reads as unused, so its field must be zero. */
 	(void)smlm_isa_operand_lookup(use, &info);
 	span = info.reads > info.writes ? info.reads : info.writes;
+	if (info.counted)
+		span = count;
 	if (span == 0 && !info.immediate && v != 0)
 		breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
-	if (info.immediate && (v < opcode->low || v > opcode->high))
+	if (info.immediate && (v < opcode->low || v > immediate_high(opcode)))
 		breach(least, SMLM_ISA_REASON_IMMEDIATE_OUT_OF_RANGE);
+	/*
+	 * A count outside its range spans nothing: immediate_out_of_range
+	 * refuses it alone, and no span is derived from it.
+	 */
+	if (info.counted && (count < opcode->low ||
+	    count > immediate_high(opcode)))
+		span = 0;
 	if (span > 0 && v + span - 1 > last_slot)
 		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+}
+
+/*
+ * The top of the range of the immediate of opcode (design section 9,
+ * "Bounds that follow"): MAXSTEP less the row's cost for a count that the
+ * price includes, which the row does not state, and otherwise the row's.
+ * spec/isa keeps every cost between 1 and MAXSTEP, so this does not wrap.
+ */
+static uint32_t
+immediate_high(const smlm_isa_opcode_info_t *opcode)
+{
+	if (opcode->pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT)
+		return (SMLM_ISA_MAXSTEP - (uint32_t)opcode->cost);
+	return ((uint32_t)opcode->high);
 }
 
 /*

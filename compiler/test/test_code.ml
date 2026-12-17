@@ -107,7 +107,13 @@ let wide_programs () =
        SHLV64 r4,r5\nFITU64 r6,0\nHALT r0\n"
     ~units:
       [ 0xC702; 0xFFFF; 0xCCEC; 0xDA10; 0xFF03; 0xD32F; 0xD645; 0xDD60;
-        0x0700 ]
+        0x0700 ];
+  (* Returns: three words from slot 1, thirteen from slot 16 under a
+     prefix, and none, whose A is then 0. *)
+  check_program
+    ~name:"returns"
+    ~text:"RET r1,3\nRET r16,13\nRET r0,0\n"
+    ~units:[ 0x2213; 0xFF10; 0x220D; 0x2200 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =
@@ -118,14 +124,20 @@ let sample_values (operand : Instruction.operand) =
   | Constant -> [ 0; 1; 31; 32; 65535 ]
   | Delta -> [ -32768; -1; 0; 1; 32767 ]
 
-(* Every assignment of [values o] to each operand o of an opcode. *)
+(* Every assignment of [values o] to each operand o of an opcode that
+   [Instruction.make] accepts: a counted A is 0 when its count is. *)
 let assignments_over values opcode =
   let extend partial operand =
     List.concat_map
       (fun value -> List.map (fun rest -> (operand, value) :: rest) partial)
       (values operand)
   in
-  List.fold_left extend [ [] ] (Instruction.operands opcode)
+  let accepted assignment =
+    Result.is_ok
+      (Instruction.make opcode (fun operand -> List.assoc operand assignment))
+  in
+  List.filter accepted
+    (List.fold_left extend [ [] ] (Instruction.operands opcode))
 
 let make_exn opcode assignment =
   let value operand =
@@ -181,14 +193,15 @@ let leading_units opcode units =
 let leading_units_table () =
   let table = Hashtbl.create 1_200_000 in
   let add opcode a b =
-    let t =
-      make_exn
-        opcode
-        [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-          (Delta, 0) ]
+    let assignment =
+      [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
+        (Delta, 0) ]
     in
-    let units = Instruction.encode t in
-    Hashtbl.replace table (leading_units opcode units) (t, List.length units)
+    match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
+    | Error _ -> ()
+    | Ok t ->
+      let units = Instruction.encode t in
+      Hashtbl.replace table (leading_units opcode units) (t, List.length units)
   in
   let add_opcode opcode =
     let operands = Instruction.operands opcode in
@@ -369,9 +382,16 @@ let operand_gen (operand : Instruction.operand) =
     (fun value -> (operand, value))
     (Gen.oneof [ Gen.int_range low high; Gen.oneof_list edges ])
 
+(* A counted A drawn with a count of 0 is made 0, the one A it may have. *)
 let instruction_of_opcode opcode =
-  Gen.map
-    (make_exn opcode)
+  let make assignment =
+    match Instruction.make opcode (fun o -> List.assoc o assignment) with
+    | Ok t -> t
+    | Error _ ->
+      make_exn opcode
+        ((Instruction.Slot_a, 0) :: List.remove_assoc Instruction.Slot_a assignment)
+  in
+  Gen.map make
     (Gen.flatten_list (List.map operand_gen (Instruction.operands opcode)))
 
 let instruction_gen =

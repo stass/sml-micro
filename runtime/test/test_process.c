@@ -367,6 +367,8 @@ call_is(const smlm_call_t *got, const smlm_vector_call_t *want,
 		return (got->needed.raw == want->needed);
 	case SMLM_ISA_RESULT_HALTED:
 		return (got->value == p->value);
+	case SMLM_ISA_RESULT_RETURNED:
+		return (got->words == p->value);
 	case SMLM_ISA_RESULT_FAULTED:
 		return (got->fault == p->fault);
 	case SMLM_ISA_RESULT_YIELDED:

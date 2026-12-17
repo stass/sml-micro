@@ -1,0 +1,9 @@
+item(id: :asm_counted_a_diagnostic, title: "Assembler reports RET r1,0 as a slot out of range", severity: :low) {
+  body(text: """
+    Instruction.make refuses a counted A that is not 0 when its count is 0 (RET r1,0) with
+    Error Slot_a, which asm.ml reports as "out of range: expected a slot, r0 to r255" at r1,
+    a slot in range; instruction.mli still says an Error names an operand outside its range.
+    Fix: a distinct error ("A must be 0 when the count is 0") and the .mli contract updated.
+    Deep review of M4.2 part 1 (RET), finding L6.
+    """).
+}

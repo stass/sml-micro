@@ -25,5 +25,18 @@ item(id: :isa_call_family_spec, title: "spec/isa gains the call family with M4.2
     reports 16 needed), also after a paid run of plain steps with block charging on and off
     (exact fuel left, stack unchanged); the two class-order vectors; entry_function_missing for
     a class entry; and (M9b.2) scoped spans as a slot operand sized by the import's counts.
+    Landed with RET in the entry frame (M4.2, part 1): the pricing kind :table_plus_count, the
+    counted operand :moved, the derived range of a count (`range`) and count_top_stated, the
+    move limit (moves_below_call_words, call_words 13) with its broken variant whose RET costs
+    4, the flow :return, the result and status :returned with returned_count, case ret and the
+    samples ret_count_14 (count judged first), ret_count_16_wide, ret_span_past_frame and
+    ret_a_without_count; in the runtime smlm_price(), RET's step and the returned result. What
+    remains: CALL and TAILCALL (the :call flow, trailing function IDs, function_id_out_of_range,
+    :stack_limit, the frame base in the run and in process state, the record a RET reads below
+    a non-entry frame, frame and record constraints with broken variants), G3's vectors, the
+    class rules, CALLC and TAILCALLC (with closures, M5's objects), and design 9's named
+    counting test: a function whose last run ends in a RET of one word is paid by one charge,
+    seeded with :table_plus_count taken as not fixed (the generic work model reads the
+    runtime's own advances and cannot catch it; review of part 1, finding L8).
     """).
 }

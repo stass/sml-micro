@@ -21,6 +21,7 @@ constant(name: :code_unit_bytes, value: n) if code_unit(bytes: n). # 9: code_uni
 constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
+constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
 # fuel than `fuel`, and no schedule has more quanta than `calls`.
@@ -62,24 +63,29 @@ forbid word_fields_overlap if
 # A slot operand names the first slot of a value: the step reads `reads`
 # consecutive slots from there and writes `writes`, so its span is the longer
 # of the two. An immediate is the number in the field itself, judged against
-# the range the opcode's row states. A field whose role reads, writes and
-# carries nothing is unused and must be zero. The trailing unit is :none, :k
+# the range the opcode's row states. A counted operand names the first of the
+# B slots, B being the count in its row's B field, that a return or a tail
+# call moves to slot 0; with a count of 0 it names none, and its field is
+# unused. A field whose role reads, writes, counts and carries nothing is
+# unused and must be zero. The trailing unit is :none, :k
 # (zero-extended u16) or :s (the same unit read signed, a branch delta in
 # code units from the end of the instruction); `unit` is 1 when it is a unit
 # after the instruction word. `operand` and `trailing` are stated here
 # only, so both are closed domains: a rule naming another does not build.
 # ---------------------------------------------------------------------------
 
-relation operand(name: symbol, reads: 0..3, writes: 0..3, immediate: 0..1) lone per name.
-operand(name: :none,      reads: 0, writes: 0, immediate: 0).
-operand(name: :read,      reads: 1, writes: 0, immediate: 0).  # a word read
-operand(name: :write,     reads: 0, writes: 1, immediate: 0).  # a word written
-operand(name: :update,    reads: 1, writes: 1, immediate: 0).  # read, then written
-operand(name: :view,      reads: 3, writes: 0, immediate: 0).  # a view (GET8's B)
-operand(name: :immediate, reads: 0, writes: 0, immediate: 1).  # a number in the field
-operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0).  # a 64-bit value read
-operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0).  # read, then written
-operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0).  # read; its first slot written
+relation operand(name: symbol, reads: 0..3, writes: 0..3, immediate: 0..1, counted: 0..1)
+  lone per name.
+operand(name: :none,      reads: 0, writes: 0, immediate: 0, counted: 0).
+operand(name: :read,      reads: 1, writes: 0, immediate: 0, counted: 0).  # a word read
+operand(name: :write,     reads: 0, writes: 1, immediate: 0, counted: 0).  # a word written
+operand(name: :update,    reads: 1, writes: 1, immediate: 0, counted: 0).  # read, then written
+operand(name: :view,      reads: 3, writes: 0, immediate: 0, counted: 0).  # a view (GET8's B)
+operand(name: :immediate, reads: 0, writes: 0, immediate: 1, counted: 0).  # a number in the field
+operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0, counted: 0).  # a 64-bit value read
+operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # read, then written
+operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # read; its first slot written
+operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
 
 relation trailing(name: symbol, unit: 0..1) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -90,7 +96,9 @@ trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, 
 # it cannot be the last of a function. continues: the call of the
 # interpreter goes on after it commits. :seq advances, :cond is JNZ, :jump is
 # JMP, :end ends the process (HALT), :pause advances and ends the call
-# (YIELD).
+# (YIELD), :return resumes the caller after its call, or ends the process in
+# the entry frame (RET, 9 "Call and return"), so the call of the interpreter
+# goes on unless the step ended the process.
 # ---------------------------------------------------------------------------
 
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
@@ -99,17 +107,22 @@ flow(name: :cond,  falls_through: 1, continues: 1).
 flow(name: :jump,  falls_through: 0, continues: 1).
 flow(name: :end,   falls_through: 0, continues: 0).
 flow(name: :pause, falls_through: 1, continues: 0).
+flow(name: :return, falls_through: 0, continues: 1).
 
 # ---------------------------------------------------------------------------
-# How the price of a step is set (design 9 "Runs and advances"). :table: the
-# opcode's cost is the price of every step of it. A family whose price the
-# operands or the state of the process set adds its kind here; the runtime
-# counts only :table as a fixed price, so a step of another kind belongs to no
-# run until the runtime learns to price it ahead.
+# How the price of a step is set (design 9 "Operands and prices"). :table:
+# the opcode's cost is the price of every step of it. :table_plus_count: the
+# cost plus the count in B, for an instruction that moves B words, with no
+# case on A. Both are fixed: the opcode and the operands give the price, and
+# one function of the row and the operands prices a step for the advances,
+# the per-step charge and the give-back of a fault. A family whose price the
+# state of the process sets adds its kind here; a step of it belongs to no
+# run.
 # ---------------------------------------------------------------------------
 
 relation pricing(name: symbol).
 pricing(name: :table).
+pricing(name: :table_plus_count).
 
 # ---------------------------------------------------------------------------
 # Opcode table (design 9 "Bring-up instruction slice", "Operands and
@@ -173,7 +186,12 @@ opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immedia
 opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0xC0, mnemonic: "LT",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# 9 "Call and return": RET A,B moves B words from slot A to slot 0, then
+# resumes the caller, or ends the process in the entry frame. Its price is
+# its cost plus B, and the top of B's range is derived from that price
+# (count_range below), so the row states 0 for it.
+opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC0, mnemonic: "LT",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
@@ -230,6 +248,38 @@ forbid cost_above_maxstep if
   opcode(number: n, cost: c), constant(name: :maxstep, value: m), c > m.
 forbid cost_below_one if opcode(number: n, cost: c), c < 1.
 
+# 9 "Operands and prices": a step that moves B words names them by a counted
+# A whose count is the immediate B, and pays for them: its pricing kind is
+# the cost plus the count. Each half without the other would move words
+# that no price covers, or price a step by a B that counts nothing.
+forbid count_not_in_b if
+  opcode(number: n, a: r, b: rb), operand(name: r, counted: 1), operand(name: rb, immediate: 0).
+forbid count_without_its_price if
+  opcode(number: n, a: r, pricing: k), operand(name: r, counted: 1), k != :table_plus_count.
+forbid price_without_its_count if
+  opcode(number: n, a: r, pricing: :table_plus_count), operand(name: r, counted: 0).
+# Only A counts: the rules of admission and the run read a count's span from A.
+forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
+
+# 9 "Bounds that follow": the range of each row's immediate. Every price lies
+# between 1 and MAXSTEP, so the top of a count that the price includes is
+# MAXSTEP less the row's cost: derived, and stated nowhere, so its row
+# states 0 there. Every other range is the row's.
+relation range(mnemonic: opcode, low: integer, high: integer)
+  one per mnemonic, in opcode(mnemonic).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :table).
+range(mnemonic: name, low: lo, high: m - c) if
+  opcode(mnemonic: name, low: lo, cost: c, pricing: :table_plus_count),
+  constant(name: :maxstep, value: m).
+forbid count_top_stated if opcode(number: n, pricing: :table_plus_count, high: h), h != 0.
+
+# 9 "Call and return": the moves of the call family reach the words the
+# language needs, 12 arguments or results and the closure of a callee that
+# has one. A cost profile under which they do not is refused.
+forbid moves_below_call_words if
+  opcode(number: n, pricing: :table_plus_count, cost: c),
+  constant(name: :maxstep, value: m), constant(name: :call_words, value: w), m - c < w.
+
 # 9: HALT is for the test harness only and cannot appear in an installed app.
 forbid halt_not_test_only if opcode(number: n, mnemonic: "HALT", test_only: 0).
 
@@ -248,7 +298,7 @@ relation family_range(family: family, lo: 0..255, hi: 0..255) lone per lo.
 
 family(name: :bringup, behavior: "Bring-up slice").
 family(name: :integers, behavior: "Integers: the operations on words, their second forms on 64-bit values in two slots, the two width operations and the load of a high half. A check faults before the step writes anything.").
-family(name: :calls, behavior: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
+family(name: :calls, behavior: "Direct call, closure call, tail call, return. Calls check frame bounds.").
 family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
 family(name: :matching, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
 family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
@@ -313,12 +363,15 @@ result(name: :out_of_fuel, ready: 1).
 result(name: :yielded,     ready: 1).
 result(name: :halted,      ready: 0).
 result(name: :faulted,     ready: 0).
+result(name: :returned,    ready: 0).
 
-# What a process is between calls: ready, or ended by a HALT or a fault.
+# What a process is between calls: ready, or ended by a HALT, a fault or a
+# RET in the entry frame.
 relation status(name: symbol, ready: 0..1) lone per name.
-status(name: :ready,   ready: 1).
-status(name: :halted,  ready: 0).
-status(name: :faulted, ready: 0).
+status(name: :ready,    ready: 1).
+status(name: :halted,   ready: 0).
+status(name: :faulted,  ready: 0).
+status(name: :returned, ready: 0).
 
 # ---------------------------------------------------------------------------
 # Programs (design 9 "Admission", G3's function table). A program is its
@@ -487,20 +540,31 @@ operand_at(prog: p, fn: f, pc: pc, field: :b, value: b, operand: r) if
 # included.
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), v != 0,
-  operand(name: r, reads: 0, writes: 0, immediate: 0).
-# An immediate lies outside the range its opcode's row states.
+  operand(name: r, reads: 0, writes: 0, immediate: 0, counted: 0).
+# A counted A whose count is 0 names no slot, so it is not used either.
+breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
+  operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: r), v != 0,
+  operand(name: r, counted: 1), operand_at(prog: p, fn: f, pc: pc, field: :b, value: 0).
+# An immediate lies outside the range of its opcode's row (`range`).
 breach(prog: p, fn: f, pc: pc, reason: :immediate_out_of_range) if
   operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), operand(name: r, immediate: 1),
-  head(prog: p, fn: f, pc: pc, op: op), opcode(number: op, low: lo), v < lo.
+  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo), v < lo.
 breach(prog: p, fn: f, pc: pc, reason: :immediate_out_of_range) if
   operand_at(prog: p, fn: f, pc: pc, value: v, operand: r), operand(name: r, immediate: 1),
-  head(prog: p, fn: f, pc: pc, op: op), opcode(number: op, high: hi), v > hi.
+  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, high: hi), v > hi.
 # A slot of an operand's span lies past the function's last slot. The span
-# is the longer of the slots the step reads and the slots it writes.
+# is the longer of the slots the step reads and the slots it writes, or for
+# a counted A the count in B, derived only from a count inside its range.
 breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   operand_at(prog: p, fn: f, pc: pc, value: v, operand: r),
   operand(name: r, reads: rd, writes: wr), n = max(rd, wr), n > 0,
   function(prog: p, id: f, last_slot: l), v + n - 1 > l.
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: r),
+  operand(name: r, counted: 1), operand_at(prog: p, fn: f, pc: pc, field: :b, value: n),
+  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),
+  n >= lo, n <= hi,
+  n > 0, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -662,10 +726,16 @@ relation mark(proc: process, spent: integer, level: integer, ceiling: integer)
 point(proc: x, spent: 0, pc: lo, status: :ready) if
   started(proc: x), process(id: x, prog: p, entry: f), span(prog: p, fn: f, lo: lo).
 
+# 9 "Prices": the price of a step is its row's cost, plus the count in B
+# for the pricing kind that includes it.
 step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
   point(proc: x, spent: sp, pc: pc, status: :ready), process(id: x, prog: p),
   instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
-  opcode(number: op, mnemonic: name, cost: k).
+  opcode(number: op, mnemonic: name, cost: k, pricing: :table).
+step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: c + b) if
+  point(proc: x, spent: sp, pc: pc, status: :ready), process(id: x, prog: p),
+  instr(prog: p, pc: pc, op: op, a: a, b: b, imm: imm, units: n),
+  opcode(number: op, mnemonic: name, cost: c, pricing: :table_plus_count).
 ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
   step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k),
   bound(name: :fuel, value: m), sp + k <= m.
@@ -752,6 +822,13 @@ point(proc: x, spent: sp + k, pc: npc, status: :ready) if
 point(proc: x, spent: sp + k, pc: pc, status: :halted) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
   outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end).
+# 9 "Call and return": a RET in the entry frame ends the process with the
+# result returned, its B words moved to the first words of the stack; the
+# PC stays at the RET. The run has one frame, that of the entry function,
+# which no instruction of the table leaves, so every RET is in it.
+point(proc: x, spent: sp + k, pc: pc, status: :returned) if
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return).
 # A fault is paid for and ends the process at the instruction.
 point(proc: x, spent: sp + k, pc: pc, status: :faulted) if
   ex(proc: x, spent: sp, pc: pc, cost: k), outcome(proc: x, spent: sp, effect: :fault).
@@ -766,6 +843,13 @@ halt_value(proc: x, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a),
   outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end),
   slot(proc: x, spent: sp, slot: a, value: v).
+relation returns(proc: process).
+returns(proc: x) if point(proc: x, status: :returned).
+# The count of words a returned process returned: the B of its RET.
+relation returned_count(proc: process, count: integer) one per proc, in returns(proc).
+returned_count(proc: x, count: b) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b),
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return).
 relation fault_name(proc: process, fault: fault) one per proc, in faults(proc).
 fault_name(proc: x, fault: f) if
   outcome(proc: x, spent: sp, effect: :fault), fault_of(proc: x, spent: sp, fault: f).
@@ -817,6 +901,12 @@ ex_write(proc: x, spent: sp, slot: a, value: bor(v, y)) if
 ex_write(proc: x, spent: sp, slot: a, value: shr(v, n)) if
   ex(proc: x, spent: sp, mnemonic: "SHR", a: a, b: n),
   slot(proc: x, spent: sp, slot: a, value: v).
+# 9 "Call and return": the B words that a counted A names move to slots 0
+# upward, each read before any is written.
+ex_write(proc: x, spent: sp, slot: i, value: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), opcode(mnemonic: name, a: r),
+  operand(name: r, counted: 1), slot_index(i: i), i < b,
+  j = a + i, slot(proc: x, spent: sp, slot: j, value: v).
 # GET8: slot A becomes byte k of the view, zero-extended.
 ex_write(proc: x, spent: sp, slot: a, value: v) if
   ex(proc: x, spent: sp, mnemonic: "GET8", a: a),
@@ -1206,19 +1296,28 @@ slot(proc: x, spent: sp + k, slot: i, value: w) if
   ex(proc: x, spent: sp, cost: k),
   outcome(proc: x, spent: sp, effect: :commit),
   ex_write(proc: x, spent: sp, slot: i, value: w).
-# A committed step keeps every slot outside the slots its A operand writes:
-# those from A, as many as A's role writes (none for a role that writes
-# nothing). Only A is a destination in this table; a row whose B wrote would
-# give its slots two values, a Duplicate finding.
+# The slots a paid step writes when it commits, `n` of them from `lo`: those
+# from A that A's role writes (none for a role that writes nothing), or for a
+# counted A the B slots from slot 0 that its words move to.
+relation dest(proc: process, spent: integer, lo: integer, n: integer)
+  one per (proc, spent), in ex(proc, spent).
+dest(proc: x, spent: sp, lo: a, n: w) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: r),
+  operand(name: r, writes: w, counted: 0).
+dest(proc: x, spent: sp, lo: 0, n: b) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, a: r),
+  operand(name: r, counted: 1).
+# A committed step keeps every slot outside its destination. Only A names a
+# destination in this table; a row whose B wrote would give its slots two
+# values, a Duplicate finding.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
-  ex(proc: x, spent: sp, a: a, cost: k),
+  ex(proc: x, spent: sp, cost: k), dest(proc: x, spent: sp, lo: lo),
   outcome(proc: x, spent: sp, effect: :commit),
-  slot(proc: x, spent: sp, slot: i, value: v), i < a.
+  slot(proc: x, spent: sp, slot: i, value: v), i < lo.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
-  ex(proc: x, spent: sp, mnemonic: name, a: a, cost: k),
+  ex(proc: x, spent: sp, cost: k), dest(proc: x, spent: sp, lo: lo, n: n),
   outcome(proc: x, spent: sp, effect: :commit),
-  opcode(mnemonic: name, a: r), operand(name: r, writes: w),
-  slot(proc: x, spent: sp, slot: i, value: v), i >= a + w.
+  slot(proc: x, spent: sp, slot: i, value: v), i >= lo + n.
 # A faulting step writes no slot.
 slot(proc: x, spent: sp + k, slot: i, value: v) if
   ex(proc: x, spent: sp, cost: k),
@@ -1318,12 +1417,17 @@ relation paid(proc: process, sched: sched, index: integer, spent: integer,
 paid(proc: x, sched: s, index: c, spent: sp, left: l - k, after: sp + k) if
   at(proc: x, sched: s, index: c, spent: sp, left: l),
   step(proc: x, spent: sp, cost: k), k <= l.
-# The call goes on after a committed step whose flow continues.
+# The call goes on after a committed step whose flow continues and that left
+# the process ready.
 at(proc: x, sched: s, index: c, spent: q, left: l) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :commit),
   step(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: fl),
-  flow(name: fl, continues: 1).
+  flow(name: fl, continues: 1), point(proc: x, spent: q, status: :ready).
+call(proc: x, sched: s, index: c, result: :returned, left: l, needed: 0, spent: q) if
+  paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
+  outcome(proc: x, spent: sp, effect: :commit),
+  point(proc: x, spent: q, status: :returned).
 call(proc: x, sched: s, index: c, result: :yielded, left: l, needed: 0, spent: q) if
   paid(proc: x, sched: s, index: c, spent: sp, left: l, after: q),
   outcome(proc: x, spent: sp, effect: :commit),

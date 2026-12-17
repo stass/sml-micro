@@ -18,7 +18,7 @@ module IsaSamples
   # opcode table.
   PROGRAM_CASES = %w[
     alu checked division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
-    immediates pair_edges pair_frame pairs refusals region_marks_full regions shifts two wide_frame wide_ok
+    immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
 
@@ -76,6 +76,15 @@ module IsaSamples
     pair_frame_fit_255: ["pair_frame", :pair_frame, [[:recode, 14, 0xDDF1]]],
     pairs_b_in_last_slot: ["pairs", :pairs, [[:reslot, 2, 8]]],
     pairs_fit_in_last_slot: ["pairs", :pairs, [[:reslot, 0, 28]]],
+    # Design 9 "Call and return", "Operands and prices", on the program ret:
+    # RET r15,14 in function 2, whose last slot is 15, a count one above its
+    # top whose span from A would also leave the frame (only the count is
+    # judged); RET r16,16 under WIDE in function 3; RET r4,13 in function 2,
+    # whose thirteenth word is slot 16; RET r1,0, whose A names no slot.
+    ret_count_14: ["ret", :ret, [[:recode, 2, 0x22FE, 2]]],
+    ret_count_16_wide: ["ret", :ret, [[:recode, 3, 0xFF11, 3], [:recode, 4, 0x2200, 3]]],
+    ret_span_past_frame: ["ret", :ret, [[:recode, 2, 0x224D, 2]]],
+    ret_a_without_count: ["ret", :ret, [[:recode, 0, 0x2210, 1]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.

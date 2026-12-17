@@ -12,12 +12,13 @@
 #include "fuzz_seeds.h"
 
 /*
- * The schedule of every seed: quanta of 2, 1 and 0 in turn, so that a step
- * of cost 2 runs out of fuel under 1 and every step under 0, and every
+ * The schedule of every seed: quanta of 2, 1, 0 and MAXSTEP in turn, so
+ * that a step of price 2 runs out of fuel under 1 and every step under 0,
+ * a step of any price runs under the last (a RET's is 3 or more), and every
  * process of spec/isa still ends or yields within the calls the target
  * makes.
  */
-static const uint8_t schedule[] = { 2, 1, 0 };
+static const uint8_t schedule[] = { 2, 1, 0, SMLM_ISA_MAXSTEP };
 
 bool
 smlm_fuzz_seed(const smlm_vector_t *v, uint8_t input[SMLM_FUZZ_MAX_INPUT],

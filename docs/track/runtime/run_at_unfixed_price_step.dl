@@ -1,8 +1,9 @@
 item(id: :run_at_unfixed_price_step, title: "A check point at a step whose price the table does not fix", severity: :medium) {
   body(text: """
     Design 9 says a step whose price is not fixed belongs to no run and pays for itself, as under
-    per-step charging. Admission keeps no advance at such a step (spec/isa pricing other than
-    :table), nor at the plain steps before it, and a check point that finds no advance sends the
+    per-step charging. Admission would keep no advance at such a step, nor at the plain steps
+    before it (every kind of spec/isa is fixed today, and the static assertion beside
+    smlm_price() fails the build when a kind is added), and a check point that finds no advance sends the
     rest of the call to the per-step path, up to POLL steps, not only that step. The answers are
     the same; the speed is not. Design 9 does not say what a check point does at a start with no
     run: pay that step alone and check again after it, or go per-step for the call. Settle it in
@@ -15,7 +16,10 @@ item(id: :run_at_unfixed_price_step, title: "A check point at a step whose price
     the pricing kind of a price plus the count in B is fixed, with no case on A, and one price
     function serves the advances, the per-step charge and the give-back (M4.2; simplicity
     reviews records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06 and
-    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06). What remains is
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06), and implemented
+    with RET: smlm_price() in runtime/src/admission.h. The state-set kind must restore, in
+    derive_advances(), a step of an unfixed kind starting a sum past every entry (review of
+    M4.2 part 1, finding M3). What remains is
     the state-set kind.
     """).
 }

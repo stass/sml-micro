@@ -46,18 +46,26 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 	return (true);
 }
 
-/* Whether one operand field of an instruction of opcode holds v. */
+/*
+ * Whether one operand field of an instruction of opcode holds v, where count
+ * is the instruction's B: a count that the price includes runs to MAXSTEP
+ * less the cost, and a counted operand spans count slots, none when it is 0.
+ */
 static bool
 field_fits(const smlm_isa_opcode_info_t *opcode, smlm_isa_operand_t role,
-    uint32_t v, uint32_t last_slot)
+    uint32_t v, uint32_t count, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t info = { .immediate = false };
-	uint32_t span;
+	uint32_t high, span;
 
 	(void)smlm_isa_operand_lookup(role, &info);
 	span = info.reads > info.writes ? info.reads : info.writes;
+	if (info.counted)
+		span = count;
+	high = opcode->pricing == SMLM_ISA_PRICING_TABLE_PLUS_COUNT ?
+	    SMLM_ISA_MAXSTEP - (uint32_t)opcode->cost : (uint32_t)opcode->high;
 	if (info.immediate)
-		return (v >= opcode->low && v <= opcode->high);
+		return (v >= opcode->low && v <= high);
 	if (span == 0)
 		return (v == 0);
 	return (v + span - 1 <= last_slot);
@@ -67,6 +75,6 @@ bool
 smlm_test_operands_fit(const smlm_test_instr_t *instr, uint32_t last_slot)
 {
 	return (field_fits(&instr->opcode, instr->opcode.a, instr->a,
-	    last_slot) && field_fits(&instr->opcode, instr->opcode.b,
-	    instr->b, last_slot));
+	    instr->b, last_slot) && field_fits(&instr->opcode,
+	    instr->opcode.b, instr->b, instr->b, last_slot));
 }
