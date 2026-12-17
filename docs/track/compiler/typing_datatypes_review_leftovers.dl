@@ -8,9 +8,8 @@ item(id: :typing_datatypes_review_leftovers, title: "Findings of the M3.2b typin
     allocated. (2) Diagnostics print the names of declared datatypes and record labels
     (`Types.describe`), identifiers the lexer admitted (ASCII letters, digits, `_`, `'`), each cut
     at 32 characters; before M3.2b no diagnostic printed a name. Making identifiers a distinct
-    type only the lexer builds, printed through one funnel, would make the rule a type. (3)
+    type only the lexer builds, printed through one funnel, would make the rule a type. Decided by CLAUDE.md "Text from untrusted sources" (source files are untrusted; untrusted text is a distinct type only funnels accept): diagnostics may name declared types and labels, through an identifier type the lexer alone builds and one printing funnel; until then the lexer guarantee (printable ASCII, fuzz-checked) keeps them safe. (3)
     `Types.declare_datatype ~constructor_arguments` takes a list of booleans only to derive the
     nullary-enum verdict.
     """).
-  asks(question: "May diagnostics print lexer-checked identifiers (datatype names and record labels in types), each cut at 32 characters, or must typing keep every name out of its diagnostics?").
 }
