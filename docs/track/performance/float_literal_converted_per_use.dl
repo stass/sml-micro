@@ -7,6 +7,11 @@ item(id: :float_literal_converted_per_use, title: "A float literal's decimal is 
        claim: "Computing 10^n by squaring in Float_literal cuts the cost of a literal near the subnormals (about 150 us measured for 1E~323) by most of its remaining part; the same timing settles it",
        verdict: :untested, evidence: "").
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): subsumed by
+    `typing_resolves_once` (literal values stored in the typed tree at declaration close); close
+    with it.
+
     The typed tree keeps a float literal as its text (Ast.Real), as it keeps an integer
     literal's magnitude. Typing rounds it once (Float_literal.round) to refuse one that rounds
     to an infinity and drops the pattern; the evaluator rounds it again at every evaluation,

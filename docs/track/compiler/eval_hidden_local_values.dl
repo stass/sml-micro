@@ -1,5 +1,13 @@
 item(id: :eval_hidden_local_values, title: "A function cannot use a value of the hidden part of a top-level local", severity: :medium) {
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md) (Astra): also `local structure A
+    = struct val x = 1 end in open A end` exposes `x` through the environment while the
+    evaluator's `visible_binders` finds nothing. Proposed fix: record evaluated bindings in
+    declaration order, hidden ones included, and use the elaborated environment for public
+    lookup, removing the evaluator's second reading of visibility and its separate
+    pattern-binder walk.
+
     Found by M4.3c. Eval.program lists the top-level bindings a program makes visible and
     evaluates, but does not list, the hidden part of a top-level `local` (Eval_types.outcome).
     Lowering enters every top-level value a function uses as the constants of the evaluator's

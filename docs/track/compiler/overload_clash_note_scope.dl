@@ -1,5 +1,10 @@
 item(id: :overload_clash_note_scope, title: "The note naming the overload behind a type clash can name one that did not cause it", severity: :low) {
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md) (Opus): option (b) falls out of
+    `unification_note_on_failure` (the note found on the failure path instead of carried on
+    every link).
+
     Found by the review of M3.3. A clash on a type an operator of the declaration fixed adds a
     note naming that operator (for `=`: "write one helper for each type, or pass the comparison
     as an argument", design 4's helper case). The note is right when a helper's monomorphic

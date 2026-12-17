@@ -1,0 +1,13 @@
+item(id: :scheme_unused_quantifiers, title: "Instantiation freshens a whole group's quantified variables at every use", severity: :medium) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Every member of a recursive
+    group gets the whole group's quantified list, and every variable of a destructuring `val`
+    the whole pattern's list (infer.ml, types.ml); instantiation allocates and logs fresh
+    variables for all of them at every use, even for a monomorphic binder, before the bounded
+    copy starts, so the work bound does not cover the actual work. Keep group-wide
+    quantification where monomorphization needs it; give each binding the scheme of the
+    variables it reaches, or freshen on first encounter during the bounded copy.
+    """).
+  idea(name: :freshen_reached_only, claim: "Counting fresh variables for independent polymorphic siblings and repeated uses of a monomorphic member drops to the variables each binder reaches, with typing results unchanged", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,11 @@
+item(id: :eval_recursive_binding, title: "The evaluator rediscovers a recursive function at every application", severity: :low) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Each curried application
+    searches its group, recounts its parameters and appends to the supplied arguments
+    (value.mli, eval.ml), although the binding was available when the recursive value was made.
+    Keep the binding and the remaining arity, accumulate arguments in reverse, reverse once at
+    saturation; keep the group rebinding.
+    """).
+  idea(name: :binding_kept, claim: "Group searches and argument-list copies per saturated and partial application drop to zero and one, with eval results and step counts per design unchanged", verdict: :untested, evidence: "").
+}

@@ -2,6 +2,14 @@ item(id: :partial_list_option_fault, title: "Which fault `hd`, `tl`, `last` and 
   tag(name: :design).
   asks(question: "Do `hd`, `tl`, `last` and `valOf` fault with `Bounds` (recommended), or with new faults `Empty` and `Option`?").
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): the reviewers split. Opus
+    recommends `Bounds` (`hd xs` is `List.nth (xs, 0)`, which already faults `Bounds`;
+    `Int.maxInt` and siblings are options that cannot be unwrapped without `valOf`). Astra
+    recommends leaving the four out of 0.1 (keep `getItem`, matching, `getOpt`, `withDefault`)
+    and spending the effort on checked unsigned and saturating arithmetic
+    (`integer_named_operations`).
+
     Split from basis_primitive_binding. Design 4's fault table has no fault for SML's `Empty`
     (`hd`, `tl`, `last`) or `Option` (`valOf`). The consultants of 2026-12-17 split. (a)
     `Bounds`: no new fault, the four read past the end of a list or option as `nth` does, and

@@ -1,0 +1,15 @@
+item(id: :result_basis_datatype, title: "`result` is a compiler built-in where `order` is Basis source", severity: :low) {
+  body(text: """
+    M3 simplicity review (both reviewers lean towards it; Astra medium-high, Opus low and would
+    include `option`; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `bool` serves conditionals,
+    `list` syntax, `option` the conversion primitives that return it (`None_option`) and design
+    6's option layout; no M3 consumer needs a compiler-owned `result`. Declaring `datatype ('a,
+    'b) result = Ok of 'a | Err of 'b` in basis/result.sml removes a built-in type case,
+    constructor indices, special scheme construction and exhaustive-match obligations. `option`
+    could follow if `None_option` finds the Basis declaration by identity (as `@` finds
+    `List.append`); smaller net value.
+    """).
+  tag(name: :simplify).
+  idea(name: :result_in_basis, claim: "No compiler stage needs result's built-in identity: declared in basis/result.sml, every compiler and end-to-end test passes", verdict: :untested, evidence: "").
+}

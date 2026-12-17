@@ -1,0 +1,12 @@
+item(id: :typed_tree_dead_parts, title: "Typed-tree parts nothing after typing reads reach every consumer", severity: :low) {
+  body(text: """
+    M3 simplicity review (Opus; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `Typed_tree.Abbreviation` and
+    `Open` (their own comments say nothing after typing reads them) cost nine skip arms across
+    match_check, eval, write_back, lower and mono; `Fun.annotations` is always empty because
+    typing refuses every annotation (`effect_annotations_unchecked`). `infer_dec` should return
+    no node for them, as for a structure. Also `eval.mli` says the evaluator refuses a float
+    operation; it runs floats through `Float_arithmetic`.
+    """).
+  tag(name: :simplify).
+}

@@ -3,6 +3,12 @@ item(id: :refused_basis_name_by_spelling, title: "The refused Basis names (`from
   idea(name: :refused_marker_binding, claim: "A Basis binding form that marks a name as refused with its own diagnostic (the unsigned structures declaring `fromLarge` refused, naming `truncate`) removes the name test from Infer and gives the right text for every qualifier; settled by a design 4/8 text naming the form and a typing test that `M.fromLarge` on a user structure gets the plain unbound diagnostic",
        verdict: :untested, evidence: "").
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md) (Astra): `structure R = Real`
+    loses the `R.compare` refusal advice, a user's unrelated `Real` inherits it, and any missing
+    qualified `fromLarge` can get unsigned-conversion advice; attach the advice to the resolved
+    Basis structure (kept through aliases), with no new source syntax.
+
     Design 4 refuses `U8.fromLarge` (and U16 to U64) with a diagnostic naming `truncate`.
     Design 4 and 8 give no mechanism for a refused Basis name, so the binding is left out and
     Infer.infer_name raises Unbound_from_large for any qualified unbound `fromLarge`. A user

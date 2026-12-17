@@ -1,6 +1,14 @@
 item(id: :eval_first_order_reading, title: "What the evaluator's first-order code excludes before M5.2", severity: :low) {
   tag(name: :design).
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): both reviewers propose option
+    (b) now: delete `in_data` and `Function_in_data`; the refusal moves to lowering's constant
+    funnel as an "unsupported" diagnostic (lowering treats a function nested in data as an
+    internal error today). The ban breaks `o` (`General.compose` puts two functions in a tuple),
+    `Option.compose` and `List.tabulate` in any top-level value; `test_eval.ml` pins the
+    refusal. Converged: decided, to be done.
+
     Plan M3.6 asks for an evaluator of first-order code, and M5.2 adds closures, refs, arrays,
     vectors and recursive datatypes to it; neither the plan nor design 8 says which function
     values M3.6 must refuse. compiler/lib/eval/eval.ml runs functions as closures over its

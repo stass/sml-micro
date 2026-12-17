@@ -1,0 +1,12 @@
+item(id: :design_facts_beside_code, title: "Design 4 and 8 carry test inventories and Basis member lists that tests and basis/ also hold", severity: :low) {
+  body(text: """
+    M3 simplicity review (Opus; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Rule paragraphs carry inline
+    "Tests: ... which fails when ..." lists (design 4, 8 Primitives), so the test inventory
+    lives in two places and paragraphs mix rule, reason, user impact and tests; design 4 "Basis"
+    lists members one by one (`VECTOR`, `Char`), which basis/*.sml restates. Each rule paragraph
+    becomes rule plus reason; tests become properties in a Verification section; Basis surface
+    stated as "SML's signature X minus Y, because Z". Documentation pass only.
+    """).
+  tag(name: :design).
+}

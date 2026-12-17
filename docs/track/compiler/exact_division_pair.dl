@@ -1,0 +1,12 @@
+item(id: :exact_division_pair, title: "Exact division computes quotient and remainder, callers recompute them", severity: :low) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `Exact` division computes the
+    truncated quotient and remainder, adjusts to floor, and drops the half not asked for;
+    integer `quot` divides twice and undoes the adjustment, `rem` rebuilds the remainder by
+    multiplication, and float-to-integer rounding divides twice. Expose truncated and floored
+    pairs (floored derived from truncated); keep the float significand division. Test signed
+    minima, opposite signs, zero divisors and halfway float conversions.
+    """).
+  tag(name: :simplify).
+}

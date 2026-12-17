@@ -1,0 +1,20 @@
+item(id: :typing_resolves_once, title: "Typing leaves labels, literal values and overload types for every consumer to re-derive", severity: :medium) {
+  body(text: """
+    M3 simplicity review (both reviewers; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Typing checks each literal
+    (`check_literal`, infer.ml) and throws the value away; eval and lowering convert it again (a
+    float literal is rounded on every evaluation, under the step bound). An `Operation
+    (Overloaded _)` node leaves each consumer to recover the scalar type from the node's
+    function type (eval's `function_domain`), so an illegal state such as `~` at `bool` can be
+    written and ends in an internal error. Record and tuple values carry string labels although
+    typing has already ordered every record type: eval builds "1", "2" labels for every tuple
+    and charges steps per label byte (`label_work`), lowering looks fields up by `List.assoc`.
+
+    Fix: decisions finished at declaration close and stored in the typed tree: literal values
+    (checked integer, float bit pattern), a resolved operation at a closed scalar type (or, as a
+    first step, one `Primitive.at` funnel both eval and lowering call), positions in `Select`,
+    `Record` and `Pat_record` plus the source-order evaluation permutation. Subsumes
+    `float_literal_converted_per_use`. Touches eval, match check, mono, lower, write-back.
+    """).
+  tag(name: :simplify).
+}

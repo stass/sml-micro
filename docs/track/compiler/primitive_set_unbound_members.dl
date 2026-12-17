@@ -2,6 +2,12 @@ item(id: :primitive_set_unbound_members, title: "About 66 of the 187 named primi
   tag(name: :simplify).
   idea(name: :all_only_bound, claim: "Primitive.all lists only the members a Basis binding names, so no stage states a fact nothing uses; the test: every member of all is named by basis/ (a check over the elaborated Basis)", verdict: :untested, evidence: "").
   body(text: """
+    M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): Astra counts 213 named primitive
+    instances and 142 distinct references from Basis source (71 unused: signed bit operations,
+    unsigned truncating division, faulting conversions); restrict the private environment to the
+    families consumed, without a second hand catalogue of members.
+
     Primitive.all is the product of each family over the eight integer types, so it holds
     `quot` and `rem` at unsigned types, the bit operations and shifts at signed ones, and 42
     faulting conversions the Basis does not bind (only `*ToI32` and `i32To*`). Each still owes

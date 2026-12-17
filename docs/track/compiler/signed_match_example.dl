@@ -1,0 +1,13 @@
+item(id: :signed_match_example, title: "A missing-case example can lie outside a signed integer type", severity: :medium) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). The match checker remembers an
+    integer type's cardinality but not its signedness (types.ml, match_check.ml), so an `i8`
+    match covering 0 through 127 can suggest 128 as the missing value; the missing values are
+    negative. A wrong diagnostic, not a wrong program. Fix the class: one width-and-signedness
+    description per integer type, from which typing's limits, the match checker's cardinality
+    and examples, and scalar's bit counting are derived (scalar's walk over the maximum value
+    goes). Regression test first: a non-negative `i8` match must report a representable negative
+    example.
+    """).
+}

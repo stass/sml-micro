@@ -1,0 +1,11 @@
+item(id: :integer_named_operations, title: "The checked-unsigned and saturating integer operations design 4 promises are not in the Basis", severity: :medium) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Counters, sensor accumulation
+    and narrowing control outputs need checked unsigned and saturating operations; reconcile
+    design 4's promised operations with basis/integer.sml (choose the operations, boundary
+    vectors, no redundant wrapping aliases: ordinary unsigned addition already wraps, so an
+    `addWrap` name adds nothing). Within design 4's stated scope; widening it is a scope fork
+    for the owner.
+    """).
+}

@@ -1,0 +1,13 @@
+item(id: :one_pattern_matrix, title: "Match check and match compilation are two algorithms over one fact", severity: :low) {
+  body(text: """
+    M3 simplicity review (Opus; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `match_check.ml` (usefulness)
+    and `match_compile.ml` (decision trees) each reason over what a set of patterns covers, with
+    separate limits: a match the check accepts can be refused at lowering by the 65,536-work
+    limit after the evaluator ran it. A decision tree built once on the typed tree would answer
+    both (missing leaf = non-exhaustive, unreached rule = redundant). Would revise design 8's
+    "decides nothing about coverage"; high cost. Idea only.
+    """).
+  tag(name: :simplify).
+  idea(name: :decision_tree_checks_coverage, claim: "A decision tree built on the typed tree reports the same non-exhaustive and redundant witnesses as Match_check over the match-check test corpus", verdict: :untested, evidence: "").
+}

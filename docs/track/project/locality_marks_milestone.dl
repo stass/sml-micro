@@ -1,0 +1,11 @@
+item(id: :locality_marks_milestone, title: "M3.2c's locality marks have no representation and no consumer yet", severity: :medium) {
+  body(text: """
+    M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Plan M3.2c promises marks on
+    arrows and component positions; function types hold a domain and range and the typed tree
+    has no marks. Carrying unchecked placeholders would cost work with no guarantee. Reassign
+    the obligation in the plan to the first closure or locality slice that needs it (M5.4 or
+    M6.2), keeping the G5 contract, before that slice lands.
+    """).
+  tag(name: :design).
+}

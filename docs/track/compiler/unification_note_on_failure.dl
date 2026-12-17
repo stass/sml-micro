@@ -1,0 +1,15 @@
+item(id: :unification_note_on_failure, title: "The diagnostic note on type links rides every unification", severity: :low) {
+  body(text: """
+    M3 simplicity review (Opus; records:reviews/2026-12-17-opus-simplicity-m3.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). `fixed_by` on links,
+    `chain_equality`, `compress` copying the note, `unify_noted`, `note_solved`, `Fixed_clash`,
+    `Refused.equality` (types.ml) exist only to choose an error sentence, yet every unification
+    and path compression carries them and `Types` holds an invariant ("only the last link holds
+    a note"). Work it out on the failure path: the declaration's logged `=` uses and selections
+    are in `cx`; after a mismatch resolve each and compare by identity with the clashing node.
+    Subsumes `overload_clash_note_scope` option (b). Unverified: whether identity covers the
+    selection case after partial unification.
+    """).
+  tag(name: :simplify).
+  idea(name: :note_removed_from_link, claim: "The diagnostic tests pass unchanged with the note removed from `Link` and found on the failure path", verdict: :untested, evidence: "").
+}
