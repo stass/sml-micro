@@ -41,6 +41,7 @@ type problem =
   | Cyclic of { role : role; expected : Types.t; found : Types.t }
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Unbound_from_large
   | Undeclared_basis_function of {
       operator : Infix.t;
       structure : string;
@@ -299,6 +300,9 @@ let problem_text ~here = function
         found
   | Beyond_bound bound -> bound_text bound
   | Unbound_name -> "this name is not bound"
+  | Unbound_from_large ->
+      "this name is not bound; an unsigned structure has no `fromLarge`, \
+       because SML's keeps the low bits: `truncate` does that"
   | Undeclared_basis_function { operator; structure; name } ->
       Printf.sprintf
         "`%s` names the Basis function `%s.%s`, which the Basis does not \

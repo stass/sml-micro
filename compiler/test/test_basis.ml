@@ -60,6 +60,9 @@ let signed name ty =
     "sign : " ^ ty ^ " -> int";
     "sameSign : " ^ ty ^ " * " ^ ty ^ " -> bool" ]
   @ conversions ty
+  @ [ "toLarge : " ^ ty ^ " -> i64";
+      "fromLarge : i64 -> " ^ ty;
+      "truncate : i64 -> " ^ ty ]
   @ [ "quot : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "rem : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "abs : " ^ ty ^ " -> " ^ ty;
@@ -72,6 +75,7 @@ let unsigned name ty =
     "min : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
     "max : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty ]
   @ conversions ty
+  @ [ "toLarge : " ^ ty ^ " -> u64"; "truncate : u64 -> " ^ ty ]
   @ List.map
       (fun op -> op ^ " : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty)
       [ "andb"; "orb"; "xorb" ]
@@ -341,6 +345,49 @@ let conversions_and_division =
     ("val a = Int.quot (1, 0)", [ "fault DivideByZero" ]);
     ("val a = I64.rem (1, 0)", [ "fault DivideByZero" ]) ]
 
+(* [truncate] keeps the low bits of an [i64] or a [u64], read with the
+   structure's signedness, and never faults; [toLarge] widens to that
+   type; a signed [fromLarge] faults as [fromInt] does.  In [I64] and
+   [U64] they are the identity. *)
+let large =
+  [ ( "val a = I8.truncate 127 val b = I8.truncate 128 val c = I8.truncate \
+       200 val d = I8.truncate 255 val e = I8.truncate 256 val f = \
+       I8.truncate ~1 val g = I8.truncate ~128 val h = I8.truncate ~129 val i \
+       = I8.truncate ~9223372036854775808 val j = I8.truncate \
+       9223372036854775807",
+      [ "a = 127"; "b = ~128"; "c = ~56"; "d = ~1"; "e = 0"; "f = ~1";
+        "g = ~128"; "h = 127"; "i = 0"; "j = ~1" ] );
+    ( "val a = I16.truncate 32767 val b = I16.truncate 32768 val c = \
+       I16.truncate 65535 val d = I16.truncate ~32769 val e = Int.truncate \
+       2147483648 val f = Int.truncate 4294967295 val g = Int.truncate \
+       ~2147483649 val h = I64.truncate ~9223372036854775808",
+      [ "a = 32767"; "b = ~32768"; "c = ~1"; "d = 32767"; "e = ~2147483648";
+        "f = ~1"; "g = 2147483647"; "h = ~9223372036854775808" ] );
+    ( "val a = U8.truncate 0w255 val b = U8.truncate 0w256 val c = \
+       U8.truncate 0w511 val d = U8.truncate 0w18446744073709551615 val e = \
+       U16.truncate 0w65536 val f = U16.truncate 0w65537 val g = \
+       U32.truncate 0w4294967296 val h = U32.truncate 0w18446744073709551615 \
+       val i = U64.truncate 0w18446744073709551615",
+      [ "a = 255"; "b = 0"; "c = 255"; "d = 255"; "e = 0"; "f = 1"; "g = 0";
+        "h = 4294967295"; "i = 18446744073709551615" ] );
+    ( "val a = I8.toLarge ~128 val b = I8.toLarge 127 val c = I16.toLarge \
+       ~32768 val d = Int.toLarge ~2147483648 val e = I64.toLarge \
+       9223372036854775807 val f = U8.toLarge 0w255 val g = U16.toLarge \
+       0w65535 val h = U32.toLarge 0w4294967295 val i = U64.toLarge \
+       0w18446744073709551615",
+      [ "a = ~128"; "b = 127"; "c = ~32768"; "d = ~2147483648";
+        "e = 9223372036854775807"; "f = 255"; "g = 65535"; "h = 4294967295";
+        "i = 18446744073709551615" ] );
+    ( "val a = I8.fromLarge 127 val b = I8.fromLarge ~128 val c = \
+       I16.fromLarge ~32768 val d = Int.fromLarge 2147483647 val e = \
+       I64.fromLarge ~9223372036854775808",
+      [ "a = 127"; "b = ~128"; "c = ~32768"; "d = 2147483647";
+        "e = ~9223372036854775808" ] );
+    ("val a = I8.fromLarge 128", [ "fault Overflow" ]);
+    ("val a = I8.fromLarge ~129", [ "fault Overflow" ]);
+    ("val a = I16.fromLarge 32768", [ "fault Overflow" ]);
+    ("val a = Int.fromLarge ~2147483649", [ "fault Overflow" ]) ]
+
 (* Bits act on the pattern; shifts are total: at and past the width a
    shift gives 0, or the sign fill. *)
 let bits =
@@ -425,7 +472,17 @@ let typing_cases =
     ( "val f = Primitive.quotI32",
       "refused: line 1, column 9: this structure name is not bound" );
     ( "val n = Primitive.boundsFault ()",
-      "refused: line 1, column 9: this structure name is not bound" ) ]
+      "refused: line 1, column 9: this structure name is not bound" );
+    ( "val a = U8.fromLarge 0w1",
+      "refused: line 1, column 9: this name is not bound; an unsigned \
+       structure has no `fromLarge`, because SML's keeps the low bits: \
+       `truncate` does that" );
+    ( "val a = fromLarge 1",
+      "refused: line 1, column 9: this name is not bound" );
+    ( "fun f (x : u64) = U64.fromLarge x",
+      "refused: line 1, column 19: this name is not bound; an unsigned \
+       structure has no `fromLarge`, because SML's keeps the low bits: \
+       `truncate` does that" ) ]
 
 (* The Basis cannot re-export the structure [Primitive]: a Basis that
    opens it is a defect of the compiler, refused while it elaborates. *)
@@ -448,6 +505,7 @@ let () =
       ("List", List.map case list);
       ("integers", List.map case integer);
       ("conversions", List.map case conversions_and_division);
+      ("truncate and large", List.map case large);
       ("bits", List.map case bits);
       ("signs", List.map case signs);
       ("Char", List.map case char);

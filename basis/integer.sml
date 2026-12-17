@@ -16,11 +16,15 @@
    itself; a `val` is not recursive, so `abs` on its right is the
    initial one.
 
-   Left out: `truncate`, whose source type design 4 does not name, and
-   SML's `toLarge` and `fromLarge`, which have no large type here
-   (tracker integer_truncate_reading); `toString`, `fromString`, `fmt`
-   and `scan`, which need `String`.  The structures repeat one text per
-   type (tracker basis_integer_structures_repeat). *)
+   The large type is `i64` in a signed structure and `u64` in an unsigned
+   one: `toLarge` widens to it, a signed `fromLarge` converts back and
+   faults as `fromInt` does, and `truncate` keeps the low bits of it.
+   An unsigned structure has no `fromLarge`, since SML's keeps the low
+   bits (design 4, "Numbers").  In `I64` and `U64` they are the identity.
+
+   Left out: `toString`, `fromString`, `fmt` and `scan`, which need
+   `String`.  The structures repeat one text per type (tracker
+   basis_integer_structures_repeat). *)
 
 structure Int = struct
   val precision = SOME 32
@@ -41,6 +45,9 @@ structure Int = struct
   val toU16 = Primitive.i32ToU16Option
   val toU32 = Primitive.i32ToU32Option
   val toU64 = Primitive.i32ToU64Option
+  val toLarge = Primitive.i32ToI64
+  val fromLarge = Primitive.i64ToI32
+  val truncate = Primitive.i64ToI32Truncate
   val quot = Primitive.quotI32
   val rem = Primitive.remI32
   val abs : i32 -> i32 = abs
@@ -69,6 +76,9 @@ structure I8 = struct
   val toU16 = Primitive.i8ToU16Option
   val toU32 = Primitive.i8ToU32Option
   val toU64 = Primitive.i8ToU64Option
+  val toLarge = Primitive.i8ToI64
+  val fromLarge = Primitive.i64ToI8
+  val truncate = Primitive.i64ToI8Truncate
   val quot = Primitive.quotI8
   val rem = Primitive.remI8
   val abs : i8 -> i8 = abs
@@ -95,6 +105,9 @@ structure I16 = struct
   val toU16 = Primitive.i16ToU16Option
   val toU32 = Primitive.i16ToU32Option
   val toU64 = Primitive.i16ToU64Option
+  val toLarge = Primitive.i16ToI64
+  val fromLarge = Primitive.i64ToI16
+  val truncate = Primitive.i64ToI16Truncate
   val quot = Primitive.quotI16
   val rem = Primitive.remI16
   val abs : i16 -> i16 = abs
@@ -121,6 +134,9 @@ structure I64 = struct
   val toU16 = Primitive.i64ToU16Option
   val toU32 = Primitive.i64ToU32Option
   val toU64 = Primitive.i64ToU64Option
+  fun toLarge (x : i64) = x
+  fun fromLarge (x : i64) = x
+  fun truncate (x : i64) = x
   val quot = Primitive.quotI64
   val rem = Primitive.remI64
   val abs : i64 -> i64 = abs
@@ -143,6 +159,8 @@ structure U8 = struct
   val toU16 = Primitive.u8ToU16Option
   val toU32 = Primitive.u8ToU32Option
   val toU64 = Primitive.u8ToU64Option
+  val toLarge = Primitive.u8ToU64
+  val truncate = Primitive.u64ToU8Truncate
   val andb = Primitive.andbU8
   val orb = Primitive.orbU8
   val xorb = Primitive.xorbU8
@@ -169,6 +187,8 @@ structure U16 = struct
   val toU8 = Primitive.u16ToU8Option
   val toU32 = Primitive.u16ToU32Option
   val toU64 = Primitive.u16ToU64Option
+  val toLarge = Primitive.u16ToU64
+  val truncate = Primitive.u64ToU16Truncate
   val andb = Primitive.andbU16
   val orb = Primitive.orbU16
   val xorb = Primitive.xorbU16
@@ -195,6 +215,8 @@ structure U32 = struct
   val toU8 = Primitive.u32ToU8Option
   val toU16 = Primitive.u32ToU16Option
   val toU64 = Primitive.u32ToU64Option
+  val toLarge = Primitive.u32ToU64
+  val truncate = Primitive.u64ToU32Truncate
   val andb = Primitive.andbU32
   val orb = Primitive.orbU32
   val xorb = Primitive.xorbU32
@@ -221,6 +243,8 @@ structure U64 = struct
   val toU8 = Primitive.u64ToU8Option
   val toU16 = Primitive.u64ToU16Option
   val toU32 = Primitive.u64ToU32Option
+  fun toLarge (x : u64) = x
+  fun truncate (x : u64) = x
   val andb = Primitive.andbU64
   val orb = Primitive.orbU64
   val xorb = Primitive.xorbU64

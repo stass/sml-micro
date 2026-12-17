@@ -1,0 +1,14 @@
+item(id: :refused_basis_name_by_spelling, title: "The unsigned `fromLarge` refusal is keyed on the spelling in Infer, not declared by the Basis", severity: :medium) {
+  tag(name: :design).
+  idea(name: :refused_marker_binding, claim: "A Basis binding form that marks a name as refused with its own diagnostic (the unsigned structures declaring `fromLarge` refused, naming `truncate`) removes the name test from Infer and gives the right text for every qualifier; settled by a design 4/8 text naming the form and a typing test that `M.fromLarge` on a user structure gets the plain unbound diagnostic",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 4 refuses `U8.fromLarge` (and U16 to U64) with a diagnostic naming `truncate`.
+    Design 4 and 8 give no mechanism for a refused Basis name, so the binding is left out and
+    Infer.infer_name raises Unbound_from_large for any qualified unbound `fromLarge`. A user
+    structure without `fromLarge` therefore gets the hint about unsigned structures too, and
+    each further refused Basis name would add one more Type_error case and spelling test
+    (found by the code review of the truncate change). An unqualified `fromLarge` gets the
+    plain unbound diagnostic.
+    """).
+}

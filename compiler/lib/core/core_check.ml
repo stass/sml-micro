@@ -268,12 +268,14 @@ let check_total cx span ~subject cases default =
       fail Total_switch span
         "the switch has no default and its cases do not name every value"
 
-(* [conversion_defined span ~from ~into]: design 4 converts between two
-   different integer types, and between [char] and [u8]. *)
-let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf) =
+(* [conversion_defined ~from ~into misfit]: design 4 converts between two
+   different integer types, and between [char] and [u8], where every
+   value fits, so only an integer conversion keeps the low bits. *)
+let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
+    (misfit : Core_ir.misfit) =
   match (from, into) with
   | Integer _, Integer _ -> not (Core_type.equal from into)
-  | Char, Integer U8 | Integer U8, Char -> true
+  | Char, Integer U8 | Integer U8, Char -> misfit = Fault_overflow
   | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
   | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
   | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
@@ -305,13 +307,16 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                   (Core_type.text at))))
   | Integer_operation { operation; at; left = _; right = _ } ->
       Some (Ok ([ Integer at; right_operand_type operation at ], Integer at))
-  | Convert { from; into; operand = _ } ->
-      if conversion_defined ~from ~into then Some (Ok ([ from ], into))
+  | Convert { from; into; misfit; operand = _ } ->
+      if conversion_defined ~from ~into misfit then Some (Ok ([ from ], into))
       else
         Some
           (Error
-             (Printf.sprintf "no conversion from %s to %s"
-                (Core_type.text from) (Core_type.text into)))
+             (Printf.sprintf "no conversion from %s to %s%s"
+                (Core_type.text from) (Core_type.text into)
+                (match misfit with
+                | Fault_overflow -> ""
+                | Keep_low_bits -> " that keeps the low bits")))
   | Fault _ | Call _ | Construct _ | Match _ | Decide _ -> None
 
 let operand_and_result_types datatypes computation =
@@ -349,7 +354,7 @@ and check_computation cx scope span ~result_types
       check_scalar cx scope span ~result_types computation [ left; right ]
   | Integer_operation { left; right; operation = _; at = _ } ->
       check_scalar cx scope span ~result_types computation [ left; right ]
-  | Convert { operand; from = _; into = _ } ->
+  | Convert { operand; from = _; into = _; misfit = _ } ->
       check_scalar cx scope span ~result_types computation [ operand ]
   (* It never gives its leaves, so they may be of any declared type. *)
   | Fault Bounds -> List.iter (check_leaf cx span) result_types

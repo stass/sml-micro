@@ -56,6 +56,10 @@ type problem =
           variable contains itself *)
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Unbound_from_large
+      (** an unbound [fromLarge]: the unsigned structures have none,
+          because SML's keeps the low bits, which only [truncate] does
+          (design 4, "Numbers") *)
   | Undeclared_basis_function of {
       operator : Infix.t;
       structure : string;

@@ -54,6 +54,12 @@ type integer_operation =
     from the operations that raise them. *)
 type fault = Bounds
 
+(** What a conversion between two integer types does with a value the
+    target type does not hold (design 4's naming rule): [fromInt] faults
+    with [Overflow], and [truncate] keeps the low bits of its
+    two's-complement pattern, read with the target's signedness. *)
+type misfit = Fault_overflow | Keep_low_bits
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -78,12 +84,16 @@ type computation =
   | Convert of {
       from : Core_type.leaf;
       into : Core_type.leaf;
+      misfit : misfit;
       operand : operand;
     }
       (** the same number at the type [into], from an operand of type
-          [from]: between two different integer types, faulting
-          [Overflow] when [into] does not hold it, or between [char] and
-          [u8]; it defines one leaf of type [into] *)
+          [from]: between two different integer types, where [misfit]
+          says what a value [into] does not hold gives ([Keep_low_bits]
+          is defined for any such pair, though lowering makes it only
+          from [i64] or [u64]), or between
+          [char] and [u8], where every value fits and [misfit] is
+          [Fault_overflow]; it defines one leaf of type [into] *)
   | Fault of fault
       (** ends the process with the language fault; it never gives the
           leaves it defines, which may be of any type *)

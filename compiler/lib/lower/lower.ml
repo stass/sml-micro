@@ -916,9 +916,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
              left = x;
              right = integer_constant at (every_bit at);
            })
-  | Convert, [ from ], [ operand ] -> (
+  | Convert misfit, [ from ], [ operand ] -> (
       match result with
-      | [ into ] -> compute builder (Convert { from; into; operand })
+      | [ into ] -> compute builder (Convert { from; into; misfit; operand })
       | [] | _ :: _ :: _ ->
           Internal_error.at exp.span "a conversion to other than one leaf")
   | Convert_option into, [ from ], [ x ] ->
@@ -926,7 +926,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
         ~from:(integer_at exp.span from) ~into x
   | Fault fault, _, _ -> compute builder (Fault fault)
   | ( ( Operation _ | Integer_operation _ | Negate | Absolute | Complement
-      | Convert | Convert_option _ ),
+      | Convert _ | Convert_option _ ),
       _,
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
@@ -942,7 +942,13 @@ and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
   let converted builder =
     let value =
       define cx builder "converted" exp.span [ Integer into ]
-        (Convert { from = Integer from; into = Integer into; operand = x })
+        (Convert
+           {
+             from = Integer from;
+             into = Integer into;
+             misfit = Fault_overflow;
+             operand = x;
+           })
     in
     define cx builder name exp.span result
       (Construct { constructor = some; payload = value })

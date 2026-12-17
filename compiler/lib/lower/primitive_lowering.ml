@@ -4,7 +4,7 @@ type form =
   | Negate
   | Absolute
   | Complement
-  | Convert
+  | Convert of Core_ir.misfit
   | Convert_option of Types.integer
   | Fault of Core_ir.fault
 
@@ -29,8 +29,14 @@ let form : Primitive.t -> form = function
   | Named (Complement _) -> Complement
   | Named (Shift { shift = direction; at = _ }) ->
       Integer_operation (shift direction)
-  | Named (Convert { misfit = Fault_overflow; from = _; into = _ }) -> Convert
+  (* Primitive.misfit to the core IR's: an [option] result is a match
+     around a conversion that cannot fault, so the core IR has no
+     [None_option]. *)
+  | Named (Convert { misfit = Fault_overflow; from = _; into = _ }) ->
+      Convert Fault_overflow
   | Named (Convert { misfit = None_option; into; from = _ }) ->
       Convert_option into
-  | Named (Char_to_u8 | U8_to_char) -> Convert
+  | Named (Convert { misfit = Keep_low_bits; from = _; into = _ }) ->
+      Convert Keep_low_bits
+  | Named (Char_to_u8 | U8_to_char) -> Convert Fault_overflow
   | Named Bounds_fault -> Fault Bounds

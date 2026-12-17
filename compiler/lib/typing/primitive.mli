@@ -22,9 +22,10 @@ type bitwise = And | Or | Xor
 type shift = Left | Right_logical | Right_arithmetic
 
 (** What a conversion gives when the value does not fit the target type:
-    design 4's naming rule, [fromInt] faults and [toU16] returns
-    [option]. *)
-type misfit = Fault_overflow | None_option
+    design 4's naming rule, [fromInt] faults, [toU16] returns [option] and
+    [truncate] keeps the low bits of the pattern, read with the target's
+    signedness. *)
+type misfit = Fault_overflow | None_option | Keep_low_bits
 
 type named =
   | Quotient of Types.integer
@@ -48,12 +49,15 @@ type named =
 type t = Overloaded of Overload.t | Named of named
 
 (** Every named primitive, in a fixed order: the members of the structure
-    [Primitive].  A [Convert] from a type to itself is not one. *)
+    [Primitive].  A [Convert] from a type to itself is not one, and one
+    that keeps the low bits is from [i64] or [u64] only, into a narrower
+    type of the same signedness: design 4's [truncate]. *)
 val all : named list
 
 (** [name primitive] is its member name in the structure [Primitive]:
     [quotI32], [andbU8], [shiftLeftU16], [i32ToU8] (faults),
-    [i32ToU8Option], [charToU8], [u8ToChar], [boundsFault]. *)
+    [i32ToU8Option], [u64ToU8Truncate], [charToU8], [u8ToChar],
+    [boundsFault]. *)
 val name : named -> string
 
 (** [spelling primitive] is how a diagnostic names it: an overload as a

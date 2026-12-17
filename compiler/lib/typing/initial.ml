@@ -100,7 +100,7 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Complement at -> Types.monomorphic (arrow (integer at) (integer at))
   | Shift { at; _ } ->
       Types.monomorphic (arrow (pair (integer at) (integer U32)) (integer at))
-  | Convert { from; into; misfit = Fault_overflow } ->
+  | Convert { from; into; misfit = Fault_overflow | Keep_low_bits } ->
       Types.monomorphic (arrow (integer from) (integer into))
   | Convert { from; into; misfit = None_option } ->
       Types.monomorphic (arrow (integer from) (option (integer into)))

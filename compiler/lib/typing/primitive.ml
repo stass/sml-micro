@@ -6,7 +6,7 @@ type bitwise = And | Or | Xor
 
 type shift = Left | Right_logical | Right_arithmetic
 
-type misfit = Fault_overflow | None_option
+type misfit = Fault_overflow | None_option | Keep_low_bits
 
 type named =
   | Quotient of Types.integer
@@ -34,6 +34,12 @@ let integer_name : Types.integer -> string = function
   | U32 -> "U32"
   | U64 -> "U64"
 
+(* The widest type of an integer type's signedness: what [truncate] takes
+   (design 4, "Numbers"). *)
+let large : Types.integer -> Types.integer = function
+  | I8 | I16 | I32 | I64 -> I64
+  | U8 | U16 | U32 | U64 -> U64
+
 let conversions =
   List.concat_map
     (fun from ->
@@ -42,7 +48,11 @@ let conversions =
           if from = into then []
           else
             [ Convert { from; into; misfit = Fault_overflow };
-              Convert { from; into; misfit = None_option } ])
+              Convert { from; into; misfit = None_option } ]
+            @
+            if from = large into then
+              [ Convert { from; into; misfit = Keep_low_bits } ]
+            else [])
         integers)
     integers
 
@@ -77,7 +87,10 @@ let name = function
   | Shift { shift; at } -> shift_name shift ^ integer_name at
   | Convert { from; into; misfit } ->
       let suffix =
-        match misfit with Fault_overflow -> "" | None_option -> "Option"
+        match misfit with
+        | Fault_overflow -> ""
+        | None_option -> "Option"
+        | Keep_low_bits -> "Truncate"
       in
       String.lowercase_ascii (integer_name from)
       ^ "To" ^ integer_name into ^ suffix

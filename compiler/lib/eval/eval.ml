@@ -353,13 +353,15 @@ let option_value (content : Value.t option) : Value.t =
   | None -> Constructed { con = Constructor.none; arg = None }
 
 (* Design 4's conversion naming rule: a value that does not fit the
-   target type faults with [Overflow], or is [NONE]. *)
+   target type faults with [Overflow], is [NONE], or keeps its low
+   bits. *)
 let conversion span (into : Types.integer) (misfit : Primitive.misfit) n =
   let fits = Integer_arithmetic.fits into n in
   match misfit with
   | Fault_overflow ->
       if fits then Value.Integer n else stop_at span (Fault Overflow)
   | None_option -> option_value (if fits then Some (Integer n) else None)
+  | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
 let named_result span (named : Primitive.named) arg : Value.t =
   match named with

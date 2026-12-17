@@ -126,8 +126,13 @@ let leaf_text cx (computation : Core_ir.computation) =
       Printf.sprintf "%s@%s %s %s"
         (integer_operation_name operation)
         (Types.integer_name at) (operand_text cx left) (operand_text cx right)
-  | Convert { from; into; operand } ->
-      Printf.sprintf "convert@%s>%s %s" (Core_type.text from)
+  | Convert { from; into; misfit; operand } ->
+      let name =
+        match misfit with
+        | Fault_overflow -> "convert"
+        | Keep_low_bits -> "truncate"
+      in
+      Printf.sprintf "%s@%s>%s %s" name (Core_type.text from)
         (Core_type.text into) (operand_text cx operand)
   | Fault fault -> "fault " ^ fault_name fault
   | Call { callee; arguments } ->

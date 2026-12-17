@@ -134,7 +134,7 @@ M0 in progress (repo + skeletons). Today:
   program naming it gets "structure name is not bound"; a datatype may
   redeclare option/result constructors, not bool/list's), `Primitive`
   (the one closed set: `Overloaded of Overload.t | Named of named`; `all`,
-  `name` (`quotI32`, `i32ToU8Option`, `boundsFault`); each stage states
+  `name` (`quotI32`, `i32ToU8Option`, `u64ToU8Truncate`, `boundsFault`); each stage states
   its fact by a total match: type `Initial.primitive_scheme` / `Infer`,
   value + build-time flag `Eval` (`named_result`, `at_build_time`),
   core computations `Primitive_lowering.form` (lower lib; `Lower`
@@ -217,8 +217,11 @@ M0 in progress (repo + skeletons). Today:
   `basis/` (M3.7) = the Basis in SM: `general.sml` (`order`, `General`
   compose + first), `option.sml`, `result.sml`, `list.sml`,
   `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign,
-  conversions, quot rem (signed), bit ops + named shifts (unsigned), `~`
-  `abs`), `char.sml` (`Char`).
+  conversions incl. toLarge fromLarge (signed only) truncate, quot rem
+  (signed), bit ops + named shifts (unsigned), `~` `abs`), `char.sml`
+  (`Char`). Refused Basis name = binding left out + its own
+  `Type_error` problem raised in `Infer.infer_name` on the unbound name
+  (`U8.fromLarge` -> `Unbound_from_large` naming `truncate`).
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`
@@ -226,8 +229,8 @@ M0 in progress (repo + skeletons). Today:
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop). Waiting: `^`, `:=`
   (`basis_string_and_ref_primitives`), hd tl last valOf
-  (`partial_list_option_fault`), tabulate (`eval_first_order_reading`),
-  truncate (`integer_truncate_reading`). Tests with the
+  (`partial_list_option_fault`), tabulate (`eval_first_order_reading`).
+  Tests with the
   Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
   `program_bindings` drop the Basis's decs/bindings, counted from the
   Basis alone); `test/test_basis.ml` (type of every Basis binder, value

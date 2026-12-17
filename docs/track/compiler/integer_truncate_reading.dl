@@ -23,4 +23,5 @@ item(id: :integer_truncate_reading, title: "What `truncate`, `toLarge` and `from
     primitive of its own with its form in Primitive_lowering (found by the external review
     of the design revision for primitive lowering).
     """).
+  closed(as: :done, note: "Implemented as decided: design 4 states the three and the divergence from SML's words; Primitive.misfit gains Keep_low_bits (u64ToU8Truncate and the five others, from i64 or u64 only), and the core IR's Convert carries a misfit, so truncate is one conversion that keeps the low bits; I64 and U64 bind truncate and toLarge (and I64 fromLarge) as the identity; an unsigned fromLarge is left unbound and refused with the problem Unbound_from_large, whose text names truncate. Folding truncate after a widening: truncate_after_widening_fold.").
 }

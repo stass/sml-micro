@@ -654,11 +654,31 @@ let refusals =
                 {
                   from = Bool;
                   into = Integer U32;
+                  misfit = Fault_overflow;
                   operand = Constant (Bool true);
                 })
              4;
          ])
       (Operation_type, 4, "no conversion from bool to u32");
+    (* Every [u8] is a character, so there are no low bits to keep. *)
+    refused "a conversion to a character that keeps the low bits"
+      (with_twice_bindings
+         [
+           d_binding;
+           bind [ big ]
+             (Convert
+                {
+                  from = Integer U8;
+                  into = Char;
+                  misfit = Keep_low_bits;
+                  operand =
+                    Constant (Integer { integer = U8; value = Exact.of_int 99 });
+                })
+             4;
+         ])
+      ( Operation_type,
+        4,
+        "no conversion from u8 to char that keeps the low bits" );
     (* A shift's count is a word whatever type it shifts. *)
     refused "a shift by a count of another type"
       (with_twice_bindings

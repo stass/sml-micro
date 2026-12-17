@@ -20,7 +20,9 @@ type form =
       (** at an integer type, a match on [x < 0] whose [true] rule
           computes [0 - x] *)
   | Complement  (** [xorb] with the constant whose every bit is set *)
-  | Convert  (** one conversion to the type of its result *)
+  | Convert of Core_ir.misfit
+      (** one conversion to the type of its result, faulting or keeping
+          the low bits where the value does not fit *)
   | Convert_option of Types.integer
       (** to the [option] of this type: the bounds of it that the
           operand's type can pass, tested; [SOME] of the conversion when

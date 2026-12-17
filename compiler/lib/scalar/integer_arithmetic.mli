@@ -57,6 +57,11 @@ val bitwise :
 
 val complement : Types.integer -> Exact.t -> Exact.t
 
+(** [truncate integer a] is the value of [integer] whose pattern is the
+    low bits of [a]'s, design 4's [truncate]: [a] may be of any integer
+    type, and the result never faults. *)
+val truncate : Types.integer -> Exact.t -> Exact.t
+
 (** [shift integer direction a count] shifts the pattern of [a] by
     [count], a nonnegative number.  Shifts are total (design 4,
     "Numbers"): a count at or past the width gives 0, or for

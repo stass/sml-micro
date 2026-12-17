@@ -856,6 +856,13 @@ and infer_name cx env span long_name =
       exp_node (Con con) (instantiate cx span scheme) span
   | Some (Primitive primitive) ->
       exp_node (Operation primitive) (primitive_type cx span primitive) span
+  (* Design 4 refuses the unsigned [fromLarge] by leaving it unbound, with
+     a diagnostic that names its replacement (tracker
+     refused_basis_name_by_spelling). *)
+  | None
+    when (not (List.is_empty long_name.qualifiers))
+         && String.equal long_name.name "fromLarge" ->
+      fail span Unbound_from_large
   | None -> fail span Unbound_name
 
 and infer_list cx env span exps =

@@ -140,6 +140,8 @@ let bitwise integer (operation : Primitive.bitwise) a b =
 
 let complement integer a = of_pattern integer (Int64.lognot (Exact.low_bits a))
 
+let truncate integer a = of_pattern integer (Exact.low_bits a)
+
 (* A count at or past the width moves every bit out: 0, or for an
    arithmetic right shift the sign bit in every place, which a shift by
    [width - 1] gives. *)

@@ -626,6 +626,31 @@ let conversions () =
       "  in (t.14, t.15, t.20, t.24, t.26, t.30, t.31, t.32)";
     ]
 
+(* [truncate] is one conversion that keeps the low bits, [toLarge] and a
+   signed [fromLarge] one conversion each, so [truncate (toLarge x)] is
+   two. *)
+let large_conversions () =
+  check_listing ~basis:true ~call:"f (1, 0w2, 3, 0w4)"
+    "fun f (a : i8, b : u16, c : i64, d : u64) =\n\
+    \  (I8.truncate (I8.toLarge a), U16.truncate (U16.toLarge b),\n\
+    \   I8.fromLarge c, Int.truncate c, U8.truncate d)\n"
+    [
+      "fun main.0 () : (i8, u16, i8, int, u8) =";
+      "  let t.2 : i8, t.3 : u16, t.4 : i8, t.5 : int, t.6 : u8 = call f.1 \
+       (1:i8, 2:u16, 3:i64, 4:u64)";
+      "  in (t.2, t.3, t.4, t.5, t.6)";
+      "fun f.1 (a.7 : i8, b.8 : u16, c.9 : i64, d.10 : u64) : (i8, u16, i8, \
+       int, u8) =";
+      "  let t.11 : i64 = convert@i8>i64 a.7";
+      "  let t.12 : i8 = truncate@i64>i8 t.11";
+      "  let t.13 : u64 = convert@u16>u64 b.8";
+      "  let t.14 : u16 = truncate@u64>u16 t.13";
+      "  let t.15 : i8 = convert@i64>i8 c.9";
+      "  let t.16 : int = truncate@i64>int c.9";
+      "  let t.17 : u8 = truncate@u64>u8 d.10";
+      "  in (t.12, t.14, t.15, t.16, t.17)";
+    ]
+
 (* The core function whose source name is [name], at any instance. *)
 let core_function (program : Core_ir.program) name =
   match
@@ -1039,6 +1064,7 @@ let () =
           Alcotest.test_case "negate and absolute" `Quick negate_and_absolute;
           Alcotest.test_case "integer operations" `Quick integer_operations;
           Alcotest.test_case "conversions" `Quick conversions;
+          Alcotest.test_case "large conversions" `Quick large_conversions;
           Alcotest.test_case "primitive binding, no call" `Quick
             primitive_binding_no_call;
           Alcotest.test_case "bounds fault" `Quick bounds_fault;
