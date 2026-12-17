@@ -359,7 +359,7 @@ and check_computation cx scope span ~result_types
   | Convert { operand; from = _; into = _; misfit = _ } ->
       check_scalar cx scope span ~result_types computation [ operand ]
   (* It never gives its leaves, so they may be of any declared type. *)
-  | Fault Bounds -> List.iter (check_leaf cx span) result_types
+  | Fault _ -> List.iter (check_leaf cx span) result_types
   | Call { callee = func; arguments } ->
       let declaration = callee cx span func in
       let parameters = List.map Core_name.var_type declaration.parameters in

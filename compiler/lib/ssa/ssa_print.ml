@@ -57,7 +57,7 @@ let terminator names out (terminator : Ssa_ir.terminator) =
         (Printf.sprintf "tailcall %s %s"
            (Core_name.func_text callee)
            (operands names arguments))
-  | Fault Bounds -> line out 2 "fault Bounds"
+  | Fault fault -> line out 2 ("fault " ^ Core_print.fault_name fault)
 
 let block names out label (block : Ssa_ir.block) =
   line out 1

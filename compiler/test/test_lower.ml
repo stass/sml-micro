@@ -766,8 +766,8 @@ let is_convert : Core_ir.computation -> bool = function
   | Match _ | Decide _ ->
       false
 
-let is_fault : Core_ir.computation -> bool = function
-  | Fault Bounds -> true
+let is_bounds_fault : Core_ir.computation -> bool = function
+  | Fault fault -> fault = (Bounds : Core_ir.fault)
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _
   | Match _ | Decide _ ->
       false
@@ -800,7 +800,7 @@ let bounds_fault () =
   Alcotest.(check int)
     "faults" 2
     (List.fold_left
-       (fun sum (func : Core_ir.func) -> sum + count is_fault func.body)
+       (fun sum (func : Core_ir.func) -> sum + count is_bounds_fault func.body)
        0 program.functions)
 
 (* The integer types, each with the structure holding its conversions and

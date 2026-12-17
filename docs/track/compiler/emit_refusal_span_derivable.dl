@@ -1,0 +1,10 @@
+item(id: :emit_refusal_span_derivable, title: "Emit's refusal carries a span its function already gives", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Every refusal of Emit (Branch_out_of_reach, Code_too_large, Too_many_functions) is placed at
+    the function's declaration, so `Emit.refusal.span` and the span of the internal `Refused`
+    exception equal `Core_name.func_span func`. Drop the field and the exception's span, and
+    have `Emit.describe` derive it, unless a refusal placed inside a function (a branch's own
+    block) is wanted, in which case place Branch_out_of_reach at its branch.
+    """).
+}

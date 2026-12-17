@@ -8,5 +8,5 @@
 (library
  (name core)
  (wrapped false)
- (libraries syntax typing scalar)
+ (libraries syntax typing scalar tables)
  (modules_without_implementation core_ir))

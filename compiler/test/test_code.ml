@@ -123,7 +123,11 @@ let wide_programs () =
        RET r0,0\n"
     ~units:
       [ 0x2020; 0x0001; 0x2122; 0x0000; 0xFF10; 0x210D; 0x0007; 0x2100; 0xFFFF;
-        0x2200 ]
+        0x2200 ];
+  (* Named language faults (spec/isa's faults case): the number in B, A
+     unused, the ends of the range and Bounds. *)
+  check_program ~name:"faults" ~text:"FAULT 1\nFAULT 9\nFAULT 3\n"
+    ~units:[ 0x7001; 0x7009; 0x7003 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

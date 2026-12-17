@@ -101,7 +101,13 @@ let integer_operation_name (operation : Core_ir.integer_operation) =
   | Shift_right_logical -> "shr"
   | Shift_right_arithmetic -> "ashr"
 
-let fault_name (fault : Core_ir.fault) = match fault with Bounds -> "Bounds"
+(* Design 4 spells each fault as spec/isa names it, each word capitalized
+   and the underscores dropped. *)
+let fault_name (fault : Core_ir.fault) =
+  (Isa.fault_info fault).name
+  |> String.split_on_char '_'
+  |> List.map String.capitalize_ascii
+  |> String.concat ""
 
 let rec pattern_text cx (pattern : Core_ir.pattern) =
   match pattern with

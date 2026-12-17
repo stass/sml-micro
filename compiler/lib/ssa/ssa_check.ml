@@ -381,7 +381,7 @@ let check_terminator cx scope blocks (func : Ssa_ir.func) (block : Ssa_ir.block)
           expect_type Exact_leaves span ~what:"the tail call's results"
             ~expected found)
         func.results declaration.results
-  | Fault Bounds -> ()
+  | Fault _ -> ()
 
 (* The graph *)
 

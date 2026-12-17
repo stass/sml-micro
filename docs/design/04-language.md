@@ -84,6 +84,8 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 | `LoanExpired` | A loaned buffer was held past its host deadline |
 | `Quota` | A fixed table (timers, pending requests), or the count of a process's scope openings (section 6), is exhausted by an operation with no error result |
 
+The `fault` relation of `spec/isa` numbers the faults of this table, in its order, with the number that names each in an image; the runtime and the compiler read the faults from the tables generated from that relation, and a fault added here is added there.
+
 **Floating-point arithmetic never faults.** For `real` and `f32` alike, an operation whose result IEEE 754 defines as an infinity or a NaN gives that value: a result whose correctly rounded value overflows its format is an infinity, a nonzero number divided by zero is an infinity of the matching sign, and zero divided by zero, the difference of two equal infinities and the square root of a negative number are NaN. SML's Basis `Real` gives the same values [L6], and numerical code relies on them: SML/NJ's `twenty-four` benchmark divides by a zero real and expects an infinity (section 16). A fault would also make every division a place where the process can end. An infinity or a NaN stays visible in the value, and `Real.isFinite` and `Real.isNan` test for it. Only a conversion to an integer faults, because no integer stands for a NaN or an infinity.
 
 ## Numbers

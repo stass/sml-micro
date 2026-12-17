@@ -1,5 +1,6 @@
 item(id: :isa_named_fault_instruction_lags, title: "spec/isa lacks the instruction that faults with a named language fault", severity: :medium) {
   tag(name: :spec).
+  closed(as: :done, note: "FAULT n (0x70, slow-path range 70-7F, cost 1, flow :end, A unused, B an immediate 1..9, admitted in apps) ends the process with the language fault numbered n. `fault` in spec/isa states all nine faults of design 4 with their numbers (key of the generated C and OCaml enumerations; Core_ir.fault = Isa.fault); fault_range_not_the_faults ties FAULT's range to them and fault_number_gap keeps them from 1 without a gap, so immediate_out_of_range refuses an operand naming no fault. Case `faults` (Bounds after LI, Overflow and Quota at the range ends, quanta 0 and 1), samples FAULT 0, FAULT 10, FAULT 19 under WIDE, a nonzero A, byte fixture, four seeded variants; meaning_fault in steps.h; asm/disasm through the immediate role (test_code hex program); Emit writes FAULT for the Fault terminator, Fault_not_compiled removed, listing from hand-built SSA in test_emit.ml.").
   body(text: """
     Design 9 ("A named language fault") states one instruction whose operand names a language
     fault of section 4, so that Basis code faults with `Bounds` (`List.nth`, `take`, `drop`

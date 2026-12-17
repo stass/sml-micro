@@ -3,36 +3,39 @@
    slot listing of compiler/test/test_slots.ml or from the program's slots
    as the comment beside it states them (a loop both ways a self tail
    call is built, a call chain, a value switch, a flat constructor and its
-   switch, the conversion kinds); the refusal of a branch out of reach (a
-   language fault, a code section's length and a table's count of
-   functions are not reached by any test: see Emit.reason); and every
-   program of the generator of M3.8, both ways a self tail call is built,
-   emitted twice the same, decoded back by the generated decoder to the
-   units it was encoded as, every branch landing on an instruction start of
-   its own function and no function's code running off its end. *)
+   switch, the conversion kinds) and two language faults in SSA built by
+   hand; the refusal of a branch out of reach (a code section's length and
+   a table's count of functions are not reached by any test: see
+   Emit.reason); and every program of the generator of M3.8, both ways a
+   self tail call is built, emitted twice the same, decoded back by the
+   generated decoder to the units it was encoded as, every branch landing
+   on an instruction start of its own function and no function's code
+   running off its end. *)
 
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-(* The checked slots of [text], or the stage that refused it. *)
+(* The checked slots of a checked SSA program, or the stage that refused
+   it. *)
+let slotted layout checked =
+  match Slots.program layout checked with
+  | Error refusal -> Error (Slots.describe refusal)
+  | Ok slots -> (
+      match Slots_check.check layout checked slots with
+      | Ok checked -> Ok (layout, checked)
+      | Error failure ->
+          Error ("Slots_check: " ^ Slots_check.invariant_name failure.invariant))
+
+(* The checked slots of [program], or the stage that refused it. *)
 let assigned ?basis self program =
   match Ssa_pipeline.typed ?basis program with
   | Error message -> Error message
   | Ok closed -> (
       match Ssa_pipeline.compiled self closed with
       | Error message -> Error message
-      | Ok (layout, checked) -> (
-          match Slots.program layout checked with
-          | Error refusal -> Error (Slots.describe refusal)
-          | Ok slots -> (
-              match Slots_check.check layout checked slots with
-              | Ok checked -> Ok (layout, checked)
-              | Error failure ->
-                  Error
-                    ("Slots_check: "
-                    ^ Slots_check.invariant_name failure.invariant))))
+      | Ok (layout, checked) -> slotted layout checked)
 
 let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
   match assigned ?basis self (parse_exn text) with
@@ -248,11 +251,54 @@ let conversions () =
       "RET r2,4";
     ]
 
+(* A language fault (design 9, "A named language fault").  No source
+   program reaches one: only Basis list code applies
+   Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
+   the SSA is built by hand: f (n) faults with Bounds and g (n) with Quota,
+   each in its one block.  Each is FAULT with its fault's number in
+   spec/isa, 3 and 9, in a frame of n's one slot, with no move and no
+   other instruction. *)
+let named_fault () =
+  let names = Core_name.supply () in
+  let at line =
+    { Span.file = Source_text.path "test.sml";
+      start = { line; column = 1 };
+      stop = { line; column = 2 } }
+  in
+  let faulting name line fault : Ssa_ir.func =
+    let n = Core_name.var names "n" (Integer U32) (at line) in
+    {
+      name = Core_name.func names name (at line);
+      results = [ Integer U32 ];
+      blocks =
+        [ { parameters = [ n ]; instructions = []; terminator = Fault fault;
+            span = at line } ];
+    }
+  in
+  let program : Ssa_ir.program =
+    { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ] }
+  in
+  let layout = Layout.program [] in
+  let checked =
+    match Ssa_check.check program with
+    | Ok checked -> checked
+    | Error failure -> Alcotest.fail (Ssa_check.invariant_name failure.invariant)
+  in
+  let emitted =
+    match slotted layout checked with
+    | Error message -> Alcotest.fail message
+    | Ok (layout, checked) -> (
+        match Emit.program layout checked with
+        | Ok functions -> (checked, functions)
+        | Error refusal -> Alcotest.fail (Emit.describe refusal))
+  in
+  check_function emitted "f" [ "last slot 0"; "FAULT 3" ];
+  check_function emitted "g" [ "last slot 0"; "FAULT 9" ]
+
 (* Refusals *)
 
 let reason_name (reason : Emit.reason) =
   match reason with
-  | Fault_not_compiled -> "a language fault"
   | Branch_out_of_reach -> "a branch out of reach"
   | Code_too_large -> "code too large"
   | Too_many_functions -> "too many functions"
@@ -346,9 +392,6 @@ let emits_and_decodes self (generated : Program_gen.t) =
   | Error _ -> true
   | Ok (layout, checked) -> (
       match (Emit.program layout checked, Emit.program layout checked) with
-      | Error { reason; _ }, Error _
-        when reason_name reason = reason_name Fault_not_compiled ->
-          true
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
       | Ok functions, Ok again -> (
@@ -393,6 +436,7 @@ let () =
           Alcotest.test_case "a flat constructor and its switch" `Quick
             flat_constructor_and_switch;
           Alcotest.test_case "conversions" `Quick conversions;
+          Alcotest.test_case "a named language fault" `Quick named_fault;
         ] );
       ( "refusal",
         [

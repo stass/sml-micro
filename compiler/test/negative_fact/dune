@@ -12,6 +12,7 @@
   (glob_files ../../lib/exact/.exact.objs/byte/*.cmi)
   (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
   (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
+  (glob_files ../../lib/tables/.tables.objs/byte/*.cmi)
   (glob_files ../../lib/core/.core.objs/byte/*.cmi))
  (action
   (run
@@ -25,4 +26,5 @@
    ../../lib/exact/.exact.objs/byte
    ../../lib/typing/.typing.objs/byte
    ../../lib/scalar/.scalar.objs/byte
+   ../../lib/tables/.tables.objs/byte
    ../../lib/core/.core.objs/byte)))

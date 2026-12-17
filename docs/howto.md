@@ -323,7 +323,8 @@ M0 in progress (repo + skeletons). Today:
   bindings `{defined; computation; span}`, computations `Operation`
   (`Infix.operation` at a scalar leaf) / `Integer_operation` (quot, rem,
   andb/orb/xorb, shifts by a u32 count) / `Convert` (integer <-> integer
-  faulting Overflow, char <-> u8) / `Fault Bounds` (defines any leaves,
+  faulting Overflow, char <-> u8) / `Fault f` (`Core_ir.fault` =
+  generated `Isa.fault`; Basis gives `Bounds`; defines any leaves,
   never gives them) / `Call` (direct) / `Construct` /
   `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool)
   / `Decide` (after match compilation: `joins` = rule bodies w/ the
@@ -448,9 +449,9 @@ M0 in progress (repo + skeletons). Today:
   dropped tag hides behind the zero fill): pin a listing or a table row.
   `lib/emit/` (lib `emit`, unwrapped, pure; M4.6b) = design 8 "SSA and
   slots" "Emission": `Emit.program layout checked` -> `Code_sections.func
-  list` (function ID = place in the SSA program) or a refusal
-  (`Fault_not_compiled`: no fault row in spec/isa, tracker
-  `isa_named_fault_instruction_lags`; `Branch_out_of_reach`: delta past
+  list` (function ID = place in the SSA program; a `Fault` terminator =
+  `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
+  (`Branch_out_of_reach`: delta past
   16 bits, no long form; `Code_too_large`; `Too_many_functions`, checked
   before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Blocks in SSA order, jump to
   next block elided; a branched constructor case that moves payload words
@@ -459,7 +460,9 @@ M0 in progress (repo + skeletons). Today:
   never depend on a delta). Writes no root map yet (tracker
   `image_spec_root_map_tables`). Tests: `test/test_emit.ml` (hand
   listings: sum loop both self-call modes, call chain, value switch, flat
-  construct + switch, conversions; branch-out-of-reach refusal via 12,000
+  construct + switch, conversions, `FAULT` from SSA built by hand (no
+  source reaches a fault: Slots refuses Basis lists);
+  branch-out-of-reach refusal via 12,000
   bindings; generator both modes: emitted twice same, decoded back,
   branches on starts, no run-off). `test/ssa_pipeline.ml` (lib
   `ssa_testing`) = source -> validated SSA, shared w/ `test_slots`.
@@ -787,7 +790,12 @@ M0 in progress (repo + skeletons). Today:
   (low word + high digit; products by digits of 2^32 in `product`), never
   a value >= 2^64; 0/1/-1/min/max vectors: table `spec/isa/integer_vectors.rb`
   (reference results from section 4), cases `edges`, `pair_edges`; a
-  family's ranges in `family_range`; vector cases = one process per
+  family's ranges in `family_range`; language faults = `fault` (design 4
+  list, keyed by `number`: C enum value = FAULT's immediate; OCaml
+  `Isa.fault`, design-4 spelling via `Core_print.fault_name`); `FAULT n`
+  (0x70) range stated in its row, tied to the numbers by
+  `fault_range_not_the_faults`: a new fault = a `fault` row + FAULT's
+  `high`; vector cases = one process per
   function, a faulting function still ends in HALT (`runs_off_end`); run
   of a process stops at fuel 64 (`bound`): a vector function fits in it; a
   program case joins `samples.rb` `PROGRAM_CASES` -> runtime admission +

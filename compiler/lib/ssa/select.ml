@@ -54,7 +54,7 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_subo64 | Opcode_quot64 | Opcode_rem64 | Opcode_div64 | Opcode_mod64
   | Opcode_divu64 | Opcode_remu64 | Opcode_shl64 | Opcode_shr64 | Opcode_sar64
   | Opcode_shlv64 | Opcode_shrv64 | Opcode_sarv64 | Opcode_lt64 | Opcode_ltu64
-  | Opcode_fits64 | Opcode_fitu64 ->
+  | Opcode_fits64 | Opcode_fitu64 | Opcode_fault ->
       false
 
 (* The integer types *)

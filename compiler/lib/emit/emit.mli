@@ -7,15 +7,12 @@
     2^16 or more), every step of the one selection (Select) an
     instruction, a constructor case's edge a [MOV] for each payload word
     its target's parameters read, and every terminator a branch, [CALL],
-    [TAILCALL] or [RET], each made and encoded by the generated encoder
+    [TAILCALL], [RET] or [FAULT] (the language fault by its number in
+    spec/isa), each made and encoded by the generated encoder
     (Instruction).  A function's ID is its place in the program. *)
 
 (** Why a function of the source program cannot be emitted. *)
 type reason =
-  | Fault_not_compiled
-      (** a language fault (a terminator [Fault]): spec/isa has no
-          instruction yet that ends a process with a named language fault
-          (design 9, "A named language fault") *)
   | Branch_out_of_reach
       (** a branch would reach farther than its trailing unit's delta
           holds, and section 9 has no longer form *)
@@ -24,8 +21,7 @@ type reason =
       (** the program has more functions than a function table holds:
           the first past the bound is refused *)
 
-(** [span] is the fault's block for [Fault_not_compiled], else the
-    function's declaration. *)
+(** [span] is the function's declaration. *)
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 
 (** [program layout checked] is the code and the last slot of every

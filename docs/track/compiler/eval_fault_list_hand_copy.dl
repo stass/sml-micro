@@ -1,0 +1,12 @@
+item(id: :eval_fault_list_hand_copy, title: "The evaluator names language faults by a hand-written type, not spec/isa's list", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    spec/isa's `fault` relation is the one list of design 4's language faults; the generated
+    `Isa.fault` carries it to the compiler, and Core_ir.fault is that type. The evaluator still
+    declares its own `Eval_types.fault` (Overflow, Divide_by_zero, Bounds), a hand copy of part
+    of the list, and maps `Integer_arithmetic.fault` into it. Replace it by `Isa.fault`, so a
+    stop of the evaluator and the fault of a compiled program are the same value, the
+    differential test compares them without a mapping, and printing uses
+    Core_print.fault_name instead of the strings in Eval.describe_stop.
+    """).
+}

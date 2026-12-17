@@ -98,7 +98,8 @@ trailing(name: :fn, unit: 1).
 # A flow's falls_through: the next instruction in the code can follow it, so
 # it cannot be the last of a function. continues: the call of the
 # interpreter goes on after it commits. :seq advances, :cond is JNZ, :jump is
-# JMP, :end ends the process (HALT), :pause advances and ends the call
+# JMP, :end ends the process (HALT when it commits, FAULT, which never
+# commits, with its fault), :pause advances and ends the call
 # (YIELD), :return resumes the caller after its call, or ends the process in
 # the entry frame (RET, 9 "Call and return"), so the call of the interpreter
 # goes on unless the step ended the process. :call (CALL) continues at the
@@ -208,7 +209,14 @@ opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, l
 opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
-opcode(number: 0xC0, mnemonic: "LT",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# 9 "A named language fault": FAULT n ends the process with the language
+# fault whose number is n (`fault` below) and writes nothing. It is a
+# slow-path operation of 70-7F, admitted in an app, since Basis code ends a
+# process with it. Its range is the numbers of the faults
+# (fault_range_not_the_faults), so admission's immediate_out_of_range
+# refuses an n that names no language fault.
+opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 9, flow: :end, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
@@ -320,7 +328,7 @@ family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag o
 family(name: :matching, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
 family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
 family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
-family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
+family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").
 
 family_range(family: :bringup, lo: 0x00, hi: 0x0F).
 family_range(family: :integers, lo: 0x10, hi: 0x1F).
@@ -379,12 +387,28 @@ class_rule(name: :entry_function_missing,       rank: 1).
 class_rule(name: :entry_frame_exceeds_stack,    rank: 2).
 class_rule(name: :entry_arguments_exceed_frame, rank: 3).
 
-# 9 "Execution contract", "Integers", "Call and return": the faults of the
-# instructions.
-relation fault(name: symbol).
-fault(name: :bounds). fault(name: :region_limit).
-fault(name: :overflow). fault(name: :divide_by_zero).
-fault(name: :stack_limit).
+# 4 "Failure model": the language faults, in the order of
+# section 4's table, each with the number that names it in FAULT's
+# immediate (9 "A named language fault") and in the generated enumerations
+# of the runtime and the compiler. Every step that faults faults with one of
+# them. The numbers run from 1 with no gap, so a zero field names none, and
+# stay below 16, so FAULT names each in its B field with no WIDE prefix.
+relation fault(name: symbol, number: 1..15) lone per name, lone per number.
+fault(name: :overflow,         number: 1).
+fault(name: :divide_by_zero,   number: 2).
+fault(name: :bounds,           number: 3).
+fault(name: :region_limit,     number: 4).
+fault(name: :heap_limit,       number: 5).
+fault(name: :object_too_large, number: 6).
+fault(name: :stack_limit,      number: 7).
+fault(name: :loan_expired,     number: 8).
+fault(name: :quota,            number: 9).
+forbid fault_number_gap if fault(number: n), n > 1, m = n - 1, not fault(number: m).
+# FAULT's range is exactly the numbers of the faults: from 1 to their count,
+# which the rule above makes the highest number.
+forbid fault_range_not_the_faults if opcode(mnemonic: "FAULT", low: lo), lo != 1.
+forbid fault_range_not_the_faults if
+  opcode(mnemonic: "FAULT", high: hi), c = count { fault() }, hi != c.
 
 # 9 "Execution contract": the four results of a call, each with whether the
 # process is ready afterwards.
@@ -882,6 +906,11 @@ fault_of(proc: x, spent: sp, fault: :bounds) if
 fault_of(proc: x, spent: sp, fault: :bounds) if
   view(proc: x, spent: sp, owner: ow, offset: off, k: k),
   i = off / 8 + k, not readable(proc: x, owner: ow, index: i).
+
+# 9 "A named language fault": FAULT n faults with the fault numbered n,
+# which admission's range guarantees, and never commits.
+fault_of(proc: x, spent: sp, fault: f) if
+  ex(proc: x, spent: sp, mnemonic: "FAULT", b: n), fault(name: f, number: n).
 
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).

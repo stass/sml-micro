@@ -50,9 +50,10 @@ type integer_operation =
   | Shift_right_logical
   | Shift_right_arithmetic
 
-(** A language fault (design 4) that a [Fault] names; the others come
-    from the operations that raise them. *)
-type fault = Bounds
+(** A language fault (design 4), from spec/isa's one list of them: what a
+    [Fault] ends the process with.  Basis code names [Bounds]; the other
+    faults come from the operations that raise them. *)
+type fault = Isa.fault
 
 (** What a conversion between two integer types does with a value the
     target type does not hold (design 4's naming rule): [fromInt] faults

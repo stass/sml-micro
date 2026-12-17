@@ -46,6 +46,10 @@ val operand : names -> Core_ir.operand -> string
 val constant : names -> Core_ir.constant -> string
 val constructor : names -> Core_ir.constructor -> string
 
+(** [fault_name fault] is the fault as design 4 spells it, [DivideByZero]
+    for spec/isa's [divide_by_zero]. *)
+val fault_name : Core_ir.fault -> string
+
 (** [typed_var var] is [var] with its type, as [x.3 : u32]. *)
 val typed_var : Core_name.var -> string
 

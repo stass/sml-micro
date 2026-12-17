@@ -108,7 +108,7 @@ module Gen
               EnumSource.new(relation: :opcode, name: :mnemonic, key: :number),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
               EnumSource.new(relation: :class_rule, name: :name, key: :rank),
-              EnumSource.new(relation: :fault, name: :name),
+              EnumSource.new(relation: :fault, name: :name, key: :number),
               EnumSource.new(relation: :result, name: :name),
               EnumSource.new(relation: :status, name: :name),
               EnumSource.new(relation: :role, name: :name)],

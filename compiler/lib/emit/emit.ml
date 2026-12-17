@@ -22,7 +22,6 @@
    encoder), Code_sections (what takes the result). *)
 
 type reason =
-  | Fault_not_compiled
   | Branch_out_of_reach
   | Code_too_large
   | Too_many_functions
@@ -516,8 +515,12 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | Function -> id
           | (Slot_b | Constant | Delta) as operand ->
               operand_not_given operand))
-  | Fault _, Fault ->
-      raise (Refused { span = block.span; reason = Fault_not_compiled })
+  | Fault fault, Fault ->
+      add cx
+        (made Opcode_fault (function
+          | Immediate -> (Isa.fault_info fault).number
+          | (Slot_a | Slot_b | Constant | Delta | Function) as operand ->
+              operand_not_given operand))
   | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
       Internal_error.at block.span "emission met slots of another terminator"
@@ -693,9 +696,6 @@ let program layout checked =
 let describe { func; span; reason } =
   let name = Core_name.func_text func in
   match reason with
-  | Fault_not_compiled ->
-      Printf.sprintf "%s: a language fault in %s is not compiled yet"
-        (Span.describe span) name
   | Branch_out_of_reach ->
       Printf.sprintf
         "%s: %s is too large: a branch of its code reaches past the %d to %d \

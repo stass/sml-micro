@@ -385,6 +385,19 @@ meaning_halt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_ENDED);
 }
 
+/*
+ * FAULT n: the process ends with the language fault numbered n and writes
+ * nothing (design section 9, "A named language fault").  spec/isa numbers
+ * the faults from 1 with no gap, each fault's number is its value in
+ * smlm_isa_fault_t, and admission keeps n in FAULT's range, which is
+ * exactly those numbers, so n names a fault.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fault(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (fault(r, (smlm_isa_fault_t)o->b));
+}
+
 /* YIELD: past it, and the call returns. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
