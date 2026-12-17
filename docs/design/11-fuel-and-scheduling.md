@@ -24,7 +24,7 @@ Resumability and collection are instruction metadata in the opcode table. The st
 | Name | Where | What can happen there |
 |---|---|---|
 | Step boundary | Between any two instructions, and between the steps of a resumable instruction | The process can be paused because fuel ran out. A paused process is in a consistent state and the engine can end it without running it again. |
-| Collection point | A `RESERVE` instruction, or an allocation whose size is computed at run time (section 6) | The collector can run. A root map exists (section 6). |
+| Collection point | A `RESERVE` instruction, or a heap allocation whose size is computed at run time (section 6) | The collector can run. A root map exists (section 6). |
 | Stop poll | Before every hand-out of fuel, so at most `POLL` fuel apart | The engine reads the stop flag and nothing else. If it is set, `smlm_run` returns. |
 | Observation | When `smlm_run` or a host endpoint's `post` is entered, and when a turn ends after a unit has committed since the last observation | The engine reads the clock once and how far each queue has been published. It acts on nothing: what the reading makes due or ready is the work of a unit. |
 
@@ -98,7 +98,7 @@ A cost profile gives the charge of every success, failure and resumption path of
 
 - A step that writes a message is priced by the largest message of its type, a step that takes one by the item's bytes, and a receive that waits, times out or removes a canceled marker is charged the least a unit can cost (section 12).
 - A chunk of bulk movement, zero fill or padding scan is one unit whatever the grant, alignment or helper (section 7). What waits for an operation of many chunks waits as for any work of an app; no bound is stated in chunks.
-- A failed reservation and its retry after collection are charged separately; collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot.
+- A failed reservation and its retry after collection are charged separately, the retry being the collector's finishing step, which completes the collection point (section 6); collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot.
 - A native import is charged its crossing plus a declared step ("Native imports and time").
 - A floating-point step is priced by its opcode alone, whatever its operands and whether the core computes it in hardware or in software, so an image's fuel counts are the same on every host (section 9, "Floating point").
 

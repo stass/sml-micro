@@ -8,5 +8,11 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     process block is smaller than 2^31 bytes and so is a constant section (references are 31-bit
     offsets); spec/budget accepts heap_space_bytes up to 2^32 - 1 today. Lines and limits with a
     case each.
+    Second revision (first external review of G4, M7): admission's working memory is two bits per
+    code unit (instruction starts and branch targets). Design 16 names the per-process start maps
+    (288 bytes for its illustrated process, 2,304 for eight) and the constant section's map, with
+    which the illustrated four apps exceed the 128 KiB envelope by 2.25 KiB; the illustration is
+    rebalanced, or the envelope restated, when the reference budget case is computed with these
+    lines.
     """).
 }

@@ -4,14 +4,27 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
   body(text: """
     Design section 6 (Reservations, The balance) and section 9 (30-3F): rows of the object family
     with their prices within MAXSTEP and the step size of a creation (12 words, header counted);
-    collection_point 1 for RESERVE and for every allocation whose size is computed at run time,
+    collection_point 1 for RESERVE and for every heap allocation whose size is computed at run time,
     and 0 for every other allocation; the figure each instruction takes from the balance (static
     words with the header, w of a receive's descriptor); the admission rule
     allocation_exceeds_reservation, tried after a function's edges, with forbidden samples: the B3
-    loop (RESERVE 8, then a loop that allocates 4), a short RESERVE before a receive, and a join
-    after a branch that allocates on one arm only (admitted, least balance). With M7's builder
+    loop (RESERVE 8, then a loop that allocates 4), a short RESERVE before a receive, and an
+    allocation at a branch target after a RESERVE (refused: zero at every branch target). With M7's builder
     family: the rule that keeps a build's write phase one straight run (section 9, 50-5F), with
     forbidden samples for an instruction and an edge inside the run. The freeze row and the
     store rows' refusal of an immutable shape are vector_specs_lag_design's.
+    Second revision (first external review of G4): the balance flows only along fall-through and
+    is zero at every instruction that a branch reaches, so no join is merged; the forbidden samples
+    are the B3 loop, a short RESERVE before a receive, and an allocation at the target of a
+    conditional branch after a RESERVE (refused; the fall-through allocation admitted). Collection
+    points are RESERVE and heap allocations of computed size only; a region allocation of computed
+    size is not one. Every field, element and length row names a shape operand from which admission
+    derives the span of the value operand; admission checks a field inside the named shape and
+    refuses a store that names an immutable shape (rule names and samples). The step that finishes a
+    collection completes the collection point; the resumable phases of creation and collection
+    belong to no paid run.
+    After the internal review of the second revision: an element or length row names an array or a
+    vector shape only, with a forbidden sample naming the bit string shape; byte and bit strings are
+    read through views (section 7).
     """).
 }

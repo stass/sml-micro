@@ -4,16 +4,23 @@ item(id: :image_spec_constant_section, title: "spec/image states only the kind o
   body(text: """
     Design section 10 (Constants) states what the constant section's admission establishes,
     whatever wrote it: complete objects with shapes of the table, immutable shapes only,
-    references null where nullable or naming an object start inside the section (never a process
-    block reference), several references to one object allowed. spec/image holds only
+    and, by the verifier only (no step relies on it), references null or naming an object start
+    inside the section (never a process block reference); several references to one object allowed. spec/image holds only
     section_kind 4. G4 settles the layout and the rules, and spec/image gains them, with a
     forbidden sample per rule and a case with an object shared by several references, before M5.1
     emits constant objects.
     G4 (design sections 6 and 10): the section is a run of objects from start to end; shapes are
     immutable shapes of the table or the built-in byte or bit string shape; a closure shape names a
-    function of the image; references are null (accepted in any field, pending the owner's answer
+    function of the image; references are null (accepted in any field, the owner's answer
     on g4_memory_abi_allocation) or name an object start in the section; objects within the limits
     by location (65,535 payload words for an element description, 256 for a bitmap). The loader
     derives the section's start map in one walk; spec/budget counts it (budget_spec_lags_g4).
+    Second revision (first external review of G4, L2 and H1): null is accepted in any reference
+    field (owner, recorded in design 20). Admission checks the section's form at every load:
+    complete objects, immutable shapes of the table or the built-in byte and bit string shapes,
+    each count matching its size, a closure shape naming a function. That every reference names an
+    object start of the section is a verifier check of the compiler's output, which no step relies
+    on and for which the catalog stands on a device. The start map is derived after every rule has
+    passed, by a second walk.
     """).
 }

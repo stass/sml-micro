@@ -20,5 +20,12 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     one object of the vector shape; a vector whose element holds an object is refused by the
     bound of eight objects. Cases: a u16 vector round-trips; routes disagreeing on u16 vector
     against u16 array or bytes do not bind; a bytes vector is refused.
+    From the first external review of G4 (H7), written into design section 12: the sizing walk
+    checks every scalar that selects a constructor (a tag, an enum value, bool) against its type
+    and stops at the first byte beyond the limit; the work of sizing, encoding and decoding is
+    bounded by objects, codec entries and encoded bytes, an element with no wire bytes (unit vector)
+    counted and never visited; a decode writes at most w words. Cases: an out-of-range tag refused
+    at send with nothing written; a unit vector of count 2^31 - 1 sent and received in constant
+    work; a u8 option vector whose decoded words reach w.
     """).
 }

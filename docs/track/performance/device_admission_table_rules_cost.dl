@@ -1,0 +1,15 @@
+item(id: :device_admission_table_rules_cost, title: "Admission of the image tables at every device load may cost too much flash or load time", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :hypothesis).
+  idea(name: :table_rules_affordable,
+       claim: "The table rules that design 6 makes admission run at every load (shape table, schemas, constant section form, root maps, and the second walk that derives the constant start map) add at most 4 KiB to the scalar production engine and at most 10 percent to the load time of the reference images on the E8; the size report and a timed load of each reference image settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6, "What admission binds": every rule whose fact a step, the collector or the
+    codec reads runs in admission at every load, on a device as on a host, so the catalog no longer
+    stands for the shape, schema and root-map rules there. The cost is the code of those rules in
+    the runtime (section 16's flash target of 64 KiB) and one reading of each table per load. If it
+    matters, the remedy named in section 6 is cheaper rules, never a rule that a step relies on
+    left to the catalog.
+    """).
+}

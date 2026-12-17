@@ -67,9 +67,32 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     the heap balance (M1); the collector's intermediate state by phase (M2); image offset zero is
     an object (M3); an empty closure with at occupies its header (M4); cost figures scoped (M5);
     the balance called a lower bound (L1); binary search dropped (L2, rest in layout_spec_lags_g4).
-    Remains: an external review; the owner's
-    answer to the question above and acceptance; spec alignment (layout_spec_lags_g4,
-    vector_specs_lag_design, isa_spec_lags_g4, image_spec_constant_section,
-    image_spec_root_map_tables, budget_spec_lags_g4, the step sizes in cost_profile_in_specs).
+    First external review (records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round1.md@165a945:
+    seven High, seven Medium, two Low), answered in the second revision: admitted code holds every
+    table a step reads and admission runs each table rule at every load, on a device too, in one
+    order, the catalog standing only for a constant's references (H1); every payload access names
+    its shape, and a vector shape has no element description of its own (H2); the balance flows
+    along fall-through, zero at every branch target, one bit per code unit (H3); no checked heap
+    allocation, only tryNewIn, with checked_allocation_outcomes for the owner, and only heap
+    allocations of computed size collect (H4); the PC and
+    the saved state name the pending step, and the finishing step of a collection completes its
+    collection point (H5); the Basis fills arrays created with no initial value (H6); the sizing
+    walk checks constructor tags and work is bounded by encoded bytes (H7, section 12); root maps
+    as sets of slots (M1); a collector fault ends the collection where it stands (M2); region
+    limits from ENTER, with region_limit_range for the owner (M3); writer numbers within the
+    executing process (M4); val rec lowered as fun (M5); a failed build publishes nothing (M6);
+    start maps in section 16 (M7); scheduling claims narrowed (L1); null described consistently (L2).
+    Internal review of the second revision (Astra, high, read-only; its text belongs in the records
+    repo's reviews/): two High, fixed in the same revision: element and length instructions name an
+    array or vector shape only, bit and byte strings being read through views (H-R1); each fn of a
+    curried member used as a value has its own closure and only the last tail-calls the member
+    (H-R2). Mediums fixed: advances derived after every rule; a collector fault in section 9's
+    family row; a decode's w bounds object words, not result slots; registration sizes its message
+    by send's walk; nullability qualified for arrays the Basis fills; checked heap allocation put
+    to the owner. Lows: a 256-word evacuation test, section 4's fault rows, stale tracker text.
+    Remains: the owner's answers to checked_allocation_outcomes and region_limit_range, and
+    acceptance; spec alignment (layout_spec_lags_g4, vector_specs_lag_design,
+    isa_spec_lags_g4, image_spec_constant_section, image_spec_root_map_tables,
+    budget_spec_lags_g4, message_codec_spec, the step sizes in cost_profile_in_specs).
     """).
 }

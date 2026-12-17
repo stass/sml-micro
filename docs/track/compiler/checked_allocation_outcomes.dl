@@ -1,0 +1,15 @@
+item(id: :checked_allocation_outcomes, title: "Whether 0.1 has a checked heap allocation such as tryCopyHeap", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "Design 6 once named a tryCopyHeap returning option, which no section defines. Recommended, and written into design 6 pending your answer: no checked heap allocation in 0.1; a heap allocation succeeds or faults, and only a region's tryNewIn returns NONE. Alternative: define Bytes.tryCopyHeap returning NONE for an object above the heap's limit, for one larger than the space, and for no room after one collection, as its own collection point. Keep it out, or define it?").
+  body(text: """
+    Found by the first external review of G4 (finding H4,
+    records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round1.md@165a945): a checked copy
+    placed in a reservation group, or one whose room is short after collection, could not return
+    NONE under the collector's finish rule. Design 6's second revision removes the name, so a heap
+    allocation has no checked form; the internal review of that revision (Astra, high) agreed
+    technically and noted that removing a named operation is the owner's call. Either answer
+    keeps the rest of G4: the alternative adds a collection point whose finishing step returns
+    NONE instead of HeapLimit, a balance of zero after it, and a root map at it.
+    """).
+}

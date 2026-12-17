@@ -9,11 +9,16 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     that names its function and the bitmap of its captures; the four built-in shapes (byte string,
     bit string, loan descriptor of a header and three words, writer record) outside every image's
     table; the limits by location as named bounds (256 payload words for any bitmap shape and for
-    every heap object; 65,535 payload words for an element-described region or image object, so
-    262,136 bytes and 2,097,088 bits); at most 2^15 shapes per image, built-ins included. The vector
+    every heap object; 16,382 payload words for an element-described region object, so 65,524
+    bytes and 524,192 bits; 65,535 for an image object, so 262,136 bytes and 2,097,088 bits); at most 2^15 shapes per image, built-ins included. The vector
     shape that names its array shape is vector_specs_lag_design's. M5.3's compiler dump must
     equal these facts. Aligned once, at the end of G4, before M5.1. Once the spec states the
     header packing, the bitmap bit numbering and the structural count word, section 6 names the
     spec instead of restating them (Astra review of G4, finding L2).
+    From the first external review of G4 (second revision of section 6): the region limit is what
+    a region can reach, 16,382 payload words with the count word (ENTER's 65,535 bytes with the
+    header), so a region byte string holds at most 65,524 bytes and a bit string 524,192 bits; the
+    65,535 payload words of the size field are the image's limit only. A case: 65,524 bytes accepted
+    in a region, 65,525 ObjectTooLarge.
     """).
 }

@@ -19,5 +19,11 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     G4 (design section 6): a vector shape names the array shape it freezes, so the admission rule
     is that the freeze's operand names a vector shape, and the freeze resolves its object for an
     access that accepts only that array shape, faulting with Bounds otherwise.
+    Second revision (first external review of G4, H2): a vector shape holds no element description
+    of its own; every reader takes its array shape's, so spec/layout states one description per
+    array and none per vector. Admission refuses a vector shape that names anything but a mutable
+    array shape (rule and samples: a vector naming a vector, a closure shape). The store rows'
+    refusal of an immutable shape is an admission rule on the shape a store names; at run time the
+    resolver accepts only that exact shape.
     """).
 }
