@@ -1,0 +1,94 @@
+(** The typed tree: a program as typing leaves it (design 8, step 2), the
+    input of the reference evaluator and of lowering.
+
+    It keeps the source's structure and span for every node, and resolves
+    what the syntax tree left open.  Every expression and pattern carries
+    its type.  Every name is resolved: a value name to the binder it
+    refers to ([Var], with the binder's identity), a constructor name to
+    its constructor.  Every operator has its fixed meaning: [::] is the
+    constructor [Constructor.cons], [=] and the other operations are
+    [Operation] at the type the node carries, and [@], [^], [o], [before]
+    and [:=] name their Basis function.  An infix application [a op b] is
+    the application of the operator to the pair [(a, b)], as in SML.
+
+    Types.  After typing, a type variable in the tree is generic, bound by
+    the [generalized] list of the declaration that quantified it, or it is
+    open: no binder of the program can reach it any more, as the type of
+    [z] in [(fn _ => 1) (fn z => z)], or the type of a binder inside a
+    function that the value restriction kept monomorphic and nothing used.
+    Any type for an open variable gives the same behavior.  A use of a polymorphic binder carries the instance of its
+    type at that use; a use inside its own recursive group carries the
+    group's own type variables, as recursion is monomorphic. *)
+
+type 'desc node = { desc : 'desc; ty : Types.t; span : Span.t }
+
+type pat = pat_desc node
+
+and pat_desc =
+  | Pat_wildcard
+  | Pat_literal of Ast.literal
+  | Pat_bind of Value_var.t
+  | Pat_con of { con : Constructor.t; arg : pat option }
+      (** [x :: xs] is [::] applied to the pair pattern [(x, xs)]. *)
+  | Pat_tuple of pat list  (** none, or two or more *)
+  | Pat_list of pat list
+  | Pat_as of { var : Value_var.t; pat : pat }
+
+type exp = exp_desc node
+
+and exp_desc =
+  | Literal of Ast.literal
+  | Var of Value_var.t
+  | Con of Constructor.t
+      (** as a value: a function when the constructor takes an argument *)
+  | Operation of Infix.operation
+      (** as a function of a pair, at the node's type: [int * int -> bool]
+          for [<] at [int] *)
+  | Basis_function of { structure : string; name : string }
+      (** the Basis's own declaration of this name, whatever the name
+          means where the operator stands *)
+  | Tuple of exp list  (** none, or two or more *)
+  | Sequence of exp list  (** two or more; the value is the last's *)
+  | List of exp list
+  | Let of { decs : dec list; body : exp }
+  | Apply of { func : exp; arg : exp }
+  | Andalso of { left : exp; right : exp }
+  | Orelse of { left : exp; right : exp }
+  | If of { condition : exp; consequent : exp; alternative : exp }
+  | While of { condition : exp; body : exp }
+  | Case of { subject : exp; rules : rule list }
+  | Fn of rule list
+
+and rule = { pat : pat; body : exp }
+
+and dec = dec_desc Ast.node
+
+and dec_desc =
+  | Val of val_binding list
+  | Fun of {
+      annotations : Annotation.t Ast.node list;
+      functions : function_binding list;
+      generalized : Types.variable list;
+          (** quantified in the type of every function of the group *)
+    }
+      (** A recursive group: [fun ... and ...], and [val rec], whose
+          [fn] rules are the clauses of one parameter each. *)
+  | Local of { hidden : dec list; visible : dec list }
+
+and val_binding = {
+  pattern : pat;
+  definition : exp;
+  generalized : Types.variable list;
+      (** quantified in the type of every variable of the pattern; none
+          when the value restriction applies *)
+}
+
+and function_binding = {
+  var : Value_var.t;
+  function_ty : Types.t;
+  clauses : clause Ast.node list;
+}
+
+and clause = { params : pat list; clause_body : exp }
+
+type program = dec list

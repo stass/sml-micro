@@ -24,14 +24,34 @@ type t =
   | Compose  (** [o], 3 *)
   | Before  (** [before], 0 *)
 
+(** [=] and [<>]. *)
+type equality = Equal_to | Not_equal_to
+
+(** [+], [-], [*], [/] (floats only), [div] and [mod] (both floor). *)
+type arithmetic =
+  | Add
+  | Subtract
+  | Multiply
+  | Float_divide
+  | Floor_divide
+  | Floor_modulo
+
+(** [<], [>], [<=], [>=]. *)
+type ordering = Less_than | Greater_than | Less_or_equal | Greater_or_equal
+
+(** An operation the compiler types itself: equality by the scalar rule,
+    arithmetic and ordering by overloading. *)
+type operation =
+  | Equality of equality
+  | Arithmetic of arithmetic
+  | Ordering of ordering
+
 (** What an operator denotes, which the compiler fixes (design 4, "What
     each operator means"); [op] before an operator gives the same meaning
     as a value. *)
 type meaning =
   | Constructor  (** [::], the constructor of the initial [list] datatype *)
-  | Operation
-      (** an operation typing resolves: [=] and [<>] by the scalar rule,
-          arithmetic and ordering by overloading *)
+  | Operation of operation  (** an operation typing resolves *)
   | Basis_function of { structure : string; name : string }
       (** a fixed name of a Basis function, which takes the pair of
           operands: [@] is [List.append].  It names the Basis's own

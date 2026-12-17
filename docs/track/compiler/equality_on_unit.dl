@@ -1,0 +1,10 @@
+item(id: :equality_on_unit, title: "Whether `=` applies to unit", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4 admits `=` on nullary enums and on scalars other than floats and refuses it on
+    tuples. `unit` is the empty tuple in SML and has one value and no slots (design 6); the
+    design does not say which side it falls on. compiler/lib/typing/equality.ml refuses it, with
+    a diagnostic saying unit has one value. Admitting it costs nothing at run time (the result
+    is always true) and keeps an SML program that compares two units.
+    """).
+}

@@ -29,16 +29,42 @@ type t =
   | Compose
   | Before
 
+type equality = Equal_to | Not_equal_to
+
+type arithmetic =
+  | Add
+  | Subtract
+  | Multiply
+  | Float_divide
+  | Floor_divide
+  | Floor_modulo
+
+type ordering = Less_than | Greater_than | Less_or_equal | Greater_or_equal
+
+type operation =
+  | Equality of equality
+  | Arithmetic of arithmetic
+  | Ordering of ordering
+
 type meaning =
   | Constructor
-  | Operation
+  | Operation of operation
   | Basis_function of { structure : string; name : string }
 
 let meaning = function
   | Cons -> Constructor
-  | Times | Divide | Div | Mod | Plus | Minus | Equal | Not_equal | Less
-  | Greater | Less_equal | Greater_equal ->
-      Operation
+  | Times -> Operation (Arithmetic Multiply)
+  | Divide -> Operation (Arithmetic Float_divide)
+  | Div -> Operation (Arithmetic Floor_divide)
+  | Mod -> Operation (Arithmetic Floor_modulo)
+  | Plus -> Operation (Arithmetic Add)
+  | Minus -> Operation (Arithmetic Subtract)
+  | Equal -> Operation (Equality Equal_to)
+  | Not_equal -> Operation (Equality Not_equal_to)
+  | Less -> Operation (Ordering Less_than)
+  | Greater -> Operation (Ordering Greater_than)
+  | Less_equal -> Operation (Ordering Less_or_equal)
+  | Greater_equal -> Operation (Ordering Greater_or_equal)
   | Append -> Basis_function { structure = "List"; name = "append" }
   | Concat -> Basis_function { structure = "String"; name = "append" }
   | Compose -> Basis_function { structure = "General"; name = "compose" }

@@ -77,7 +77,27 @@ M0 in progress (repo + skeletons). Today:
   @compiler/test/runtest` (dune reruns only changed tests). Trap: a
   grammar change -> rerun Menhir w/ `--explain` in a scratch dir to see
   a conflict's derivation; `.conflicts` never in tree.
-  Further `lib/{typing,...}` dirs arrive w/ their first module.
+  `lib/typing/` (lib `typing`, unwrapped, pure; M3.2a) = HM inference:
+  `Types` (abstract `t` read via `view`; mutable vars, level-based
+  generalization; `unify`/`close`/`instantiate` answer
+  `Within`/`Beyond` (depth bound 2000, step budget 20M); `close`
+  = the one place the value restriction acts; `describe` names vars
+  `'a`.. per message, cuts large types), `Value_var` (binder identity),
+  `Constructor` (datatype + index; initial `bool`, `list`), `Typed_tree`
+  (type-only: every node `{desc; ty; span}`; infix = operator applied to
+  pair; `Operation of Infix.operation`, `Basis_function`; decs keep
+  `generalized` vars), `Env`, `Initial` (minimal env: int bool char
+  string list ref, false true nil ::, types of the Basis functions
+  operators name; M3.5's Basis replaces it), `Equality` (`=` verdict
+  per operand type), `Type_error` (problems + text; never source text),
+  `Infer` (entry `program`; one exception; `new_binder` = the one way a
+  value name gets a binder, refuses constructor names; top-level dec
+  closed by the
+  `=` checks + undetermined-binder check; M3.3 slot = `operation_type`,
+  arithmetic/ordering at int; unsupported constructs refused by name),
+  `Internal_error` (the lib's stop funnel). Tests:
+  `test/test_typing.ml` (types per binder, exact diagnostics, bounds,
+  operator meanings, QCheck over `Ast_gen`).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

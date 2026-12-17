@@ -210,7 +210,7 @@ let qualified_operator_replacement operator =
   let written = Infix.spelling operator in
   match Infix.meaning operator with
   | Constructor -> Printf.sprintf "write `op %s`" written
-  | Operation ->
+  | Operation _ ->
       Printf.sprintf
         "write `op %s`, annotated with its type where nothing else fixes it"
         written

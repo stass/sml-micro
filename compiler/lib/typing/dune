@@ -1,0 +1,12 @@
+; Typing (design 4 "Static and dynamic rules", design 8 step 2): the type
+; representation (Types), value binders (Value_var), constructors
+; (Constructor), the typed tree (Typed_tree), the value environment (Env)
+; and its initial contents (Initial), the rule for `=` (Equality), type
+; errors (Type_error), the inference walk and its entry point (Infer), and
+; the library's internal-error funnel (Internal_error).  Pure: no I/O.
+
+(library
+ (name typing)
+ (wrapped false)
+ (libraries syntax)
+ (modules_without_implementation typed_tree))

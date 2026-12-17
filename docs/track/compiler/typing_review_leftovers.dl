@@ -1,0 +1,16 @@
+item(id: :typing_review_leftovers, title: "Findings of the M3.2a typing review not fixed in its commit", severity: :low) {
+  body(text: """
+    (1) `=` on `ref` is refused (compiler/lib/typing/equality.ml) with no design statement:
+    SML's ref equality is identity, constant time, so design 4's reason (no hidden traversal)
+    does not cover it, and the diagnostic "compare what they hold" proposes another meaning.
+    Design 4 should say. (2) Two stopgap refusals read as ordinary type errors: `#"a" < #"b"`
+    says "expected int, found char" (Infer.operation_type types ordering at int only) and `~x`
+    says the name is not bound, though design 4 puts `~` and `abs` in the initial environment;
+    both should say plainly that the operation is not supported, until overloading (M3.3)
+    lands. (3) `Types.scheme` pairs any generalization with any type; having `close` return the
+    binders' schemes would make a mismatched pairing impossible to write. (4) Appendix C's L11
+    (generalization by levels) is cited from memory: fetch a pinned source and record its
+    hash. (5) `Types.max_steps` (20M) is unmeasured: measure the time and memory of a program
+    that reaches it and state them beside the constant.
+    """).
+}

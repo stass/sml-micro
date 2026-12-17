@@ -1,0 +1,79 @@
+(* Initial: the minimal initial environment.  No operation changes a
+   generic variable, so these schemes are constants every inference
+   shares.  Entry points:
+   [environment], [constructor_scheme], [basis_function_scheme].  Callers:
+   Infer. *)
+
+let int = Types.constructed (Builtin Int) []
+
+let bool = Types.constructed (Builtin Bool) []
+
+let char = Types.constructed (Builtin Char) []
+
+let string = Types.constructed (Builtin String) []
+
+let unit = Types.tuple []
+
+let list element = Types.constructed (Builtin List) [ element ]
+
+let reference content = Types.constructed (Builtin Ref) [ content ]
+
+let pair first second = Types.tuple [ first; second ]
+
+let arrow domain range = Types.arrow ~domain ~range
+
+let one_variable build = function
+  | [ a ] -> build a
+  | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
+
+let three_variables build = function
+  | [ a; b; c ] -> build a b c
+  | _ -> Internal_error.unlocated "initial scheme of the wrong arity"
+
+let constructor_scheme (con : Constructor.t) =
+  match con.tycon with
+  | Builtin Bool -> Types.monomorphic bool
+  | Builtin List ->
+      if con.has_argument then
+        Types.generic_scheme ~arity:1
+          (one_variable (fun a -> arrow (pair a (list a)) (list a)))
+      else Types.generic_scheme ~arity:1 (one_variable list)
+  | Builtin (Int | Char | String | Ref) ->
+      Internal_error.unlocated "no initial constructor of this type"
+
+let environment =
+  let constructor (con : Constructor.t) =
+    {
+      Env.name = con.name;
+      entry = Constructor { con; scheme = constructor_scheme con };
+    }
+  in
+  Env.extend
+    Env.empty
+    (List.map constructor
+       [ Constructor.bool_false; Constructor.bool_true; Constructor.nil ])
+
+(* The types the Basis declares for the functions operators name
+   (design 4, "What each operator means"). *)
+let basis_function_scheme ~structure ~name =
+  match (structure, name) with
+  | "List", "append" ->
+      Some
+        (Types.generic_scheme ~arity:1
+           (one_variable (fun a -> arrow (pair (list a) (list a)) (list a))))
+  | "String", "append" ->
+      Some (Types.monomorphic (arrow (pair string string) string))
+  | "General", "compose" ->
+      Some
+        (Types.generic_scheme ~arity:3
+           (three_variables (fun a b c ->
+                arrow (pair (arrow b c) (arrow a b)) (arrow a c))))
+  | "General", "first" ->
+      Some
+        (Types.generic_scheme ~arity:1
+           (one_variable (fun a -> arrow (pair a unit) a)))
+  | "General", "assign" ->
+      Some
+        (Types.generic_scheme ~arity:1
+           (one_variable (fun a -> arrow (pair (reference a) a) unit)))
+  | _ -> None

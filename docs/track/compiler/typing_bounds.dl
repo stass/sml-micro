@@ -1,0 +1,12 @@
+item(id: :typing_bounds, title: "Design 8 names no bound on the depth of a type or the work of typing", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    A type can be exponentially larger than the source that spells it (each of n declarations
+    applying `fun d z = (z, z)` to the previous value doubles it), and chains of declarations
+    nest a type deeper than the syntax nesting bound. compiler/lib/typing/types.ml bounds every
+    walk of a type at depth 2000 (twice Parse.max_nesting) and all walks of one program at
+    20,000,000 steps, each with a diagnostic, as design 8 does for the build-time step bound
+    of the evaluator. Design 8 (step 2) should state that typing has such bounds, that they
+    are functions of the program alone, and that the refusal names them.
+    """).
+}
