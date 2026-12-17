@@ -1,0 +1,17 @@
+item(id: :loop_parameter_copies, title: "A contified loop's parameters are second names of its caller's variables", severity: :medium) {
+  body(text: """
+    Ssa_build builds a while loop function in place with an entry block whose parameters are the
+    loop's own (closed) parameters, entered by one jump that passes the caller's variables, and
+    whose back edge passes exactly those parameters. Where a caller's variable is still live after
+    the loop (`(while ...; x)`), or for every nested while (the inner loop's entry is passed the
+    outer loop's parameters on each outer iteration), a slot assigner that shares slots by liveness
+    sees the caller's variable and the loop parameter as interfering: each captured word takes a
+    second slot per nesting level (against the frame's 256 slots), and entering an inner loop moves
+    all its variables once per outer iteration. Design 8 says a contified loop's "variables stay
+    where they are" but states no obligation that gives this. Found by the review of the
+    contification change.
+    """).
+  asks(question: "Which fixes it: (a) Ssa_build substitutes the loop call's arguments for the loop's parameters (entry block takes nothing, back edge passes nothing; needs a substitution over every operand of the loop body and a Core_check rule that a loop's self call passes exactly its own parameters), or (b) design 8 slot assignment states that a block parameter whose every incoming argument is one value or the parameter itself shares that value's slot? Recommendation: (b), since it adds no rewriting to construction and slot assignment is being written now; decide before slot assignment lands.").
+  idea(name: :loop_parameter_shares_slot, claim: "A loop entry parameter whose incoming arguments are one caller value or itself shares that value's slot, so a while with a variable live after it and a nested while move nothing per iteration; settled by slot-assignment counting tests over (while ...; x) and a nested while", verdict: :untested, evidence: "").
+  tag(name: :design).
+}

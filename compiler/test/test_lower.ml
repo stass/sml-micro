@@ -296,7 +296,7 @@ let while_loop () =
       "fun f.1 (x.3 : int, b.4 : bool) : (int) =";
       "  let () = call while.7 (x.3, b.4)";
       "  in (x.3)";
-      "fun while.7 (x.5 : int, b.6 : bool) : () =";
+      "loop while.7 (x.5 : int, b.6 : bool) : () =";
       "  let t.9 : bool = match (b.6)";
       "    | true =>";
       "      let t.8 : bool = lt@int x.5 0:int";

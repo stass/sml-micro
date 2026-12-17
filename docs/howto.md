@@ -298,9 +298,14 @@ M0 in progress (repo + skeletons). Today:
   program; dominators by Cooper-Harvey-Kennedy; reachability first),
   `Ssa_print`, `Ssa_build` (decision-form `Core_check.t` -> SSA; tail
   calls selected while walking; `Jump_to_entry` / `Tail_call` = off
-  switch for self tail calls). Tests: `test/test_ssa.ml` (hand-built
-  program + each invariant broken once, a loop listing, generator both
-  modes w/ instruction counts). Trap: running a test exe from the tree
+  switch for self tail calls; a loop function (`Core_ir.func.loop`, set
+  only by `Lower.lower_while`) is contified: built as blocks of the
+  function holding its one outside call, no SSA function of its own, no
+  off switch; `Core_check` invariant `Loop_called_once` keeps that call
+  unique). Tests: `test/test_ssa.ml` (hand-built
+  program + each invariant broken once, a loop listing, `while` in place
+  / nested / continuing / in tail, generator both modes w/ instruction
+  counts; generator makes no `while`). Trap: running a test exe from the tree
   writes `_build/_tests` there; run via dune w/ `--build-dir`.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.entry closed long_name` checks an entry

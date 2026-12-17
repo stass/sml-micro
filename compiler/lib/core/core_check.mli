@@ -29,6 +29,9 @@ type invariant =
   | Total_switch
       (** a switch's cases are distinct, and it has a default unless they
           name every value of a [bool] or a datatype instance *)
+  | Loop_called_once
+      (** a loop function is called from exactly one place outside
+          itself, the one place the SSA form builds it (Ssa_build) *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 

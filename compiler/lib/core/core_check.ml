@@ -53,6 +53,7 @@ type invariant =
   | Exact_leaves
   | Constant_range
   | Total_switch
+  | Loop_called_once
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -69,6 +70,7 @@ let invariant_name = function
   | Exact_leaves -> "exact leaves"
   | Constant_range -> "constant range"
   | Total_switch -> "total switch"
+  | Loop_called_once -> "loop called once"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -514,6 +516,63 @@ let check_payload_types cx (declaration : Core_ir.datatype_declaration) =
       List.iter (check_leaf cx span) constructor.payload_types)
     declaration.constructors
 
+(* A loop function is called from exactly one place outside itself.
+   [outside_calls functions caller block] lists the calls in [block], and
+   in the blocks inside it, of a loop function other than [caller], with
+   their spans. *)
+let is_loop functions callee =
+  match Func_map.find_opt callee functions with
+  | Some (func : Core_ir.func) -> func.loop
+  | None -> false
+
+let rec outside_calls functions caller (block : Core_ir.block) =
+  List.concat_map
+    (fun (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Call { callee; arguments = _ }
+        when is_loop functions callee && not (Core_name.same_func callee caller)
+        ->
+          [ (callee, binding.span) ]
+      | Match { rules; subjects = _ } ->
+          List.concat_map
+            (fun (rule : Core_ir.rule) -> outside_calls functions caller rule.body)
+            rules
+      | Decide { joins; tree = _ } ->
+          List.concat_map
+            (fun (join : Core_ir.join) ->
+              outside_calls functions caller join.join_body)
+            joins
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Construct _ ->
+          [])
+    block.bindings
+
+(* [check_called_once calls func]: a loop function [func] is among the
+   [calls] of loop functions from outside themselves exactly once. *)
+let check_called_once calls (func : Core_ir.func) =
+  let own = List.filter (fun (callee, _) -> Core_name.same_func callee func.name) calls in
+  match own with
+  | [ _ ] -> ()
+  | [] ->
+      fail Loop_called_once
+        (Core_name.func_span func.name)
+        (Printf.sprintf "loop function %s is never called outside itself"
+           (Core_name.func_text func.name))
+  | _ :: (_, span) :: _ ->
+      fail Loop_called_once span
+        (Printf.sprintf
+           "loop function %s is called from a second place outside itself"
+           (Core_name.func_text func.name))
+
+let check_loop_calls functions (program : Core_ir.program) =
+  let calls =
+    List.concat_map
+      (fun (func : Core_ir.func) -> outside_calls functions func.name func.body)
+      program.functions
+  in
+  List.iter (check_called_once calls)
+    (List.filter (fun (func : Core_ir.func) -> func.loop) program.functions)
+
 let check_program (program : Core_ir.program) =
   let datatypes =
     List.fold_left declare_datatype Datatype_map.empty program.datatypes
@@ -523,7 +582,8 @@ let check_program (program : Core_ir.program) =
   in
   let cx = { datatypes; functions; defined = Var_set.empty } in
   List.iter (check_payload_types cx) program.datatypes;
-  List.iter (check_function cx) program.functions
+  List.iter (check_function cx) program.functions;
+  check_loop_calls functions program
 
 let check program =
   match check_program program with

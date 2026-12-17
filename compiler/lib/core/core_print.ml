@@ -232,7 +232,8 @@ let datatype_declaration cx (declaration : Core_ir.datatype_declaration) =
 
 let func cx (func : Core_ir.func) =
   line cx 0
-    (Printf.sprintf "fun %s %s : %s ="
+    (Printf.sprintf "%s %s %s : %s ="
+       (if func.loop then "loop" else "fun")
        (Core_name.func_text func.name)
        (parenthesized (List.map typed_var_text func.parameters))
        (parenthesized (List.map Core_type.text func.results)));

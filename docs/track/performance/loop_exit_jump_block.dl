@@ -1,0 +1,10 @@
+item(id: :loop_exit_jump_block, title: "A while loop's exit passes through a block that only jumps", severity: :low) {
+  body(text: """
+    In the SSA form of a contified while, the `false` join point of the loop's test is a block
+    whose only content is a jump to the loop's continuation (or a return), so each exit from a loop
+    costs one more jump; for nested whiles that jump runs on every outer iteration. It comes from
+    how a decision's join points are built (Ssa_build), not from contification. Found by the review
+    of the contification change.
+    """).
+  idea(name: :thread_jump_only_blocks, claim: "Sending a switch case whose target only jumps straight to that jump's target removes one branch per loop exit; settled by an instruction count of a nested while before and after", verdict: :untested, evidence: "").
+}

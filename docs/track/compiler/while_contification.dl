@@ -1,4 +1,5 @@
 item(id: :while_contification, title: "A while loop function is not yet built as blocks of its caller", severity: :medium) {
+  closed(as: :done, note: "Ssa_build contifies every loop function: Core_ir.func carries a loop mark that only Lower.lower_while sets, Core_check refuses a loop function without exactly one call site outside itself (Loop_called_once), and the loop is built as blocks of the function holding that call, with a continuation block where the while is not in tail position. Tests: test_ssa (a while over 13 words, nested, continuing, in tail) and test_core (two outside calls, none).").
   body(text: """
     Design 8 ("Lowering", "SSA and slots") never refuses a `while` for the variables it uses:
     step 4 builds its loop function as blocks of the function it stands in, the `while` a jump
@@ -14,5 +15,5 @@ item(id: :while_contification, title: "A while loop function is not yet built as
     continuation block where the `while` is not in tail position.
     """).
   idea(name: :contify_while, claim: "Building a while loop function as blocks of its caller makes no call and no per-iteration move; settled by a counting test where a while over 13 words of variables compiles with no CALL and no move inside the loop",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "compiler/test/test_ssa.ml while_in_place: a while over six i64 and one int (13 words) compiles to an SSA program of main and f only, f with no call instruction and no tail call, one loop entry block of 7 parameters entered by one jump and whose back edge passes exactly those parameters, so the SSA form asks for no move per iteration; that no slot move follows rests on slot assignment adding a move only where a value must be in two places (design 8). Fails on the unfixed build (a function while of its own). Seeded faults: dropping the continuation edge fails three while tests (Ssa_check exact leaves), keeping the call fails all four; dropping the inside-loop guard makes the test of a loop called inside itself run away (killed at 4.5 GB after 3 min). Per-iteration moves when a caller variable is live after the loop: tracker loop_parameter_copies.").
 }

@@ -17,6 +17,17 @@
     call, and a tail call of the function itself is a jump to its entry
     unless the switch below is off.
 
+    A loop function (Core_ir.func's [loop]) is no function of the SSA
+    program: it is built as blocks of the function holding its one call
+    outside itself (contification), that call a jump to its entry block,
+    its self tail calls jumps back there, and its result going where the
+    call's would.  So a [while] makes no call and runs in its function's
+    frame.  Contification has no off switch, and the switch below does not
+    touch it: a loop whose variables pass the limits of a call has no
+    other way to run.  A call of a loop function inside itself that is not
+    its self tail call cannot be built in place: a compiler error, raised
+    as [Internal_error.Stop] at the call.
+
     Its result is not validated: Ssa_check is the only way to a validated
     SSA program, and a program it refuses is a compiler error. *)
 

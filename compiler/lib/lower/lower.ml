@@ -1132,7 +1132,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
              }))
   in
   cx.state.loops <-
-    { name = loop; parameters; results = []; body = loop_body }
+    { name = loop; loop = true; parameters; results = []; body = loop_body }
     :: cx.state.loops;
   let passed =
     List.concat_map (fun (var, _) -> lookup cx exp.span var) captured
@@ -1233,6 +1233,7 @@ let lower_function state instance : Core_ir.func =
   in
   {
     name = Mono.func instance;
+    loop = false;
     parameters = own @ List.concat_map snd captured;
     results;
     body;

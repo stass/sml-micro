@@ -470,6 +470,250 @@ let payload_case () =
   | Switch _ | Jump _ | Return _ | Tail_call _ | Fault _ ->
       Alcotest.failf "not a switch on t:\n%s" (Ssa_print.program ssa)
 
+(* While loops, built as blocks of the function they stand in *)
+
+(* [jumps func] is every jump of [func], as its target and arguments. *)
+let jumps (func : Ssa_ir.func) =
+  List.filter_map
+    (fun (terminator : Ssa_ir.terminator) ->
+      match terminator with
+      | Jump { target; arguments } -> Some (target, arguments)
+      | Switch _ | Return _ | Tail_call _ | Fault _ -> None)
+    (terminators func)
+
+(* [passes_own parameters arguments]: [arguments] are the variables
+   [parameters], in their order. *)
+let passes_own parameters (arguments : Core_ir.operand list) =
+  List.compare_lengths parameters arguments = 0
+  && List.for_all2
+       (fun var (operand : Core_ir.operand) ->
+         match operand with
+         | Var used -> Core_name.same_var var used
+         | Constant _ -> false)
+       parameters arguments
+
+(* [loop_entries func] are the labels a loop's back edge jumps to: a jump
+   that passes a block exactly its own parameters, which therefore stay
+   where they are and need no move. *)
+let loop_entries (func : Ssa_ir.func) =
+  List.sort_uniq Int.compare
+    (List.filter_map
+       (fun (target, arguments) ->
+         let parameters = (List.nth func.blocks target).parameters in
+         if (not (List.is_empty parameters)) && passes_own parameters arguments
+         then Some target
+         else None)
+       (jumps func))
+
+(* [calls func] counts the call instructions and tail calls of [func]. *)
+let calls (func : Ssa_ir.func) =
+  List.fold_left
+    (fun count (block : Ssa_ir.block) ->
+      let instructions =
+        List.length
+          (List.filter
+             (fun (instruction : Ssa_ir.instruction) ->
+               match instruction.computation with
+               | Call _ -> true
+               | Operation _ | Integer_operation _ | Convert _ | Construct _
+               | Fault _ | Match _ | Decide _ ->
+                   false)
+             block.instructions)
+      in
+      count + instructions
+      +
+      match block.terminator with
+      | Tail_call _ -> 1
+      | Jump _ | Switch _ | Return _ | Fault _ -> 0)
+    0 func.blocks
+
+let function_names (program : Ssa_ir.program) =
+  List.map
+    (fun (func : Ssa_ir.func) ->
+      List.hd (String.split_on_char '.' (Core_name.func_text func.name)))
+    program.functions
+
+(* The counting test of contification: a [while] over 13 words of
+   variables, more than the 12 argument words of a call, is no function
+   of its own and makes no call; its entry is a block of [f] that the
+   back edge passes exactly its own 7 parameters, so an iteration moves
+   nothing, and one jump enters it.  Two builds give one listing. *)
+let while_words_text =
+  "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
+  \  let val h = 7 in\n\
+  \  (while a + b + c + d + e + g < 0 andalso h < 0 do (); 0) end\n\
+   fun main () = f (1, 2, 3, 4, 5, 6)\n"
+
+let while_in_place () =
+  let _, ssa = compiled_exn while_words_text in
+  let _, again = compiled_exn while_words_text in
+  Alcotest.(check string)
+    "two builds" (Ssa_print.program ssa) (Ssa_print.program again);
+  Alcotest.(check (list string))
+    "functions" [ "main"; "f" ] (function_names ssa);
+  let f = function_named ssa "f" in
+  Alcotest.(check int) "calls in f" 0 (calls f);
+  match loop_entries f with
+  | [ entry ] ->
+      let parameters = (List.nth f.blocks entry).parameters in
+      Alcotest.(check int) "loop parameters" 7 (List.length parameters);
+      Alcotest.(check int)
+        "words of the loop parameters" 13
+        (Layout.count
+           (Layout.program ssa.datatypes)
+           (List.map Core_name.var_type parameters));
+      Alcotest.(check int)
+        "jumps into the loop" 2
+        (List.length (List.filter (fun (target, _) -> target = entry) (jumps f)))
+  | entries ->
+      Alcotest.failf "%d loop entries:\n%s" (List.length entries)
+        (Ssa_print.program ssa)
+
+(* The self-tail-call switch leaves a [while] alone: under [Tail_call]
+   the loop is still blocks of [f], with no call. *)
+let while_under_switch () =
+  let _, ssa = compiled_exn ~self:Tail_call while_words_text in
+  Alcotest.(check (list string))
+    "functions" [ "main"; "f" ] (function_names ssa);
+  Alcotest.(check int) "calls in f" 0 (calls (function_named ssa "f"))
+
+(* A loop function that calls itself other than as its self tail call,
+   which Core_check accepts, cannot be built in place: construction stops
+   at that call. *)
+let loop_inside_itself () =
+  let loop = Core_name.func names "while" (at 40) in
+  let caller = Core_name.func names "caller" (at 41) in
+  let var name line = Core_name.var names name (Integer U32) (at line) in
+  let p = var "p" 40 and q = var "q" 41 and t = var "t" 42 and r = var "r" 43 in
+  let call defined argument line : Core_ir.binding =
+    {
+      defined = [ defined ];
+      computation = Call { callee = loop; arguments = [ Var argument ] };
+      span = at line;
+    }
+  in
+  let func name ~loop parameter binding result : Core_ir.func =
+    {
+      name;
+      loop;
+      parameters = [ parameter ];
+      results = [ Integer U32 ];
+      body = { bindings = [ binding ]; result = [ Var result ] };
+    }
+  in
+  let program : Core_ir.program =
+    {
+      datatypes = [];
+      functions =
+        [
+          func caller ~loop:false q (call r q 43) r;
+          func loop ~loop:true p (call t p 42) p;
+        ];
+    }
+  in
+  match Core_check.check program with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked -> (
+      match Ssa_build.program Jump_to_entry checked with
+      | _ -> Alcotest.fail "the loop was built"
+      | exception Internal_error.Stop { span = Some span; what = _ } ->
+          Alcotest.(check int) "line of the call" 42 span.start.line)
+
+(* A [while] inside a [while]: both are blocks of [f], each with its own
+   back edge. *)
+let nested_while () =
+  let _, ssa =
+    compiled_exn
+      "fun f (x : int, b : bool) =\n\
+      \  (while b do (while b andalso x < 0 do (); ()); x)\n\
+       fun main () = f (1, false)\n"
+  in
+  Alcotest.(check (list string))
+    "functions" [ "main"; "f" ] (function_names ssa);
+  let f = function_named ssa "f" in
+  Alcotest.(check int) "calls in f" 0 (calls f);
+  Alcotest.(check int) "loop entries" 2 (List.length (loop_entries f))
+
+(* A [while] that is not the last of its block leaves the loop by a jump
+   to a continuation block (7), where the rest of [f] follows; the loop
+   is entered once (1) and its back edge (5) passes its own parameters. *)
+let while_continues () =
+  let _, ssa =
+    compiled_exn
+      "fun f (x : int, b : bool) = (while b andalso x < 0 do (); x)\n\
+       fun main () = f (1, false)\n"
+  in
+  Alcotest.(check string)
+    "listing"
+    (String.concat "\n"
+       [
+         "fun main.0 : (int)";
+         "  block 0 ():";
+         "    tailcall f.1 (1:int, false)";
+         "fun f.1 : (int)";
+         "  block 0 (x.3 : int, b.4 : bool):";
+         "    jump 1 (x.3, b.4)";
+         "  block 1 (x.5 : int, b.6 : bool):";
+         "    switch b.6";
+         "      | false => block 3";
+         "      | true => block 2";
+         "  block 2 ():";
+         "    let t.8 : bool = lt@int x.5 0:int";
+         "    jump 4 (t.8)";
+         "  block 3 ():";
+         "    jump 4 (false)";
+         "  block 4 (t.9 : bool):";
+         "    switch t.9";
+         "      | false => block 6";
+         "      | true => block 5";
+         "  block 5 ():";
+         "    jump 1 (x.5, b.6)";
+         "  block 6 ():";
+         "    jump 7 ()";
+         "  block 7 ():";
+         "    return (x.3)";
+       ]
+    ^ "\n")
+    (Ssa_print.program ssa)
+
+(* A [while] in tail position returns from [f] where the loop ends (6). *)
+let while_in_tail () =
+  let _, ssa =
+    compiled_exn
+      "fun f (x : int, b : bool) = while b andalso x < 0 do ()\n\
+       fun main () = f (1, false)\n"
+  in
+  Alcotest.(check string)
+    "listing"
+    (String.concat "\n"
+       [
+         "fun main.0 : ()";
+         "  block 0 ():";
+         "    tailcall f.1 (1:int, false)";
+         "fun f.1 : ()";
+         "  block 0 (x.2 : int, b.3 : bool):";
+         "    jump 1 (x.2, b.3)";
+         "  block 1 (x.4 : int, b.5 : bool):";
+         "    switch b.5";
+         "      | false => block 3";
+         "      | true => block 2";
+         "  block 2 ():";
+         "    let t.7 : bool = lt@int x.4 0:int";
+         "    jump 4 (t.7)";
+         "  block 3 ():";
+         "    jump 4 (false)";
+         "  block 4 (t.8 : bool):";
+         "    switch t.8";
+         "      | false => block 6";
+         "      | true => block 5";
+         "  block 5 ():";
+         "    jump 1 (x.4, b.5)";
+         "  block 6 ():";
+         "    return ()";
+       ]
+    ^ "\n")
+    (Ssa_print.program ssa)
+
 (* The generator *)
 
 (* [leaf_bindings block] counts the operation, conversion, call and
@@ -536,7 +780,8 @@ let builds_and_counts self (generated : Program_gen.t) =
                      %s"
                     (Core_name.func_text core.name)
                     found expected (Ssa_print.program ssa))
-              core.functions ssa.functions)
+              (List.filter (fun (func : Core_ir.func) -> not func.loop) core.functions)
+              ssa.functions)
 
 let generated name self =
   QCheck_alcotest.to_alcotest
@@ -567,6 +812,15 @@ let () =
             self_tail_call_off;
           Alcotest.test_case "a decision that continues" `Quick continuation;
           Alcotest.test_case "a case reads its payload" `Quick payload_case;
+          Alcotest.test_case "a while is blocks of its function" `Quick
+            while_in_place;
+          Alcotest.test_case "a while inside a while" `Quick nested_while;
+          Alcotest.test_case "the switch leaves a while alone" `Quick
+            while_under_switch;
+          Alcotest.test_case "a loop called inside itself" `Quick
+            loop_inside_itself;
+          Alcotest.test_case "a while that continues" `Quick while_continues;
+          Alcotest.test_case "a while in tail position" `Quick while_in_tail;
         ] );
       ( "generator",
         [
