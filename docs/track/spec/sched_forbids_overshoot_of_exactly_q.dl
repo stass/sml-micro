@@ -7,4 +7,5 @@ item(id: :sched_forbids_overshoot_of_exactly_q, title: "spec/sched forbids a per
     records:reviews/2026-12-15-gpt-6.3-astra-round3.md@346fb88 finding X24. Fix with a case at exactly Q; G2
     aligns the rest of the specification.
     """).
+  closed(as: :done, note: "period_overspend now forbids ex > Q; case period_overshoot_q cuts a turn before its first unit, crosses a boundary and spends exactly 128 = Q in the new period.").
 }

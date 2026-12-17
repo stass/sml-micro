@@ -1,0 +1,18 @@
+# @replaces kill
+#
+# Broken variant: a process ended from outside stops being ready at once,
+# while its slot still holds the saved turn. The design rejects an ended
+# slot that is not ready until its marks go.
+#
+# Fires: saved_process_not_ready, running_process_not_ready.
+
+reach(ph: :host, me:, fst:,
+      dx:, ax:, mx: nm, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf:, lu:, nc:, ran:, old:, ex:) if
+  allow(event: :kill),
+  reach(ph: :host, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, lu:, nc:, ran:, old:, ex:),
+  cr > 0, leave(ready: mx, proc: px, nready: nm).

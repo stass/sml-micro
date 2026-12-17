@@ -1,17 +1,8 @@
 # @replaces offer
 #
-# Broken variant: the offer is the smallest of the turn size and the period
-# allowance; the deficit only has to be positive. An app with a fragment left
-# is lent a whole turn.
+# Broken variant: the offer ignores the deficit; it is the smaller of Q and
+# the period allowance.
 #
-# Fires: negative_deficit, round_overspend.
+# Fires: negative_deficit.
 
-verdict(app: me, d: dx, al: ax, act: :dispatch, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(t, ax), o >= m, dx > 0.
-verdict(app: me, d: dx, al: ax, act: :sleep, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(t, ax), o < m.
-verdict(app: me, d: dx, al: ax, act: :retire, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(t, ax), o >= m, dx <= 0.
+offer_of(d:, al:, o: min(t, al)) if judged(d:, al:), quantum(fuel: t).

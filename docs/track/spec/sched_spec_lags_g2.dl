@@ -12,4 +12,5 @@ item(id: :sched_spec_lags_g2, title: "spec/sched lags the retired G2 note (fdda6
     Third G2 revision: no verdict outside a turn, lent balances, the cursor just past the last
     committer, an ended process keeps its turn.
     """).
+  closed(as: :done, note: "spec/sched follows section 11 as G2 settled it: no stored status, the books settled at the end of an app turn after its observation (unsettled_books, variant_verdict_at_cursor, cases review_cap17 and books_in_flight); a cursor per app moved only by units (cursor_past_last, variant_cursor_at_turn_end, case remainder_two_procs); a remainder passes only to a unit that fits; an ended worker keeps its saved turn (:kill changes only its pending unit; variant_kill_unready); a turn ending at a yield (case yield_112, variant_yield_keeps_credit); overshoot of exactly Q (case period_overshoot_q); the given column deleted; a single-step mode fact checked under the twin; never-firing constraints fired or deleted; README and the section 18 row rewritten.").
 }

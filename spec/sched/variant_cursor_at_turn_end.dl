@@ -1,0 +1,14 @@
+# @replaces cursor
+#
+# Broken variant: a unit does not move its app's cursor; the end of a turn
+# moves it just past the worker that holds the turn then. When a process
+# waits and the next one is handed a remainder its unit does not fit, the
+# cursor goes past that next one and back to the process that ran: if that
+# process is ready again by the app's next turn, it runs again, and the
+# other can wait forever (a process behind a remainder, stated for two
+# processes of one app).
+#
+# Fires: cursor_past_last.
+
+step_cursor(procs: n, proc: p, cur: k, ncur: k) if past(procs: n, proc: p), slot(id: k).
+end_cursor(procs: n, proc: p, cur: k, ncur: x) if past(procs: n, proc: p, nxt: x), slot(id: k).

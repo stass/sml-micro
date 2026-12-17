@@ -1,5 +1,5 @@
 # Exploration of cut-invariance: every sequence of step costs 5 and 16 in
-# a turn of four poll quanta, cut by the host at every step boundary, any
+# a turn of four hand-outs, cut by the host at every step boundary, any
 # number of times. One app (app :b has no process). Constants scaled as in
 # README.md ("Scaling"), with the poll quantum at a quarter of a turn, as in
 # the design.
@@ -7,7 +7,6 @@
 quantum(fuel: 64).
 maxstep(fuel: 16).
 poll(fuel: 16).
-carry_max(fuel: 15).
 
 app(id: :a, weight: 1, procs: 1) {
   boot().

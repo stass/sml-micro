@@ -1,200 +1,202 @@
 # spec/sched: the fuel scheduler
 
-An executable model of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling", as it stands in design draft 0.4: weighted deficit round robin over apps, period caps, the engine loop of one turn, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the accounting, the cap, the balances, the weighted share or the host cutoff rule. The worked examples of the design are cases with the design's own numbers.
+An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its hand-outs in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. The worked examples of the design and of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb
 ```
 
-The test takes about a minute.
+The test takes about three minutes.
 
 ## Files
 
 | File | Content |
 |---|---|
-| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), and 57 constraints under 49 labels. |
+| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), and 45 constraints under 38 labels. |
 | `cases/explore_*.dl` | Explorations over scaled constants. In every case the facts of one app are a block under its `app` fact. |
-| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `review_cap17.dl` | Worked examples with the design's constants. |
+| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `remainder_two_procs.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
-| `variant_*.dl` | Eleven deliberately broken rule sets. |
-| `test_sched.rb` | For every case: no finding, the exact number of states, what was reached. For every variant: the constraints that fire. |
+| `variant_*.dl` | Sixteen deliberately broken rule sets. |
+| `test_sched.rb` | For every case: no finding, the exact number of states, the standings reached. For every variant: the constraints that fire. |
 
 ## State encoding
 
-`reach` has one row per reachable state. The model has exactly two apps; the columns ending in `x` describe the app under the ring cursor (`me`) and those ending in `y` the other app, so every rule is written once and moving the cursor swaps the two groups.
+`reach` has one row per reachable state. The model has exactly two apps; the columns ending in `x` describe the app `me` and those ending in `y` the other app, so every rule is written once and moving the ring cursor swaps the two groups.
 
 | Column | Meaning |
 |---|---|
-| `ph` | `:adv` the cursor moves past `me`; `:pick` the scheduler decides about `me`; `:run` a turn of `me` is in the engine; `:host` the host has control |
-| `me`, `fst` | The app under the cursor; the app that was first in this round |
-| `dx`, `dy` | The deficit not lent to a turn. While a turn is in the engine or saved, the app's deficit is `dx + cr` |
-| `ax`, `ay` | The period allowance, kept the same way for a turn dispatched in the current period. An app without a cap has Q here and is never charged |
-| `sx`, `sy` | `:in` in the ring; `:ret` retired for the round, `d` is the carried fragment; `:slp` asleep until the next period; `:out` waiting for a round boundary with zero carry, or without a ready process |
-| `mx`, `my` | The ready processes, a bit mask over at most two |
-| `px`, `py` | The process that has, or gets next, the app's turn |
-| `cr`, `lf` | The credit left in the turn (in `:host`, a saved turn when above 0); the fuel left in the poll quantum |
-| `pr` | 1 once the process `px` has run a step in this turn |
-| `old` | 1 when the turn was dispatched in an earlier period: a boundary passed while it was saved. It stays until the cursor moves on |
-| `lu` | Ghost: the fuel that would be left in the poll quantum had the host never cut this turn |
-| `ran` | Ghost: 0 the turn was dispatched and has run no step; 2 it was resumed and has run no step since; 1 it has run a step since |
-| `bx`, `by` | Ghost: the round grant less what the app's steps spent and what it forfeited |
-| `qx`, `qy` | Ghost: the period cap less what the steps of the turns dispatched in this period spent, whichever period they ran in |
-| `ex` | Ghost: what the steps of a turn of an earlier period spent in this one |
-| `ux`, `uy` | Ghost: what the app's steps spent in this round, counted only under `observe(what: :rounds)` |
+| `ph` | `:pick` no turn is in flight and the engine dispatches, starts a round or returns idle; `:run` a turn of `me` is in flight; `:end` that turn has ended and the observation that follows its units may find a later period; `:host` the host has control |
+| `me`, `fst` | The app at the ring cursor, or the owner of the turn in flight or saved; the app that was first in this round |
+| `dx`, `dy` | The deficit. While a turn of the app is in flight or saved, its credit is lent from it |
+| `ax`, `ay` | The period allowance, lent from the same way for a turn of the current period. An app without a cap has Q here and is never charged |
+| `mx`, `my` | The ready processes, a bit mask over at most two slots |
+| `kx`, `ky` | The app's cursor over its slots |
+| `px` | The worker of the turn |
+| `cr`, `lf` | The credit left in the turn (in `:host`, a saved turn when above 0); the fuel left in the hand-out |
+| `nc` | The cost the pending unit was asked at before a host cutoff, 0 when none is held |
+| `old` | 1 when the turn was dispatched in an earlier period |
+| `lu` | Ghost: the fuel that would be left in the hand-out had the host never cut this turn and the mode been the ordinary one |
+| `ran` | Ghost: 0 the turn was dispatched and has run no unit; 2 it was resumed and has run no unit since; 1 it has run a unit since, so since the last observation |
+| `lx`, `ly` | Ghost: the slot of the app's last unit |
+| `bx`, `by` | Ghost: the round grant less what the app's units spent and what it gave up |
+| `qx`, `qy` | Ghost: the period cap less what the units of the turns dispatched in this period spent, whichever period they ran in |
+| `ex` | Ghost: what the units of a turn of an earlier period spent in this one |
+| `ux`, `uy` | Ghost: what the app's units spent in this round, counted only under `observe(what: :rounds)`; -1 while the app is in no round |
 
-The ghosts `b` and `q` are changed only by the step rules. The scheduler's books (`d`, `a`, `cr`) are changed only by the scheduling rules. The conservation constraints compare the two, so a scheduling rule that lends, returns or forfeits the wrong amount is caught. The ghost `q` is also the period accounting of a host that never cuts a turn: such a host sees a boundary when the turn that straddles it has ended, and the whole turn is on the old period.
+The ghosts follow the units: a unit lowers `b` and `q` (or raises `ex`) by its cost, raises `u` and sets `l`. They are reset where the design starts a new account: a round sets `b` to the new deficit and `u` to 0, an observation of a later period sets `q` to the cap and `ex` to 0, and giving up a deficit sets `b` to 0 and `u` to -1. The scheduler's books (`d`, `a`, `cr`) and the slot cursors (`k`) are changed by the scheduling rules. The constraints compare the two, so a scheduling rule that lends, returns or gives up the wrong amount, or moves a slot cursor at the wrong moment, is caught; a round's refill amount is checked by the share constraints, not by `round_conservation`. The ghost `q` is also the period accounting of a host that never cuts a turn: such a host sees a boundary at the observation when the turn that straddles it ends.
 
-The helper relations are derived from `reach` and joined by its rules, and the constraints read them: `verdict` (rule 2), `refill` (rule 1), `pending` (the cost of a next step), `runs` and `ends` (what `run_turn` decides before a step), `after_turn` (the rotation of processes), `crosses` (a period boundary under a saved turn), `resume_credit`, and the views `idle_resume` and `crossing`.
+No status is stored. What the books of an app that holds no turn say is the relation `verdict`, derived from its deficit, allowance and ready processes: `:eligible` (a ready process and an offer of at least `MAXSTEP`), `:retired` (a ready process, an allowance of at least `MAXSTEP` and a deficit below it), `:asleep` (a ready process and an allowance below `MAXSTEP`) or `:waiting` (no ready process). The other helper relations are derived from `reach` and joined by its rules: `give_back` (the return of a turn's credit), `offer_of`, `forfeits` (the settling), `refill` (rule 4), `pending` (the cost of a next unit), `runs` and `ends` (what the loop decides before a unit), `crosses` (a period boundary under a saved turn), `resume_credit`, and the views `idle_books`, `book`, `round_end`, `idle_resume`, `turn_end` and `crossing`.
+
+## The books
+
+The books are settled when an app's turn ends, after the observation that follows its units, and at no other time: the credit returns to the deficit, and to the allowance if the turn was dispatched in the current period; then an app whose books say `:asleep` or `:waiting` gives up its deficit. While a turn is in flight its owner's books say nothing: `verdict` is stated only of an app that holds no turn (`idle_books`) and of the owner after the return, and the owner's balances are constrained only to be non-negative and, with its credit, conserved. `unsettled_books` forbids an app that holds no turn, sleeps or waits, and keeps a deficit. It holds because a process stops being ready only by a unit of its own (`wake` only adds), so an app loses its last ready process only in its own turn, and an allowance falls only by its own app's dispatch.
+
+`review_cap17` is the case of the external reviews: after the first turn the app has 112 and 1, and either the observation at the end of the turn finds the same period (it gives up 112 and sleeps) or it finds the next one (the allowance is 17 again and it keeps 112). `books_in_flight`: a turn saved with a deficit of 111, an allowance of 0 and a credit of 15 is no verdict, and after a boundary the turn ends in the new period with the deficit kept. `variant_verdict_at_cursor` gives up a sleeper's deficit only when the ring cursor next stands at it, and on `review_cap17` the run returns idle first with the app asleep on its deficit; `variant_waiting_keeps_deficit` keeps the deficit of an app whose last ready process waits.
 
 ## The turn loop and cut-invariance
 
-`runs(cr, lf, c, nlf)` and `ends(cr, lf, c)` state `run_turn` as written: a step of cost `c` runs in the current quantum if `c <= lf`; otherwise the quantum ends, a stop poll falls there, the next quantum is `min(cr, POLL)`, and the step runs if it fits in that; otherwise the turn ends. Dispatch, resumption and the passing of a remainder to the next process enter the loop with `lf` = 0, so every quantum is sized by the loop. `turn_ends_early` forbids a turn that ends while the next step fits in its credit, `poll_distance` a quantum above `POLL`.
+`runs(mode, cr, lf, c, nlf)` and `ends(mode, cr, lf, c)` state the loop. In the ordinary mode a unit of cost `c` runs in the current hand-out if `c <= lf`; otherwise the worker answers out of fuel, a poll falls there, the next hand-out is `min(cr, POLL)`, and the unit runs if it fits that; otherwise the turn ends. In the single-step mode (`stepping(mode: :single)`) every hand-out is the cost of the pending unit, so a unit runs exactly when it fits the credit. Dispatch, resumption and the passing of a remainder to the next process start a new hand-out. `turn_ends_early` forbids a turn that ends while the next unit fits its credit, `poll_distance` a hand-out above `POLL`.
 
-Cut-invariance is checked with a twin. Every turn carries `lu`, the quantum position of the same turn had the host never cut it. The twin has run the same steps, so it holds the same credit; a resumption sets `lf` to 0 and leaves `lu` alone, which is the only way the two come apart. At every reachable state and for every cost the next step may have, `cut_invariance_less` forbids that the turn ends where its twin runs the step, and `cut_invariance_more` the opposite. Step costs are drawn anew at every step, so this covers every sequence of step costs, and cutoffs fall at every step boundary, any number of times per turn; if the two decide alike everywhere, a cut turn executes the steps of the uncut one and spends the same fuel. `explore_cut` (a turn of four quanta) runs through 28 pairs of different quantum positions. Two worked examples compare totals directly: `cutoff_88` (128 spent, cut after 88 or not) and `cutoff_78`, whose rounds with the host cutting at every step boundary are those of the same case without cutoffs.
+Cut-invariance is checked with a twin. Every turn carries `lu`, the hand-out position of the same turn had the host never cut it, in the ordinary mode. The twin has run the same units, so it holds the same credit; a resumption sets `lf` to 0 and leaves `lu` alone, and the single-step mode keeps `lf` at 0, which are the only ways the two come apart. At every reachable state and for every cost the next unit may have, `cut_invariance_less` forbids that the turn ends where its twin runs the unit, and `cut_invariance_more` the opposite. Unit costs are drawn anew at every unit, so this covers every sequence of costs, and cutoffs fall at every step boundary, any number of times per turn; if the two decide alike everywhere, a cut turn, or a turn in single-step mode, executes the units of the uncut one in the ordinary mode and spends the same fuel. `explore_cut` (a turn of four hand-outs) runs through 28 pairs of different positions, and the test runs it again in the single-step mode. Two worked examples compare totals directly: `cutoff_88` (128 spent, cut after 88 or not, in either mode) and `cutoff_78`, whose rounds with the host cutting at every step boundary are those of the same case without cutoffs.
+
+A turn ends in one of four ways, as the table of "The turn is judged when it is next" lists: its next unit costs more than the credit left; its worker yields (`yield_112`: a turn lent 128 that yields after a step of 16 returns 112); its worker waits, or finishes its cleanup, with no other ready process; or its worker waits and the next ready process at or after the cursor is handed the remainder, whose unit then does not fit. A process ended from outside while its turn is saved (`:kill`) keeps the turn: its slot stays ready, and only the cost of its pending unit changes.
+
+## Rotation
+
+Each app's cursor stands just past the slot of its last unit: the unit rule moves it, and nothing else does. The next worker of a turn, at dispatch and when a remainder passes, is the first ready process at or after the cursor, so a process that was chosen and did not run is still first in line, and a process that becomes ready takes no place. `cursor_past_last` compares the cursor with the ghost `l`, which only units set. `remainder_two_procs` is a process behind a remainder, stated for two processes of one app: a process whose step of 16 waits with 1 left puts the cursor past itself, the other process's step of 2 does not fit, the turn ends, and the other process is first for the next turn even when the first is ready again. `variant_cursor_at_turn_end` moves the cursor at the end of the turn past the worker holding it then.
+
+The ring cursor is the encoding (`me`): a unit of an app's turn puts it just past the app, which the model applies when the turn ends. The two are the same because every turn that ends has committed a unit: a turn with no unit yet still holds its dispatch credit of at least `MAXSTEP` (`dispatch_below_maxstep`, `no_progress`; a cutoff and a crossing keep the credit), and every unit fits that. No ghost checks the ring cursor itself (tracker `sched_ring_cursor_unchecked`). A round start sets the ring cursor one position further along than the last round's first.
 
 ## Period accounting
 
-A turn belongs to the period in which it was dispatched. Its credit was lent from that period's allowance, its steps are charged there (ghost `q`), and what it leaves unspent returns there. When a boundary passes while the turn is saved, the allowance becomes the cap and the turn is marked `old`: its steps are counted in `ex`, not in `q`, and nothing of it returns to the new allowance. `period_cut_invariance` requires that an app whose turn crossed a boundary has its whole cap as allowance while that turn is in flight and when it has ended, which is what a host that never cut has when it sees the boundary after the turn; `period_overdispatch` that the turns dispatched in a period never spend more than the cap; `period_overspend` that a turn of an earlier period spends less than Q in the new one, so less than cap + Q is spent in a period; `allowance_over_cap` that nothing is banked. `period_144` is the worked example: cap 144, a boundary inside the first 128-unit turn. Uncut or cut with 18 left and resumed after the boundary, the next offers are 128 and 16 and then the app sleeps (fuel count 272); the test checks that the decisions of rule 2 are the same set with and without the cutoff.
+A turn belongs to the period in which it was dispatched. Its credit was lent from that period's allowance, its units are charged there (ghost `q`), and what it leaves unspent returns to the deficit and, only if no later period has been observed, to the allowance. A later period is observed at entry (`:host`) and at the end of a turn that committed a unit (`:end`). When it is observed while a turn is saved or at its end, the allowance becomes the cap and the turn is marked `old`: its units are counted in `ex`, not in `q`, and nothing of it returns to the new allowance. `period_cut_invariance` requires that an app whose turn crossed a boundary has its whole cap as allowance while that turn is in flight and at its end, before the return; `period_conservation` with the balance constraints that the turns dispatched in a period never spend more than the cap; `period_overspend` that a turn of an earlier period spends at most Q in the new one, so at most cap + Q is spent in a period; `allowance_over_cap` that nothing is banked. `period_overshoot_q` reaches exactly Q: the host cuts a turn of 128 before its first unit, a boundary passes, and the turn spends all 128 in the new period. `period_144` is the worked example: cap 144, a boundary inside the first 128-unit turn; cut with 18 left and resumed after the boundary or not cut, the books reach the same values.
 
 ## Scaling
 
-Every constant is a fact of the case (`quantum`, `maxstep`, `poll`, `carry_max`). The largest offer is Q.
+Every constant is a fact of the case (`quantum`, `maxstep`, `poll`); the carry limit is `MAXSTEP` - 1, derived. The largest offer is Q.
 
 | | Design | Explorations | Worked examples and the cap sweep |
 |---|---|---|---|
-| Q | 128 | 32 (64 in `explore_cut`) | 128 |
+| Q | 128 | 32 (64 in `explore_cut`) | 128 (32 in `remainder_two_procs`) |
 | MAXSTEP | 16 | 16 | 16 |
-| Carry limit | 15 | 15 | 15 |
 | POLL | 32 | 32 (16 in `explore_cut`) | 32 |
 | Weights | 1 to 8 | 1 and 2 | 1 and 2 |
-| Period caps | for example 4,096 | 21, 24, 40 | 16 to 32, 144 |
-| Step costs | 1 to 16 | subsets of 1, 4, 5, 6, 8, 10, 16 | 1, 2, 5, 9, 16; 1, 6 and 16 in the sweep |
+| Period caps | for example 4,096 | 21, 24, 40 | 16 to 32, 17, 128, 144 |
+| Unit costs | 1 to 16 | subsets of 1, 4, 5, 6, 8, 10, 16 | 1, 2, 5, 9, 16; 1, 6 and 16 in the sweep |
 
-The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest step; the carry limit is `MAXSTEP` - 1; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 4 x POLL (a scaled turn is one poll quantum, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); weights above 2; caps of many turns.
+The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn holds more than one largest unit; a cap is at least `MAXSTEP`; caps lie below, between and above one turn. It loses: Q = 4 x POLL (a scaled turn is one hand-out, except in `explore_cut`, where it is four, with `POLL` = `MAXSTEP`); weights above 2; caps of many turns.
 
 ## States explored
 
 | Case | Reachable states | What varies |
 |---|---|---|
-| `explore_basic` | 4,397 | App a draws costs 1, 6, 16; app b only 16; cutoffs |
-| `explore_mirror` | 11,163 | The same with the apps exchanged |
-| `explore_both` | 21,685 | a draws 6 and 16, b 10 and 16; cutoffs |
-| `explore_share` | 3,481 | Round count on; a draws 4 and 16, b 8 and 16 |
-| `explore_caps` | 11,322 | Cap 21 on a; costs 5, 16; period boundaries; cutoffs |
-| `explore_caps_both` | 8,420 | Caps 24 and 40; costs 8 and 16; period boundaries; cutoffs |
-| `explore_procs` | 19,387 | Two processes in a (costs 6, 16); processes wait, end and wake; a saved turn's process ends; cutoffs |
-| `explore_procs_cap` | 16,492 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
-| `explore_cut` | 9,797 | One app, a turn of four poll quanta, costs 5 and 16; cutoffs |
-| `share_128_256`, `share_two_procs` | 795 each | None (deterministic) |
-| `share_collect`, `share_collect_fragment` | 705, 1,301 | None (deterministic) |
-| `cutoff_78` | 1,486 | A cutoff after 50 units or none |
-| `cutoff_88` | 336 | A cutoff after 88 units or none |
-| `period_144` | 1,559 | Cap 144; a cutoff with 18 left or none; period boundaries |
-| `review_cap17` | 93 | Period boundaries |
-| `cap_sweep`, caps 16 to 32 | 2,329 in 17 runs | Costs 1, 6, 16; cutoffs |
+| `explore_basic` | 7,974 | App a draws costs 1, 6, 16; app b only 16; cutoffs |
+| `explore_mirror` | 19,714 | The same with the apps exchanged |
+| `explore_both` | 24,420 | a draws 6 and 16, b 10 and 16; cutoffs |
+| `explore_share` | 2,653 | Round count on; a draws 4 and 16, b 8 and 16 |
+| `explore_caps` | 10,475 | Cap 21 on a; costs 5, 16; period boundaries; cutoffs |
+| `explore_caps_both` | 8,592 | Caps 24 and 40; costs 8 and 16; period boundaries; cutoffs |
+| `explore_procs` | 24,028 | Two processes in a (costs 6, 16); processes wait and wake; a saved turn's worker is ended; cutoffs |
+| `explore_procs_cap` | 36,411 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
+| `explore_cut` | 12,427 | One app, a turn of four hand-outs, costs 5 and 16; cutoffs |
+| `share_128_256`, `share_two_procs` | 789 each | None (deterministic) |
+| `share_collect`, `share_collect_fragment` | 699, 1,277 | None (deterministic) |
+| `cutoff_78` | 1,462 | A cutoff with 78 left or none |
+| `cutoff_88` | 333 | A cutoff with 40 left or none |
+| `period_144` | 1,531 | Cap 144; a cutoff with 18 left or none; period boundaries |
+| `period_overshoot_q` | 59 | Cap 128; a cutoff before the first unit or none; period boundaries |
+| `yield_112` | 79 | A yield after any step |
+| `review_cap17` | 89 | Period boundaries |
+| `books_in_flight` | 5,654 | Cap 17; costs 2 and 16; a cutoff with 15 left or none; period boundaries |
+| `remainder_two_procs` | 6,431 | Cap 17; two processes, costs 2 and 16; processes wait and wake; period boundaries |
+| `cap_sweep`, caps 16 to 32 | 3,043 in 17 runs | Costs 1, 6, 16; cutoffs |
 
-That is 115,543 states under the rules of `sched.dl`, with no finding. The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary (5,812 states) and with no cutoff (974), and `period_144` with no cutoff (1,317).
+That is 168,929 states under the rules of `sched.dl`, with no finding.
 
-Bounds of the model, all stated as facts or tables: two apps (`config_not_two_apps`); at most two processes per app (the tables `rot`, `leave`, `wake`); the step costs of a case; the host grants 8, 16 and 512. In every exploration with cutoffs the host may cut at every step boundary and resume, any number of times.
+The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary and with no cutoff, `period_144` with no cutoff, and `explore_cut` and `cutoff_88` in the single-step mode.
+
+Bounds of the model, all stated as facts or tables: two apps (`config_not_two_apps`); at most two processes per app (the tables `first_ready`, `past`, `leave`, `wake`); the unit costs of a case; the host grants 8, 16 and 512. In every exploration with cutoffs the host may cut at every step boundary and resume, any number of times.
 
 ## Rules and the design
 
-All of section 11.
+All of section 11, "Engine loop" and "Scheduling across apps".
 
 | Design text | In `sched.dl` |
 |---|---|
-| Rule 1, a deficit of Q x w at the start of a round, the carried fragment, newly ready apps | `refill`, the two round-boundary rules of `:adv`, `carry_over_limit` |
-| Rule 2, the offer; an offer below `MAXSTEP` is not dispatched; sleep or retire | `verdict` (section `offer`), the dispatch, retire and sleep rules of `:pick` |
-| Rule 3, lent and returned, processes rotate, ring tail, forfeit, ring order | The dispatch rule, the turn-end rule (section `settle`), `after_turn` (section `rotate`), the first two rules of `:adv`, the forfeit rules, `fst` |
-| Rule 3, "Nothing is replenished on a wakeup" | The period-boundary rule and the two wakeup rules |
-| Rule 4, spawning and failed sends are charged | Not modeled apart from step costs |
-| "the app's next ready process continues with the remainder, whatever its size"; such a process "keeps its place in the rotation" | The two rules guarded by `blocks`; `after_turn`, `process_passed_over` |
-| "A process that is collecting spends its turns on the collector" | `collecting`, `code_from`, `pending` |
-| Engine loop, `run_turn`; "A turn ends when the next step costs more than the credit that is left" | `runs`, `ends` (section `loop`), `loop_undecided`, `turn_ends_early` |
-| "The distance between polls is at most POLL fuel" | `lf`, `poll_distance` |
-| "a turn that is cut off and resumed executes exactly the steps of an uncut one" | `lu`, `twin`, `cut_invariance_less`, `cut_invariance_more` |
-| "The engine gives run_turn the smaller of the turn's credit and what remains of the host's grant" | `cut_here`, the cutoff rule, the column `given` of `resume_credit` |
-| "every iteration ... runs at least one step, changes the eligibility of an app, ends a saved turn, or returns to the host" | `dispatch_below_maxstep`, `no_progress`, `stall_cycle`, `retired_with_a_step_left`, `no_verdict`; `idle_resume` |
-| "spent + remaining = grant always holds"; never more than the deficit | `round_conservation`, `period_conservation`, `round_overspend` (each is two constraints under one label: the app under the cursor and the other app) |
-| "Budgets cannot wrap into credit" | `negative_deficit`, `negative_allowance`, `negative_credit`, `negative_quantum` |
-| "A host interrupt is not a new turn"; a saved turn resumes with whatever credit it has; its process has ended | The cutoff rule, `resume_credit` (section `resume`), the two rules of `:kill`, `resume_exceeds_saved`, `resume_depends_on_grant`, `saved_process_not_ready` |
-| "A turn is charged to the period in which it was dispatched ... so the accounting does not depend on where the host cut" | `crosses` (section `period`), the column `old`, `period_cut_invariance`, `period_conservation` |
-| "The cap limits what is dispatched in a period; a turn already under way at the boundary can add less than Q"; "no banking"; "A cap is at least MAXSTEP" | `period_overdispatch`, `period_overspend`, `allowance_over_cap`, `config_cap_below_maxstep` |
-| "Fuel share" of "What is guaranteed"; "within the 15 units that a turn can leave unspent" | `round_end`, `share_above`, `share_below`, `share_disproportion` |
-
-Progress is stated per iteration, which is stronger than the absence of a cycle: `no_progress` forbids any dispatched turn that ends without a step (a resumed turn may end without one, `idle_resume`, and only the host phase leads to a resumption, so at most once per entry), `dispatch_below_maxstep` forbids dispatching less than `MAXSTEP`, and `retired_with_a_step_left` forbids a round in which an app took part without being able to run. `stall_cycle` matches the exact cycle of the review (dispatched, nothing run, put back unchanged, head again) as three reachable states. A remainder passed to a next process whose step does not fit cannot make a dispatched turn idle: the step in which the first process waits or ends has already run. `explore_procs` passes every even remainder from 0 to 26 with no finding.
+| Rule 1: the offer, eligibility, "A smaller offer is never dispatched" | `offer_of` (section `offer`), `verdict` (section `standing`), `dispatch_below_maxstep` |
+| Rule 2 and "Dispatch": the first eligible app at or after the ring cursor; lent from the deficit and the allowance | The two dispatch rules of `:pick` |
+| Rule 3: the books settled when an app's turn has ended, after the observation; no verdict while a turn is in flight | `give_back` (section `return`), `forfeits` (section `settle`), the settling rule of `:end`, `unsettled_books`, `negative_deficit`, `negative_allowance` |
+| Rule 4: a round, Q x w, one position further along; nothing replenished on a wakeup | `refill` (section `replenish`), `round_pair`, the two round rules of `:pick`, the wakeup rules |
+| "Every rotation is a cursor over a fixed order, and only a unit moves it" | `step_cursor`, `end_cursor` (section `cursor`), `first_ready`, `cursor_past_last` |
+| The table of "The turn is judged when it is next": out of fuel, yielded, waiting, ended | The `:run` rules: unit, end (section `loop`), yield (section `yield`), the two waiting rules; section `kill` |
+| "Polls"; "Single-step mode" | `runs`, `ends`, `run_mode`, `poll_distance`, `turn_ends_early`, `negative_credit` |
+| "Common prefix": every division of fuel commits a prefix, in either mode | `lu`, `twin`, `cut_invariance_less`, `cut_invariance_more` |
+| "Progress": a dispatched turn holds at least `MAXSTEP` and commits a unit | `dispatch_below_maxstep`, `no_progress`; `idle_resume` only after a host call |
+| "Conservation" | `round_conservation`, `period_conservation` (each is two constraints under one label: the app `me` and the other app) |
+| "A host interrupt is not a new turn": the credit, worker, books and cursors saved; an ended worker's slot keeps the turn; charged to the dispatch period; at most Q more per period | The cutoff rule, `resume_credit` (section `resume`), `crosses` (section `period`), the column `old`, `resume_exceeds_saved`, `resume_depends_on_grant`, `saved_process_not_ready`, `running_process_not_ready`, `period_cut_invariance`, `period_overspend` |
+| "Time and overload": the cap limits dispatch, no banking, a cap of at least `MAXSTEP` | `period_conservation`, `allowance_over_cap`, `config_cap_below_maxstep` |
+| "Fuel share" of "What is guaranteed" | `round_end`, `share_below`, `share_disproportion` |
 
 ## Broken variants
 
-A variant file begins with `# @replaces name`. The test builds its program from `sched.dl` without the rules between `# @section name` and `# @end name`, plus the variant's rules. A section holds only the rules some variant changes, and one section may lie inside another (`offer_short`, the two rules of rule 2 for an offer below `MAXSTEP`, inside `offer`), so a variant restates no rule it leaves alone. Each fires the constraints of one invariant. The test lists a label once for every constraint that fires, so a label that two constraints share appears twice when both do.
+A variant file begins with `# @replaces name`. The test builds its program from `sched.dl` without the rules between `# @section name` and `# @end name`, plus the variant's rules. A section holds only the rules some variant changes, so a variant restates no rule it leaves alone. Each breaks one rule; the table lists every constraint it fires, expectations included. Some invariants have no variant that fires them alone (tracker `sched_variants_not_isolated`). The test lists a label once for every constraint that fires, so a label that two constraints share appears twice when both do.
 
 | Variant | What it breaks | Fires (on case) |
 |---|---|---|
-| `variant_old_loop` | The turn loop before draft 0.4: `while credit >= MAXSTEP`, so a turn ends at the first poll that finds less | `cut_invariance_less`, `turn_ends_early` (`cutoff_88`: cut after 88 the turn stops at 8 of credit, 120 spent and 8 carried); also `cut_invariance_more` (`cutoff_78` with cutoffs everywhere: 125 spent where the uncut turn spends 120) |
-| `variant_no_poll` | The interpreter is given the whole credit | `poll_distance` (`cutoff_88`: 127 after the first step) |
-| `variant_rotate_always` | The rotation passes a process that got a remainder and ran nothing | `process_passed_over` (`explore_procs_cap`) |
-| `variant_no_maxstep_rule` | The rule 2 before the review: retire only when the deficit cannot pay the next step, sleep only when the allowance is exactly 0 | `dispatch_below_maxstep`, `no_progress`, `stall_cycle` (`review_cap17`, with deficit 112 and allowance 1, and every cap of `cap_sweep`) |
-| `variant_retire_on_cap` | An offer below `MAXSTEP` always retires | `carry_over_limit`, `retired_with_a_step_left` (`review_cap17`) |
-| `variant_offer_ignores_deficit` | The offer ignores the deficit | `negative_deficit`, `round_overspend`, the share constraints (`explore_share`) |
+| `variant_old_loop` | An earlier turn loop: `while credit >= MAXSTEP`, so a turn ends at the first poll that finds less | `cut_invariance_less`, `turn_ends_early`, `round_not_expected` (`cutoff_88`: cut after 88 the turn stops at 8 of credit, 120 spent and 8 carried); also `cut_invariance_more` (`cutoff_78` with cutoffs everywhere) |
+| `variant_no_poll` | The worker is handed the whole credit | `poll_distance` (`cutoff_88`: 127 after the first step) |
+| `variant_overdraw` | A hand-out of `POLL` whatever the credit | `negative_credit`, `negative_allowance`, `verdict_not_reached` (`review_cap17`: a step of 16 on 1 of credit) |
+| `variant_no_maxstep_rule` | An earlier rule 1: any offer above 0 is dispatched | `dispatch_below_maxstep`, `no_progress`, `verdict_not_reached`, `verdict_not_expected` (`review_cap17`, with deficit 112 and allowance 1); `dispatch_below_maxstep`, `no_progress` on every cap of `cap_sweep` |
+| `variant_offer_ignores_deficit` | The offer ignores the deficit | `negative_deficit` (`explore_share`) |
+| `variant_offer_ignores_cap` | The offer ignores the allowance | `negative_allowance`, `verdict_not_reached` (`review_cap17`) |
 | `variant_unweighted` | A deficit of Q, not Q x w | `share_below`, `share_disproportion`, the round expectations (`share_128_256`) |
-| `variant_deduct_offer` | The unused credit of a turn is not returned | `round_conservation`, `period_conservation` (`explore_basic`, `review_cap17`) |
-| `variant_resume_new_turn` | A resumption is a new turn sized by the host grant | `resume_exceeds_saved` (78 saved, 128 resumed), `resume_depends_on_grant`, `cut_invariance_less` (`cutoff_78`); `period_overspend` (`explore_caps_both` with app b alone: 64 spent in a new period by a turn of the old one, Q = 32) |
+| `variant_deduct_offer` | The unspent credit of a turn is not returned | `round_conservation` (`explore_basic`); also `period_conservation`, `verdict_not_reached` (`review_cap17`) |
+| `variant_period_return` | The unspent part of a turn of an earlier period returns to the new allowance | `allowance_over_cap`, `period_conservation` (`explore_caps_both`) |
 | `variant_period_charge` | The earlier rule: a saved turn that crosses a boundary is charged to the new period | `period_cut_invariance`, `period_conservation` (`period_144`: the app is next offered 126, not 128) |
-| `variant_period_return` | The unspent part of a turn of an earlier period returns to the new allowance | `allowance_over_cap` (32 against a cap of 24), `period_overdispatch`, `period_cut_invariance`, `period_conservation` (`explore_caps_both`) |
+| `variant_resume_new_turn` | A resumption is a new turn sized by the host grant | `resume_exceeds_saved` (78 saved, 128 resumed), `resume_depends_on_grant`, `cut_invariance_less`, the resume expectations (`cutoff_78`); with `period_overspend` and `period_conservation` (`explore_caps_both` with app b alone) |
+| `variant_yield_keeps_credit` | A yield drops the credit left | `round_conservation`, `share_below`, the round expectation (`yield_112`) |
+| `variant_cursor_at_turn_end` | Only the end of a turn moves a cursor, past the worker holding the turn then | `cursor_past_last` (`remainder_two_procs`) |
+| `variant_verdict_at_cursor` | A sleeper gives up its deficit when the ring cursor next stands at it | `unsettled_books`, its asleep half (`review_cap17`) |
+| `variant_waiting_keeps_deficit` | An app whose last ready process waits keeps its deficit | `unsettled_books`, its waiting half (`explore_procs`) |
+| `variant_kill_unready` | A worker ended from outside stops being ready while its slot holds the saved turn | `saved_process_not_ready`, `running_process_not_ready` (`explore_procs`) |
 
-Every group of constraints (progress, the turn loop, cut-invariance, rotation, conservation, the cap, balances, share, host cutoff) fires in some variant. Within the groups, the totality checks `no_verdict` and `loop_undecided` and some of the balance and process constraints fire in none.
+Every constraint of `sched.dl` fires in some variant or configuration test. A constraint that follows from others is not stated: an app's spending in a round is bounded by `round_conservation` with `negative_deficit` and `negative_credit`, and a period's by `period_conservation` with `negative_allowance` and `negative_credit`.
 
 ## Strata features used
 
-- **Closed domains** (`phase`, `status`, `decision`, `event`, `observable`) type every symbol column but an app's name. A rule, a constraint or a variant that misspells a name does not build (`ProgramError`), and a case that does has a `Dangling` finding; before, either was silently a rule that never matched or an event that was never taken. `test_names_are_checked` shows both.
-- **Shared labels.** A constraint stated once for the app under the cursor and once for the other app has one label, not a second one ending in `_other`: `round_conservation`, `round_overspend`, `period_conservation`, `period_overdispatch`, `share_disproportion`. The two bounds of a cost share `config_step_cost` and `config_collect_cost` (were also `..._zero`), and `sleeper_keeps_deficit` and `outsider_keeps_deficit` are `carry_without_retiring`. These are the only findings whose form changed: the same violations, with the same bindings, under the shorter label. Labels that tell two invariants apart are kept (`cut_invariance_less` and `_more`, `share_above` and `_below`, the `_not_reached` and `_not_expected` pairs).
-- **Blocks.** A case states an app's `boot`, `cap`, `step_cost`, `collecting`, `blocks`, `wakes` and expectations inside the block of its `app` fact, without the repeated `app:` column. The references to `app` were there already; no parent clause is needed, since `app` is the first column of each.
-- **Edits from text.** The cap sweep and the configuration checks state the changed fact with `db.with(text:)`. Removing facts (`without`) and changing a keyed row (`replace`) stay row edits.
-- Not used: parent clauses from the expectations to what they expect (`expect_round` in `round_end` and so on) in place of the `_not_reached` constraints. A dangling expectation would leave its relation unclean, and the `_not_expected` constraint that reads it would be skipped in the very variants that show it firing.
+- **Closed domains** (`phase`, `standing`, `event`, `observable`, `mode`) type every symbol column but an app's name. A rule, a constraint or a variant that misspells a name does not build (`ProgramError`), and a case that does has a `Dangling` finding. `test_names_are_checked` shows both.
+- **Shared labels.** A constraint stated once for the app `me` and once for the other app has one label: `round_conservation`, `period_conservation`, `share_disproportion`, `cursor_past_last`. The two bounds of a cost share `config_step_cost` and `config_collect_cost`, and the two settled standings share `unsettled_books`. Labels that tell two invariants apart are kept (`cut_invariance_less` and `_more`, the `_not_reached` and `_not_expected` pairs).
+- **Blocks.** A case states an app's `boot`, `cap`, `step_cost`, `collecting`, `blocks`, `yields`, `wakes` and expectations inside the block of its `app` fact.
+- **Edits from text.** The cap sweep, the single-step runs and the configuration checks state the changed fact with `db.with(text:)`. Removing facts (`without`) and changing a keyed row (`replace`) stay row edits.
 
 ## Abstractions
 
-- **Step costs have no memory.** Each step draws its cost from the app's set; a step that did not fit is not remembered as the next one. The reachable behaviors are a superset of the real ones.
-- **Processes are interchangeable.** A process is ready or not. Waiting and ending are the same event, and so are waking and spawning. A process leaves only by a step of its own or, while its turn is saved, by `:kill`.
-- **Cutoffs fall at any step boundary** after at least one step since the turn was dispatched or resumed, with credit left. This covers a stop request seen at a poll and a host grant of any size running out: `run_turn` is given the smaller of the credit and the grant, and returns at a step boundary either way. The host allowance is therefore not a column. A turn cut before its first step, and a grant too small for the next step, change no state that is explored. A turn with no credit left is over, not saved.
-- **A period boundary can pass between any two turns** and while the host has control, any number of times. Periods of every length are covered, including ones the real clock would never produce. "The engine reads the clock between turns only": a boundary that passes while a turn is saved is acted on when that turn has ended. The model applies it at once and marks the turn (`old`); no decision falls in between, so no decision can tell the two apart. A boundary inside an uncut turn is a boundary after it.
-- **A cutoff at the poll where a process waits** saves the turn with the next ready process, as if the remainder had passed first.
+- **Unit costs have no memory within a run.** Each unit draws its cost from the app's set. A cost asked before a host cutoff is kept (`nc`), because "a cost holds for the state it was asked in": a resumed turn runs that unit unless a host call (`:kill`) changed it. The reachable behaviors are a superset of the real ones.
+- **Processes are interchangeable.** A process is ready or not. Waiting and finishing a cleanup are the same event, and so are waking and spawning. A process stops being ready only by a unit of its own; one ended from outside keeps its slot ready, so `:kill` changes only the pending unit.
+- **Cutoffs fall at any step boundary** with a pending unit that fits the credit, before the first unit of a dispatched turn too. This covers a stop request seen at a poll and a host grant of any size running out: whatever the grant, a run returns at a step boundary. The host grant is therefore not a column.
+- **A period boundary is observed** at entry and at the end of a turn that committed a unit since the last observation, any number of times. Periods of every length are covered, including ones the real clock would never produce.
+- **A process becomes ready only between turns** (`:pick`, `:host`), not by a unit of the turn in flight. The state after a unit wakes a sibling is reached by a dispatch with both processes ready and the cursor at the waking one, and a wakeup of the other app is the same as one at the next `:pick`; this is an argument, not a check.
 - **The collector** takes the first units an app spends in each round, in steps of one fixed cost.
-- **Not modeled:** the service account, timers, events, quotas, the host CPU window, overload, rule 4, weights above 2, a third app, and the contents of a step.
+- **Not modeled:** service work (mandatory and ordinary, the service cap and alternation), the stop flag, deadlines, the grant's own arithmetic, quotas, the host CPU window, overload, rule 5, weights above 2, a third app, and the contents of a unit. They belong to the scheduler model planned in `spec/tla` (tracker `sched_tla_model`).
 
 ## Findings
 
-No constraint fails under the rules of the design as it stands. One place in the text puts the cap and the cut-invariance of the accounting at risk if read literally (open finding 1, with a trace).
+No constraint fails under the rules of section 11 as it stands.
 
-### Resolved in design draft 0.4
+### Resolved
 
-The numbers 1 to 15 are those of the findings list written against the earlier text; A to D were found while modeling the first revision of the draft.
+The findings written against design draft 0.4 and the gate G2 revisions are closed by the design sentences below.
 
-| Finding | Decision | Design sentence |
+| Finding | Decision | Design sentence (section 11) |
 |---|---|---|
-| 1. Who is replenished at a round boundary | Every ready app that is not asleep; only an app that retired carries | "At the start of a round every app that is ready and not sleeping for its period receives a deficit of Q x w. An app that retired in the previous round adds the fragment it carried, which is at most 15 units. A newly ready app has no carry and joins at the next round boundary." |
-| 2. Two bookkeepings | Lend and return | "An offer is lent from the deficit and from the period allowance, and what the turn leaves unspent returns to both when the turn ends." |
-| 3. What a sleeping app forfeits | The round deficit | "the app sleeps until the next period and forfeits its deficit for the round" |
-| 4. Deficit and allowance both short | The app sleeps | "whether or not the deficit is short too. Otherwise the deficit is what is short, and the app retires for this round and carries the fragment." |
-| 6. A remainder below `MAXSTEP` could not pass to the next process | It passes whatever its size | "the app's next ready process continues with the remainder, whatever its size, and the turn ends when that process's next step does not fit" |
-| 7. A cutoff that leaves less than `MAXSTEP` | The turn is saved all the same | "A saved turn resumes with whatever credit it has, however small." |
-| 8. A saved turn that crosses a period boundary | It stays on the period it was dispatched in; the cap bounds what is dispatched, and cap + Q what is spent | "A turn is charged to the period in which it was dispatched, also when it is cut off and resumed after the boundary: its credit was lent from the old allowance and is not charged again." "The price is that within one period an app can spend its cap and, in addition, the rest of one turn that began before it, which is less than Q." |
-| 9. A saved turn whose process has ended | The turn is over; the credit returns to both balances | "If its process has ended in the meantime the turn is over, and its credit returns to the app's deficit and period allowance." |
-| 10. A cut turn spent differently from an uncut one | The loop has no `MAXSTEP` test; quanta only place polls | "A turn ends when the next step costs more than the credit that is left, and for no other reason of fuel. Where the quanta fall does not change what a turn executes, so a turn that is cut off and resumed executes exactly the steps of an uncut one." |
-| 11. "166 remain" was exact only when nothing was stranded | A tolerance is stated | "With steps of other costs these figures hold to within the 15 units that a turn can leave unspent." |
-| 12. Constants given as numbers | The carry limit is a consequence; the largest offer is Q | "the fragment it carried, which is at most 15 units"; "the scheduler offers the smallest of Q, the app's remaining deficit and its remaining period allowance" |
-| 13. The first app of a round | Admission order, one position further each round | "The ring is in admission order. Each round starts one position further along, and apps that are not ready are skipped." |
-| 14. Where a grant ends a turn | The engine lends the turn the rest of the grant | "The engine gives `run_turn` the smaller of the turn's credit and what remains of the host's grant, and keeps the rest of the turn." |
-| 15 and A. A resumed turn that holds less than its next step runs nothing | Ending a saved turn counts as progress | "every iteration of the scheduler runs at least one step, changes the eligibility of an app, ends a saved turn, or returns to the host. A saved turn can be resumed with less credit than its next step needs, and then it simply ends; that happens at most once for each entry into the engine." |
-| B. Whether the rotation passes a process that got a remainder and ran nothing (it could starve) | It keeps its place | "A process that was handed a remainder too small for a single step keeps its place in the rotation." |
-| C. The period a turn was charged to depended on where the host cut it | The dispatch period, cut or not | "An uncut turn that straddles the boundary is charged the same way, because the engine reads the clock between turns only, so the accounting does not depend on where the host cut." |
-| D. "cut to that allowance if it is larger" never applied | The sentence is gone with the charge | (removed) |
-
-With unit-cost code steps `share_collect_fragment` used to alternate between 241 and 271 per round; under the new loop it spends 256 in every round, so the case now uses code steps of 16, which do leave a fragment: rounds of 250 and 266, 160 and 176 for the code.
+| Where the unspent part of a turn of an earlier period returns | To the deficit only; `variant_period_return` is the literal earlier reading | "what it leaves unspent returns to the deficit and not to a later period's allowance" |
+| "less than Q" held only for a turn that had run a step before the boundary | At most Q; `period_overshoot_q` reaches it | "Within one period an app can therefore spend its cap plus the rest of one turn dispatched before it, and over all apps and sources that addition is at most Q." |
+| Whether the host period is the period of the app caps, and whether service work at entry runs before a saved turn | One period for both caps; mandatory work first, then the turn in flight, then a new turn | "A period ... serves the app caps and the service cap alike." "Claims on a run's fuel are served in one order: mandatory work, the turn in flight, a new turn." |
+| The verdict waited for the cursor's next visit (RV H5) | The books are settled when an app's turn ends; `variant_verdict_at_cursor` | Rule 3 |
+| A remainder handed to a process whose unit does not fit it (RV H3) | It passes only if the unit fits; otherwise that process is first in line | The table of "The turn is judged when it is next" |
+| A cursor moved at the end of a turn starves a holder behind a remainder (RV2 H3) | Only a unit moves a cursor; `variant_cursor_at_turn_end` | "Every rotation is a cursor over a fixed order, and only a unit moves it." |
+| A saved turn whose process has ended | The slot keeps the turn for its cleanup; `variant_kill_unready` | "If the worker of a saved turn is ended meanwhile, its slot keeps the turn for its cleanup." |
 
 ### Open
 
-1. **Where the unspent part of a turn of an earlier period returns.** "what the turn leaves unspent returns to both when the turn ends" and, for a saved turn whose process has ended, "its credit returns to the app's deficit and period allowance" do not say which period's allowance. It must be the one the credit was lent from. If an engine takes the boundary when it is entered (the allowance becomes the cap) and then returns the unspent credit of the resumed turn to that allowance, the allowance stands above the cap and depends on the cut. Trace with the design's constants: one app, cap 144, 12-unit steps, a boundary inside the first turn. Uncut: 128 lent (allowance 16), ten steps, 8 returned (24), then the boundary is seen: 144. Cut after five steps with 68 left and resumed after the boundary: five steps, 8 left; returned to the new allowance they make 152, so 152 can be dispatched in a period capped at 144, against "no banking" and "the accounting does not depend on where the host cut". If the saved turn's process has ended, all 68 return: 212. Choice: nothing of a turn of an earlier period returns to the new allowance (the column `old`); this is what an engine that acts on a boundary only between turns does. `variant_period_return` is the literal reading and fires `allowance_over_cap`, `period_overdispatch` and `period_cut_invariance`. Smallest change to the text: "returns to the deficit and to the allowance it was lent from".
-2. **"less than Q" holds only for a turn that has run a step before the boundary.** A boundary that falls after a turn is dispatched and before its first step leaves the whole turn, Q, to be spent in the new period: the bound is cap + Q inclusive. The model does not reach this: a turn is cut only after a step (`period_overspend` is strict).
-3. **The service account is not modeled.** It has a budget per host period and runs when the engine is entered and between turns. Not said: whether the host period is the period of the app caps, and whether service work at entry runs before a saved turn resumes (the model lets a saved turn's process end while the host has control, which covers a teardown at entry). Service work charges no app; its effects (wakeups, an ended process) are observed between turns. An iteration that does only service work is outside the progress sentence.
-4. **Bounds.** Two apps, two processes per app, weights 1 and 2, the step costs of each case. Processes of an app that is waiting in the ring do not end; only a saved turn's process does.
+None.

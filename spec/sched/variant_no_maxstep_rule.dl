@@ -1,18 +1,14 @@
-# @replaces offer
+# @replaces standing
 #
-# Broken variant: rule 2 as it stood before the review. An app retires only
-# when its deficit cannot pay for the next step, and sleeps only when its
-# period allowance is exactly exhausted; any other offer is dispatched, an
-# offer below MAXSTEP included. The cost of the next step is any cost of the
-# app's set.
+# Broken variant: an earlier rule 1. Any offer above 0 is
+# dispatched, an offer below MAXSTEP included; an app sleeps only when its
+# period allowance is exactly exhausted.
 #
-# Fires: dispatch_below_maxstep, no_progress, stall_cycle.
+# Fires: dispatch_below_maxstep, no_progress.
 
-verdict(app: me, d: dx, al: 0, act: :sleep, offer: 0) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax: 0).
-verdict(app: me, d: dx, al: ax, act: :retire, offer: 0) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), ax > 0,
-  step_cost(app: me, fuel: c), dx < c.
-verdict(app: me, d: dx, al: ax, act: :dispatch, offer: min(min(t, dx), ax)) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), ax > 0,
-  step_cost(app: me, fuel: c), dx >= c, quantum(fuel: t).
+verdict(app: a, d:, al:, ready:, st: :eligible, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:), o > 0.
+verdict(app: a, d:, al:, ready:, st: :asleep, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:), o = 0, al = 0.
+verdict(app: a, d:, al:, ready:, st: :retired, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:), o = 0, al > 0.

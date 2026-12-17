@@ -1,0 +1,10 @@
+# @replaces settle
+#
+# Broken variant: an app whose last ready process waits keeps its deficit,
+# so it is in the round when a process of it becomes ready again, against
+# rule 3 and "An app that became ready during a round joins at the next".
+#
+# Fires: unsettled_books.
+
+forfeits(st: :eligible, f: 0). forfeits(st: :retired, f: 0).
+forfeits(st: :asleep, f: 1). forfeits(st: :waiting, f: 0).

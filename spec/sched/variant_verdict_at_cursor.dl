@@ -1,0 +1,21 @@
+# @replaces settle
+#
+# Broken variant: the verdict waits for the cursor. The end of a
+# turn gives up the deficit of an app with no ready process only; an app
+# whose allowance is short gives it up when the ring cursor next stands at
+# it and no turn is in flight. With a cap of 17 and steps of 16, the run
+# returns idle before the cursor comes back, and a period boundary then
+# finds the app in the old round with its old deficit of 112.
+#
+# Fires: unsettled_books.
+
+forfeits(st: :eligible, f: 0). forfeits(st: :retired, f: 0).
+forfeits(st: :asleep, f: 0). forfeits(st: :waiting, f: 1).
+reach(ph: :pick, me:, fst:,
+      dx: 0, ax:, mx:, kx:, lx:, bx: 0, qx:, ux: 0 - t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, qx:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: :asleep), tracking(on: t).

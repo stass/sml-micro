@@ -1,30 +1,28 @@
 # @replaces resume
 #
 # Broken variant: a host interrupt is a new turn. The resumed process is
-# offered the smallest of the new host grant, the turn size and the app's
-# whole deficit, whatever credit was saved; a grant below MAXSTEP is not
-# taken. The books stay balanced; what breaks is the size of the turn.
+# offered the smallest of the new host grant, Q and the app's whole deficit,
+# whatever credit was saved; a grant below MAXSTEP is not taken. The
+# deficit stays balanced; what breaks is the size of the turn.
 #
 # Fires: resume_exceeds_saved, resume_depends_on_grant, the resume
 # expectations of the worked example, and cut_invariance_less (a turn
 # resumed with a small grant ends where the uncut one runs on). Under a cap
 # the new turn is not lent from the allowance, so a turn that crossed a
-# period boundary goes on for as long as the deficit lasts: period_overspend.
+# period boundary goes on for as long as the deficit lasts: period_overspend
+# and period_conservation.
 
 relation resume_offer(d: integer, saved: integer, grant: integer, credit: integer).
 resume_offer(d: dx, saved: cr, grant: h, credit: min(min(h, t), dx + cr)) if
   reach(ph: :host, dx:, cr:), cr > 0, host_grant(fuel: h), quantum(fuel: t),
   maxstep(fuel: m), h >= m.
-
-resume_credit(saved: s, grant: h, credit: n, given: n) if
-  resume_offer(saved: s, grant: h, credit: n).
-
+resume_credit(saved: s, grant: h, credit: n) if resume_offer(saved: s, grant: h, credit: n).
 reach(ph: :run, me:, fst:,
-      dx: dx + cr - n, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: n, lf: 0, lu:, ran: 2, pr:, old:, ex:) if
+      dx: dx + cr - n, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: n, lf: 0, lu:, nc:, ran: 2, old:, ex:) if
   reach(ph: :host, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lu:, pr:, old:, ex:),
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lu:, nc:, old:, ex:),
   resume_offer(d: dx, saved: cr, credit: n).

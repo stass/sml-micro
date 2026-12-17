@@ -1,0 +1,13 @@
+item(id: :sched_variants_not_isolated, title: "Some spec/sched invariants have no variant that fires them alone", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The rules for specifications ask for a sample breaking only each invariant. In spec/sched
+    period_overspend, allowance_over_cap and period_cut_invariance fire only with
+    period_conservation; negative_credit only with negative_allowance; turn_ends_early and
+    cut_invariance_more only with cut_invariance_less; resume_exceeds_saved and
+    resume_depends_on_grant only together. Either find variants that isolate them or show that
+    one implies the other and delete it. test_configuration_is_checked also asserts each config_
+    label with assert_includes, not the complete findings list. Found by the review of the G2
+    alignment.
+    """).
+}

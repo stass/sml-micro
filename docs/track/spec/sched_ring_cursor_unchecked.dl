@@ -1,0 +1,12 @@
+item(id: :sched_ring_cursor_unchecked, title: "spec/sched moves the ring cursor at the end of a turn and no ghost checks it", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Section 11 has a unit put the ring cursor just past its app. spec/sched applies that when the
+    turn ends, which is the same only because every turn that ends has committed a unit (a turn
+    with no unit yet holds its dispatch credit of at least MAXSTEP). Nothing checks either fact:
+    cursor_past_last covers the slot cursors only, and the cutoff resets ran, so whether a unit ran
+    before a cut is lost. A variant whose end of a turn left the ring cursor at the app would
+    likely fire nothing. Add a ghost for the app of the last unit (or a turn flag that survives a
+    cutoff) and a constraint on it, with a variant. Found by the review of the G2 alignment.
+    """).
+}

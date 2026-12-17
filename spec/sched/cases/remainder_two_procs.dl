@@ -1,0 +1,26 @@
+# A process behind a remainder (section 11, "Scheduling across apps": "A
+# holder that was chosen and did not run is still first in line", stated
+# for two processes of one app). Cap 17, steps of 2 and 16. A process
+# whose step of 16 leaves 1 of credit and waits puts the cursor past itself;
+# the other process's step of 2 does not fit the remainder, so the turn ends
+# and that process is first in line for the app's next turn, even when the
+# first one is ready again by then. variant_cursor_at_turn_end.dl moves the
+# cursor back to the first one. App :b has no process. Q is scaled to 32
+# (README.md, "Scaling"); MAXSTEP and POLL are the design's.
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+
+app(id: :a, weight: 1, procs: 2) {
+  boot().
+  cap(fuel: 17).
+  step_cost(fuel: 2).
+  step_cost(fuel: 16).
+  blocks().
+  wakes().
+}
+app(id: :b, weight: 1, procs: 0).
+
+allow(event: :period).
+host_grant(fuel: 512).

@@ -1,7 +1,10 @@
-# sched.dl - the fuel scheduler of design section 11, "Scheduling across apps".
+# sched.dl - the fuel scheduler of design section 11, "Engine loop" and
+# "Scheduling across apps".
 #
-# An executable model of design draft 0.4: weighted deficit round robin over
-# two apps, period caps, the engine loop of one turn, host cutoffs and their
+# An executable model of the turn, round and period accounting of section 11:
+# weighted deficit round robin over two apps with optional period caps, the
+# books settled when an app's turn ends, the cursors, the turn loop with its
+# poll quanta in the ordinary and the single-step mode, host cutoffs and their
 # resumption. `reach` is the set of reachable scheduler states for one
 # configuration (a file of cases/). README.md gives the state encoding, the
 # scaling and the findings.
@@ -16,68 +19,84 @@
 # does is a Dangling finding.
 # ---------------------------------------------------------------------------
 
-# The phases of the scheduler and the statuses of an app; "The state" below
-# says what each means.
+# The phases of the scheduler; "The state" below says what each means.
 relation phase(id: symbol).
-phase(id: :adv). phase(id: :pick). phase(id: :run). phase(id: :host).
-relation status(id: symbol).
-status(id: :in). status(id: :ret). status(id: :slp). status(id: :out).
-# Section 11, rule 2: what the scheduler decides about the head of the ring.
-relation decision(id: symbol).
-decision(id: :dispatch). decision(id: :sleep). decision(id: :retire).
+phase(id: :pick). phase(id: :run). phase(id: :end). phase(id: :host).
+# Section 11, "Scheduling across apps", rule 3: what the books of an app that
+# holds no turn say. Derived from the balances and the ready processes, never
+# stored: eligible (rule 1), retired for the round, asleep until the next
+# period, or waiting (no ready process).
+relation standing(id: symbol).
+standing(id: :eligible). standing(id: :retired). standing(id: :asleep). standing(id: :waiting).
 # The external events the exploration may take: :cutoff (the host cuts a turn
-# at a step boundary), :period (a period boundary passes), :kill (the process
-# of a saved turn ends while the host has control).
+# at a step boundary), :period (an observation finds a later period), :kill
+# (while the host has control, the worker of a saved turn is ended, or another
+# host call changes what its pending unit costs).
 relation event(id: symbol).
 event(id: :cutoff). event(id: :period). event(id: :kill).
 # What a case may ask the model to count: :rounds, what each app spends in a
 # round (column u).
 relation observable(id: symbol).
 observable(id: :rounds).
+# Section 11, "Single-step mode": how a hand-out is sized.
+relation mode(id: symbol).
+mode(id: :ordinary). mode(id: :single).
 
 # ---------------------------------------------------------------------------
 # Configuration. Every constant and every bound is a fact of a case file.
 # ---------------------------------------------------------------------------
 
-# Section 11, rule 1: the base quantum Q (128 in the design). Rule 2: it is
-# also the largest offer, "the smallest of Q, ...".
+# Section 11, rule 1: the base quantum Q (128 in the design). It is also the
+# largest offer: "Its offer is the smallest of Q, its deficit and its
+# allowance".
 relation quantum(fuel: integer) one.
-# Section 11, "Engine loop": a step costs between 1 and MAXSTEP (16).
+# Section 11, "Engine loop": a unit costs 1 to MAXSTEP (16).
 relation maxstep(fuel: integer) one.
-# Section 11, "Engine loop": the stop poll distance POLL (32).
+# Section 11, "Polls": a hand-out is at most POLL (32).
 relation poll(fuel: integer) one.
-# Section 11, rule 1: "the fragment it carried, which is at most 15 units".
-relation carry_max(fuel: integer) one.
+# Section 11, "What is guaranteed", "Fuel share": an app carries less than
+# MAXSTEP unspent out of a round.
+relation carry_max(fuel: integer).
+carry_max(fuel: m - 1) if maxstep(fuel: m).
 
-# Section 11, rule 1: an app and its weight w = 1 to 8. `procs` is the number
-# of processes the app has (a model bound: at most two; 0 makes the app inert).
+# Section 11, rule 1: an app and its weight w. `procs` is the number of its
+# process slots (a model bound: at most two; 0 makes the app inert).
 relation app(id: symbol, weight: 1..8, procs: 0..2) lone per id.
-# Section 11, "Time and overload": an optional fuel cap per host period.
+# Section 11, "Time and overload": an optional fuel cap per period.
 relation cap(app: app, fuel: integer) lone per app.
-# Section 11, "Cost profile 1": the costs the next step of the app's code may
-# have. The model does not remember a pending step: each step draws its cost
-# from this set (README.md, "Abstractions").
+# Section 11, "Cost profile 1": the costs the next unit of the app's code may
+# have. The model does not remember a pending unit within a run: each unit
+# draws its cost from this set (README.md, "Abstractions").
 relation step_cost(app: app, fuel: integer).
 # Section 11, "Scheduling across apps": "A process that is collecting spends
 # its turns on the collector." The first `fuel` units the app spends in each
 # round are collector steps of `cost` units each.
 relation collecting(app: app, fuel: integer, cost: integer) lone per app.
 
-# The app that is first in the first round.
+# The app at the ring cursor before the first round.
 relation boot(app: app) one.
 # The events the exploration of a case takes.
 relation allow(event: event).
 # A case that states cut_at facts has the host cut a turn only when it has
 # exactly that much credit left; without them it cuts at every step boundary.
 relation cut_at(credit: integer).
-# Apps whose running process may wait or end at a step boundary, and apps
-# whose waiting processes may become ready again.
+# Apps whose running process may wait (or finish its cleanup) at a step,
+# apps whose running process may yield at a step, and apps whose waiting
+# processes may become ready again.
 relation blocks(app: app).
+relation yields(app: app).
 relation wakes(app: app).
 # The fuel the host may offer when it calls the engine again. The size of a
-# grant decides only what run_turn is given (resume_credit): where a grant
-# runs out is a cutoff, and those fall at every step boundary anyway.
+# grant decides only how much of a saved turn runs before the next return,
+# never its credit (resume_credit); where a grant runs out is a cutoff, and
+# those fall at every step boundary anyway.
 relation host_grant(fuel: integer).
+# Section 11, "Single-step mode": a case that states stepping(mode: :single)
+# has every hand-out be the cost of the pending unit.
+relation stepping(mode: mode) lone.
+relation run_mode(mode: mode) one.
+run_mode(mode: m) if stepping(mode: m).
+run_mode(mode: :ordinary) if maxstep(), not stepping().
 
 # A case that states observe(what: :rounds) has the model count what each app
 # spends in a round (column u). It is off in the wide explorations, where the
@@ -90,754 +109,772 @@ tracking(on: 0) if maxstep(), not observe(what: :rounds).
 # Worked examples of the design, stated by a case file as expected values.
 relation expect_round(app: app, spent: integer, carry: integer).
 relation expect_code(app: app, fuel: integer).
-relation expect_resume(saved: integer, grant: integer, credit: integer, given: integer).
-relation expect_verdict(app: app, d: integer, al: integer, act: decision).
+relation expect_resume(saved: integer, grant: integer, credit: integer).
+relation expect_verdict(app: app, d: integer, al: integer, st: standing).
 
 # The model is written for exactly two apps.
 relation peer(app: app, other: app).
 peer(app: a, other: b) if app(id: a), app(id: b), a != b.
 
 forbid config_not_two_apps if n = count { app() }, n != 2.
-# Section 11, "Engine loop": "A step costs between 1 and MAXSTEP".
+# Section 11, "Units and workers": a unit costs 1 to MAXSTEP.
 forbid config_step_cost if step_cost(fuel: c), maxstep(fuel: m), c > m.
 forbid config_step_cost if step_cost(fuel: c), c < 1.
 forbid config_collect_cost if collecting(cost: c), maxstep(fuel: m), c > m.
 forbid config_collect_cost if collecting(cost: c), c < 1.
 # The collector's share of a round is measured by the round count.
 forbid config_collecting_unobserved if collecting(app: a), not observe(what: :rounds).
-# Section 11, "Time and overload": "A cap is at least MAXSTEP."
+# Section 11, "Time and overload": a cap is "of at least MAXSTEP".
 forbid config_cap_below_maxstep if cap(fuel: c), maxstep(fuel: m), c < m.
-# Section 11, rule 1 and "Engine loop": Q and POLL hold at least one step,
-# and a carried fragment is smaller than one.
+# Section 11, "POLL and the cost floor": MAXSTEP <= POLL; rule 1: a turn
+# holds at least one largest unit.
 forbid config_quantum if quantum(fuel: q), maxstep(fuel: m), q < m.
 forbid config_poll if poll(fuel: p), maxstep(fuel: m), p < m.
-forbid config_carry if carry_max(fuel: k), maxstep(fuel: m), k >= m.
 forbid config_cut_at if cut_at(credit: c), c < 1.
 
 # Per app: the round grant Q x w, whether a period cap applies, the period
 # allowance (for an app without a cap: Q, never charged, so it never limits
-# an offer) and the set of all its processes as a bit mask.
-relation conf(app: app, grant: integer, capped: 0..1, cap: integer, full: integer) lone per app.
-conf(app: a, grant: q * w, capped: 1, cap: c, full: shl(1, n) - 1) if
+# an offer), the set of all its processes as a bit mask, and its last slot.
+relation conf(app: app, grant: integer, capped: 0..1, cap: integer, full: integer,
+              last: integer) lone per app.
+conf(app: a, grant: q * w, capped: 1, cap: c, full: shl(1, n) - 1, last: max(n - 1, 0)) if
   app(id: a, weight: w, procs: n), quantum(fuel: q), cap(app: a, fuel: c).
-conf(app: a, grant: q * w, capped: 0, cap: q, full: shl(1, n) - 1) if
+conf(app: a, grant: q * w, capped: 0, cap: q, full: shl(1, n) - 1, last: max(n - 1, 0)) if
   app(id: a, weight: w, procs: n), quantum(fuel: q), not cap(app: a).
 
 # ---------------------------------------------------------------------------
-# Tables for at most two processes per app. `ready` is a bit mask of the ready
-# processes; `cur` is the process that has, or gets next, the app's turn.
+# Tables for at most two process slots per app. `ready` is a bit mask of the
+# ready processes; a cursor is a slot number.
 # ---------------------------------------------------------------------------
 
-# Section 11, rule 3: "the app's processes rotate".
-relation rot(ready: 0..3, cur: 0..1, nxt: 0..1).
-rot(ready: 0, cur: 0, nxt: 0).
-rot(ready: 1, cur: 0, nxt: 0).
-rot(ready: 2, cur: 1, nxt: 1).
-rot(ready: 3, cur: 0, nxt: 1).
-rot(ready: 3, cur: 1, nxt: 0).
+relation slot(id: 0..1).
+slot(id: 0). slot(id: 1).
 
-# The running process `proc` stops being ready; `ncur` is the app's next ready
-# process (0 when none is left).
-relation leave(ready: 0..3, proc: 0..1, nready: 0..3, ncur: 0..1).
-leave(ready: 1, proc: 0, nready: 0, ncur: 0).
-leave(ready: 2, proc: 1, nready: 0, ncur: 0).
-leave(ready: 3, proc: 0, nready: 2, ncur: 1).
-leave(ready: 3, proc: 1, nready: 1, ncur: 0).
+# Section 11, "Scheduling across apps": "The next holder is the first that
+# qualifies at or after the cursor."
+relation first_ready(ready: 0..3, cur: 0..1, proc: 0..1).
+first_ready(ready: 1, cur: 0, proc: 0). first_ready(ready: 1, cur: 1, proc: 0).
+first_ready(ready: 2, cur: 0, proc: 1). first_ready(ready: 2, cur: 1, proc: 1).
+first_ready(ready: 3, cur: 0, proc: 0). first_ready(ready: 3, cur: 1, proc: 1).
 
-# Process `proc` becomes ready. `cur` moves only if no process was ready.
-relation wake(ready: 0..3, proc: 0..1, nready: 0..3, cur: 0..1, ncur: 0..1).
-wake(ready: 0, proc: 0, nready: 1, cur: 0, ncur: 0).
-wake(ready: 0, proc: 1, nready: 2, cur: 0, ncur: 1).
-wake(ready: 1, proc: 1, nready: 3, cur: 0, ncur: 0).
-wake(ready: 2, proc: 0, nready: 3, cur: 1, ncur: 1).
+# The position just past slot `proc` of an app with `procs` slots.
+relation past(procs: 0..2, proc: 0..1, nxt: 0..1).
+past(procs: 1, proc: 0, nxt: 0).
+past(procs: 2, proc: 0, nxt: 1). past(procs: 2, proc: 1, nxt: 0).
 
-# Section 11, "Engine loop": "The engine reads the clock between turns only."
-# The phases in which a period boundary or a wakeup is observed.
+# Process `proc` stops being ready.
+relation leave(ready: 0..3, proc: 0..1, nready: 0..3).
+leave(ready: 1, proc: 0, nready: 0). leave(ready: 2, proc: 1, nready: 0).
+leave(ready: 3, proc: 0, nready: 2). leave(ready: 3, proc: 1, nready: 1).
+
+# Process `proc` becomes ready. "a worker that becomes ready takes no place":
+# no cursor moves.
+relation wake(ready: 0..3, proc: 0..1, nready: 0..3).
+wake(ready: 0, proc: 0, nready: 1). wake(ready: 0, proc: 1, nready: 2).
+wake(ready: 1, proc: 1, nready: 3). wake(ready: 2, proc: 0, nready: 3).
+
+# Section 11, "Scheduling across apps": "A unit of a turn puts its owner's
+# cursor just past its worker ... nothing else moves a cursor but the start
+# of a round." What a unit of process `proc` does to its app's cursor `cur`,
+# and what the end of the turn does to it.
+relation step_cursor(procs: 0..2, proc: 0..1, cur: 0..1, ncur: 0..1).
+relation end_cursor(procs: 0..2, proc: 0..1, cur: 0..1, ncur: 0..1).
+# @section cursor
+step_cursor(procs: n, proc: p, cur: k, ncur: x) if past(procs: n, proc: p, nxt: x), slot(id: k).
+end_cursor(procs: n, proc: p, cur: k, ncur: k) if past(procs: n, proc: p), slot(id: k).
+# @end cursor
+
+# The pairs of standings of two apps that hold no turn when a dispatch finds
+# no app eligible: a round starts (rule 4) when an app has a ready process
+# and an allowance of at least MAXSTEP, which is then retired; otherwise the
+# engine is idle.
+relation round_pair(a: standing, b: standing).
+round_pair(a: :retired, b: :retired). round_pair(a: :retired, b: :asleep).
+round_pair(a: :retired, b: :waiting). round_pair(a: :asleep, b: :retired).
+round_pair(a: :waiting, b: :retired).
+relation idle_pair(a: standing, b: standing).
+idle_pair(a: :asleep, b: :asleep). idle_pair(a: :asleep, b: :waiting).
+idle_pair(a: :waiting, b: :asleep). idle_pair(a: :waiting, b: :waiting).
+
+# ---------------------------------------------------------------------------
+# The state. The columns ending in x describe the app `me`, those ending in y
+# the other app.
+#
+#   ph   :pick  no turn is in flight; `me` is the app at the ring cursor and
+#               the engine dispatches, starts a round or returns idle
+#        :run   a turn of `me` is in flight, worker px
+#        :end   that turn has ended; the observation that follows its units
+#               may find a later period; cr is not yet returned
+#        :host  the host has control; cr > 0 is a saved turn of `me`, else
+#               `me` is the app at the ring cursor
+#   fst  the app that was first in the current round
+#   d    the deficit. While a turn of the app is in flight, cr is lent from it
+#   a    the period allowance, lent from the same way
+#   m    ready processes (bit mask)   k   the app's cursor over its slots
+#   px   the worker of the turn       cr  the credit left in the turn
+#   lf   the fuel left in the hand-out (the poll quantum)
+#   nc   the cost the pending unit of px was asked at, when the host cut the
+#        turn; 0 when it is not held (a cost holds for the state it was asked
+#        in, and the model does not remember costs within a run)
+#   old  1 when the turn was dispatched in an earlier period (apps with a cap)
+#
+# Ghost columns of the turn:
+#   lu   the fuel that would be left in the hand-out had the host never cut
+#        this turn and the mode been the ordinary one: the quantum of the
+#        turn's uncut twin, which has run the same units (README.md,
+#        "Cut-invariance")
+#   ran  0 the turn was dispatched and has run no unit yet; 2 it was resumed
+#        and has run no unit since; 1 it has run a unit since it was
+#        dispatched or resumed, so since the last observation. A saved turn
+#        holds 0 in :host; the resumption sets 2
+#
+# Ghost columns record what the units really spent and which unit ran last,
+# independently of the scheduler's own books and cursors, so that the
+# constraints compare two computations:
+#   l    the slot of the app's last unit
+#   b    the round grant (replenishment plus carry) less what the app's units
+#        spent and what it gave up
+#   q    the period cap less what the units of the turns dispatched in this
+#        period spent, whichever period they ran in. This is the accounting
+#        of a host that never cuts a turn.
+#   ex   what the units of a turn of an earlier period spent in this one
+#   u    fuel the app's units spent in this round (only under
+#        observe(what: :rounds)); -1 before the app's first round and after
+#        it gave up its deficit, when it is in no round
+# ---------------------------------------------------------------------------
+relation reach(ph: phase, me: app, fst: app,
+  dx: integer, ax: integer, mx: integer, kx: 0..1, lx: 0..1,
+  bx: integer, qx: integer, ux: integer,
+  dy: integer, ay: integer, my: integer, ky: 0..1, ly: 0..1,
+  by: integer, qy: integer, uy: integer,
+  px: 0..1, cr: integer, lf: integer, lu: integer, nc: integer, ran: 0..2,
+  old: 0..1, ex: integer).
+
+# Section 11, "Units and workers" and rule 1: every app starts with no
+# deficit and its whole allowance, every process ready, the cursors at the
+# first position. The first dispatch starts the first round.
+reach(ph: :pick, me: a, fst: b,
+      dx: 0, ax: ca, mx: fa, kx: 0, lx: la, bx: 0, qx: ca, ux: 0 - t,
+      dy: 0, ay: cb, my: fb, ky: 0, ly: lb, by: 0, qy: cb, uy: 0 - t,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  boot(app: a), peer(app: a, other: b), tracking(on: t),
+  conf(app: a, cap: ca, full: fa, last: la), conf(app: b, cap: cb, full: fb, last: lb).
+
+# ---------------------------------------------------------------------------
+# What the books of an app that holds no turn say (section 11, rule 3).
+# ---------------------------------------------------------------------------
+
+# The books of an app that holds no turn: both apps when no turn is in
+# flight, the other app always.
+relation idle_books(app: app, d: integer, al: integer, ready: integer).
+idle_books(app: me, d: dx, al: ax, ready: mx) if reach(ph: :pick, me:, dx:, ax:, mx:).
+idle_books(app: me, d: dx, al: ax, ready: mx) if reach(ph: :host, me:, dx:, ax:, mx:, cr: 0).
+idle_books(app: o, d: dy, al: ay, ready: my) if
+  reach(me:, dy:, ay:, my:), peer(app: me, other: o).
+
+# Section 11, "Engine loop": "When a turn ends, an observation is made first
+# if a unit has committed since the last one; the unspent credit returns to
+# what it was lent from, to an allowance only if the turn was dispatched in
+# the current period". The books of the owner after the return.
+relation give_back(app: app, d: integer, al: integer, cr: integer, old: 0..1,
+                   nd: integer, nal: integer).
+# @section return
+give_back(app: me, d: dx, al: ax, cr:, old:, nd: dx + cr, nal: ax + cr * k * (1 - old)) if
+  reach(ph: :end, me:, dx:, ax:, cr:, old:), conf(app: me, capped: k).
+# @end return
+
+# The books judged: those of an app that holds no turn, and those of the
+# owner of a turn that has ended, after the return.
+relation judged(app: app, d: integer, al: integer, ready: integer).
+judged(app: a, d:, al:, ready:) if idle_books(app: a, d:, al:, ready:).
+judged(app: me, d: nd, al: nal, ready: mx) if
+  reach(ph: :end, me:, dx:, ax:, mx:, cr:, old:),
+  give_back(app: me, d: dx, al: ax, cr:, old:, nd:, nal:).
+
+# Section 11, rule 1: "Its offer is the smallest of Q, its deficit and its
+# allowance".
+relation offer_of(d: integer, al: integer, o: integer).
+# @section offer
+offer_of(d:, al:, o: min(min(t, d), al)) if judged(d:, al:), quantum(fuel: t).
+# @end offer
+
+relation verdict(app: app, d: integer, al: integer, ready: integer, st: standing, offer: integer).
+verdict(app: a, d:, al:, ready: 0, st: :waiting, offer: o) if
+  judged(app: a, d:, al:, ready: 0), offer_of(d:, al:, o:).
+# @section standing
+# Rule 1: an app "is eligible when it has a ready process and an offer of at
+# least MAXSTEP. A smaller offer is never dispatched."
+verdict(app: a, d:, al:, ready:, st: :eligible, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:),
+  maxstep(fuel: m), o >= m.
+# Rule 3: "With a ready process and an allowance below MAXSTEP an app sleeps
+# until the next period; with enough allowance and a deficit below MAXSTEP
+# it has retired for the round and carries that deficit."
+verdict(app: a, d:, al:, ready:, st: :asleep, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:),
+  maxstep(fuel: m), o < m, al < m.
+verdict(app: a, d:, al:, ready:, st: :retired, offer: o) if
+  judged(app: a, d:, al:, ready:), ready != 0, offer_of(d:, al:, o:),
+  maxstep(fuel: m), o < m, al >= m.
+# @end standing
+
+# Rule 3: "The books are settled when an app's turn has ended, after the
+# observation that follows its units: an app with no ready process, or an
+# allowance below MAXSTEP, gives up its deficit."
+relation forfeits(st: standing, f: 0..1).
+# @section settle
+forfeits(st: :eligible, f: 0). forfeits(st: :retired, f: 0).
+forfeits(st: :asleep, f: 1). forfeits(st: :waiting, f: 1).
+# @end settle
+
+# Rule 4: "Every such app adds Q x w to its deficit." An app that does not
+# join is in no round (ghost u).
+relation refill(app: app, st: standing, d: integer, nd: integer, nu: integer).
+# @section replenish
+refill(app: a, st: :retired, d:, nd: d + g, nu: 0) if
+  verdict(app: a, d:, st: :retired), conf(app: a, grant: g).
+# @end replenish
+refill(app: a, st: :asleep, d:, nd: d, nu: 0 - t) if
+  verdict(app: a, d:, st: :asleep), tracking(on: t).
+refill(app: a, st: :waiting, d:, nd: d, nu: 0 - t) if
+  verdict(app: a, d:, st: :waiting), tracking(on: t).
+
+# ---------------------------------------------------------------------------
+# :pick - no turn is in flight (section 11, "Dispatch").
+# ---------------------------------------------------------------------------
+
+# "A turn goes to the first eligible app at or after the ring cursor. The
+# offer is lent from the deficit and the allowance." The worker is the
+# app's first ready process at or after its cursor.
+reach(ph: :run, me:, fst:,
+      dx: dx - o, ax: ax - o * k, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: w, cr: o, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: :eligible, offer: o),
+  conf(app: me, capped: k), first_ready(ready: mx, cur: kx, proc: w).
+
+# The app at the cursor is not eligible and the other one is.
+reach(ph: :run, me: o, fst:,
+      dx: dy - f, ax: ay - f * k, mx: my, kx: ky, lx: ly, bx: by, qx: qy, ux: uy,
+      dy: dx, ay: ax, my: mx, ky: kx, ly: lx, by: bx, qy: qx, uy: ux,
+      px: w, cr: f, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: s), s != :eligible,
+  peer(app: me, other: o), verdict(app: o, d: dy, al: ay, ready: my, st: :eligible, offer: f),
+  conf(app: o, capped: k), first_ready(ready: my, cur: ky, proc: w).
+
+# Rule 4: "A round starts exactly when an app's turn is to be dispatched, no
+# app is eligible, and some app has a ready process and an allowance of at
+# least MAXSTEP ... Each round starts one position further along the ring."
+# The new round's first app is the one that was not first, and the ring
+# cursor is set to it; here that is `me`.
+reach(ph: :pick, me:, fst: me,
+      dx: ndx, ax:, mx:, kx:, lx:, bx: ndx, qx:, ux: nux,
+      dy: ndy, ay:, my:, ky:, ly:, by: ndy, qy:, uy: nuy,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, qx:,
+        dy:, ay:, my:, ky:, ly:, qy:),
+  peer(app: me, other: fst),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: sx),
+  verdict(app: fst, d: dy, al: ay, ready: my, st: sy), round_pair(a: sx, b: sy),
+  refill(app: me, st: sx, d: dx, nd: ndx, nu: nux),
+  refill(app: fst, st: sy, d: dy, nd: ndy, nu: nuy).
+
+# The same, when the new first app is the other one: the cursor goes to it.
+reach(ph: :pick, me: o, fst: o,
+      dx: ndy, ax: ay, mx: my, kx: ky, lx: ly, bx: ndy, qx: qy, ux: nuy,
+      dy: ndx, ay: ax, my: mx, ky: kx, ly: lx, by: ndx, qy: qx, uy: nux,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst: me,
+        dx:, ax:, mx:, kx:, lx:, qx:,
+        dy:, ay:, my:, ky:, ly:, qy:),
+  peer(app: me, other: o),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: sx),
+  verdict(app: o, d: dy, al: ay, ready: my, st: sy), round_pair(a: sx, b: sy),
+  refill(app: me, st: sx, d: dx, nd: ndx, nu: nux),
+  refill(app: o, st: sy, d: dy, nd: ndy, nu: nuy).
+
+# Nothing is runnable: the engine returns to the host (`IDLE`).
+reach(ph: :host, me:, fst:,
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:),
+  peer(app: me, other: o),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: sx),
+  verdict(app: o, d: dy, al: ay, ready: my, st: sy), idle_pair(a: sx, b: sy).
+
+# ---------------------------------------------------------------------------
+# Processes that become ready (section 11, "Units and workers": "A process
+# becomes ready only by a unit or a host call"). The model lets one become
+# ready while no turn is in flight and while the host has control; rule 4:
+# "nothing is replenished on a wakeup".
+# ---------------------------------------------------------------------------
+
 relation between_turns(ph: phase).
 between_turns(ph: :pick).
 between_turns(ph: :host).
 
-# A period boundary wakes a sleeping app; it then waits for a round boundary.
-relation woken(st: status, nst: status).
-woken(st: :in, nst: :in).
-woken(st: :ret, nst: :ret).
-woken(st: :slp, nst: :out).
-woken(st: :out, nst: :out).
-
-# The pairs of statuses after replenishment that leave a ring to walk.
-relation forms_ring(a: status, b: status).
-forms_ring(a: :in, b: :in).
-forms_ring(a: :in, b: :slp).
-forms_ring(a: :in, b: :out).
-forms_ring(a: :slp, b: :in).
-forms_ring(a: :out, b: :in).
-
-# ---------------------------------------------------------------------------
-# The state. The columns ending in x describe the app under the ring cursor
-# (`me`), those ending in y the other app.
-#
-#   ph   :adv   the cursor moves past `me` (after a turn, a retirement, ...)
-#        :pick  the scheduler decides about `me`, the ring head
-#        :run   a turn of process px of `me` is in the engine
-#        :host  the host has control; cr > 0 is a saved turn
-#   fst  the app that was first in the current round
-#   d    the deficit that is not lent to a turn. While a turn of the app is
-#        in the engine or saved, the app's deficit is d + cr.
-#   a    the period allowance, kept the same way
-#   s    :in    in the ring of this round
-#        :ret   retired for the round; d is the fragment it carries
-#        :slp   asleep until the next period
-#        :out   waits for a round boundary with zero carry (or has no ready
-#               process)
-#   m    ready processes (bit mask)   p   the process whose turn it is
-#   cr   the credit left in the turn  lf  the fuel left in the poll quantum
-#
-#   pr   1 once the process px has run a step in this turn
-#   old  1 when the turn was dispatched in an earlier period: a boundary
-#        passed while it was saved (apps with a cap only). It stays until
-#        the cursor moves on from the turn that has ended.
-#
-# Ghost columns of the turn:
-#   lu   the fuel that would be left in the poll quantum had the host never
-#        cut this turn: the quantum of the turn's uncut twin, which has run
-#        the same steps (README.md, "Cut-invariance")
-#   ran  0 the turn was dispatched and has run no step yet; 2 it was resumed
-#        and has run no step since; 1 it has run a step since it was
-#        dispatched or resumed
-#
-# Ghost columns record what the steps really spent, independently of the
-# scheduler's own books, so that the accounting constraints compare two
-# computations:
-#   b    the round grant (replenishment plus carry) less what the app's steps
-#        spent and what it forfeited
-#   q    the period cap less what the steps of the turns dispatched in this
-#        period spent, whichever period they ran in. This is the accounting
-#        of a host that never cuts a turn: it sees a boundary when the turn
-#        that straddles it has ended.
-#   ex   what the steps of a turn of an earlier period spent in this one
-#   u    fuel the app's steps spent in this round (only under
-#        observe(what: :rounds))
-# ---------------------------------------------------------------------------
-relation reach(ph: phase, me: app, fst: app,
-  dx: integer, ax: integer, sx: status, mx: integer, px: integer,
-  bx: integer, qx: integer, ux: integer,
-  dy: integer, ay: integer, sy: status, my: integer, py: integer,
-  by: integer, qy: integer, uy: integer,
-  cr: integer, lf: integer, lu: integer, ran: 0..2, pr: 0..1,
-  old: 0..1, ex: integer).
-
-# Section 11, rule 1: "A newly ready app has no carry and joins at the next
-# round boundary." Both apps start that way, before the first round.
-reach(ph: :adv, me: a, fst: b,
-      dx: 0, ax: ca, sx: :out, mx: fa, px: 0, bx: 0, qx: ca, ux: 0,
-      dy: 0, ay: cb, sy: :out, my: fb, py: 0, by: 0, qy: cb, uy: 0,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  boot(app: a), peer(app: a, other: b),
-  conf(app: a, cap: ca, full: fa), conf(app: b, cap: cb, full: fb).
-
-# ---------------------------------------------------------------------------
-# :adv - the ring cursor moves on.
-# ---------------------------------------------------------------------------
-
-# Section 11, rule 3: "a still-eligible app moves to the ring tail": the other
-# app, when it is in the ring, is the new head.
-reach(ph: :pick, me: o, fst:,
-      dx: dy, ax: ay, sx: :in, mx: my, px: py, bx: by, qx: qy, ux: uy,
-      dy: dx, ay: ax, sy: sx, my: mx, py: px, by: bx, qy: qx, uy: ux,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :adv, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy: :in, my:, py:, by:, qy:, uy:),
-  peer(app: me, other: o).
-
-# The other app is not in the ring: `me` stays the head.
-reach(ph: :pick, me:, fst:,
-      dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :adv, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  sy != :in.
-
-# The ring is empty: a round boundary. What an app has there:
-relation at_boundary(app: app, st: status, ready: integer, d: integer, used: integer).
-at_boundary(app: me, st: sx, ready: mx, d: dx, used: ux) if
-  reach(ph: :adv, me:, sx:, mx:, dx:, ux:, sy:), sx != :in, sy != :in.
-at_boundary(app: o, st: sy, ready: my, d: dy, used: uy) if
-  reach(ph: :adv, me:, sx:, sy:, my:, dy:, uy:), sx != :in, sy != :in,
-  peer(app: me, other: o).
-
-# Section 11, rule 1: replenishment at the start of a round.
-relation refill(app: app, st: status, ready: integer, d: integer, nst: status, nd: integer).
-# @section replenish
-# "At the start of a round every app that is ready and not sleeping for its
-# period receives a deficit of Q x w. An app that retired in the previous
-# round adds the fragment it carried, which is at most 15 units." The bound
-# follows from rule 2 (carry_over_limit); the cut at it only keeps a broken
-# rule set finite.
-refill(app: a, st: :ret, ready: m, d:, nst: :in, nd: g + min(d, k)) if
-  at_boundary(app: a, st: :ret, ready: m, d:), m != 0,
-  conf(app: a, grant: g), carry_max(fuel: k).
-# "A newly ready app has no carry and joins at the next round boundary." So
-# does an app that woke from its period sleep or got a ready process again.
-refill(app: a, st: :out, ready: m, d:, nst: :in, nd: g) if
-  at_boundary(app: a, st: :out, ready: m, d:), m != 0, conf(app: a, grant: g).
-# @end replenish
-# Section 11, rule 1: an app "sleeping for its period" takes no part.
-refill(app: a, st: :slp, ready: m, d:, nst: :slp, nd: 0) if
-  at_boundary(app: a, st: :slp, ready: m, d:).
-# Section 11, rule 3: an app with no ready process has nothing to join with.
-refill(app: a, st: s, ready: 0, d:, nst: :out, nd: 0) if
-  at_boundary(app: a, st: s, ready: 0, d:), s != :slp.
-
-# Section 11, rule 3: "The ring is in admission order. Each round starts one
-# position further along, and apps that are not ready are skipped." The new
-# round's first app is the one that was not first; here that is `me`.
-reach(ph: :pick, me:, fst: me,
-      dx: ndx, ax:, sx: nsx, mx:, px:, bx: ndx, qx:, ux: 0,
-      dy: ndy, ay:, sy: nsy, my:, py:, by: ndy, qy:, uy: 0,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :adv, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, qx:,
-        dy:, ay:, sy:, my:, py:, qy:),
-  sx != :in, sy != :in, peer(app: me, other: fst),
-  refill(app: me, st: sx, ready: mx, d: dx, nst: nsx, nd: ndx),
-  refill(app: fst, st: sy, ready: my, d: dy, nst: nsy, nd: ndy),
-  forms_ring(a: nsx, b: nsy).
-
-# The same, when the new first app is the other one: the cursor goes to it.
-reach(ph: :pick, me: o, fst: o,
-      dx: ndy, ax: ay, sx: nsy, mx: my, px: py, bx: ndy, qx: qy, ux: 0,
-      dy: ndx, ay: ax, sy: nsx, my: mx, py: px, by: ndx, qy: qx, uy: 0,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :adv, me:, fst: me,
-        dx:, ax:, sx:, mx:, px:, qx:,
-        dy:, ay:, sy:, my:, py:, qy:),
-  sx != :in, sy != :in, peer(app: me, other: o),
-  refill(app: me, st: sx, ready: mx, d: dx, nst: nsx, nd: ndx),
-  refill(app: o, st: sy, ready: my, d: dy, nst: nsy, nd: ndy),
-  forms_ring(a: nsx, b: nsy).
-
-# No app can join a round (each is asleep or has no ready process): the
-# engine has nothing to run and returns to the host.
-reach(ph: :host, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :adv, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  sx != :in, sy != :in, peer(app: me, other: o),
-  refill(app: me, st: sx, ready: mx, d: dx, nst: nsx),
-  refill(app: o, st: sy, ready: my, d: dy, nst: nsy),
-  not forms_ring(a: nsx, b: nsy).
-
-# ---------------------------------------------------------------------------
-# :pick - the scheduler decides about the ring head.
-# ---------------------------------------------------------------------------
-
-# The first app of a new round did not join it: the other app is the head.
-reach(ph: :pick, me: o, fst:,
-      dx: dy, ax: ay, sx: :in, mx: my, px: py, bx: by, qx: qy, ux: uy,
-      dy: dx, ay: ax, sy: sx, my: mx, py: px, by: bx, qy: qx, uy: ux,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :pick, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy: :in, my:, py:, by:, qy:, uy:),
-  sx != :in, peer(app: me, other: o).
-
-# Section 11, rule 2: the offer and what follows from it.
-relation verdict(app: app, d: integer, al: integer, act: decision, offer: integer).
-# @section offer
-# "the scheduler offers the smallest of Q, the app's remaining deficit and
-# its remaining period allowance."
-verdict(app: me, d: dx, al: ax, act: :dispatch, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(min(t, dx), ax), o >= m.
-# @section offer_short
-# "An offer below MAXSTEP is not dispatched. If the period allowance is
-# short, the app sleeps until the next period and forfeits its deficit for
-# the round, whether or not the deficit is short too."
-verdict(app: me, d: dx, al: ax, act: :sleep, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(min(t, dx), ax), o < m, ax < m.
-# "Otherwise the deficit is what is short, and the app retires for this
-# round and carries the fragment."
-verdict(app: me, d: dx, al: ax, act: :retire, offer: o) if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), quantum(fuel: t), maxstep(fuel: m),
-  o = min(min(t, dx), ax), o < m, ax >= m.
-# @end offer_short
-# @end offer
-
-# Dispatch: a turn of the offered credit enters the engine. Rule 3: "An
-# offer is lent from the deficit and from the period allowance". The loop
-# starts the first poll quantum.
-reach(ph: :run, me:, fst:,
-      dx: dx - o, ax: ax - o * k, sx: :in, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: o, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :pick, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  verdict(app: me, d: dx, al: ax, act: :dispatch, offer: o),
-  conf(app: me, capped: k).
-
-# Retire for this round, carrying the fragment.
-reach(ph: :adv, me:, fst:,
-      dx:, ax:, sx: :ret, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :pick, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  verdict(app: me, d: dx, al: ax, act: :retire).
-
-# Sleep until the next period; the app "forfeits its deficit for the round".
-reach(ph: :adv, me:, fst:,
-      dx: 0, ax:, sx: :slp, mx:, px:, bx: 0, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :pick, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  verdict(app: me, d: dx, al: ax, act: :sleep).
-
-# ---------------------------------------------------------------------------
-# Events observed between turns.
-# ---------------------------------------------------------------------------
-
-# Section 11, "Time and overload": a period boundary between two turns. "with
-# no banking": the allowance becomes the cap, whatever was left. A sleeping
-# app wakes; rule 3: "Nothing is replenished on a wakeup."
 reach(ph:, me:, fst:,
-      dx:, ax: cx, sx: nsx, mx:, px:, bx:, qx: cx, ux:,
-      dy:, ay: cy, sy: nsy, my:, py:, by:, qy: cy, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  allow(event: :period), between_turns(ph:),
-  reach(ph:, me:, fst:,
-        dx:, sx:, mx:, px:, bx:, ux:,
-        dy:, sy:, my:, py:, by:, uy:,
-        cr: 0),
-  peer(app: me, other: o), conf(app: me, cap: cx), conf(app: o, cap: cy),
-  woken(st: sx, nst: nsx), woken(st: sy, nst: nsy).
-
-# What a period boundary does to the books of an app whose turn is saved:
-# its deficit, allowance and saved credit after it.
-relation crosses(app: app, d: integer, cr: integer, nd: integer, nal: integer, ncr: integer).
-# @section period
-# "A turn is charged to the period in which it was dispatched, also when it
-# is cut off and resumed after the boundary: its credit was lent from the old
-# allowance and is not charged again."
-crosses(app: me, d: dx, cr:, nd: dx, nal: cx, ncr: cr) if
-  allow(event: :period), reach(ph: :host, me:, dx:, cr:), cr > 0,
-  conf(app: me, cap: cx).
-# @end period
-
-# A period boundary passes while a turn is saved. "the engine reads the clock
-# between turns only": the engine acts on the boundary when the turn has
-# ended. The model applies it here, which no decision can tell apart, and
-# marks the turn as one of an earlier period (old); the ghosts q and ex start
-# the new period. An app without a cap has no period to account for.
-reach(ph: :host, me:, fst:,
-      dx: nd, ax: nal, sx:, mx:, px:, bx:, qx: cx, ux:,
-      dy:, ay: cy, sy: nsy, my:, py:, by:, qy: cy, uy:,
-      cr: ncr, lf:, lu:, ran:, pr:, old: k, ex: 0) if
-  reach(ph: :host, me:, fst:,
-        dx:, sx:, mx:, px:, bx:, ux:,
-        dy:, sy:, my:, py:, by:, uy:,
-        cr:, lf:, lu:, ran:, pr:),
-  crosses(app: me, d: dx, cr:, nd:, nal:, ncr:),
-  peer(app: me, other: o), conf(app: me, cap: cx, capped: k), conf(app: o, cap: cy),
-  woken(st: sy, nst: nsy).
-
-# A waiting process becomes ready. Rule 3: "Nothing is replenished on a
-# wakeup"; an app that had no ready process stays out until a round boundary.
-reach(ph:, me:, fst:,
-      dx:, ax:, sx:, mx: nm, px: np, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr:, lf:, lu:, ran:, pr:, old:, ex:) if
+      dx:, ax:, mx: nm, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf:, lu:, nc:, ran:, old:, ex:) if
   wakes(app: me), between_turns(ph:),
   reach(ph:, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, lu:, ran:, pr:, old:, ex:),
-  app(id: me, procs: n), wake(ready: mx, proc: i, nready: nm, cur: px, ncur: np), i < n.
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, lu:, nc:, ran:, old:, ex:),
+  app(id: me, procs: n), wake(ready: mx, proc: i, nready: nm), i < n.
 
 reach(ph:, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my: nm, py: np, by:, qy:, uy:,
-      cr:, lf:, lu:, ran:, pr:, old:, ex:) if
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my: nm, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf:, lu:, nc:, ran:, old:, ex:) if
   wakes(app: o), between_turns(ph:),
   reach(ph:, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, lu:, ran:, pr:, old:, ex:),
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, lu:, nc:, ran:, old:, ex:),
   peer(app: me, other: o),
-  app(id: o, procs: n), wake(ready: my, proc: i, nready: nm, cur: py, ncur: np), i < n.
+  app(id: o, procs: n), wake(ready: my, proc: i, nready: nm), i < n.
 
 # ---------------------------------------------------------------------------
-# :run - one turn in the engine (section 11, "Engine loop").
+# :run - a turn in flight (section 11, "Engine loop").
 # ---------------------------------------------------------------------------
 
-# The costs the next step of the app may have when it has spent `used` units
-# in this round: collector steps first, then steps of its code.
+# The costs the next unit of the app may have when it has spent `used` units
+# in this round: collector steps first, then steps of its code. A cost asked
+# before a host cutoff holds (`asked`, column nc).
 relation code_from(app: app, used: integer) lone per app.
 code_from(app: a, used: 0) if app(id: a), not collecting(app: a).
 code_from(app: a, used: k) if collecting(app: a, fuel: k).
 
-relation pending(app: app, used: integer, fuel: integer).
-pending(app: me, used: ux, fuel: c) if
-  reach(ph: :run, me:, ux:), code_from(app: me, used: k), ux >= k,
+relation pending(app: app, used: integer, asked: integer, fuel: integer).
+pending(app: me, used: ux, asked: 0, fuel: c) if
+  reach(ph: :run, me:, ux:, nc: 0), code_from(app: me, used: k), ux >= k,
   step_cost(app: me, fuel: c).
-pending(app: me, used: ux, fuel: c) if
-  reach(ph: :run, me:, ux:), collecting(app: me, fuel: k, cost: c), ux < k.
+pending(app: me, used: ux, asked: 0, fuel: c) if
+  reach(ph: :run, me:, ux:, nc: 0), collecting(app: me, fuel: k, cost: c), ux < k.
+pending(app: me, used: ux, asked: n, fuel: n) if reach(ph: :run, me:, ux:, nc: n), n > 0.
 
-# The points at which run_turn decides: a turn with `cr` of credit and `lf`
-# left in the poll quantum, before a step of cost `c`. The second rule adds
-# the same points of the uncut twin.
-relation at_step(cr: integer, lf: integer, c: integer).
-at_step(cr:, lf:, c:) if
-  reach(ph: :run, me:, ux:, cr:, lf:), pending(app: me, used: ux, fuel: c).
-at_step(cr:, lf: lu, c:) if
-  reach(ph: :run, me:, ux:, cr:, lu:), pending(app: me, used: ux, fuel: c).
+# The points at which the loop decides: a turn with `cr` of credit and `lf`
+# left in the hand-out, before a unit of cost `c`, in the case's mode. The
+# second rule adds the same points of the uncut twin, in the ordinary mode.
+relation at_step(mode: mode, cr: integer, lf: integer, c: integer).
+at_step(mode: md, cr:, lf:, c:) if
+  reach(ph: :run, me:, ux:, cr:, lf:, nc:), pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md).
+at_step(mode: :ordinary, cr:, lf: lu, c:) if
+  reach(ph: :run, me:, ux:, cr:, lu:, nc:), pending(app: me, used: ux, asked: nc, fuel: c).
 
-# What run_turn does there: it runs the step, leaving `nlf` in the quantum,
-# or it ends the turn.
-relation runs(cr: integer, lf: integer, c: integer, nlf: integer).
-relation ends(cr: integer, lf: integer, c: integer).
-# "left = interpret(process, quantum)   // runs steps while cost(next step)
-# <= left".
-runs(cr:, lf:, c:, nlf: lf - c) if at_step(cr:, lf:, c:), c <= lf.
+# What the loop does there: the unit runs, leaving `nlf` in the hand-out, or
+# the turn ends. Section 11, "Units and workers": a worker "commits its
+# pending unit and further units while each fits".
+relation runs(mode: mode, cr: integer, lf: integer, c: integer, nlf: integer).
+relation ends(mode: mode, cr: integer, lf: integer, c: integer).
+runs(mode: :ordinary, cr:, lf:, c:, nlf: lf - c) if at_step(mode: :ordinary, cr:, lf:, c:), c <= lf.
 # @section loop
-# The step does not fit in the quantum: interpret returns, the stop poll
-# falls here, and the loop goes round. "quantum = min(credit, POLL)": the
-# step runs in the new quantum if it fits in that.
-runs(cr:, lf:, c:, nlf: q - c) if
-  at_step(cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c <= q.
-# "if left == quantum: break   // the next step does not fit in the credit".
-ends(cr:, lf:, c:) if
-  at_step(cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c > q.
+# The unit does not fit the hand-out: the worker answers out of fuel and the
+# next pass judges the turn. "a quantum ... never more than the credit,
+# POLL"; a poll precedes the next hand-out. The table of "The turn is judged
+# when it is next": "Out of fuel, the unit costs more than the credit left:
+# The turn ends".
+runs(mode: :ordinary, cr:, lf:, c:, nlf: q - c) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c <= q.
+ends(mode: :ordinary, cr:, lf:, c:) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, poll(fuel: p), q = min(cr, p), c > q.
 # @end loop
+# Section 11, "Single-step mode": "each hand-out is the cost of the pending
+# unit, so every call commits one unit".
+runs(mode: :single, cr:, lf:, c:, nlf: 0) if at_step(mode: :single, cr:, lf:, c:), c <= cr.
+ends(mode: :single, cr:, lf:, c:) if at_step(mode: :single, cr:, lf:, c:), c > cr.
 
-# The uncut twin at the same step: it runs it, or it has ended (which
+# The uncut twin at the same unit: it runs it, or it has ended (which
 # cut_invariance_more forbids; its quantum is then of no account).
 relation twin(cr: integer, lu: integer, c: integer, nlu: integer).
-twin(cr:, lu:, c:, nlu:) if runs(cr:, lf: lu, c:, nlf: nlu).
-twin(cr:, lu:, c:, nlu: 0) if ends(cr:, lf: lu, c:).
+twin(cr:, lu:, c:, nlu:) if runs(mode: :ordinary, cr:, lf: lu, c:, nlf: nlu).
+twin(cr:, lu:, c:, nlu: 0) if ends(mode: :ordinary, cr:, lf: lu, c:).
 
-# A step runs. It is charged to the period in which its turn was dispatched:
-# q counts it for a turn of this period, ex for a turn of an earlier one.
+# A unit runs. It is charged to the period in which its turn was dispatched:
+# q counts it for a turn of this period, ex for a turn of an earlier one. It
+# puts the app's cursor just past its worker.
 reach(ph: :run, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: cr - c, lf: nlf, lu: nlu, ran: 1, pr: 1, old:, ex: ex + c * k * old) if
+      dx:, ax:, mx:, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: cr - c, lf: nlf, lu: nlu, nc: 0, ran: 1, old:, ex: ex + c * k * old) if
   reach(ph: :run, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, lu:, old:, ex:),
-  pending(app: me, used: ux, fuel: c),
-  runs(cr:, lf:, c:, nlf:), twin(cr:, lu:, c:, nlu:),
-  conf(app: me, capped: k), tracking(on: t).
+        dx:, ax:, mx:, kx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, lu:, nc:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), runs(mode: md, cr:, lf:, c:, nlf:), twin(cr:, lu:, c:, nlu:),
+  conf(app: me, capped: k), tracking(on: t),
+  app(id: me, procs: n), step_cursor(procs: n, proc: px, cur: kx, ncur: nk).
 
-# Section 11, rule 3: "The app's processes rotate". The process that gets
-# the app's next turn when a turn of process `cur` ends; `ran` says whether
-# `cur` ran a step in the turn.
-relation after_turn(ready: 0..3, cur: 0..1, ran: 0..1, nxt: 0..1).
-after_turn(ready: m, cur: p, ran: 1, nxt: n) if rot(ready: m, cur: p, nxt: n).
-# @section rotate
-# A process that took over a remainder too small for its next step has not
-# had a turn: "A process that was handed a remainder too small for a single
-# step keeps its place in the rotation."
-after_turn(ready: m, cur: p, ran: 0, nxt: p) if rot(ready: m, cur: p).
-# @end rotate
-
-# @section settle
-# "A turn ends when the next step costs more than the credit that is left,
-# and for no other reason of fuel." Section 11, rule 3: "what the turn leaves
-# unspent returns to both when the turn ends. The app's processes rotate, and
-# a still-eligible app moves to the ring tail." The allowance it returns to
-# is that of the period in which the turn was dispatched; if that period is
-# over, nothing returns to the new one (README.md, open finding 1).
-reach(ph: :adv, me:, fst:,
-      dx: dx + cr, ax: ax + cr * k * (1 - old), sx:, mx:, px: np, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old:, ex: 0) if
+# The unit does not fit the credit: the turn ends.
+reach(ph: :end, me:, fst:,
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf: 0, lu: 0, nc: 0, ran:, old:, ex:) if
   reach(ph: :run, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, pr:, old:),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:),
-  conf(app: me, capped: k), after_turn(ready: mx, cur: px, ran: pr, nxt: np).
-# @end settle
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, nc:, ran:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), ends(mode: md, cr:, lf:, c:).
 
-# Section 11, "Scheduling across apps": "If that process waits or ends before
-# the turn's credit is used, the app's next ready process continues with the
-# remainder, whatever its size, and the turn ends when that process's next
-# step does not fit." The step that makes the process wait is charged like
-# any step. run_turn is called again for the next process and starts a new
-# poll quantum, in the uncut twin too.
+# @section yield
+# The table of "The turn is judged when it is next": "Yielded: The turn ends,
+# with whatever credit is left."
+reach(ph: :end, me:, fst:,
+      dx:, ax:, mx:, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: cr - c, lf: 0, lu: 0, nc: 0, ran: 1, old:, ex: ex + c * k * old) if
+  yields(app: me),
+  reach(ph: :run, me:, fst:,
+        dx:, ax:, mx:, kx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, nc:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), runs(mode: md, cr:, lf:, c:),
+  conf(app: me, capped: k), tracking(on: t),
+  app(id: me, procs: n), step_cursor(procs: n, proc: px, cur: kx, ncur: nk).
+# @end yield
+
+# The table of "The turn is judged when it is next": "Waiting, or its cleanup
+# is done: The owner's first ready worker at or after the cursor takes the
+# remainder if its unit fits; otherwise the turn ends and that worker is
+# first in line". The unit that waits is charged like any unit and is the
+# last of its call. The next worker is judged in the next pass, by the rules
+# above: its unit runs if it fits the credit, else the turn ends with the
+# cursor at that worker. A new call starts a new hand-out, in the uncut twin
+# too.
 reach(ph: :run, me:, fst:,
-      dx:, ax:, sx:, mx: nm, px: np, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: cr - c, lf: 0, lu: 0, ran: 1, pr: 0, old:, ex: ex + c * k * old) if
+      dx:, ax:, mx: nm, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: w, cr: cr - c, lf: 0, lu: 0, nc: 0, ran: 1, old:, ex: ex + c * k * old) if
   blocks(app: me),
   reach(ph: :run, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, old:, ex:),
-  pending(app: me, used: ux, fuel: c), runs(cr:, lf:, c:),
+        dx:, ax:, mx:, kx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, nc:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), runs(mode: md, cr:, lf:, c:),
   conf(app: me, capped: k), tracking(on: t),
-  leave(ready: mx, proc: px, nready: nm, ncur: np), nm != 0.
+  app(id: me, procs: n), step_cursor(procs: n, proc: px, cur: kx, ncur: nk),
+  leave(ready: mx, proc: px, nready: nm), nm != 0, first_ready(ready: nm, cur: nk, proc: w).
 
-# Section 11, rule 3: "An app with no ready process forfeits its remaining
-# round credit." Its unused period allowance is not forfeited.
-reach(ph: :adv, me:, fst:,
-      dx: 0, ax: ax + (cr - c) * k * (1 - old), sx: :out, mx: 0, px: 0,
-      bx: 0, qx: qx - c * k * (1 - old), ux: ux + c * t,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old:, ex: 0) if
+# The process that waits was the app's last ready one: the turn ends.
+reach(ph: :end, me:, fst:,
+      dx:, ax:, mx: 0, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: cr - c, lf: 0, lu: 0, nc: 0, ran: 1, old:, ex: ex + c * k * old) if
   blocks(app: me),
   reach(ph: :run, me:, fst:,
-        ax:, mx:, px:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, old:),
-  pending(app: me, used: ux, fuel: c), runs(cr:, lf:, c:),
+        dx:, ax:, mx:, kx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, nc:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), runs(mode: md, cr:, lf:, c:),
   conf(app: me, capped: k), tracking(on: t),
+  app(id: me, procs: n), step_cursor(procs: n, proc: px, cur: kx, ncur: nk),
   leave(ready: mx, proc: px, nready: 0).
+
+# ---------------------------------------------------------------------------
+# :end - the end of a turn (section 11, "Engine loop").
+# ---------------------------------------------------------------------------
+
+# "an observation is made first if a unit has committed since the last one":
+# it may find a later period, which "restores every allowance to its cap".
+# The turn was dispatched in the earlier period (old); the ghosts q and ex
+# start the new period. An app without a cap has no period to account for.
+reach(ph: :end, me:, fst:,
+      dx:, ax: cx, mx:, kx:, lx:, bx:, qx: cx, ux:,
+      dy:, ay: cy, my:, ky:, ly:, by:, qy: cy, uy:,
+      px:, cr:, lf: 0, lu: 0, nc: 0, ran: 1, old: k, ex: 0) if
+  allow(event: :period),
+  reach(ph: :end, me:, fst:,
+        dx:, mx:, kx:, lx:, bx:, ux:,
+        dy:, my:, ky:, ly:, by:, uy:,
+        px:, cr:, ran: 1),
+  peer(app: me, other: o), conf(app: me, cap: cx, capped: k), conf(app: o, cap: cy).
+
+# The credit returns and the books are settled. "A unit of a turn puts ...
+# the ring cursor just past the app": every turn that ends has committed a
+# unit, because a turn with no unit yet still holds its dispatch credit of
+# at least MAXSTEP (no_progress), which every unit fits; so the cursor stands
+# at the other app. The app gives up its deficit if its books say asleep or
+# waiting, and is then in no round: u becomes -1 under the round count
+# (ux - f * (ux + t) is ux when f = 0 and -t when f = 1).
+reach(ph: :pick, me: o, fst:,
+      dx: dy, ax: ay, mx: my, kx: ky, lx: ly, bx: by, qx: qy, ux: uy,
+      dy: nd * (1 - f), ay: nal, my: mx, ky: nk, ly: lx, by: bx * (1 - f), qy: qx,
+      uy: ux - f * (ux + t),
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  reach(ph: :end, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, old:),
+  give_back(app: me, d: dx, al: ax, cr:, old:, nd:, nal:),
+  verdict(app: me, d: nd, al: nal, ready: mx, st: s), forfeits(st: s, f:),
+  app(id: me, procs: n), end_cursor(procs: n, proc: px, cur: kx, ncur: nk),
+  peer(app: me, other: o), tracking(on: t).
 
 # ---------------------------------------------------------------------------
 # Host cutoff and resumption (section 11, "A host interrupt is not a new
 # turn").
 # ---------------------------------------------------------------------------
 
-# Where the host cuts a turn. Section 11, "Engine loop": "The engine gives
-# run_turn the smaller of the turn's credit and what remains of the host's
-# grant, and keeps the rest of the turn." Whatever the grant, run_turn then
-# returns at a step boundary, and so does a stop request seen at a poll: the
-# host cuts at any step boundary, after at least one step and with credit
-# left (README.md, "Abstractions").
+# Where the host cuts a turn: at a step boundary, after the turn is judged,
+# with a pending unit that fits the credit ("Out of fuel, the unit fits the
+# credit but not what is left of the grant: Suspended"; a stop at a poll).
+# Whatever the grant, a run returns at a step boundary, so the host cuts at
+# any one, before the first unit of a dispatched turn too (README.md,
+# "Abstractions").
 relation cut_here(credit: integer).
-cut_here(credit: cr) if
-  allow(event: :cutoff), reach(ph: :run, cr:, ran: 1), cr > 0, not cut_at().
+cut_here(credit: cr) if allow(event: :cutoff), reach(ph: :run, cr:), not cut_at().
 cut_here(credit: cr) if allow(event: :cutoff), cut_at(credit: cr).
 
-# "The remaining turn credit, deficit, period balance, process identity and
-# ring cursor are saved across a host cutoff." The saved credit is the part
-# the engine kept and the part run_turn returned.
+# "The credit, the worker, the books and the cursors are saved across a host
+# cutoff". So is the cost the pending unit was asked at.
 reach(ph: :host, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr:, lf: 0, lu:, ran: 0, pr:, old:, ex:) if
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf: 0, lu:, nc: c, ran: 0, old:, ex:) if
   reach(ph: :run, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lu:, ran: 1, pr:, old:, ex:),
-  cut_here(credit: cr).
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lu:, nc:, old:, ex:),
+  cut_here(credit: cr), pending(app: me, used: ux, asked: nc, fuel: c), c <= cr.
 
-# "If its process has ended in the meantime the turn is over, and its credit
-# returns to the app's deficit and period allowance", the allowance of the
-# period in which the turn was dispatched (README.md, open finding 1).
+# An observation at entry, no turn saved: "if the value lies in a later
+# period it restores every allowance to its cap".
 reach(ph: :host, me:, fst:,
-      dx: dx + cr, ax: ax + cr * k * (1 - old), sx:, mx: nm, px: np, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old:, ex: 0) if
+      dx:, ax: cx, mx:, kx:, lx:, bx:, qx: cx, ux:,
+      dy:, ay: cy, my:, ky:, ly:, by:, qy: cy, uy:,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  allow(event: :period),
+  reach(ph: :host, me:, fst:,
+        dx:, mx:, kx:, lx:, bx:, ux:,
+        dy:, my:, ky:, ly:, by:, uy:,
+        cr: 0),
+  peer(app: me, other: o), conf(app: me, cap: cx), conf(app: o, cap: cy).
+
+# What an observation at entry that finds a later period does to the books
+# of an app whose turn is saved: its deficit, allowance and saved credit
+# after it.
+relation crosses(app: app, d: integer, cr: integer, nd: integer, nal: integer, ncr: integer).
+# @section period
+# "A turn is charged to the period in which it was dispatched, cut off or
+# not; what it leaves unspent returns to the deficit and not to a later
+# period's allowance".
+crosses(app: me, d: dx, cr:, nd: dx, nal: cx, ncr: cr) if
+  allow(event: :period), reach(ph: :host, me:, dx:, cr:), cr > 0,
+  conf(app: me, cap: cx).
+# @end period
+
+# The turn is marked as one of an earlier period (old); the ghosts q and ex
+# start the new period.
+reach(ph: :host, me:, fst:,
+      dx: nd, ax: nal, mx:, kx:, lx:, bx:, qx: cx, ux:,
+      dy:, ay: cy, my:, ky:, ly:, by:, qy: cy, uy:,
+      px:, cr: ncr, lf:, lu:, nc:, ran:, old: k, ex: 0) if
+  reach(ph: :host, me:, fst:,
+        dx:, mx:, kx:, lx:, bx:, ux:,
+        dy:, my:, ky:, ly:, by:, uy:,
+        px:, cr:, lf:, lu:, nc:, ran:),
+  crosses(app: me, d: dx, cr:, nd:, nal:, ncr:),
+  peer(app: me, other: o), conf(app: me, cap: cx, capped: k), conf(app: o, cap: cy).
+
+# @section kill
+# "If the worker of a saved turn is ended meanwhile, its slot keeps the turn
+# for its cleanup." "A host call never ends a turn; the next run judges it."
+# The cleanup's unit, or the unit another host call leaves pending, may have
+# any cost of the app.
+reach(ph: :host, me:, fst:,
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr:, lf:, lu:, nc: c, ran:, old:, ex:) if
   allow(event: :kill),
   reach(ph: :host, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, old:),
-  cr > 0, conf(app: me, capped: k),
-  leave(ready: mx, proc: px, nready: nm, ncur: np), nm != 0.
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, lu:, ran:, old:, ex:),
+  cr > 0, step_cost(app: me, fuel: c).
+# @end kill
 
-# The ended process was the app's last ready one: rule 3, the app forfeits
-# its remaining round credit.
-reach(ph: :host, me:, fst:,
-      dx: 0, ax: ax + cr * k * (1 - old), sx: :out, mx: 0, px: 0, bx: 0, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old:, ex: 0) if
-  allow(event: :kill),
-  reach(ph: :host, me:, fst:,
-        ax:, mx:, px:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, old:),
-  cr > 0, conf(app: me, capped: k),
-  leave(ready: mx, proc: px, nready: 0).
-
-# The credit a saved turn has when it resumes and the part of it run_turn is
-# given, for each grant the host may offer.
-relation resume_credit(saved: integer, grant: integer, credit: integer, given: integer).
+# The credit a saved turn has when it resumes, for each grant the host may
+# offer.
+relation resume_credit(saved: integer, grant: integer, credit: integer).
 # @section resume
-# "A new host grant only raises the host allowance." "A saved turn resumes
-# with whatever credit it has, however small."
-resume_credit(saved: cr, grant: h, credit: cr, given: min(cr, h)) if
+# "a new grant only raises what the next run may spend."
+resume_credit(saved: cr, grant: h, credit: cr) if
   reach(ph: :host, cr:), cr > 0, host_grant(fuel: h).
 
-# The same process resumes. run_turn starts a new poll quantum; the uncut
-# twin goes on in its own.
+# The saved turn resumes: the next run judges it on the unit asked before
+# the cutoff, and starts a new hand-out; the uncut twin goes on in its own.
 reach(ph: :run, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: n, lf: 0, lu:, ran: 2, pr:, old:, ex:) if
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: n, lf: 0, lu:, nc:, ran: 2, old:, ex:) if
   reach(ph: :host, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lu:, pr:, old:, ex:),
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lu:, nc:, old:, ex:),
   resume_credit(saved: cr, credit: n).
 # @end resume
 
-# No saved turn: the scheduler continues at the cursor.
-reach(ph: :adv, me:, fst:,
-      dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
+# No saved turn: the next run dispatches.
+reach(ph: :pick, me:, fst:,
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
   reach(ph: :host, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
         cr: 0),
   host_grant().
 
 # ---------------------------------------------------------------------------
-# Views for the constraints.
+# Views for the constraints and the tests.
 # ---------------------------------------------------------------------------
 
-# The books of an app, in every reachable state.
-relation book(app: app, st: status, d: integer, al: integer, ready: integer).
-book(app: me, st: sx, d: dx, al: ax, ready: mx) if reach(me:, sx:, dx:, ax:, mx:).
-book(app: o, st: sy, d: dy, al: ay, ready: my) if
-  reach(me:, sy:, dy:, ay:, my:), peer(app: me, other: o).
+# The books of an app in every reachable state, the owner of a turn in
+# flight included.
+relation book(app: app, d: integer, al: integer).
+book(app: me, d: dx, al: ax) if reach(me:, dx:, ax:).
+book(app: o, d: dy, al: ay) if reach(me:, dy:, ay:), peer(app: me, other: o).
 
-# What an app that stayed in the ring for the whole round spent in it.
+# What an app that was in the round from its start spent in it, read when
+# the next round starts.
 relation round_end(app: app, spent: integer, carry: integer).
-round_end(app: a, spent: u, carry: d) if
-  observe(what: :rounds), at_boundary(app: a, st: :ret, used: u, d:).
+round_end(app: me, spent: ux, carry: dx) if
+  observe(what: :rounds),
+  reach(ph: :pick, me:, dx:, ax:, mx:, ux:, dy:, ay:, my:), peer(app: me, other: o),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: :retired),
+  verdict(app: o, d: dy, al: ay, ready: my, st: s), round_pair(a: :retired, b: s), ux >= 0.
+round_end(app: o, spent: uy, carry: dy) if
+  observe(what: :rounds),
+  reach(ph: :pick, me:, dx:, ax:, mx:, dy:, ay:, my:, uy:), peer(app: me, other: o),
+  verdict(app: o, d: dy, al: ay, ready: my, st: :retired),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: s), round_pair(a: s, b: :retired), uy >= 0.
 
 # The part of it that went to the app's code and not to the collector.
 relation round_code(app: app, fuel: integer).
 round_code(app: a, fuel: s - k) if round_end(app: a, spent: s), collecting(app: a, fuel: k).
 
-# "A saved turn can be resumed with less credit than its next step needs,
-# and then it simply ends": a resumed turn that ends without having run a
-# step since it was resumed.
+# A resumed turn that ends without having run a unit since it was resumed:
+# its pending unit no longer fits the credit, which only a host call (:kill)
+# can bring about.
 relation idle_resume(app: app, credit: integer, cost: integer).
 idle_resume(app: me, credit: cr, cost: c) if
-  reach(ph: :run, me:, ux:, cr:, lf:, ran: 2),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:).
+  reach(ph: :run, me:, ux:, cr:, lf:, nc:, ran: 2),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md), ends(mode: md, cr:, lf:, c:).
+
+# A turn that has ended, with the credit it returns.
+relation turn_end(app: app, credit: integer).
+turn_end(app: me, credit: cr) if reach(ph: :end, me:, cr:).
 
 # A saved turn that crosses a period boundary, and the credit it holds then.
 relation crossing(app: app, credit: integer).
 crossing(app: me, credit: cr) if crosses(app: me, cr:), conf(app: me, capped: 1).
 
 # ---------------------------------------------------------------------------
-# Progress (section 11: "every iteration of the scheduler runs at least one
-# step, changes the eligibility of an app, ends a saved turn, or returns to
-# the host").
+# Progress (section 11, "Progress": "a dispatched turn holds at least
+# MAXSTEP"; "Every pass returns or commits a unit").
 # ---------------------------------------------------------------------------
 
-# The decision table of rule 2 covers every head of the ring.
-forbid no_verdict if
-  reach(ph: :pick, me:, sx: :in, dx:, ax:), not verdict(app: me, d: dx, al: ax).
-
-# "run_turn(process, credit):   // credit >= MAXSTEP when a turn is
-# dispatched". A resumed turn may hold less.
+# "A dispatched turn holds at least MAXSTEP." A resumed turn may hold less.
 forbid dispatch_below_maxstep if
   reach(ph: :run, me:, cr:, ran: 0), maxstep(fuel: m), cr < m.
 
-# No dispatched turn ends without having run a step: an iteration that
-# dispatches does run at least one step. An iteration that resumes a saved
-# turn may instead end it (idle_resume); "that happens at most once for each
-# entry into the engine", since only the host phase leads to a resumption.
+# No dispatched turn ends without having run a unit.
 forbid no_progress if
-  reach(ph: :run, me:, ux:, cr:, lf:, ran: 0),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:).
-
-# The cycle of the review: the head of the ring is dispatched, runs nothing,
-# is put back unchanged and is the head again. The three reach atoms are the
-# three states of that cycle; with no other app in the ring the rules above
-# lead from the last back to the first.
-forbid stall_cycle if
-  reach(ph: :pick, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  verdict(app: me, d: dx, al: ax, act: :dispatch, offer: o), conf(app: me, capped: k),
-  reach(ph: :run, me:, fst:,
-        dx: dr, ax: ar, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr: o, lf:, ran: 0),
-  dr = dx - o, ar = ax - o * k,
-  reach(ph: :adv, me:, fst:,
-        dx:, ax:, sx: :in, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:),
-  sy != :in,
-  pending(app: me, used: ux, fuel: c), ends(cr: o, lf:, c:), maxstep(fuel: m), o < m.
-
-# A retired app could not have paid for a step, so a round in which an app
-# took part did run steps of it.
-forbid retired_with_a_step_left if
-  book(app: a, st: :ret, d:), maxstep(fuel: m), d >= m.
-
-# An app in the ring has a process to run.
-forbid in_ring_without_process if book(app: a, st: :in, ready: 0).
+  reach(ph: :run, me:, ux:, cr:, lf:, nc:, ran: 0),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md), ends(mode: md, cr:, lf:, c:).
 
 # ---------------------------------------------------------------------------
 # The turn loop (section 11, "Engine loop").
 # ---------------------------------------------------------------------------
 
-# run_turn decides at every step: the step runs or the turn ends.
-forbid loop_undecided if
-  at_step(cr:, lf:, c:), not runs(cr:, lf:, c:), not ends(cr:, lf:, c:).
-
-# "A turn ends when the next step costs more than the credit that is left,
-# and for no other reason of fuel." With a step cost of at most MAXSTEP
-# (config_step_cost) this is also "At most MAXSTEP - 1 fuel is left unspent."
+# The table of "The turn is judged when it is next": a turn ends for want of
+# fuel only when its unit "costs more than the credit left", so "with less
+# than MAXSTEP of credit left".
 forbid turn_ends_early if
-  reach(ph: :run, me:, ux:, cr:, lf:),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:), c <= cr.
+  reach(ph: :run, me:, ux:, cr:, lf:, nc:),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md), ends(mode: md, cr:, lf:, c:),
+  c <= cr.
 
-# "The distance between polls is at most POLL fuel on every path".
+# "Polls": "a hand-out is at most POLL".
 forbid poll_distance if reach(ph: :run, me:, lf:), poll(fuel: p), lf > p.
 
-# Cut-invariance: "Where the quanta fall does not change what a turn
-# executes, so a turn that is cut off and resumed executes exactly the steps
-# of an uncut one." The turn and its uncut twin have run the same steps and
-# hold the same credit; they differ only in the poll quantum (lf and lu). If
-# they decide alike at every step, for every cost the next step may have,
-# they run the same steps and spend the same fuel. The first constraint is a
-# cut turn that ends where the uncut one runs on and so spends less, the
-# second a cut turn that spends more.
+# Cut-invariance, "Common prefix": "every division of fuel into grants
+# commits a prefix of it, in either mode". The turn and its uncut twin in the
+# ordinary mode have run the same units and hold the same credit; they
+# differ only in the hand-out (lf and lu). If they decide alike at every
+# unit, for every cost the next unit may have, they run the same units and
+# spend the same fuel. The first constraint is a cut turn that ends where the
+# uncut one runs on and so spends less, the second a cut turn that spends
+# more.
 forbid cut_invariance_less if
-  reach(ph: :run, me:, ux:, cr:, lf:, lu:),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:), runs(cr:, lf: lu, c:).
+  reach(ph: :run, me:, ux:, cr:, lf:, lu:, nc:),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md),
+  ends(mode: md, cr:, lf:, c:), runs(mode: :ordinary, cr:, lf: lu, c:).
 forbid cut_invariance_more if
-  reach(ph: :run, me:, ux:, cr:, lf:, lu:),
-  pending(app: me, used: ux, fuel: c), runs(cr:, lf:, c:), ends(cr:, lf: lu, c:).
-
-# Section 11, "Scheduling across apps": "A process that was handed a
-# remainder too small for a single step keeps its place in the rotation."
-forbid process_passed_over if
-  reach(ph: :run, me:, ux:, mx:, px:, cr:, lf:, pr: 0),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:),
-  after_turn(ready: mx, cur: px, ran: 0, nxt: n), n != px.
+  reach(ph: :run, me:, ux:, cr:, lf:, lu:, nc:),
+  pending(app: me, used: ux, asked: nc, fuel: c), run_mode(mode: md),
+  runs(mode: md, cr:, lf:, c:), ends(mode: :ordinary, cr:, lf: lu, c:).
 
 # ---------------------------------------------------------------------------
-# Conservation (section 11, "Engine loop": "spent + remaining = grant always
-# holds"; rule 3; "Time and overload"). The left sides are the scheduler's
-# books, the right sides the ghosts that the steps alone change.
+# Rotation (section 11, "Scheduling across apps": "A unit of a turn puts its
+# owner's cursor just past its worker"; "Alternatives considered": "A cursor
+# stands just past the last holder that committed a unit"). The cursor k is moved by the scheduling
+# rules, the ghost l by units alone. For the app `me` and the other app.
 # ---------------------------------------------------------------------------
 
-# Each invariant is stated twice under one label: for the app under the
-# cursor (columns x) and for the other app (columns y), which has no turn.
+forbid cursor_past_last if
+  reach(me:, kx:, lx:), app(id: me, procs: n), past(procs: n, proc: lx, nxt: x), x != kx.
+forbid cursor_past_last if
+  reach(me:, ky:, ly:), peer(app: me, other: o), app(id: o, procs: n),
+  past(procs: n, proc: ly, nxt: x), x != ky.
 
-# Per turn and per round: the deficit left, with the credit of the turn in
-# flight, is the round grant less what the steps spent.
+# ---------------------------------------------------------------------------
+# The books (section 11, rule 3: "an app with no ready process, or an
+# allowance below MAXSTEP, gives up its deficit. While a turn is in flight
+# its owner's books say nothing, and no other moment needs a verdict").
+# Stated of every app that holds no turn, in every state.
+# ---------------------------------------------------------------------------
+
+forbid unsettled_books if
+  idle_books(app: a, d:, al:, ready:), verdict(app: a, d:, al:, ready:, st: :asleep), d != 0.
+forbid unsettled_books if
+  idle_books(app: a, d:, al:, ready:), verdict(app: a, d:, al:, ready:, st: :waiting), d != 0.
+
+# ---------------------------------------------------------------------------
+# Conservation (section 11, "Conservation"; rule 2; "Time and overload").
+# The left sides are the scheduler's books, the right sides the ghosts that
+# the units alone change. Each invariant is stated twice under one label:
+# for the app `me` (columns x) and for the other app (columns y), which holds
+# no turn.
+# ---------------------------------------------------------------------------
+
+# Per turn and per round: the deficit, with the credit of the turn in
+# flight, is the round grant less what the units spent and what was given up.
 forbid round_conservation if reach(ph:, me:, dx:, cr:, bx:), dx + cr != bx.
 forbid round_conservation if reach(ph:, me:, dy:, by:), dy != by.
-# An app never spends more in a round than its replenished deficit plus carry.
-forbid round_overspend if reach(ph:, me:, bx:), bx < 0.
-forbid round_overspend if reach(ph:, me:, by:), by < 0.
+# With negative_deficit and negative_credit this also bounds what an app
+# spends in a round by its replenished deficit plus carry.
 
-# Per period: the allowance left, with the credit in flight of a turn of this
-# period, is the cap less what the steps of this period's turns spent.
+# Per period: the allowance, with the credit in flight of a turn of this
+# period, is the cap less what the units of this period's turns spent.
 forbid period_conservation if
   reach(ph:, me:, ax:, cr:, qx:, old:), conf(app: me, capped: k),
   ax + cr * k * (1 - old) != qx.
@@ -848,64 +885,61 @@ forbid period_conservation if reach(ph:, me:, ay:, qy:), ay != qy.
 # overload").
 # ---------------------------------------------------------------------------
 
-# "The cap limits what is dispatched in a period": the turns dispatched in a
-# period never spend more than the cap. For the app under the cursor and for
-# the other app.
-forbid period_overdispatch if reach(ph:, me:, qx:), qx < 0.
-forbid period_overdispatch if reach(ph:, me:, qy:), qy < 0.
-# "a turn already under way at the boundary can add less than Q to what is
-# spent in it." With period_overdispatch: an app spends less than cap + Q in
-# a period.
-forbid period_overspend if reach(ph:, me:, ex:), quantum(fuel: q), ex >= q.
+# The cap "limits what is dispatched in a period": with negative_allowance
+# and negative_credit, period_conservation keeps the turns dispatched in a
+# period from spending more than the cap.
+# "Within one period an app can therefore spend its cap plus the rest of one
+# turn dispatched before it": a turn of an earlier period spends at most Q in
+# this one, all of it when the boundary falls before its first unit.
+forbid period_overspend if reach(ph:, me:, ex:), quantum(fuel: q), ex > q.
 # "with no banking": an allowance is never above the cap.
-forbid allowance_over_cap if
-  book(app: a, al:), conf(app: a, capped: 1, cap: c), al > c.
-# "the accounting does not depend on where the host cut": a host that never
-# cuts sees the boundary when the turn that straddles it has ended, and the
-# app then has its whole cap. So has an app whose turn was cut and resumed
-# after the boundary, while that turn is in flight and when it has ended.
+forbid allowance_over_cap if book(app: a, al:), conf(app: a, capped: 1, cap: c), al > c.
+# "so the accounting does not depend on where the host cut": a host that
+# never cuts sees the boundary at the observation when the turn that
+# straddles it ends, and the app then has its whole cap. So has an app whose
+# turn was cut and resumed after the boundary, while that turn is in flight
+# and at its end, before the return.
 forbid period_cut_invariance if
   reach(ph:, me:, ax:, old: 1), conf(app: me, cap: c), ax != c.
 
 # ---------------------------------------------------------------------------
-# Balances (section 11, "Engine loop": "Budgets cannot wrap into credit";
-# rule 1: "the fragment it carried, which is at most 15 units").
+# Balances (section 11, "Conservation": "budgets cannot wrap into credit";
+# "Three amounts of fuel": "a credit, a deficit and an allowance are limits
+# on spending, lent and returned"). Stated of every app in every state, the
+# owner of a turn in flight included, whose books otherwise say nothing.
 # ---------------------------------------------------------------------------
 
 forbid negative_deficit if book(app: a, d:), d < 0.
 forbid negative_allowance if book(app: a, al:), al < 0.
 forbid negative_credit if reach(ph:, me:, cr:), cr < 0.
-forbid negative_quantum if reach(ph:, me:, lf:), lf < 0.
-# A retired app carries a fragment of at most 15 units.
-forbid carry_over_limit if book(app: a, st: :ret, d:), carry_max(fuel: k), d > k.
-# Only a retired app carries anything out of the ring: not one that sleeps,
-# and not one that waits for a round boundary.
-forbid carry_without_retiring if book(app: a, st: :slp, d:), d != 0.
-forbid carry_without_retiring if book(app: a, st: :out, d:), d != 0.
 
 # ---------------------------------------------------------------------------
-# Weighted share (section 11, "What is guaranteed": "Continuously ready apps
-# receive fuel in proportion to their weights in every round"). Checked in
-# the cases that state observe(what: :rounds).
+# Weighted share (section 11, "What is guaranteed", "Fuel share": "Apps that
+# stay eligible through a round receive deficits in proportion to their
+# weights, each carrying less than MAXSTEP unspent"). Checked in the cases
+# that state observe(what: :rounds).
 # ---------------------------------------------------------------------------
 
-# An app that stayed in the ring for the round spent Q x w, give or take a
-# carried fragment.
-forbid share_above if
-  round_end(app: a, spent: s), conf(app: a, grant: g), carry_max(fuel: k), s > g + k.
+# An app that was in the round from its start spent at least Q x w less a
+# carried fragment. (That it spent at most Q x w plus the fragment it
+# brought follows from round_conservation and negative_deficit.)
 forbid share_below if
   round_end(app: a, spent: s), conf(app: a, grant: g), carry_max(fuel: k), s < g - k.
 
 # Two such apps spent in proportion to their weights, within the fragments:
-# neither the app under the cursor nor the other one spent too much.
+# neither the app `me` nor the other one spent too much.
 forbid share_disproportion if
   observe(what: :rounds),
-  reach(ph: :adv, me:, sx: :ret, sy: :ret, ux:, uy:), peer(app: me, other: o),
+  reach(ph: :pick, me:, dx:, ax:, mx:, ux:, dy:, ay:, my:, uy:), peer(app: me, other: o),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: :retired),
+  verdict(app: o, d: dy, al: ay, ready: my, st: :retired), ux >= 0, uy >= 0,
   app(id: me, weight: wx), app(id: o, weight: wy), carry_max(fuel: k),
   ux * wy - uy * wx > k * (wx + wy).
 forbid share_disproportion if
   observe(what: :rounds),
-  reach(ph: :adv, me:, sx: :ret, sy: :ret, ux:, uy:), peer(app: me, other: o),
+  reach(ph: :pick, me:, dx:, ax:, mx:, ux:, dy:, ay:, my:, uy:), peer(app: me, other: o),
+  verdict(app: me, d: dx, al: ax, ready: mx, st: :retired),
+  verdict(app: o, d: dy, al: ay, ready: my, st: :retired), ux >= 0, uy >= 0,
   app(id: me, weight: wx), app(id: o, weight: wy), carry_max(fuel: k),
   uy * wx - ux * wy > k * (wx + wy).
 
@@ -913,19 +947,22 @@ forbid share_disproportion if
 # Host cutoff (section 11, "A host interrupt is not a new turn").
 # ---------------------------------------------------------------------------
 
-# "the same process resumes with at most 78, even if the host now offers 512".
+# "A host interrupt is not a new turn": a resumed turn holds the credit it
+# was saved with, never more. Only a resumption sets a credit after the
+# dispatch, so this is what keeps a credit within what was lent.
 forbid resume_exceeds_saved if resume_credit(saved: s, credit: c), c > s.
-# The process that resumes, or runs, is a ready process of the app. (That it
-# is the process that was cut off follows from the rules: no rule between a
-# cutoff and its resumption changes `me` or px without ending the turn.)
-forbid saved_process_not_ready if
-  reach(ph: :host, mx:, px:, cr:), cr > 0, not leave(ready: mx, proc: px).
-forbid running_process_not_ready if
-  reach(ph: :run, mx:, px:), not leave(ready: mx, proc: px).
 # The grant decides how much of the turn runs now, never its credit.
 forbid resume_depends_on_grant if
   resume_credit(saved: s, grant: g1, credit: c1),
   resume_credit(saved: s, grant: g2, credit: c2), g1 < g2, c1 != c2.
+# "A process slot stops being ready only by a unit of its own": the worker
+# of a saved or running turn is a ready process of its app. (That it is the
+# process that was cut off follows from the rules: no rule between a cutoff
+# and its resumption changes `me` or px.)
+forbid saved_process_not_ready if
+  reach(ph: :host, mx:, px:, cr:), cr > 0, not leave(ready: mx, proc: px).
+forbid running_process_not_ready if
+  reach(ph: :run, mx:, px:), not leave(ready: mx, proc: px).
 
 # ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.
@@ -941,13 +978,11 @@ forbid code_not_reached if
 forbid code_not_expected if
   round_code(app: a, fuel: f), expect_code(app: a), not expect_code(app: a, fuel: f).
 forbid resume_not_reached if
-  expect_resume(saved: s, grant: g, credit: c, given: v),
-  not resume_credit(saved: s, grant: g, credit: c, given: v).
+  expect_resume(saved: s, grant: g, credit: c), not resume_credit(saved: s, grant: g, credit: c).
 forbid resume_not_expected if
-  expect_resume(saved: s, grant: g), resume_credit(saved: s, grant: g, credit: c, given: v),
-  not expect_resume(saved: s, grant: g, credit: c, given: v).
+  expect_resume(saved: s, grant: g), resume_credit(saved: s, grant: g, credit: c),
+  not expect_resume(saved: s, grant: g, credit: c).
 forbid verdict_not_reached if
-  expect_verdict(app: a, d:, al:, act:), not verdict(app: a, d:, al:, act:).
+  expect_verdict(app: a, d:, al:, st:), not verdict(app: a, d:, al:, st:).
 forbid verdict_not_expected if
-  expect_verdict(app: a, d:, al:, act:), verdict(app: a, d:, al:, act: other),
-  other != act.
+  expect_verdict(app: a, d:, al:, st:), verdict(app: a, d:, al:, st: other), other != st.

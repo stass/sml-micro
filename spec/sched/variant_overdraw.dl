@@ -1,0 +1,16 @@
+# @replaces loop
+#
+# Broken variant: a hand-out is POLL, not the smaller of POLL and the
+# credit, so a unit runs when it fits the hand-out though not the credit.
+# Section 11, "The funding rules": "A unit runs only if its whole cost fits
+# what the run has left and, in a turn, the credit".
+#
+# Fires: negative_credit, negative_allowance (the overdraft returned), and
+# the expectation of the worked example. The turn ends once the credit
+# is not positive, so
+# the exploration stays finite.
+
+runs(mode: :ordinary, cr:, lf:, c:, nlf: p - c) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, cr > 0, poll(fuel: p), c <= p.
+ends(mode: :ordinary, cr:, lf:, c:) if
+  at_step(mode: :ordinary, cr:, lf:, c:), c > lf, cr <= 0.

@@ -1,0 +1,21 @@
+# @replaces yield
+#
+# Broken variant: a turn that ends at a yield does not give back what it has
+# left; the credit is dropped with the turn.
+#
+# Fires: round_conservation, and share_below and the round expectation of
+# the worked example, whose round then spends less than 128.
+
+reach(ph: :end, me:, fst:,
+      dx:, ax:, mx:, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px:, cr: 0, lf: 0, lu: 0, nc: 0, ran: 1, old:, ex: ex + c * k * old) if
+  yields(app: me),
+  reach(ph: :run, me:, fst:,
+        dx:, ax:, mx:, kx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+        px:, cr:, lf:, nc:, old:, ex:),
+  pending(app: me, used: ux, asked: nc, fuel: c),
+  run_mode(mode: md), runs(mode: md, cr:, lf:, c:),
+  conf(app: me, capped: k), tracking(on: t),
+  app(id: me, procs: n), step_cursor(procs: n, proc: px, cur: kx, ncur: nk).

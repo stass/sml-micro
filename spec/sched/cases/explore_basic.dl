@@ -7,7 +7,6 @@
 quantum(fuel: 32).
 maxstep(fuel: 16).
 poll(fuel: 32).
-carry_max(fuel: 15).
 
 app(id: :a, weight: 1, procs: 1) {
   boot().

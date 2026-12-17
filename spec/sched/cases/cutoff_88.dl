@@ -1,5 +1,5 @@
-# Worked example of cut-invariance (section 11, "Engine loop": "a turn that
-# is cut off and resumed executes exactly the steps of an uncut one"). One
+# Worked example of cut-invariance (section 11, "Common prefix": "every
+# division of fuel into grants commits a prefix of it, in either mode"). One
 # app on unit-cost steps (app :b has no process). The host cuts the 128-unit
 # turn after 88 units, when 40 of credit are left, or not at all. Either way
 # the turn spends 128: resumed, it runs a quantum of 32 and then the last 8.
@@ -10,7 +10,6 @@
 quantum(fuel: 128).
 maxstep(fuel: 16).
 poll(fuel: 32).
-carry_max(fuel: 15).
 
 app(id: :a, weight: 1, procs: 1) {
   boot().

@@ -1,12 +1,10 @@
 # @replaces replenish
 #
-# Broken variant: rule 1 without the weight. Every app is replenished by Q.
+# Broken variant: a round adds Q to the deficit of every app that joins it,
+# whatever its weight.
 #
 # Fires: share_below, share_disproportion, and the round expectations of the
 # worked example.
 
-refill(app: a, st: :ret, ready: m, d:, nst: :in, nd: q + min(d, k)) if
-  at_boundary(app: a, st: :ret, ready: m, d:), m != 0,
-  quantum(fuel: q), carry_max(fuel: k).
-refill(app: a, st: :out, ready: m, d:, nst: :in, nd: q) if
-  at_boundary(app: a, st: :out, ready: m, d:), m != 0, quantum(fuel: q).
+refill(app: a, st: :retired, d:, nd: d + t, nu: 0) if
+  verdict(app: a, d:, st: :retired), quantum(fuel: t).

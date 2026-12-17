@@ -1,18 +1,10 @@
-# @replaces settle
+# @replaces return
 #
-# Broken variant: the offer is deducted, not the actual consumption. The
-# credit a turn leaves unused when it ends is not given back to the deficit
-# or to the period allowance.
+# Broken variant: the offer is deducted, not what the turn spent. The credit
+# a turn leaves unspent when it ends returns neither to the deficit nor to
+# the period allowance. Nothing else changes.
 #
 # Fires: round_conservation, and with a period cap period_conservation.
 
-reach(ph: :adv, me:, fst:,
-      dx:, ax:, sx:, mx:, px: np, bx:, qx:, ux:,
-      dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-      cr: 0, lf: 0, lu: 0, ran: 0, pr: 0, old: 0, ex: 0) if
-  reach(ph: :run, me:, fst:,
-        dx:, ax:, sx:, mx:, px:, bx:, qx:, ux:,
-        dy:, ay:, sy:, my:, py:, by:, qy:, uy:,
-        cr:, lf:, pr:),
-  pending(app: me, used: ux, fuel: c), ends(cr:, lf:, c:),
-  after_turn(ready: mx, cur: px, ran: pr, nxt: np).
+give_back(app: me, d: dx, al: ax, cr:, old:, nd: dx, nal: ax) if
+  reach(ph: :end, me:, dx:, ax:, cr:, old:).

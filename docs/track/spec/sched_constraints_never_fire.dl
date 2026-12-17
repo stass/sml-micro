@@ -9,4 +9,5 @@ item(id: :sched_constraints_never_fire, title: "About ten constraints of spec/sc
     to 0, so it changes more than the one rule it is named for. Gate G2 aligns this
     specification and can take these with it.
     """).
+  closed(as: :done, note: "Deleted as true by construction or implied by others: no_verdict, loop_undecided, negative_quantum, stall_cycle (implied by no_progress), retired_with_a_step_left, in_ring_without_process, carry_over_limit, config_carry (the carry limit is derived), round_overspend and period_overdispatch (conservation with the balance constraints), share_above (round_conservation with negative_deficit). Made to fire: negative_allowance (variant_offer_ignores_cap), negative_credit (variant_overdraw), carry_without_retiring as the two halves of unsettled_books (variant_verdict_at_cursor, variant_waiting_keeps_deficit), saved_process_not_ready and running_process_not_ready (variant_kill_unready), every config_ label (test_configuration_is_checked). variant_deduct_offer replaces only the return of the credit. Invariants without a variant that fires them alone: sched_variants_not_isolated.").
 }

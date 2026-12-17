@@ -1,0 +1,8 @@
+# @replaces offer
+#
+# Broken variant: the offer ignores the period allowance; it is the smaller
+# of Q and the deficit.
+#
+# Fires: negative_allowance, and the expectation of the worked example.
+
+offer_of(d:, al:, o: min(t, d)) if judged(d:, al:), quantum(fuel: t).

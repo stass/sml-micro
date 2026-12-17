@@ -1,13 +1,12 @@
 # Exploration: both apps capped. App :a has a cap of 24 and app :b a cap of
-# 40, above one turn; both draw step costs 8 and 16. A period boundary may
-# pass between any two turns and while the host holds a saved turn; the host
-# may cut a turn at every step boundary.
+# 40, above one turn; both draw step costs 8 and 16. A later period may
+# be observed at the end of any turn and at any entry, a saved turn
+# included; the host may cut a turn at every step boundary.
 # Constants scaled as in README.md ("Scaling").
 
 quantum(fuel: 32).
 maxstep(fuel: 16).
 poll(fuel: 32).
-carry_max(fuel: 15).
 
 app(id: :a, weight: 1, procs: 1) {
   boot().
