@@ -829,7 +829,8 @@ M0 in progress (repo + skeletons). Today:
   format in README "Exported traces"; M2 engine tests read them).
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
-* `spec/isa/code_unit.dl`: code-unit size, loaded first by both `isa`
+* `spec/isa/code_unit.dl`: code-unit size + PC width (the facts both
+  specs share; a cross-spec fact goes here), loaded first by both `isa`
   and `image` programs (tests, `tools/gen` `Source#uses`); load it too
   when building either program by hand.
 * `tools/gen/`: table generator. `tables.rb` reads `spec/isa` +

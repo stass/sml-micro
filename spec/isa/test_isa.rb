@@ -116,7 +116,8 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [*0x00..0x22, 0x70, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24 },
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
+                   a_values: 256, b_values: 256 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
@@ -289,6 +290,16 @@ class TestIsa < Minitest::Test
     rules = patched("lo: 0x20, hi: 0x2F" => "lo: 0x1F, hi: 0x2F")
     assert_equal [[:violation, :families_overlap,
                    { a: :integers, l1: 0x10, h1: 0x1F, b: :calls, l2: 0x1F, h2: 0x2F }]],
+                 findings(db(rules: rules))
+  end
+
+  # A frame record whose PC takes 25 bits leaves A 7 bits, too few for its
+  # 256 values: a return would read back a smaller A and restore a base
+  # above its caller's.
+  def test_record_slot_does_not_fit
+    rules = patched("constant(name: :record_pc_bits, value: n) if pc(bits: n)." =>
+                    "constant(name: :record_pc_bits, value: 25).")
+    assert_equal [[:violation, :record_slot_does_not_fit, { v: 256, s: 32, r: 25 }]],
                  findings(db(rules: rules))
   end
 

@@ -296,7 +296,7 @@ class TestImage < Minitest::Test
                  m.rows(:word_field, word: :function).sort_by(&:shift).map { [_1.name, _1.shift, _1.width] }
   end
 
-  # The bounds are derived: 2^24 code units from the width of the entry, and
+  # The bounds are derived: 2^24 code units from the width of a PC, and
   # 65,536 functions from the size of a code unit (spec/isa/code_unit.dl).
   def test_bounds
     m = db.check!
@@ -329,8 +329,17 @@ class TestImage < Minitest::Test
   end
 
   def test_word_bits_not_covered
-    patch = ->(t) { t.sub("shift: 0, width: 24", "shift: 0, width: 23") }
+    patch = ->(t) { t.sub("shift: 24, width: 8", "shift: 24, width: 7") }
     assert_findings [[:violation, :word_bits_not_covered, { w: :function, b: 4, t: 31 }]], patch: patch
+  end
+
+  # An entry of 23 bits cannot hold a PC of 24 bits: a function could begin
+  # at a PC its word does not name.
+  def test_entry_cannot_hold_pc
+    patch = lambda { |t|
+      t.sub("shift: 0, width: 24", "shift: 0, width: 23").sub("shift: 24, width: 8", "shift: 23, width: 9")
+    }
+    assert_findings [[:violation, :entry_cannot_hold_pc, { w: 23, n: 24 }]], patch: patch
   end
 
   # The images of the form rules are in samples.rb, by name.

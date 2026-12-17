@@ -409,20 +409,29 @@ meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
 /*
  * The frame record that a CALL writes (design section 9, "Call and
  * return"): the continuation PC in its low SMLM_ISA_RECORD_PC_BITS bits and
- * the record slot A above them.  A PC is below the format's limit of code
- * units and A below 256, so both fit and the packing is exact.
+ * the record slot A above them.  A PC is below SMLM_IMAGE_MAX_CODE_UNITS
+ * and A below SMLM_ISA_A_VALUES, so both fit and the packing is exact.
+ * The specs require both (spec/isa record_slot_does_not_fit; one PC width
+ * gives record_pc_bits and spec/image's max_code_units); the assertion
+ * checks the two generated headers against each other.
  */
 static_assert(SMLM_IMAGE_MAX_CODE_UNITS <=
-    (UINT32_C(1) << SMLM_ISA_RECORD_PC_BITS) &&
-    (UINT32_MAX >> SMLM_ISA_RECORD_PC_BITS) >= UINT8_MAX,
+    (UINT64_C(1) << SMLM_ISA_RECORD_PC_BITS) &&
+    SMLM_ISA_A_VALUES <=
+    (UINT64_C(1) << (SMLM_ISA_SLOT_BITS - SMLM_ISA_RECORD_PC_BITS)),
     "a continuation PC or a record slot does not fit the frame record");
+
+/* The end of a callee frame, A + 2 + last_slot, in meaning_call. */
+static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_IMAGE_MAX_FRAME_SLOTS <=
+    UINT32_MAX, "a callee frame's end does not fit a uint32_t");
 
 /*
  * CALL A,k: the frame of function k begins at slot A + 1 and must end
  * inside the stack, or the step faults with StackLimit and writes
  * nothing.  Otherwise it writes the frame record into slot A, moves the
- * slot base to slot A + 1 and continues at the entry of k.  A + 2 +
- * last_slot is at most 512, so the comparison does not wrap.
+ * slot base to slot A + 1 and continues at the entry of k.  A is below
+ * SMLM_ISA_A_VALUES and last_slot below SMLM_IMAGE_MAX_FRAME_SLOTS, so
+ * A + 2 + last_slot is at most their sum and the comparison does not wrap.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)

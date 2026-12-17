@@ -1,0 +1,12 @@
+item(id: :frame_record_assert_seed, title: "No negative compile test proves the frame record assertion bites", severity: :low) {
+  body(text: """
+    runtime/src/steps.h asserts from the generated constants that a continuation PC and the
+    record slot A fit the frame record (SMLM_IMAGE_MAX_CODE_UNITS, SMLM_ISA_RECORD_PC_BITS,
+    SMLM_ISA_A_VALUES, SMLM_ISA_SLOT_BITS). A seed that redefines SMLM_ISA_A_VALUES as 512, or
+    SMLM_ISA_RECORD_PC_BITS as 25, before including steps.h (with SMLM_INTERPRETER) fails it,
+    checked by hand; the control without the redefinition compiles. Add it as a
+    runtime/test/compile_seeds entry registered in runtime/test/CMakeLists.txt like
+    advance_below_poll, expecting "does not fit the frame record".
+    """).
+  tag(name: :security).
+}

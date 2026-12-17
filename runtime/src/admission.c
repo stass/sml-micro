@@ -611,6 +611,10 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
 	return (least);
 }
 
+/* An operand plus a span, in field_breach below. */
+static_assert((uint64_t)SMLM_ISA_A_VALUES + SMLM_ISA_B_VALUES <= UINT32_MAX,
+    "an operand and a span do not fit a uint32_t");
+
 /*
  * The rules on one operand field of an instruction of opcode, whose value
  * is v, a prefix's nibble included, and whose operand role is use (design 9
@@ -621,8 +625,11 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
  * frame (slot_out_of_frame).  The span of a counted operand is count, the
  * instruction's B, once that count lies in its range, and with a count of
  * 0 the operand names no slot and is unused.  The row names no opcode here,
- * so a new instruction brings a role and a range and no case.  v and count
- * are at most 255 and a span at most 255, so no sum wraps.
+ * so a new instruction brings a role and a range and no case.  v is below
+ * SMLM_ISA_A_VALUES or SMLM_ISA_B_VALUES and a span below
+ * SMLM_ISA_B_VALUES (count is a B operand; a row's reads and writes are
+ * typed below the 4 values of the narrowest field), so v + span is below
+ * their sum, which the assertion before this comment keeps in a uint32_t.
  */
 static void
 field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,

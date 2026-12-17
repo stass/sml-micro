@@ -115,7 +115,10 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 		return ((smlm_start_outcome_t){
 			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
 		});
-	/* The frame is slots 0 to last_slot, and last_slot is below 256. */
+	/*
+	 * The frame is slots 0 to last_slot, and last_slot is below
+	 * SMLM_IMAGE_MAX_FRAME_SLOTS.
+	 */
 	if (entry.last_slot.raw >= request.stack_words.raw)
 		return ((smlm_start_outcome_t){
 			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK,

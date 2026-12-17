@@ -216,12 +216,13 @@ forbid word_fields_overlap if
 forbid word_bits_not_covered if
   word(name: w, bytes: b), t = sum(n) { word_field(word: w, width: n) }, t != 8 * b.
 
-# 10: at most 2^24 code units, so that a PC fits in the entry of a function
-# word; at most 65,536 functions, so that a function ID fits in one code
-# unit. The count of functions is one more than the greatest ID, so it is
-# held in a type wider than an ID.
-constant(name: :max_code_units, value: shl(1, n)) if
-  word_field(word: :function, name: :entry, width: n).
+# 10: at most 2^24 code units, as many as a PC numbers (code_unit.dl), and
+# the entry of a function word holds every PC; at most 65,536 functions, so
+# that a function ID fits in one code unit. The count of functions is one
+# more than the greatest ID, so it is held in a type wider than an ID.
+constant(name: :max_code_units, value: shl(1, n)) if pc(bits: n).
+forbid entry_cannot_hold_pc if
+  word_field(word: :function, name: :entry, width: w), pc(bits: n), w < n.
 constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
 # 9 "Frames": a frame has at most as many slots as the last_slot field
 # numbers, so slot assignment refuses any frame the function word cannot hold.

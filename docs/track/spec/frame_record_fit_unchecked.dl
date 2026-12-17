@@ -11,4 +11,5 @@ item(id: :frame_record_fit_unchecked, title: "Nothing checks that the frame reco
     (records:reviews/2026-12-17-opus-drift-review-2.md).
     """).
   tag(name: :security).
+  closed(as: :done, note: "code_unit.dl states the PC width once (pc, 24 bits) for both specs: spec/image derives max_code_units from it and forbids an entry narrower (entry_cannot_hold_pc); spec/isa derives record_pc_bits from it and a_values/b_values from the field widths, and forbids an A that does not fit above the PC (record_slot_does_not_fit). Each has a broken variant. steps.h asserts the record packing and the CALL frame-end sum from the generated constants (no literal); the 255/256/512 comments in steps.h, interp.c and admission.c name the generated facts.").
 }

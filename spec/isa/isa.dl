@@ -22,7 +22,7 @@ constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
-constant(name: :record_pc_bits, value: 24). # 9: the continuation PC of a frame record
+constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's PC; code_unit.dl
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
 # fuel than `fuel`, and no schedule has more quanta than `calls`.
@@ -57,6 +57,21 @@ forbid word_field_outside_unit if
 forbid word_fields_overlap if
   word_field(name: f, shift: s1, width: w1), word_field(name: g, shift: s2, width: w2),
   f < g, s1 < s2 + w2, s2 < s1 + w1.
+
+# The values an operand field takes, its prefix nibble included: a prefix
+# nibble has the field's width, so an operand has twice its bits. C bounds
+# every sum of operands and every packing of one by these.
+constant(name: :a_values, value: shl(1, 2 * n)) if word_field(name: :a, width: n).
+constant(name: :b_values, value: shl(1, 2 * n)) if word_field(name: :b, width: n).
+
+# 9 "Call and return": a frame record is one slot holding the continuation
+# PC in its low record_pc_bits bits and the record slot A above them, so
+# every A must fit in the bits left. Otherwise a return reads back a smaller
+# A, restores a base above its caller's, and the caller's frame runs past
+# the stack.
+forbid record_slot_does_not_fit if
+  constant(name: :a_values, value: v), constant(name: :slot_bits, value: s),
+  constant(name: :record_pc_bits, value: r), v > shl(1, s - r).
 
 # ---------------------------------------------------------------------------
 # Operands (design 9 "Operands and prices"). An instruction word has the
