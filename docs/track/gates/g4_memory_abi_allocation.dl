@@ -6,7 +6,6 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
        verdict: :untested, evidence: "").
   idea(name: :lifted_recursive_groups, claim: "With section 5's lifting, the members of a recursive group call one another directly and a closure of a member captures only the group's variables, so no group object and no closure-to-closure reference is needed; the even and odd example of the third review compiled by M5.4 builds exactly two closures of two words and agrees with the evaluator when collected at every reservation",
        verdict: :untested, evidence: "").
-  asks(question: "Section 10 has the constant section's admission refuse null in a reference field that is not nullable. Nothing relies on it (every access through null faults with Bounds, the collector skips null), and checking it needs a second bitmap per shape saying which reference words are nullable. (a) Accept null in any reference field of a constant (recommended; design 6 and 10 are written this way). (b) Keep the refusal and add the nullability bitmap to every shape that has reference words. Which?").
   body(text: """
     Gate G4, before M5.1. Settles the construction state, the reservation balance as the verifier
     checks it, limits for heap, scratch and image objects, recursive closure groups, cleanup records
