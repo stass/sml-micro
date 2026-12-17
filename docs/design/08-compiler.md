@@ -182,6 +182,8 @@ Decisions every reader needs:
 - A frame has at most 256 slots. A function that needs more is refused with a diagnostic naming it and its count, never spilled, since the frame is all the memory a function has (tracker `frame_over_256_slots_diagnostic`). The 12-word limits of a call (section 9) are refused at each function's declaration ("Lowering"), so slot assignment keeps them as an invariant, and a call or a return over them is a compiler error.
 - A root map comes from liveness and layout, never from reading slots. A slot can hold a reference at one key and a scalar at another, and a dead slot is in no map.
 
+**Emission** is a function of the checked assignment and the one selection, and decides nothing about slots: each placement's moves become `MOV`s and constant loads (section 9, "Constants"), each step of the selection one instruction, a constructor case's edge one `MOV` for each payload word its target's parameters read, and each terminator section 9's branches, `CALL`, `TAILCALL` or `RET`, every instruction through the encoder generated from `spec/isa`. A branch reaches what its trailing unit's delta holds, −32,768 to 32,767 code units from its end, and section 9 has no longer form, so a function whose code a branch cannot span is refused with a diagnostic naming it, as a frame over 256 slots is, and so are a function longer than a code section and one past the count of functions a table holds (section 10).
+
 **Invariants.**
 
 - *Dominance.* Every use sees the value its definition made on every path to it. Construction keeps it because a core variable is in scope only inside the block that defines it, and each core block becomes blocks its definition's block dominates; the checker checks it.
