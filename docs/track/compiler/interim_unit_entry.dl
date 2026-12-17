@@ -1,0 +1,12 @@
+item(id: :interim_unit_entry, title: "The app's entry is a unit function until process classes name it", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    Design 8, "Monomorphization": the roots of monomorphization are the app's entry
+    functions, looked up by qualified name in the environment the closed program leaves, the
+    lookup the manifest's entry of a process class gets (design 12, plan M8.3). Until process
+    classes exist, Mono.entry accepts a top-level fun of type `unit -> t` whose group
+    quantifies no variable, and the differential harness of M4.8 reads t back as the words
+    the entry frame returns. Replace with the entry type of design 12 (argument and mailbox,
+    returning unit) when M8.3 reads the manifest; the lookup stays.
+    """).
+}

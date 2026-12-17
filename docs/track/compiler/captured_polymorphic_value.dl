@@ -1,0 +1,14 @@
+item(id: :captured_polymorphic_value, title: "A polymorphic local value used from a nested function or a while loop is refused", severity: :low) {
+  body(text: """
+    Design 8, "Monomorphization": a polymorphic local value (a val inside a function whose
+    type generalizes variables) has one value instance per distinct instantiation its uses
+    make. A use from nested code its val does not stand in, a nested function or a while
+    loop, would take the value as a capture (design 5), one capture per instance it uses,
+    and lowering's captures are per source variable (compiler/lib/lower/lower.ml,
+    `scope_of`). Mono refuses such a use at its span with `Unsupported
+    Captured_polymorphic_value`. To compile it: captures keyed by variable and value
+    instance, gathered by Mono's walk of each function instance rather than by Lower's tally
+    of the source text. Rare in first-order code: a programmer can annotate the val or bind
+    it inside the nested code.
+    """).
+}
