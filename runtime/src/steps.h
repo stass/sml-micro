@@ -69,6 +69,7 @@
 #endif
 
 #include <stdbool.h>
+#include <stdckdint.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -470,6 +471,334 @@ meaning_shr(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_or(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	r->slots[o->a] |= r->slots[o->b];
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * The integers (design section 9, "Integers").  A slot is a u32 word; a
+ * signed operation reads it as two's complement through signed_word() and
+ * writes its result back as the word of the same bits, a conversion C
+ * defines.  C leaves the signed minimum divided by -1, signed overflow and
+ * a shift by the width or more undefined, so each meaning tests for them
+ * before the operation, and every test that faults comes before the one
+ * write.
+ */
+
+/*
+ * The word w read as a two's complement integer, with no conversion that C
+ * leaves to the implementation.
+ */
+[[gnu::always_inline]] static inline int32_t
+signed_word(uint32_t w)
+{
+	return (w <= INT32_MAX ? (int32_t)w :
+	    (int32_t)(w - (uint32_t)INT32_MAX - 1u) + INT32_MIN);
+}
+
+/*
+ * w shifted right arithmetically by n, 0 to 31: the bits shifted in are
+ * copies of bit 31.
+ */
+[[gnu::always_inline]] static inline uint32_t
+shift_arithmetic(uint32_t w, uint32_t n)
+{
+	uint32_t sign;
+
+	sign = 0u - (w >> 31);
+	return (((w ^ sign) >> n) ^ sign);
+}
+
+/* MUL A,B: A becomes A times B, modulo 2^32. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mul(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] *= r->slots[o->b];
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * ADDO, SUBO, MULO A,B: the exact result of A and B read signed; Overflow
+ * when it lies outside the signed range.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_addo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t result;
+
+	if (ckd_add(&result, signed_word(r->slots[o->a]),
+	    signed_word(r->slots[o->b])))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	r->slots[o->a] = (uint32_t)result;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_subo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t result;
+
+	if (ckd_sub(&result, signed_word(r->slots[o->a]),
+	    signed_word(r->slots[o->b])))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	r->slots[o->a] = (uint32_t)result;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mulo(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t result;
+
+	if (ckd_mul(&result, signed_word(r->slots[o->a]),
+	    signed_word(r->slots[o->b])))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	r->slots[o->a] = (uint32_t)result;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * QUOT A,B: A becomes A divided by B, both read signed, rounded toward
+ * zero.  DivideByZero when B is 0; Overflow for the minimum by -1, whose
+ * quotient is the maximum plus 1.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_quot(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t s, t;
+
+	s = signed_word(r->slots[o->a]);
+	t = signed_word(r->slots[o->b]);
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	if (s == INT32_MIN && t == -1)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	r->slots[o->a] = (uint32_t)(s / t);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * REM A,B: A becomes the remainder of QUOT, with the sign of A.
+ * DivideByZero when B is 0.  The remainder by -1 is 0, which C leaves
+ * undefined for the minimum, so it is not computed.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_rem(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t s, t;
+
+	s = signed_word(r->slots[o->a]);
+	t = signed_word(r->slots[o->b]);
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	r->slots[o->a] = (t == -1) ? 0 : (uint32_t)(s % t);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * DIV A,B: A becomes A divided by B, both read signed, rounded toward
+ * negative infinity: the quotient toward zero, less 1 when the remainder
+ * is not 0 and its sign is not B's.  Faults as QUOT does.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_div(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t s, t, q;
+
+	s = signed_word(r->slots[o->a]);
+	t = signed_word(r->slots[o->b]);
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	if (s == INT32_MIN && t == -1)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	q = s / t;
+	if (s % t != 0 && (s % t < 0) != (t < 0))
+		q--;
+	r->slots[o->a] = (uint32_t)q;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * MOD A,B: A becomes the remainder of DIV, with the sign of B: the
+ * remainder of REM, plus B when it is not 0 and its sign is not B's.
+ * DivideByZero when B is 0; the remainder by -1 is 0, as for REM.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mod(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int32_t s, t, m;
+
+	s = signed_word(r->slots[o->a]);
+	t = signed_word(r->slots[o->b]);
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	m = (t == -1) ? 0 : s % t;
+	if (m != 0 && (m < 0) != (t < 0))
+		m += t;
+	r->slots[o->a] = (uint32_t)m;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * DIVU, REMU A,B: the quotient and the remainder of A and B read unsigned;
+ * DivideByZero when B is 0.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_divu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (r->slots[o->b] == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	r->slots[o->a] /= r->slots[o->b];
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_remu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (r->slots[o->b] == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	r->slots[o->a] %= r->slots[o->b];
+	return (SMLM_STEP_GO_ON);
+}
+
+/* XOR A,B: bitwise exclusive or into A. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_xor(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] ^= r->slots[o->b];
+	return (SMLM_STEP_GO_ON);
+}
+
+/* SHL, SAR A,n: admission keeps the immediate n in its range, 0 to 31. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shl(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] <<= o->b;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sar(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = shift_arithmetic(r->slots[o->a], o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * SHLV, SHRV, SARV A,B: A shifted by the u32 count in B.  A count of 32 or
+ * more shifts every bit out: 0, or for SARV copies of the sign bit, which
+ * is the arithmetic shift by 31.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shlv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t n;
+
+	n = r->slots[o->b];
+	r->slots[o->a] = n < 32 ? r->slots[o->a] << n : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shrv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t n;
+
+	n = r->slots[o->b];
+	r->slots[o->a] = n < 32 ? r->slots[o->a] >> n : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sarv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t n;
+
+	n = r->slots[o->b];
+	r->slots[o->a] = shift_arithmetic(r->slots[o->a], n < 32 ? n : 31);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * LT, LTU A,B: A becomes 1 if A is below B, read signed or unsigned,
+ * otherwise 0.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_lt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = signed_word(r->slots[o->a]) <
+	    signed_word(r->slots[o->b]) ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ltu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = r->slots[o->a] < r->slots[o->b] ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * SEXT, ZEXT A,n: A becomes its low n bits, extended by bit n - 1 or by
+ * zeros; admission keeps n from 1 to 31.  The sign extension flips bit
+ * n - 1 and subtracts it back, modulo 2^32.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t low, sign;
+
+	low = r->slots[o->a] & ((1u << o->b) - 1u);
+	sign = 1u << (o->b - 1u);
+	r->slots[o->a] = (low ^ sign) - sign;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_zext(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] &= (1u << o->b) - 1u;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * FITS, FITU A,n: write nothing, and fault with Overflow unless A read
+ * signed lies from -2^(n-1) to 2^(n-1) - 1 (only 0 for n = 0), or A read
+ * unsigned lies below 2^n; admission keeps n from 0 to 31.  FITS moves the
+ * signed range onto 0 to 2^n - 1 by adding half of 2^n, modulo 2^32; a word
+ * outside the range lands at 2^n or above.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fits(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint32_t half;
+
+	half = (1u << o->b) >> 1;
+	if (r->slots[o->a] + half >= 1u << o->b)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fitu(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (r->slots[o->a] >= 1u << o->b)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * LIH A,k: the high half of A becomes k and the low half stays.  A half
+ * of a word is the width of the code unit that carries k.
+ */
+static_assert(2 * 8 * SMLM_ISA_CODE_UNIT_BYTES == SMLM_ISA_SLOT_BITS,
+    "LIH: a code unit is half a word");
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_lih(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	constexpr uint32_t bits = 8 * SMLM_ISA_CODE_UNIT_BYTES;
+
+	r->slots[o->a] = (trailing(r, o) << bits) |
+	    (r->slots[o->a] & ((1u << bits) - 1u));
 	return (SMLM_STEP_GO_ON);
 }
 

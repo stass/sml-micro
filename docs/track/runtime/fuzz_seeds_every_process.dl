@@ -1,0 +1,13 @@
+item(id: :fuzz_seeds_every_process, title: "Fuzz seeds run only function 0, so most integer opcodes and both faults start no seed", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    The fuzz target (runtime/test/fuzz_admission.h) runs function 0 of its input, and the seed
+    corpus (fuzz_seeds.c, fuzz_admission_seeds.c) writes one seed per admission vector. The
+    integer cases put one process in each function, so DIV, XOR, SHLV, SHRV, SARV, LT, LTU,
+    FITS and FITU and every Overflow and DivideByZero end lie in functions 1 and up: no seed
+    runs them, and libFuzzer reaches them only by mutation. Options: one seed per process,
+    with its entry rotated to function 0 of the seed's table; an entry byte in the fuzz input
+    format; or one step of every opcode in each case's function 0. Found in the review of
+    M4.1a.
+    """).
+}

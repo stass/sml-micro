@@ -151,12 +151,45 @@ opcode(number: 0x0C, mnemonic: "EQ",    trailing: :none, a: :update, b: :read, l
 opcode(number: 0x0D, mnemonic: "AND",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x0E, mnemonic: "SHR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x0F, mnemonic: "OR",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# 9 "Integers": the operations on words beyond the slice, in 10-1F and
+# C0-DF. The prices are provisional until a board measurement sets them
+# (11 "POLL and the cost floor").
+opcode(number: 0x10, mnemonic: "MUL",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x11, mnemonic: "ADDO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x12, mnemonic: "SUBO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x13, mnemonic: "MULO",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x14, mnemonic: "QUOT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x15, mnemonic: "REM",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x16, mnemonic: "DIV",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x17, mnemonic: "MOD",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x18, mnemonic: "DIVU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x19, mnemonic: "REMU",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1A, mnemonic: "XOR",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1B, mnemonic: "SHL",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immediate, low: 0, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC0, mnemonic: "LT",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC4, mnemonic: "FITS",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC5, mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC6, mnemonic: "LIH",   trailing: :k, a: :update, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
 # outside them; asm and disasm place an immediate in B).
 forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1).
 forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
+
+# 9 "Integers": an immediate is a shift count or a width in bits, below the
+# width of a word, so no step shifts a word by its width (which C leaves
+# undefined).
+forbid immediate_reaches_width if
+  opcode(number: n, b: r, high: hi), operand(name: r, immediate: 1),
+  constant(name: :slot_bits, value: w), hi >= w.
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
@@ -172,27 +205,40 @@ forbid wide_prefix_is_opcode if
 
 # ---------------------------------------------------------------------------
 # Instruction families (design 9 "Instruction families"; the bring-up range
-# 00-0F is the slice above). All other opcodes are refused.
+# 00-0F is the slice above). A family holds one range of opcodes or more;
+# the integers hold two. All other opcodes are refused.
 # ---------------------------------------------------------------------------
 
-relation family(name: symbol, lo: 0..255, hi: 0..255, behavior: string) lone per name.
+relation family(name: symbol, behavior: string) lone per name.
+relation family_range(family: family, lo: 0..255, hi: 0..255) lone per lo.
 
-family(name: :bringup, lo: 0x00, hi: 0x0F, behavior: "Bring-up slice").
-family(name: :arithmetic, lo: 0x10, hi: 0x1F, behavior: "Checked signed arithmetic, multiply, divide, compare, wide constants, conversions, 64-bit operations. Fault before committing an invalid result.").
-family(name: :calls, lo: 0x20, hi: 0x2F, behavior: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
-family(name: :memory, lo: 0x30, hi: 0x3F, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
-family(name: :matching, lo: 0x40, hi: 0x4F, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
-family(name: :builders, lo: 0x50, hi: 0x5F, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
-family(name: :processes, lo: 0x60, hi: 0x6F, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
-family(name: :poll_profile, lo: 0x70, hi: 0x7F, behavior: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
+family(name: :bringup, behavior: "Bring-up slice").
+family(name: :integers, behavior: "Integers: the operations on words, their second forms on 64-bit values in two slots, the two width operations and the load of a high half. A check faults before the step writes anything.").
+family(name: :calls, behavior: "Direct call, closure call, tail call, return, switch. Calls check frame bounds. Switch tables are immutable.").
+family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag or field, store, index, length. Enforce bounds and mutability.").
+family(name: :matching, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
+family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
+family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
+family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations. Production images reject test-only instructions.").
 
+family_range(family: :bringup, lo: 0x00, hi: 0x0F).
+family_range(family: :integers, lo: 0x10, hi: 0x1F).
+family_range(family: :calls, lo: 0x20, hi: 0x2F).
+family_range(family: :memory, lo: 0x30, hi: 0x3F).
+family_range(family: :matching, lo: 0x40, hi: 0x4F).
+family_range(family: :builders, lo: 0x50, hi: 0x5F).
+family_range(family: :processes, lo: 0x60, hi: 0x6F).
+family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
+family_range(family: :integers, lo: 0xC0, hi: 0xDF).
+
+# Two ranges overlap when the one that starts later starts inside the other.
 forbid families_overlap if
-  family(name: a, lo: l1, hi: h1), family(name: b, lo: l2, hi: h2),
-  a < b, l2 <= h1, l1 <= h2.
+  family_range(family: a, lo: l1, hi: h1), family_range(family: b, lo: l2, hi: h2),
+  l1 < l2, l2 <= h1.
 
 relation family_of(number: 0..255, family: family).
 family_of(number: n, family: f) if
-  opcode(number: n), family(name: f, lo: lo, hi: hi), n >= lo, n <= hi.
+  opcode(number: n), family_range(family: f, lo: lo, hi: hi), n >= lo, n <= hi.
 
 forbid opcode_outside_ranges if opcode(number: n), not family_of(number: n).
 
@@ -221,9 +267,10 @@ reason(name: :test_only_in_app,          pass: 1, rank: 7).
 reason(name: :branch_target_not_start,   pass: 2, rank: 8).
 reason(name: :runs_off_end,              pass: 2, rank: 9).
 
-# 9 "Execution contract": the faults of the slice.
+# 9 "Execution contract", "Integers": the faults of the instructions.
 relation fault(name: symbol).
 fault(name: :bounds). fault(name: :region_limit).
+fault(name: :overflow). fault(name: :divide_by_zero).
 
 # 9 "Execution contract": the four results of a call, each with whether the
 # process is ready afterwards.
@@ -738,6 +785,209 @@ ex_write(proc: x, spent: sp, slot: a, value: v) if
   view(proc: x, spent: sp, owner: ow, offset: off, length: len, k: k),
   off mod 8 = 0, 8 * k + 8 <= len, i = off / 8 + k,
   readable(proc: x, owner: ow, index: i, value: v).
+
+# ---------------------------------------------------------------------------
+# Integers (design 9 "Integers", section 4). A slot holds a word, u32 here;
+# `signed` reads each slot that a step's role reads as two's complement of
+# slot_bits bits, so a product of two signed words stays well inside the
+# integers of the engine. A step whose result is exact (`checked`) writes
+# it only inside the signed range and faults with Overflow outside it; a
+# modular one (`wraps`) writes its result modulo 2^slot_bits. A step that
+# faults writes no slot (the rule after these keeps every slot).
+# ---------------------------------------------------------------------------
+
+relation word_bits(bits: integer, modulus: integer, half: integer).
+word_bits(bits: w, modulus: shl(1, w), half: shl(1, w - 1)) if
+  constant(name: :slot_bits, value: w).
+
+relation read_slot(proc: process, spent: integer, slot: integer).
+read_slot(proc: x, spent: sp, slot: a) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: r),
+  operand(name: r, reads: n), n > 0.
+read_slot(proc: x, spent: sp, slot: b) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, b: r),
+  operand(name: r, reads: n), n > 0.
+relation signed(proc: process, spent: integer, slot: integer, value: integer).
+signed(proc: x, spent: sp, slot: i, value: v) if
+  read_slot(proc: x, spent: sp, slot: i), slot(proc: x, spent: sp, slot: i, value: v),
+  word_bits(half: h), v < h.
+signed(proc: x, spent: sp, slot: i, value: v - m) if
+  read_slot(proc: x, spent: sp, slot: i), slot(proc: x, spent: sp, slot: i, value: v),
+  word_bits(modulus: m, half: h), v >= h.
+
+# A step whose A and B both name words it reads: each word read unsigned
+# (a_word, b_word; the rules call them u and y) and signed (a_signed,
+# b_signed; s and t).
+relation word_operands(proc: process, spent: integer, mnemonic: opcode, a: integer,
+                  a_word: integer, b_word: integer, a_signed: integer, b_signed: integer).
+word_operands(proc: x, spent: sp, mnemonic: name, a: a, a_word: u, b_word: y, a_signed: s, b_signed: t) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), opcode(mnemonic: name, b: :read),
+  slot(proc: x, spent: sp, slot: a, value: u), slot(proc: x, spent: sp, slot: b, value: y),
+  signed(proc: x, spent: sp, slot: a, value: s), signed(proc: x, spent: sp, slot: b, value: t).
+
+# Results taken modulo 2^slot_bits: the modular product; rem and mod, whose
+# magnitude is below the divisor's, so the minimum rem or mod -1 is 0; the
+# unsigned quotient and remainder. A zero divisor gives no result.
+relation wraps(proc: process, spent: integer, a: integer, value: integer).
+wraps(proc: x, spent: sp, a: a, value: s * t) if
+  word_operands(proc: x, spent: sp, mnemonic: "MUL", a: a, a_signed: s, b_signed: t).
+# rem: the remainder of the quotient rounded toward zero, with the sign of
+# the dividend, which Strata's mod gives.
+wraps(proc: x, spent: sp, a: a, value: s mod t) if
+  word_operands(proc: x, spent: sp, mnemonic: "REM", a: a, a_signed: s, b_signed: t), t != 0.
+# mod: the remainder with the sign of the divisor, which is rem when rem is
+# 0 or has the divisor's sign, and rem + t otherwise.
+wraps(proc: x, spent: sp, a: a, value: r) if
+  word_operands(proc: x, spent: sp, mnemonic: "MOD", a: a, a_signed: s, b_signed: t), t != 0,
+  r = s mod t, r * t >= 0.
+wraps(proc: x, spent: sp, a: a, value: r + t) if
+  word_operands(proc: x, spent: sp, mnemonic: "MOD", a: a, a_signed: s, b_signed: t), t != 0,
+  r = s mod t, r * t < 0.
+wraps(proc: x, spent: sp, a: a, value: u / y) if
+  word_operands(proc: x, spent: sp, mnemonic: "DIVU", a: a, a_word: u, b_word: y), y != 0.
+wraps(proc: x, spent: sp, a: a, value: u mod y) if
+  word_operands(proc: x, spent: sp, mnemonic: "REMU", a: a, a_word: u, b_word: y), y != 0.
+
+# Exact results that must lie in the signed range: the checked sum,
+# difference and product, quot (Strata's / rounds toward zero) and div,
+# rounded toward negative infinity: quot less 1 when the remainder is not 0
+# and its sign is not the divisor's. The minimum quot or div -1 is the
+# maximum plus 1, so Overflow.
+relation checked(proc: process, spent: integer, a: integer, value: integer).
+checked(proc: x, spent: sp, a: a, value: s + t) if
+  word_operands(proc: x, spent: sp, mnemonic: "ADDO", a: a, a_signed: s, b_signed: t).
+checked(proc: x, spent: sp, a: a, value: s - t) if
+  word_operands(proc: x, spent: sp, mnemonic: "SUBO", a: a, a_signed: s, b_signed: t).
+checked(proc: x, spent: sp, a: a, value: s * t) if
+  word_operands(proc: x, spent: sp, mnemonic: "MULO", a: a, a_signed: s, b_signed: t).
+checked(proc: x, spent: sp, a: a, value: s / t) if
+  word_operands(proc: x, spent: sp, mnemonic: "QUOT", a: a, a_signed: s, b_signed: t), t != 0.
+checked(proc: x, spent: sp, a: a, value: s / t) if
+  word_operands(proc: x, spent: sp, mnemonic: "DIV", a: a, a_signed: s, b_signed: t), t != 0,
+  r = s mod t, r * t >= 0.
+checked(proc: x, spent: sp, a: a, value: s / t - 1) if
+  word_operands(proc: x, spent: sp, mnemonic: "DIV", a: a, a_signed: s, b_signed: t), t != 0,
+  r = s mod t, r * t < 0.
+
+ex_write(proc: x, spent: sp, slot: a, value: (v mod m + m) mod m) if
+  wraps(proc: x, spent: sp, a: a, value: v), word_bits(modulus: m).
+ex_write(proc: x, spent: sp, slot: a, value: (v + m) mod m) if
+  checked(proc: x, spent: sp, a: a, value: v), word_bits(modulus: m, half: h),
+  v >= -h, v < h.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  checked(proc: x, spent: sp, value: v), word_bits(half: h), v < -h.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  checked(proc: x, spent: sp, value: v), word_bits(half: h), v >= h.
+# A zero divisor is DivideByZero whatever the dividend.
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "QUOT", b_word: 0).
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "REM", b_word: 0).
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "DIV", b_word: 0).
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "MOD", b_word: 0).
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "DIVU", b_word: 0).
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  word_operands(proc: x, spent: sp, mnemonic: "REMU", b_word: 0).
+# Each of these commits exactly when it has a result to write.
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "ADDO").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "SUBO").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "MULO").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "QUOT").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "REM").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "DIV").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "MOD").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "DIVU").
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "REMU").
+
+# Bitwise exclusive or; signed and unsigned less-than, 1 if it holds and
+# otherwise 0.
+ex_write(proc: x, spent: sp, slot: a, value: bxor(u, y)) if
+  word_operands(proc: x, spent: sp, mnemonic: "XOR", a: a, a_word: u, b_word: y).
+ex_write(proc: x, spent: sp, slot: a, value: 1) if
+  word_operands(proc: x, spent: sp, mnemonic: "LT", a: a, a_signed: s, b_signed: t), s < t.
+ex_write(proc: x, spent: sp, slot: a, value: 0) if
+  word_operands(proc: x, spent: sp, mnemonic: "LT", a: a, a_signed: s, b_signed: t), s >= t.
+ex_write(proc: x, spent: sp, slot: a, value: 1) if
+  word_operands(proc: x, spent: sp, mnemonic: "LTU", a: a, a_word: u, b_word: y), u < y.
+ex_write(proc: x, spent: sp, slot: a, value: 0) if
+  word_operands(proc: x, spent: sp, mnemonic: "LTU", a: a, a_word: u, b_word: y), u >= y.
+
+# Shifts by n: the immediate B, which admission keeps below the width, or
+# the u32 word B, of which a count at or above the width shifts as the width
+# does: every bit out, leaving 0, or copies of the sign bit for an
+# arithmetic shift (section 4). A left shift drops the bits above the word.
+ex_write(proc: x, spent: sp, slot: a, value: band(shl(u, n), m - 1)) if
+  ex(proc: x, spent: sp, mnemonic: "SHL", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u), word_bits(modulus: m).
+ex_write(proc: x, spent: sp, slot: a, value: band(shl(u, n), m - 1)) if
+  word_operands(proc: x, spent: sp, mnemonic: "SHLV", a: a, a_word: u, b_word: y),
+  word_bits(bits: w, modulus: m), n = min(y, w).
+ex_write(proc: x, spent: sp, slot: a, value: shr(u, n)) if
+  word_operands(proc: x, spent: sp, mnemonic: "SHRV", a: a, a_word: u, b_word: y),
+  word_bits(bits: w), n = min(y, w).
+# An arithmetic shift of a word whose sign bit is set fills the top n bits.
+relation sar(proc: process, spent: integer, a: integer, u: integer, n: integer).
+sar(proc: x, spent: sp, a: a, u: u, n: n) if
+  ex(proc: x, spent: sp, mnemonic: "SAR", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u).
+sar(proc: x, spent: sp, a: a, u: u, n: n) if
+  word_operands(proc: x, spent: sp, mnemonic: "SARV", a: a, a_word: u, b_word: y),
+  word_bits(bits: w), n = min(y, w).
+ex_write(proc: x, spent: sp, slot: a, value: shr(u, n)) if
+  sar(proc: x, spent: sp, a: a, u: u, n: n), word_bits(half: h), u < h.
+ex_write(proc: x, spent: sp, slot: a, value: bor(shr(u, n), m - shl(1, w - n))) if
+  sar(proc: x, spent: sp, a: a, u: u, n: n), word_bits(bits: w, modulus: m, half: h),
+  u >= h.
+
+# SEXT and ZEXT from n bits: the low n bits, extended by bit n - 1 or by
+# zeros.
+ex_write(proc: x, spent: sp, slot: a, value: l) if
+  ex(proc: x, spent: sp, mnemonic: "SEXT", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u), l = band(u, shl(1, n) - 1),
+  l < shl(1, n - 1).
+ex_write(proc: x, spent: sp, slot: a, value: l + m - shl(1, n)) if
+  ex(proc: x, spent: sp, mnemonic: "SEXT", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u), l = band(u, shl(1, n) - 1),
+  l >= shl(1, n - 1), word_bits(modulus: m).
+ex_write(proc: x, spent: sp, slot: a, value: band(u, shl(1, n) - 1)) if
+  ex(proc: x, spent: sp, mnemonic: "ZEXT", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u).
+
+# FITS and FITU to n bits write nothing. FITS commits when signed A equals
+# the sign extension of its low n bits: from -2^(n-1) to 2^(n-1) - 1, and
+# only 0 for n = 0. FITU commits when u32 A is below 2^n. Otherwise
+# Overflow.
+relation fit(proc: process, spent: integer, mnemonic: opcode, value: integer,
+             lo: integer, hi: integer).
+fit(proc: x, spent: sp, mnemonic: "FITS", value: s, lo: 0 - c, hi: max(c - 1, 0)) if
+  ex(proc: x, spent: sp, mnemonic: "FITS", a: a, b: n),
+  signed(proc: x, spent: sp, slot: a, value: s), c = shl(1, n) / 2.
+fit(proc: x, spent: sp, mnemonic: "FITU", value: u, lo: 0, hi: shl(1, n) - 1) if
+  ex(proc: x, spent: sp, mnemonic: "FITU", a: a, b: n),
+  slot(proc: x, spent: sp, slot: a, value: u).
+outcome(proc: x, spent: sp, effect: :commit) if
+  fit(proc: x, spent: sp, value: v, lo: lo, hi: hi), v >= lo, v <= hi.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  fit(proc: x, spent: sp, value: v, lo: lo), v < lo.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  fit(proc: x, spent: sp, value: v, hi: hi), v > hi.
+
+# LIH A,k: the high half of A becomes k and its low half stays.
+ex_write(proc: x, spent: sp, slot: a, value: shl(k, n) + band(u, shl(1, n) - 1)) if
+  ex(proc: x, spent: sp, mnemonic: "LIH", a: a, imm: k),
+  slot(proc: x, spent: sp, slot: a, value: u), unit_bits(bits: n).
 
 slot(proc: x, spent: sp + k, slot: i, value: w) if
   ex(proc: x, spent: sp, cost: k),

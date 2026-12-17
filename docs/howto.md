@@ -458,7 +458,13 @@ M0 in progress (repo + skeletons). Today:
   own commit; admission's `field_breach()` reads these and names no
   opcode; new instruction = row + meaning, no admission case; admission by
   function w/ refusals as rows, run of a process derived once, calls under
-  finite schedules; G1),
+  finite schedules; G1; integers: `signed` reads a slot signed, results
+  via `wraps` (mod 2^32) or `checked` (signed range, else Overflow); a
+  family's ranges in `family_range`; vector cases = one process per
+  function, a faulting function still ends in HALT (`runs_off_end`); a
+  program case joins `samples.rb` `PROGRAM_CASES` -> runtime admission +
+  process vectors + fuzz seeds (fuzz input's function table cap
+  `SMLM_FUZZ_MAX_TABLE` = 16 functions)),
   `image` (container), `layout` (datatype representation), `locality`
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
   `ownership` (requests, transfers, loans; state exploration), `sched`

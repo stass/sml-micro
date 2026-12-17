@@ -1,0 +1,161 @@
+# Design 9 "Integers": checked addition, subtraction and multiplication at
+# the edges of the signed range, the modular product, and signed and
+# unsigned less-than and exclusive or (function 8). Functions 1 to 7 each
+# end in one Overflow; test_isa.rb states every result.
+program(id: :checked, role: :test) {
+  function(id: 0, last_slot: 11) {
+    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
+    code(at: 1,  value: 0xFFFF).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x7FFF   r0 = 0x7FFFFFFF
+    code(at: 3,  value: 0x7FFF).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0xC610).  # LIH r1,0x8000   r1 = 0x80000000
+    code(at: 7,  value: 0x8000).
+    code(at: 8,  value: 0x0120).  # LI r2,0xFFFF
+    code(at: 9,  value: 0xFFFF).
+    code(at: 10, value: 0xC620).  # LIH r2,0xFFFF   r2 = -1
+    code(at: 11, value: 0xFFFF).
+    code(at: 12, value: 0x0230).  # MOV r3,r0
+    code(at: 13, value: 0x1131).  # ADDO r3,r1
+    code(at: 14, value: 0x0241).  # MOV r4,r1
+    code(at: 15, value: 0x1242).  # SUBO r4,r2
+    code(at: 16, value: 0x0250).  # MOV r5,r0
+    code(at: 17, value: 0x1255).  # SUBO r5,r5      A = B
+    code(at: 18, value: 0x0160).  # LI r6,0x0
+    code(at: 19, value: 0x0000).
+    code(at: 20, value: 0xC660).  # LIH r6,0x1      r6 = 0x10000
+    code(at: 21, value: 0x0001).
+    code(at: 22, value: 0x0170).  # LI r7,0x8000
+    code(at: 23, value: 0x8000).
+    code(at: 24, value: 0xC670).  # LIH r7,0xFFFF   r7 = -32768
+    code(at: 25, value: 0xFFFF).
+    code(at: 26, value: 0x0286).  # MOV r8,r6
+    code(at: 27, value: 0x1387).  # MULO r8,r7
+    code(at: 28, value: 0x0291).  # MOV r9,r1
+    code(at: 29, value: 0x1092).  # MUL r9,r2
+    code(at: 30, value: 0x02A6).  # MOV r10,r6
+    code(at: 31, value: 0x10A6).  # MUL r10,r6
+    code(at: 32, value: 0x02B2).  # MOV r11,r2
+    code(at: 33, value: 0x13B2).  # MULO r11,r2
+    code(at: 34, value: 0x0730).  # HALT r3
+  }
+  function(id: 1, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
+    code(at: 1,  value: 0xFFFF).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x7FFF   r0 = 0x7FFFFFFF
+    code(at: 3,  value: 0x7FFF).
+    code(at: 4,  value: 0x0110).  # LI r1,0x1       r1 = 1
+    code(at: 5,  value: 0x0001).
+    code(at: 6,  value: 0x1101).  # ADDO r0,r1      Overflow
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 2, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x1101).  # ADDO r0,r1      Overflow
+    code(at: 9,  value: 0x0700).  # HALT r0
+  }
+  function(id: 3, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x1       r1 = 1
+    code(at: 5,  value: 0x0001).
+    code(at: 6,  value: 0x1201).  # SUBO r0,r1      Overflow
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 4, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
+    code(at: 1,  value: 0xFFFF).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x7FFF   r0 = 0x7FFFFFFF
+    code(at: 3,  value: 0x7FFF).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x1201).  # SUBO r0,r1      Overflow
+    code(at: 9,  value: 0x0700).  # HALT r0
+  }
+  function(id: 5, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0       r0 = 0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0x0110).  # LI r1,0x0
+    code(at: 3,  value: 0x0000).
+    code(at: 4,  value: 0xC610).  # LIH r1,0x8000   r1 = 0x80000000
+    code(at: 5,  value: 0x8000).
+    code(at: 6,  value: 0x1201).  # SUBO r0,r1      Overflow
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 6, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x1      r0 = 0x10000
+    code(at: 3,  value: 0x0001).
+    code(at: 4,  value: 0x0110).  # LI r1,0x8000    r1 = 32768
+    code(at: 5,  value: 0x8000).
+    code(at: 6,  value: 0x1301).  # MULO r0,r1      Overflow
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 7, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x1301).  # MULO r0,r1      Overflow
+    code(at: 9,  value: 0x0700).  # HALT r0
+  }
+  function(id: 8, last_slot: 11) {
+    code(at: 0,  value: 0x0100).  # LI r0,0xFFFF
+    code(at: 1,  value: 0xFFFF).
+    code(at: 2,  value: 0xC600).  # LIH r0,0xFFFF   r0 = -1
+    code(at: 3,  value: 0xFFFF).
+    code(at: 4,  value: 0x0110).  # LI r1,0x1       r1 = 1
+    code(at: 5,  value: 0x0001).
+    code(at: 6,  value: 0x0220).  # MOV r2,r0
+    code(at: 7,  value: 0xC021).  # LT r2,r1
+    code(at: 8,  value: 0x0230).  # MOV r3,r0
+    code(at: 9,  value: 0xC131).  # LTU r3,r1
+    code(at: 10, value: 0x0241).  # MOV r4,r1
+    code(at: 11, value: 0xC040).  # LT r4,r0
+    code(at: 12, value: 0x0251).  # MOV r5,r1
+    code(at: 13, value: 0xC150).  # LTU r5,r0
+    code(at: 14, value: 0x0260).  # MOV r6,r0
+    code(at: 15, value: 0xC066).  # LT r6,r6        A = B
+    code(at: 16, value: 0x0270).  # MOV r7,r0
+    code(at: 17, value: 0x1A71).  # XOR r7,r1
+    code(at: 18, value: 0x0180).  # LI r8,0x0
+    code(at: 19, value: 0x0000).
+    code(at: 20, value: 0xC680).  # LIH r8,0x8000   r8 = 0x80000000
+    code(at: 21, value: 0x8000).
+    code(at: 22, value: 0x0190).  # LI r9,0xFFFF
+    code(at: 23, value: 0xFFFF).
+    code(at: 24, value: 0xC690).  # LIH r9,0x7FFF   r9 = 0x7FFFFFFF
+    code(at: 25, value: 0x7FFF).
+    code(at: 26, value: 0x02A8).  # MOV r10,r8
+    code(at: 27, value: 0xC0A9).  # LT r10,r9
+    code(at: 28, value: 0x02B9).  # MOV r11,r9
+    code(at: 29, value: 0xC1B8).  # LTU r11,r8
+    code(at: 30, value: 0x0720).  # HALT r2
+  }
+}
+process(id: :checked, prog: :checked, entry: 0, scratch: 0).
+process(id: :addo_max, prog: :checked, entry: 1, scratch: 0).
+process(id: :addo_min, prog: :checked, entry: 2, scratch: 0).
+process(id: :subo_min, prog: :checked, entry: 3, scratch: 0).
+process(id: :subo_max, prog: :checked, entry: 4, scratch: 0).
+process(id: :subo_negate_min, prog: :checked, entry: 5, scratch: 0).
+process(id: :mulo_max, prog: :checked, entry: 6, scratch: 0).
+process(id: :mulo_min, prog: :checked, entry: 7, scratch: 0).
+process(id: :compare, prog: :checked, entry: 8, scratch: 0).

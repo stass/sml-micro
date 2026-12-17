@@ -1,0 +1,118 @@
+# Design 9 "Integers": the signed minimum by -1, whose rem and mod are 0
+# and whose quot and div are Overflow, and a zero divisor under the
+# minimum, DivideByZero for each of the six divisions. A faulting step
+# leaves every slot as it was.
+program(id: :division_edges, role: :test) {
+  function(id: 0, last_slot: 5) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x0220).  # MOV r2,r0
+    code(at: 9,  value: 0x1521).  # REM r2,r1
+    code(at: 10, value: 0x0230).  # MOV r3,r0
+    code(at: 11, value: 0x1731).  # MOD r3,r1
+    code(at: 12, value: 0x0240).  # MOV r4,r0
+    code(at: 13, value: 0x1841).  # DIVU r4,r1
+    code(at: 14, value: 0x0250).  # MOV r5,r0
+    code(at: 15, value: 0x1951).  # REMU r5,r1
+    code(at: 16, value: 0x0720).  # HALT r2
+  }
+  function(id: 1, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x1401).  # QUOT r0,r1      Overflow
+    code(at: 9,  value: 0x0700).  # HALT r0
+  }
+  function(id: 2, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0xFFFF
+    code(at: 5,  value: 0xFFFF).
+    code(at: 6,  value: 0xC610).  # LIH r1,0xFFFF   r1 = -1
+    code(at: 7,  value: 0xFFFF).
+    code(at: 8,  value: 0x1601).  # DIV r0,r1       Overflow
+    code(at: 9,  value: 0x0700).  # HALT r0
+  }
+  function(id: 3, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1401).  # QUOT r0,r1      DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 4, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1501).  # REM r0,r1       DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 5, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1601).  # DIV r0,r1       DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 6, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1701).  # MOD r0,r1       DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 7, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1801).  # DIVU r0,r1      DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+  function(id: 8, last_slot: 1) {
+    code(at: 0,  value: 0x0100).  # LI r0,0x0
+    code(at: 1,  value: 0x0000).
+    code(at: 2,  value: 0xC600).  # LIH r0,0x8000   r0 = 0x80000000
+    code(at: 3,  value: 0x8000).
+    code(at: 4,  value: 0x0110).  # LI r1,0x0       r1 = 0
+    code(at: 5,  value: 0x0000).
+    code(at: 6,  value: 0x1901).  # REMU r0,r1      DivideByZero
+    code(at: 7,  value: 0x0700).  # HALT r0
+  }
+}
+process(id: :min_by_minus_one, prog: :division_edges, entry: 0, scratch: 0).
+process(id: :quot_min, prog: :division_edges, entry: 1, scratch: 0).
+process(id: :div_min, prog: :division_edges, entry: 2, scratch: 0).
+process(id: :quot_zero, prog: :division_edges, entry: 3, scratch: 0).
+process(id: :rem_zero, prog: :division_edges, entry: 4, scratch: 0).
+process(id: :div_zero, prog: :division_edges, entry: 5, scratch: 0).
+process(id: :mod_zero, prog: :division_edges, entry: 6, scratch: 0).
+process(id: :divu_zero, prog: :division_edges, entry: 7, scratch: 0).
+process(id: :remu_zero, prog: :division_edges, entry: 8, scratch: 0).

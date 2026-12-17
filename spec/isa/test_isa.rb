@@ -113,7 +113,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal (0..15).to_a, m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x1F, *0xC0..0xC6], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
@@ -121,9 +121,12 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal [:table], m.rows(:opcode).map(&:pricing).uniq
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal 8, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
+    assert_equal [*0x10..0x1F, *0xC0..0xC6], m.rows(:family_of, family: :integers).map(&:number).sort
+    assert_equal [[0x10, 0x1F], [0xC0, 0xDF]],
+                 m.rows(:family_range, family: :integers).map { [_1.lo, _1.hi] }.sort
   end
 
   def test_word_fields
@@ -143,7 +146,17 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ENTER GET8 LEAVE], m.rows(:opcode, faults: 1).map(&:mnemonic).sort
+    assert_equal %w[ADDO DIV DIVU ENTER FITS FITU GET8 LEAVE MOD MULO QUOT REM REMU SUBO],
+                 m.rows(:opcode, faults: 1).map(&:mnemonic).sort
+    # Every immediate and its range: shift counts below the width, extensions
+    # from 1 to 31 bits, fits to 0 to 31 bits.
+    assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
+                   "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31] },
+                 m.rows(:opcode, b: :immediate).to_h { [_1.mnemonic, [_1.low, _1.high]] })
+    # A fit reads A and writes nothing.
+    assert_equal [[:read, :immediate]] * 2, %w[FITS FITU].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.a, _1.b] }
+    lih = m.fetch(:opcode, mnemonic: "LIH")
+    assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
   end
 
   # Only JMP and HALT cannot fall through; only HALT and YIELD end a call.
@@ -175,7 +188,7 @@ class TestIsa < Minitest::Test
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
                   [:test_only_in_app, 1], [:branch_target_not_start, 2], [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
-    assert_equal %i[bounds region_limit], m.rows(:fault).map(&:name).sort
+    assert_equal %i[bounds divide_by_zero overflow region_limit], m.rows(:fault).map(&:name).sort
     assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0 }, m.rows(:result).to_h { [_1.name, _1.ready] })
     assert_equal({ ready: 1, halted: 0, faulted: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
   end
@@ -204,11 +217,11 @@ class TestIsa < Minitest::Test
   end
 
   def test_cost_17
-    assert_equal [[:violation, :cost_above_maxstep, { n: 16, c: 17, m: 16 }]], findings(db("cost_17"))
+    assert_equal [[:violation, :cost_above_maxstep, { n: 0x21, c: 17, m: 16 }]], findings(db("cost_17"))
   end
 
   def test_cost_0
-    assert_equal [[:violation, :cost_below_one, { n: 17, c: 0 }]], findings(db("cost_0"))
+    assert_equal [[:violation, :cost_below_one, { n: 0x20, c: 0 }]], findings(db("cost_0"))
   end
 
   def test_opcode_outside_ranges
@@ -221,6 +234,15 @@ class TestIsa < Minitest::Test
                  findings(db("opcode_wide")).sort_by(&:to_s)
   end
 
+  # A fit to 32 bits would always pass, but its row would let C shift a
+  # word by 32.
+  def test_immediate_reaches_width
+    rules = patched("\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31" =>
+                    "\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 32")
+    assert_equal [[:violation, :immediate_reaches_width, { n: 0xC5, r: :immediate, hi: 32, w: 32 }]],
+                 findings(db(rules: rules))
+  end
+
   def test_halt_must_be_test_only
     rules = patched('intake: 0, collection_point: 0, test_only: 1' =>
                     'intake: 0, collection_point: 0, test_only: 0')
@@ -230,7 +252,7 @@ class TestIsa < Minitest::Test
   def test_families_overlap
     rules = patched("lo: 0x20, hi: 0x2F" => "lo: 0x1F, hi: 0x2F")
     assert_equal [[:violation, :families_overlap,
-                   { a: :arithmetic, l1: 0x10, h1: 0x1F, b: :calls, l2: 0x1F, h2: 0x2F }]],
+                   { a: :integers, l1: 0x10, h1: 0x1F, b: :calls, l2: 0x1F, h2: 0x2F }]],
                  findings(db(rules: rules))
   end
 
@@ -243,7 +265,7 @@ class TestIsa < Minitest::Test
   end
 
   def test_test_only_outside_70_7f
-    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0x10, m: "X10" }]],
+    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0xC7, m: "XC7" }]],
                  findings(db("test_only_misplaced"))
   end
 
@@ -292,6 +314,20 @@ class TestIsa < Minitest::Test
     assert_equal 22, bytes.size
     assert_equal [0x00, 0x01, 0x03, 0x00, 0x10, 0x01], bytes.first(6)
     assert_equal [0x00, 0x05, 0xFC, 0xFF, 0x10, 0x07], bytes.last(6)
+  end
+
+  # Byte fixture of the integers: LI r0,1; LIH r0,0x8000; MOV r1,r0;
+  # SHL r1,0; MOV r2,r0; SHL r2,31 with its prefix, as the first bytes of
+  # the shifts program, and the decoder's reading of them.
+  def test_integer_bytes
+    m = model("shifts")
+    assert_equal [0x00, 0x01, 0x01, 0x00, 0x00, 0xC6, 0x00, 0x80, 0x10, 0x02, 0x10, 0x1B,
+                  0x20, 0x02, 0x01, 0xFF, 0x2F, 0x1B],
+                 m.rows(:code_byte, prog: :shifts).sort_by(&:offset).map(&:value).first(18)
+    assert_equal [[0, "LI", 0, 0, 1, 2], [2, "LIH", 0, 0, 0x8000, 2], [4, "MOV", 1, 0, 0, 1],
+                  [5, "SHL", 1, 0, 0, 1], [6, "MOV", 2, 0, 0, 1], [7, "SHL", 2, 31, 0, 2]],
+                 m.rows(:instr, prog: :shifts).select { _1.pc < 9 }.sort_by(&:pc)
+                  .map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
   end
 
   # A prefix and its word are one instruction that starts at the prefix.
@@ -395,6 +431,126 @@ class TestIsa < Minitest::Test
     assert_equal [[1, 0x8000], [1, 0]], [3, 4].map { slots(m, :immediates, _1) }
     assert_equal [5, 6, :halted], ending(m, :immediates)
     assert_equal 1, m.fetch(:halt_value, proc: :immediates).value
+  end
+
+  # ---- design 9 "Integers": vectors ----------------------------------------
+  # Each expected result is written here from section 4's definitions, as
+  # an integer of either sign; a slot holds its u32 word.
+
+  def words(*values) = values.map { _1 & 0xFFFF_FFFF }
+  def last_slots(m, proc) = slots(m, proc, ending(m, proc)[0])
+
+  # A process that ends in one fault: the fault, and the slots as they were
+  # before the faulting step.
+  def assert_faults(m, proc, fault, slots_before)
+    spent, = ending(m, proc)
+    assert_equal :faulted, ending(m, proc)[2], proc
+    assert_equal fault, m.fetch(:fault_name, proc: proc).fault, proc
+    assert_equal words(*slots_before), slots(m, proc, spent), proc
+  end
+
+  MIN = -0x8000_0000
+  MAX = 0x7FFF_FFFF
+
+  # 7 op 2, -7 op 2, 7 op -2, -7 op -2: quot rounds toward zero and rem has
+  # the dividend's sign; div rounds toward negative infinity and mod has the
+  # divisor's sign; DIVU and REMU read both words unsigned.
+  def test_divisions
+    m = model("division")
+    { quot: [3, -3, -3, 3], rem: [1, -1, 1, -1], div: [3, -4, -4, 3], mod: [1, 1, -1, -1],
+      divu: [3, 0x7FFF_FFFC, 0, 0], remu: [1, 1, 7, 0xFFFF_FFF9] }.each do |proc, results|
+      assert_equal :halted, ending(m, proc)[2], proc
+      assert_equal words(7, -7, 2, -2, *results), last_slots(m, proc), proc
+    end
+  end
+
+  # The minimum by -1: rem and mod 0, the unsigned quotient 0 and remainder
+  # 2^31; quot and div Overflow. A zero divisor is DivideByZero for each
+  # division, the minimum dividend included.
+  def test_division_edges
+    m = model("division_edges")
+    assert_equal words(MIN, -1, 0, 0, 0, MIN), last_slots(m, :min_by_minus_one)
+    %i[quot_min div_min].each { assert_faults(m, _1, :overflow, [MIN, -1]) }
+    %i[quot rem div mod divu remu].each { assert_faults(m, :"#{_1}_zero", :divide_by_zero, [MIN, 0]) }
+  end
+
+  # Checked sums, differences and products at the edges of the signed range
+  # commit inside it and fault outside it; the modular product wraps.
+  def test_checked_arithmetic
+    m = model("checked")
+    assert_equal words(MAX, MIN, -1, MAX + MIN, MIN + 1, 0, 0x10000, -0x8000, MIN, MIN, 0, 1),
+                 last_slots(m, :checked)
+    { addo_max: [MAX, 1], addo_min: [MIN, -1], subo_min: [MIN, 1], subo_max: [MAX, -1],
+      subo_negate_min: [0, MIN], mulo_max: [0x10000, 0x8000], mulo_min: [MIN, -1] }.each do |proc, before|
+      assert_faults(m, proc, :overflow, before)
+    end
+  end
+
+  def test_comparisons
+    m = model("checked")
+    # -1 < 1 signed but not unsigned, and the other way round; -1 < -1 is
+    # false; -1 xor 1; the minimum is below the maximum signed, above it
+    # unsigned.
+    assert_equal words(-1, 1, 1, 0, 0, 1, 0, -2, MIN, MAX, 1, 1), last_slots(m, :compare)
+  end
+
+  # 0x80000001 shifted by 0, 1 and 31 (and 0x40000000 arithmetically by 30);
+  # by a count in a slot of 0, 31, 32
+  # and 2^32 - 1, which give 0 or the sign fill at and past the width; the
+  # maximum by 32.
+  def test_shifts
+    m = model("shifts")
+    v = 0x8000_0001
+    assert_equal words(v, v, 0x8000_0000, 1, -1, v, 0xC000_0000, 1), last_slots(m, :shift_imm)
+    counts = [v, 0, 31, 32, -1, MAX]
+    { shlv: [v, 0x8000_0000, 0, 0, 0], shrv: [v, 1, 0, 0, 0], sarv: [v, -1, -1, -1, 0] }.each do |proc, results|
+      assert_equal words(*counts, *results), last_slots(m, proc), proc
+    end
+    # A narrow right shift reads the extension that matches it: the u8 0x80
+    # arithmetically by one is 0xC0, the i8 -128 logically by one is 64.
+    assert_equal [0xC0, 64], last_slots(m, :narrow_shift)
+  end
+
+  # Extensions at both edges of w bits; LIH keeps the low half (7fc00042).
+  def test_extensions
+    m = model("widths")
+    assert_equal words(0x7F, -0x80, -0x4000_0000, 0x3FFF_FFFF, -1, 0, 0xFF, MAX, 1, 0x7FC0_0042),
+                 last_slots(m, :extend)
+  end
+
+  # Fits that pass write nothing; each that fails is Overflow. The u32
+  # 2^32 - 1 passes the signed fit to 8 bits as -1, which is why u32 to i8
+  # is the unsigned fit to 7 bits, and that one fails.
+  def test_fits
+    m = model("widths")
+    assert_equal words(127, -128, 0, 255, 0x3FFF_FFFF, -0x4000_0000, MAX, -1), last_slots(m, :fit)
+    { fits_8_128: 128, fits_8_minus_129: -129, fits_0_minus_1: -1, fits_31_top: 0x4000_0000,
+      fitu_8_256: 256, fitu_0_1: 1, fitu_7_u32_max: -1, fitu_31_minus_1: -1 }.each do |proc, value|
+      assert_faults(m, proc, :overflow, [value])
+    end
+  end
+
+  # Design 9 "Operands and prices": the top of every immediate's range is
+  # admitted (the cases above), and one step above it, or SEXT and ZEXT from
+  # 0 bits, is refused by immediate_out_of_range alone. A PC counts from the
+  # start of the code section, and function 0 of widths is 45 units.
+  def test_immediates_of_the_integers
+    { shifts_shl_32: [:shifts, 0, 7], shifts_sar_32: [:shifts, 0, 13], widths_sext_32: [:widths, 0, 10],
+      widths_zext_32: [:widths, 0, 33], widths_fits_32: [:widths, 1, 45 + 17], widths_fitu_32: [:widths, 1, 45 + 29],
+      widths_sext_0: [:widths, 0, 2], widths_zext_0: [:widths, 0, 28] }.each do |name, (prog, fn, pc)|
+      assert_refused(sample(name), prog, [[fn, 1, pc, :immediate_out_of_range]], [fn, pc, :immediate_out_of_range])
+    end
+  end
+
+  # Seeded failures the vectors must catch. div computed as quot: -7 div 2
+  # gives -3 where -4 is expected. A checked result written without its
+  # range test: the minimum quot -1 both writes and faults, two outcomes of
+  # one step and two points after it.
+  def test_integer_variants
+    rules = patched("value: s / t - 1) if" => "value: s / t) if")
+    assert_equal words(-3, -3), slots(m = db("division", rules:).check!, :div, ending(m, :div)[0])[5, 2]
+    rules = patched("  v >= -h, v < h.\n" => "  v >= -h.\n")
+    assert_equal [[:duplicate, :outcome], [:duplicate, :point]], kinds(db("division_edges", rules:))
   end
 
   # The prefixed ADD names slot 36 and the frame ends at 35.

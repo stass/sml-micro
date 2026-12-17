@@ -86,7 +86,17 @@ let wide_programs () =
     ~name:"the finite-run programs"
     ~text:"ENTER 64\nLEAVE\nLI r0,7\nYIELD\nJMP +0\n"
     ~units:
-      [ 0x0900; 0x0040; 0x0A00; 0x0100; 0x0007; 0x0800; 0x0600; 0x0000 ]
+      [ 0x0900; 0x0040; 0x0A00; 0x0100; 0x0007; 0x0800; 0x0600; 0x0000 ];
+  (* Rows of the integers in spec/isa's cases: immediates in B (31 with a
+     prefix), the load of a high half, slot operands in both fields. *)
+  check_program
+    ~name:"integers"
+    ~text:
+      "LI r0,128\nSEXT r0,8\nSAR r0,1\nZEXT r0,8\nLI r1,65408\nLIH r1,65535\n\
+       SHL r2,31\nDIV r3,r4\nSARV r5,r6\nFITS r7,0\nHALT r0\n"
+    ~units:
+      [ 0x0100; 0x0080; 0xC208; 0x1C01; 0xC308; 0x0110; 0xFF80; 0xC610;
+        0xFFFF; 0xFF01; 0x1B2F; 0x1634; 0x1F56; 0xC470; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =
@@ -221,7 +231,7 @@ let decoder_refusals () =
     ~units:[ 0x0310; 0x0700 ];
   refused ~units:[ 0xFF11 ] ~reason:Truncated_instruction ~pc:0;
   refused ~units:[ 0xFF11; 0xFF11; 0x0700 ] ~reason:Undefined_opcode ~pc:0;
-  refused ~units:[ 0x1000 ] ~reason:Undefined_opcode ~pc:0;
+  refused ~units:[ 0x2000 ] ~reason:Undefined_opcode ~pc:0;
   refused ~units:[ 0x0100 ] ~reason:Truncated_instruction ~pc:0;
   refused ~units:[ 0x0000; 0x0100 ] ~reason:Truncated_instruction ~pc:1;
   (* Two rules at one PC: the lower rank is reported. *)

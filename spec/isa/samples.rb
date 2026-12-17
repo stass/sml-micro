@@ -17,8 +17,8 @@ module IsaSamples
   # The case files that state programs. The other cases add rows to the
   # opcode table.
   PROGRAM_CASES = %w[
-    alu enter_first get8 golden jump_forward_after_jmp leave_unopened
-    immediates refusals region_marks_full regions two wide_frame wide_ok yield zero_view
+    alu checked division division_edges enter_first get8 golden jump_forward_after_jmp leave_unopened
+    immediates refusals region_marks_full regions shifts two wide_frame wide_ok widths yield zero_view
   ].freeze
 
   # A refused program by name: [case file, program, steps]. A step gives a
@@ -40,13 +40,25 @@ module IsaSamples
     golden_last_slot_1: ["golden", :golden, [[:reslot, 1]]],
     # The two bytes of unit 0 swapped: 0100 read as 0001, a NOP whose B is 1.
     golden_unit_0_swapped: ["golden", :golden, [[:recode, 0, 0x0001]]],
-    # 0x10 is in the arithmetic range but not in the table (in place of NOP).
-    alu_undefined: ["alu", :alu, [[:recode, 11, 0x1000]]],
+    # 0x20 is in the range of the calls but not in the table (in place of
+    # NOP).
+    alu_undefined: ["alu", :alu, [[:recode, 11, 0x2000]]],
     # NOP uses neither field: B = 1, then A = 1.
     alu_nop_b: ["alu", :alu, [[:recode, 11, 0x0001]]],
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
     # SHR r1,32 in place of SHR r1,31: the prefix's B nibble 2.
     immediates_shr_32: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E10]]],
+# Design 9 "Operands and prices": each immediate one above the top of its
+# range (31 becomes 32: the prefix nibble 2 and the field 0), and SEXT and
+# ZEXT from 0 bits, below the bottom of theirs.
+shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
+shifts_sar_32: ["shifts", :shifts, [[:recode, 13, 0xFF02], [:recode, 14, 0x1C40]]],
+widths_sext_32: ["widths", :widths, [[:recode, 10, 0xFF02], [:recode, 11, 0xC220]]],
+widths_zext_32: ["widths", :widths, [[:recode, 33, 0xFF02], [:recode, 34, 0xC370]]],
+widths_fits_32: ["widths", :widths, [[:recode, 17, 0xFF02, 1], [:recode, 18, 0xC440, 1]]],
+widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
+widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
+widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.
