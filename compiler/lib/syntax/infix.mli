@@ -1,0 +1,36 @@
+(** The infix operators of SMLMicro.
+
+    The language has no fixity declarations (design 4), so the infix
+    identifiers are the fixed set of SML's initial basis, with SML's
+    precedences (those live in the grammar, parser.mly). *)
+
+type t =
+  | Times  (** [*], precedence 7 *)
+  | Divide  (** [/], 7 *)
+  | Div  (** [div], 7 *)
+  | Mod  (** [mod], 7 *)
+  | Plus  (** [+], 6 *)
+  | Minus  (** [-], 6 *)
+  | Concat  (** [^], 6 *)
+  | Cons  (** [::], 5, right *)
+  | Append  (** [@], 5, right *)
+  | Equal  (** [=], 4 *)
+  | Not_equal  (** [<>], 4 *)
+  | Less  (** [<], 4 *)
+  | Greater  (** [>], 4 *)
+  | Less_equal  (** [<=], 4 *)
+  | Greater_equal  (** [>=], 4 *)
+  | Assign  (** [:=], 3 *)
+  | Compose  (** [o], 3 *)
+  | Before  (** [before], 0 *)
+
+(** [spelling operator] is the identifier the operator is written as, and
+    the name it binds: [op +] is the identifier [+]. *)
+val spelling : t -> string
+
+(** [of_spelling name] is the operator an unqualified identifier spelled
+    [name] stands for, if it is one. *)
+val of_spelling : string -> t option
+
+(** Every operator, in the order of the type. *)
+val all : t list

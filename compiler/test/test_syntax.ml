@@ -1,0 +1,313 @@
+(* Tests of the syntax library: what the grammar makes of each construct
+   (observed through Pretty, which parenthesizes every infix operand), the
+   spans of nodes, the round trip of the corpus and of generated trees
+   through Pretty and Parse, and the exact diagnostic of every refusal and
+   problem, including the bounds on size and nesting. *)
+
+let parse_exn text =
+  match Parse.program text with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+let printed text = Pretty.program (parse_exn text)
+
+(* Each source and the text Pretty writes for its tree. *)
+let structure_cases =
+  [ ("val x = 1 + 2 * 3", "val x = 1 + (2 * 3)\n");
+    ("val x = 1 - 2 - 3", "val x = (1 - 2) - 3\n");
+    ("val x = a :: b :: c @ d", "val x = a :: (b :: (c @ d))\n");
+    ("val x = a = b andalso c", "val x = a = b andalso c\n");
+    ("val x = a andalso b orelse c", "val x = (a andalso b) orelse c\n");
+    ("val x = a orelse b andalso c", "val x = a orelse (b andalso c)\n");
+    ("val x = f x y + g z", "val x = f x y + g z\n");
+    ("val x = f o g before h := 1", "val x = (f o g) before (h := 1)\n");
+    ("val x = a < b div c", "val x = a < (b div c)\n");
+    ("val x = a ^ b ^ c", "val x = (a ^ b) ^ c\n");
+    ("val x = a + b : int", "val x = a + b : int\n");
+    ("val x = a andalso b : bool", "val x = a andalso (b : bool)\n");
+    ( "val x = if a then b else c andalso d",
+      "val x = if a then b else c andalso d\n" );
+    ( "val x = (if a then b else c) andalso d",
+      "val x = (if a then b else c) andalso d\n" );
+    ( "val x = case a of A => case b of B => 1 | C => 2",
+      "val x = case a of A => case b of B => 1 | C => 2\n" );
+    ( "val x = case a of A => (case b of B => 1) | C => 2",
+      "val x = case a of A => (case b of B => 1) | C => 2\n" );
+    ("val x = fn x => x : int", "val x = fn x => x : int\n");
+    ("val x = op + (1, op div)", "val x = op + (1, op div)\n");
+    ("val x = Int.+ (1, List.::)", "val x = Int.+ (1, List.::)\n");
+    ("val x = ((1))", "val x = 1\n");
+    ("val x = ()", "val x = ()\n");
+    ("val x = {}", "val x = {}\n");
+    ("val x = (a; b; c)", "val x = (a; b; c)\n");
+    ("val x = let in a; b end", "val x = let in a; b end\n");
+    ("val x = let in (a; b) end", "val x = let in a; b end\n");
+    ("val x = #1 p + #lab q", "val x = #1 p + #lab q\n");
+    ("val x = ~1 + 0x1F + ~0x10 + 007", "val x = ((~1 + 31) + ~16) + 7\n");
+    ("val x = 0w10 + 0wx10", "val x = 0w10 + 0w16\n");
+    ("val x = 18446744073709551615", "val x = 18446744073709551615\n");
+    ("val x = 6.02E~23", "val x = 6.02E~23\n");
+    ( {|val s = "a\tb\"\\\065\^@\u00e9\240\159\152\128"|},
+      {|val s = "a\009b\"\\A\000\195\169\240\159\152\128"|} ^ "\n" );
+    ("val s = \"gap\\  \n  \\ped\"", "val s = \"gapped\"\n");
+    ("val c = #\"\\u00e9\"", "val c = #\"\\195\\169\"\n");
+    ("val x : t as p = e", "val (x as p) : t = e\n");
+    ("val x as p : t = e", "val x as p : t = e\n");
+    ("val SOME x :: xs = e", "val SOME x :: xs = e\n");
+    ( "val {a, b : int, c as SOME _, d : t as _, ...} = e",
+      "val {a = a, b = b : int, c = c as SOME _, d = (d as _) : t, ...} = e\n"
+    );
+    ("val {...} = e", "val {...} = e\n");
+    ("val *! = ( *! )", "val *! = *!\n");
+    ("val x = ( *!, 1)", "val x = ( *!, 1)\n");
+    ( "fun f 0 = 1 | f n = n * f (n - 1)",
+      "fun f 0 = 1 | f n = n * f (n - 1)\n" );
+    ( "fun f x = (case x of A => 1) | f y = 2",
+      "fun f x = (case x of A => 1) | f y = 2\n" );
+    ("fun op + (a, b) = a", "fun op + (a, b) = a\n");
+    ("fun 'a f (x : 'a) : 'a = x", "fun 'a f (x : 'a) : 'a = x\n");
+    ("val ('a, 'b) rec f = fn x => x", "val ('a, 'b) rec f = fn x => x\n");
+    ( "type ('a, 'b) t = 'a -> 'b -> 'a * 'b * int list list",
+      "type ('a, 'b) t = 'a -> 'b -> 'a * 'b * int list list\n" );
+    ( "type t = (int -> int) -> (int * int) list",
+      "type t = (int -> int) -> (int * int) list\n" );
+    ( "type t = (int, bool) either U32.t",
+      "type t = (int, bool) either U32.t\n" );
+    ("type r = {a : int, 1 : u8}", "type r = {a : int, 1 : u8}\n");
+    ( "datatype t = A | B of int * t and u = C withtype v = t",
+      "datatype t = A | B of int * t and u = C withtype v = t\n" );
+    ( "local val x = 1 in val y = x end; val z = 2",
+      "local val x = 1 in val y = x end\nval z = 2\n" ) ]
+
+let structure_test (source, expected) =
+  Alcotest.test_case source `Quick (fun () ->
+      Alcotest.(check string) source expected (printed source))
+
+(* Spans *)
+
+let span_text ({ start; stop } : Span.t) =
+  Printf.sprintf "%d:%d-%d:%d" start.line start.column stop.line stop.column
+
+let only_val_binding (d : Ast.dec) =
+  match d.desc with
+  | Val { bindings = [ binding ]; tyvars = _; recursive = _ } -> binding
+  | Val _ | Fun _ | Type _ | Datatype _ | Local _ ->
+      Alcotest.fail "not one val binding"
+
+let check_span name expected (span : Span.t) =
+  Alcotest.(check string) name expected (span_text span)
+
+let spans_test () =
+  let source = "val x =\n  f (y, 2)\nfun g z = z" in
+  match parse_exn source with
+  | [ first; second ] ->
+      let binding = only_val_binding first in
+      check_span "first dec" "1:1-2:11" first.span;
+      check_span "pattern" "1:5-1:6" binding.pattern.span;
+      check_span "definition" "2:3-2:11" binding.definition.span;
+      check_span "second dec" "3:1-3:12" second.span
+  | _ -> Alcotest.fail "not two declarations"
+
+(* Round trips *)
+
+let round_trips program =
+  match Parse.program (Pretty.program program) with
+  | Ok reparsed -> Strip.program reparsed = Strip.program program
+  | Error _ -> false
+
+let corpus_test text () =
+  let program = parse_exn text in
+  Alcotest.(check bool) "round trip" true (round_trips program);
+  let once = Pretty.program program in
+  Alcotest.(check string) "printing is stable" once (printed once)
+
+let generated_round_trip =
+  QCheck2.Test.make
+    ~name:"a generated tree prints as text that parses back to it"
+    ~count:3_000
+    ~print:Pretty.program
+    Ast_gen.program
+    round_trips
+
+(* Refusals and problems *)
+
+let error_cases =
+  [ ( "val x = raise Fail",
+      "line 1, column 9: SMLMicro has no exceptions: return an `option` or \
+       a `result` for an expected failure; any other failure is a fault" );
+    ("exception E", "line 1, column 1: SMLMicro has no exceptions: return an \
+                     `option` or a `result` for an expected failure; any \
+                     other failure is a fault");
+    ( "val x = f y handle _ => 0",
+      "line 1, column 13: SMLMicro has no exceptions: return an `option` or \
+       a `result` for an expected failure; any other failure is a fault" );
+    ( "abstype t = A with end",
+      "line 1, column 1: SMLMicro has no `abstype`: declare the type in a \
+       structure with an opaque signature (`:>`)" );
+    ( "infixr 5 ++",
+      "line 1, column 1: SMLMicro 0.1 has no fixity declarations: apply the \
+       function in prefix form" );
+    ( "val with = 1",
+      "line 1, column 5: SMLMicro has no `abstype`: declare the type in a \
+       structure with an opaque signature (`:>`)" );
+    ( "functor F (X : S) = X",
+      "line 1, column 1: SMLMicro 0.1 has no functors or sharing \
+       constraints: write a structure for each use" );
+    ( "fun f (x : ''a) = x",
+      "line 1, column 12: SMLMicro has no equality types: use a type \
+       variable such as `'a` and pass the comparison as a function" );
+    ( "val v = #[1, 2]",
+      "line 1, column 9: `#[` is not SMLMicro 0.1 syntax: write `vector \
+       [e1, ..., en]`" );
+    ( "structure S = struct end",
+      "line 1, column 1: this compiler does not read structures and \
+       signatures" );
+    ( "val y = x << 2",
+      "line 1, column 11: `<<` and `>>` delimit bit syntax, which this \
+       compiler does not read; shifts are named functions" );
+    ( "val y = x <<= 2",
+      "line 1, column 11: `<<` and `>>` delimit bit syntax, which this \
+       compiler does not read; shifts are named functions" );
+    ( "val x\xc3\xa9 = 1",
+      "line 1, column 6: a character that starts no token" );
+    ("val x = a . b", "line 1, column 11: a character that starts no token");
+    ( "val x = 1 (* (* *) never",
+      "line 1, column 11: a comment that is not closed" );
+    ( "val s = \"abc\nval t = 1",
+      "line 1, column 9: a string that does not end on its line" );
+    ( "val s = \"a\\qb\"",
+      "line 1, column 11: an escape that SML does not define" );
+    ( "val s = \"\\uD800\"",
+      "line 1, column 10: an escape that SML does not define" );
+    ( "val s = \"\\256\"",
+      "line 1, column 10: an escape that SML does not define" );
+    ( "val s = \"a\tb\"",
+      "line 1, column 11: a control character in a literal: write it as an \
+       escape, such as `\\t`" );
+    ( "val s = \"\\255\"",
+      "line 1, column 9: the escapes of this literal spell no UTF-8 text" );
+    ( "val c = #\"ab\"",
+      "line 1, column 9: a character literal must hold exactly one character" );
+    ( "val n = 18446744073709551616",
+      "line 1, column 9: an integer literal above 2^64 - 1, the largest of \
+       any integer type" );
+    ( "val n = 0wx10000000000000000",
+      "line 1, column 9: an integer literal above 2^64 - 1, the largest of \
+       any integer type" );
+    ( "val x =",
+      "line 1, column 8: syntax error: the end of the text is not expected \
+       here" );
+    ( "val x = if a then b\nval y = 1",
+      "line 2, column 1: syntax error: `val` is not expected here" );
+    ("fun f = 1", "line 1, column 7: syntax error: `=` is not expected here");
+    ( "val (x, y = 1",
+      "line 1, column 11: syntax error: `=` is not expected here" );
+    ( "fun f x = case x of A => 1 | f y = 2",
+      "line 1, column 34: syntax error: `=` is not expected here" );
+    ( "@noheap fun f x = x",
+      "line 1, column 1: syntax error: `@` is not expected here" );
+    ( "val x = 1 + + 2",
+      "line 1, column 13: syntax error: `+` is not expected here" );
+    ( "val x = 1\n(* \xff *)",
+      "line 2, column 4: a byte that is not UTF-8 text" ) ]
+
+let expect_error source expected () =
+  match Parse.program source with
+  | Ok _ -> Alcotest.fail "accepted"
+  | Error error ->
+      Alcotest.(check string) "diagnostic" expected (Parse.describe error)
+
+let error_test (source, expected) =
+  Alcotest.test_case
+    (String.escaped source)
+    `Quick
+    (expect_error source expected)
+
+let too_large () =
+  expect_error
+    (String.make (Parse.max_source_bytes + 1) ' ')
+    "line 1, column 1: a source larger than 1048576 bytes"
+    ()
+
+(* A chain of 1100 additions nests 1100 deep on its left; the node at depth
+   1001 starts at the first operand. *)
+let too_deep_chain () =
+  let operands = List.init 1100 (fun _ -> "1") in
+  expect_error
+    ("val x = " ^ String.concat " + " operands)
+    "line 1, column 9: nested more than 1000 deep"
+    ()
+
+(* Two hundred thousand nested lists: refused without exhausting the native
+   stack, since parsing and the nesting check do not recurse on it. *)
+let too_deep_lists () =
+  let depth = 200_000 in
+  let source =
+    "val x = " ^ String.make depth '[' ^ String.make depth ']'
+  in
+  expect_error source "line 1, column 1008: nested more than 1000 deep" ()
+
+(* A type 1100 deep, `int list list ...`, in each place of the tree where
+   one stands, and lets nested 600 deep, each two levels (the declaration
+   and its expression): each is refused, so the walk enters every child
+   and counts every level. *)
+let deep_type = "int" ^ String.concat "" (List.init 1100 (fun _ -> " list"))
+
+let deep_lets =
+  String.concat "" (List.init 600 (fun _ -> "let val x = "))
+  ^ "1"
+  ^ String.concat "" (List.init 600 (fun _ -> " in x end"))
+
+let too_deep_places =
+  [ "datatype t = A of " ^ deep_type;
+    "datatype t = A withtype u = " ^ deep_type;
+    "type t = " ^ deep_type;
+    "fun f x : " ^ deep_type ^ " = x";
+    "fun f (x : " ^ deep_type ^ ") = x";
+    "val x = fn y => (y : " ^ deep_type ^ ")";
+    "local val x = " ^ deep_lets ^ " in end";
+    "val x = " ^ deep_lets ]
+
+let too_deep_place source =
+  Alcotest.test_case (String.sub source 0 20) `Quick (fun () ->
+      match Parse.program source with
+      | Ok _ -> Alcotest.fail "accepted"
+      | Error error ->
+          Alcotest.(check bool)
+            (Parse.describe error)
+            true
+            (String.ends_with
+               ~suffix:"nested more than 1000 deep"
+               (Parse.describe error)))
+
+(* Parentheses make no node, so any number of them nests nothing. *)
+let deep_parentheses () =
+  let depth = 300_000 in
+  let source =
+    "val x = " ^ String.make depth '(' ^ "1" ^ String.make depth ')'
+  in
+  Alcotest.(check string) "printed" "val x = 1\n" (printed source)
+
+let () =
+  Alcotest.run
+    "syntax"
+    [ ("structure", List.map structure_test structure_cases);
+      ("spans", [ Alcotest.test_case "spans" `Quick spans_test ]);
+      ( "round trip",
+        List.mapi
+          (fun index text ->
+            Alcotest.test_case
+              (Printf.sprintf "corpus %d" index)
+              `Quick
+              (corpus_test text))
+          Corpus.programs
+        @ [ QCheck_alcotest.to_alcotest
+              ~rand:(Random.State.make [| 11 |])
+              generated_round_trip ] );
+      ( "errors",
+        List.map error_test error_cases
+        @ [ Alcotest.test_case "too large" `Quick too_large;
+            Alcotest.test_case "too deep chain" `Quick too_deep_chain;
+            Alcotest.test_case "too deep lists" `Quick too_deep_lists;
+            Alcotest.test_case "deep parentheses" `Quick deep_parentheses ]
+        @ List.map too_deep_place too_deep_places ) ]

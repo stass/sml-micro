@@ -1,0 +1,137 @@
+(* Nesting: finds the first node of a tree nested deeper than a limit.
+
+   A node's depth is one more than the depth of the node it stands in; the
+   declarations of the program stand at depth 1.  The walk visits every
+   node in source order and stops at the first one deeper than the limit,
+   by the module's one exception, [Too_deep], caught in [beyond]; so its
+   recursion is never deeper than the limit.  A node's children are listed
+   by one function per kind of node.
+
+   Entry point: [beyond].  Caller: Parse. *)
+
+exception Too_deep of Span.t
+
+type cx = { limit : int }
+
+let enter cx depth (node : _ Ast.node) =
+  if depth > cx.limit then raise (Too_deep node.span)
+
+let option_iter visit = function None -> () | Some value -> visit value
+
+let rec ty cx depth (t : Ast.ty) =
+  enter cx depth t;
+  let inner = ty cx (depth + 1) in
+  match t.desc with
+  | Ty_var _ -> ()
+  | Ty_con { args; con = _ } -> List.iter inner args
+  | Ty_tuple ts -> List.iter inner ts
+  | Ty_record fields ->
+      List.iter (fun (field : _ Ast.field) -> inner field.value) fields
+  | Ty_arrow { domain; range } ->
+      inner domain;
+      inner range
+
+let rec pat cx depth (p : Ast.pat) =
+  enter cx depth p;
+  let inner = pat cx (depth + 1) in
+  match p.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_name _ -> ()
+  | Pat_con { con = _; arg } -> inner arg
+  | Pat_cons { head; tail } ->
+      inner head;
+      inner tail
+  | Pat_tuple ps | Pat_list ps -> List.iter inner ps
+  | Pat_record { fields; flexible = _ } ->
+      List.iter (fun (field : _ Ast.field) -> inner field.value) fields
+  | Pat_constraint { pat = constrained; ty = t } ->
+      inner constrained;
+      ty cx (depth + 1) t
+  | Pat_as { alias = _; pat = layered } -> inner layered
+
+let type_binding cx depth (binding : Ast.type_binding Ast.node) =
+  enter cx depth binding;
+  let { Ast.type_params = _; type_name = _; abbreviation } = binding.desc in
+  ty cx (depth + 1) abbreviation
+
+let datatype_binding cx depth (binding : Ast.datatype_binding Ast.node) =
+  enter cx depth binding;
+  let constructor (c : Ast.constructor_binding Ast.node) =
+    enter cx (depth + 1) c;
+    let { Ast.constructor_name = _; argument } = c.desc in
+    option_iter (ty cx (depth + 2)) argument
+  in
+  let { Ast.datatype_params = _; datatype_name = _; constructors } =
+    binding.desc
+  in
+  List.iter constructor constructors
+
+let rec exp cx depth (e : Ast.exp) =
+  enter cx depth e;
+  let inner = exp cx (depth + 1) in
+  let rule (r : Ast.rule) =
+    pat cx (depth + 1) r.pat;
+    inner r.body
+  in
+  match e.desc with
+  | Literal _ | Name _ | Selector _ -> ()
+  | Tuple es | Sequence es | List es -> List.iter inner es
+  | Record fields ->
+      List.iter (fun (field : _ Ast.field) -> inner field.value) fields
+  | Let { decs; body } ->
+      List.iter (dec cx (depth + 1)) decs;
+      inner body
+  | Apply { func; arg } ->
+      inner func;
+      inner arg
+  | Infix { operator = _; left; right }
+  | Andalso { left; right }
+  | Orelse { left; right } ->
+      inner left;
+      inner right
+  | Constraint { exp = constrained; ty = t } ->
+      inner constrained;
+      ty cx (depth + 1) t
+  | If { condition; consequent; alternative } ->
+      inner condition;
+      inner consequent;
+      inner alternative
+  | While { condition; body } ->
+      inner condition;
+      inner body
+  | Case { subject; rules } ->
+      inner subject;
+      List.iter rule rules
+  | Fn rules -> List.iter rule rules
+
+and dec cx depth (d : Ast.dec) =
+  enter cx depth d;
+  let inner = dec cx (depth + 1) in
+  match d.desc with
+  | Val { tyvars = _; recursive = _; bindings } ->
+      List.iter (val_binding cx (depth + 1)) bindings
+  | Fun { tyvars = _; functions } ->
+      List.iter (List.iter (clause cx (depth + 1))) functions
+  | Type bindings -> List.iter (type_binding cx (depth + 1)) bindings
+  | Datatype { datatypes; withtypes } ->
+      List.iter (datatype_binding cx (depth + 1)) datatypes;
+      List.iter (type_binding cx (depth + 1)) withtypes
+  | Local { hidden; visible } ->
+      List.iter inner hidden;
+      List.iter inner visible
+
+and val_binding cx depth ({ pattern; definition } : Ast.val_binding) =
+  pat cx depth pattern;
+  exp cx depth definition
+
+and clause cx depth (c : Ast.clause Ast.node) =
+  enter cx depth c;
+  let { Ast.fun_name = _; params; result_ty; clause_body } = c.desc in
+  List.iter (pat cx (depth + 1)) params;
+  option_iter (ty cx (depth + 1)) result_ty;
+  exp cx (depth + 1) clause_body
+
+let beyond ~limit program =
+  let cx = { limit } in
+  match List.iter (dec cx 1) program with
+  | () -> None
+  | exception Too_deep span -> Some span

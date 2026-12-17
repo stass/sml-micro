@@ -1,0 +1,134 @@
+(** The syntax tree of SMLMicro source, as Parse builds it.
+
+    It is the SML core of design 4 without exceptions: types, patterns,
+    expressions and declarations.  Every construct that stands for a piece
+    of source is a [node] with its span.  The tree keeps the source's
+    structure and resolves nothing: a name is not yet a variable or a
+    constructor, and a label is not yet checked against a type.  It drops
+    only what does not change meaning: parentheses, comments, the spelling
+    of a literal, and record-field punning ([{x}] is [{x = x}]).
+
+    Shapes the grammar never builds: a tuple of one element, a sequence of
+    fewer than two expressions, a function with no clause, a clause with no
+    parameter. *)
+
+type 'desc node = { desc : 'desc; span : Span.t }
+
+(** A possibly qualified identifier: [List.map] is qualifiers [["List"]]
+    and name ["map"].  An infix operator written with [op] is its spelling:
+    [op +] is name ["+"]. *)
+type long_name = { qualifiers : string list; name : string }
+
+(** A record label: an alphanumeric identifier, or a positive decimal
+    number without leading zeros ([#2]). *)
+type label = string
+
+type literal =
+  | Int of { negative : bool; magnitude : Int64.t }
+      (** [~0x1F] is negative with magnitude 31.  The magnitude is unsigned:
+          the lexer accepts at most [2^64 - 1], the largest value of any
+          integer type; typing checks the range of the literal's type. *)
+  | Word of Int64.t  (** [0w5], [0wx1F]; unsigned, as [Int]. *)
+  | Real of string
+      (** The literal as written, such as ["6.02E~23"]: design 4 rounds it
+          once into the format its type selects, which typing knows. *)
+  | Char of string  (** [#"a"]: one character, as UTF-8 bytes *)
+  | String of string  (** The text after escapes: valid UTF-8. *)
+
+(** One field of a record type, pattern or expression, in source order. *)
+type 'value field = { label : label; value : 'value }
+
+type ty = ty_desc node
+
+and ty_desc =
+  | Ty_var of string  (** ['a] is ["a"] *)
+  | Ty_con of { args : ty list; con : long_name }  (** [(int, bool) t] *)
+  | Ty_tuple of ty list  (** two or more *)
+  | Ty_record of ty field list
+  | Ty_arrow of { domain : ty; range : ty }
+
+type pat = pat_desc node
+
+and pat_desc =
+  | Pat_wildcard
+  | Pat_literal of literal
+  | Pat_name of long_name  (** a variable or a constant constructor *)
+  | Pat_con of { con : long_name; arg : pat }  (** [SOME x] *)
+  | Pat_cons of { head : pat; tail : pat }  (** [x :: xs] *)
+  | Pat_tuple of pat list  (** [()] is the empty tuple *)
+  | Pat_list of pat list
+  | Pat_record of { fields : pat field list; flexible : bool }
+      (** [flexible]: the pattern ends with [...] *)
+  | Pat_constraint of { pat : pat; ty : ty }
+  | Pat_as of { alias : string; pat : pat }
+      (** [x as p]; [x : t as p] is this under a [Pat_constraint]. *)
+
+type type_binding = {
+  type_params : string list;
+  type_name : string;
+  abbreviation : ty;
+}
+
+type constructor_binding = { constructor_name : string; argument : ty option }
+
+type datatype_binding = {
+  datatype_params : string list;
+  datatype_name : string;
+  constructors : constructor_binding node list;
+}
+
+type exp = exp_desc node
+
+and exp_desc =
+  | Literal of literal
+  | Name of long_name
+  | Selector of label  (** [#lab] *)
+  | Tuple of exp list  (** [()] is the empty tuple *)
+  | Sequence of exp list  (** [(e1; e2)], two or more *)
+  | List of exp list
+  | Record of exp field list
+  | Let of { decs : dec list; body : exp }
+      (** A body [e1; e2] is a [Sequence]. *)
+  | Apply of { func : exp; arg : exp }
+  | Infix of { operator : Infix.t; left : exp; right : exp }
+  | Constraint of { exp : exp; ty : ty }
+  | Andalso of { left : exp; right : exp }
+  | Orelse of { left : exp; right : exp }
+  | If of { condition : exp; consequent : exp; alternative : exp }
+  | While of { condition : exp; body : exp }
+  | Case of { subject : exp; rules : rule list }
+  | Fn of rule list
+
+and rule = { pat : pat; body : exp }
+
+and dec = dec_desc node
+
+and dec_desc =
+  | Val of {
+      tyvars : string list;
+      recursive : bool;  (** [val rec] *)
+      bindings : val_binding list;
+    }
+  | Fun of { tyvars : string list; functions : clause node list list }
+      (** Each function is its clauses, one or more.  SML requires every
+          clause of a function to name it and to take as many parameters
+          as the others; the parser keeps each clause's own name and
+          parameters, and typing checks them. *)
+  | Type of type_binding node list
+  | Datatype of {
+      datatypes : datatype_binding node list;
+      withtypes : type_binding node list;
+    }
+  | Local of { hidden : dec list; visible : dec list }
+
+and val_binding = { pattern : pat; definition : exp }
+
+and clause = {
+  fun_name : string;
+  params : pat list;  (** atomic patterns, one or more *)
+  result_ty : ty option;
+  clause_body : exp;
+}
+
+(** The declarations of one source text, in order. *)
+type program = dec list

@@ -1,0 +1,111 @@
+(* Strip: a syntax tree with every span replaced by one fixed span, so that
+   two trees compare equal exactly when they differ in spans alone.  The
+   round-trip tests compare stripped trees with structural equality.
+
+   Entry point: [program].  Callers: test_syntax, fuzz_syntax. *)
+
+let origin = { Span.line = 0; column = 0 }
+
+let no_span = { Span.start = origin; stop = origin }
+
+let node desc : _ Ast.node = { desc; span = no_span }
+
+let field strip ({ label; value } : _ Ast.field) : _ Ast.field =
+  { label; value = strip value }
+
+let rec ty (t : Ast.ty) : Ast.ty =
+  node
+    (match t.desc with
+     | Ty_var _ as var -> var
+     | Ty_con { args; con } -> Ty_con { args = List.map ty args; con }
+     | Ty_tuple ts -> Ty_tuple (List.map ty ts)
+     | Ty_record fields -> Ty_record (List.map (field ty) fields)
+     | Ty_arrow { domain; range } ->
+         Ty_arrow { domain = ty domain; range = ty range }
+      : Ast.ty_desc)
+
+let rec pat (p : Ast.pat) : Ast.pat =
+  node
+    (match p.desc with
+     | (Pat_wildcard | Pat_literal _ | Pat_name _) as leaf -> leaf
+     | Pat_con { con; arg } -> Pat_con { con; arg = pat arg }
+     | Pat_cons { head; tail } -> Pat_cons { head = pat head; tail = pat tail }
+     | Pat_tuple ps -> Pat_tuple (List.map pat ps)
+     | Pat_list ps -> Pat_list (List.map pat ps)
+     | Pat_record { fields; flexible } ->
+         Pat_record { fields = List.map (field pat) fields; flexible }
+     | Pat_constraint { pat = p; ty = t } ->
+         Pat_constraint { pat = pat p; ty = ty t }
+     | Pat_as { alias; pat = p } -> Pat_as { alias; pat = pat p }
+      : Ast.pat_desc)
+
+let type_binding (binding : Ast.type_binding Ast.node) =
+  node { binding.desc with abbreviation = ty binding.desc.abbreviation }
+
+let constructor (c : Ast.constructor_binding Ast.node) =
+  node { c.desc with argument = Option.map ty c.desc.argument }
+
+let datatype_binding (binding : Ast.datatype_binding Ast.node) =
+  node
+    { binding.desc with
+      constructors = List.map constructor binding.desc.constructors }
+
+let rec exp (e : Ast.exp) : Ast.exp =
+  node
+    (match e.desc with
+     | (Literal _ | Name _ | Selector _) as leaf -> leaf
+     | Tuple es -> Tuple (List.map exp es)
+     | Sequence es -> Sequence (List.map exp es)
+     | List es -> List (List.map exp es)
+     | Record fields -> Record (List.map (field exp) fields)
+     | Let { decs; body } -> Let { decs = List.map dec decs; body = exp body }
+     | Apply { func; arg } -> Apply { func = exp func; arg = exp arg }
+     | Infix { operator; left; right } ->
+         Infix { operator; left = exp left; right = exp right }
+     | Constraint { exp = e; ty = t } -> Constraint { exp = exp e; ty = ty t }
+     | Andalso { left; right } -> Andalso { left = exp left; right = exp right }
+     | Orelse { left; right } -> Orelse { left = exp left; right = exp right }
+     | If { condition; consequent; alternative } ->
+         If
+           { condition = exp condition;
+             consequent = exp consequent;
+             alternative = exp alternative }
+     | While { condition; body } ->
+         While { condition = exp condition; body = exp body }
+     | Case { subject; rules } ->
+         Case { subject = exp subject; rules = List.map rule rules }
+     | Fn rules -> Fn (List.map rule rules)
+      : Ast.exp_desc)
+
+and rule ({ pat = p; body } : Ast.rule) : Ast.rule =
+  { pat = pat p; body = exp body }
+
+and dec (d : Ast.dec) : Ast.dec =
+  node
+    (match d.desc with
+     | Val { tyvars; recursive; bindings } ->
+         Val { tyvars; recursive; bindings = List.map val_binding bindings }
+     | Fun { tyvars; functions } ->
+         Fun { tyvars; functions = List.map (List.map clause) functions }
+     | Type bindings -> Type (List.map type_binding bindings)
+     | Datatype { datatypes; withtypes } ->
+         Datatype
+           { datatypes = List.map datatype_binding datatypes;
+             withtypes = List.map type_binding withtypes }
+     | Local { hidden; visible } ->
+         Local { hidden = List.map dec hidden; visible = List.map dec visible }
+      : Ast.dec_desc)
+
+and val_binding ({ pattern; definition } : Ast.val_binding) : Ast.val_binding
+    =
+  { pattern = pat pattern; definition = exp definition }
+
+and clause (c : Ast.clause Ast.node) =
+  let { Ast.fun_name; params; result_ty; clause_body } = c.desc in
+  node
+    { Ast.fun_name;
+      params = List.map pat params;
+      result_ty = Option.map ty result_ty;
+      clause_body = exp clause_body }
+
+let program declarations = List.map dec declarations

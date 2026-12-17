@@ -1,0 +1,378 @@
+(* Lexer: SMLMicro source text as tokens.
+
+   The lexical rules are SML '97's (Definition, section 2), narrowed by
+   design 4: no exceptions, no fixity declarations, no equality type
+   variables, and `<<` and `>>` are tokens of their own (bit syntax).  An
+   identifier is classified once, in [classify_alnum] or
+   [classify_symbolic]: an infix identifier becomes the token of its
+   precedence level (Infix gives the fixed set), a reserved word its
+   keyword token, a word SMLMicro leaves out its refusal, anything else an
+   identifier.
+
+   The lexer is quiet: it never raises, and a problem is an answer
+   ([Problem]) that stops Parse.  Literals are read once into the values
+   the tree keeps: an integer as its unsigned 64-bit magnitude (a larger
+   one is a problem), a string or character with its escapes decoded and
+   checked to be UTF-8 text.  A float literal keeps its text (design 4
+   rounds it into the format its type selects).
+
+   Bounds: every rule consumes at least one byte or ends the text, and the
+   comment, string and gap rules are tail calls, so work is linear in the
+   text and the native stack does not grow with it.
+
+   Entry point: [token].  Caller: Parse. *)
+
+{
+type word =
+  | Keyword of Parser.token
+  | Refused_word of Lexer_types.refused
+  | Unsupported_word of Lexer_types.unsupported
+
+type refused = Lexer_types.refused
+
+type unsupported = Lexer_types.unsupported
+
+type problem = Lexer_types.problem
+
+type outcome = Lexer_types.outcome
+
+(* SML's reserved words that are not infix identifiers, and the words of
+   Standard ML that SMLMicro reserves but does not read. *)
+let reserved_words =
+  [ ("and", Keyword Parser.AND);
+    ("andalso", Keyword Parser.ANDALSO);
+    ("as", Keyword Parser.AS);
+    ("case", Keyword Parser.CASE);
+    ("datatype", Keyword Parser.DATATYPE);
+    ("do", Keyword Parser.DO);
+    ("else", Keyword Parser.ELSE);
+    ("end", Keyword Parser.END);
+    ("fn", Keyword Parser.FN);
+    ("fun", Keyword Parser.FUN);
+    ("if", Keyword Parser.IF);
+    ("in", Keyword Parser.IN);
+    ("let", Keyword Parser.LET);
+    ("local", Keyword Parser.LOCAL);
+    ("of", Keyword Parser.OF);
+    ("op", Keyword Parser.OP);
+    ("orelse", Keyword Parser.ORELSE);
+    ("rec", Keyword Parser.REC);
+    ("then", Keyword Parser.THEN);
+    ("type", Keyword Parser.TYPE);
+    ("val", Keyword Parser.VAL);
+    ("while", Keyword Parser.WHILE);
+    ("withtype", Keyword Parser.WITHTYPE);
+    ("exception", Refused_word Lexer_types.Exceptions);
+    ("raise", Refused_word Lexer_types.Exceptions);
+    ("handle", Refused_word Lexer_types.Exceptions);
+    ("abstype", Refused_word Lexer_types.Abstype);
+    ("with", Refused_word Lexer_types.Abstype);
+    ("infix", Refused_word Lexer_types.Fixity_declarations);
+    ("infixr", Refused_word Lexer_types.Fixity_declarations);
+    ("nonfix", Refused_word Lexer_types.Fixity_declarations);
+    ("functor", Refused_word Lexer_types.Functors);
+    ("sharing", Refused_word Lexer_types.Functors);
+    ("eqtype", Refused_word Lexer_types.Equality_types);
+    ("structure", Unsupported_word Lexer_types.Modules);
+    ("signature", Unsupported_word Lexer_types.Modules);
+    ("struct", Unsupported_word Lexer_types.Modules);
+    ("sig", Unsupported_word Lexer_types.Modules);
+    ("open", Unsupported_word Lexer_types.Modules);
+    ("include", Unsupported_word Lexer_types.Modules);
+    ("where", Unsupported_word Lexer_types.Modules) ]
+
+(* Runs of symbolic characters that are reserved, other than infix
+   identifiers. *)
+let reserved_symbols =
+  [ (":", Keyword Parser.COLON);
+    ("|", Keyword Parser.BAR);
+    ("=>", Keyword Parser.DARROW);
+    ("->", Keyword Parser.ARROW);
+    ("#", Keyword Parser.HASH);
+    (":>", Unsupported_word Lexer_types.Modules);
+    ("<<", Unsupported_word Lexer_types.Bit_syntax);
+    (">>", Unsupported_word Lexer_types.Bit_syntax) ]
+
+(* The token of an infix identifier carries its precedence level: SML's
+   initial basis, which the grammar's precedence declarations order. *)
+let infix_token (operator : Infix.t) : Parser.token =
+  match operator with
+  | Times -> STAR
+  | Equal -> EQUALS
+  | Cons -> CONS
+  | Divide | Div | Mod -> INFIX7 operator
+  | Plus | Minus | Concat -> INFIX6 operator
+  | Append -> INFIXR5 operator
+  | Not_equal | Less | Greater | Less_equal | Greater_equal ->
+      INFIX4 operator
+  | Assign | Compose -> INFIX3 operator
+  | Before -> INFIX0 operator
+
+let word_outcome word : outcome =
+  match word with
+  | Keyword token -> Token token
+  | Refused_word construct -> Problem (Refused construct)
+  | Unsupported_word construct -> Problem (Unsupported construct)
+
+let classify table ~identifier name : outcome =
+  match Infix.of_spelling name with
+  | Some operator -> Token (infix_token operator)
+  | None ->
+      (match List.assoc_opt name table with
+       | Some word -> word_outcome word
+       | None -> Token (identifier name))
+
+let classify_alnum name =
+  classify reserved_words ~identifier:(fun x -> Parser.ALNUM x) name
+
+(* `<<` and `>>` are tokens of their own, so a run that starts with one is
+   bit syntax, not an identifier such as `<<=`. *)
+let classify_symbolic run : outcome =
+  if String.starts_with ~prefix:"<<" run || String.starts_with ~prefix:">>" run
+  then Problem (Unsupported Bit_syntax)
+  else classify reserved_symbols ~identifier:(fun x -> Parser.SYMBOLIC x) run
+
+(* "A.B." is the qualifiers A and B. *)
+let qualifiers_of path =
+  List.filter (fun part -> part <> "") (String.split_on_char '.' path)
+
+let long_name path name = { Ast.qualifiers = qualifiers_of path; name }
+
+(* [magnitude prefix digits] reads digits in OCaml's notation for an
+   unsigned 64-bit number ("0u" decimal, "0x" hexadecimal), which refuses a
+   value above 2^64 - 1. *)
+let magnitude prefix digits = Int64.of_string_opt (prefix ^ digits)
+
+let integer_token make prefix digits : outcome =
+  match magnitude prefix digits with
+  | Some value -> Token (make value)
+  | None -> Problem Integer_too_large
+
+let int_literal ~negative prefix digits =
+  integer_token
+    (fun magnitude -> Parser.LITERAL (Ast.Int { negative; magnitude }))
+    prefix
+    digits
+
+let word_literal prefix digits =
+  integer_token (fun value -> Parser.LITERAL (Ast.Word value)) prefix digits
+
+(* How a string or character literal's body ended. *)
+type text_end =
+  | Closed
+  | Unterminated
+  | Bad_escape  (** the span is the escape *)
+  | Control_character  (** the span is the character *)
+
+let string_literal text : outcome =
+  if String.is_valid_utf_8 text then Token (LITERAL (Ast.String text))
+  else Problem Text_not_utf_8
+
+let is_one_character text =
+  String.length text > 0
+  && String.is_valid_utf_8 text
+  && Uchar.utf_decode_length (String.get_utf_8_uchar text 0)
+     = String.length text
+
+let char_literal text : outcome =
+  if is_one_character text then Token (LITERAL (Ast.Char text))
+  else Problem Not_one_character
+
+(* The answer for a literal whose body [ended] as given: the token [make]
+   builds from the decoded body, or the problem.  The span of a whole
+   literal, and of an unterminated one, starts at its opening quote. *)
+let finish_text lexbuf start ended buffer make : outcome =
+  match ended with
+  | Bad_escape -> Problem Invalid_escape
+  | Control_character -> Problem Control_in_literal
+  | Unterminated ->
+      lexbuf.Lexing.lex_start_p <- start;
+      Problem Unterminated_string
+  | Closed ->
+      lexbuf.Lexing.lex_start_p <- start;
+      make (Buffer.contents buffer)
+
+(* [add_decimal_escape buffer digits] adds the byte that the three digits
+   of `\ddd` name, and is false when they name none (above 255). *)
+let add_decimal_escape buffer digits =
+  match int_of_string_opt digits with
+  | Some code when code <= 255 ->
+      Buffer.add_char buffer (Char.chr code);
+      true
+  | Some _ | None -> false
+
+(* [add_unicode_escape buffer digits] adds the UTF-8 encoding of the code
+   point that the four hexadecimal digits of `\uxxxx` name, and is false
+   when it is no Unicode scalar value (a surrogate). *)
+let add_unicode_escape buffer digits =
+  match int_of_string_opt ("0x" ^ digits) with
+  | Some code when Uchar.is_valid code ->
+      Buffer.add_utf_8_uchar buffer (Uchar.of_int code);
+      true
+  | Some _ | None -> false
+
+(* The answers of the rules' actions, with the types that resolve their
+   constructors. *)
+let emit (token : Parser.token) : outcome = Token token
+
+let fail (problem : problem) : outcome = Problem problem
+
+let quoted spelling = "`" ^ spelling ^ "`"
+
+let reserved_spelling token =
+  let spells (_, word) =
+    match word with
+    | Keyword reserved -> reserved = token
+    | Refused_word _ | Unsupported_word _ -> false
+  in
+  match List.find_opt spells (reserved_words @ reserved_symbols) with
+  | Some (spelling, _) -> quoted spelling
+  | None -> "a reserved word"
+
+let describe_token (token : Parser.token) =
+  match token with
+  | ALNUM _ | SYMBOLIC _ -> "an identifier"
+  | LONG_ALNUM _ | LONG_SYMBOLIC _ -> "a qualified identifier"
+  | TYVAR _ -> "a type variable"
+  | LITERAL _ | NAT _ -> "a literal"
+  | INFIX7 operator
+  | INFIX6 operator
+  | INFIXR5 operator
+  | INFIX4 operator
+  | INFIX3 operator
+  | INFIX0 operator ->
+      quoted (Infix.spelling operator)
+  | STAR -> quoted (Infix.spelling Times)
+  | EQUALS -> quoted (Infix.spelling Equal)
+  | CONS -> quoted (Infix.spelling Cons)
+  | LPAREN -> quoted "("
+  | RPAREN -> quoted ")"
+  | LBRACKET -> quoted "["
+  | RBRACKET -> quoted "]"
+  | LBRACE -> quoted "{"
+  | RBRACE -> quoted "}"
+  | COMMA -> quoted ","
+  | SEMICOLON -> quoted ";"
+  | DOTS -> quoted "..."
+  | UNDERSCORE -> quoted "_"
+  | EOF -> "the end of the text"
+  | AND | ANDALSO | AS | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
+  | IN | LET | LOCAL | OF | OP | ORELSE | REC | THEN | TYPE | VAL | WHILE
+  | WITHTYPE | COLON | BAR | ARROW | DARROW | HASH ->
+      reserved_spelling token
+}
+
+let newline = '\n' | "\r\n"
+let blank = [' ' '\t' '\r' '\012']
+let digit = ['0'-'9']
+let hex = ['0'-'9' 'a'-'f' 'A'-'F']
+let letter = ['a'-'z' 'A'-'Z']
+let alnum_char = ['a'-'z' 'A'-'Z' '0'-'9' '_' '\'']
+let alnum = letter alnum_char*
+let symbolic_char =
+  ['!' '%' '&' '$' '#' '+' '-' '/' ':' '<' '=' '>' '?' '@' '\\' '~' '`'
+   '^' '|' '*']
+let symbolic = symbolic_char+
+let exponent = ['E' 'e'] '~'? digit+
+let real = '~'? digit+ ('.' digit+ exponent? | exponent)
+
+rule token = parse
+  | blank+ { token lexbuf }
+  | newline { Lexing.new_line lexbuf; token lexbuf }
+  | "(*"
+      { let start = lexbuf.lex_start_p in
+        if comment 0 lexbuf then token lexbuf
+        else (
+          lexbuf.lex_start_p <- start;
+          fail Unterminated_comment) }
+  | '"'
+      { let start = lexbuf.lex_start_p in
+        let buffer = Buffer.create 16 in
+        let ended = text_body buffer lexbuf in
+        finish_text lexbuf start ended buffer string_literal }
+  | "#\""
+      { let start = lexbuf.lex_start_p in
+        let buffer = Buffer.create 4 in
+        let ended = text_body buffer lexbuf in
+        finish_text lexbuf start ended buffer char_literal }
+  | "#[" { fail (Refused Vector_literals) }
+  | "''" alnum_char* { fail (Refused Equality_types) }
+  | '\'' (alnum_char+ as name) { emit (TYVAR name) }
+  | ['1'-'9'] digit* as digits
+      { integer_token (fun value -> Parser.NAT value) "0u" digits }
+  | digit+ as digits { int_literal ~negative:false "0u" digits }
+  | '~' (digit+ as digits) { int_literal ~negative:true "0u" digits }
+  | "0x" (hex+ as digits) { int_literal ~negative:false "0x" digits }
+  | "~0x" (hex+ as digits) { int_literal ~negative:true "0x" digits }
+  | "0w" (digit+ as digits) { word_literal "0u" digits }
+  | "0wx" (hex+ as digits) { word_literal "0x" digits }
+  | real as text { emit (LITERAL (Ast.Real text)) }
+  | alnum as name { classify_alnum name }
+  | ((alnum '.')+ as path) (alnum as name)
+      { emit (LONG_ALNUM (long_name path name)) }
+  | ((alnum '.')+ as path) (symbolic as name)
+      { emit (LONG_SYMBOLIC (long_name path name)) }
+  | symbolic as run { classify_symbolic run }
+  | '(' { emit LPAREN }
+  | ')' { emit RPAREN }
+  | '[' { emit LBRACKET }
+  | ']' { emit RBRACKET }
+  | '{' { emit LBRACE }
+  | '}' { emit RBRACE }
+  | ',' { emit COMMA }
+  | ';' { emit SEMICOLON }
+  | "..." { emit DOTS }
+  | '_' { emit UNDERSCORE }
+  | eof { emit EOF }
+  | _ { fail Unexpected_character }
+
+(* A comment, after its opening "(*"; comments nest.  True when it closes
+   before the end of the text. *)
+and comment depth = parse
+  | "(*" { comment (depth + 1) lexbuf }
+  | "*)" { if depth = 0 then true else comment (depth - 1) lexbuf }
+  | newline { Lexing.new_line lexbuf; comment depth lexbuf }
+  | eof { false }
+  | _ { comment depth lexbuf }
+
+(* The body of a string or character literal, after its opening quote,
+   decoded into [buffer].  A literal stays on one line; a gap (a backslash,
+   blanks and newlines, a backslash) continues it on the next. *)
+and text_body buffer = parse
+  | '"' { Closed }
+  | "\\a" { Buffer.add_char buffer '\007'; text_body buffer lexbuf }
+  | "\\b" { Buffer.add_char buffer '\b'; text_body buffer lexbuf }
+  | "\\t" { Buffer.add_char buffer '\t'; text_body buffer lexbuf }
+  | "\\n" { Buffer.add_char buffer '\n'; text_body buffer lexbuf }
+  | "\\v" { Buffer.add_char buffer '\011'; text_body buffer lexbuf }
+  | "\\f" { Buffer.add_char buffer '\012'; text_body buffer lexbuf }
+  | "\\r" { Buffer.add_char buffer '\r'; text_body buffer lexbuf }
+  | "\\\"" { Buffer.add_char buffer '"'; text_body buffer lexbuf }
+  | "\\\\" { Buffer.add_char buffer '\\'; text_body buffer lexbuf }
+  | "\\^" (['@'-'_'] as control)
+      { Buffer.add_char buffer (Char.chr (Char.code control - 64));
+        text_body buffer lexbuf }
+  | '\\' (digit digit digit as digits)
+      { if add_decimal_escape buffer digits then text_body buffer lexbuf
+        else Bad_escape }
+  | "\\u" (hex hex hex hex as digits)
+      { if add_unicode_escape buffer digits then text_body buffer lexbuf
+        else Bad_escape }
+  | '\\' blank
+      { if gap lexbuf then text_body buffer lexbuf else Bad_escape }
+  | '\\' newline
+      { Lexing.new_line lexbuf;
+        if gap lexbuf then text_body buffer lexbuf else Bad_escape }
+  | '\\' { Bad_escape }
+  | newline | eof { Unterminated }
+  | [' '-'~' '\128'-'\255'] as byte
+      { Buffer.add_char buffer byte; text_body buffer lexbuf }
+  | _ { Control_character }
+
+(* The rest of a gap, after its first blank or newline.  True when the
+   closing backslash ends it. *)
+and gap = parse
+  | blank+ { gap lexbuf }
+  | newline { Lexing.new_line lexbuf; gap lexbuf }
+  | '\\' { true }
+  | "" { false }

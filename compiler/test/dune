@@ -13,5 +13,24 @@
  (modules fuzz_code)
  (libraries code tables alcotest qcheck-core qcheck-alcotest))
 
+; Helpers of the syntax tests: trees without spans (Strip), random trees
+; (Ast_gen) and example programs (Corpus).
+
+(library
+ (name syntax_testing)
+ (wrapped false)
+ (modules strip ast_gen corpus)
+ (libraries syntax qcheck-core))
+
+(test
+ (name test_syntax)
+ (modules test_syntax)
+ (libraries syntax syntax_testing alcotest qcheck-core qcheck-alcotest))
+
+(test
+ (name fuzz_syntax)
+ (modules fuzz_syntax)
+ (libraries syntax syntax_testing alcotest qcheck-core qcheck-alcotest))
+
 (cram
  (deps ../bin/smlmc.exe))

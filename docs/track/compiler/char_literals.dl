@@ -1,0 +1,12 @@
+item(id: :char_literals, title: "Whether SMLMicro has `char` and `#\"c\"` literals, and what `\\ddd` means in text", severity: :low) {
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "Design 4 lists no `char` type; SML has one, with literals `#\"c\"`. Does SMLMicro keep `char` (and of what: a byte, or a Unicode scalar value, since text is UTF-8)? Recommendation: keep `#\"c\"` as one Unicode scalar value of type `char`, as the lexer reads it, or refuse `#\"` with a diagnostic naming a one-character string if `char` is not wanted.").
+  body(text: """
+    The lexer reads `#\"c\"` as a literal holding exactly one UTF-8 character, and decodes
+    the escapes of a string to bytes (`\\ddd` is a byte, as in SML; `\\uxxxx` the UTF-8 encoding
+    of that code point), then requires the result to be valid UTF-8, because design 4 makes text
+    validated UTF-8: `\"\\255\"` is refused, `\"\\195\\169\"` is U+00E9. Typing (M3.2) needs the type
+    of a character literal.
+    """).
+}

@@ -38,7 +38,26 @@ M0 in progress (repo + skeletons). Today:
   tests (`expect_error.sh` compiles each sample w/ the build's `ocamlc`,
   needs `(* expect-error: TEXT *)` first line); `test/smlmc.t` = cram
   golden of binary (files, stdout, stderr, exit status).
-  `lib/{syntax,...}` dirs arrive w/ their first module.
+  `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
+  `Span` (line + byte column from 1), `Infix` (the fixed infix set + its
+  spellings), `Ast` (type-only `ast.mli`: SML core w/o exceptions, every
+  node `{desc; span}`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
+  `Token`/`Problem`, refusals of design 4 w/ replacement named;
+  `*_types.mli` hold answer types), `Parser` (`parser.mly`, Menhir
+  `--table --strict`: a new unresolved conflict fails the build; header
+  lists each precedence resolution), `Nesting` (depth bound), `Parse`
+  (entry: size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
+  incremental API, nesting bound 1000; `describe` quotes no source text),
+  `Pretty` (tree -> text that parses back; every infix operand
+  parenthesized). Tests: `test/test_syntax.ml` (structure via Pretty,
+  spans, corpus + QCheck round trip, exact diagnostics, size/depth
+  bounds), `test/fuzz_syntax.ml` (parse fuzz target), helpers lib
+  `syntax_testing` (`Strip`, `Ast_gen`, `Corpus`). Run just these:
+  `opam exec -- dune build --root . --build-dir $BUILD/compiler
+  @compiler/test/runtest` (dune reruns only changed tests). Trap: a
+  grammar change -> rerun Menhir w/ `--explain` in a scratch dir to see
+  a conflict's derivation; `.conflicts` never in tree.
+  Further `lib/{typing,...}` dirs arrive w/ their first module.
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

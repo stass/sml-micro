@@ -1,0 +1,9 @@
+item(id: :binder_spans, title: "Binders in the syntax tree carry no span of their own", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    `fun_name`, `alias`, `constructor_name`, `type_name`, `datatype_name`, record labels and type
+    variable binders are plain strings in compiler/lib/syntax/ast.mli, so a diagnostic about one
+    (clause names that differ, an unbound type variable, a duplicate label) can point only at the
+    enclosing node. Decide with M3.2 whether its diagnostics need the binder's own span.
+    """).
+}

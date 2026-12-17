@@ -1,0 +1,23 @@
+; The front end's reading of source text (design 8, step 1): the spans of
+; source positions (Span), the fixed infix operators (Infix), the syntax
+; tree (Ast), the lexer (Lexer, from lexer.mll), the grammar (Parser, from
+; parser.mly), the nesting bound (Nesting), the entry point (Parse) and the
+; printer (Pretty).  Pure: no I/O.
+
+(library
+ (name syntax)
+ (wrapped false)
+ (libraries menhirLib)
+ (modules_without_implementation ast lexer_types parse_types))
+
+(ocamllex lexer)
+
+; --table: the table back end keeps the parser's stack on the heap and its
+; engine tail-recursive, so deep nesting in a source costs memory bounded
+; by the source size and never the native stack.  --strict: a conflict
+; that the precedence declarations of parser.mly do not resolve fails the
+; build.
+
+(menhir
+ (modules parser)
+ (flags --table --strict))

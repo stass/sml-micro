@@ -1,0 +1,10 @@
+item(id: :annotation_lexing, title: "How `@noheap` is told apart from the append operator `@`", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "Design 4 writes effect annotations as `@noheap fun ...`, and `@` is also SML's append operator, which SML lexes in `xs@ys`. Which rule tells them apart? Options: (a) `@` immediately followed by a letter, where a declaration may start, is an annotation (context-sensitive lexing); (b) an annotation is `@` followed by a letter with no blank, everywhere, so `xs@ys` must be written `xs @ ys` (a small incompatibility with SML); (c) another spelling for annotations, such as an attribute keyword. Recommendation: (b), one lexical rule and a diagnostic naming `xs @ ys` when an annotation stands where an expression continues.").
+  body(text: """
+    The lexer (compiler/lib/syntax/lexer.mll) reads every `@` as the append operator, so `@noheap fun f x = x` is a
+    syntax error at `@` (a negative test pins it). M6.10 adds the annotations and needs
+    the rule; design 4 ("Effect annotations") states the annotations but not their lexing.
+    """).
+}

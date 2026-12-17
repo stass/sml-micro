@@ -1,0 +1,168 @@
+(* Parse: source text as a syntax tree, or the first error in it.
+
+   The text is untrusted input, read in four steps, each of which stops at
+   the first error it finds: the size bound ([check_size]); UTF-8
+   validity ([check_utf_8]), so that the lexer sees only valid text; the
+   lexer and the grammar together ([parse]), which Parse drives through
+   Menhir's incremental interface so that a lexical problem and a syntax
+   error take the same path; and the nesting bound ([check_nesting]), so
+   that every later walk of the tree has a bounded depth.  A failed step
+   raises the module's one exception, [Failed], caught in [program].
+
+   Bounds: the text is at most [max_source_bytes]; the lexer and the
+   parser's table engine run in time and memory linear in it, without
+   recursion on the native stack; the tree is at most [max_nesting] deep.
+
+   Entry points: [program], [describe].  Callers: tests; the front end. *)
+
+type problem = Parse_types.problem
+
+type error = Parse_types.error
+
+exception Failed of error
+
+module I = Parser.MenhirInterpreter
+
+(* A source of SMLMicro is one file of an app or the Basis; a megabyte is
+   far above any such file, and keeps the parser's memory, which is
+   linear in the text, bounded. *)
+let max_source_bytes = 1 lsl 20
+
+(* Hand-written code nests a few dozen deep; the bound leaves room for
+   generated code and keeps every recursive walk far from the stack's
+   limit. *)
+let max_nesting = 1000
+
+let fail span problem = raise (Failed { Parse_types.span; problem })
+
+let point position = { Span.start = position; stop = position }
+
+let text_start = point { Span.line = 1; column = 1 }
+
+(* The line and column of the byte at [offset]. *)
+let position_at text offset =
+  let line = ref 1 and line_start = ref 0 in
+  for index = 0 to offset - 1 do
+    if text.[index] = '\n' then (
+      incr line;
+      line_start := index + 1)
+  done;
+  { Span.line = !line; column = offset - !line_start + 1 }
+
+let check_size text =
+  if String.length text > max_source_bytes then
+    fail text_start Source_too_large
+
+let rec first_invalid_utf_8 text offset =
+  if offset >= String.length text then None
+  else
+    let decoded = String.get_utf_8_uchar text offset in
+    if Uchar.utf_decode_is_valid decoded then
+      first_invalid_utf_8 text (offset + Uchar.utf_decode_length decoded)
+    else Some offset
+
+let check_utf_8 text =
+  match first_invalid_utf_8 text 0 with
+  | None -> ()
+  | Some offset -> fail (point (position_at text offset)) Invalid_utf_8
+
+let lexeme_span lexbuf =
+  Span.of_lexing (Lexing.lexeme_start_p lexbuf, Lexing.lexeme_end_p lexbuf)
+
+(* The parser between tokens: it runs until it needs the next token, takes
+   the whole text, or meets a token it cannot take, which is [last]. *)
+let rec drive lexbuf ~last checkpoint =
+  match checkpoint with
+  | I.InputNeeded _ -> offer lexbuf checkpoint
+  | I.Shifting _ | I.AboutToReduce _ ->
+      drive lexbuf ~last (I.resume checkpoint)
+  | I.HandlingError _ | I.Rejected ->
+      let token, span = last in
+      fail span (Unexpected token)
+  | I.Accepted program -> program
+
+and offer lexbuf checkpoint =
+  match Lexer.token lexbuf with
+  | Problem problem -> fail (lexeme_span lexbuf) (Lexical problem)
+  | Token token ->
+      let supplied =
+        (token, Lexing.lexeme_start_p lexbuf, Lexing.lexeme_end_p lexbuf)
+      in
+      drive
+        lexbuf
+        ~last:(token, lexeme_span lexbuf)
+        (I.offer checkpoint supplied)
+
+let parse text =
+  let lexbuf = Lexing.from_string text in
+  offer lexbuf (Parser.Incremental.program lexbuf.lex_curr_p)
+
+let check_nesting program =
+  match Nesting.beyond ~limit:max_nesting program with
+  | None -> ()
+  | Some span -> fail span Too_deep
+
+let read text =
+  check_size text;
+  check_utf_8 text;
+  let program = parse text in
+  check_nesting program;
+  program
+
+let program text =
+  match read text with
+  | program -> Ok program
+  | exception Failed error -> Error error
+
+let refused_text : Lexer.refused -> string = function
+  | Exceptions ->
+      "SMLMicro has no exceptions: return an `option` or a `result` for an \
+       expected failure; any other failure is a fault"
+  | Abstype ->
+      "SMLMicro has no `abstype`: declare the type in a structure with an \
+       opaque signature (`:>`)"
+  | Fixity_declarations ->
+      "SMLMicro 0.1 has no fixity declarations: apply the function in \
+       prefix form"
+  | Functors ->
+      "SMLMicro 0.1 has no functors or sharing constraints: write a \
+       structure for each use"
+  | Equality_types ->
+      "SMLMicro has no equality types: use a type variable such as `'a` \
+       and pass the comparison as a function"
+  | Vector_literals ->
+      "`#[` is not SMLMicro 0.1 syntax: write `vector [e1, ..., en]`"
+
+let unsupported_text : Lexer.unsupported -> string = function
+  | Modules -> "this compiler does not read structures and signatures"
+  | Bit_syntax ->
+      "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
+       shifts are named functions"
+
+let lexical_text : Lexer.problem -> string = function
+  | Unexpected_character -> "a character that starts no token"
+  | Unterminated_comment -> "a comment that is not closed"
+  | Unterminated_string -> "a string that does not end on its line"
+  | Invalid_escape -> "an escape that SML does not define"
+  | Text_not_utf_8 -> "the escapes of this literal spell no UTF-8 text"
+  | Control_in_literal ->
+      "a control character in a literal: write it as an escape, such as \
+       `\\t`"
+  | Not_one_character ->
+      "a character literal must hold exactly one character"
+  | Integer_too_large ->
+      "an integer literal above 2^64 - 1, the largest of any integer type"
+  | Refused construct -> refused_text construct
+  | Unsupported construct -> unsupported_text construct
+
+let problem_text : problem -> string = function
+  | Source_too_large ->
+      Printf.sprintf "a source larger than %d bytes" max_source_bytes
+  | Invalid_utf_8 -> "a byte that is not UTF-8 text"
+  | Lexical problem -> lexical_text problem
+  | Unexpected token ->
+      "syntax error: " ^ Lexer.describe_token token ^ " is not expected here"
+  | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
+
+let describe ({ span; problem } : error) =
+  Span.describe span ^ ": " ^ problem_text problem

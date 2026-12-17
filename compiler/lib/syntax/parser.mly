@@ -1,0 +1,338 @@
+(* Parser: the grammar of SMLMicro's core language (design 4): SML '97's
+   core without exceptions and without fixity declarations.
+
+   Input: the tokens of Lexer, with their positions.  Output: the
+   declarations of one source text as an Ast.program, every node with its
+   span.  Parse drives the parser through Menhir's incremental interface
+   (the table back end, see the dune stanza) and owns the error path: a
+   semantic action never fails.
+
+   The grammar is SML's, stratified where SML stratifies (types: arrow,
+   tuple, application, atom; patterns: constraint and layering, `::`,
+   constructor application, atom; expressions: keyword forms, infix,
+   application, atom).  The infix identifiers are fixed (Infix), and the
+   lexer gives each its precedence level as its token, so the levels below
+   are SML's initial basis.  Every conflict of the automaton is resolved by
+   the declarations below; each of them answers one question:
+
+   - below_BAR < BAR: a match, or the clauses of a `fun`, extend as far
+     right as they can, so a `|` after a nested `case` or `fn` continues
+     the innermost match, as in SML.
+   - DARROW, DO, ELSE < ORELSE < ANDALSO < COLON: the bodies of `fn`,
+     `while` and `if` extend as far right as they can (`if a then b else
+     c : t` constrains `c`), and `:` binds tighter than `andalso`, which
+     binds tighter than `orelse`.
+   - below_COLON < COLON: in a pattern, `x : t` is read as the start of
+     the layered pattern `x : t as p` (shift), which yields the same tree
+     as a constraint of `x` when no `as` follows; and the pattern after
+     `as` extends as far right as it can (`x as p : t` constrains `p`).
+   - INFIX0 < INFIX3 < INFIX4, EQUALS < INFIXR5, CONS < INFIX6 < INFIX7,
+     STAR: SML's precedences 0 to 7, all left-associative except `::` and
+     `@`.
+
+   Entry point: [program].  Caller: Parse. *)
+
+%{
+let node loc desc = { Ast.desc; span = Span.of_lexing loc }
+
+let unqualified name = { Ast.qualifiers = []; name }
+
+let infix loc operator left right =
+  node loc (Ast.Infix { operator; left; right })
+
+let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
+%}
+
+%token <string> ALNUM SYMBOLIC TYVAR
+%token <Ast.long_name> LONG_ALNUM LONG_SYMBOLIC
+%token <Ast.literal> LITERAL
+%token <Int64.t> NAT
+%token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
+%token STAR EQUALS CONS
+%token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
+%token OP ORELSE REC THEN TYPE VAL WHILE WITHTYPE
+%token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
+%token COMMA COLON SEMICOLON DOTS UNDERSCORE BAR ARROW DARROW HASH
+%token EOF
+
+%nonassoc below_BAR
+%nonassoc BAR
+%nonassoc DARROW DO ELSE
+%right ORELSE
+%right ANDALSO
+%nonassoc below_COLON
+%left COLON
+%left INFIX0
+%left INFIX3
+%left INFIX4 EQUALS
+%right INFIXR5 CONS
+%left INFIX6
+%left INFIX7 STAR
+
+%start <Ast.program> program
+
+%%
+
+program:
+  | ds = decs EOF { ds }
+
+(* Names *)
+
+(* A value identifier as a binder or an unqualified use: alphanumeric,
+   symbolic, or an infix identifier written with `op`. *)
+vid:
+  | x = ALNUM { x }
+  | x = SYMBOLIC { x }
+  | OP x = op_name { x }
+
+op_name:
+  | x = ALNUM { x }
+  | x = SYMBOLIC { x }
+  | o = INFIX7 { Infix.spelling o }
+  | o = INFIX6 { Infix.spelling o }
+  | o = INFIXR5 { Infix.spelling o }
+  | o = INFIX4 { Infix.spelling o }
+  | o = INFIX3 { Infix.spelling o }
+  | o = INFIX0 { Infix.spelling o }
+  | STAR { Infix.spelling Infix.Times }
+  | EQUALS { Infix.spelling Infix.Equal }
+  | CONS { Infix.spelling Infix.Cons }
+
+long_vid:
+  | x = vid %prec below_COLON { unqualified x }
+  | n = LONG_ALNUM { n }
+  | n = LONG_SYMBOLIC { n }
+
+long_tycon:
+  | x = ALNUM { unqualified x }
+  | n = LONG_ALNUM { n }
+
+label:
+  | x = ALNUM { x }
+  | n = NAT { label_of_nat n }
+
+literal:
+  | l = LITERAL { l }
+  | n = NAT { Ast.Int { negative = false; magnitude = n } }
+
+%inline tyvars:
+  | (* none *) { [] }
+  | vs = tyvar_seq { vs }
+
+tyvar_seq:
+  | v = TYVAR { [ v ] }
+  | LPAREN vs = separated_nonempty_list(COMMA, TYVAR) RPAREN { vs }
+
+(* Types *)
+
+ty:
+  | t = tuple_ty { t }
+  | domain = tuple_ty ARROW range = ty
+      { node $loc (Ast.Ty_arrow { domain; range }) }
+
+tuple_ty:
+  | t = app_ty { t }
+  | t = app_ty STAR ts = separated_nonempty_list(STAR, app_ty)
+      { node $loc (Ast.Ty_tuple (t :: ts)) }
+
+app_ty:
+  | t = atomic_ty { t }
+  | arg = app_ty con = long_tycon
+      { node $loc (Ast.Ty_con { args = [ arg ]; con }) }
+  | LPAREN t = ty COMMA ts = separated_nonempty_list(COMMA, ty) RPAREN
+    con = long_tycon
+      { node $loc (Ast.Ty_con { args = t :: ts; con }) }
+
+atomic_ty:
+  | v = TYVAR { node $loc (Ast.Ty_var v) }
+  | con = long_tycon { node $loc (Ast.Ty_con { args = []; con }) }
+  | LPAREN t = ty RPAREN { t }
+  | LBRACE fs = separated_list(COMMA, ty_field) RBRACE
+      { node $loc (Ast.Ty_record fs) }
+
+ty_field:
+  | label = label COLON value = ty { { Ast.label; value } }
+
+(* Patterns *)
+
+pat:
+  | p = cons_pat { p }
+  | pat = pat COLON ty = ty { node $loc (Ast.Pat_constraint { pat; ty }) }
+  | alias = vid AS pat = pat %prec below_COLON
+      { node $loc (Ast.Pat_as { alias; pat }) }
+  | alias = vid COLON ty = ty AS pat = pat %prec below_COLON
+      { let layered = node $loc (Ast.Pat_as { alias; pat }) in
+        node $loc (Ast.Pat_constraint { pat = layered; ty }) }
+  | name = vid COLON ty = ty
+      { let pat = node $loc(name) (Ast.Pat_name (unqualified name)) in
+        node $loc (Ast.Pat_constraint { pat; ty }) }
+
+cons_pat:
+  | p = app_pat { p }
+  | head = app_pat CONS tail = cons_pat
+      { node $loc (Ast.Pat_cons { head; tail }) }
+
+app_pat:
+  | p = atomic_pat { p }
+  | con = long_vid arg = atomic_pat
+      { node $loc (Ast.Pat_con { con; arg }) }
+
+atomic_pat:
+  | UNDERSCORE { node $loc Ast.Pat_wildcard }
+  | l = literal { node $loc (Ast.Pat_literal l) }
+  | n = long_vid { node $loc (Ast.Pat_name n) }
+  | LPAREN RPAREN { node $loc (Ast.Pat_tuple []) }
+  | LPAREN p = pat RPAREN { p }
+  | LPAREN p = pat COMMA ps = separated_nonempty_list(COMMA, pat) RPAREN
+      { node $loc (Ast.Pat_tuple (p :: ps)) }
+  | LBRACKET ps = separated_list(COMMA, pat) RBRACKET
+      { node $loc (Ast.Pat_list ps) }
+  | LBRACE RBRACE
+      { node $loc (Ast.Pat_record { fields = []; flexible = false }) }
+  | LBRACE fs = pat_fields RBRACE
+      { let (fields, flexible) = fs in
+        node $loc (Ast.Pat_record { fields; flexible }) }
+
+pat_fields:
+  | DOTS { ([], true) }
+  | f = pat_field { ([ f ], false) }
+  | f = pat_field COMMA rest = pat_fields
+      { let (fields, flexible) = rest in (f :: fields, flexible) }
+
+(* A field is `lab = pat`, or SML's abbreviation `x [: t] [as p]`, which
+   stands for `x = x [: t] [as p]`. *)
+pat_field:
+  | label = label EQUALS value = pat { { Ast.label; value } }
+  | x = ALNUM
+      { { Ast.label = x;
+          value = node $loc (Ast.Pat_name (unqualified x)) } }
+  | x = ALNUM COLON ty = ty
+      { let pat = node $loc(x) (Ast.Pat_name (unqualified x)) in
+        { Ast.label = x; value = node $loc (Ast.Pat_constraint { pat; ty }) } }
+  | x = ALNUM AS pat = pat
+      { { Ast.label = x; value = node $loc (Ast.Pat_as { alias = x; pat }) } }
+  | x = ALNUM COLON ty = ty AS pat = pat
+      { let layered = node $loc (Ast.Pat_as { alias = x; pat }) in
+        { Ast.label = x;
+          value = node $loc (Ast.Pat_constraint { pat = layered; ty }) } }
+
+(* Expressions *)
+
+exp:
+  | e = infix_exp { e }
+  | exp = exp COLON ty = ty { node $loc (Ast.Constraint { exp; ty }) }
+  | left = exp ANDALSO right = exp { node $loc (Ast.Andalso { left; right }) }
+  | left = exp ORELSE right = exp { node $loc (Ast.Orelse { left; right }) }
+  | IF condition = exp THEN consequent = exp ELSE alternative = exp
+      { node $loc (Ast.If { condition; consequent; alternative }) }
+  | WHILE condition = exp DO body = exp
+      { node $loc (Ast.While { condition; body }) }
+  | CASE subject = exp OF rules = rules
+      { node $loc (Ast.Case { subject; rules }) }
+  | FN rules = rules { node $loc (Ast.Fn rules) }
+
+rules:
+  | r = rule %prec below_BAR { [ r ] }
+  | r = rule BAR rs = rules { r :: rs }
+
+rule:
+  | pat = pat DARROW body = exp { { Ast.pat; body } }
+
+infix_exp:
+  | e = app_exp { e }
+  | l = infix_exp o = INFIX7 r = infix_exp { infix $loc o l r }
+  | l = infix_exp STAR r = infix_exp { infix $loc Infix.Times l r }
+  | l = infix_exp o = INFIX6 r = infix_exp { infix $loc o l r }
+  | l = infix_exp o = INFIXR5 r = infix_exp { infix $loc o l r }
+  | l = infix_exp CONS r = infix_exp { infix $loc Infix.Cons l r }
+  | l = infix_exp o = INFIX4 r = infix_exp { infix $loc o l r }
+  | l = infix_exp EQUALS r = infix_exp { infix $loc Infix.Equal l r }
+  | l = infix_exp o = INFIX3 r = infix_exp { infix $loc o l r }
+  | l = infix_exp o = INFIX0 r = infix_exp { infix $loc o l r }
+
+app_exp:
+  | e = atomic_exp { e }
+  | func = app_exp arg = atomic_exp { node $loc (Ast.Apply { func; arg }) }
+
+atomic_exp:
+  | l = literal { node $loc (Ast.Literal l) }
+  | n = long_vid { node $loc (Ast.Name n) }
+  | HASH l = label { node $loc (Ast.Selector l) }
+  | LPAREN RPAREN { node $loc (Ast.Tuple []) }
+  | LPAREN e = exp RPAREN { e }
+  | LPAREN e = exp COMMA es = separated_nonempty_list(COMMA, exp) RPAREN
+      { node $loc (Ast.Tuple (e :: es)) }
+  | LPAREN e = exp SEMICOLON es = separated_nonempty_list(SEMICOLON, exp)
+    RPAREN
+      { node $loc (Ast.Sequence (e :: es)) }
+  | LBRACKET es = separated_list(COMMA, exp) RBRACKET
+      { node $loc (Ast.List es) }
+  | LBRACE fs = separated_list(COMMA, exp_field) RBRACE
+      { node $loc (Ast.Record fs) }
+  | LET decs = decs IN body = let_body END
+      { node $loc (Ast.Let { decs; body }) }
+
+exp_field:
+  | label = label EQUALS value = exp { { Ast.label; value } }
+
+let_body:
+  | e = exp { e }
+  | e = exp SEMICOLON es = separated_nonempty_list(SEMICOLON, exp)
+      { node $loc (Ast.Sequence (e :: es)) }
+
+(* Declarations *)
+
+decs:
+  | (* none *) { [] }
+  | d = dec ds = decs { d :: ds }
+  | SEMICOLON ds = decs { ds }
+
+dec:
+  | VAL tyvars = tyvars bindings = val_bindings
+      { node $loc (Ast.Val { tyvars; recursive = false; bindings }) }
+  | VAL tyvars = tyvars REC bindings = val_bindings
+      { node $loc (Ast.Val { tyvars; recursive = true; bindings }) }
+  | FUN tyvars = tyvars
+    functions = separated_nonempty_list(AND, clauses)
+      { node $loc (Ast.Fun { tyvars; functions }) }
+  | TYPE bindings = separated_nonempty_list(AND, type_binding)
+      { node $loc (Ast.Type bindings) }
+  | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
+      { node $loc (Ast.Datatype { datatypes; withtypes = [] }) }
+  | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
+    WITHTYPE withtypes = separated_nonempty_list(AND, type_binding)
+      { node $loc (Ast.Datatype { datatypes; withtypes }) }
+  | LOCAL hidden = decs IN visible = decs END
+      { node $loc (Ast.Local { hidden; visible }) }
+
+val_bindings:
+  | bs = separated_nonempty_list(AND, val_binding) { bs }
+
+val_binding:
+  | pattern = pat EQUALS definition = exp { { Ast.pattern; definition } }
+
+clauses:
+  | c = clause { [ c ] }
+  | c = clause BAR cs = clauses { c :: cs }
+
+clause:
+  | fun_name = vid params = nonempty_list(atomic_pat)
+    result_ty = option(preceded(COLON, ty)) EQUALS clause_body = exp
+      { node $loc { Ast.fun_name; params; result_ty; clause_body } }
+
+type_binding:
+  | type_params = tyvars type_name = ALNUM EQUALS abbreviation = ty
+      { node $loc { Ast.type_params; type_name; abbreviation } }
+
+datatype_binding:
+  | datatype_params = tyvars datatype_name = ALNUM EQUALS
+    constructors = separated_nonempty_list(BAR, constructor_binding)
+      { node $loc { Ast.datatype_params; datatype_name; constructors } }
+
+constructor_binding:
+  | constructor_name = constructor_name argument = option(preceded(OF, ty))
+      { node $loc { Ast.constructor_name; argument } }
+
+constructor_name:
+  | x = ALNUM { x }
+  | x = SYMBOLIC { x }

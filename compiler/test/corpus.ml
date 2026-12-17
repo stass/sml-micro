@@ -1,0 +1,92 @@
+(* Corpus: SMLMicro programs of the core language as a programmer writes
+   them, the inputs of the round-trip test and the seeds of the parser's
+   fuzz target.  They use every construct of the grammar at least once;
+   they need not type-check.
+
+   Entry point: [programs].  Callers: test_syntax, fuzz_syntax. *)
+
+let counter =
+  {|(* The counter of design 4, without its structure. *)
+type t = u32 ref
+fun create () = ref 0w0
+fun record c n = c := U32.addWrap (!c, n)
+fun value c = !c
+|}
+
+let lists =
+  {|fun map f [] = []
+  | map f (x :: xs) = f x :: map f xs
+
+fun foldl f acc nil = acc
+  | foldl f acc (x :: xs) = foldl f (f (x, acc)) xs
+
+val 'a rec length : 'a list -> int =
+  fn [] => 0 | _ :: rest => 1 + length rest
+
+fun ('a, 'b) zip (x :: xs, y :: ys) : ('a * 'b) list = (x, y) :: zip (xs, ys)
+  | zip _ = []
+and unzip pairs = (map #1 pairs, map #2 pairs)
+|}
+
+let datatypes =
+  {|datatype 'a tree = Leaf | Node of 'a tree * 'a * 'a tree
+datatype msg = FrameReady | Stop
+and status = Accepted | Dropped | Invalid
+datatype ('ok, 'err) outcome = Done of 'ok | Failed of 'err
+withtype point = {x : i16, y : i16}
+type report = {flags : u8, t : i16, peak : u32}
+
+fun depth Leaf = 0
+  | depth (Node (l, _, r)) =
+      let val dl = depth l and dr = depth r
+      in if dl > dr then dl + 1 else dr + 1 end
+|}
+
+let expressions =
+  {|val x = 1 + 2 * 3 - ~4 div 5 mod 6
+val s = "line\n\ttab \"quoted\" \\ \^A \065 \u00e9 caf\195\169 \
+        \continued" ^ "x"
+val c = #"a"
+val w = 0w255 + 0wxFF
+val h = ~0x7FFFFFFF
+val r = (1.5, ~2.0, 6.02E23, 1E~9)
+val b = a andalso b orelse not c andalso d
+val k = (print "a"; print "b"; ())
+val u = {a = 1, b = "two", 1 = 3}
+val p = #flags report
+val q = f o g o h
+val z = x before y
+val e = if a < b then a else if a = b then 0 else b : int
+val loop = while !i < 10 do i := !i + 1
+val m = case c of SOME (x as {a, b = _, ...}) => a
+          | SOME _ => 0
+          | NONE => case d of [] => 1 | [_] => 2 | _ => 3
+val l = List.map (fn x => x * x) [1, 2, 3] @ []
+val v = vector [1, 2, 3]
+val op ++ = fn (a, b) => a @ b
+val n = op + (1, 2)
+|}
+
+let declarations =
+  {|local
+  val hidden = 1
+  fun helper x = x + hidden
+in
+  val visible = helper 2;
+  val (a, b) : int * int = (visible, hidden)
+end;
+fun filter (sample : u16, previous : u16) : u16 =
+  U16.fromAverage4 (sample, previous, previous, previous)
+fun main ((), self) =
+  let
+    val rx = Board.sensorRx
+    val _ = Rx.notify (rx, self, FrameReady)
+  in
+    log "start";
+    loop (self, rx, Routes.samples, Counter.create ())
+  end
+val {x = px, y : i16 as py} = point
+val f : (int -> int) -> int list -> {a : int, b : 'a} = g
+|}
+
+let programs = [ counter; lists; datatypes; expressions; declarations ]

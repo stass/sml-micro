@@ -1,0 +1,14 @@
+item(id: :source_text_type, title: "Literal text from source is a plain string, not the abstract type that only escapes", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    docs/ocaml-style.md requires text from untrusted sources to be an abstract type whose interface
+    offers only escaping conversions, so that printing it raw does not compile. `Ast.String` and
+    `Ast.Char` hold a `string`, and `Parse_types.Unexpected` carries a `Parser.token` whose
+    payload may be source text. A literal may hold C1 controls and bidi overrides (`\\u202E`,
+    accepted). Nothing prints them raw: Pretty escapes every byte outside printable ASCII and
+    Parse.describe names token kinds only; but a later diagnostic could. Fix: one abstract text
+    type for literal contents (valid UTF-8 by construction), whose interface offers the escaped
+    view that Pretty.escaped computes, and an `Unexpected` that holds the token's kind, not the
+    token. Best done before M3.2 consumes the tree.
+    """).
+}

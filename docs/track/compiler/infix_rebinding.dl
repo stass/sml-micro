@@ -1,0 +1,10 @@
+item(id: :infix_rebinding, title: "Whether a program may rebind an infix identifier such as `+`, `=` or `::`", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "The grammar reads `fun op + (a, b) = ...`, `val op = = ...` and `val op :: = ...`, as SML's grammar does, while the tree keeps `a + b` as the fixed operator `Infix.Plus`. Should binding an infix-spelled identifier be refused, with a diagnostic and a negative test (so `+` is always the overloaded operator and `=` keeps design 4's scalar rule), or should `a + b` mean applying whatever `+` is in scope, as in SML? Recommendation: refuse, since overloading and the `=` rule rest on these names meaning one thing; SML '97 already forbids rebinding `=` and `::` (to check against the Definition).").
+  body(text: """
+    Found by the code review of the syntax library. Typing (M3.2) builds on the answer: it either
+    resolves `Infix { operator }` to the built-in operator, or looks up `Infix.spelling operator`
+    in the environment. Design 4 does not say. Refusing is a language-scope decision.
+    """).
+}

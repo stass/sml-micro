@@ -1,0 +1,11 @@
+item(id: :quot_rem_fixity, title: "Whether `quot` and `rem` are infix like `div` and `mod`", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4 names `div`, `mod`, `quot` and `rem` together as the integer divisions. SML's initial
+    basis makes `div` and `mod` infix (precedence 7) and leaves `quot` and `rem` as functions of
+    the integer structures (`Int.quot (a, b)`). With no fixity declarations in SMLMicro, the
+    fixed set decides. The parser follows SML (compiler/lib/syntax/infix.ml); design 4
+    should say which, since a program ported from SML writes `Int.quot (a, b)`, while one written
+    from the design's sentence may write `a quot b`.
+    """).
+}

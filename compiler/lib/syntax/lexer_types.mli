@@ -1,0 +1,35 @@
+(** The types of Lexer's answers, declared once for lexer.mli and
+    lexer.mll. *)
+
+(** A construct of Standard ML that SMLMicro leaves out (design 4,
+    "Differences from Standard ML '97"); its diagnostic names what to
+    write instead. *)
+type refused =
+  | Exceptions  (** [exception], [raise], [handle] *)
+  | Abstype  (** [abstype] *)
+  | Fixity_declarations  (** [infix], [infixr], [nonfix] *)
+  | Functors  (** [functor], [sharing] *)
+  | Equality_types  (** [eqtype], and type variables such as [''a] *)
+  | Vector_literals  (** [#[e1, ..., en]] *)
+
+(** A construct of SMLMicro that this compiler does not read. *)
+type unsupported =
+  | Modules
+      (** [structure], [signature], [struct], [sig], [open], [include],
+          [where], [:>] *)
+  | Bit_syntax  (** [<<] and [>>] *)
+
+type problem =
+  | Unexpected_character  (** a byte that starts no token here *)
+  | Unterminated_comment
+  | Unterminated_string  (** no closing quote on the line *)
+  | Invalid_escape  (** a backslash sequence SML does not define *)
+  | Text_not_utf_8  (** the escapes of a literal spell invalid UTF-8 *)
+  | Control_in_literal  (** a raw control character in a literal *)
+  | Not_one_character  (** a character literal holds not exactly one *)
+  | Integer_too_large  (** a magnitude above [2^64 - 1] *)
+  | Refused of refused
+  | Unsupported of unsupported
+
+type outcome = Token of Parser.token | Problem of problem
+

@@ -1,0 +1,11 @@
+item(id: :ocaml_fuzz_soak, title: "The OCaml fuzz targets have no long run in make soak and no replayed findings", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    CLAUDE.md: every untrusted-input parser lands with a fuzz target that `make soak` runs long,
+    with its findings committed and replayed in the gate. compiler/test/fuzz_code.ml and
+    compiler/test/fuzz_syntax.ml run a fixed count under a fixed seed in `make check`;
+    `make soak` runs only the runtime's libFuzzer target. Needed: a long-run mode for the OCaml
+    targets (a count and a seed from the environment, as the runtime's soak takes a seed), and a
+    committed directory of findings that the tests replay.
+    """).
+}

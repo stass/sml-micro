@@ -1,0 +1,13 @@
+item(id: :sml_core_forms_unread, title: "SML core forms the parser does not read, which design 4 neither keeps nor refuses", severity: :low) {
+  tag(name: :design).
+  tag(name: :question).
+  asks(question: "Should the parser read these SML '97 core forms, or refuse each with a diagnostic naming the replacement (a refusal is a scope fork)? (1) infix-form `fun` clauses, `fun x ++ y = ...`, which need user infix identifiers SMLMicro has none of, except the fixed set; (2) `rec` after `and` in a `val`, `val x = 1 and rec f = fn ...`; (3) `op` in a constructor binding; (4) a top-level expression `e;` (SML's `val it = e`). Recommendation: refuse (1), (3) and (4) with diagnostics naming `fun op ++ (x, y)`, the plain constructor and `val _ = e`; read (2) only if a ported program needs it.").
+  body(text: """
+    The grammar (compiler/lib/syntax/parser.mly) reads SML's core without exceptions and
+    without fixity declarations, as design 4 states, except the forms above: each is a syntax
+    error at its first unexpected token. `local d in d end` and `withtype` are read, as in
+    SML; design 4 should confirm them, since section 5 also uses `local` as a type mark (the two
+    stand in different places, so the grammar has no conflict). Datatype replication
+    (`datatype t = datatype u`) and `open` belong to structures (M3.5).
+    """).
+}

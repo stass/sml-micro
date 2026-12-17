@@ -1,0 +1,17 @@
+item(id: :syntax_review_leftovers, title: "Low findings of the syntax library's review left for later", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    (1) The fuzz target checks that a diagnostic is one ASCII line, which would still pass if
+    Parse.describe quoted an ASCII identifier: plant a sentinel identifier and string among the
+    generated words and assert no diagnostic contains them.
+    (2) The nesting bound counts plain chains: 1001 operands of `+`, `^`, `::` or `andalso`, or a
+    call of 1001 curried arguments, is refused as nested more than 1000 deep at its first
+    operand; say so in the diagnostic or the user documentation, since generated code may hit it.
+    (3) Parameters of one type without labels: `Pretty.at limit level text`, Lexer's
+    `integer_token` and `magnitude prefix digits`.
+    (4) The expression constructors `Ast.Infix` and `Ast.List` share their names with the modules
+    `Infix` and `List`, which makes `List (List.map exp es)` hard to read; an `Exp_` prefix, as
+    `Ty_` and `Pat_` have, would remove it.
+    (5) A nested match inside a match arm in Lexer's `classify`.
+    """).
+}
