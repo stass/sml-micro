@@ -100,8 +100,8 @@ let bits_type : Types.float_format -> Types.integer = function
   | F64 -> U64
 
 (* A named primitive's type (design 8, "Primitives").  Every one is
-   monomorphic but [boundsFault], whose result is any type, as SML's
-   [raise] is. *)
+   monomorphic but [boundsFault] and [unreachableFault], whose result is
+   any type, as SML's [raise] is. *)
 let primitive_scheme : Primitive.named -> Types.scheme = function
   | Quotient at | Remainder at | Bitwise { at; _ } ->
       Types.monomorphic (arrow (pair (integer at) (integer at)) (integer at))
@@ -114,7 +114,8 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
       Types.monomorphic (arrow (integer from) (option (integer into)))
   | Char_to_u8 -> Types.monomorphic (arrow char (integer U8))
   | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
-  | Bounds_fault -> Types.generic_scheme ~arity:1 (one_variable (arrow unit))
+  | Bounds_fault | Unreachable_fault ->
+      Types.generic_scheme ~arity:1 (one_variable (arrow unit))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->

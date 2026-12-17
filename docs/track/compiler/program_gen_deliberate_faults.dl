@@ -1,0 +1,16 @@
+item(id: :program_gen_deliberate_faults, title: "No differential test runs compiled code to the deliberate faults", severity: :medium) {
+  body(text: """
+    The differential suite (compiler/test/differential.ml) compares the evaluator and the
+    runtime on Program_gen's programs, which name nothing of the Basis, so they never reach
+    `General.unreachable` or `Primitive.boundsFault` (List.nth, hd, valOf). Each part is tested
+    alone: spec/isa's faults case (FAULT 10 ends a process with Unreachable in the runtime),
+    test_cli (the image holds FAULT 10 at the use's line) and test_basis (the evaluator), but no
+    test runs a compiled program to such a fault and compares the fault with the evaluator's. A
+    lowering or emission change that emits the wrong fault number, or a FAULT that falls
+    through, passes while the listing still reads FAULT 10. Fix: the generator sometimes builds
+    `if c then e else General.unreachable ()` (and a Basis call that faults with Bounds), so
+    differential.ml compares `Fault Unreachable` with the runner's `faulted unreachable`;
+    `fault_named` and `resource_fault` already cover both faults. Found in the review of
+    unreachable_fault.
+    """).
+}

@@ -13,6 +13,9 @@ item(id: :debug_section_layout, title: "The debug section: its layout in spec/im
     target, and the build ID that indexes a separate file. Until then the source map is only
     the listing's text, which no tool reads back. Paths stored as the user spelled them
     would make an image's bytes depend on that spelling: the layout states how a path is
-    normalized, so images stay byte-identical across hosts.
+    normalized, so images stay byte-identical across hosts. With it, design 4's test for the
+    deliberate fault reads the fault report: an app that reaches `General.unreachable ()` in a
+    `case` ends with Unreachable and the report names that line of the app's file (today the
+    listing's origin of its FAULT 10 is checked, compiler/test/test_cli.ml).
     """).
 }

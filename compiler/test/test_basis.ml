@@ -150,6 +150,7 @@ let expected_types =
   [ "General.compose : ('a -> 'b) * ('c -> 'a) -> 'c -> 'b";
     "General.first : 'a * unit -> 'a";
     "General.ignore : 'a -> unit";
+    "General.unreachable : unit -> 'a";
     "top.ignore : 'a -> unit";
     "Bool.not : bool -> bool";
     "top.not : bool -> bool";
@@ -310,10 +311,18 @@ let two_files () =
          application: expected int, found bool"
         (Type_error.describe error)
 
+(* [General.unreachable] at any type, and passed as a value, which
+   applies nothing over an empty list; applied, it stops the build with
+   [Unreachable] (design 4, "The deliberate fault"). *)
 let general =
   [ ("val a = 1 before ()", [ "a = 1" ]);
-    ("val a = ignore 5 val b = General.ignore [true]", [ "a = ()"; "b = ()" ])
-  ]
+    ("val a = ignore 5 val b = General.ignore [true]", [ "a = ()"; "b = ()" ]);
+    ( "val a = List.map General.unreachable ([] : unit list) : int list",
+      [ "a = []" ] );
+    ( "val a = if 1 < 2 then 1 else General.unreachable ()",
+      [ "a = 1" ] );
+    ( "val a = 1 val b : bool = General.unreachable () val c = 2",
+      [ "a = 1"; "fault Unreachable" ] ) ]
 
 let bool =
   [ ( "val a = Bool.not true val b = Bool.not false val c = not true val d = \
@@ -1071,7 +1080,18 @@ let positions =
          test.sml:1:1" ] );
     ( "val a = Char.chr ~1",
       [ "fault Overflow at basis/char.sml:22:23, in the declaration at \
-         test.sml:1:1" ] ) ]
+         test.sml:1:1" ] );
+    (* [General.unreachable] faults where the program applies it, in the
+       program's file: it is the primitive, not a function of the Basis
+       whose body faults in basis/general.sml. *)
+    ( "val n = 3\nval _ =\n  case n of\n    3 => ()\n\
+      \  | _ => General.unreachable ()\n",
+      [ "n = 3" ] );
+    ( "val n = 4\nval _ =\n  case n of\n    3 => ()\n\
+      \  | _ => General.unreachable ()\n",
+      [ "n = 4";
+        "fault Unreachable at test.sml:5:10, in the declaration at \
+         test.sml:2:1" ] ) ]
 
 (* Typing: [~] and [abs] default to [int]; [abs] is refused on an
    unsigned type with the replacement named; the structure [Primitive]
@@ -1094,6 +1114,8 @@ let typing_cases =
     ( "val f = Primitive.quotI32",
       "refused: test.sml:1:9: this structure name is not bound" );
     ( "val n = Primitive.boundsFault ()",
+      "refused: test.sml:1:9: this structure name is not bound" );
+    ( "val n = Primitive.unreachableFault ()",
       "refused: test.sml:1:9: this structure name is not bound" );
     ( "val a = U8.fromLarge 0w1",
       "refused: test.sml:1:9: this name is not bound; an unsigned \

@@ -369,7 +369,8 @@ type vm = Returned of int list | Faulted of Isa.fault | Vm_no_verdict of string
    by the share, rather than an agreement. *)
 let resource_fault : Isa.fault -> bool = function
   | Region_limit | Heap_limit | Stack_limit | Object_too_large -> true
-  | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota -> false
+  | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable ->
+      false
 
 let fault_named name =
   List.find_opt (fun fault -> (Isa.fault_info fault).name = name) Isa.fault_list

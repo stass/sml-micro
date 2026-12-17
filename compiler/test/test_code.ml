@@ -161,8 +161,8 @@ let wide_programs () =
         0x2200 ];
   (* Named language faults (spec/isa's faults case): the number in B, A
      unused, the ends of the range and Bounds. *)
-  check_program ~name:"faults" ~text:"FAULT 1\nFAULT 9\nFAULT 3\n"
-    ~units:[ 0x7001; 0x7009; 0x7003 ]
+  check_program ~name:"faults" ~text:"FAULT 1\nFAULT 10\nFAULT 3\n"
+    ~units:[ 0x7001; 0x700A; 0x7003 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

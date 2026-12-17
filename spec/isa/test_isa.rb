@@ -160,10 +160,10 @@ class TestIsa < Minitest::Test
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
     # RET's count up to MAXSTEP less its cost of 3, derived, and FAULT's
-    # fault numbers 1 to 9.
+    # fault numbers 1 to 10.
     immediates = m.rows(:opcode, b: :immediate).map(&:mnemonic)
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
-                   "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 9], "SHL64" => [0, 63],
+                   "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "FAULT" => [1, 10], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
                    "RET" => [0, 13], "TAILCALL" => [0, 13] },
                  m.rows(:range).select { immediates.include?(_1.mnemonic) }
@@ -219,9 +219,10 @@ class TestIsa < Minitest::Test
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
                  m.rows(:class_rule).sort_by(&:rank).map(&:name)
-    assert_equal %i[overflow divide_by_zero bounds region_limit heap_limit object_too_large stack_limit loan_expired quota],
+    assert_equal %i[overflow divide_by_zero bounds region_limit heap_limit object_too_large stack_limit loan_expired quota
+                    unreachable],
                  m.rows(:fault).sort_by(&:number).map(&:name)
-    assert_equal (1..9).to_a, m.rows(:fault).map(&:number).sort
+    assert_equal (1..10).to_a, m.rows(:fault).map(&:number).sort
     assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0 },
                  m.rows(:result).to_h { [_1.name, _1.ready] })
     assert_equal({ ready: 1, halted: 0, faulted: 0, returned: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
@@ -693,8 +694,8 @@ class TestIsa < Minitest::Test
 
   # FAULT n ends the process with the fault numbered n, paid: after LI r0,7
   # the FAULT 3 of function 0 faults with Bounds at PC 2 and writes nothing,
-  # and the RET after it never runs. FAULT 1 and FAULT 9, the ends of the
-  # range, fault with Overflow and Quota. The FAULT is paid before it
+  # and the RET after it never runs. FAULT 1 and FAULT 10, the ends of the
+  # range, fault with Overflow and Unreachable. The FAULT is paid before it
   # faults: a quantum of 0 runs nothing and leaves it pending, needing 1; a
   # quantum that pays for the LI alone stops before it.
   def test_named_faults
@@ -703,21 +704,21 @@ class TestIsa < Minitest::Test
     assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 2, :faulted]], points(m, :fault_bounds)
     assert_equal [7], slots(m, :fault_bounds, 2)
     assert_equal [[0, 4, :ready], [1, 4, :faulted]], points(m, :fault_overflow)
-    assert_equal [[0, 5, :ready], [1, 5, :faulted]], points(m, :fault_quota)
-    assert_equal({ fault_bounds: :bounds, fault_overflow: :overflow, fault_quota: :quota },
+    assert_equal [[0, 5, :ready], [1, 5, :faulted]], points(m, :fault_unreachable)
+    assert_equal({ fault_bounds: :bounds, fault_overflow: :overflow, fault_unreachable: :unreachable },
                  m.rows(:fault_name).to_h { [_1.proc, _1.fault] })
     assert_equal [[:out_of_fuel, 0, 1, 1]], calls(m, :fault_bounds, "one")
     # A call of an ended process pays nothing and answers its end again.
     assert_equal [[:faulted, 0, 0, 2]] + [[:faulted, 2, 0, 2]] * 2, calls(m, :fault_bounds, "twos")
     assert_equal [[:faulted, 62, 0, 2]], calls(m, :fault_bounds, "whole")
-    assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :fault_quota, "zero")
-    assert_equal [[:faulted, 0, 0, 1]], calls(m, :fault_quota, "one")
+    assert_equal [[:out_of_fuel, 0, 1, 0]], calls(m, :fault_unreachable, "zero")
+    assert_equal [[:faulted, 0, 0, 1]], calls(m, :fault_unreachable, "one")
   end
 
-  # Admission: FAULT 0, FAULT 10 and FAULT 19 under WIDE name no fault,
+  # Admission: FAULT 0, FAULT 11 and FAULT 19 under WIDE name no fault,
   # refused as immediates out of their range; FAULT with a nonzero A, which it does not use.
   def test_fault_refusals
-    %i[faults_fault_0 faults_fault_10 faults_fault_wide_19].each do |name|
+    %i[faults_fault_0 faults_fault_11 faults_fault_wide_19].each do |name|
       assert_refused(sample(name), :faults, [[0, 1, 2, :immediate_out_of_range]], [0, 2, :immediate_out_of_range])
     end
     assert_refused(sample(:faults_fault_a), :faults, [[1, 1, 4, :unused_field_nonzero]], [1, 4, :unused_field_nonzero])
@@ -727,25 +728,25 @@ class TestIsa < Minitest::Test
   # reading of it: FAULT's number is its B, and A is 0.
   def test_fault_bytes
     m = model("faults")
-    assert_equal [0x00, 0x01, 0x07, 0x00, 0x03, 0x70, 0x01, 0x22, 0x01, 0x70, 0x09, 0x70],
+    assert_equal [0x00, 0x01, 0x07, 0x00, 0x03, 0x70, 0x01, 0x22, 0x01, 0x70, 0x0A, 0x70],
                  m.rows(:code_byte, prog: :faults).sort_by(&:offset).map(&:value)
     assert_equal [[0, "LI", 0, 0, 7, 2], [2, "FAULT", 0, 3, 0, 1], [3, "RET", 0, 1, 0, 1],
-                  [4, "FAULT", 0, 1, 0, 1], [5, "FAULT", 0, 9, 0, 1]],
+                  [4, "FAULT", 0, 1, 0, 1], [5, "FAULT", 0, 10, 0, 1]],
                  m.rows(:instr, prog: :faults).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
   end
 
   # Seeded failures. FAULT's range one past the faults, or starting at 0:
-  # fault_range_not_the_faults. Quota numbered 10, leaving 9 unnamed:
-  # fault_number_gap alone in the table, and in the case FAULT 9 then has
+  # fault_range_not_the_faults. Unreachable numbered 11, leaving 10 unnamed:
+  # fault_number_gap alone in the table, and in the case FAULT 10 then has
   # no fault, so its step has no outcome. FAULT with no fault of its own:
   # no outcome either.
   def test_fault_variants
-    row = 'mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 9,'
-    rules = patched(row => row.sub("high: 9", "high: 10"))
+    row = 'mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10,'
+    rules = patched(row => row.sub("high: 10", "high: 11"))
     assert_equal [%i[violation fault_range_not_the_faults]], kinds(db("faults", rules:))
     rules = patched(row => row.sub("low: 1", "low: 0"))
     assert_equal [%i[violation fault_range_not_the_faults]], kinds(db("faults", rules:))
-    rules = patched("fault(name: :quota,            number: 9)." => "fault(name: :quota,            number: 10).")
+    rules = patched("fault(name: :unreachable,      number: 10)." => "fault(name: :unreachable,      number: 11).")
     assert_equal [%i[violation fault_number_gap]], kinds(db(rules:))
     assert_equal [%i[missing outcome], %i[violation fault_number_gap]], kinds(db("faults", rules:))
     rules = without_rule("fault_of(proc: x, spent: sp, fault: f) if\n  ex(proc: x, spent: sp, mnemonic: \"FAULT\"")

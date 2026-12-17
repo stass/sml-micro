@@ -85,7 +85,7 @@ and ('operation, 'literal, 'label) exp_desc_of =
           node's type: an operator's operation is a function of a pair,
           [int * int -> bool] for [<] at [int]; [~] at [u8] is
           [u8 -> u8]; a named one has its one type, or for
-          [boundsFault] an instance of it *)
+          [boundsFault] or [unreachableFault] an instance of it *)
   | Tuple of ('operation, 'literal, 'label) exp_of list
       (** none, or two or more *)
   | Select of {

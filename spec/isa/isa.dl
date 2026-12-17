@@ -231,7 +231,7 @@ opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediat
 # process with it. Its range is the numbers of the faults
 # (fault_range_not_the_faults), so admission's immediate_out_of_range
 # refuses an n that names no language fault.
-opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 9, flow: :end, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x70, mnemonic: "FAULT", trailing: :none, a: :none, b: :immediate, low: 1, high: 10, flow: :end, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC0, mnemonic: "LT",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC2, mnemonic: "SEXT",  trailing: :none, a: :update, b: :immediate, low: 1, high: 31, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
@@ -477,6 +477,7 @@ fault(name: :object_too_large, number: 6).
 fault(name: :stack_limit,      number: 7).
 fault(name: :loan_expired,     number: 8).
 fault(name: :quota,            number: 9).
+fault(name: :unreachable,      number: 10).
 forbid fault_number_gap if fault(number: n), n > 1, m = n - 1, not fault(number: m).
 # FAULT's range is exactly the numbers of the faults: from 1 to their count,
 # which the rule above makes the highest number.

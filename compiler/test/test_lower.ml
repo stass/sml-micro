@@ -789,25 +789,29 @@ let lowered_exn ?basis ~call text =
       | Ok _ -> program
       | Error message -> Alcotest.fail message)
 
-(* The computations of a block and of the blocks of its matches. *)
-let rec computations (block : Core_ir.block) =
+(* The bindings of a block and of the blocks of its matches and joins. *)
+let rec bindings (block : Core_ir.block) =
   List.concat_map
     (fun (binding : Core_ir.binding) ->
       match binding.computation with
       | Match { rules; _ } ->
-          binding.computation
+          binding
           :: List.concat_map
-               (fun (rule : Core_ir.rule) -> computations rule.body)
+               (fun (rule : Core_ir.rule) -> bindings rule.body)
                rules
       | Decide { joins; _ } ->
-          binding.computation
+          binding
           :: List.concat_map
-               (fun (join : Core_ir.join) -> computations join.join_body)
+               (fun (join : Core_ir.join) -> bindings join.join_body)
                joins
       | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
       | Construct _ ->
-          [ binding.computation ])
+          [ binding ])
     block.bindings
+
+let computations block =
+  List.map (fun (binding : Core_ir.binding) -> binding.computation)
+    (bindings block)
 
 let count predicate block =
   List.length (List.filter predicate (computations block))
@@ -824,8 +828,9 @@ let is_convert : Core_ir.computation -> bool = function
   | Match _ | Decide _ ->
       false
 
-let is_bounds_fault : Core_ir.computation -> bool = function
-  | Fault fault -> fault = (Bounds : Core_ir.fault)
+let is_fault (wanted : Core_ir.fault) : Core_ir.computation -> bool =
+  function
+  | Fault fault -> fault = wanted
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _
   | Match _ | Decide _ ->
       false
@@ -858,8 +863,40 @@ let bounds_fault () =
   Alcotest.(check int)
     "faults" 2
     (List.fold_left
-       (fun sum (func : Core_ir.func) -> sum + count is_bounds_fault func.body)
+       (fun sum (func : Core_ir.func) ->
+         sum + count (is_fault Bounds) func.body)
        0 program.functions)
+
+(* Design 4, "The deliberate fault": [General.unreachable ()] is the
+   primitive applied where the program writes it, one [Unreachable] fault
+   in [f] located on its line, and no call.  Fails when [General] wraps
+   the primitive in a function, whose fault is located in
+   basis/general.sml. *)
+let unreachable_at_the_use () =
+  let program =
+    lowered_exn ~basis:true ~call:"f 1"
+      "fun f (n : int) =\n\
+      \  case n of\n\
+      \    1 => 0\n\
+      \  | _ => General.unreachable ()\n"
+  in
+  let faults =
+    List.concat_map
+      (fun (func : Core_ir.func) ->
+        List.filter
+          (fun (binding : Core_ir.binding) ->
+            is_fault Unreachable binding.computation)
+          (bindings func.body))
+      program.functions
+  in
+  Alcotest.(check (list string))
+    "faults" [ "test.sml:4:10" ]
+    (List.map
+       (fun (binding : Core_ir.binding) -> Span.describe binding.span)
+       faults);
+  Alcotest.(check int)
+    "calls" 0
+    (count is_call (core_function program "f").body)
 
 (* The integer types, each with the structure holding its conversions and
    the name of the conversion into it. *)
@@ -1190,6 +1227,8 @@ let () =
           Alcotest.test_case "primitive binding, no call" `Quick
             primitive_binding_no_call;
           Alcotest.test_case "bounds fault" `Quick bounds_fault;
+          Alcotest.test_case "unreachable at the use" `Quick
+            unreachable_at_the_use;
           Alcotest.test_case "option conversions" `Quick option_conversions;
         ] );
       ( "refusals",

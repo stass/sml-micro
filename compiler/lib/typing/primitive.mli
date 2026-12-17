@@ -45,6 +45,10 @@ type named =
   | Bounds_fault
       (** [unit -> 'a]: stops the process with the [Bounds] fault, for
           the Basis code SML raises [Subscript] or [Size] in *)
+  | Unreachable_fault
+      (** [unit -> 'a]: stops the process with the [Unreachable] fault;
+          [General.unreachable] names it, for a branch the program's
+          logic excludes (design 4, "The deliberate fault") *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)
@@ -143,8 +147,8 @@ val all : named list
 (** [name primitive] is its member name in the structure [Primitive]:
     [quotI32], [andbU8], [shiftLeftU16], [i32ToU8] (faults),
     [i32ToU8Option], [u64ToU8Truncate], [charToU8], [u8ToChar],
-    [boundsFault], [equalF64], [f32ToBits], [f32FromBits], [f32ToF64],
-    [i64ToF32], [f64ToI32Floor]. *)
+    [boundsFault], [unreachableFault], [equalF64], [f32ToBits],
+    [f32FromBits], [f32ToF64], [i64ToF32], [f64ToI32Floor]. *)
 val name : named -> string
 
 (** [spelling primitive] is how a diagnostic names it: an overload as a

@@ -352,6 +352,47 @@ let listing_of_a_switch_stub () =
   | Image { listing = None; _ } | Nothing | File _ ->
     Alcotest.fail "no listing to write"
 
+(* Design 4, "The deliberate fault": the image's FAULTs are FAULT 10,
+   Unreachable, one for each application of [General.unreachable], and
+   the origin of each, the source map a fault report reads, is the line
+   of p.sml that applies it.  Fails when
+   [General] wraps the primitive in a function, whose FAULT has the origin
+   basis/general.sml. *)
+let unreachable_faults_at_the_use () =
+  let program =
+    "fun pick (n : int) =\n\
+    \  case n of\n\
+    \    0 => 1\n\
+    \  | 1 => General.unreachable ()\n\
+    \  | _ => 2 + General.unreachable ()\n\
+     fun main () = pick 0\n"
+  in
+  let outcome =
+    run [ ("p.sml", program) ]
+      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ]
+  in
+  check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
+  match outcome.output with
+  | Image { listing = Some listing; _ } ->
+    (* Each code line's words from its mnemonic on, when it is FAULT. *)
+    let fault_words line =
+      let words =
+        List.filter (( <> ) "") (String.split_on_char ' ' line)
+      in
+      let rec from = function
+        | "FAULT" :: _ as rest -> Some (String.concat " " rest)
+        | _ :: rest -> from rest
+        | [] -> None
+      in
+      from words
+    in
+    Alcotest.(check (list string))
+      "faults"
+      [ "FAULT 10 ; p.sml:4:10"; "FAULT 10 ; p.sml:5:14" ]
+      (List.filter_map fault_words
+         (String.split_on_char '\n' listing.contents))
+  | Image { listing = None; _ } | Nothing | File _ ->
+    Alcotest.fail "no listing to write"
 
 let verifier_answers () =
   check_outcome ~status:3 ~stdout:""
@@ -492,6 +533,8 @@ let () =
           Alcotest.test_case "build writes a listing" `Quick build_writes_a_listing;
           Alcotest.test_case "listing of a switch stub" `Quick
             listing_of_a_switch_stub;
+          Alcotest.test_case "unreachable faults at the use" `Quick
+            unreachable_faults_at_the_use;
           Alcotest.test_case "the verifier's answers" `Quick verifier_answers;
           Alcotest.test_case "asm writes the code" `Quick asm_writes_the_code;
           Alcotest.test_case "asm refuses bad text" `Quick asm_refuses_bad_text;

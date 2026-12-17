@@ -287,8 +287,8 @@ let at_build_time : Primitive.t -> bool = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> true
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
-      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Float_equal _
-      | Float_to_bits _ | Float_of_bits _ | Float_convert _
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault
+      | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ ) ->
       true
 
@@ -361,6 +361,7 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | Some c -> Char c
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
+  | Unreachable_fault -> stop_at span (Fault Unreachable)
   | Float_equal format ->
       let a, b = operands span arg in
       bool

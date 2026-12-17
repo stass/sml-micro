@@ -62,12 +62,12 @@ module IsaSamples
     widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
     widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
     widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
-    # Design 9 "A named language fault": FAULT 0 and FAULT 10 name no
-    # language fault, below and above the numbers 1 to 9 of spec/isa's
+    # Design 9 "A named language fault": FAULT 0 and FAULT 11 name no
+    # language fault, below and above the numbers 1 to 10 of spec/isa's
     # faults, and FAULT 19 under WIDE in place of the FAULT 3 and the RET;
     # FAULT with a nonzero A, which it does not use.
     faults_fault_0: ["faults", :faults, [[:recode, 2, 0x7000]]],
-    faults_fault_10: ["faults", :faults, [[:recode, 2, 0x700A]]],
+    faults_fault_11: ["faults", :faults, [[:recode, 2, 0x700B]]],
     faults_fault_wide_19: ["faults", :faults, [[:recode, 2, 0xFF01], [:recode, 3, 0x7003]]],
     faults_fault_a: ["faults", :faults, [[:recode, 0, 0x7011, 1]]],
     # The 64-bit immediates one above the top of their range, 63: SHL64 r10,64

@@ -75,6 +75,7 @@ let form : Primitive.t -> form = function
   | Named U8_to_char ->
       Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
+  | Named Unreachable_fault -> Fault Unreachable
   | Named
       ( Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ ) ->

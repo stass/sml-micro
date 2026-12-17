@@ -377,7 +377,8 @@ M0 in progress (repo + skeletons). Today:
   parses once, each file under its name `basis/NAME`. Native operations = `val name = Primitive.member` in
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop hd tl last,
-  `Option.valOf`). Waiting: `^`, `:=` (`basis_string_and_ref_primitives`).
+  `Option.valOf`); `General.unreachable` = `Primitive.unreachableFault`
+  bound, not wrapped, so its FAULT lands at the use's line. Waiting: `^`, `:=` (`basis_string_and_ref_primitives`).
   Tests with the
   Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
   `program_bindings` drop the Basis's decs/bindings, counted from the
