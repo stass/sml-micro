@@ -93,8 +93,8 @@ type problem =
   | Duplicate_structure_name
       (** a structure name bound twice in one declaration *)
   | Nested_structure
-      (** a [structure] declaration inside [let] or [local], which may
-          hold only core declarations *)
+      (** a [structure] declaration inside [let], or inside a [local]
+          there, which may hold only core declarations *)
   | Duplicate_constructor
       (** a constructor name bound twice in one declaration *)
   | Initial_constructor_rebound

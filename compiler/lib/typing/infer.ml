@@ -23,7 +23,7 @@
    and generalization skips the variable, so every overload stays open
    until its top-level declaration closes.
 
-   Closing a top-level declaration ([infer_top_dec]), in order: each
+   Closing a top-level declaration ([close_top_dec]), in order: each
    overload still open takes its default, and an [=] whose operand type
    nothing fixed, or a selection whose record type nothing fixed, is
    refused (Types.settle_pending); each integer
@@ -71,9 +71,13 @@
    scope, at the cost of its size, charged to the work bound
    ([open_structure]).  Each item of a program's or a structure's
    declaration sequence is a top-level declaration closed on its own
-   ([infer_item]); a structure inside [let] or [local] is refused, so no
-   item closes inside another.  The Basis's items come first, then the
-   program's ([infer_program]).
+   ([infer_item]), except a structure declaration, whose body's items
+   are.  A [local] among them is one item, which may declare structures
+   in either part; what they declare closes with the [local]
+   ([walk_item]), and the check of visible bindings descends into each of
+   them that the visible part declares, names or opens ([check_visible]).
+   A structure inside [let], or inside a [local] there, is refused.  The
+   Basis's items come first, then the program's ([infer_program]).
 
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
@@ -101,6 +105,14 @@ type cx = {
       (* the binders of the current top-level declaration that are a whole
          [val] binding the value restriction kept monomorphic: the
          application it kept, which a [fun] would generalize *)
+  mutable declared : Env.t list;
+      (* the structures whose bodies were walked since the last top-level
+         declaration began, each the environment its body made
+         ([infer_structure]), less those [check_visible] has visited.  It
+         is read only when the declaration closes, so it then holds the
+         structures a [local] declared, whose items close with it; a
+         structure that is an item itself is added after its own items
+         closed and dropped when the next declaration begins *)
 }
 
 module Name_set = Set.Make (String)
@@ -758,6 +770,18 @@ let sequence infer_one env decs =
   in
   (typed, List.rev !added)
 
+(* [local hidden in visible end], each part walked by [decs]: core
+   declarations inside [let], structure-level ones at the top level
+   ([walk_item]).  The visible part sees the hidden part's bindings; only
+   its own leave the [local]. *)
+let local_dec ~decs env span hidden visible :
+    Typed_tree.dec * Env.binding list =
+  let hidden, hidden_bindings = decs env hidden in
+  let visible, visible_bindings =
+    decs (Env.extend env hidden_bindings) visible
+  in
+  ({ desc = Local { hidden; visible }; span }, visible_bindings)
+
 let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
   let span = exp.span in
   match exp.desc with
@@ -976,11 +1000,7 @@ and infer_dec cx env (dec : Ast.dec) :
   | Datatype { datatypes; withtypes } ->
       infer_datatype cx env span datatypes withtypes
   | Local { hidden; visible } ->
-      let hidden, hidden_bindings = infer_decs cx env hidden in
-      let visible, visible_bindings =
-        infer_decs cx (Env.extend env hidden_bindings) visible
-      in
-      ({ desc = Local { hidden; visible }; span }, visible_bindings)
+      local_dec ~decs:(infer_decs cx) env span hidden visible
   | Open paths ->
       ({ desc = Open; span }, List.map (open_structure cx env) paths)
   | Structure _ -> fail span Nested_structure
@@ -1141,9 +1161,22 @@ let check_literal { literal_span; negative; magnitude; literal_ty } =
 
 (* A binding the declaration makes visible: its type may hold no variable
    its scheme leaves free (design 4, "Top-level declarations and their
-   type variables").  A hidden binder of a [local] needs no check: a free
-   variable in it reaches a visible binding or no binder at all. *)
-let check_visible cx (binding : Env.binding) =
+   type variables").  A structure the binding names or opens makes each of
+   its own bindings visible.  A [local] may declare a structure, whose
+   items then close with the [local], and name or open it in its visible
+   part, so the check descends into each structure this declaration
+   declared (cx.declared, by identity: an alias or [open] gives the very
+   environment the body made).  A structure an earlier declaration
+   declared was checked when its items closed and is passed over.  Its
+   answer does not depend on the path that reached it, so each structure
+   is descended into once and then dropped from cx.declared: aliases
+   reaching one structure many times cost one visit.  The work bound is
+   charged the length of each search of cx.declared and the size of each
+   structure descended into, as [open] is charged.  A hidden binder of a
+   [local] needs no check: a free variable in it reaches a visible
+   binding or no binder at all.  [declaration_span] is for a bound met in
+   the descent. *)
+let rec check_visible cx declaration_span (binding : Env.binding) =
   match binding with
   | Value_name { entry = Value { var; scheme }; _ } ->
       let span = Value_var.span var in
@@ -1155,66 +1188,114 @@ let check_visible cx (binding : Env.binding) =
                ty = scheme.body;
                kept_application = List.exists (Value_var.equal var) cx.kept;
              })
-  | Value_name { entry = Constructor _; _ }
-  | Type_name _ | Structure_name _ | Opened _ ->
-      ()
+  | Structure_name { structure; name = _ } | Opened structure ->
+      let charge steps =
+        within declaration_span (Types.charge cx.types steps)
+      in
+      charge (List.length cx.declared);
+      if List.memq structure cx.declared then begin
+        cx.declared <- List.filter (fun s -> s != structure) cx.declared;
+        charge (Env.size structure);
+        List.iter (check_visible cx declaration_span) (Env.bindings structure)
+      end
+  | Value_name { entry = Constructor _; _ } | Type_name _ -> ()
 
-(* A declaration at the top level: its walk, then the steps that wait for
-   its end, in the order the header gives. *)
-let infer_top_dec cx env dec =
+(* A top-level declaration: [walk ()], then the steps that wait for its
+   end, in the order the header gives. *)
+let close_top_dec cx span walk =
   cx.literals <- [];
   cx.kept <- [];
-  let typed, bindings = infer_dec cx env dec in
+  cx.declared <- [];
+  let typed, bindings = walk () in
   settle_pending cx;
   List.iter check_literal (List.rev cx.literals);
-  List.iter (check_visible cx) bindings;
+  List.iter (check_visible cx span) bindings;
   Types.close_declaration cx.types;
   (typed, bindings)
 
-(* An item of the declaration sequence of a program or of a structure
-   (design 4, "Top-level declarations and their type variables"): a
-   top-level declaration, closed on its own, or a structure declaration,
-   each of whose body's items is one.  A structure leaves no node: its
-   body's items take its place in the typed tree, so the tree lists every
-   top-level declaration in evaluation order.  A structure inside [let] or
-   [local] is refused (infer_dec), so no item closes inside another. *)
-let rec infer_item cx env (dec : Ast.dec) =
-  match dec.desc with
-  | Structure bindings ->
-      check_distinct
-        Duplicate_structure_name
-        (List.map
-           (fun (binding : Ast.structure_binding Ast.node) ->
-             (binding.desc.structure_name, binding.span))
-           bindings);
-      let structures = List.map (infer_structure cx env) bindings in
-      (List.concat_map fst structures, List.map snd structures)
-  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Open _ ->
-      let typed, bindings = infer_top_dec cx env dec in
-      ([ typed ], bindings)
-
-and infer_items cx env decs =
-  let typed, bindings = sequence (infer_item cx) env decs in
+(* A declaration sequence, each declaration walked by [item] in the
+   environment the ones before it leave. *)
+let item_sequence ~item cx env decs =
+  let typed, bindings = sequence (item cx) env decs in
   (List.concat typed, bindings)
 
-(* A structure means what its body bound, or the structure it names. *)
-and infer_structure cx env (binding : Ast.structure_binding Ast.node) =
+(* A structure means what its body bound, its items walked by [item], or
+   the structure it names.  The environment a body made is the one place
+   a structure comes into being, so it is added to cx.declared here. *)
+let infer_structure ~item cx env (binding : Ast.structure_binding Ast.node)
+    =
   let name = binding.desc.structure_name in
   match binding.desc.structure_body with
   | Struct decs ->
-      let body, bindings = infer_items cx env decs in
+      let body, bindings = item_sequence ~item cx env decs in
       let structure = Env.extend Env.empty bindings in
+      cx.declared <- structure :: cx.declared;
       (body, Env.Structure_name { name; structure })
   | Alias path ->
       let structure = structure_at binding.span env path in
       ([], Env.Structure_name { name; structure })
+
+(* [structure A = ... and B = ...].  A structure leaves no node: its
+   body's items take its place in the typed tree, so the tree lists every
+   top-level declaration in evaluation order. *)
+let infer_structures ~item cx env bindings =
+  check_distinct
+    Duplicate_structure_name
+    (List.map
+       (fun (binding : Ast.structure_binding Ast.node) ->
+         (binding.desc.structure_name, binding.span))
+       bindings);
+  let structures = List.map (infer_structure ~item cx env) bindings in
+  (List.concat_map fst structures, List.map snd structures)
+
+(* A declaration at structure level inside a top-level [local], walked
+   without closing: it closes with that [local] (design 4, "Top-level
+   declarations and their type variables"), so the visible part can fix
+   what a structure in the hidden part leaves open.  Such a [local],
+   unlike one inside [let] (infer_dec), may declare a structure in either
+   part. *)
+let rec walk_item cx env (dec : Ast.dec) =
+  match dec.desc with
+  | Structure bindings -> infer_structures ~item:walk_item cx env bindings
+  | Local { hidden; visible } ->
+      let local, bindings =
+        local_dec
+          ~decs:(item_sequence ~item:walk_item cx)
+          env
+          dec.span
+          hidden
+          visible
+      in
+      ([ local ], bindings)
+  | Val _ | Fun _ | Type _ | Datatype _ | Open _ ->
+      let typed, bindings = infer_dec cx env dec in
+      ([ typed ], bindings)
+
+(* An item of the declaration sequence of a program or of a structure
+   (design 4, "Top-level declarations and their type variables"): a
+   structure declaration, each of whose body's items is one, or a
+   top-level declaration, closed on its own.  A top-level [local] is one
+   item, whatever structures it declares. *)
+let rec infer_item cx env (dec : Ast.dec) =
+  match dec.desc with
+  | Structure bindings -> infer_structures ~item:infer_item cx env bindings
+  | Val _ | Fun _ | Type _ | Datatype _ | Local _ | Open _ ->
+      close_top_dec cx dec.span (fun () -> walk_item cx env dec)
+
+let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
 
 (* The Basis's items, then the program's in the environment the Basis
    leaves: one sequence, the order of build-time evaluation. *)
 let infer_program ~basis program =
   let types = Types.start () in
   let cx =
-    { types; vars = Value_var.supply (); literals = []; kept = [] }
+    {
+      types;
+      vars = Value_var.supply ();
+      literals = [];
+      kept = [];
+      declared = [];
+    }
   in
   let basis, basis_bindings = infer_items cx Initial.environment basis in
   let program, _ =

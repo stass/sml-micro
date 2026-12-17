@@ -41,6 +41,11 @@ val find_structure : t -> string list -> t option
     shadowing an earlier binding of its name in its name space. *)
 val extend : t -> binding list -> t
 
+(** [bindings env] is what [env] binds, one binding per name, each
+    value, type and structure name in order of name: [extend empty
+    (bindings env)] binds what [env] does. *)
+val bindings : t -> binding list
+
 (** [size env] is how many names [env] binds, in all three name spaces:
     the work of opening it. *)
 val size : t -> int

@@ -130,8 +130,10 @@ M0 in progress (repo + skeletons). Today:
   text; never source text), `Infer` (entry `program ?basis`: Basis decs
   elaborated first, program in the env they leave
   (`basis_source_feeding`); `infer_item` = an item of a program's or
-  structure's dec sequence, each closed alone by `infer_top_dec`; a
-  `structure` inside `let`/`local` refused (`structure_in_local`);
+  structure's dec sequence, each closed alone by `close_top_dec`; a
+  structure-level `local` = one item, may declare structures, walked
+  unclosed by `walk_item`; `structure` inside `let` (or a `local` there)
+  refused;
   qualified names via `qualifying`; `open_structure` charges the
   structure's size to the work bound (`Types.charge`); one exception;
   `new_binder` = the one way a value name gets a binder, refuses
@@ -141,9 +143,11 @@ M0 in progress (repo + skeletons). Today:
   top level, no escape check (identity = stamp); a selection's record
   type settles at declaration close (`infer_selection`,
   `infer_selector`, `infer_pat_record`);
-  `operation_type` + `literal_type` make overloaded vars; `infer_top_dec`
+  `operation_type` + `literal_type` make overloaded vars; `close_top_dec`
   closes a top-level dec: defaults, literal ranges (`check_literal`),
-  visible bindings (`check_visible`, hidden `local` binders unchecked),
+  visible bindings (`check_visible`, descends via `Env.bindings` into a
+  structure the same dec declared (`cx.declared`, by identity), each
+  once, charging search + size; hidden `local` binders unchecked),
   `Types.close_declaration`; float literals refused until M4.11;
   unsupported constructs refused by name), `Internal_error` (the lib's
   stop funnel),

@@ -4,8 +4,8 @@
    declarations bound, and nothing of the scope around it.  Opening one
    merges its maps into the scope's, so an [open] costs its structure's
    size once and keeps no copy of its names.  Entry points: [find],
-   [find_type], [find_structure], [extend], [size].  Callers: Initial,
-   Infer. *)
+   [find_type], [find_structure], [extend], [bindings], [size].  Callers:
+   Initial, Infer. *)
 
 module Names = Map.Make (String)
 
@@ -56,6 +56,16 @@ let add env = function
       }
 
 let extend env bindings = List.fold_left add env bindings
+
+let bindings env =
+  List.map (fun (name, entry) -> Value_name { name; entry })
+    (Names.bindings env.values)
+  @ List.map
+      (fun (name, definition) -> Type_name { name; definition })
+      (Names.bindings env.types)
+  @ List.map
+      (fun (name, structure) -> Structure_name { name; structure })
+      (Names.bindings env.structures)
 
 let size env =
   Names.cardinal env.values + Names.cardinal env.types

@@ -128,5 +128,7 @@ and clause = { params : pat list; clause_body : exp }
     constructor or type, so its body's declarations stand where it stood,
     and a structure that names another, [structure L = List], adds none.
     A [local] is one top-level declaration, its hidden part run before its
-    visible part. *)
+    visible part; among the declarations of a program or a structure its
+    parts may hold the bodies of structures it declares, with their own
+    [local]s and [open]s. *)
 type program = dec list

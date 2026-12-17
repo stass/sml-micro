@@ -339,7 +339,7 @@ let problem_text ~here = function
       "this structure name is bound twice in one declaration"
   | Nested_structure ->
       "a structure is declared only among the declarations of a program or \
-       of a structure, not inside `let` or `local`"
+       of a structure, or in a `local` among them, not inside `let`"
   | Duplicate_constructor ->
       "this constructor name is bound twice in one declaration"
   | Initial_constructor_rebound ->

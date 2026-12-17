@@ -880,6 +880,32 @@ let structure_cases =
        settle at its own end. *)
     ( "structure A = struct val add = op + val n = add (1, 2) end",
       [ "int * int -> int"; "int" ] );
+    (* A structure in a [local] (design 4, "Top-level declarations and
+       their type variables"): a helper shared by two public structures. *)
+    ( "local fun crc8 x = x + 1 in structure SensorA = struct val a = crc8 1 \
+       end structure SensorB = struct val b = crc8 2 end end \
+       val c = SensorA.a + SensorB.b",
+      [ "int -> int"; "int"; "int"; "int" ] );
+    ("local structure A = struct end in end", []);
+    (* A hidden structure's items close with the [local]: the visible part
+       fixes [twice] at [u32] before [int] would default it. *)
+    ( "local structure A = struct fun twice x = x + x end in \
+       val n = A.twice 0w3 end",
+      [ "u32 -> u32"; "u32" ] );
+    (* A [local] nested in a top-level [local] closes with the outer one;
+       [open] of a hidden structure. *)
+    ( "local local structure H = struct fun dbl x = x + x end in \
+       structure V = struct val f = H.dbl end end in open V \
+       val m = f 0w1 end",
+      [ "u32 -> u32"; "u32 -> u32"; "u32" ] );
+    (* A [local] inside a structure: one item of the structure. *)
+    ( "structure S = struct local structure H = struct fun dbl x = x + x end \
+       in val m = H.dbl 0w2 end end val z = S.m",
+      [ "u32 -> u32"; "u32"; "u32" ] );
+    (* A hidden binding that no visible one reaches needs no check. *)
+    ( "local structure A = struct val f = (fn x => x) (fn y => y) end in \
+       val n = 1 end",
+      [ "unit -> unit"; "int" ] );
     (* The initial basis's datatypes. *)
     ( "val a = SOME 1 val b = NONE val c : (int, string) result = Ok 1 \
        val d = Err \"e\"",
@@ -893,7 +919,7 @@ let unbound_structure = "this structure name is not bound"
 
 let nested_structure =
   "a structure is declared only among the declarations of a program or of \
-   a structure, not inside `let` or `local`"
+   a structure, or in a `local` among them, not inside `let`"
 
 let structure_error_cases =
   [ ("val x = A.y", "line 1, column 9: " ^ unbound_structure);
@@ -915,8 +941,22 @@ let structure_error_cases =
        declaration" );
     ( "val x = let structure A = struct end in 1 end",
       "line 1, column 13: " ^ nested_structure );
-    ( "local structure A = struct end in end",
-      "line 1, column 7: " ^ nested_structure );
+    ( "val x = let local structure A = struct end in end in 1 end",
+      "line 1, column 19: " ^ nested_structure );
+    (* A structure a [local] declares makes its bindings visible where the
+       visible part names it, opens it or declares it: each is checked as
+       a binding of the [local]. *)
+    ( "local structure A = struct val f = (fn x => x) (fn y => y) end in \
+       structure B = A end",
+      "line 1, column 32: " ^ not_fixed_binding "'a -> 'a"
+      ^ ", or a function written `fun f x = ...`, which generalizes" );
+    ( "local structure A = struct val f = (fn x => x) (fn y => y) end in \
+       open A end",
+      "line 1, column 32: " ^ not_fixed_binding "'a -> 'a"
+      ^ ", or a function written `fun f x = ...`, which generalizes" );
+    ( "local in structure A = struct val f = (fn x => x) (fn y => y) end end",
+      "line 1, column 35: " ^ not_fixed_binding "'a -> 'a"
+      ^ ", or a function written `fun f x = ...`, which generalizes" );
     (* The items of a structure close one by one: [add] is [int] by
        default before [n] uses it at [u32]. *)
     ( "structure A = struct val add = op + val n = add (0w1, 0w2) end",
@@ -994,6 +1034,33 @@ let open_bound () =
      20000000 steps to check: a type grows too large"
     (error_of text)
 
+(* The check of a [local]'s visible bindings visits each structure the
+   [local] declares once, however many aliases reach it: here 200 ^ 4
+   paths reach [A0], which a visit per path would take beyond the work
+   bound. *)
+let alias_paths () =
+  let aliases level =
+    String.concat
+      " "
+      (List.init 200 (fun n -> Printf.sprintf "structure S%d = A%d" n level))
+  in
+  let levels =
+    String.concat
+      " "
+      (List.init 4 (fun level ->
+           Printf.sprintf
+             "structure A%d = struct %s end"
+             (level + 1)
+             (aliases level)))
+  in
+  let text =
+    "local structure A0 = struct val x = 1 end " ^ levels
+    ^ " in structure B = A4 end"
+  in
+  match Infer.program (parse_exn text) with
+  | Ok _ -> ()
+  | Error error -> Alcotest.fail (Type_error.describe error)
+
 (* The program sees what the Basis declares, and may shadow it. *)
 let basis_scope () =
   let basis =
@@ -1025,7 +1092,8 @@ let () =
               append_ignores_user_list;
             Alcotest.test_case "evaluation order" `Quick evaluation_order;
             Alcotest.test_case "basis scope" `Quick basis_scope;
-            Alcotest.test_case "open bound" `Quick open_bound ] );
+            Alcotest.test_case "open bound" `Quick open_bound;
+            Alcotest.test_case "alias paths" `Quick alias_paths ] );
       ("errors", List.map error_test error_cases);
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;

@@ -1,18 +1,18 @@
 item(id: :structure_in_local, title: "Whether a structure may be declared inside `local`", severity: :low) {
   tag(name: :design).
-  asks(question: "SML accepts `local structure A = ... in ... end` at the top level; design 4 does not say whether SMLMicro does, nor how the structure's items would close inside the `local` item. (a) Refuse it, as inside `let` (recommended, and what typing does): the rule stays that every item of a structure closes on its own, never inside another item; a helper structure is declared at the top level. (b) Allow it, its items closing with the enclosing `local`. (c) Allow it, its items closing one by one, which would settle the hidden part's overloads before the visible part can fix them. If (a), design 4 gains the refusal with its reason and user impact. Which?").
   body(text: """
     Found by M3.5. Design 4 makes each item of the declaration sequence of a program or of a
     structure a top-level declaration, where overloads, `=` and selectors settle, and a whole
     `local ... in ... end` one item, so its visible part can fix its hidden part's types. SML
-    allows `local structure A = ... in ... end` at the top level. Design 4 does not say whether
+    allows `local structure A = ... in ... end` at the top level. Design 4 did not say whether
     a structure may stand inside `local`, nor, if it may, whether its items still close one by
     one inside the open `local` item (which would settle the hidden part's overloads early) or
     close only with the `local`. Options: (a) refuse a structure inside `local`, as inside
     `let`; (b) allow it, its items closing with the enclosing `local`; (c) allow it, its items
-    closing one by one. M3.5 implements (a), the reading that refuses more: the diagnostic says
-    a structure is declared only among the declarations of a program or of a structure. User
-    impact: a helper structure is declared at the top level, or its names are kept out of
-    scope by a structure of its own.
+    closing one by one. M3.5 implemented (a). Answered (b) on 17 December 2026 under the
+    consulting rule, both advisors agreeing
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q1); design 4 and design 20 record it.
     """).
+  closed(as: :done, note: "Decided (b) on 17 December 2026 (design 4, design 20): a structure may be declared in either part of a structure-level `local`, its items closing with the whole `local`; a `local` inside `let` still declares none. Typing walks such a `local` without closing (walk_item) and checks the visible bindings through the structures it declares.").
 }

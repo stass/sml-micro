@@ -1,0 +1,15 @@
+item(id: :declared_structure_identity, title: "The visible-binding check finds a declared structure by a list search", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the review of structures inside a top-level `local`. `check_visible` in
+    compiler/lib/typing/infer.ml descends into a structure the declaration declared by
+    searching `cx.declared` with physical equality, and charges each search's length to the
+    work bound. The work is bounded and diagnosed, but quadratic: about 4,500 structures in one
+    `local` with as many visible aliases or opens reach the 20,000,000-step bound. Giving each
+    structure environment an identity made where its body is walked (a stamp from a supply, as
+    `Value_var` has, or a checked mark) would make the check linear and delete the search and
+    its charge. No test pins the search's charge: deleting it leaves the suite passing, and a
+    test needs a `local` with thousands of structures and aliases.
+    """).
+  idea(name: :structure_stamp, claim: "A stamp on each structure environment makes the check linear and removes the list search; settled by a test with 10,000 structures and 10,000 aliases in one local typing under the bound.", verdict: :untested, evidence: "").
+}

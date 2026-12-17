@@ -1,0 +1,12 @@
+item(id: :local_structure_exposure_diagnostic, title: "An unfixed binding a `local` exposes through a structure is reported without what exposed it", severity: :low) {
+  body(text: """
+    Found by the review of structures inside a top-level `local`. For
+    `local structure A = struct val f = (fn x => x) (fn y => y) end in structure B = A end`
+    the refusal points at `f` inside the hidden structure and says the binding is not fixed,
+    but not that `structure B = A` (or an `open A`) made it visible; a reader of the hidden
+    structure alone sees no reason. When one structure holds several such bindings, the one
+    reported is the first by name (`Env.bindings` order), not the first in the source. A fix
+    carries the span of the alias or `open` that exposed the structure into the diagnostic
+    and reports the binding first in the source.
+    """).
+}

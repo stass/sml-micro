@@ -56,6 +56,11 @@ let constructs =
        end structure C = A val z = C.B.y + A.x val w = let open A in SOME x \
        end",
       [ "x = 1"; "y = 2"; "z = 3"; "w = SOME 1" ] );
+    (* Structures in a [local] run where they stand, hidden or visible;
+       only the visible part's bindings are listed. *)
+    ( "local val one = 1 structure H = struct val k = one + 2 end in \
+       structure A = struct val a = H.k + one end val b = H.k end",
+      [ "a = 4"; "b = 3" ] );
     ("val u = ()", [ "u = ()" ]);
     ( "val p = (1, true, #\"c\", \"s\")",
       [ "p = (1, true, #\"c\", \"s\")" ] );
