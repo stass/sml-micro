@@ -140,6 +140,36 @@ let annotation_spans_test () =
       check_span "plain dec" "3:1-3:12" plain.span
   | _ -> Alcotest.fail "not three declarations"
 
+(* `op` before an infix identifier gives the operator itself, in an
+   expression and applied as a constructor in a pattern, and never a name
+   spelled like it (Ast.long_name), which typing could look up or bind. *)
+
+let bare desc : _ Ast.node =
+  let origin = { Span.line = 0; column = 0 } in
+  { desc; span = { start = origin; stop = origin } }
+
+let unqualified name = { Ast.qualifiers = []; name }
+
+let name text = bare (Ast.Name (unqualified text))
+
+let val_dec name definition : Ast.dec =
+  let pattern = bare (Ast.Pat_name (unqualified name)) in
+  let bindings = [ { Ast.pattern; definition } ] in
+  bare (Ast.Val { tyvars = []; recursive = false; bindings })
+
+let operator_nodes_test () =
+  let source = "val x = foldl op + 0 xs\nval y = fn op :: p => p" in
+  let apply func arg = bare (Ast.Apply { func; arg }) in
+  let zero = bare (Ast.Literal (Int { negative = false; magnitude = 0L })) in
+  let plus = bare (Ast.Operator Plus) in
+  let fold = apply (apply (apply (name "foldl") plus) zero) (name "xs") in
+  let p = bare (Ast.Pat_name (unqualified "p")) in
+  let pat = bare (Ast.Pat_op_con { operator = Cons; arg = p }) in
+  let fn = bare (Ast.Fn [ { pat; body = name "p" } ]) in
+  let expected = Strip.program [ val_dec "x" fold; val_dec "y" fn ] in
+  let parsed = Strip.program (parse_exn source) in
+  Alcotest.(check bool) "operator nodes" true (parsed = expected)
+
 (* Round trips *)
 
 let round_trips program =
@@ -429,6 +459,9 @@ let () =
       ( "spans",
         [ Alcotest.test_case "spans" `Quick spans_test;
           Alcotest.test_case "annotation spans" `Quick annotation_spans_test ]
+      );
+      ( "operators",
+        [ Alcotest.test_case "op gives operators" `Quick operator_nodes_test ]
       );
       ( "round trip",
         List.mapi

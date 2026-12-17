@@ -10,13 +10,16 @@
 
     Shapes the grammar never builds: a tuple of one element, a sequence of
     fewer than two expressions, a function with no clause, a clause with no
-    parameter. *)
+    parameter, a name that spells an infix identifier ([long_name]). *)
 
 type 'desc node = { desc : 'desc; span : Span.t }
 
 (** A possibly qualified identifier: [List.map] is qualifiers [["List"]]
-    and name ["map"].  An infix operator written with [op] is its spelling:
-    [op +] is name ["+"]. *)
+    and name ["map"].  No name spells an infix identifier: an infix
+    identifier always denotes its fixed operator (design 4), so [op +] is
+    the node [Operator], and the lexer refuses a qualified name that ends
+    in one ([Int.+]).  Typing therefore can neither look an operator up
+    nor bind one. *)
 type long_name = { qualifiers : string list; name : string }
 
 (** A record label: an alphanumeric identifier, or a positive decimal
@@ -57,6 +60,11 @@ and pat_desc =
   | Pat_literal of literal
   | Pat_name of long_name  (** a variable or a constant constructor *)
   | Pat_con of { con : long_name; arg : pat }  (** [SOME x] *)
+  | Pat_op_con of { operator : Infix.t; arg : pat }
+      (** [op :: (h, t)]: an operator written with [op], applied as a
+          constructor.  [::] is the only operator that is one; typing
+          refuses any other, as it refuses [f x] for a [f] that is no
+          constructor. *)
   | Pat_cons of { head : pat; tail : pat }  (** [x :: xs] *)
   | Pat_tuple of pat list  (** [()] is the empty tuple *)
   | Pat_list of pat list
@@ -85,6 +93,9 @@ type exp = exp_desc node
 and exp_desc =
   | Literal of literal
   | Name of long_name
+  | Operator of Infix.t
+      (** [op +]: the operator as a value, with the meaning design 4 fixes
+          for it (Infix.meaning) *)
   | Selector of label  (** [#lab] *)
   | Tuple of exp list  (** [()] is the empty tuple *)
   | Sequence of exp list  (** [(e1; e2)], two or more *)

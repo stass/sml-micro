@@ -59,19 +59,19 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 let refuse loc form =
   raise (Grammar_refusal.Refused (Span.of_lexing loc, form))
 
-(* A name in a binding position.  An infix identifier reaches one only
-   written with `op`, and binding it would rebind a fixed operator. *)
-let binder loc name =
-  match Infix.of_spelling name with
-  | Some operator -> refuse loc (Grammar_refusal.Rebound_infix operator)
-  | None -> name
+(* A value identifier as the grammar reads it, before it knows whether the
+   identifier binds or names: a name, or an infix identifier written with
+   `op`, which stays its operator.  No production turns an operator into a
+   name, so none can bind one. *)
+type 'name value_identifier = Identifier of 'name | Op of Infix.t
 
-(* A name in a pattern binds it, unless it names a constructor; no infix
-   identifier names a nullary constructor, so an unqualified one binds. *)
-let pattern_name loc (name : Ast.long_name) =
-  match name.qualifiers with
-  | [] -> unqualified (binder loc name.name)
-  | _ :: _ -> name
+(* The name in a position where an identifier binds: a binding position,
+   or a whole pattern, which binds its name unless it names a constructor
+   (no operator names a nullary one).  `op` before an infix identifier
+   there would rebind a fixed operator. *)
+let binder loc = function
+  | Identifier name -> name
+  | Op operator -> refuse loc (Grammar_refusal.Rebound_infix operator)
 %}
 
 %token <string> ALNUM SYMBOLIC TYVAR
@@ -128,30 +128,24 @@ top_exp:
 
 (* Names *)
 
-(* A value identifier as a binder or an unqualified use: alphanumeric,
-   symbolic, or an infix identifier written with `op`. *)
+(* A value identifier as a binder or an unqualified use: alphanumeric or
+   symbolic, with or without `op`, or an infix identifier written with
+   `op`, which is its operator.  The lexer gives no infix identifier as
+   ALNUM or SYMBOLIC. *)
 vid:
-  | x = ALNUM { x }
-  | x = SYMBOLIC { x }
-  | OP x = op_name { x }
-
-op_name:
-  | x = ALNUM { x }
-  | x = SYMBOLIC { x }
-  | o = INFIX7 { Infix.spelling o }
-  | o = INFIX6 { Infix.spelling o }
-  | o = INFIXR5 { Infix.spelling o }
-  | o = INFIX4 { Infix.spelling o }
-  | o = INFIX3 { Infix.spelling o }
-  | o = INFIX0 { Infix.spelling o }
-  | STAR { Infix.spelling Infix.Times }
-  | EQUALS { Infix.spelling Infix.Equal }
-  | CONS { Infix.spelling Infix.Cons }
+  | x = ALNUM { Identifier x }
+  | x = SYMBOLIC { Identifier x }
+  | OP x = ALNUM { Identifier x }
+  | OP x = SYMBOLIC { Identifier x }
+  | OP o = operator { Op o }
 
 long_vid:
-  | x = vid %prec below_COLON { unqualified x }
-  | n = LONG_ALNUM { n }
-  | n = LONG_SYMBOLIC { n }
+  | v = vid %prec below_COLON
+      { match v with
+        | Identifier x -> Identifier (unqualified x)
+        | Op operator -> Op operator }
+  | n = LONG_ALNUM { Identifier n }
+  | n = LONG_SYMBOLIC { Identifier n }
 
 long_tycon:
   | x = ALNUM { unqualified x }
@@ -228,12 +222,14 @@ cons_pat:
 app_pat:
   | p = atomic_pat %prec below_CONS { p }
   | con = long_vid arg = atomic_pat
-      { node $loc (Ast.Pat_con { con; arg }) }
+      { match con with
+        | Identifier con -> node $loc (Ast.Pat_con { con; arg })
+        | Op operator -> node $loc (Ast.Pat_op_con { operator; arg }) }
 
 atomic_pat:
   | UNDERSCORE { node $loc Ast.Pat_wildcard }
   | l = literal { node $loc (Ast.Pat_literal l) }
-  | n = long_vid { node $loc (Ast.Pat_name (pattern_name $loc n)) }
+  | n = long_vid { node $loc (Ast.Pat_name (binder $loc n)) }
   | LPAREN RPAREN { node $loc (Ast.Pat_tuple []) }
   | LPAREN p = pat RPAREN { p }
   | LPAREN p = pat COMMA ps = separated_nonempty_list(COMMA, pat) RPAREN
@@ -309,7 +305,10 @@ app_exp:
 
 atomic_exp:
   | l = literal { node $loc (Ast.Literal l) }
-  | n = long_vid { node $loc (Ast.Name n) }
+  | n = long_vid
+      { match n with
+        | Identifier name -> node $loc (Ast.Name name)
+        | Op operator -> node $loc (Ast.Operator operator) }
   | HASH l = label { node $loc (Ast.Selector l) }
   | LPAREN RPAREN { node $loc (Ast.Tuple []) }
   | LPAREN e = exp RPAREN { e }
@@ -395,6 +394,11 @@ clause:
   | LPAREN atomic_pat o = clause_operator
       { refuse $loc(o) (Grammar_refusal.Infix_clause o) }
 
+(* Every infix identifier: [clause_operator] and `=`. *)
+operator:
+  | o = clause_operator { o }
+  | EQUALS { Infix.Equal }
+
 clause_operator:
   | o = INFIX7 { o }
   | STAR { Infix.Times }
@@ -424,5 +428,4 @@ constructor_name:
   | x = ALNUM { x }
   | x = SYMBOLIC { x }
   | OP { refuse $loc Grammar_refusal.Constructor_op }
-  | o = clause_operator { refuse $loc (Grammar_refusal.Rebound_infix o) }
-  | EQUALS { refuse $loc (Grammar_refusal.Rebound_infix Infix.Equal) }
+  | o = operator { refuse $loc (Grammar_refusal.Rebound_infix o) }

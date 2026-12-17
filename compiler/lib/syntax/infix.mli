@@ -39,8 +39,8 @@ type meaning =
 
 val meaning : t -> meaning
 
-(** [spelling operator] is the identifier the operator is written as, and
-    the name it binds: [op +] is the identifier [+]. *)
+(** [spelling operator] is the identifier the operator is written as:
+    [+] for [Plus]. *)
 val spelling : t -> string
 
 (** [of_spelling name] is the operator an unqualified identifier spelled

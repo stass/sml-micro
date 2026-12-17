@@ -1,0 +1,14 @@
+item(id: :binder_negative_compile_test, title: "Keep the claim that a binding production forgetting `binder` fails to compile as a negative compile test", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of the operator node. infix_binding_funnel closed on the claim that a
+    grammar production reading `vid` (compiler/lib/syntax/parser.mly, `'name value_identifier`)
+    cannot bind an operator by omission: without `binder` it fails to compile. The claim was
+    checked by hand (removing `binder` from `vid AS pat` fails with a type error) but no test
+    keeps it, and the type lives in the grammar's header, which compiler/test/negative's samples
+    cannot reach. A refactor that gave `vid` a string type again would reopen the class unseen,
+    for binding productions; the `operators` test covers the expression side. Fix: a negative
+    test that builds a copy of parser.mly with one `binder` call removed and expects the type
+    error, per docs/style.md "Negative compile tests".
+    """).
+}

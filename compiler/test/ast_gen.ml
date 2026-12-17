@@ -2,8 +2,8 @@
 
    The generator draws names from small pools that cover the lexical
    classes (alphanumeric, symbolic, a symbolic name that starts with "*",
-   infix identifiers where a name is used and never where one binds,
-   qualified names), literals that cover each kind and
+   qualified names; an infix identifier is never a name, but an operator
+   node), literals that cover each kind and
    the edges of the integer range, and nests constructs up to a fixed
    depth.  It keeps to the shapes of Ast's header: no one-element tuple, a
    sequence of two or more, a function of one or more clauses of one or
@@ -21,36 +21,19 @@ let alnum_names = [ "x"; "y'"; "f_1"; "SOME"; "nil" ]
 
 let symbolic_names = [ "!"; "++"; "~"; "*!"; "<$>" ]
 
-let infix_names =
-  List.map
-    Infix.spelling
-    ([ Plus; Times; Equal; Cons; Div; Compose ] : Infix.t list)
+(* A name, which never spells an infix identifier (Ast.long_name). *)
+let name_gen = Gen.oneof_list (alnum_names @ symbolic_names)
 
 let unqualified_gen names =
   Gen.map (fun name -> { Ast.qualifiers = []; name }) (Gen.oneof_list names)
 
-(* A qualified name never ends in an infix identifier (design 4). *)
-let qualified_name_gens =
-  [ Gen.map
-      (fun name -> { Ast.qualifiers = [ "List" ]; name })
-      (Gen.oneof_list (alnum_names @ symbolic_names));
-    Gen.return { Ast.qualifiers = [ "A"; "B" ]; name = "c" } ]
-
-(* A name that is used: an infix identifier is one too, written `op +`. *)
 let long_name_gen =
   Gen.oneof
-    (unqualified_gen (alnum_names @ symbolic_names @ infix_names)
-    :: qualified_name_gens)
+    [ Gen.map (fun name -> { Ast.qualifiers = []; name }) name_gen;
+      Gen.map (fun name -> { Ast.qualifiers = [ "List" ]; name }) name_gen;
+      Gen.return { Ast.qualifiers = [ "A"; "B" ]; name = "c" } ]
 
-(* A name that binds: never an infix identifier, which is a fixed
-   operator (design 4). *)
-let binder_gen = Gen.oneof_list (alnum_names @ symbolic_names)
-
-(* A name as a whole pattern binds, unless it is qualified. *)
-let pattern_name_gen =
-  Gen.oneof
-    (Gen.map (fun name -> { Ast.qualifiers = []; name }) binder_gen
-    :: qualified_name_gens)
+let infix_gen = Gen.oneof_list Infix.all
 
 let tycon_gen =
   Gen.oneof
@@ -137,7 +120,7 @@ let rec pat_gen depth : Ast.pat Gen.t =
   let leaves =
     [ Gen.return (node Ast.Pat_wildcard);
       Gen.map (fun l -> node (Ast.Pat_literal l)) literal_gen;
-      Gen.map (fun n -> node (Ast.Pat_name n)) pattern_name_gen ]
+      Gen.map (fun n -> node (Ast.Pat_name n)) long_name_gen ]
   in
   if depth = 0 then Gen.oneof leaves
   else
@@ -147,6 +130,10 @@ let rec pat_gen depth : Ast.pat Gen.t =
       @ [ Gen.map2
             (fun con arg -> node (Ast.Pat_con { con; arg }))
             long_name_gen
+            inner;
+          Gen.map2
+            (fun operator arg -> node (Ast.Pat_op_con { operator; arg }))
+            infix_gen
             inner;
           Gen.map2
             (fun head tail -> node (Ast.Pat_cons { head; tail }))
@@ -166,10 +153,8 @@ let rec pat_gen depth : Ast.pat Gen.t =
             (ty_gen 1);
           Gen.map2
             (fun alias pat -> node (Ast.Pat_as { alias; pat }))
-            binder_gen
+            name_gen
             inner ])
-
-let infix_gen = Gen.oneof_list Infix.all
 
 let rule_gen pat exp =
   Gen.map2 (fun pat body -> { Ast.pat; body }) pat exp
@@ -201,6 +186,7 @@ let rec exp_gen depth : Ast.exp Gen.t =
   let leaves =
     [ Gen.map (fun l -> node (Ast.Literal l)) literal_gen;
       Gen.map (fun n -> node (Ast.Name n)) long_name_gen;
+      Gen.map (fun o -> node (Ast.Operator o)) infix_gen;
       Gen.map (fun l -> node (Ast.Selector l)) label_gen ]
   in
   if depth = 0 then Gen.oneof leaves
@@ -260,7 +246,7 @@ and dec_gen depth : Ast.dec Gen.t =
     Gen.map4
       (fun fun_name params result_ty clause_body ->
         node { Ast.fun_name; params; result_ty; clause_body })
-      binder_gen
+      name_gen
       (list_gen ~least:1 ~most:3 (pat_gen 1))
       (Gen.option (ty_gen 1))
       exp

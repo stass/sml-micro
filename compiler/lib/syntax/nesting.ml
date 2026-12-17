@@ -36,7 +36,8 @@ let rec pat cx depth (p : Ast.pat) =
   let inner = pat cx (depth + 1) in
   match p.desc with
   | Pat_wildcard | Pat_literal _ | Pat_name _ -> ()
-  | Pat_con { con = _; arg } -> inner arg
+  | Pat_con { con = _; arg } | Pat_op_con { operator = _; arg } ->
+      inner arg
   | Pat_cons { head; tail } ->
       inner head;
       inner tail
@@ -73,7 +74,7 @@ let rec exp cx depth (e : Ast.exp) =
     inner r.body
   in
   match e.desc with
-  | Literal _ | Name _ | Selector _ -> ()
+  | Literal _ | Name _ | Operator _ | Selector _ -> ()
   | Tuple es | Sequence es | List es -> List.iter inner es
   | Record fields ->
       List.iter (fun (field : _ Ast.field) -> inner field.value) fields

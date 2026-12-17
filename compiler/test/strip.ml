@@ -29,6 +29,8 @@ let rec pat (p : Ast.pat) : Ast.pat =
     (match p.desc with
      | (Pat_wildcard | Pat_literal _ | Pat_name _) as leaf -> leaf
      | Pat_con { con; arg } -> Pat_con { con; arg = pat arg }
+     | Pat_op_con { operator; arg } ->
+         Pat_op_con { operator; arg = pat arg }
      | Pat_cons { head; tail } -> Pat_cons { head = pat head; tail = pat tail }
      | Pat_tuple ps -> Pat_tuple (List.map pat ps)
      | Pat_list ps -> Pat_list (List.map pat ps)
@@ -53,7 +55,7 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
 let rec exp (e : Ast.exp) : Ast.exp =
   node
     (match e.desc with
-     | (Literal _ | Name _ | Selector _) as leaf -> leaf
+     | (Literal _ | Name _ | Operator _ | Selector _) as leaf -> leaf
      | Tuple es -> Tuple (List.map exp es)
      | Sequence es -> Sequence (List.map exp es)
      | List es -> List (List.map exp es)

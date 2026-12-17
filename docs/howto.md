@@ -43,7 +43,8 @@ M0 in progress (repo + skeletons). Today:
   spellings + design 4 meanings), `Annotation` (the closed set `@noheap`, `@noalloc`,
   `@nosuspend`; names reserved), `Ast` (type-only `ast.mli`: SML core
   w/o exceptions, every node `{desc; span}`; `Char` = one byte; `Fun`
-  keeps its annotations), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
+  keeps its annotations; no name spells an infix identifier: `op +` =
+  `Operator`, `op :: p` = `Pat_op_con`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named, a
   qualified name ending in an infix identifier among them;
   `*_types.mli` hold answer types; `@` + word = annotation only if the

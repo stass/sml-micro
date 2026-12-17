@@ -36,19 +36,12 @@ let at limit level text =
 
 let comma_list texts = String.concat ", " texts
 
-(* An unqualified infix identifier used as a value is written with `op`. *)
-let binder name =
-  match Infix.of_spelling name with
-  | Some _ -> "op " ^ name
-  | None -> name
-
 let long_name ({ qualifiers; name } : Ast.long_name) =
-  match qualifiers with
-  | [] -> binder name
-  | _ :: _ -> String.concat "." (qualifiers @ [ name ])
-
-let tycon ({ qualifiers; name } : Ast.long_name) =
   String.concat "." (qualifiers @ [ name ])
+
+(* An operator used as a value, or applied as a constructor in a
+   pattern. *)
+let written_with_op operator = "op " ^ Infix.spelling operator
 
 let escaped text =
   let buffer = Buffer.create (String.length text) in
@@ -88,10 +81,12 @@ let rec ty_at limit t = at limit (ty_level t) (ty t)
 and ty (t : Ast.ty) =
   match t.desc with
   | Ty_var name -> "'" ^ name
-  | Ty_con { args = []; con } -> tycon con
-  | Ty_con { args = [ arg ]; con } -> ty_at Applied arg ^ " " ^ tycon con
+  | Ty_con { args = []; con } -> long_name con
+  | Ty_con { args = [ arg ]; con } -> ty_at Applied arg ^ " " ^ long_name con
   | Ty_con { args = _ :: _ :: _ as args; con } ->
-      parenthesize (comma_list (List.map (ty_at Any) args)) ^ " " ^ tycon con
+      parenthesize (comma_list (List.map (ty_at Any) args))
+      ^ " "
+      ^ long_name con
   | Ty_tuple ts -> String.concat " * " (List.map (ty_at Applied) ts)
   | Ty_record fields ->
       record fields (fun label value -> label ^ " : " ^ ty_at Any value)
@@ -105,7 +100,7 @@ let pat_level (p : Ast.pat) =
   | Pat_wildcard | Pat_literal _ | Pat_name _ | Pat_tuple _ | Pat_list _
   | Pat_record _ ->
       Atomic
-  | Pat_con _ -> Applied
+  | Pat_con _ | Pat_op_con _ -> Applied
   | Pat_cons _ -> Infixed
   | Pat_constraint _ | Pat_as _ -> Any
 
@@ -117,6 +112,8 @@ and pat (p : Ast.pat) =
   | Pat_literal l -> literal l
   | Pat_name name -> long_name name
   | Pat_con { con; arg } -> long_name con ^ " " ^ pat_at Atomic arg
+  | Pat_op_con { operator; arg } ->
+      written_with_op operator ^ " " ^ pat_at Atomic arg
   | Pat_cons { head; tail } ->
       pat_at Applied head ^ " :: " ^ pat_at Infixed tail
   | Pat_tuple ps -> parenthesize (comma_list (List.map (pat_at Any) ps))
@@ -125,7 +122,7 @@ and pat (p : Ast.pat) =
   | Pat_constraint { pat = constrained; ty = t } ->
       pat_at Infixed constrained ^ " : " ^ ty_at Any t
   | Pat_as { alias; pat = layered } ->
-      binder alias ^ " as " ^ pat_at Any layered
+      alias ^ " as " ^ pat_at Any layered
 
 and pat_record fields ~flexible =
   let field ({ label; value } : _ Ast.field) =
@@ -161,8 +158,8 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
 
 let exp_level (e : Ast.exp) =
   match e.desc with
-  | Literal _ | Name _ | Selector _ | Tuple _ | Sequence _ | List _
-  | Record _ | Let _ ->
+  | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
+  | List _ | Record _ | Let _ ->
       Atomic
   | Apply _ -> Applied
   | Infix _ -> Infixed
@@ -184,6 +181,7 @@ and exp (e : Ast.exp) =
   match e.desc with
   | Literal l -> literal l
   | Name name -> long_name name
+  | Operator operator -> written_with_op operator
   | Selector label -> "#" ^ label
   | Tuple es -> parenthesize (comma_list (List.map (exp_at Any) es))
   | Sequence es -> parenthesize (sequence es)
@@ -223,8 +221,9 @@ and let_exp decs body =
   let body_text =
     match body.desc with
     | Sequence es -> sequence es
-    | Literal _ | Name _ | Selector _ | Tuple _ | List _ | Record _ | Let _
-    | Apply _ | Infix _ | Constraint _ | Andalso _ | Orelse _ | If _
+    | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
+    | Record _ | Let _ | Apply _ | Infix _ | Constraint _ | Andalso _
+    | Orelse _ | If _
     | While _ | Case _ | Fn _ ->
         exp_at Any body
   in
@@ -266,7 +265,7 @@ and clause (c : Ast.clause Ast.node) ~body_limit =
   let result =
     match result_ty with None -> "" | Some t -> " : " ^ ty_at Any t
   in
-  binder fun_name
+  fun_name
   ^ " "
   ^ String.concat " " (List.map (pat_at Atomic) params)
   ^ result
