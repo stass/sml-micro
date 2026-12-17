@@ -4,5 +4,8 @@ item(id: :stop_flag_orderings_unverified, title: "The stop flag's relaxed orderi
     the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md) claims relaxed atomic ordering suffices for the stop flag. That is from the C11
     standard as remembered, not read at the source. M2.6 reads the text (pinned, cited) and
     confirms or corrects the ordering.
+    Section 11 now cites N1570 (5.1.2.4 coherence, 7.17.3 paragraph 16, SHA-256 208969fe...c8492e,
+    as read by the round-3 review) for visibility and coherence; closing needs our own fetched,
+    pinned copy of the C23 text in Appendix C.
     """).
 }

@@ -22,5 +22,8 @@ item(id: :stop_interval_fits_target, title: "The longest poll-to-poll interval m
     measures them, including a bulk chunk at its worst bit alignment.
     Third G6 revision extends message_step_fits' measurement set: end marks, a 16-value restart
     decision, an eight-slot halt tranche, asking a receive's cost.
+    G2's final revision adds P, the port's publication delay for a request from another core or
+    thread, to the stop bound (P + POLL x R + B + E) and to POLL's feasibility; zero for a handler
+    on the engine's core. B1 measures P for any requester the board's target covers.
     """).
 }

@@ -22,7 +22,7 @@ item(id: :sched_spec_lags_g2, title: "spec/sched lags the retired G2 note (fdda6
     Reopened by G2's fourth revision (round-3 H1 and M1), before M2.3: add the halt batch and the
     price of a halt tranche by the slots it visits (every tranche but the last visits the batch;
     G6 gives 1 plus slots visited, at most 9), with a case for a 20-slot app; replace "first in
-    line" (README row at line 196, the comment at sched.dl 555) with "the cursor stays where it
+    line" (README at lines 66 and 196, the comment at sched.dl 555) with "the cursor stays where it
     is", with the three-worker case A, B, C of records:reviews/2026-12-16-gpt-6.3-astra-g2-round3.md@38baf76
     M1, in which B becomes ready after C was chosen and could not run, and B runs first.
     """).

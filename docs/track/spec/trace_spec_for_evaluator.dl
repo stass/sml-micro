@@ -1,4 +1,4 @@
-item(id: :trace_spec_for_evaluator, title: "A spec/trace when the evaluator reads replay traces", severity: :low) {
+item(id: :trace_spec_for_evaluator, title: "A spec/trace holds the replay trace format before M2.5", severity: :medium) {
   tag(name: :spec).
   body(text: """
     the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md) defines the replay trace (16-byte record header, 18 record kinds for M2). When the
@@ -16,5 +16,11 @@ item(id: :trace_spec_for_evaluator, title: "A spec/trace when the evaluator read
     mark removal, ordinary) with the subject the kind names; observation order observe, period,
     admit and record by queue; overflow valid after any record; queries not recorded; a replayed
     admission that does not fit its ring refuses the schedule.
+    The final G2 review (records:reviews/2026-12-17-gpt-6.3-astra-g2-final.md, MEDIUM) finds the
+    format in two homes: the writer, the reader and the independent decoder of M2.5 already
+    consume it, so spec/trace lands before M2.5 and section 17 then keeps the contract (what each
+    record holds, refusals by name, partial and complete readings) and names the spec for header,
+    widths and layouts. The spec also states that every byte of a record is written, so no
+    uninitialized or padding byte enters a trace.
     """).
 }
