@@ -13,6 +13,10 @@
    parser's table engine run in time and memory linear in it, without
    recursion on the native stack; the tree is at most [max_nesting] deep.
 
+   The grammar reads the core forms design 4 refuses only to refuse them:
+   its semantic action raises Grammar_refusal.Refused, which [drive] turns
+   into [Failed] at once, so a refusal takes the path of a syntax error.
+
    Entry points: [program], [describe].  Callers: tests; the front end. *)
 
 type problem = Parse_types.problem
@@ -75,7 +79,10 @@ let rec drive lexbuf ~last checkpoint =
   match checkpoint with
   | I.InputNeeded _ -> offer lexbuf checkpoint
   | I.Shifting _ | I.AboutToReduce _ ->
-      drive lexbuf ~last (I.resume checkpoint)
+      (match I.resume checkpoint with
+      | resumed -> drive lexbuf ~last resumed
+      | exception Grammar_refusal.Refused (span, form) ->
+          fail span (Refused_form form))
   | I.HandlingError _ | I.Rejected ->
       let token, span = last in
       fail span (Unexpected token)
@@ -133,6 +140,26 @@ let refused_text : Lexer.refused -> string = function
   | Vector_literals ->
       "`#[` is not SMLMicro 0.1 syntax: write `vector [e1, ..., en]`"
 
+let refused_form_text : Grammar_refusal.t -> string = function
+  | Rebound_infix operator ->
+      Printf.sprintf
+        "`%s` is a fixed operator and cannot be rebound: bind a name of \
+         your own instead"
+        (Infix.spelling operator)
+  | Infix_clause operator ->
+      Printf.sprintf
+        "`%s` is a fixed operator, so no infix-form clause defines it: name \
+         a function of your own, as in `fun f (x, y) = ...`"
+        (Infix.spelling operator)
+  | Constructor_op ->
+      "SMLMicro has no `op` in a constructor binding: a datatype declares \
+       no infix constructor, so write the name alone"
+  | Val_and_rec ->
+      "SMLMicro has no `rec` after `and` in a `val`: write the recursive \
+       group as `fun ... and ...`"
+  | Top_level_expression ->
+      "SMLMicro has no bare top-level expression: write `val _ = e`"
+
 let unsupported_text : Lexer.unsupported -> string = function
   | Modules -> "this compiler does not read structures and signatures"
   | Bit_syntax ->
@@ -162,6 +189,7 @@ let problem_text : problem -> string = function
   | Lexical problem -> lexical_text problem
   | Unexpected token ->
       "syntax error: " ^ Lexer.describe_token token ^ " is not expected here"
+  | Refused_form form -> refused_form_text form
   | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
 
 let describe ({ span; problem } : error) =

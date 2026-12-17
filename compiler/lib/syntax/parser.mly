@@ -5,7 +5,13 @@
    declarations of one source text as an Ast.program, every node with its
    span.  Parse drives the parser through Menhir's incremental interface
    (the table back end, see the dune stanza) and owns the error path: a
-   semantic action never fails.
+   semantic action fails only by refusing a form ([refuse]).
+
+   The grammar also reads the SML core forms that design 4 refuses, each
+   only far enough to refuse it at its exact span (Grammar_refusal): a
+   binding of an infix identifier ([binder]), an infix-form `fun` clause,
+   `op` or an infix identifier as a constructor in a `datatype`, `rec`
+   after `and` in a `val`, and a bare expression at the top level.
 
    The grammar is SML's, stratified where SML stratifies (types: arrow,
    tuple, application, atom; patterns: constraint and layering, `::`,
@@ -29,6 +35,10 @@
    - INFIX0 < INFIX3 < INFIX4, EQUALS < INFIXR5, CONS < INFIX6 < INFIX7,
      STAR: SML's precedences 0 to 7, all left-associative except `::` and
      `@`.
+   - below_CONS < CONS: at the start of a `fun` clause, `(p :: ...` is
+     read as the infix-form clause that would define `::`, which is
+     refused (shift), rather than as a parenthesized pattern, which there
+     could only be the left operand of another infix-form clause.
 
    Entry point: [program].  Caller: Parse. *)
 
@@ -41,6 +51,23 @@ let infix loc operator left right =
   node loc (Ast.Infix { operator; left; right })
 
 let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
+
+let refuse loc form =
+  raise (Grammar_refusal.Refused (Span.of_lexing loc, form))
+
+(* A name in a binding position.  An infix identifier reaches one only
+   written with `op`, and binding it would rebind a fixed operator. *)
+let binder loc name =
+  match Infix.of_spelling name with
+  | Some operator -> refuse loc (Grammar_refusal.Rebound_infix operator)
+  | None -> name
+
+(* A name in a pattern binds it, unless it names a constructor; no infix
+   identifier names a nullary constructor, so an unqualified one binds. *)
+let pattern_name loc (name : Ast.long_name) =
+  match name.qualifiers with
+  | [] -> unqualified (binder loc name.name)
+  | _ :: _ -> name
 %}
 
 %token <string> ALNUM SYMBOLIC TYVAR
@@ -65,6 +92,7 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 %left INFIX0
 %left INFIX3
 %left INFIX4 EQUALS
+%nonassoc below_CONS
 %right INFIXR5 CONS
 %left INFIX6
 %left INFIX7 STAR
@@ -74,7 +102,24 @@ let label_of_nat magnitude = Printf.sprintf "%Lu" magnitude
 %%
 
 program:
-  | ds = decs EOF { ds }
+  | ds = top_decs EOF { ds }
+
+(* The declarations of a program.  Where SML reads an expression as the
+   declaration `val it = e`, first or after `;`, the expression is refused
+   once it ends ([top_exp]), so the alternative that starts with it never
+   completes.  After a declaration, an expression continues the last one,
+   as in SML. *)
+top_decs:
+  | ds = top_decs_after_dec { ds }
+  | top_exp ds = top_decs_after_dec { ds }
+
+top_decs_after_dec:
+  | (* none *) { [] }
+  | d = dec ds = top_decs_after_dec { d :: ds }
+  | SEMICOLON ds = top_decs { ds }
+
+top_exp:
+  | exp { refuse $loc Grammar_refusal.Top_level_expression }
 
 (* Names *)
 
@@ -159,12 +204,15 @@ pat:
   | p = cons_pat { p }
   | pat = pat COLON ty = ty { node $loc (Ast.Pat_constraint { pat; ty }) }
   | alias = vid AS pat = pat %prec below_COLON
-      { node $loc (Ast.Pat_as { alias; pat }) }
+      { let alias = binder $loc(alias) alias in
+        node $loc (Ast.Pat_as { alias; pat }) }
   | alias = vid COLON ty = ty AS pat = pat %prec below_COLON
-      { let layered = node $loc (Ast.Pat_as { alias; pat }) in
+      { let alias = binder $loc(alias) alias in
+        let layered = node $loc (Ast.Pat_as { alias; pat }) in
         node $loc (Ast.Pat_constraint { pat = layered; ty }) }
   | name = vid COLON ty = ty
-      { let pat = node $loc(name) (Ast.Pat_name (unqualified name)) in
+      { let name = binder $loc(name) name in
+        let pat = node $loc(name) (Ast.Pat_name (unqualified name)) in
         node $loc (Ast.Pat_constraint { pat; ty }) }
 
 cons_pat:
@@ -173,14 +221,14 @@ cons_pat:
       { node $loc (Ast.Pat_cons { head; tail }) }
 
 app_pat:
-  | p = atomic_pat { p }
+  | p = atomic_pat %prec below_CONS { p }
   | con = long_vid arg = atomic_pat
       { node $loc (Ast.Pat_con { con; arg }) }
 
 atomic_pat:
   | UNDERSCORE { node $loc Ast.Pat_wildcard }
   | l = literal { node $loc (Ast.Pat_literal l) }
-  | n = long_vid { node $loc (Ast.Pat_name n) }
+  | n = long_vid { node $loc (Ast.Pat_name (pattern_name $loc n)) }
   | LPAREN RPAREN { node $loc (Ast.Pat_tuple []) }
   | LPAREN p = pat RPAREN { p }
   | LPAREN p = pat COMMA ps = separated_nonempty_list(COMMA, pat) RPAREN
@@ -306,7 +354,10 @@ dec:
       { node $loc (Ast.Local { hidden; visible }) }
 
 val_bindings:
-  | bs = separated_nonempty_list(AND, val_binding) { bs }
+  | b = val_binding { [ b ] }
+  | b = val_binding AND bs = val_bindings { b :: bs }
+  | val_binding AND REC
+      { refuse $loc($3) Grammar_refusal.Val_and_rec }
 
 val_binding:
   | pattern = pat EQUALS definition = exp { { Ast.pattern; definition } }
@@ -315,10 +366,28 @@ clauses:
   | c = clause { [ c ] }
   | c = clause BAR cs = clauses { c :: cs }
 
+(* An infix-form clause would define its operator; it is refused at the
+   operator.  `=` is left out of it, so that `fun f = e` stays a syntax
+   error at the `=`, the missing parameter it most likely is. *)
 clause:
   | fun_name = vid params = nonempty_list(atomic_pat)
     result_ty = option(preceded(COLON, ty)) EQUALS clause_body = exp
-      { node $loc { Ast.fun_name; params; result_ty; clause_body } }
+      { let fun_name = binder $loc(fun_name) fun_name in
+        node $loc { Ast.fun_name; params; result_ty; clause_body } }
+  | atomic_pat o = clause_operator
+      { refuse $loc(o) (Grammar_refusal.Infix_clause o) }
+  | LPAREN atomic_pat o = clause_operator
+      { refuse $loc(o) (Grammar_refusal.Infix_clause o) }
+
+clause_operator:
+  | o = INFIX7 { o }
+  | STAR { Infix.Times }
+  | o = INFIX6 { o }
+  | o = INFIXR5 { o }
+  | CONS { Infix.Cons }
+  | o = INFIX4 { o }
+  | o = INFIX3 { o }
+  | o = INFIX0 { o }
 
 type_binding:
   | type_params = tyvars type_name = ALNUM EQUALS abbreviation = ty
@@ -333,6 +402,11 @@ constructor_binding:
   | constructor_name = constructor_name argument = option(preceded(OF, ty))
       { node $loc { Ast.constructor_name; argument } }
 
+(* A datatype declares no infix constructor, so `op` before one is
+   refused, and so is a constructor spelled as an infix identifier. *)
 constructor_name:
   | x = ALNUM { x }
   | x = SYMBOLIC { x }
+  | OP { refuse $loc Grammar_refusal.Constructor_op }
+  | o = clause_operator { refuse $loc (Grammar_refusal.Rebound_infix o) }
+  | EQUALS { refuse $loc (Grammar_refusal.Rebound_infix Infix.Equal) }

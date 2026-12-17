@@ -2,7 +2,8 @@
 
    The generator draws names from small pools that cover the lexical
    classes (alphanumeric, symbolic, a symbolic name that starts with "*",
-   infix identifiers, qualified names), literals that cover each kind and
+   infix identifiers where a name is used and never where one binds,
+   qualified names), literals that cover each kind and
    the edges of the integer range, and nests constructs up to a fixed
    depth.  It keeps to the shapes of Ast's header: no one-element tuple, a
    sequence of two or more, a function of one or more clauses of one or
@@ -28,17 +29,27 @@ let infix_names =
 let unqualified_gen names =
   Gen.map (fun name -> { Ast.qualifiers = []; name }) (Gen.oneof_list names)
 
+let qualified_name_gens =
+  [ Gen.map
+      (fun name -> { Ast.qualifiers = [ "List" ]; name })
+      (Gen.oneof_list (alnum_names @ infix_names));
+    Gen.return { Ast.qualifiers = [ "A"; "B" ]; name = "c" } ]
+
+(* A name that is used: an infix identifier is one too, written `op +`. *)
 let long_name_gen =
   Gen.oneof
-    [ unqualified_gen alnum_names;
-      unqualified_gen symbolic_names;
-      unqualified_gen infix_names;
-      Gen.map
-        (fun name -> { Ast.qualifiers = [ "List" ]; name })
-        (Gen.oneof_list (alnum_names @ infix_names));
-      Gen.return { Ast.qualifiers = [ "A"; "B" ]; name = "c" } ]
+    (unqualified_gen (alnum_names @ symbolic_names @ infix_names)
+    :: qualified_name_gens)
 
-let binder_gen = Gen.oneof_list (alnum_names @ symbolic_names @ infix_names)
+(* A name that binds: never an infix identifier, which is a fixed
+   operator (design 4). *)
+let binder_gen = Gen.oneof_list (alnum_names @ symbolic_names)
+
+(* A name as a whole pattern binds, unless it is qualified. *)
+let pattern_name_gen =
+  Gen.oneof
+    (Gen.map (fun name -> { Ast.qualifiers = []; name }) binder_gen
+    :: qualified_name_gens)
 
 let tycon_gen =
   Gen.oneof
@@ -125,7 +136,7 @@ let rec pat_gen depth : Ast.pat Gen.t =
   let leaves =
     [ Gen.return (node Ast.Pat_wildcard);
       Gen.map (fun l -> node (Ast.Pat_literal l)) literal_gen;
-      Gen.map (fun n -> node (Ast.Pat_name n)) long_name_gen ]
+      Gen.map (fun n -> node (Ast.Pat_name n)) pattern_name_gen ]
   in
   if depth = 0 then Gen.oneof leaves
   else

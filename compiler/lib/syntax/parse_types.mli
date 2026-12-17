@@ -9,6 +9,8 @@ type problem =
       (** A syntax error at this token.  The token may carry text of the
           source, which a diagnostic never shows: Parse.describe names
           only its kind. *)
+  | Refused_form of Grammar_refusal.t
+      (** an SML core form that design 4 leaves out *)
   | Too_deep  (** a node nested deeper than Parse.max_nesting *)
 
 type error = { span : Span.t; problem : problem }

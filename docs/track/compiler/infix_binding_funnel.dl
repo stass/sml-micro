@@ -1,0 +1,14 @@
+item(id: :infix_binding_funnel, title: "The refusal to rebind an infix identifier rests on each binding production of the grammar", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of the core-form refusals. Each binding production of
+    compiler/lib/syntax/parser.mly calls `binder` or `pattern_name`, or refuses on its own; a
+    binding site added later (a `val` spec in signatures, M3.5, or a new pattern form) that
+    forgets would bind `+` while every `a + b` resolves to the built-in operator, a silent
+    miscompile. The grammar cannot hold one funnel, since `op ::` is reduced before the parser
+    knows whether it binds or names the constructor in `op :: (h, t)`. Fix when typing lands
+    (M3.2): the one function that adds a value binding to the environment treats an infix
+    spelling as an internal error, or the tree's binder is an abstract type only a validating
+    function builds.
+    """).
+}

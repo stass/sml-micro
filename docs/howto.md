@@ -45,7 +45,12 @@ M0 in progress (repo + skeletons). Today:
   `Token`/`Problem`, refusals of design 4 w/ replacement named;
   `*_types.mli` hold answer types), `Parser` (`parser.mly`, Menhir
   `--table --strict`: a new unresolved conflict fails the build; header
-  lists each precedence resolution), `Nesting` (depth bound), `Parse`
+  lists each precedence resolution; reads design 4's refused core forms
+  (rebound infix, infix-form clause, constructor `op`, `val ... and rec`,
+  top-level expression) only to refuse them: action raises
+  `Grammar_refusal.Refused`, `Parse.drive` turns it into the error; new
+  refusal = constructor there + text in `Parse.refused_form_text` + case
+  in `error_cases`), `Nesting` (depth bound), `Parse`
   (entry: size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
   incremental API, nesting bound 1000; `describe` quotes no source text),
   `Pretty` (tree -> text that parses back; every infix operand

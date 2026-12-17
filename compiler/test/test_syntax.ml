@@ -64,7 +64,12 @@ let structure_cases =
       "fun f 0 = 1 | f n = n * f (n - 1)\n" );
     ( "fun f x = (case x of A => 1) | f y = 2",
       "fun f x = (case x of A => 1) | f y = 2\n" );
-    ("fun op + (a, b) = a", "fun op + (a, b) = a\n");
+    ("val x = foldl op + 0 xs", "val x = foldl op + 0 xs\n");
+    ( "val x = case l of op :: (h, _) => h",
+      "val x = case l of op :: (h, _) => h\n" );
+    ("val op ++ = fn x => x", "val ++ = fn x => x\n");
+    ("fun x ++ y = x", "fun x ++ y = x\n");
+    ("val x = 1\nf x", "val x = 1 f x\n");
     ("fun 'a f (x : 'a) : 'a = x", "fun 'a f (x : 'a) : 'a = x\n");
     ("val ('a, 'b) rec f = fn x => x", "val ('a, 'b) rec f = fn x => x\n");
     ( "type ('a, 'b) t = 'a -> 'b -> 'a * 'b * int list list",
@@ -208,6 +213,54 @@ let error_cases =
       "line 1, column 1: syntax error: `@` is not expected here" );
     ( "val x = 1 + + 2",
       "line 1, column 13: syntax error: `+` is not expected here" );
+    ( "fun op + (a, b) = a",
+      "line 1, column 5: `+` is a fixed operator and cannot be rebound: bind a name \
+       of your own instead" );
+    ( "val op = = fn _ => true",
+      "line 1, column 5: `=` is a fixed operator and cannot be rebound: bind a name \
+       of your own instead" );
+    ( "val f = fn op :: => 1",
+      "line 1, column 12: `::` is a fixed operator and cannot be rebound: \
+       bind a name of your own instead" );
+    ( "val (op o as p) = q",
+      "line 1, column 6: `o` is a fixed operator and cannot be rebound: bind a name \
+       of your own instead" );
+    ( "val op div : int = 1",
+      "line 1, column 5: `div` is a fixed operator and cannot be rebound: \
+       bind a name of your own instead" );
+    ( "fun f op + = 1",
+      "line 1, column 7: `+` is a fixed operator and cannot be rebound: bind a name \
+       of your own instead" );
+    ( "fun x + y = x",
+      "line 1, column 7: `+` is a fixed operator, so no infix-form clause \
+       defines it: name a function of your own, as in `fun f (x, y) = ...`" );
+    ( "fun (f o g) x = f (g x)",
+      "line 1, column 8: `o` is a fixed operator, so no infix-form clause \
+       defines it: name a function of your own, as in `fun f (x, y) = ...`" );
+    ( "fun (x :: y) z = x",
+      "line 1, column 8: `::` is a fixed operator, so no infix-form clause \
+       defines it: name a function of your own, as in `fun f (x, y) = ...`" );
+    ( "fun f 0 = 1 | (a, b) * c = 2",
+      "line 1, column 22: `*` is a fixed operator, so no infix-form clause \
+       defines it: name a function of your own, as in `fun f (x, y) = ...`" );
+    ( "datatype t = A | op Op of int",
+      "line 1, column 18: SMLMicro has no `op` in a constructor binding: a \
+       datatype declares no infix constructor, so write the name alone" );
+    ( "datatype t = A | = of int",
+      "line 1, column 18: `=` is a fixed operator and cannot be rebound: \
+       bind a name of your own instead" );
+    ( "datatype 'a t = :: of 'a",
+      "line 1, column 17: `::` is a fixed operator and cannot be rebound: \
+       bind a name of your own instead" );
+    ( "val x = 1 and rec f = fn y => y",
+      "line 1, column 15: SMLMicro has no `rec` after `and` in a `val`: write \
+       the recursive group as `fun ... and ...`" );
+    ( "print \"x\"",
+      "line 1, column 1: SMLMicro has no bare top-level expression: write \
+       `val _ = e`" );
+    ( "val x = 1;\nf x; val y = 2",
+      "line 2, column 1: SMLMicro has no bare top-level expression: write \
+       `val _ = e`" );
     ( "val x = 1\n(* \xff *)",
       "line 2, column 4: a byte that is not UTF-8 text" ) ]
 

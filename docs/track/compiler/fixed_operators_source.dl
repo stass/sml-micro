@@ -1,0 +1,12 @@
+item(id: :fixed_operators_source, title: "Where the fixed infix operators are defined, now that no source may bind one", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of the core-form refusals. Design 4 makes every infix identifier a
+    fixed operator that no binding may rebind, so no source, the Basis included, can write
+    `fun l1 @ l2 = ...` or `val op o = ...`. In SML these are Basis bindings. Design 4 should say
+    that the compiler provides each fixed infix identifier as a built-in, used infix or as
+    `op x` (an `Ast.Name`, not an `Ast.Infix`), and whether qualified forms such as `Int.+` and
+    `List.@` exist; else the Basis author of M3 has no stated way to define `@`, `^`, `o`,
+    `before` or `:=`. Typing (M3.2) needs the answer.
+    """).
+}

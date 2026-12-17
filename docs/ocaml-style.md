@@ -120,7 +120,12 @@ One flag set, applied by root `env` stanza in every profile w/o
   one exception, declared in `.ml` (not `.mli`), raised at first failure,
   caught once at public entry w/ `match ... with exception`; entry returns
   `result`; no other module raises/catches it. Steps return directly: no
-  `result` threading, no binding operators (`let*`).
+  `result` threading, no binding operators (`let*`). One exception: a
+  Menhir grammar's semantic actions cannot raise the driving module's
+  exception, so a grammar that refuses a form raises one declared in its
+  own module's `.mli` (`Grammar_refusal`), caught only by the module that
+  drives the parser, at the step that runs the actions, w/ `match ... with
+  exception`.
 * `option` = genuinely absent (lookup, optional field) or out of range from
   checked-arithmetic helper; failed step raises, never `None`.
 * No catch-all (`with _ ->`, `with exception _ ->`): swallows failed
