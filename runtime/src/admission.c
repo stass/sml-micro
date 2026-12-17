@@ -19,8 +19,8 @@
  * checks every branch target against that map, and the end of the code.
  * The refusal is the first rule broken in that order: the first function,
  * then the first pass, then the lowest PC, and at one PC the rule of lowest
- * rank.  At one PC every rule is judged and the lowest rank is taken from
- * the set of those broken, so the order at a PC is the generated one.
+ * rank.  At one PC every rule is judged and the one of least rank is kept,
+ * so the order at a PC is the generated one.
  *
  * Once every function has been admitted, and only then, admission derives
  * the advances of block fuel charging when its caller lends storage for
@@ -66,10 +66,13 @@ _Static_assert(SMLM_ISA_CODE_UNIT_BYTES == 2,
 _Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
     SMLM_IMAGE_MAX_FUNCTIONS <= UINT32_MAX,
     "the counts of admitted code are held in 32 bits");
-_Static_assert(SMLM_ISA_REASON_COUNT < 32 &&
-    SMLM_ISA_REASON_RUNS_OFF_END == SMLM_ISA_REASON_COUNT,
-    "the rules broken at one instruction are a set of bits indexed by "
-    "rank, and the ranks run from 1 to the count");
+
+/*
+ * No rule broken at an instruction.  The value of a rule is its rank,
+ * since tools/gen keys the generated enumeration by spec/isa's rank, and
+ * spec/isa ranks rules from 1, so no rule has the value 0.
+ */
+#define	NO_BREACH	((smlm_isa_reason_t)0)
 
 /*
  * An instruction as the passes decode it: its rows of the opcode table and
@@ -95,7 +98,7 @@ struct smlm_decoded {
 
 static bool	branch_lands(const smlm_function_t *function,
     const uint8_t *map, const smlm_decoded_t *decoded);
-static uint32_t	breach(smlm_isa_reason_t rule);
+static void	breach(smlm_isa_reason_t *least, smlm_isa_reason_t rule);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
 static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
@@ -103,7 +106,6 @@ static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
 static bool	entry_tiles(uint32_t id, uint32_t entry, uint32_t previous,
     uint32_t units);
 static bool	falls_through(const smlm_decoded_t *decoded);
-static smlm_isa_reason_t first_breach(uint32_t breaches);
 static bool	first_pass(const smlm_code_t *code,
     const smlm_function_t *function, uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
@@ -118,7 +120,7 @@ static uint32_t	function_word_bytes(void);
 static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
-static uint32_t	operand_breaches(const smlm_decoded_t *decoded,
+static smlm_isa_reason_t operand_breach(const smlm_decoded_t *decoded,
     uint32_t last_slot, smlm_isa_role_t role);
 static void	refuse_form(smlm_refusal_t *refusal,
     smlm_image_form_rule_t rule, bool names_function,
@@ -347,7 +349,8 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
     uint8_t *map, uint32_t *pc, smlm_isa_reason_t *rule)
 {
 	smlm_decoded_t decoded;
-	uint32_t at, breaches;
+	smlm_isa_reason_t least;
+	uint32_t at;
 
 	/* Every instruction is at least one unit long, so the loop ends. */
 	for (at = function->entry.raw; at < function->end.raw;
@@ -355,10 +358,10 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 		*pc = at;
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
-		breaches = operand_breaches(&decoded, function->last_slot.raw,
+		least = operand_breach(&decoded, function->last_slot.raw,
 		    code->role);
-		if (breaches != 0) {
-			*rule = first_breach(breaches);
+		if (least != NO_BREACH) {
+			*rule = least;
 			return (false);
 		}
 		map_set(map, at);
@@ -377,7 +380,8 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
     const uint8_t *map, uint32_t *pc, smlm_isa_reason_t *rule)
 {
 	smlm_decoded_t decoded;
-	uint32_t at, breaches;
+	smlm_isa_reason_t least;
+	uint32_t at;
 
 	for (at = function->entry.raw; at < function->end.raw;
 	    at += decoded.units) {
@@ -385,14 +389,14 @@ second_pass(const smlm_code_t *code, const smlm_function_t *function,
 		/* The first pass decoded this instruction; it decodes again. */
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
-		breaches = 0;
+		least = NO_BREACH;
 		if (!branch_lands(function, map, &decoded))
-			breaches |= breach(SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
+			breach(&least, SMLM_ISA_REASON_BRANCH_TARGET_NOT_START);
 		if (at + decoded.units == function->end.raw &&
 		    falls_through(&decoded))
-			breaches |= breach(SMLM_ISA_REASON_RUNS_OFF_END);
-		if (breaches != 0) {
-			*rule = first_breach(breaches);
+			breach(&least, SMLM_ISA_REASON_RUNS_OFF_END);
+		if (least != NO_BREACH) {
+			*rule = least;
 			return (false);
 		}
 	}
@@ -499,7 +503,7 @@ falls_through(const smlm_decoded_t *decoded)
  * Decodes the instruction that starts at pc in code that ends at end.
  * Returns false with *rule set when it breaks one of the two rules that
  * leave no instruction to judge: undefined_opcode, or
- * truncated_instruction.  Their order needs no set: where the opcode is
+ * truncated_instruction.  Their order needs no rank: where the opcode is
  * undefined, nothing says how long the instruction is.
  */
 static bool
@@ -567,17 +571,17 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 /*
  * The rules of the first pass that judge a decoded instruction:
  * redundant_prefix, unused_field_nonzero, slot_out_of_frame,
- * shift_amount_not_below_32 and test_only_in_app, as the set of those it
- * breaks.
+ * shift_amount_not_below_32 and test_only_in_app: the one of least rank
+ * that it breaks, or NO_BREACH.
  */
-static uint32_t
-operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
+static smlm_isa_reason_t
+operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
     smlm_isa_role_t role)
 {
 	const smlm_isa_form_info_t *form = &decoded->form;
-	uint32_t breaches;
+	smlm_isa_reason_t least;
 
-	breaches = 0;
+	least = NO_BREACH;
 
 	/*
 	 * An instruction carries a prefix exactly when one of its operands
@@ -588,48 +592,38 @@ operand_breaches(const smlm_decoded_t *decoded, uint32_t last_slot,
 	if (decoded->prefixed &&
 	    (decoded->a >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_A)) == 0 &&
 	    (decoded->b >> smlm_unit_field_width(SMLM_ISA_WORD_FIELD_B)) == 0)
-		breaches |= breach(SMLM_ISA_REASON_REDUNDANT_PREFIX);
+		breach(&least, SMLM_ISA_REASON_REDUNDANT_PREFIX);
 
 	/* An operand the form does not use is zero, prefix nibble included. */
 	if ((form->slots_a == 0 && decoded->a != 0) ||
 	    (form->slots_b == 0 && decoded->b != 0))
-		breaches |= breach(SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+		breach(&least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
 
 	/* Every slot an operand names, its first and the rest of its span. */
 	if ((form->slots_a > 0 && decoded->a + form->slots_a - 1 > last_slot) ||
 	    (form->slots_b > 0 && decoded->b + form->slots_b - 1 > last_slot))
-		breaches |= breach(SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+		breach(&least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 
 	if (decoded->op == SMLM_ISA_OPCODE_SHR &&
 	    decoded->imm >= SMLM_ISA_SLOT_BITS)
-		breaches |= breach(SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
+		breach(&least, SMLM_ISA_REASON_SHIFT_AMOUNT_NOT_BELOW_32);
 
 	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
-		breaches |= breach(SMLM_ISA_REASON_TEST_ONLY_IN_APP);
+		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
-	return (breaches);
+	return (least);
 }
 
 /*
- * A rule as a member of a set of rules broken at one instruction.  The
- * value of a rule is its rank, so the lowest bit is the first rule.
+ * Notes that an instruction breaks rule: *least, the rule of least rank it
+ * breaks so far or NO_BREACH, becomes rule when rule ranks lower.  The value
+ * of a rule is its rank, so the comparison is the generated order.
  */
-static uint32_t
-breach(smlm_isa_reason_t rule)
+static void
+breach(smlm_isa_reason_t *least, smlm_isa_reason_t rule)
 {
-	return (UINT32_C(1) << rule);
-}
-
-/* The rule of lowest rank in a set that is not empty. */
-static smlm_isa_reason_t
-first_breach(uint32_t breaches)
-{
-	uint32_t rank;
-
-	for (rank = 1; rank < SMLM_ISA_REASON_COUNT; rank++)
-		if ((breaches & UINT32_C(1) << rank) != 0)
-			break;
-	return ((smlm_isa_reason_t)rank);
+	if (*least == NO_BREACH || rule < *least)
+		*least = rule;
 }
 
 /*

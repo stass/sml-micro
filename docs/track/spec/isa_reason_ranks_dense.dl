@@ -1,0 +1,14 @@
+item(id: :isa_reason_ranks_dense, title: "No spec fact states that reason ranks run densely from 1 to the count", severity: :low) {
+  body(text: """
+    spec/isa declares reason(rank: 1..9) lone per rank, so ranks are dense from 1 only while the
+    domain's upper bound equals the number of reasons. Two C consumers rely on more than the
+    spec checks: admission.c's NO_BREACH (0) needs every rank at least 1, and
+    runtime/test/test_fuzz_admission.c sizes bool instruction[SMLM_ISA_REASON_COUNT + 1] and
+    indexes it by rank, so a rank above the count writes past the array. The generator says
+    _COUNT is not a bound on the values. If the call family widens the domain without adding a
+    reason per rank, the fuzz test overflows its stack array. Fix in the spec, not the C: a
+    `forbid` refusing a rank above the count of reasons (with lone per rank and lower bound 1,
+    ranks are then dense), with a broken sample, naming both consumers; best before the call
+    family adds its ranks. Raised in the code review of admission_least_breach.
+    """).
+}

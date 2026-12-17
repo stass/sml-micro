@@ -1,5 +1,6 @@
 item(id: :admission_least_breach, title: "Admission collects a set of refusals to return one", severity: :low) {
   tag(name: :simplify).
+  closed(as: :done, note: "The passes keep the rule of least rank broken at an instruction so far (breach), compared by the generated enumeration, whose values are spec/isa ranks; NO_BREACH is 0, below every rank. Removed the bitset, its 31-rule ceiling and first_breach scan. spec/isa keeps the complete breach relation; the overlapping-refusal vectors pass, and preferring the greatest rank fails four of them.").
   body(text: """
     Astra L2: replace the refusal bitset in admission.c with the least generated rank seen so far;
     keep spec/isa's complete breach relation and the overlapping-refusal tests. Removes bit
