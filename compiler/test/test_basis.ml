@@ -1,9 +1,8 @@
 (* Tests of the Basis (basis/): the exact type of every binder its top
    level declares, each the type SML's signature gives the function, and
    the value the reference evaluator computes for every function on small
-   arguments, each worked out by hand from SML's meaning.  No function the
-   Basis offers raises in SML, so none faults here; those that do are left
-   out (tracker basis_primitive_binding). *)
+   arguments, each worked out by hand from SML's meaning, faults
+   included: where SML raises, the Basis faults as design 4 maps it. *)
 
 let parse_exn text =
   match Parse.program text with
@@ -37,6 +36,20 @@ let rec typed_binders (dec : Typed_tree.dec) =
       List.concat_map typed_binders (hidden @ visible)
   | Datatype _ | Abbreviation | Open -> []
 
+(* The conversions of design 4's naming rule: [toInt] and [fromInt], then
+   [toI8] to [toU64] into option, each but the structure's own type. *)
+let conversions ty =
+  let names =
+    [ ("I8", "i8"); ("I16", "i16"); ("I32", "int"); ("I64", "i64");
+      ("U8", "u8"); ("U16", "u16"); ("U32", "u32"); ("U64", "u64") ]
+  in
+  [ "toInt : " ^ ty ^ " -> int"; "fromInt : int -> " ^ ty ]
+  @ List.filter_map
+      (fun (name, other) ->
+        if String.equal other ty then None
+        else Some ("to" ^ name ^ " : " ^ ty ^ " -> " ^ other ^ " option"))
+      names
+
 let signed name ty =
   [ "precision : int option";
     "minInt : " ^ ty ^ " option";
@@ -46,6 +59,11 @@ let signed name ty =
     "max : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
     "sign : " ^ ty ^ " -> int";
     "sameSign : " ^ ty ^ " * " ^ ty ^ " -> bool" ]
+  @ conversions ty
+  @ [ "quot : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
+      "rem : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
+      "abs : " ^ ty ^ " -> " ^ ty;
+      "~ : " ^ ty ^ " -> " ^ ty ]
   |> List.map (fun line -> name ^ "." ^ line)
 
 let unsigned name ty =
@@ -53,7 +71,34 @@ let unsigned name ty =
     "compare : " ^ ty ^ " * " ^ ty ^ " -> order";
     "min : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
     "max : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty ]
+  @ conversions ty
+  @ List.map
+      (fun op -> op ^ " : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty)
+      [ "andb"; "orb"; "xorb" ]
+  @ [ "notb : " ^ ty ^ " -> " ^ ty ]
+  @ List.map
+      (fun op -> op ^ " : " ^ ty ^ " * u32 -> " ^ ty)
+      [ "shiftLeft"; "shiftRight"; "shiftRightArithmetic" ]
+  @ [ "~ : " ^ ty ^ " -> " ^ ty ]
   |> List.map (fun line -> name ^ "." ^ line)
+
+let char_types =
+  [ "toU8 : char -> u8";
+    "fromU8 : u8 -> char";
+    "maxOrd : int";
+    "minChar : char";
+    "maxChar : char";
+    "ord : char -> int";
+    "chr : int -> char";
+    "succ : char -> char";
+    "pred : char -> char";
+    "compare : char * char -> order" ]
+  @ List.map
+      (fun name -> name ^ " : char -> bool")
+      [ "isAscii"; "isUpper"; "isLower"; "isDigit"; "isAlpha"; "isAlphaNum";
+        "isHexDigit"; "isSpace"; "isGraph"; "isPrint"; "isPunct"; "isCntrl" ]
+  @ [ "toUpper : char -> char"; "toLower : char -> char" ]
+  |> List.map (fun line -> "Char." ^ line)
 
 (* The structure of each binder is written beside it here; the typed tree
    names binders only, so the check compares the part after the dot. *)
@@ -97,6 +142,9 @@ let expected_types =
     "List.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
     "List.exists : ('a -> bool) -> 'a list -> bool";
     "List.all : ('a -> bool) -> 'a list -> bool";
+    "List.nth : 'a list * int -> 'a";
+    "List.take : 'a list * int -> 'a list";
+    "List.drop : 'a list * int -> 'a list";
     "top.null : 'a list -> bool";
     "top.length : 'a list -> int";
     "top.rev : 'a list -> 'a list";
@@ -106,7 +154,8 @@ let expected_types =
     "top.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b" ]
   @ signed "Int" "int" @ signed "I8" "i8" @ signed "I16" "i16"
   @ signed "I64" "i64" @ unsigned "U8" "u8" @ unsigned "U16" "u16"
-  @ unsigned "U32" "u32" @ unsigned "U64" "u64"
+  @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
+  @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
 
 let after_dot line =
   match String.index_opt line '.' with
@@ -143,9 +192,22 @@ let run text =
   | None -> bound
   | Some stopped -> bound @ [ Eval.describe_stop stopped ]
 
+let stop_reason line =
+  match String.split_on_char (Char.chr 32) line with
+  | "fault" :: name :: _ -> "fault " ^ name
+  | _ -> line
+
+(* A stop line keeps its reason only: the spans are the program's. *)
+let run_reasons text =
+  List.map
+    (fun line ->
+      if String.starts_with ~prefix:"fault " line then stop_reason line
+      else line)
+    (run text)
+
 let case (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
-      Alcotest.(check (list string)) text expected (run text))
+      Alcotest.(check (list string)) text expected (run_reasons text))
 
 let general =
   [ ("val a = 1 before ()", [ "a = 1" ]) ]
@@ -262,6 +324,120 @@ let integer =
        U64.compare (0w0, 0w18446744073709551615)",
       [ "a = 255"; "b = 8"; "c = 2"; "d = GREATER"; "e = LESS" ] ) ]
 
+(* Design 4's conversion naming rule; [quot] and [rem] truncate; the
+   minimum by [~1] faults under [quot]; a zero divisor faults. *)
+let conversions_and_division =
+  [ ( "val a = U8.toInt 0w255 val b = Int.toU8 300 val c = Int.toU8 255 val \
+       d = I8.fromInt 127 val e = U64.toI8 0w5 val f = I64.toU64 ~1",
+      [ "a = 255"; "b = NONE"; "c = SOME 255"; "d = 127"; "e = SOME 5";
+        "f = NONE" ] );
+    ("val a = I8.fromInt 128", [ "fault Overflow" ]);
+    ("val a = U64.toInt 0w2147483648", [ "fault Overflow" ]);
+    ("val a = U8.fromInt ~1", [ "fault Overflow" ]);
+    ( "val a = Int.quot (~7, 2) val b = Int.rem (~7, 2) val c = Int.quot (7, \
+       ~2) val d = Int.rem (7, ~2) val e = ~7 div 2 val f = I8.rem (~128, ~1)",
+      [ "a = ~3"; "b = ~1"; "c = ~3"; "d = 1"; "e = ~4"; "f = 0" ] );
+    ("val a = I8.quot (~128, ~1)", [ "fault Overflow" ]);
+    ("val a = Int.quot (1, 0)", [ "fault DivideByZero" ]);
+    ("val a = I64.rem (1, 0)", [ "fault DivideByZero" ]) ]
+
+(* Bits act on the pattern; shifts are total: at and past the width a
+   shift gives 0, or the sign fill. *)
+let bits =
+  [ ( "val a = U8.andb (0wxF0, 0wx3C) val b = U8.orb (0wxF0, 0wx3C) val c = \
+       U8.xorb (0wxF0, 0wx3C) val d = U8.notb 0wx0F val e = U32.notb 0w0",
+      [ "a = 48"; "b = 252"; "c = 204"; "d = 240"; "e = 4294967295" ] );
+    ( "val a = U8.shiftLeft (0wx81, 0w1) val b = U8.shiftLeft (0w1, 0w7) val \
+       c = U8.shiftLeft (0w1, 0w8) val d = U8.shiftLeft (0w1, 0w4294967295)",
+      [ "a = 2"; "b = 128"; "c = 0"; "d = 0" ] );
+    ( "val a = U8.shiftRight (0wx80, 0w7) val b = U8.shiftRight (0wx80, 0w8) \
+       val c = U8.shiftRightArithmetic (0wx80, 0w1) val d = \
+       U8.shiftRightArithmetic (0wx80, 0w8) val e = U8.shiftRightArithmetic \
+       (0wx40, 0w9) val f = U8.shiftRightArithmetic (0wx40, 0w1)",
+      [ "a = 1"; "b = 0"; "c = 192"; "d = 255"; "e = 0"; "f = 32" ] );
+    ( "val a = U64.shiftLeft (0w1, 0w63) val b = U64.shiftRightArithmetic \
+       (0wx8000000000000000, 0w64) val c = U16.shiftRight (0wxFFFF, 0w15)",
+      [ "a = 9223372036854775808"; "b = 18446744073709551615"; "c = 1" ] ) ]
+
+(* [~] is [0 - x] in its own type: checked on signed types, two's
+   complement on unsigned ones; [abs] faults at the signed minimum. *)
+let signs =
+  [ ( "val a = ~ 5 val b = abs ~5 val c = ~ (0w1 : u8) val d = Int.abs ~3 \
+       val e = U8.~ 0w1 val f = I8.~ 127 val g = abs (~127 : i8)",
+      [ "a = ~5"; "b = 5"; "c = 255"; "d = 3"; "e = 255"; "f = ~127";
+        "g = 127" ] );
+    ("val a = ~ (~2147483648)", [ "fault Overflow" ]);
+    ("val a = abs (~128 : i8)", [ "fault Overflow" ]);
+    ("val a = I64.~ ~9223372036854775808", [ "fault Overflow" ]);
+    ( "val abs = fn (x : bool) => x val a = abs true val ~ = 3 val b = ~",
+      [ "abs = fn"; "a = true"; "~ = 3"; "b = 3" ] ) ]
+
+let char =
+  [ ( "val a = Char.ord #\"A\" val b = Char.chr 97 val c = Char.toUpper #\"q\" \
+       val d = Char.toLower #\"Q\" val e = Char.succ #\"a\" val f = Char.pred \
+       #\"b\" val g = Char.ord Char.maxChar val h = Char.ord Char.minChar",
+      [ "a = 65"; "b = #\"a\""; "c = #\"Q\""; "d = #\"q\""; "e = #\"b\"";
+        "f = #\"a\""; "g = 255"; "h = 0" ] );
+    ( "val a = Char.isDigit #\"7\" val b = Char.isSpace #\"\\n\" val c = \
+       Char.isPunct #\"!\" val d = Char.isPunct #\"a\" val e = Char.isCntrl \
+       #\"\\t\" val f = Char.isHexDigit #\"F\" val g = Char.isAscii \
+       (Char.chr 128) val h = Char.toUpper #\"1\"",
+      [ "a = true"; "b = true"; "c = true"; "d = false"; "e = true";
+        "f = true"; "g = false"; "h = #\"1\"" ] );
+    ("val a = ord #\"a\" val b = chr 98", [ "a = 97"; "b = #\"b\"" ]);
+    ("val a = Char.chr 256", [ "fault Overflow" ]);
+    ("val a = Char.succ Char.maxChar", [ "fault Overflow" ]);
+    ("val a = Char.pred Char.minChar", [ "fault Overflow" ]) ]
+
+(* Where SML raises [Subscript] or [Size], [Bounds]; the boundaries pass. *)
+let partial_lists =
+  [ ( "val a = List.nth ([1, 2, 3], 0) val b = List.nth ([1, 2, 3], 2) val c \
+       = List.take ([1, 2, 3], 2) val d = List.take ([1, 2], 2) val e = \
+       List.drop ([1, 2, 3], 1) val f = List.drop ([1], 1)",
+      [ "a = 1"; "b = 3"; "c = [1, 2]"; "d = [1, 2]"; "e = [2, 3]";
+        "f = []" ] );
+    ("val a = List.nth ([1], 1)", [ "fault Bounds" ]);
+    ("val a = List.nth ([1], ~1)", [ "fault Bounds" ]);
+    ("val a = List.take ([1], 2)", [ "fault Bounds" ]);
+    ("val a = List.take ([1], ~1)", [ "fault Bounds" ]);
+    ("val a = List.drop ([1], 2)", [ "fault Bounds" ]);
+    ("val a = List.drop ([1], ~1)", [ "fault Bounds" ]);
+  ]
+
+(* Typing: [~] and [abs] default to [int]; [abs] is refused on an
+   unsigned type with the replacement named; the structure [Primitive]
+   is the Basis's alone. *)
+let typed_as text =
+  match Basis_fixture.infer (parse_exn text) with
+  | Error error -> "refused: " ^ Type_error.describe error
+  | Ok typed ->
+      String.concat "; "
+        (List.concat_map typed_binders (Basis_fixture.program_part typed))
+
+let typing_cases =
+  [ ("fun f x = ~ x", "f : int -> int");
+    ("fun g x = abs x", "g : int -> int");
+    ("fun h (x : u16) = ~ x", "h : u16 -> u16");
+    ( "val a = abs (0w1 : u8)",
+      "refused: line 1, column 14: `abs` at line 1, column 9 does not apply \
+       to u8; an unsigned value is its own absolute value: use the value \
+       itself" );
+    ( "val f = Primitive.quotI32",
+      "refused: line 1, column 9: this structure name is not bound" );
+    ( "val n = Primitive.boundsFault ()",
+      "refused: line 1, column 9: this structure name is not bound" ) ]
+
+(* The Basis cannot re-export the structure [Primitive]: a Basis that
+   opens it is a defect of the compiler, refused while it elaborates. *)
+let reexport_refused () =
+  match Infer.program ~basis:(parse_exn "open Primitive") [] with
+  | Ok _ | Error _ -> Alcotest.fail "a Basis opening Primitive was accepted"
+  | exception Internal_error.Stop _ -> ()
+
+let typing_case (text, expected) =
+  Alcotest.test_case text `Quick (fun () ->
+      Alcotest.(check string) text expected (typed_as text))
+
 let () =
   Alcotest.run
     "basis"
@@ -270,4 +446,12 @@ let () =
       ("Option", List.map case option);
       ("Result", List.map case result);
       ("List", List.map case list);
-      ("integers", List.map case integer) ]
+      ("integers", List.map case integer);
+      ("conversions", List.map case conversions_and_division);
+      ("bits", List.map case bits);
+      ("signs", List.map case signs);
+      ("Char", List.map case char);
+      ("partial lists", List.map case partial_lists);
+      ( "typing",
+        List.map typing_case typing_cases
+        @ [ Alcotest.test_case "no re-export" `Quick reexport_refused ] ) ]

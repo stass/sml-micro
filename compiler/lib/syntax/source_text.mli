@@ -41,3 +41,12 @@ val compare : t -> t -> int
 (** [compare_character a b] orders characters by ordinal, the view the
     match check uses to tell character literals apart. *)
 val compare_character : character -> character -> int
+
+(** [ordinal c] is the character's ordinal, 0 to 255: the view of a
+    character as a number, as [Char.ord] and the conversion to [u8] see
+    it. *)
+val ordinal : character -> int
+
+(** [of_ordinal n] is the character with ordinal [n], if [n] is 0 to
+    255. *)
+val of_ordinal : int -> character option

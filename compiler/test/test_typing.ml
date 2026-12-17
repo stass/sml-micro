@@ -718,7 +718,8 @@ let head (exp : Typed_tree.exp) =
   | Var var -> "binder " ^ Value_var.name var
   | Con con -> "constructor " ^ con.name
   | Operation operation ->
-      if operation = Infix.Ordering Less_than then "less than"
+      if operation = Primitive.Overloaded (Operator (Ordering Less_than)) then
+        "less than"
       else "another operation"
   | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
   | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->

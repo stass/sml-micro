@@ -1,0 +1,10 @@
+item(id: :negate_unsigned_literal, title: "`~0 : u32` is 0 where a C reader expects all ones", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    From the 2026-12-17 decision on `~`: at an unsigned type `~ x` is two's complement, so
+    `~ (0w0 : u32)` is 0, and a programmer reading `~` as C's bitwise not expects 0xFFFFFFFF.
+    Option: refuse `~` applied to a literal at an unsigned type, with a diagnostic naming
+    `notb`; the documentation uses `notb` for bitwise not. Cost: one check in typing, on a
+    literal operand only.
+    """).
+}

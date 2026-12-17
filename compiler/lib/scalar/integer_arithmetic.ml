@@ -65,3 +65,109 @@ let arithmetic integer (operation : Infix.arithmetic) a b =
   | Floor_modulo -> divide integer Exact.floor_modulo a b
   | Float_divide ->
       Internal_error.unlocated "Integer_arithmetic: `/` at an integer type"
+
+(* [~ a] and [abs a]: [0 - a], checked or modular as the type is, and
+   [abs] of a nonnegative value is the value. *)
+let negate integer a = within integer (Exact.negate a)
+
+let absolute integer a =
+  if Exact.compare a Exact.zero < 0 then negate integer a else Ok a
+
+(* [quot] truncates toward zero: the floored quotient, one nearer zero
+   when the division is inexact and the operands' signs differ; [rem] is
+   what is left, [a - b * quot a b], with the sign of [a]. *)
+let truncated_quotient a b =
+  match (Exact.floor_divide a b, Exact.floor_modulo a b) with
+  | Some floored, Some remainder ->
+      let inexact = not (Exact.equal remainder Exact.zero) in
+      let signs_differ =
+        Exact.compare a Exact.zero < 0 <> (Exact.compare b Exact.zero < 0)
+      in
+      Some
+        (if inexact && signs_differ then Exact.add floored (Exact.of_int 1)
+         else floored)
+  | None, _ | _, None -> None
+
+let quotient integer a b =
+  match truncated_quotient a b with
+  | None -> Error Divide_by_zero
+  | Some quotient -> within integer quotient
+
+(* A remainder is smaller than its divisor, so it always fits. *)
+let remainder (_ : Types.integer) a b =
+  match truncated_quotient a b with
+  | None -> Error Divide_by_zero
+  | Some quotient -> Ok (Exact.subtract a (Exact.multiply b quotient))
+
+(* Bit patterns.  A value of a [bits]-bit type has one pattern: its low
+   [bits] bits in two's complement, held in an [Int64] (Exact.low_bits).
+   The bit operations and the shifts act on patterns, and a result
+   pattern reads back as a value of the type: sign-extended at a signed
+   type, so above the signed maximum it is negative. *)
+
+(* The width: the bits of the largest value, and one more, the sign,
+   when the type has negative values. *)
+let bits integer =
+  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
+  let rec count n bits =
+    if Int64.equal n 0L then bits
+    else count (Int64.shift_right_logical n 1) (bits + 1)
+  in
+  count positive_limit 0 + if Int64.equal negative_limit 0L then 0 else 1
+
+let signed integer =
+  not (Int64.equal (Types.integer_range integer).negative_limit 0L)
+
+(* The value of a pattern: its low [bits] bits, sign-extended at a
+   signed type. *)
+let of_pattern integer pattern =
+  let unused = 64 - bits integer in
+  let placed = Int64.shift_left pattern unused in
+  if signed integer then
+    let value = Int64.shift_right placed unused in
+    if Int64.compare value 0L >= 0 then Exact.of_unsigned_int64 value
+    else Exact.negate (Exact.of_unsigned_int64 (Int64.neg value))
+  else Exact.of_unsigned_int64 (Int64.shift_right_logical placed unused)
+
+let bitwise integer (operation : Primitive.bitwise) a b =
+  let combine =
+    match operation with
+    | And -> Int64.logand
+    | Or -> Int64.logor
+    | Xor -> Int64.logxor
+  in
+  of_pattern integer (combine (Exact.low_bits a) (Exact.low_bits b))
+
+let complement integer a = of_pattern integer (Int64.lognot (Exact.low_bits a))
+
+(* A count at or past the width moves every bit out: 0, or for an
+   arithmetic right shift the sign bit in every place, which a shift by
+   [width - 1] gives. *)
+let shift integer (direction : Primitive.shift) a count =
+  let width = bits integer in
+  let by =
+    match Exact.to_small_int count with
+    | Some small when small < width -> small
+    | Some _ | None -> width
+  in
+  let pattern = Exact.low_bits a in
+  let shifted =
+    match direction with
+    | Left -> if by = width then 0L else Int64.shift_left pattern by
+    | Right_logical ->
+        if by = width then 0L
+        else
+          (* The pattern's own bits only: clear those above the width
+             before they move down. *)
+          let unused = 64 - width in
+          Int64.shift_right_logical
+            (Int64.shift_right_logical (Int64.shift_left pattern unused) unused)
+            by
+    | Right_arithmetic ->
+        let unused = 64 - width in
+        let extended =
+          Int64.shift_right (Int64.shift_left pattern unused) unused
+        in
+        Int64.shift_right extended (min by (width - 1))
+  in
+  of_pattern integer shifted

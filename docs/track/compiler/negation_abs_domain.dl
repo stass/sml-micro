@@ -13,4 +13,5 @@ item(id: :negation_abs_domain, title: "Which types `~` and `abs` are overloaded 
     operator's); `0 - x` serves meanwhile. M3.5's initial basis left them out for the same two
     reasons; they land once design 4 answers the domain question.
     """).
+  closed(as: :done, note: "Decided on 2026-12-17 (design 4): ~ over every integer and float type, 0 - x in its own type; abs over the signed types and floats, refused on u8 to u64 with a diagnostic naming the value itself; both initial names, default int. SML's top-level ~ is num (word included), not realint as this item's body says; only abs is realint.").
 }

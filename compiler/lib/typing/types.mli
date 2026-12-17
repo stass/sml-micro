@@ -146,7 +146,9 @@ val constructor_at : datatype -> int -> declared_constructor option
 
 (** What gave a type an overloaded variable. *)
 type site =
-  | Operator of Infix.t  (** an operation the compiler types (Infix.meaning) *)
+  | Overloaded of Overload.t
+      (** a use of an overloaded primitive: an operator's operation, [~]
+          or [abs] *)
   | Integer_literal  (** [5], [~0x1F] *)
   | Word_literal  (** [0w5] *)
 

@@ -7,8 +7,9 @@
     refers to ([Var], with the binder's identity), a constructor name to
     its constructor.  Every operator has its fixed meaning: [::] is the
     constructor [Constructor.cons], [=] and the other operations are
-    [Operation] at the type the node carries, and [@], [^], [o], [before]
-    and [:=] are a [Var] of the Basis's own binder of their function,
+    [Operation] at the type the node carries, as are the initial names
+    [~] and [abs] and the Basis's names of the structure [Primitive];
+    [@], [^], [o], [before] and [:=] are a [Var] of the Basis's own binder of their function,
     whatever its name means where the operator stands.  An infix
     application [a op b] is the application of the operator to the pair
     [(a, b)], as in SML.  An annotation leaves no node: the type it gave is
@@ -52,9 +53,12 @@ and exp_desc =
   | Var of Value_var.t
   | Con of Constructor.t
       (** as a value: a function when the constructor takes an argument *)
-  | Operation of Infix.operation
-      (** as a function of a pair, at the node's type: [int * int -> bool]
-          for [<] at [int] *)
+  | Operation of Primitive.t
+      (** a primitive (design 8, "Primitives") as a function value at the
+          node's type: an operator's operation is a function of a pair,
+          [int * int -> bool] for [<] at [int]; [~] at [u8] is
+          [u8 -> u8]; a named one has its one type, or for
+          [boundsFault] an instance of it *)
   | Tuple of exp list  (** none, or two or more *)
   | Select of { label : Ast.label; record : exp }
       (** [#lab record], at the type of the field; [record]'s type is a

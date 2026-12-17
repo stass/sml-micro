@@ -257,7 +257,13 @@ let scalar_equal span (a : Value.t) b =
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
   match result with
   | Ok n -> Value.Integer n
-  | Error fault -> stop_at span (Fault fault)
+  | Error (fault : Integer_arithmetic.fault) ->
+      let fault : Eval_types.fault =
+        match fault with
+        | Overflow -> Overflow
+        | Divide_by_zero -> Divide_by_zero
+      in
+      stop_at span (Fault fault)
 
 let arithmetic span operand operation a b =
   match scalar operand with
@@ -297,6 +303,100 @@ let operation_result span (operation : Infix.operation) operand arg =
   | Arithmetic arithmetic_operation ->
       arithmetic span operand arithmetic_operation a b
   | Ordering ordering -> bool (holds ordering (comparison span operand a b))
+
+(* Primitives (design 8, "Primitives"): the value of each, and whether
+   build-time evaluation may run it, by total matches over the closed
+   set. *)
+
+(* Design 8, "What may run": every primitive here computes its result
+   from its operands alone, or faults. *)
+let at_build_time : Primitive.t -> bool = function
+  | Overloaded (Operator _ | Negate | Absolute) -> true
+  | Named
+      ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault ) ->
+      true
+
+let integer_type span ty =
+  match scalar ty with
+  | Integer_scalar integer -> integer
+  | Float_scalar -> stop_at span (Unsupported Float)
+  | Char_scalar | Not_ordered ->
+      Internal_error.at span "Eval: a sign operation on a non-number"
+
+let function_domain span ty =
+  match Types.view ty with
+  | Function { domain; _ } -> domain
+  | Variable _ | Constructed _ | Tuple _ | Record _ ->
+      Internal_error.at span "Eval: a primitive that is not a function"
+
+let overload_result span (overload : Overload.t) ty arg =
+  match overload with
+  | Operator operation ->
+      operation_result span operation (operand_type span ty) arg
+  | Negate ->
+      let integer = integer_type span (function_domain span ty) in
+      integer_result span
+        (Integer_arithmetic.negate integer (integer_of span arg))
+  | Absolute ->
+      let integer = integer_type span (function_domain span ty) in
+      integer_result span
+        (Integer_arithmetic.absolute integer (integer_of span arg))
+
+let integer_pair span arg =
+  let a, b = operands span arg in
+  (integer_of span a, integer_of span b)
+
+let option_value (content : Value.t option) : Value.t =
+  match content with
+  | Some value -> Constructed { con = Constructor.some; arg = Some value }
+  | None -> Constructed { con = Constructor.none; arg = None }
+
+(* Design 4's conversion naming rule: a value that does not fit the
+   target type faults with [Overflow], or is [NONE]. *)
+let conversion span (into : Types.integer) (misfit : Primitive.misfit) n =
+  let fits = Integer_arithmetic.fits into n in
+  match misfit with
+  | Fault_overflow ->
+      if fits then Value.Integer n else stop_at span (Fault Overflow)
+  | None_option -> option_value (if fits then Some (Integer n) else None)
+
+let named_result span (named : Primitive.named) arg : Value.t =
+  match named with
+  | Quotient at ->
+      let a, b = integer_pair span arg in
+      integer_result span (Integer_arithmetic.quotient at a b)
+  | Remainder at ->
+      let a, b = integer_pair span arg in
+      integer_result span (Integer_arithmetic.remainder at a b)
+  | Bitwise { operation; at } ->
+      let a, b = integer_pair span arg in
+      Integer (Integer_arithmetic.bitwise at operation a b)
+  | Complement at ->
+      Integer (Integer_arithmetic.complement at (integer_of span arg))
+  | Shift { shift; at } ->
+      let a, count = integer_pair span arg in
+      Integer (Integer_arithmetic.shift at shift a count)
+  | Convert { into; misfit; from = _ } ->
+      conversion span into misfit (integer_of span arg)
+  | Char_to_u8 ->
+      Integer (Exact.of_int (Source_text.ordinal (char_of span arg)))
+  | U8_to_char -> (
+      match
+        Option.bind
+          (Exact.to_small_int (integer_of span arg))
+          Source_text.of_ordinal
+      with
+      | Some c -> Char c
+      | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
+  | Bounds_fault -> stop_at span (Fault Bounds)
+
+let primitive_result span (primitive : Primitive.t) ty arg =
+  if not (at_build_time primitive) then
+    stop_at span (Unsupported (Primitive_at_build_time primitive));
+  match primitive with
+  | Overloaded overload -> overload_result span overload ty arg
+  | Named named -> named_result span named arg
 
 (* Patterns: [matches pat value scope] is [scope] with the binders of [pat]
    bound, when [value] matches it. *)
@@ -424,10 +524,8 @@ let rec evaluate depth env (exp : Typed_tree.exp) : Value.t =
     | Literal literal -> literal_value exp.span exp.ty literal
     | Var var -> lookup exp.span var env
     | Con con -> constructor_value con
-    | Operation operation ->
-        Function
-          (Operation_function
-             { operation; operand = operand_type exp.span exp.ty })
+    | Operation primitive ->
+        Function (Primitive_function { primitive; ty = exp.ty })
     | Tuple exps -> Record (evaluated_fields depth env (positional exps))
     | Select { label; record } ->
         let fields = record_fields exp.span (evaluate (depth + 1) env record) in
@@ -518,8 +616,8 @@ and apply_function depth span (func : Value.func) arg =
       apply_recursive depth span ~group ~env ~name ~supplied arg
   | Constructor_function con ->
       Constructed { con; arg = Some (in_data span arg) }
-  | Operation_function { operation; operand } ->
-      operation_result span operation operand arg
+  | Primitive_function { primitive; ty } ->
+      primitive_result span primitive ty arg
 
 (* A curried function collects its arguments; with the last, its clauses
    are matched against all of them. *)
@@ -619,12 +717,17 @@ let describe_unsupported (unsupported : unsupported) =
   | Function_in_data ->
       "a function value inside a tuple, record, list or constructor, which \
        the evaluator does not run yet"
+  | Primitive_at_build_time primitive ->
+      Printf.sprintf
+        "`%s`, which build-time evaluation may not run"
+        (Primitive.spelling primitive)
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =
     match stop with
     | Fault Overflow -> "fault Overflow"
     | Fault Divide_by_zero -> "fault DivideByZero"
+    | Fault Bounds -> "fault Bounds"
     | Unsupported unsupported ->
         "unsupported: " ^ describe_unsupported unsupported
     | Too_deep ->

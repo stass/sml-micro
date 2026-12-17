@@ -89,6 +89,25 @@ let float_names : (string * Types.float_format) list =
 let datatype_names : (string * Types.builtin) list =
   [ ("bool", Bool); ("list", List); ("option", Option); ("result", Result) ]
 
+let integer integer = Types.constructed (Builtin (Integer integer)) []
+
+(* A named primitive's type (design 8, "Primitives").  Every one is
+   monomorphic but [boundsFault], whose result is any type, as SML's
+   [raise] is. *)
+let primitive_scheme : Primitive.named -> Types.scheme = function
+  | Quotient at | Remainder at | Bitwise { at; _ } ->
+      Types.monomorphic (arrow (pair (integer at) (integer at)) (integer at))
+  | Complement at -> Types.monomorphic (arrow (integer at) (integer at))
+  | Shift { at; _ } ->
+      Types.monomorphic (arrow (pair (integer at) (integer U32)) (integer at))
+  | Convert { from; into; misfit = Fault_overflow } ->
+      Types.monomorphic (arrow (integer from) (integer into))
+  | Convert { from; into; misfit = None_option } ->
+      Types.monomorphic (arrow (integer from) (option (integer into)))
+  | Char_to_u8 -> Types.monomorphic (arrow char (integer U8))
+  | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
+  | Bounds_fault -> Types.generic_scheme ~arity:1 (one_variable (arrow unit))
+
 let environment =
   let constructor (con : Constructor.t) =
     Env.Value_name
@@ -123,5 +142,26 @@ let environment =
         builtin_type "string" String;
         builtin_type "ref" Ref;
         Env.Type_name
-          { name = "unit"; definition = Types.monomorphic unit } ])
+          { name = "unit"; definition = Types.monomorphic unit } ]
+    @ List.map
+        (fun overload ->
+          Env.Value_name
+            {
+              name = Overload.spelling overload;
+              entry = Primitive (Overloaded overload);
+            })
+        Overload.named)
+
+(* The structure [Primitive]: every named primitive under its name. *)
+let primitives =
+  Env.extend Env.empty
+    (List.map
+       (fun named ->
+         Env.Value_name
+           { name = Primitive.name named; entry = Primitive (Named named) })
+       Primitive.all)
+
+let basis_environment =
+  Env.extend environment
+    [ Env.Structure_name { name = "Primitive"; structure = primitives } ]
 

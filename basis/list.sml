@@ -1,9 +1,12 @@
 (* List: SML's LIST signature over the initial `list` datatype, each
    function with SML's meaning.  `@` names `append` (design 4, "What each
-   operator means"), so this structure writes `append` by name.  Left out
-   (tracker basis_primitive_binding): `hd`, `tl` and `last`, where SML
-   raises `Empty`; `nth`, `take` and `drop`, where it raises `Subscript`;
-   `tabulate`, where it raises `Size`; `collate`, whose SML type
+   operator means"), so this structure writes `append` by name.  Where
+   SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
+   with `Bounds` (design 4), by the primitive `boundsFault`.  Left out:
+   `hd`, `tl` and `last`, where SML raises `Empty`, whose fault the owner
+   has not chosen (tracker partial_list_option_fault); `tabulate`, whose
+   argument pair holds a function, which the evaluator refuses until
+   M5.2 (tracker eval_first_order_reading); `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
    (basis_review_leftovers).  A loop over a list is a tail call,
@@ -71,6 +74,29 @@ structure List = struct
 
   fun all _ [] = true
     | all p (x :: xs) = p x andalso all p xs
+
+  fun nth (xs, i) =
+    if i < 0 then Primitive.boundsFault ()
+    else
+      case xs of
+        [] => Primitive.boundsFault ()
+      | x :: rest => if i = 0 then x else nth (rest, i - 1)
+
+  fun take (xs, n) =
+    if n < 0 then Primitive.boundsFault ()
+    else if n = 0 then []
+    else
+      case xs of
+        [] => Primitive.boundsFault ()
+      | x :: rest => x :: take (rest, n - 1)
+
+  fun drop (xs, n) =
+    if n < 0 then Primitive.boundsFault ()
+    else if n = 0 then xs
+    else
+      case xs of
+        [] => Primitive.boundsFault ()
+      | _ :: rest => drop (rest, n - 1)
 
 end
 

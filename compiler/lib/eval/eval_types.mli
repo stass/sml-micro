@@ -5,10 +5,16 @@ type unsupported =
   | Float  (** a float literal or operation (plan M4.11) *)
   | Function_in_data
       (** a function value placed in a tuple, record, list or constructor *)
+  | Primitive_at_build_time of Primitive.t
+      (** a primitive build-time evaluation may not run (design 8, "What
+          may run") *)
+
+(** The language faults of design 4 that the evaluator raises. *)
+type fault = Overflow | Divide_by_zero | Bounds
 
 (** Why evaluation stopped. *)
 type stop =
-  | Fault of Integer_arithmetic.fault  (** a language fault (design 4) *)
+  | Fault of fault  (** a language fault (design 4) *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
 

@@ -1,6 +1,5 @@
 item(id: :basis_primitive_binding, title: "How Basis source names a native primitive, and what the Basis faults with where SML raises Empty or Option", severity: :high) {
   tag(name: :design).
-  asks(question: "Which mechanism binds a native primitive to a Basis name, (a), (b) or (c) of the body; and which fault do `hd`, `tl`, `last` and `valOf` take where SML raises `Empty` or `Option`?").
   body(text: """
     Found by M3.7. Design 4 and 8 speak of native Basis primitives (`General.assign`; section 8's
     evaluator entry and build-time allow-list; section 5's marks) but no design says how Basis
@@ -24,4 +23,5 @@ item(id: :basis_primitive_binding, title: "How Basis source names a native primi
     for operators. (c) Each primitive an operation the compiler types, like `+`: overloads the
     compiler types per name. Recommendation (a).
     """).
+  closed(as: :done, note: "Mechanism (a) chosen on 2026-12-17 (Opus-max and Astra converged; owner approved; design 8, Primitives; design 20). Primitive.t is the one closed set, each stage states its fact by a total match, and the structure Primitive is visible to the Basis only. The Basis binds the integer conversions, quot, rem, the bit operations, the named shifts, all of Char but contains and notContains, and List.nth, take and drop (Bounds). The fault of hd, tl, last and valOf moved to partial_list_option_fault; String.append and General.assign wait for strings and refs (basis_string_and_ref_primitives); tabulate waits for eval_first_order_reading.").
 }

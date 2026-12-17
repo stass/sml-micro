@@ -1,0 +1,9 @@
+item(id: :abs_word_literal_hint, title: "`abs 0w1` is refused without naming the replacement", severity: :low) {
+  body(text: """
+    Design 4 says `abs` on an unsigned type is a type error whose diagnostic names the value
+    itself. `abs (0w1 : u8)` and `abs (x : u64)` get that hint (Type_error.overload_hint), but
+    `val a = abs 0w1` is refused on the Disjoint path ("no type admits both `abs` ... and this
+    word literal") without it. Fix: give the same hint on the Disjoint path when one use is
+    `Absolute` and the other a word literal. From the review of the Basis primitives landing.
+    """).
+}

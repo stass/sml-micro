@@ -399,6 +399,12 @@ let hidden_value () =
     ~line:1 ~column:42
     "a value of the hidden part of a top-level local is not compiled yet"
 
+(* Lowering states its fact about each primitive: those it has no
+   instructions for yet are refused, by name. *)
+let primitive_not_compiled () =
+  check_refusal ~call:"f 1" "fun f (x : int) = ~ x\n" ~line:1 ~column:19
+    "`~` is not compiled yet"
+
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)
 let shared_chain n =
@@ -697,6 +703,8 @@ let () =
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
+          Alcotest.test_case "primitive not compiled" `Quick
+            primitive_not_compiled;
         ] );
       ( "counting",
         [

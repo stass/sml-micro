@@ -38,3 +38,12 @@ val equal : t -> t -> bool
 (** [to_string n] is [n] in decimal, with SML's [~] before a negative
     number: [~42]. *)
 val to_string : t -> string
+
+(** [to_small_int n] is [n] as an OCaml [int] when its magnitude is below
+    [2^48], else [None]: a character's ordinal, a shift count below a
+    width. *)
+val to_small_int : t -> int option
+
+(** [low_bits n] is the low 64 bits of [n] in two's complement: [n]
+    modulo [2^64], read as the bits of an [Int64]. *)
+val low_bits : t -> Int64.t

@@ -219,3 +219,22 @@ let to_string n =
     | _ :: _ -> String.concat "" (digits n.magnitude [])
   in
   if n.negative then "~" ^ decimal else decimal
+
+let to_small_int n =
+  let magnitude =
+    match n.magnitude with
+    | [] -> Some 0
+    | [ low ] -> Some low
+    | [ low; high ] -> Some (low + (high lsl digit_bits))
+    | _ :: _ :: _ :: _ -> None
+  in
+  Option.map (fun m -> if n.negative then -m else m) magnitude
+
+let low_bits n =
+  let magnitude =
+    List.fold_right
+      (fun digit acc ->
+        Int64.logor (Int64.shift_left acc digit_bits) (Int64.of_int digit))
+      n.magnitude 0L
+  in
+  if n.negative then Int64.neg magnitude else magnitude

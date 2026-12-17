@@ -91,7 +91,8 @@ M0 in progress (repo + skeletons). Today:
   `Float F32|F64`, `F64` = real; `integer_range`) or `Datatype` (stamp
   per declaration, `nullary_enum` = design 4's, one or more nullary
   constructors); overloads: `overloaded cx use` = var carrying its
-  `use` (operator or integer/word literal + span), never generalized;
+  `use` (site `Overloaded` of an `Overload.t` = an operator's operation,
+  `~` or `abs`; or an integer/word literal; + span), never generalized;
   `admitted` = the one table demand -> families; unify refuses a type a
   use does not admit (`Not_admitted`) or two vars no type admits both
   (`No_common_type`); a var w/ an `=` use keeps that `=` on its link so a
@@ -114,7 +115,9 @@ M0 in progress (repo + skeletons). Today:
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:
   none); `Open` carries nothing; infix =
-  operator applied to pair; `Operation of Infix.operation`; `@ ^ o
+  operator applied to pair; `Operation of Primitive.t` (an operator's
+  operation, `~`, `abs`, or a named primitive of the structure
+  `Primitive`); `@ ^ o
   before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
   `fn r => #lab r`); `Pat_record` of a `...` pattern lists some fields; an
   annotation leaves no node; decs keep `generalized` vars, the only vars
@@ -124,9 +127,19 @@ M0 in progress (repo + skeletons). Today:
   `open` adds, merged map by map; `size` = its cost), `Initial` (what the compiler declares: integer + float types
   incl. aliases word byte i32 f64, char string unit ref, datatypes bool
   list option result as `Builtin` w/ false true nil :: NONE SOME Ok Err,
-  nothing of the Basis (its types live in `basis/`); no `~`, `abs` yet:
-  `negation_abs_domain`; a datatype may redeclare option/result
-  constructors, not bool/list's), `Equality`
+  `~` + `abs` (entry `Primitive (Overloaded _)`, shadowable), nothing of
+  the Basis (its types live in `basis/`); `primitive_scheme` = a named
+  primitive's type; `basis_environment` = `environment` + structure
+  `Primitive` (every `Primitive.all` member), the Basis's env only, so a
+  program naming it gets "structure name is not bound"; a datatype may
+  redeclare option/result constructors, not bool/list's), `Primitive`
+  (the one closed set: `Overloaded of Overload.t | Named of named`; `all`,
+  `name` (`quotI32`, `i32ToU8Option`, `boundsFault`); each stage states
+  its fact by a total match: type `Initial.primitive_scheme` / `Infer`,
+  value + build-time flag `Eval` (`named_result`, `at_build_time`),
+  instructions `Lower.lower_primitive` (else `Primitive_not_compiled`);
+  new primitive -> add a constructor, the build names every stage that
+  must state it), `Equality`
   (names why `=` refuses a type; Types decides), `Type_error` (problems +
   text; never source text), `Infer` (entry `program ~basis` -> `closed`
   = typed tree + env the program leaves (required;
@@ -201,13 +214,18 @@ M0 in progress (repo + skeletons). Today:
   `List`).
   `basis/` (M3.7) = the Basis in SM: `general.sml` (`order`, `General`
   compose + first), `option.sml`, `result.sml`, `list.sml`,
-  `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign ...).
+  `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign,
+  conversions, quot rem (signed), bit ops + named shifts (unsigned), `~`
+  `abs`), `char.sml` (`Char`).
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`
-  parses once. Waiting for a native-primitive binding
-  (`basis_primitive_binding`): conversions, quot/rem, bit ops, `Char`,
-  `^`, `:=`, everything that faults (hd tl nth valOf ...). Tests with the
+  parses once. Native operations = `val name = Primitive.member` in
+  Basis source (`char.sml`, `integer.sml`); a fault = apply
+  `Primitive.boundsFault ()` (`List.nth` take drop). Waiting: `^`, `:=`
+  (`basis_string_and_ref_primitives`), hd tl last valOf
+  (`partial_list_option_fault`), tabulate (`eval_first_order_reading`),
+  truncate (`integer_truncate_reading`). Tests with the
   Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
   `program_bindings` drop the Basis's decs/bindings, counted from the
   Basis alone); `test/test_basis.ml` (type of every Basis binder, value

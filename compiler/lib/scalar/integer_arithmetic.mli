@@ -31,3 +31,34 @@ val arithmetic :
   Exact.t ->
   Exact.t ->
   (Exact.t, fault) result
+
+(** [negate integer a] is [0 - a]: [Overflow] at the signed minimum,
+    two's complement at an unsigned type ([~]). *)
+val negate : Types.integer -> Exact.t -> (Exact.t, fault) result
+
+(** [absolute integer a] is [a] when it is nonnegative, else [negate]
+    ([abs]). *)
+val absolute : Types.integer -> Exact.t -> (Exact.t, fault) result
+
+(** [quotient integer a b] and [remainder integer a b] are [quot] and
+    [rem]: the quotient truncated toward zero and the remainder with the
+    sign of [a].  A zero divisor faults with [Divide_by_zero]; the signed
+    minimum by [~1] faults with [Overflow] under [quotient], and its
+    remainder is [0]. *)
+val quotient : Types.integer -> Exact.t -> Exact.t -> (Exact.t, fault) result
+
+val remainder : Types.integer -> Exact.t -> Exact.t -> (Exact.t, fault) result
+
+(** The bit operations act on the two's-complement pattern of a value at
+    its type's width, and read the result pattern back as a value of the
+    type; they never fault. *)
+val bitwise :
+  Types.integer -> Primitive.bitwise -> Exact.t -> Exact.t -> Exact.t
+
+val complement : Types.integer -> Exact.t -> Exact.t
+
+(** [shift integer direction a count] shifts the pattern of [a] by
+    [count], a nonnegative number.  Shifts are total (design 4,
+    "Numbers"): a count at or past the width gives 0, or for
+    [Right_arithmetic] the sign bit in every place. *)
+val shift : Types.integer -> Primitive.shift -> Exact.t -> Exact.t -> Exact.t

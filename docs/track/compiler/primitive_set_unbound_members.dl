@@ -1,0 +1,14 @@
+item(id: :primitive_set_unbound_members, title: "About 66 of the 187 named primitives have no Basis binding", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :all_only_bound, claim: "Primitive.all lists only the members a Basis binding names, so no stage states a fact nothing uses; the test: every member of all is named by basis/ (a check over the elaborated Basis)", verdict: :untested, evidence: "").
+  body(text: """
+    Primitive.all is the product of each family over the eight integer types, so it holds
+    `quot` and `rem` at unsigned types, the bit operations and shifts at signed ones, and 42
+    faulting conversions the Basis does not bind (only `*ToI32` and `i32To*`). Each still owes
+    an evaluator fact (it has one) and a lowering sequence with its test once lowering lands
+    (primitive_lowering). Narrowing the constructors' types adds types; cutting `all` to the
+    bound members is the cheap cut, at the cost of a list beside the Basis. Decide before
+    primitive_lowering writes sequences for them. From the review of the Basis primitives
+    landing.
+    """).
+}

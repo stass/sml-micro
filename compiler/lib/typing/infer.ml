@@ -16,11 +16,11 @@
    ([infer_group]).
 
    Overloads (design 4).  Operators take their fixed meanings
-   (Infix.meaning).  Each use of an operation the compiler types, and
-   each integer or word literal, gives its type an overloaded variable
-   (Types.overloaded) that carries the use ([operation_type],
-   [literal_type]); unification refuses a type the use does not admit,
-   and generalization skips the variable, so every overload stays open
+   (Infix.meaning).  Each use of an overloaded primitive (Overload: an
+   operator's operation, [~], [abs]), and each integer or word literal,
+   gives its type an overloaded variable (Types.overloaded) that carries
+   the use ([overload_type], [literal_type]); unification refuses a
+   type the use does not admit, and generalization skips the variable, so every overload stays open
    until its top-level declaration closes.
 
    Closing a top-level declaration ([close_top_dec]), in order: each
@@ -338,7 +338,7 @@ let check_constructor_names env (datatypes : Ast.datatype_binding Ast.node list)
       | Some (Constructor { con; _ }) ->
           if not (Constructor.redeclarable con) then
             fail constructor.span Initial_constructor_rebound
-      | Some (Value _) | None -> ())
+      | Some (Value _ | Primitive _) | None -> ())
     constructors;
   check_distinct Duplicate_constructor
     (List.map
@@ -478,15 +478,25 @@ let pattern_literal_type cx span (literal : Ast.literal) =
 let lookup span env (long_name : Ast.long_name) =
   Env.find (qualifying span env long_name) long_name.name
 
-(* An operation on a pair of one operand type, an overloaded variable
-   that carries this use: arithmetic gives the operand type, [=] and
-   ordering [bool]. *)
-let operation_type cx span operator (operation : Infix.operation) =
-  let operand = Types.overloaded cx.types { site = Operator operator; span } in
-  let domain = Types.tuple [ operand; operand ] in
-  match operation with
-  | Equality _ | Ordering _ -> Types.arrow ~domain ~range:Initial.bool
-  | Arithmetic _ -> Types.arrow ~domain ~range:operand
+(* An overloaded primitive at an overloaded variable that carries this
+   use.  An operation takes a pair of one operand type: arithmetic gives
+   the operand type, [=] and ordering [bool]; [~] and [abs] take and give
+   the operand type. *)
+let overload_type cx span (overload : Overload.t) =
+  let site : Types.site = Overloaded overload in
+  let operand = Types.overloaded cx.types { site; span } in
+  let pair = Types.tuple [ operand; operand ] in
+  match overload with
+  | Operator (Equality _ | Ordering _) ->
+      Types.arrow ~domain:pair ~range:Initial.bool
+  | Operator (Arithmetic _) -> Types.arrow ~domain:pair ~range:operand
+  | Negate | Absolute -> Types.arrow ~domain:operand ~range:operand
+
+(* A primitive's type at one use: an overload's, or an instance of a
+   named one's scheme (Initial.primitive_scheme). *)
+let primitive_type cx span : Primitive.t -> Types.t = function
+  | Overloaded overload -> overload_type cx span overload
+  | Named named -> instantiate cx span (Initial.primitive_scheme named)
 
 (* The Basis's own binder of the function an operator names, never what
    the name means where the operator is written. *)
@@ -499,7 +509,7 @@ let basis_function cx span operator ~structure ~name =
   match declared with
   | Some (Value { var; scheme }) ->
       exp_node (Var var) (instantiate cx span scheme) span
-  | Some (Constructor _) | None ->
+  | Some (Constructor _ | Primitive _) | None ->
       fail span (Undeclared_basis_function { operator; structure; name })
 
 (* The operator as a value, with its fixed meaning. *)
@@ -509,10 +519,8 @@ let infer_operator cx span operator : Typed_tree.exp =
       let scheme = Initial.constructor_scheme Constructor.cons in
       exp_node (Con Constructor.cons) (instantiate cx span scheme) span
   | Operation operation ->
-      exp_node
-        (Operation operation)
-        (operation_type cx span operator operation)
-        span
+      let primitive : Primitive.t = Overloaded (Operator operation) in
+      exp_node (Operation primitive) (primitive_type cx span primitive) span
   | Basis_function { structure; name } ->
       basis_function cx span operator ~structure ~name
 
@@ -525,7 +533,7 @@ let infer_operator cx span operator : Typed_tree.exp =
 let new_binder cx env span name =
   (match Env.find env name with
   | Some (Constructor _) -> fail span Constructor_rebound
-  | Some (Value _) | None -> ());
+  | Some (Value _ | Primitive _) | None -> ());
   Value_var.fresh cx.vars name span
 
 let bind_variable cx env scope span name ty =
@@ -541,7 +549,7 @@ let applied_constructor span env long_name =
   | Some (Constructor { con; scheme }) ->
       if not con.has_argument then fail span Constructor_takes_no_argument;
       (con, scheme)
-  | Some (Value _) | None -> fail span Not_a_constructor
+  | Some (Value _ | Primitive _) | None -> fail span Not_a_constructor
 
 let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
   let span = pat.span in
@@ -603,7 +611,7 @@ and infer_pat_name cx env scope span long_name =
   | Some (Constructor { con; scheme }) ->
       if con.has_argument then fail span Constructor_needs_argument;
       pat_node (Pat_con { con; arg = None }) (instantiate cx span scheme) span
-  | Some (Value _) | None ->
+  | Some (Value _ | Primitive _) | None ->
       if long_name.qualifiers <> [] then fail span Qualified_variable;
       let ty = fresh cx in
       let var = bind_variable cx env scope span long_name.name ty in
@@ -846,6 +854,8 @@ and infer_name cx env span long_name =
       exp_node (Var var) (instantiate cx span scheme) span
   | Some (Constructor { con; scheme }) ->
       exp_node (Con con) (instantiate cx span scheme) span
+  | Some (Primitive primitive) ->
+      exp_node (Operation primitive) (primitive_type cx span primitive) span
   | None -> fail span Unbound_name
 
 and infer_list cx env span exps =
@@ -1208,7 +1218,7 @@ let rec check_visible cx declaration_span (binding : Env.binding) =
         charge (Env.size structure);
         List.iter (check_visible cx declaration_span) (Env.bindings structure)
       end
-  | Value_name { entry = Constructor _; _ } | Type_name _ -> ()
+  | Value_name { entry = Constructor _ | Primitive _; _ } | Type_name _ -> ()
 
 (* A top-level declaration: [walk ()], then the steps that wait for its
    end, in the order the header gives. *)
@@ -1296,8 +1306,27 @@ let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
 
 type closed = { typed : Typed_tree.program; environment : Env.t }
 
+(* The structure [Primitive] is the Basis's alone: what the Basis binds
+   for the program holds no named primitive, in any structure, so a
+   Basis line that opens or renames [Primitive] stops the compiler. *)
+let rec refuse_primitive_export (binding : Env.binding) =
+  match binding with
+  | Value_name { entry = Primitive (Named named); name } ->
+      Internal_error.unlocated
+        (Printf.sprintf "the Basis exports the primitive %s as %s"
+           (Primitive.name named) name)
+  | Value_name
+      { entry = Value _ | Constructor _ | Primitive (Overloaded _); _ }
+  | Type_name _ ->
+      ()
+  | Structure_name { structure; name = _ } | Opened structure ->
+      List.iter refuse_primitive_export (Env.bindings structure)
+
 (* The Basis's items, then the program's in the environment the Basis
-   leaves: one sequence, the order of build-time evaluation.  An operator
+   leaves: one sequence, the order of build-time evaluation.  The Basis
+   alone sees the structure [Primitive] (Initial.basis_environment): the
+   program's environment is the initial one and what the Basis bound,
+   never the environment the Basis was elaborated in.  An operator
    inside the Basis looks its function up among the Basis items before
    it, and in the program among all of them. *)
 let infer_program ~basis program =
@@ -1317,8 +1346,9 @@ let infer_program ~basis program =
       (fun env item ->
         cx.fixed <- env;
         infer_item cx env item)
-      Initial.environment basis
+      Initial.basis_environment basis
   in
+  List.iter refuse_primitive_export basis_bindings;
   let after_basis = Env.extend Initial.environment basis_bindings in
   cx.fixed <- after_basis;
   let program, bindings = infer_items cx after_basis program in

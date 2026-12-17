@@ -1,7 +1,7 @@
 (* General: SML's `order` and the functions that `o` and `before` name
    (design 4, "What each operator means").  `:=` names `General.assign`,
-   a native primitive, which Basis source has no way to bind (tracker
-   basis_primitive_binding), so `:=` is refused. *)
+   a primitive over refs, which the evaluator does not run yet (plan
+   M5.2), so it is left out and `:=` is refused. *)
 
 datatype order = LESS | EQUAL | GREATER
 

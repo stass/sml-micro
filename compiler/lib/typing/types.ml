@@ -97,7 +97,7 @@ type tycon = Builtin of builtin | Datatype of datatype
 
 type label = string
 
-type site = Operator of Infix.t | Integer_literal | Word_literal
+type site = Overloaded of Overload.t | Integer_literal | Word_literal
 
 type use = { site : site; span : Span.t }
 
@@ -491,7 +491,8 @@ let same_family a b = Int.equal (family_rank a) (family_rank b)
 
 (* What a use asks of its type. *)
 type demand =
-  | Arithmetic  (* [+ - *] *)
+  | Arithmetic  (* [+ - *], [~] *)
+  | Absolute_value  (* [abs] *)
   | Float_division  (* [/] *)
   | Integer_division  (* [div mod] *)
   | Ordering
@@ -506,15 +507,14 @@ let operation_demand : Infix.operation -> demand = function
   | Ordering _ -> Ordering
   | Equality _ -> Equality
 
-let operator_demand operator =
-  match Infix.meaning operator with
-  | Operation operation -> operation_demand operation
-  | Constructor | Basis_function _ ->
-      Internal_error.unlocated "an overload of an operator typing does not type"
+let overload_demand : Overload.t -> demand = function
+  | Operator operation -> operation_demand operation
+  | Negate -> Arithmetic
+  | Absolute -> Absolute_value
 
 let demand use =
   match use.site with
-  | Operator operator -> operator_demand operator
+  | Overloaded overload -> overload_demand overload
   | Integer_literal -> Integer_constant
   | Word_literal -> Word_constant
 
@@ -522,9 +522,11 @@ let demand use =
    floats, [div] and [mod] over the integers, ordering also over [char],
    [=] over [unit], nullary enums and the scalars other than floats; an
    integer literal over the integer types, a word literal over the
-   unsigned ones. *)
+   unsigned ones; [~] as arithmetic, [abs] over the signed integer types
+   and the floats only. *)
 let admitted = function
   | Arithmetic -> [ Signed; Unsigned; Floating ]
+  | Absolute_value -> [ Signed; Floating ]
   | Float_division -> [ Floating ]
   | Integer_division | Integer_constant -> [ Signed; Unsigned ]
   | Ordering -> [ Signed; Unsigned; Floating; Character ]
@@ -539,6 +541,7 @@ let demand_rank = function
   | Equality -> 4
   | Integer_constant -> 5
   | Word_constant -> 6
+  | Absolute_value -> 7
 
 let demands wanted use =
   Int.equal (demand_rank (demand use)) (demand_rank wanted)
@@ -580,7 +583,7 @@ let merge_uses uses more =
 let is_literal use =
   match use.site with
   | Integer_literal | Word_literal -> true
-  | Operator _ -> false
+  | Overloaded _ -> false
 
 (* Two uses no one family admits, one of [first] and one of [second].
    Among the sets [admitted] lists, any whose every two meet have a

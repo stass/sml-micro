@@ -23,10 +23,24 @@ val unit : Types.t
 
 val list : Types.t -> Types.t
 
-(** Binds the constructors and the type names above.  [::] is bound to
-    no name: the operator always means it (Infix.meaning). *)
+(** Binds the constructors and the type names above, and the overloaded
+    primitives [~] and [abs] (Overload.named), which a binding may shadow
+    as any name.  [::] is bound to no name: the operator always means it
+    (Infix.meaning). *)
 val environment : Env.t
 
 (** [constructor_scheme con] is the scheme of an initial constructor. *)
 val constructor_scheme : Constructor.t -> Types.scheme
+
+(** [primitive_scheme named] is the type of a named primitive: [quotI32]
+    is [i32 * i32 -> i32], [i32ToU8Option] is [i32 -> u8 option], a shift
+    takes a [word] count, and [boundsFault] is [unit -> 'a]. *)
+val primitive_scheme : Primitive.named -> Types.scheme
+
+(** [environment], with the structure [Primitive], whose members are the
+    named primitives (Primitive.all): the environment the Basis is
+    elaborated in, and only the Basis.  The environment a program is
+    elaborated in extends [environment] with what the Basis binds, so a
+    program that names [Primitive] gets the unbound-name diagnostic. *)
+val basis_environment : Env.t
 

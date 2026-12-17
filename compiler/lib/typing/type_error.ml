@@ -150,7 +150,8 @@ let use_text ~here (use : Types.use) =
     else Printf.sprintf " at %s" (Span.describe use.span)
   in
   match use.site with
-  | Operator operator -> Printf.sprintf "`%s`%s" (Infix.spelling operator) place
+  | Overloaded overload ->
+      Printf.sprintf "`%s`%s" (Overload.spelling overload) place
   | Integer_literal ->
       if String.equal place "" then "this integer literal"
       else "the integer literal" ^ place
@@ -158,15 +159,15 @@ let use_text ~here (use : Types.use) =
       if String.equal place "" then "this word literal"
       else "the word literal" ^ place
 
-let operator_note ~here (use : Types.use) operator =
-  match Infix.meaning operator with
-  | Operation (Equality _) ->
+let overload_note ~here (use : Types.use) (overload : Overload.t) =
+  match overload with
+  | Operator (Equality _) ->
       Printf.sprintf
         "; the operand type of %s is one type in its whole top-level \
          declaration: write one helper for each type, or pass the \
          comparison as an argument"
         (use_text ~here use)
-  | Operation (Arithmetic _ | Ordering _) | Constructor | Basis_function _ ->
+  | Operator (Arithmetic _ | Ordering _) | Negate | Absolute ->
       Printf.sprintf
         "; %s is used at one type in its whole top-level declaration"
         (use_text ~here use)
@@ -195,9 +196,9 @@ let fixed_note ~here = function
   | None -> ""
   | Some (Types.Use use) -> (
       match use.site with
-      | Operator operator ->
+      | Overloaded overload ->
           if same_span use.span here then ""
-          else operator_note ~here use operator
+          else overload_note ~here use overload
       | Integer_literal | Word_literal -> "")
   | Some (Selection selection) -> selection_note ~here selection
 
@@ -216,35 +217,45 @@ let number_of ty =
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Not_a_number
 
-(* Where the other division would apply. *)
-let division_hint (operator : Infix.t) ty =
-  match (operator, number_of ty) with
-  | Divide, Integer_number -> "; `div` divides integers"
-  | (Div | Mod), Float_number -> "; `/` divides floats"
-  | (Divide | Div | Mod), (Integer_number | Float_number | Not_a_number)
-  | ( ( Times | Plus | Minus | Concat | Cons | Append | Equal | Not_equal
-      | Less | Greater | Less_equal | Greater_equal | Assign | Compose
-      | Before ),
+(* Where the other division would apply, or what replaces [abs] on an
+   unsigned type. *)
+let overload_hint (overload : Overload.t) ty =
+  match (overload, number_of ty) with
+  | Operator (Arithmetic Float_divide), Integer_number ->
+      "; `div` divides integers"
+  | Operator (Arithmetic (Floor_divide | Floor_modulo)), Float_number ->
+      "; `/` divides floats"
+  | Absolute, Integer_number ->
+      "; an unsigned value is its own absolute value: use the value itself"
+  | ( ( Operator
+          ( Arithmetic
+              ( Add | Subtract | Multiply | Float_divide | Floor_divide
+              | Floor_modulo )
+          | Equality (Equal_to | Not_equal_to)
+          | Ordering
+              ( Less_than | Greater_than | Less_or_equal
+              | Greater_or_equal ) )
+      | Negate | Absolute ),
       (Integer_number | Float_number | Not_a_number) ) ->
       ""
 
-let operator_refused ~here (use : Types.use) operator ty =
-  match Infix.meaning operator with
-  | Operation (Equality _) ->
+let overload_refused ~here (use : Types.use) (overload : Overload.t) ty =
+  match overload with
+  | Operator (Equality _) ->
       Printf.sprintf
         "%s does not apply to %s"
         (use_text ~here use)
         (refused_text (Equality.refusal ty))
-  | Operation (Arithmetic _ | Ordering _) | Constructor | Basis_function _ ->
+  | Operator (Arithmetic _ | Ordering _) | Negate | Absolute ->
       Printf.sprintf
         "%s does not apply to %s%s"
         (use_text ~here use)
         (one_type ty)
-        (division_hint operator ty)
+        (overload_hint overload ty)
 
 let not_admitted_text ~here (use : Types.use) ty =
   match use.site with
-  | Operator operator -> operator_refused ~here use operator ty
+  | Overloaded overload -> overload_refused ~here use overload ty
   | Integer_literal | Word_literal ->
       Printf.sprintf
         "%s cannot be of type %s"

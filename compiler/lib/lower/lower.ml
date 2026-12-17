@@ -30,6 +30,7 @@ type reason =
       captured : (string * int) list;
     }
   | Hidden_value
+  | Primitive_not_compiled of Primitive.t
   | Constant_too_large
 
 type error = { reason : reason; span : Span.t }
@@ -91,6 +92,8 @@ let describe_error error =
             uses counted)
   | Hidden_value ->
       "a value of the hidden part of a top-level local is not compiled yet"
+  | Primitive_not_compiled primitive ->
+      Printf.sprintf "`%s` is not compiled yet" (Primitive.spelling primitive)
   | Constant_too_large ->
       Printf.sprintf
         "this top-level value unfolds into more than %d constants where it \
@@ -819,7 +822,23 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       define cx builder name exp.span result
         (Construct
            { constructor = constructor_at cx exp.span exp.ty con; payload })
-  | Operation operation, [ (_, arg) ] -> (
+  | Operation primitive, [ (_, arg) ] ->
+      lower_primitive ~name cx builder exp result primitive arg
+  | (Con _ | Operation _), _ ->
+      Internal_error.at exp.span "an application of another arity"
+  | ( ( Literal _ | Tuple _ | Select _ | Record _
+      | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+      | While _ | Case _ | Fn _ ),
+      _ ) ->
+      Internal_error.at head.span "a function value Mono refused"
+
+(* Lowering's fact about each primitive (design 8, "Primitives"): an
+   operator's operation is one operation of the core IR; every other
+   primitive is not compiled yet. *)
+and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
+    (primitive : Primitive.t) (arg : Typed_tree.exp) =
+  match primitive with
+  | Overloaded (Operator operation) -> (
       let found = lower_exp cx builder arg in
       match (leaves cx arg.span arg.ty, found) with
       (* Equality on unit: every value is equal, after the operands ran. *)
@@ -828,13 +847,11 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
           define cx builder name exp.span result
             (Operation { operation; at; left; right })
       | _ -> Internal_error.at exp.span "an operation not on a pair of leaves")
-  | (Con _ | Operation _), _ ->
-      Internal_error.at exp.span "an application of another arity"
-  | ( ( Literal _ | Tuple _ | Select _ | Record _
-      | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
-      | While _ | Case _ | Fn _ ),
-      _ ) ->
-      Internal_error.at head.span "a function value Mono refused"
+  | Overloaded (Negate | Absolute)
+  | Named
+      ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault ) ->
+      refuse (Primitive_not_compiled primitive) exp.span
 
 (* A direct call of a known function: its own arguments, then the
    variables of enclosing functions it uses (design 5). *)

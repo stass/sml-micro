@@ -16,5 +16,8 @@ item(id: :eval_first_order_reading, title: "What the evaluator's first-order cod
     a partial application), which no single funnel catches and which would refuse SML's
     curried calls. Recommendation: (b) at M5.2 at the latest, (a) until then. Design 8 should
     say which language the evaluator runs at each milestone only if the plan rows do not.
+    The Basis leaves out `List.tabulate` (SML's `int * (int -> 'a) -> 'a list`) while the
+    refusal stands: its argument pair holds a function. It lands with option (b), its `Bounds`
+    fault for a negative count with it.
     """).
 }

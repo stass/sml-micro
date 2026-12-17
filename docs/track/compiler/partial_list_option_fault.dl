@@ -1,0 +1,15 @@
+item(id: :partial_list_option_fault, title: "Which fault `hd`, `tl`, `last` and `valOf` take where SML raises `Empty` or `Option`", severity: :low) {
+  tag(name: :design).
+  asks(question: "Do `hd`, `tl`, `last` and `valOf` fault with `Bounds` (recommended), or with new faults `Empty` and `Option`?").
+  body(text: """
+    Split from basis_primitive_binding. Design 4's fault table has no fault for SML's `Empty`
+    (`hd`, `tl`, `last`) or `Option` (`valOf`). The consultants of 2026-12-17 split. (a)
+    `Bounds`: no new fault, the four read past the end of a list or option as `nth` does, and
+    the Basis writes them with `Primitive.boundsFault`; a diagnostic or a fault report names
+    `Bounds` where an SML programmer expects `Empty`. (b) New faults `Empty` and `Option`: the
+    names SML gives, at the cost of two rows in design 4's table, two fault codes in spec/isa
+    and in the runtime's fault reporting, and a fault primitive each. Recommendation (a).
+    Until decided the four are left out of the Basis (basis/list.sml, basis/option.sml), the
+    reading that refuses more.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :isa_named_fault_instruction_lags, title: "spec/isa lacks the instruction that faults with a named language fault", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 9 ("A named language fault") states one instruction whose operand names a language
+    fault of section 4, so that Basis code faults with `Bounds` (`List.nth`, `take`, `drop`
+    by `Primitive.boundsFault`). spec/isa needs its row: opcode, operand range, price, and the
+    verifier rule refusing an operand that names no language fault, with its forbidden sample.
+    """).
+}

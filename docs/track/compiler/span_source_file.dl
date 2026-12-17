@@ -11,5 +11,8 @@ item(id: :span_source_file, title: "A span names no source file, so a fault insi
     file's name, every span carries it (`Span.of_lexing` already sees `pos_fname`;
     `Basis.parse` knows each path), and `Span.describe` names it; constructions of spans in the
     test generators gain the field.
+    
+    The Basis's faulting functions make this the common case: `List.nth ([1], 1)` reports
+    `fault Bounds` at a position of basis/list.sml, `Char.chr ~1` one of basis/char.sml.
     """).
 }

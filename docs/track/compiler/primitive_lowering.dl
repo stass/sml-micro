@@ -1,0 +1,21 @@
+item(id: :primitive_lowering, title: "Lowering of the named primitives, `~` and `abs`", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Lower.lower_primitive compiles an operator's operation and refuses every other primitive
+    with "not compiled yet" (Primitive_not_compiled): `~`, `abs`, `quot`, `rem`, the bit
+    operations, the shifts, the conversions, the `char` conversions and `boundsFault`. Each
+    needs its instruction sequence (section 9's integer family; `boundsFault` the named-fault
+    instruction, isa_named_fault_instruction_lags), a core IR form for an operation of one
+    operand or of two types, and a differential test against the evaluator. With it come
+    design 8's tests that wait on lowering: a counting test that `U8.toInt x` compiles to no
+    call, and a negative compile test that a primitive added to Primitive.t without its
+    lowering fact does not build.
+    First of all, design 8's write-back: a Basis binding whose value is a primitive
+    (`val toInt = Primitive.u8ToI32`, `val abs : int -> int = abs`) is the primitive where
+    a use names it, so `U8.toInt x` is the primitive applied. Nothing does that yet: Mono
+    takes such a top-level `val` for a function value and refuses it, and once the Basis
+    is fed to Mono (mono_roots) a monomorphic Basis `fun` that calls one, such as
+    `Char.ord`, refuses every program (found by the review of this landing, with the
+    Basis fed by hand: `fun f (x : int) = x + 1` refused at char.sml).
+    """).
+}

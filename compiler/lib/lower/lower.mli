@@ -42,6 +42,10 @@ type reason =
       (** a use of a value declared in the hidden part of a top-level
           [local], which the evaluator does not list (tracker
           [eval_hidden_local_values]) *)
+  | Primitive_not_compiled of Primitive.t
+      (** an application of a primitive lowering has no instructions
+          for yet (design 8, "Primitives"; tracker
+          [primitive_lowering]) *)
   | Constant_too_large
       (** a use of a top-level value whose constants, its shared parts
           unfolded, number more than [max_constant_nodes] (tracker

@@ -26,3 +26,7 @@ let escaped_character byte = escaped (String.make 1 byte)
 let compare = String.compare
 
 let compare_character = Char.compare
+
+let ordinal = Char.code
+
+let of_ordinal n = if 0 <= n && n <= 255 then Some (Char.chr n) else None

@@ -501,7 +501,7 @@ let entry (closed : Infer.closed) (name : Ast.long_name) =
   in
   match found with
   | None -> refused Entry_unbound
-  | Some (Constructor _) -> refused Entry_not_function
+  | Some (Constructor _ | Primitive _) -> refused Entry_not_function
   | Some (Value { var; scheme = _ }) -> (
       match List.find_map (top_level_function var) closed.typed with
       | None -> refused Entry_not_function
