@@ -21,7 +21,6 @@ type role =
 
 type unsupported =
   | Flexible_record_patterns
-  | Datatypes_in_expressions
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
@@ -91,9 +90,6 @@ let role_text = function
 
 let unsupported_text = function
   | Flexible_record_patterns -> "record patterns with `...`"
-  | Datatypes_in_expressions ->
-      "`datatype` declarations inside `let`; declare the datatype at the top \
-       level"
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Qualified_names -> "qualified names, which need structures"

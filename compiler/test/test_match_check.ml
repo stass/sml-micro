@@ -146,6 +146,9 @@ let refused_cases =
     ( option
       ^ "fun f x = case x of SOME _ => 0 | NONE => 1 | SOME (SOME _) => 2",
       "line 2, column 47: " ^ redundant_rule );
+    (* a datatype declared inside [let] *)
+    ( "fun f x = let datatype t = A | B in case A of A => 0 end",
+      "line 1, column 37: " ^ missing "B" );
     (* exhaustiveness is checked before redundancy *)
     ( "fun f b = case b of true => 0 | true => 1",
       "line 1, column 11: " ^ missing "false" );

@@ -8,6 +8,9 @@ item(id: :shadowed_datatype_names, title: "Show a datatype that is shadowed or o
     give "expected state, found state". Design 4 (the static rule on datatypes inside `let`)
     says a diagnostic shows such a datatype with where it is declared: print the declaration's
     line beside the name whenever the name does not denote that datatype where the diagnostic
-    points.
+    points. The same holds for a constructor the match check prints in the example of a
+    non-exhaustive match: `datatype t = A | B fun f (x : t) = let datatype u = A | C in case x
+    of B => 0 end` gives "no rule matches A", where `A` names `u`'s constructor, so the rule
+    the example suggests cannot be written there.
     """).
 }

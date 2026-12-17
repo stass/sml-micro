@@ -43,9 +43,13 @@
    definition can name itself, and an abbreviation cannot be cyclic.  The
    datatypes of one declaration are declared (Types.declare_datatype)
    before any constructor's argument type is elaborated, so they may name
-   each other and themselves.  An annotation unifies its type with what
-   it annotates and leaves no node in the typed tree; a type variable in
-   one is refused until explicit type variables are scoped.
+   each other and themselves.  A datatype may be declared inside [let] as
+   at the top level: it is identified by its declaration, so a value of it
+   may leave the scope of its name, and nothing checks for that (design
+   4, the static rule on datatypes inside [let]).  An annotation unifies
+   its type with what it annotates and leaves no node in the typed tree;
+   a type variable in one is refused until explicit type variables are
+   scoped.
 
    Records are closed: a record expression or pattern has exactly the
    fields it lists, and a pattern with [...] is refused.  A field selector
@@ -106,10 +110,6 @@ and source_clause = {
   source_result_ty : Ast.ty option;
   source_body : Ast.exp;
 }
-
-(* Where a declaration stands: a datatype declared inside an expression is
-   refused, as its type could escape the [let] that names it. *)
-type nesting = Top_level | In_expression
 
 (* What a type variable in a type expression may name: a parameter of the
    type declaration it is part of, or, in an annotation, nothing. *)
@@ -797,7 +797,7 @@ and infer_selection cx env span ~selector_span label record =
   exp_node (Select { label; record }) field_ty span
 
 and infer_let cx env span decs body =
-  let decs, bindings = infer_decs cx env ~nesting:In_expression decs in
+  let decs, bindings = infer_decs cx env decs in
   let body = infer_exp cx (Env.extend env bindings) body in
   exp_node (Let { decs; body }) body.ty span
 
@@ -875,13 +875,13 @@ and infer_rules cx env ~param ~result rules =
 
 (* Declarations in order, each seeing those before it; the answer's
    bindings are all they add, in order. *)
-and infer_decs cx env ~nesting decs =
+and infer_decs cx env decs =
   let env = ref env in
   let added = ref [] in
   let typed =
     List.map
       (fun dec ->
-        let typed, bindings = infer_dec cx !env ~nesting dec in
+        let typed, bindings = infer_dec cx !env dec in
         env := Env.extend !env bindings;
         added := List.rev_append bindings !added;
         typed)
@@ -889,7 +889,7 @@ and infer_decs cx env ~nesting decs =
   in
   (typed, List.rev !added)
 
-and infer_dec cx env ~nesting (dec : Ast.dec) :
+and infer_dec cx env (dec : Ast.dec) :
     Typed_tree.dec * Env.binding list =
   let span = dec.span in
   match dec.desc with
@@ -911,14 +911,12 @@ and infer_dec cx env ~nesting (dec : Ast.dec) :
       check_distinct Duplicate_type_name (type_names bindings);
       ( { desc = Abbreviation; span },
         List.map (abbreviation cx env) bindings )
-  | Datatype { datatypes; withtypes } -> (
-      match nesting with
-      | In_expression -> unsupported span Datatypes_in_expressions
-      | Top_level -> infer_datatype cx env span datatypes withtypes)
+  | Datatype { datatypes; withtypes } ->
+      infer_datatype cx env span datatypes withtypes
   | Local { hidden; visible } ->
-      let hidden, hidden_bindings = infer_decs cx env ~nesting hidden in
+      let hidden, hidden_bindings = infer_decs cx env hidden in
       let visible, visible_bindings =
-        infer_decs cx (Env.extend env hidden_bindings) ~nesting visible
+        infer_decs cx (Env.extend env hidden_bindings) visible
       in
       ({ desc = Local { hidden; visible }; span }, visible_bindings)
 
@@ -1092,7 +1090,7 @@ let check_visible cx (binding : Env.binding) =
 let infer_top_dec cx env dec =
   cx.literals <- [];
   cx.kept <- [];
-  let typed, bindings = infer_dec cx env ~nesting:Top_level dec in
+  let typed, bindings = infer_dec cx env dec in
   default_overloads cx;
   List.iter check_literal (List.rev cx.literals);
   List.iter (check_visible cx) bindings;

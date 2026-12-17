@@ -26,7 +26,6 @@ type role =
     handle; each is refused rather than typed wrongly. *)
 type unsupported =
   | Flexible_record_patterns  (** [{a = x, ...}] *)
-  | Datatypes_in_expressions  (** a [datatype] inside [let] *)
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names

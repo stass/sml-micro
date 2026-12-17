@@ -1,0 +1,11 @@
+item(id: :local_datatype_runs, title: "Run the local datatype test in the evaluator and the compiled program", severity: :medium) {
+  body(text: """
+    Design 4 (the static rule on datatypes inside `let`) tests `fun mk x = let datatype t = On
+    | Off in On end`, `val saved = mk 0` and `fun check () = saved = mk true`: typing accepts
+    them (compiler/test/test_typing.ml), and `check ()` must also be true in the reference
+    evaluator (M3.6) and in the compiled program, a test that fails when monomorphization makes
+    a copy of `t` for each instance of `mk`. Admitting local datatypes without an escape check
+    is sound only while lowering keeps one type per declaration, so this test, with that seeded
+    fault, lands with the evaluator and with lowering of datatypes.
+    """).
+}

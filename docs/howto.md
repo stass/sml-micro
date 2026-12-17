@@ -115,8 +115,8 @@ M0 in progress (repo + skeletons). Today:
   `new_binder` = the one way a value name gets a binder, refuses
   constructor names; `elaborate` = type expressions (abbreviation scope
   = names bound before, so no cycle); `infer_datatype` declares a group's
-  datatypes before elaborating constructors; `datatype` in `let`
-  refused; selector typed only applied, on a type known there;
+  datatypes before elaborating constructors; `datatype` in `let` as at
+  top level, no escape check (identity = stamp); selector typed only applied, on a type known there;
   `operation_type` + `literal_type` make overloaded vars; `infer_top_dec`
   closes a top-level dec: defaults, literal ranges (`check_literal`),
   visible bindings (`check_visible`, hidden `local` binders unchecked),

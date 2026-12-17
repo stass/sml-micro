@@ -13,4 +13,5 @@ item(id: :local_datatype_escape, title: "Admit datatypes declared inside `let`, 
     lists with the rule; the declaration lines in its diagnostic test come with
     shadowed_datatype_names.
     """).
+  closed(as: :done, note: "Infer admits a `datatype` inside `let`: the refusal Datatypes_in_expressions and the `nesting` parameter that existed only for it are deleted, with no escape or freshness check. Tests in compiler/test/test_typing.ml (mk/saved/check, the `local` SML refuses by freshness, the nested `eq`, two `state` datatypes refused by `=`) and test_match_check.ml (a match on a local datatype); seeded faults run: refusal kept, a freshness check, identity by name. The declaration lines in the two-`state` diagnostic stay with shadowed_datatype_names; the evaluator and compiled halves of the mk test, with the monomorphization seeded fault, are local_datatype_runs.").
 }

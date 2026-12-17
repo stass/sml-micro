@@ -131,6 +131,21 @@ let type_cases =
     (* A top-level [local] may hold a datatype; its type outlives its
        name, as in SML. *)
     ("local datatype t = A in val x = A end", [ "t" ]);
+    (* A datatype inside [let] (design 4): a value of it leaves the scope
+       of its name, the same type for every call of the function. *)
+    ( "fun mk x = let datatype t = On | Off in On end val saved = mk 0 fun \
+       check () = saved = mk true",
+      [ "'a -> t"; "t"; "unit -> bool" ] );
+    (* No freshness check: [r], typed before [u] is declared, becomes a
+       [u list]. *)
+    ( "local val r = (fn x => x) [] datatype u = C in val z = C :: r end",
+      [ "u list"; "u list" ] );
+    ( "val b = let fun eq (x, y) = x = y in let datatype t = A | B in eq (A, \
+       B) end end",
+      [ "bool" ] );
+    ( "fun f x = let datatype 'a tree = L | N of 'a tree * 'a * 'a tree in N \
+       (L, x, L) end val t1 = f 1 val t2 = f true",
+      [ "'a -> 'a tree"; "int tree"; "bool tree" ] );
     (* Annotations. *)
     ("fun f (x : int) = x", [ "int -> int" ]);
     ("fun g x : bool = x", [ "bool -> bool" ]);
@@ -477,9 +492,12 @@ let error_cases =
     ( "datatype a = A datatype b = B val x = [A, B]",
       "line 1, column 43: type mismatch in the elements of a list: expected \
        a, found b" );
-    ( "val x = let datatype t = A in 1 end",
-      "line 1, column 13: typing does not support `datatype` declarations \
-       inside `let`; declare the datatype at the top level" );
+    (* Two declarations of one name make two types.  The diagnostic shows
+       each by its name alone (tracker shadowed_datatype_names). *)
+    ( "fun f () = let datatype state = A | B in A end fun g () = let \
+       datatype state = A | B in A end val b = f () = g ()",
+      "line 1, column 103: type mismatch in the argument of an application: \
+       expected state * state, found state * state" );
     (* No abbreviation can name itself: it would be unbound. *)
     ("type t = t", "line 1, column 10: " ^ unbound_type);
     ("type 'a t = 'a t list", "line 1, column 13: " ^ unbound_type);
