@@ -9,8 +9,13 @@ be added here.
 
 ## Running
 
-The runner needs a JVM on `PATH` and the TLA+ tools jar, `tla2tools.jar`. It
-looks for the jar at the macOS Toolbox path; set `TLA_TOOLS_JAR` to use another.
+The runner needs a JVM on `PATH` and the TLA+ tools jar, `tla2tools.jar`,
+release 1.8.0 or later (the [plan's toolchain
+table](../../docs/implementation-plan.md#2-repository-and-toolchain) gives the
+release URL, its SHA-256 and the reason for the floor). It looks for the jar at
+the macOS Toolbox path; set `TLA_TOOLS_JAR` to use another. It reads the
+version from TLC's banner (`TLC2 Version 2026.12.16...` for 1.8.0) and refuses
+an older jar, such as the Toolbox's 1.7.4, before checking anything.
 
 ```sh
 cd spec/tla
@@ -24,9 +29,11 @@ parallel: `TLA_JOBS` at a time (default cores/8, at most 6; `TLA_JOBS=1` is
 serial), each with `TLA_WORKERS` TLC workers (default `auto`). `TLA_JVM_MEM`
 replaces the JVM heap option.
 
-The runner passes TLC `-deadlock -workers auto -cleanup`. `-deadlock` turns
-deadlock checking off: a state with no enabled action is not reported, and a
-model that must keep going states that as a temporal property.
+The runner passes TLC `-deadlock -noTE -workers auto -cleanup`. `-deadlock`
+turns deadlock checking off: a state with no enabled action is not reported, and a
+model that must keep going states that as a temporal property. `-noTE` stops
+TLC from writing a `<Module>_TTrace_<time>.tla` module beside the model after a
+counterexample.
 
 ## The table of checks
 
@@ -40,10 +47,12 @@ The expectation is one of:
 
 - `PASS`: TLC finishes with no error.
 - `VIOLATION:<Invariant>`: TLC reports exactly this invariant as violated.
-- `LIVENESS:<Property>`: TLC reports a violated temporal property. TLC does not
-  name the property that failed, so the runner also requires the config to list
-  `<Property>` as its only `PROPERTY`. A config that lists none, another one or
-  several fails the row. Do not combine a temporal property with `SYMMETRY`.
+- `LIVENESS:<Property>`: TLC reports exactly this temporal property as
+  violated (`Temporal property <Property> was violated.`); its unnamed report
+  (`Temporal properties were violated`) fails the row. The config must also list
+  `<Property>` as its only `PROPERTY`, so that each such config is about one
+  property; a config that lists none, another one or several fails the row. Do
+  not combine a temporal property with `SYMMETRY`.
 
 Any other outcome fails the row: a different invariant, a clean pass, a parse
 error.
@@ -52,18 +61,17 @@ A run in which TLC throws an exception of its own ("TLC threw an unexpected
 exception") reaches no verdict: the row reads `TOOL`, whatever TLC printed
 before the exception, the totals line counts it apart from failures, the exit
 status is non-zero, and nothing is cached. Read the log: it is either a fault
-in TLC or an error in the model that TLC could not handle. TLC 1.7.4 can
-throw `arraycopy: length -N is negative` after reporting a violated temporal
-property, depending on thread timing, with one worker as with many (tracker
-`tlc_liveness_counterexample_crash`).
+in TLC or an error in the model that TLC could not handle.
 
 The kind is `plain` for hand-written TLA+ and `pcal` for a PlusCal
 model, whose translation the runner regenerates in place before any check
 starts. The kinds `scenario`, `fault`, `loop` and `owes` are hand-written
 TLA+ whose counterexample is exported as a trace (see "Exported traces"):
-such a row runs one TLC worker, so that worker scheduling cannot change its
-counterexample (TLC's random fingerprint choice still does: tracker
-`tla_trace_fp_unpinned`), is never cached, and fails if the trace cannot be written. A
+such a row runs TLC with `-workers 1 -fp 7 -lncheck final`, so that neither
+worker scheduling, nor the fingerprint polynomial TLC otherwise draws at random,
+nor the moments TLC checks liveness during the search can change its
+counterexample: every run exports the same trace. It is never cached, and fails
+if the trace cannot be written. A
 kind the runner does not know stops the run. The last column is `always` for a row every run checks (`make spec`,
 and so `make gate`) and `deep` for a row too slow for every change: it runs
 only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
@@ -106,7 +114,7 @@ the shortest sequence of states that reaches the bad state. Each state names
 the action that produced it, with its line in the module, and gives the value
 of every variable. The last state is the one that breaks the invariant.
 
-After `Error: Temporal properties were violated` the trace is an infinite
+After `Error: Temporal property <Name> was violated.` the trace is an infinite
 behavior. It ends in `Stuttering` (the system may stop there for ever, which
 usually means a missing fairness condition) or in `Back to state N` (it may
 repeat the loop from state N for ever).
@@ -273,15 +281,18 @@ finer abstraction of a rule the model already checks in its coarse form.
 ### Exported traces
 
 Design section 11 ("Verification") asks for "scripted configurations in the
-design's constants whose traces the engine's tests replay". TLC 2.19 has
-neither `-dumpTrace` nor `ALIAS`, so the model carries the trace itself: in
+design's constants whose traces the engine's tests replay". The model
+carries the trace itself: in
 `SpecTrace` every step also sets the variable `arg`, a record of the
 action's parameters as a test of the engine sees them (`TraceArg`, beside
 the action vocabulary), and `export_trace.rb` reads `act` and `arg` from
 the counterexample in the log. Under `Spec` `arg` never changes, so the
 other rows check the same state space as without it. A trace row uses no
 `VIEW`, because TLC rebuilds a counterexample from fingerprints and would
-otherwise print an `arg` of its choosing.
+otherwise print an `arg` of its choosing. TLC 1.8.0's `-dumpTrace json` and
+`ALIAS` could export the counterexample directly, in place of reading it from
+the log; whether that makes `export_trace.rb` or `arg` simpler is tracker
+`tla_dump_trace_json`.
 
 A trace is a build output, never committed: `make spec` writes
 `$(BUILD)/tla-traces/<config>.trace` (`TLA_TRACE_DIR`; a bare `run.sh` uses

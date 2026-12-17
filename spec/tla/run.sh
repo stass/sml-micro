@@ -16,8 +16,9 @@
 #
 # Exit status is 0 iff every expectation holds (a TOOL row exits 1 too).
 #
-# Requirements: a JVM and the TLA+ tools jar (tla2tools.jar).  Point at the jar
-# with $TLA_TOOLS_JAR; the default is the macOS Toolbox install path.
+# Requirements: a JVM and the TLA+ tools jar (tla2tools.jar), release 1.8.0 or
+# later (plan section 2 gives the reason, the URL and the SHA-256).  Point at
+# the jar with $TLA_TOOLS_JAR; the default is the macOS Toolbox install path.
 #
 # Usage:
 #   ./run.sh                 # check every model
@@ -76,7 +77,21 @@ JVM_ARGS="$JVM_MEM -XX:+UseParallelGC"
 # `-deadlock' DISABLES deadlock checking (the flag reads the other way round).
 # A terminal state where no action is enabled is expected in these models, not
 # a bug; a model that must not stop says so with a temporal property.
-TLC_ARGS="-deadlock -workers $WORKERS -cleanup"
+#
+# `-noTE' stops TLC from writing a trace-exploration module
+# (<Module>_TTrace_<time>.tla) beside the model after every counterexample:
+# the counterexample is read from the log, and the tree is not a scratch
+# directory.
+TLC_ARGS="-deadlock -noTE -workers $WORKERS -cleanup"
+# A TRACE ROW EXPORTS ITS COUNTEREXAMPLE, which the engine's tests replay, so
+# the counterexample must be the same on every run and host (CLAUDE.md,
+# determinism).  Three things TLC leaves to chance decide it, and each is
+# pinned here: worker scheduling (one worker), the fingerprint polynomial TLC
+# draws at random on each run, which orders the liveness search (`-fp'), and
+# the moments TLC checks liveness during the search, which depend on elapsed
+# time (`-lncheck final': once, after the state space is complete).  The
+# polynomial index is arbitrary; changing it changes every exported loop.
+TRACE_TLC_ARGS="-deadlock -noTE -workers 1 -fp 7 -lncheck final -cleanup"
 
 if ! command -v java >/dev/null 2>&1; then
     echo "ERROR: 'java' not found on PATH.  Install a JVM (e.g. 'brew install temurin')." >&2
@@ -85,6 +100,36 @@ fi
 if [ ! -f "$JAR" ]; then
     echo "ERROR: TLA+ tools jar not found at: $JAR" >&2
     echo "       Set TLA_TOOLS_JAR to your tla2tools.jar path and re-run." >&2
+    exit 2
+fi
+
+# THE TOOL'S IDENTITY, and its floor.  TLC's banner line names its version
+# and source revision; it goes into the cache key below, so a
+# verdict an older jar produced is never served for this one.
+#
+# An older release is refused before anything runs.  TLC before release
+# 1.8.0 (banner version 2.19 and below) can die while printing a liveness
+# counterexample (upstream issue #597), and it reports a violated temporal
+# property without naming it, which the LIVENESS match below needs.  Release
+# 1.8.0 numbers TLC by its build date, so every later release orders above
+# this floor.
+TLC_MIN_VERSION=2026.12.16
+# The banner is picked by its text, not its position: the JVM may print a
+# line of its own first (JAVA_TOOL_OPTIONS, a deprecation warning).
+TOOL_ID=$(java -cp "$JAR" tlc2.TLC 2>&1 | grep -m1 '^TLC2 Version')
+tlc_version=$(printf '%s\n' "$TOOL_ID" | sed -n 's/^TLC2 Version \([0-9][0-9.]*\).*/\1/p')
+if [ -z "$tlc_version" ] ||
+   ! awk -v have="$tlc_version" -v need="$TLC_MIN_VERSION" 'BEGIN {
+         n = split(have, h, "."); m = split(need, w, ".")
+         for (i = 1; i <= m; i++) {
+             if (i > n || h[i] + 0 < w[i] + 0) exit 1
+             if (h[i] + 0 > w[i] + 0) exit 0
+         }
+         exit 0 }'; then
+    echo "ERROR: $JAR is not TLA+ tools 1.8.0 or later." >&2
+    echo "       Its banner reads: ${TOOL_ID:-(nothing)}" >&2
+    echo "       Fetch the release jar named in docs/implementation-plan.md," >&2
+    echo "       section 2, and set TLA_TOOLS_JAR to its path." >&2
     exit 2
 fi
 
@@ -102,10 +147,9 @@ cd "$(dirname "$0")" || exit 2
 #           "scenario", "fault", "loop" or "owes": hand-written TLA+ whose
 #           counterexample, once the row has met its expectation, is
 #           exported by export_trace.rb to TRACE_DIR/<config>.trace (README,
-#           "Exported traces").  A trace row runs one TLC worker, so that
-#           worker scheduling cannot change its counterexample (TLC's random
-#           fingerprint choice still does: tracker tla_trace_fp_unpinned),
-#           and is never cached, so that every run writes its trace.
+#           "Exported traces").  A trace row runs with TRACE_TLC_ARGS, so
+#           that its counterexample is the same on every run, and is never
+#           cached, so that every run writes its trace.
 #
 # WHAT DOES NOT NEED CHECKING AGAIN.
 #
@@ -142,14 +186,6 @@ if [ -n "${TLA_NO_CACHE:-}" ]; then
     CACHE_DIR=""
 elif ! mkdir -p "$CACHE_DIR" 2>/dev/null; then
     CACHE_DIR=""
-fi
-
-# The tool's identity, asked once.  Its version banner is what distinguishes
-# two jars; without it a cached verdict would outlive the tool that produced
-# it.
-if [ -n "$CACHE_DIR" ]; then
-    TOOL_ID=$(java -cp "$JAR" tlc2.TLC 2>&1 | head -1)
-    [ -n "$TOOL_ID" ] || CACHE_DIR=""
 fi
 
 CHECKS=$(cat <<'EOF'
@@ -391,7 +427,7 @@ tlc_args="$TLC_ARGS"
 trace=""
 case "$kind" in
 	scenario|fault|loop|owes)
-		tlc_args="-deadlock -workers 1 -cleanup"
+		tlc_args="$TRACE_TLC_ARGS"
 		trace="$TRACE_DIR/${cfg%.cfg}.trace"
 		# A row that fails leaves no trace of an earlier run behind.
 		rm -f "$trace"
@@ -472,18 +508,19 @@ case "$expect" in
         fi
         ;;
     LIVENESS:*)
-        # A VIOLATED TEMPORAL PROPERTY, attributed by construction.
+        # A VIOLATED TEMPORAL PROPERTY, by name.
         #
-        # TLC names a violated invariant but not a violated temporal property:
-        # it prints "Temporal properties were violated" whichever one failed.
-        # The expectation must still be SPECIFIC, for the same reason as above
-        # -- a broken config that fails on some other property proves nothing
-        # about the one it was written for.  So the name is pinned from the
-        # other side: the config must list the expected property as its ONLY
-        # PROPERTY, and then the unnamed report can mean nothing else.  A
-        # config that lists none, another, or several fails here whatever TLC
-        # said.  An invariant violated on the way is a different report and
-        # does not match.
+        # The expectation is SPECIFIC, for the same reason as above -- a
+        # broken config that fails on some other property proves nothing about
+        # the one it was written for.  TLC names the property it found
+        # violated ("Temporal property <P> was violated."), and only that
+        # line matches; its unnamed report ("Temporal properties were
+        # violated") attributes nothing and fails the row.  The config must
+        # also list the expected property as its ONLY PROPERTY, so that each
+        # broken or witness config is about one property and the search
+        # spends nothing on others; a config that lists none, another, or
+        # several fails here whatever TLC said.  An invariant violated on the
+        # way is a different report and does not match.
         prop="${expect#LIVENESS:}"
         listed=$(awk '
             BEGIN {
@@ -506,11 +543,12 @@ case "$expect" in
             END { print out }' "$cfg" 2>/dev/null)
         if [ "$listed" != "$prop" ]; then
             detail="$cfg must list $prop as its only PROPERTY (it lists: ${listed:-none})"
-        elif grep -qF "Temporal properties were violated" "$log"; then
+        elif grep -qF "Temporal property $prop was violated." "$log"; then
             ok=1
         else
-            # An invariant instead, a clean pass, or a tool/parse error -- all FAIL.
-            detail=$(grep -E 'Invariant .* is violated|No error has been found|Error|Exception' "$log" | head -1)
+            # Another or no property named, an invariant instead, a clean
+            # pass, or a tool/parse error -- all FAIL.
+            detail=$(grep -E 'Temporal propert|Invariant .* is violated|No error has been found|Error|Exception' "$log" | head -1)
         fi
         ;;
     *)
@@ -522,16 +560,15 @@ esac
 #
 # TLC reports an exception it did not expect as "TLC threw an unexpected
 # exception" and stops where it is.  That can come AFTER the line a row
-# matches: TLC 1.7.4 prints "Temporal properties were violated", then
-# reconstructs the counterexample on two threads that share one unsynchronized
-# file of the liveness graph, and when their reads interleave it dies before
-# the first state (upstream issue #597, fixed in v1.8.0 by synchronizing the
-# read).  Seen as "arraycopy: length -N is negative", with one worker as with
-# many.  The same message also covers an error in a model that TLC could not
-# handle, which a rerun repeats.  Either way the run reached no verdict it
-# could show, so the row is neither a pass (it would be cached as one) nor a
-# FAIL of the model: it is TOOL, reported apart and failing the run all the
-# same, and its log says which it was.  The marker is TLC 1.7.4's wording.
+# matches: TLC reports a violated temporal property, then rebuilds the
+# counterexample, and a fault there leaves a row that matched with no
+# counterexample to show (releases before 1.8.0 died so on a race, upstream
+# issue #597, which the version floor above keeps out).  The same message also
+# covers an error in a model that TLC could not handle, which a rerun
+# repeats.  Either way the run reached no verdict it could show, so the row is
+# neither a pass (it would be cached as one) nor a FAIL of the model: it is
+# TOOL, reported apart and failing the run all the same, and its log says
+# which it was.
 if grep -qF "TLC threw an unexpected exception" "$log"; then
 	ok=tool
 	detail="TLC internal exception, no verdict (read the log): $(grep -F \
@@ -599,7 +636,7 @@ CLK
 fi
 chmod +x "$WORK/now_s.sh"
 
-export WORK JAR WORKERS JVM_ARGS TLC_ARGS CACHE_DIR TOOL_ID TRACE_DIR RUBY
+export WORK JAR WORKERS JVM_ARGS TLC_ARGS TRACE_TLC_ARGS CACHE_DIR TOOL_ID TRACE_DIR RUBY
 
 awk -F'\t' '{printf "%s\n%s\n%s\n%s\n", $1, $2, $3, $4}' "$WORK/rows" |
     xargs -P "$JOBS" -n 4 "$WORK/check_one.sh"

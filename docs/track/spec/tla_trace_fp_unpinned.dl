@@ -13,4 +13,5 @@ item(id: :tla_trace_fp_unpinned, title: "An exported TLA+ trace changes from run
     pinned traces in the same commit.
     """).
   idea(name: :tla_trace_fp_pin, claim: "Pinning -fp makes a one-worker trace row export the same trace every run; 4 runs with a fixed -fp settle it", verdict: :confirmed, evidence: "Mac, TLA+ 1.7.4, Sched_broken_slot_passed_over_16.cfg, -workers 1: random fp 12 runs 12 distinct traces; -fp 7 4 runs 1 distinct trace. With -workers auto 12 runs gave 11 distinct traces.").
+  closed(as: :done, note: "run.sh runs trace rows with -workers 1 -fp 7 -lncheck final (TLA+ tools 1.8.0); spec/tla/README.md says so. Two full runs on the Mac exported byte-identical traces for all six trace rows. No engine test reads the traces yet, so there was no replay test to rerun.").
 }

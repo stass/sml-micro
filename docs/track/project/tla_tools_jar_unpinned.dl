@@ -12,4 +12,5 @@ item(id: :tla_tools_jar_unpinned, title: "The TLA+ tools jar is not pinned: the 
     tree's bootstrap OpenJDK 21.0.9 (the java/openjdk21 port does not build there: a package's
     /usr/local/include/safe_math.h shadows OpenJDK's own).
     """).
+  closed(as: :done, note: "Plan section 2 sets TLA+ tools 1.8.0 as the minimum (reason: upstream #597 and the named temporal-property report), with the release URL and SHA-256 b6cd3c35...a6f7; versions order, so run.sh checks the floor from TLC's banner (CLAUDE.md: exact pin only where no version orders) and refuses 1.7.4. Both hosts move to the fetched release jar; the FreeBSD host's JVM is unchanged.").
 }

@@ -1,0 +1,15 @@
+item(id: :tla_dump_trace_json, title: "Export the scheduler model's traces with TLC's -dumpTrace json instead of reading the log", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :simplify).
+  body(text: """
+    spec/tla/export_trace.rb reads a trace row's counterexample from the TLC log text (state
+    headers, Back to state, Stuttering, the act and arg variables as TLC prints them), and
+    Sched.tla's SpecTrace carries the variable arg only so that each action's parameters reach
+    the log. TLA+ tools 1.8.0 (the floor in plan section 2) has -dumpTrace json and ALIAS: the
+    counterexample could be written as JSON by TLC itself, with ALIAS computing the action and
+    its parameters from each state, so the exporter would read structured data instead of
+    parsing printed TLA+ values, and arg might go from the model. Export the six trace rows
+    with -dumpTrace json and compare against the traces export_trace.rb writes before deciding.
+    """).
+  idea(name: :tla_dump_trace_json_simpler, claim: "Exporting with -dumpTrace json (and ALIAS for the action parameters) makes export_trace.rb shorter and drops arg from SpecTrace; exporting the six trace rows both ways and diffing the traces settles it", verdict: :untested, evidence: "").
+}

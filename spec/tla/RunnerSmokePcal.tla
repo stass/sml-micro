@@ -25,9 +25,9 @@ Hold:
 end process;
 end algorithm; *)
 \* BEGIN TRANSLATION
-VARIABLES token, pc
+VARIABLES pc, token
 
-vars == << token, pc >>
+vars == << pc, token >>
 
 ProcSet == ({0, 1})
 

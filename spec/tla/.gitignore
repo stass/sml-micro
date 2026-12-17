@@ -1,5 +1,5 @@
-# TLC model-checker working artifacts (run.sh uses a temp metadir; these only
-# appear from a manual in-tree `tlc2.TLC` run without -metadir).
+# TLC model-checker working artifacts (run.sh passes a temp -metadir and
+# -noTE; these only appear from a manual in-tree `tlc2.TLC` run without them).
 states/
 .tlacache/
 *_TTrace_*.tla

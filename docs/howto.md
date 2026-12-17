@@ -882,13 +882,14 @@ Run from repo root.
   `SPEC_DEEP=1` (milestone gates).
 * Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
   `TLA_NO_CACHE=1` reruns all; logs under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
-  macOS Toolbox path). Trace rows (kind `scenario`/`fault`/`loop`/`owes`)
-  write to `TLA_TRACE_DIR` (`make` sets `$(BUILD)/tla-traces`). Trap: TLC
-  2.19 has no `-dumpTrace`/`ALIAS`/`TLCExt`; `Init'` and `UNCHANGED B!vars`
+  macOS Toolbox path); TLA+ tools >= 1.8.0 (plan 2: URL + SHA-256), older
+  refused by banner (e.g. a 1.7.4 Toolbox jar). Trace rows (kind
+  `scenario`/`fault`/`loop`/`owes`) run `-workers 1 -fp 7 -lncheck final`
+  (same trace every run) and write to `TLA_TRACE_DIR` (`make` sets
+  `$(BUILD)/tla-traces`). Trap: `Init'` and `UNCHANGED B!vars`
   through an `INSTANCE ... WITH` fail at run time (list the variables).
   Trap: row `TOOL` = TLC threw an exception: no verdict, never pass or
-  model FAIL. Log shows which: 1.7.4 liveness counterexample race (tracker
-  `tlc_liveness_counterexample_crash`; rerun) or a model error TLC could
+  model FAIL. Log shows which: fault in TLC or a model error TLC could
   not handle (fix model).
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
@@ -948,8 +949,8 @@ Run from repo root.
   the pattern test.
 * A `Dangling`/`Missing`/`Duplicate` finding skips the constraints over
   the affected rows: a broken case shows the declaration finding alone.
-* TLC names no violated temporal property: a `LIVENESS:<P>` row's config
-  lists exactly one `PROPERTY`.
+* `LIVENESS:<P>` matches only `Temporal property <P> was violated.`, and
+  the row's config lists exactly one `PROPERTY` (`<P>`).
 * Design line numbers in reviews (`D<n>`) = the draft reviewed; locate by
   content.
 * macOS `grep` has no `-P`; non-ASCII check: `LC_ALL=C grep -n
