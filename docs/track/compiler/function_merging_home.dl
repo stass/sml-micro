@@ -1,5 +1,4 @@
 item(id: :function_merging_home, title: "Merging equal functions is promised by design and built nowhere", severity: :medium) {
-  tag(name: :design).
   body(text: """
     Problem: design 6:33 and design 8:57 ("merging equal code is the work of step 4") promise
     that equal monomorphic instances share code, but no pass in step 4's list (design 8:10), no
@@ -13,6 +12,26 @@ item(id: :function_merging_home, title: "Merging equal functions is promised by 
     Recommendation: decide where merging lives, in design 8 step 4 or drop the two sentences;
     settle by measuring duplicate function bytes in the size report over the M4 and M5 corpora.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 4.
+
+    Decided (owner approved merging on 17 December 2026; design 8 "Merging equal functions",
+    design 17 size report): at the end of step 4, after slot assignment and root maps, before
+    IDs and offsets. Key = assigned form: parameter and result word counts and reference
+    positions (one layout per function ID, design 6 layout rule, design 9 "Closures"),
+    selection, slots, frame size, root maps (reference slots live at each key), the complete
+    source attribution of each instruction with its inline chain (in the key whether or not the
+    debug section is in the image or a listing is written), named constants, shapes and callees
+    by identity; emission is a function of it, so equal keys give equal bytes, decided once by
+    a table lookup, callees first; self calls normalized, cycles through two or more functions
+    not. Instances merge only where their shapes are the same; different source written alike,
+    or one function inlined at different call sites, does not merge. Off switch; differential
+    suite off and on. Size report: duplicate function bytes = code bytes of every member of a
+    class of equal keys but one, classes computed with the same canonical callees under both
+    settings, zero with merging on; function table and metadata savings not counted. Fixed
+    programs and hand-built pairs pin each part of the key with a seeded fault (design 8).
+    Review: records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5,
+    findings 4-6 (layout missing from the key; spans without inline chains; the size figure
+    counted every member); answered in design 8 and 17.
+    Remains: implementation, plan M5.11; the measurement in the idea below.
     """).
   idea(name: :duplicate_function_bytes, claim: "Equal instances after monomorphization hold a share of code bytes that merging would remove and the specialization cap does not bound; the size report's duplicate function bytes over the M4 and M5 corpora settle it", verdict: :untested, evidence: "").
 }

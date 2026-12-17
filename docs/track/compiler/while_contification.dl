@@ -15,14 +15,38 @@ item(id: :while_contification, title: "A local function with one continuation is
     any function whose calls all return to one continuation (Fluet-Weeks dominator analysis,
     mlton/ssa/contify.fun:8-11; run three times, simplify.fun:54, :90, :95); OCaml turns local
     functions fully applied in one tail scope into static handlers (lambda/simplif.ml:796-818).
-    Recommendation: derive "one non-tail call site plus its own tail calls, or only tail-called
-    within one function" on core IR or SSA; build such a function in place; exempt it from the
-    call-word check; delete the loop mark and Loop_called_once; revise design 8 and narrow
-    design 5's 12-word refusal for these functions (narrowing a refusal is a scope fork: the
-    owner's rule of 17 December 2026 decides it, mainstream agreeing). Medium cost; high
-    confidence on the gap, medium on the exact rule. Record:
+    Owner approved the generalization on 17 December 2026. Record:
     records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 1.
+
+    Decided (design 8 "One continuation", "Tail calls", "Lowering"; design 5 known code): the
+    graph of calls and continuations of Fluet and Weeks (MLton contify.fun:298-314, design
+    appendix C L18): the root has edges to entries, fn-named functions and every continuation
+    site; a tail call is an edge caller -> callee, a non-tail call an edge from its continuation
+    site to the callee. A function has one continuation when a node other than the root
+    dominates it; its continuation is its outermost dominator below the root (a continuation
+    site, or a function the root alone dominates, whose return it shares). Derived on the core
+    program of design 5 for the call limits and again on step 3's output for construction,
+    recorded nowhere. Tail position is defined once for matches and decisions (a final match or
+    decision forwarding its results passes tail position to every rule or join body), and every
+    pass of step 3 keeps one continuation for each surviving function over the limits; tests
+    derive the fact on every pass's output. Construction has one rule: every call of such a
+    function is a jump to its entry, its returns jump to the continuation; any other call in it
+    is a tail call only when in tail position as written (regions left) and the continuation is
+    the host's return, else it keeps its continuation. Covers while, the recursive helper,
+    nested helper loops, several tail-call entries, mutually tail-calling groups, and a function
+    reached only by tail calls of a function called from two places. The 12-word check moves
+    from lowering's declarations to the core program before step 3's passes, for functions
+    without one continuation. Building in place removes the call and frame record only where a
+    non-tail call would have made them; stack bounds come from the final frames and remaining
+    calls. No off switch (a language guarantee, as tail calls). Deletes: Core_ir.func.loop,
+    Loop_called_once, the inside-loop internal error, the while exemption in lowering.
+    Review: records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5,
+    findings 1-3 and 7 (an elimination fixpoint dropped functions with one continuation; the
+    rule for other calls in a built-in-place function lost computations; tail position at the
+    first verdict lacked matches; the stack claim was too strong); answered in design 8.
+    Remains: implementation, plan M4.5d (then docs/howto.md entries on the loop mark).
     """).
+  idea(name: :contify_dominator_rule, claim: "MLton's dominator rule decides one continuation exactly where an elimination fixpoint drops functions that have one; design 8 adopts it as the rule itself, settled when M4.5d builds it and its tests (the f/g case of review finding 1) pass", verdict: :untested, evidence: "Design adopted the rule (design 8 \"One continuation\"), so no corpus comparison is needed: the elimination fixpoint drops g in `fun f 0 = 0 | f n = g (n, 0) and g (n, acc) = f (n - 1)` called as `f 3 + f 4`, which the dominator rule builds in f (records:reviews/2026-12-17-gpt-6.3-astra-review-contify-merging.md@738d3d5, finding 1). Mark implemented when the code lands.").
   idea(name: :contify_while, claim: "Building a while loop function as blocks of its caller makes no call and no per-iteration move; settled by a counting test where a while over 13 words of variables compiles with no CALL and no move inside the loop",
        verdict: :implemented, evidence: "compiler/test/test_ssa.ml while_in_place: a while over six i64 and one int (13 words) compiles to an SSA program of main and f only, f with no call instruction and no tail call, one loop entry block of 7 parameters entered by one jump and whose back edge passes exactly those parameters, so the SSA form asks for no move per iteration; that no slot move follows rests on slot assignment adding a move only where a value must be in two places (design 8). Fails on the unfixed build (a function while of its own). Seeded faults: dropping the continuation edge fails three while tests (Ssa_check exact leaves), keeping the call fails all four; dropping the inside-loop guard makes the test of a loop called inside itself run away (killed at 4.5 GB after 3 min). Per-iteration moves when a caller variable is live after the loop: tracker loop_parameter_copies.").
   idea(name: :contify_local_functions, claim: "Building every local function with one continuation as blocks of its caller removes the CALL, the frame and the 12-word refusal for nested loop functions; settled by a counting test where a nested `fun loop` over 13 words of captured variables compiles with no CALL and is not refused, and by the corpus count of CALL steps removed", verdict: :untested, evidence: "").
