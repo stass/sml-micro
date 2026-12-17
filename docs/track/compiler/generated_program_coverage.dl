@@ -1,0 +1,20 @@
+item(id: :generated_program_coverage, title: "Program generator: constructs it does not write yet", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Program_gen covers the first-order integer core (all eight widths, bool, tuples, enums and
+    non-recursive datatypes, if, let, case with exhaustive covers, local and fueled recursive
+    fun, faulting arithmetic). Not written yet: word literals (0w...), functions of several
+    clauses (fun f 0 = ... | f n = ...), so the match check over clauses goes untested here;
+    let with several declarations, mutual recursion (fun ... and ...), unit, a val taking
+    apart a one-constructor datatype; and, once the Basis exists (M3.7), negation, abs,
+    quot/rem and the conversions between widths (fromInt faulting, truncate), so programs
+    never mix widths in one computation and the overflow of ~min or abs min is missing.
+    The review also asked for a census test failing when a construct's frequency falls
+    below a floor; declined (CLAUDE.md: no tests of test tooling): measured once instead,
+    over 1000 seeds: top-level fun 55%, fueled recursion 40%, local fun 27%, case 63%,
+    literal patterns 30%, constructor patterns with an argument 32%, div 32%, mod 30%,
+    each integer width about 50%; over 2000 seeds 88% of programs evaluate to values and
+    12% stop at a fault. Seeded faults (literal constraints dropped; a redundant rule
+    appended to integer covers) each fail exactly their property.
+    """).
+}

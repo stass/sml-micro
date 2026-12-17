@@ -1,0 +1,16 @@
+item(id: :generated_program_cost_bound, title: "Generated programs terminate, but their evaluation cost has no stated bound", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Program_gen bounds recursion by fuel (a literal 0..3 at every call, n - 1 at the one
+    self-call), and a function calls only functions declared before it, so every program
+    terminates. Cost still multiplies along chains of calls: each fueled function runs its
+    body up to four times, and a body may hold many calls of earlier functions, so a rare
+    program can take very many steps (review estimate 1e8 or more for three chained functions
+    and local fueled functions nested in bodies). The gate's fixed-seed runs are fast (2000
+    programs typed and evaluated in under a second), but a long soak or the M4.8 harness on
+    the VM would draw such programs and hang or hit a step bound. Fix: a call budget in the
+    generator's context that each call site spends (or each signature's worst-case cost,
+    admitting a call only under a named limit), with the bound answered alongside the
+    program so the harness can check it.
+    """).
+}

@@ -173,6 +173,21 @@ M0 in progress (repo + skeletons). Today:
   the host stack. Tests: `test/test_eval.ml`
   (value per binder, faults at width edges w/ spans, evaluation order
   via which fault stops first, refusals, depth).
+  Well-typed programs: `test/program_gen.ml` (lib `program_testing`,
+  M3.8) = type-directed QCheck generator of first-order integer programs
+  (all widths, bool, tuples, enums + non-recursive datatypes, `if`,
+  `let`, `case` w/ exhaustive non-redundant covers, local + recursive
+  `fun`, faulting arithmetic); answers `Ast.program` + intended type
+  of each top-level binder. Termination: recursion only through a fuel
+  param (literal 0..3 at calls). Traps: a non-`int` literal needs a
+  constraint unless its context fixes the type (`cx.typed_by_context`:
+  set at annotations, call + constructor args, function bodies; cleared
+  at `let` + top-level `val` definitions, `case` subjects, comparison +
+  equality operands), else it
+  defaults to `int`; binder names carry the walk depth, so none
+  shadows. `test/test_program_gen.ml` = round trip, intended types,
+  match check, Eval answers values or a `Fault` (never `Unsupported`/
+  `Too_deep`/exception), same answer twice (seed 38, 2000 each).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

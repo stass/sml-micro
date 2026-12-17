@@ -1,0 +1,151 @@
+(* Tests of the front end and the evaluator over generated well-typed
+   programs (Program_gen): each prints as text that parses back to it,
+   Infer types it and gives each top-level binder the type the generator
+   intended, Match_check accepts every match in it, and Eval answers a
+   value for each binder or stops at a language fault, never raising,
+   and the same answer each time. *)
+
+(* The parts of a type the generator's types can be: Infer's type and the
+   generator's are compared in these terms. *)
+type shape =
+  | Integer_shape of Types.integer
+  | Bool_shape
+  | Tuple_shape of shape list
+  | Datatype_shape of string
+  | Function_shape of { domain : shape; range : shape }
+  | Other_shape of string  (** a type the generator never intends *)
+
+let describe_one ty =
+  match Types.describe [ ty ] with
+  | [ described ] -> described
+  | _ -> Alcotest.fail "describe answered the wrong count"
+
+let rec shape_of_type ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin (Integer integer); args = _ } ->
+      Integer_shape integer
+  | Constructed { tycon = Builtin Bool; args = _ } -> Bool_shape
+  | Constructed { tycon = Datatype _; args = _ } ->
+      Datatype_shape (describe_one ty)
+  | Tuple components -> Tuple_shape (List.map shape_of_type components)
+  | Function { domain; range } ->
+      Function_shape
+        { domain = shape_of_type domain; range = shape_of_type range }
+  | Constructed
+      { tycon = Builtin (Float _ | Char | String | List | Ref); args = _ }
+  | Variable _ | Record _ ->
+      Other_shape (describe_one ty)
+
+let rec shape_of_ty : Program_gen.ty -> shape = function
+  | Integer integer -> Integer_shape integer
+  | Bool -> Bool_shape
+  | Tuple components -> Tuple_shape (List.map shape_of_ty components)
+  | Data datatype -> Datatype_shape datatype.datatype_name
+
+let shape_of_binder : Program_gen.binder_ty -> shape = function
+  | Value_ty ty -> shape_of_ty ty
+  | Function_ty { params; result } ->
+      let domain =
+        match params with
+        | [ single ] -> shape_of_ty single
+        | _ -> Tuple_shape (List.map shape_of_ty params)
+      in
+      Function_shape { domain; range = shape_of_ty result }
+
+(* The type of every binder of a top-level declaration, in source order;
+   a datatype declaration binds none the generator records. *)
+let binder_types (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.map
+        (fun ({ pattern; _ } : Typed_tree.val_binding) -> pattern.ty)
+        bindings
+  | Fun { functions; _ } ->
+      List.map
+        (fun (f : Typed_tree.function_binding) -> f.function_ty)
+        functions
+  | Datatype _ | Abbreviation | Local _ -> []
+
+let print (generated : Program_gen.t) = Pretty.program generated.program
+
+let round_trips (generated : Program_gen.t) =
+  match Parse.program (print generated) with
+  | Ok reparsed -> Strip.program reparsed = Strip.program generated.program
+  | Error error -> QCheck2.Test.fail_report (Parse.describe error)
+
+let typed_exn (generated : Program_gen.t) =
+  match Infer.program generated.program with
+  | Ok typed -> typed
+  | Error error -> QCheck2.Test.fail_report (Type_error.describe error)
+
+let has_intended_types (generated : Program_gen.t) =
+  let found =
+    List.map shape_of_type
+      (List.concat_map binder_types (typed_exn generated))
+  in
+  List.map (fun binder -> shape_of_binder binder.Program_gen.binder_ty)
+    generated.binders
+  = found
+
+(* The typed tree, which the match check accepts. *)
+let checked_exn generated =
+  let typed = typed_exn generated in
+  match Match_check.program typed with
+  | Ok () -> typed
+  | Error error -> QCheck2.Test.fail_report (Match_check.describe error)
+
+let passes_match_check generated =
+  let (_ : Typed_tree.program) = checked_exn generated in
+  true
+
+(* What the evaluator answers, as text: each binding, then the stop. *)
+let answer typed =
+  let outcome = Eval.program typed in
+  let bound =
+    List.map
+      (fun (binding : Eval.binding) ->
+        Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
+      outcome.bindings
+  in
+  match outcome.stopped with
+  | None -> bound
+  | Some stopped -> bound @ [ Eval.describe_stop stopped ]
+
+(* A value for every binder, or a stop at a language fault.  The
+   generated programs use nothing the evaluator refuses, and fuel bounds
+   their recursion, so any other stop is a failure. *)
+let evaluates (generated : Program_gen.t) =
+  let outcome = Eval.program (checked_exn generated) in
+  match outcome.stopped with
+  | None -> List.length outcome.bindings = List.length generated.binders
+  | Some { stop = Fault _; _ } -> true
+  | Some ({ stop = Unsupported _ | Too_deep; _ } as stopped) ->
+      QCheck2.Test.fail_report (Eval.describe_stop stopped)
+
+let evaluates_the_same generated =
+  answer (checked_exn generated) = answer (checked_exn generated)
+
+let property name law =
+  QCheck2.Test.make ~name ~count:2_000 ~print Program_gen.program law
+
+let properties =
+  [ property "a generated program prints as text that parses back to it"
+      round_trips;
+    property "typing gives each binder of a generated program its intended type"
+      has_intended_types;
+    property "every match of a generated program is exhaustive, none redundant"
+      passes_match_check;
+    property "evaluation answers a value for each binder, or a fault"
+      evaluates;
+    property "evaluation answers the same each time" evaluates_the_same ]
+
+let () =
+  Alcotest.run
+    "program generator"
+    [ ( "generated",
+        List.map
+          (fun test ->
+            QCheck_alcotest.to_alcotest
+              ~rand:(Random.State.make [| 38 |])
+              test)
+          properties ) ]

@@ -1,0 +1,17 @@
+item(id: :generated_program_runtime_entry, title: "Generated programs compute only in top-level vals, which the compiler evaluates at build time", severity: :high) {
+  tag(name: :tooling).
+  body(text: """
+    Program_gen (compiler/test/program_gen.ml) ends every program with a top-level val, and
+    all its computation sits in top-level vals or functions only they call. Design 8 evaluates
+    every top-level val at build time, keeps the value as constant data, drops functions only
+    that evaluation called, and reports a fault there as a build error. Fed as they are to the
+    M4.8 differential harness, these programs would run no generated code on the VM: every
+    fault becomes a compiler refusal and the comparison passes without testing the VM.
+    Needed before M4.8: a run-time entry. Recommendation: the generator's last declaration
+    becomes a function of a few parameters, and the generator also answers constant
+    arguments for it (literals of the parameter types), so nothing it computes is known at
+    build time; the harness wraps the call in the program's process entry (design 12) and
+    the evaluator applies the same function to the same arguments. The front-end properties
+    of compiler/test/test_program_gen.ml are unaffected.
+    """).
+}
