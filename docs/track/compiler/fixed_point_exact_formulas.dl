@@ -5,6 +5,12 @@ item(id: :fixed_point_exact_formulas, title: "State each Q15 and Q31 multiply as
     every vector kernel gives the same bits: truncating `sat((a*b) >> 15)`; rounding
     `sat((a*b + 2^14) >> 15)`, which equals Wasm `q15mulr_sat_s` and MVE VQRDMULH. The vectors
     include -1 x -1 (the one product that saturates) and the boundary roundings.
+    Design 22 uses the rounding multiply for Dsp.Q15's mul and scale, and the same rounding once
+    at the end of a Q15 FIR's exact 64-bit sum; its row vectors reuse these. Design 22 keeps
+    formulas out of the kernel table: a kernel body calls Fixed.Q15's own operations, so each
+    formula has one home, the definition of Fixed.Q15 and Fixed.Q31 (spec/isa where an
+    operation is an instruction, its Basis body otherwise). Still open: that definition with its
+    vectors (M7.6).
     Related: integer_named_operations (the saturating add that Q15 addition shares),
     fixed_operators_source.
     """).

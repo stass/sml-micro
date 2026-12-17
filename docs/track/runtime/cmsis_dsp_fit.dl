@@ -1,5 +1,6 @@
 item(id: :cmsis_dsp_fit, title: "CMSIS-DSP fits the runtime badly: it requires -ffast-math, avoids -ffreestanding and checks no inputs", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Decided in design 22 (CMSIS-DSP): own override kernels written with ACLE MVE intrinsics (design H15); CMSIS-DSP is reference reading only (appendix B), not linked or imported, because its float kernels would need rewriting for the identical-result rule (fast-math, own reduction orders, fused operations), it conflicts with the freestanding build and checks no inputs. Cost: we write each override, a few lines of intrinsics per integer row, each held to the reference by a differential test on the board.").
   body(text: """
     From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7, about CMSIS-DSP at 6c27d38b. Its README requires -ffast-math (breaks the
     identical-result rule), lists -ffreestanding among the options to avoid (the runtime is

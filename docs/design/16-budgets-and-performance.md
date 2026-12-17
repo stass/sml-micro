@@ -30,7 +30,7 @@ Sensitivity: an 8 KiB heap pair cannot keep 4.5 KiB alive. If 3 KiB survives a c
 
 ## Flash
 
-Target: at most 64 KiB for the scalar production engine, excluding images, BSP, external libraries and debug tools. Map totals are published separately for each. Nothing is claimed to fit until it is linked. The engine's figure includes the floating-point steps, the runtime's conversions between floats and 64-bit integers, and, for a core with no hardware for a float format, the helper routines or the runtime's own routines that compute it, which the size report shows on a line of their own.
+Target: at most 64 KiB for the scalar production engine, excluding images, BSP, external libraries and debug tools. Map totals are published separately for each. Nothing is claimed to fit until it is linked. The engine's figure includes the floating-point steps, the runtime's conversions between floats and 64-bit integers, and, for a core with no hardware for a float format, the helper routines or the runtime's own routines that compute it, which the size report shows on a line of their own. The reference kernels of the bulk family and a port's overrides of them (section 22) are each on a line of their own too.
 
 Bytecode saves flash when the application text it replaces exceeds the interpreter and metadata overhead. Illustration only: if the runtime adds 24 KiB and bytecode is 0.4 times the size of the equivalent native code, the break-even point is 40 KiB of native application text.
 
@@ -65,6 +65,7 @@ Equivalent C and SMLMicro workloads use identical input bytes, overflow semantic
 | List and tree churn, retained graph | Heap survival 10%, 50%, 75%, regions on and off | Total collection work, longest slice, allocation failures, peak live bytes |
 | Four apps including an allocator and a busy loop | Weights, quotas, collection, stop and restart, timer bursts | Fuel by owner, CPU time, event-to-handler p50, p99 and max, missed deadlines |
 | Bulk movement and CRC | Scalar, native import size | Cache effects, longest atomic duration |
+| Bulk kernels: a Q15 dot product of 256 elements, an `f32` FIR of 32 taps over 256 samples, a four-stage biquad, an `i16` to `f32` conversion from a loaned view | Kernels off (the body compiled), the reference kernel, the M55 override | Cycles per element, fuel, worst chunk cycles against the price, interrupt latency with an override running |
 
 Measurements use the core's cycle counter and supported event counters, on the M55 those of its PMU [H8], cross-checked with a timer or a GPIO pulse. Probe overhead is measured and subtracted, counter wrap is handled, and interrupt-inclusive and controlled runs are reported separately. Three latencies are reported for every driver: interrupt to handler entry, handler entry to the doorbell, and doorbell to the first instruction of the handling process. Energy is reported as idle power with the engine quiescent, the cost of one periodic wake, and energy per processed frame. Tail claims need at least 30 independent batches and 100,000 latency observations. Raw samples and extremes are published, not only means; they are kept in the records repository, separate from the source tree, and cited by path and commit.
 

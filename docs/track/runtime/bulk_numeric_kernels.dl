@@ -1,39 +1,58 @@
 item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations implemented in the runtime's C, not vector types in the language", severity: :medium) {
   tag(name: :design).
+  tag(name: :question).
   idea(name: :bulk_kernel_speedup, claim: "A Q15 dot product over 256 elements runs at least 10 times faster as a scalar bulk kernel than as an SM loop, and the MVE kernel adds at least 2 times on the E8",
        verdict: :untested, evidence: "").
+  idea(name: :bulk_kernel_flash_fits, claim: "The scalar reference kernels of the first numeric kernel set add at most 8 KiB to the engine's flash on the E8, so every build can link every row and no per-catalog linking is needed; settled by the size report of the build that lands them",
+       verdict: :untested, evidence: "").
+  idea(name: :crc_kernel_gain, claim: "A CRC-32 update over a 1 KiB loaned view runs at least 5 times faster as the scalar reference kernel than as its Basis body compiled, on the E8; settled only by the kernels-on against kernels-off benchmark of design 16; if 0.1 ships CRC as plain Basis code, the compiled body measured then is the baseline, and the speedup waits for the family",
+       verdict: :untested, evidence: "").
+  asks(question: "When does the bulk kernel family land? (a) Astra: 0.1 ships CRC as plain incremental SMLMicro code (plan M9b.10 without lowering); the family (M9b.9) follows after 0.1 once three measurements justify it: a CRC update over a loaned view, an in-place Q15 elementwise operation and an exact integer dot product, which together exercise views, mutation, aliasing, scalar results, wide accumulators, resumption and a real override; CRC alone exercises too little to freeze. (b) Opus: the family lands in 0.1 with the two CRC rows as its vertical slice (M9b.9 + M9b.10), freezing only what CRC exercises (the instruction's form, the CRC rows' ids and operand blocks), so the instruction, the kernel run and the lowering are proven before release. Cost of (b): one instruction, a pending-operation kind, a pricing kind, the kernel table and the lowering in 0.1, against CRC as plain code in (a). The design (22) is written for both; either way the numeric rows and Dsp follow after 0.1. The reviewers disagree and this is a scope fork. Coordinator recommends (a), with Astra.").
   body(text: """
     Owner answer, 17 December 2026: yes: Helium is reached through bulk array operations
-    implemented in the runtime's C (one dispatch per array, a scalar C kernel on every core, an
-    MVE kernel on the M55, bit-identical results, fuel per chunk), not vector types in the
-    language. Next: the design (sections 15, 9 and 4), then a simplicity review (a new
-    instruction family), then spec/isa.
+    implemented in the runtime's C (a scalar C kernel on every core, an MVE kernel on the M55,
+    bit-identical results, fuel per chunk), not vector types in the language.
 
-    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. Question from the owner, 17 December 2026: what else
-    can make efficient embedded code easy to write, perhaps SIMD for Helium.
-    Proposal: no vector types in the language (about 200 operations in Wasm SIMD, port neutrality,
-    one dispatch per vector operation, Relaxed SIMD's determinism trap; interpreted embedded
-    languages such as micropython-ulab and Erlang expose bulk C operations instead). One bulk family:
-    - One opcode with an immediate selecting a kernel from a table in spec/isa (element type, operand
-      roles, price per chunk, chunk size, aliasing). Structures per element type (Signal.F32,
-      Signal.Q15, Signal.I16, Signal.I32; names to settle).
-    - Destination-passing and allocation-free; lengths checked (Bounds); the exact same range as
-      source and destination is allowed, partial overlap refused.
-    - Fuel charged per chunk, the same on every port (the scalar kernel is the floor).
-    - Identical results on every port. Integer and fixed point by formula with wide accumulators
-      (fixed_point_exact_formulas). Float elementwise: one IEEE operation per lane, no fusion, no
-      flush to zero, a canonical NaN (mve_float_fpscr_semantics). Float reductions: a fixed order in
-      the spec (eight partial sums by index mod 8, then a fixed tree).
-    - A scalar reference kernel in portable C for every kernel id; a port overrides per kernel id
-      through a const table (an MVE kernel on the M55); a differential test runs each override
-      against the reference.
-    - CRC moves into the family (crc_structure_shape).
-    - First kernels: Q15, i16 and u16 to and from f32; elementwise add, sub, mul, scale, offset and
-      clamp; reductions sum, dot, energy, min and max with index; block FIR; biquad.
-    Rejected for now: vector types in the language; reconsider only with a native back end.
-    Estimated size and the full table are in the research. Needs a design (a section or file naming
-    the opcode, the kernel table and the fuel rule) before any code, and the owner's answer below.
-    Related: cmsis_dsp_fit, native_kernel_interface_timing, float_fused_multiply_add (excluded from
+    Designed in docs/design/22-bulk-kernels.md, with edits to sections 4, 6, 8, 9, 11, 15, 16
+    and 20, the README, appendices B and C, and the plan (M9b.9, M9b.10, M10.3, After 0.1 item
+    10, section 6). Revised after records:reviews/2026-12-17-gpt-6.3-astra-review-bulk-kernels.md
+    and records:reviews/2026-12-17-opus-simplicity-review-bulk-kernels.md. Decided there: a
+    kernel is the allocation-free loop of a Basis operation (a kernel body, named by a row of a
+    kernel table in spec/isa); constructors and wrappers (CRC.make, start, finish, checksum,
+    Fir.make, Biquad.make) stay ordinary Basis code. One instruction with one opcode, its
+    immediate naming the row. The table holds only what C and OCaml must agree on (ids, roles,
+    element descriptions, length relations, item and chunk work, prices, accumulator words);
+    formulas are the bodies'. Chunks are steps at the row's price (pricing kind kernel);
+    progress in the kernel run of the pending operation; no new admission rule. Item work at
+    least one and at most the chunk work, checked before any quotient; maxTaps and maxStages
+    fixed spec facts with chunk work derived. One aliasing rule: only sources, or a destination
+    and a source other than a vector source, may share an object; anything else is refused at
+    the first chunk. Extrema
+    select an original element, ties (two NaNs included) to the lower index, bits unchanged.
+    A formula fault in any chunk, the first included, may leave destination elements written;
+    only a failed check of the first chunk guarantees no write (section 9 states the exception). The reference kernels are the only implementation until a measured
+    override; the override interface (a constant array indexed by row id, chosen per chunk with
+    one load, checked for the rows' identification and length at smlm_init) lands with it, and an
+    override is enabled only when every path fits the row's price.
+
+    Revised after records:reviews/2026-12-17-gpt-6.3-astra-review-bulk-kernels-round2.md: only
+    designated kernel bodies are lowered, and only with the family enabled (design 4); a vector
+    source role (filter coefficients) that only a vector satisfies, mutable arrays for written
+    roles, and a coefficient/destination forbidden sample; formula faults may follow writes in
+    the first chunk too; one compatibility obligation (image identification and override array)
+    covering row meanings (designs 10, 22; tracker native_kernel_interface_timing); MVE
+    canonicalization only on arithmetic results (design 15); kernels on and off each compared
+    with the evaluator under their own outcomes and event order (designs 9, 22); the plan gives
+    M9b.10's conditional parts and the identity-rule and item-work samples their later homes.
+
+    Remains: spec/isa (the instruction, the kernel pricing kind, the kernel table with its
+    closed sets, its constraints and their broken variants, maxTaps and maxStages) and
+    spec/layout (whether Fixed.Q15 shares the i16 element description), with the slice that
+    the owner's answer puts first. The owner question above.
+
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. Related:
+    cmsis_dsp_fit, native_kernel_interface_timing, mve_float_fpscr_semantics,
+    crc_structure_shape, fixed_point_exact_formulas, float_fused_multiply_add (excluded from
     float kernels), word_bit_counting.
     """).
 }

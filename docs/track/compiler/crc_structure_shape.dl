@@ -1,4 +1,5 @@
 item(id: :crc_structure_shape, title: "A CRC structure that is incremental and parameterized by polynomial, reflection, initial value and final XOR", severity: :low) {
+  closed(as: :done, note: "Decided in design 22 (The Basis surface, Identical results): a parameter set of width up to 32, polynomial, input reflection, output reflection, initial value and final XOR, its 256-word table computed by SMLMicro code in CRC.make (at build time for a top-level binding); start, update over a bytes view, finish and checksum; named sets for the common checksums. The running value is kept in the input's orientation; finish reverses its width bits when the reflections differ, then applies the final XOR, so every set of the usual CRC model is expressible. Only update's byte loop is a kernel body (two rows, reflected and left-aligned); the rest is ordinary Basis code. Built in plan M9b.10, with or without the kernel rows by the owner question on bulk_numeric_kernels.").
   body(text: """
     From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
     Make the CRC incremental (as Erlang `crc32/2`: the running value goes in and comes out, so a

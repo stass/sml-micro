@@ -1,11 +1,34 @@
 item(id: :mve_float_fpscr_semantics, title: "Read the Armv8.1-M MVE floating-point rules (flush to zero, default NaN, NaN propagation) before any float kernel", severity: :medium) {
   body(text: """
     From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. The identical-result rule for float kernels
-    (bulk_numeric_kernels) needs the MVE behavior on flush-to-zero, default NaN and NaN propagation,
-    which depends on FPSCR and on instruction forms that differ from the scalar FPU's. Not read
-    here: the research marks it unverified. Fetch the Armv8.1-M Architecture Reference Manual per
-    CLAUDE.md "Read the source" (HTTPS, official source, pinned release, directory outside the tree,
-    record version and SHA-256), read it as data, and cite sections in design 15. No float kernel
-    lands before this is done. Related: e8_documents_unread.
+    (bulk_numeric_kernels, design 22) needs the MVE behavior on flush-to-zero, default NaN and NaN
+    propagation, which depends on FPSCR and on instruction forms that differ from the scalar FPU's.
+    Not read here: the research marks it unverified, and ACLE's mve.md (design H15) does not state
+    it. Fetch the Armv8.1-M Architecture Reference Manual per CLAUDE.md "Read the source" (HTTPS,
+    official source, pinned release, directory outside the tree, record version and SHA-256),
+    read it as data, and cite sections in design 15 "MVE kernels". No f32 override lands before
+    this is done.
+
+    Design 15 "MVE kernels" names what to read: whether MVE float instructions follow FPSCR.FZ,
+    FPSCR.DN and the rounding mode; the default NaN pattern (canonical 7fc00000 or not); the
+    pseudocode of VQRDMULH (equal to sat((a*b + 2^14) >> 15) or not); whether lazy floating-point
+    preservation on exception entry stacks VPR; whether MVE contiguous loads accept addresses not
+    aligned to the element. Outcomes decided in design 15: if MVE flushes subnormals regardless of
+    FPSCR, the f32 rows run their reference kernels on the M55; if it honors DN with the canonical
+    pattern, the port may set DN and the overrides drop their NaN select.
+
+    Canonicalization applies to arithmetic results only (design 15, from
+    records:reviews/2026-12-17-gpt-6.3-astra-review-bulk-kernels-round2.md HIGH 5): selection
+    and movement (minIndex, maxIndex, clamp) keep the pattern they chose. So the reading must
+    also say whether DN mode changes the NaN that an MVE selection or move returns; if it does,
+    an override that relies on DN cannot select with those instructions. Override qualification
+    includes an all-NaN clamp with distinct payloads.
+
+    Also unverified, outside the manual: whether QEMU's AN547 model executes MVE (if not, overrides
+    are tested on the E8 only), and whether Zephyr's CONFIG_FPU_SHARING saves VPR on Armv8.1-M.
+    Design 15: no override that uses MVE, integer and Q15 ones included, is enabled on a port
+    until its preservation of the floating-point registers and VPR across interrupts and thread
+    switches is shown by the manual and by the board test of design 22 (an interrupt handler
+    using MVE preempting an override repeatedly, results bit-equal). Related: e8_documents_unread.
     """).
 }

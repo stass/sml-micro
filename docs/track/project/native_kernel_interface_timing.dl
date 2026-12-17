@@ -7,5 +7,16 @@ item(id: :native_kernel_interface_timing, title: "The native kernel interface is
     only and the numerical kernels extend it (then say what extension may change), or the bulk family
     (bulk_numeric_kernels) is designed first and the freeze waits for it. Decide with the design that
     bulk_numeric_kernels produces.
+
+    Design 22 reconciled the timing: the interface is the bulk kernel family; a release freezes
+    only what its images hold (plan M10.3); the override interface lands with the first measured
+    override. Reopened by records:reviews/2026-12-17-gpt-6.3-astra-review-bulk-kernels-round2.md
+    HIGH 4: a row's meaning lives in its body, outside the table, so a body change (a reduction
+    tree, say) can keep the id, operand block and price, and an old image or a separately built
+    override would pass a check of format, cost profile or table identity alone. Designs 10 and
+    22 ("One compatibility obligation") now require the image identification and the override
+    array's to name every row's meaning as well as the shared metadata. Remains: spec/image and
+    spec/isa choose the representation and how the build derives or checks it from the table
+    and the bodies, before the first kernel image (plan M9b.9).
     """).
 }
