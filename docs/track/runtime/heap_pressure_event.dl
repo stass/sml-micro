@@ -6,7 +6,9 @@ item(id: :heap_pressure_event, title: "A heap pressure event before HeapLimit", 
     of its heap until a collection fails with HeapLimit, which restart and monitors handle. A
     warning at a declared threshold, measured after a collection, is a value the program could act
     on without making any single allocation's result depend on what the compiler removed.
-    collection_overhead_visibility adds the counters and a possible overhead limit below this
-    event; settle that item first.
+    Design 6 ("Collection counters") gives each process slot the most words one collection
+    copied, which the host reads; a threshold for this event would be stated against the same
+    figure. No collection-overhead limit ends a process (design 6 Alternatives, "Collection
+    pressure"), so this event is the only open way for a program to learn of pressure.
     """).
 }

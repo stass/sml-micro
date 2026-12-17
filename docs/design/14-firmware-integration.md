@@ -198,7 +198,7 @@ The host owns the watchdog and the recovery decision. An engine that keeps retur
 
 - scheduler progress: counters of dispatched turns and completed rounds, and whether any app is ready;
 - service progress: the age of the oldest transfer that is not retired, of the oldest open scope, of the oldest unprocessed completion, and of the oldest completed request that nobody has observed;
-- for each process: its state (running, waiting, restarting, stopped), how its last incarnation ended (by returning, by a fault, which it names, or from outside), and the age of the oldest item waiting in its mailbox. An item is a message or a pending registration. A message's age counts from its arrival and a registration's from the firing that made it pending, wherever its marker lies in the ring;
+- for each process: its state (running, waiting, restarting, stopped), how its last incarnation ended (by returning, by a fault, which it names, or from outside), the age of the oldest item waiting in its mailbox, and its collection counters (section 6, "Collection counters"). An item is a message or a pending registration. A message's age counts from its arrival and a registration's from the firing that made it pending, wherever its marker lies in the ring;
 - for each process class with a `heartbeat_ms`: whether that age exceeds it;
 - one progress counter per app, which the app advances with `Process.progress ()` when it completes a unit of its real work;
 - restart counts, escalations and apps that were stopped;
@@ -217,6 +217,7 @@ The time of an item is kept with it, in a message's record and in a registration
 | Running but useless | Ages are small and the progress counter is flat |
 | Stalled service | The age of an unretired transfer or an unprocessed completion grows |
 | Recovery loop | Restart counts grow, then an escalation |
+| Thrashing heap | Over a sampling interval a process's collection count rises quickly, with a mean of words copied per collection close to its heap space (high survival) or well below it (large reservations, such as a receive's for its largest message; section 6, "Collection counters"). Its app's progress slowing and its mailbox ages growing support the reading but need not appear |
 | Stalled engine | `smlm_run` does not return. Only the host can see this. |
 
 A typical host policy feeds the watchdog while none of the bad rows has held for longer than a recovery interval.

@@ -12,7 +12,7 @@ Diagnostics change timing, so they are separated into builds, and the timing dat
 
 | Profile | Contains |
 |---|---|
-| Production | Counters only: high-water marks, fault records, restart counts, losses, the health report, the crash record |
+| Production | Counters only: high-water marks, collection counters, fault records, restart counts, losses, the health report, the crash record |
 | Trace | Production plus the diagnostic recorder, the replay trace, binary logging and import timing |
 | Debug | Trace plus per-opcode counts, poisoned region storage, owner labels, root-map checks against a shadow interpreter, and the stress mode that collects at every reservation |
 
@@ -70,7 +70,7 @@ The projection checks what a program computes, given the outcomes it was handed.
 When a target stops responding, a hardware debugger sees a C interpreter, while the state that matters is in VM frames, mailboxes and request tables. `smlm_snapshot` writes a bounded, self-describing snapshot of that state:
 
 - firmware and image build identifiers and the cost profile;
-- for each process: state, stop reason, last operation, PC, the chain of frames as function and PC, and high-water marks of heap, scratch and stack;
+- for each process: state, stop reason, last operation, PC, the chain of frames as function and PC, high-water marks of heap, scratch and stack, and the collection counters (section 6);
 - for each mailbox: item count, bytes used and pending registrations;
 - outstanding requests, transfer records and their states, open scopes and the blocks they hold;
 - collector phase and progress;

@@ -12,6 +12,9 @@ item(id: :survivor_recopy_share, title: "Share of words each collection copies t
     Recommendation: on design 16's survival rows (10, 50, 75%), count the words copied that
     survived the previous collection; only if the share is large, evaluate BEAM's high-water
     mark (refs and arrays would then need a barrier).
+    The count is a benchmark build's measurement, not a production counter (design 6
+    Alternatives, "Collection pressure"); after a flip the previous survivors lie at the start
+    of the active space, so it is one comparison per evacuation against where they end.
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 6. Related:
     large_heap_object_copy_cost, collection_overhead_visibility.
     """).
