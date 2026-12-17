@@ -1,6 +1,22 @@
 item(id: :slots_scratch_words, title: "Slot assignment places no slot for constants and comparisons that emission loads", severity: :high) {
   tag(name: :design).
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-constant-operands.md): (a) slot assignment
+    places each constant operand a slot-reading form needs as a load living for one instruction,
+    with no ISA change. Whether an operand is read from a slot is derived from the selected
+    opcode's B role in one selection function shared by slot assignment and emission, so a later
+    immediate row frees the word without touching slot assignment. A constant first operand, or
+    the constant of a commutative operation, loads straight into the result's word (replacing
+    the two-address copy: no extra step or word); only a non-commutative second operand or a
+    constant beside an in-place update takes a scratch word. Compute and Collect carry moves as
+    Call does, with constant sources; a value switch gets one reusable scratch word for its
+    comparison; the two-address copy is listed as a move so the checker sees it; loads are
+    counted in the frame and the 256 bound and checked by the existing placement check; a loaded
+    constant is never a root. Per-use loading is the baseline (also the off switch for
+    hoisting); design 9's sentence that the compiler loads wide constants once outside a loop is
+    reworded. Immediate forms and hoisting: tracker constant_operand_steps.
+
     From the code review of M4.5c. Design 9 ("Integers", "Constants") gives arithmetic, EQ and
     the comparisons no immediate operand: every scalar constant is loaded by LI into a slot. Slots
     gives an instruction's constant operand (sub@int n 1, x + 255) and a value switch's comparison

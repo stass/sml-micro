@@ -1,0 +1,20 @@
+item(id: :constant_operand_steps, title: "Constant operands cost a load step each use: immediate forms or loop hoisting may pay", severity: :low) {
+  body(text: """
+    With per-use constant loads (tracker slots_scratch_words), a non-commutative constant second
+    operand (x - 1, x < k) costs one LI step, one dispatch, one code unit and one scratch word each
+    time it runs, and a constant in a loop body reloads every iteration (in the sum loop, n - 1 is
+    about 1 of 10 steps per iteration). Two fixes, each a measured decision (design 9 requires a
+    measured comparison before a fused or immediate form): immediate forms need a new opcode
+    range (the integer ranges are full except DE-DF) with a step under all three dispatch
+    strategies, fixtures, decoder check and fuzz entries; hoisting needs pre-headers (a self tail
+    call's loop header is the entry block) and rematerialization across calls (a constant live
+    across a call raises its record slot toward the 256-slot refusal). Measure after M4.8: run the
+    M4 corpus and generator programs under smlm, count dynamic LI steps in scratch positions by
+    opcode and the share that run more than once per activation; fuel is charged per step, so the
+    count is the fuel saved; cycles need the bench harness (call_benchmark) and the E8. Same corpus
+    walk as two_address_mov_share.
+    """).
+  needs(on: :slots_scratch_words).
+  idea(name: :immediate_forms_pay, claim: "Immediate forms of SUB and the comparisons remove enough dynamic LI steps over the M4 corpus to justify a new opcode range; settled by the dynamic LI count by opcode", verdict: :untested, evidence: "").
+  idea(name: :hoist_loop_constants_pays, claim: "Hoisting loop-invariant constants removes most reload steps without raising frame sizes past what the corpus needs; settled by the share of LI steps run more than once per activation and the frame-size change", verdict: :untested, evidence: "").
+}
