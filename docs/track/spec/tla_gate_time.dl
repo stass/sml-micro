@@ -1,0 +1,12 @@
+item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's large safety configurations", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    `make gate` runs `make spec`, which runs every row of spec/tla/run.sh. The scheduler model's
+    three safety configurations (Sched, Sched_step, Sched_scopes, 15 to 25 million distinct
+    states each) took 238 to 405 s each in the gate on the Mac while other gates ran beside it,
+    and Sched_progress 240 s; with them the gate takes several times longer than before. CLAUDE.md
+    asks that long tests run sparingly and that `make spec-deep` hold the cases too slow for
+    every change.
+    """).
+  idea(name: :small_constants_in_gate, claim: "Gate configurations with smaller constants keep every property and broken configuration in the gate, while the current constants move to make spec-deep; it holds if each broken configuration still fails under the small constants and the gate's TLC time drops below two minutes", verdict: :untested, evidence: "").
+}
