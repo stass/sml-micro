@@ -1,0 +1,10 @@
+item(id: :output_write_failure_names_no_role, title: "smlmc names the output's role only when its partial exists, not on other write failures", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Found by the review of build_output_may_replace_source. compiler/bin/smlmc.ml apply_output
+    names the role (FUNCTIONS, CODE, LISTING) for a partial that exists already, but any other
+    failure to write or rename an output says "cannot write the output: REASON", leaving the user
+    to guess which of three. Fix: carry the Cli.role with every write failure of an output (as
+    Partial_exists does), so each message names it; never the path.
+    """).
+}

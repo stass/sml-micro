@@ -7,9 +7,17 @@ type input =
   | Unreadable of string
       (** the system's reason, a fixed text that names no path *)
 
-(** A file to write: [role], the usage's word for it (CODE), which a
-    message names in place of its path; its path, as given; its bytes. *)
-type file = { role : string; path : string; contents : string }
+(** Which output a file is, named by [role_word] in a message in place of
+    its path. *)
+type role = Functions | Code | Listing
+
+(** [role_word role] is the usage's word for [role]: FUNCTIONS, CODE or
+    LISTING. *)
+val role_word : role -> string
+
+(** A file to write: which output it is, its path, as given, and its
+    bytes. *)
+type file = { role : role; path : string; contents : string }
 
 (** What to write.  An image's two sections, and its listing when one was
     asked for, are written, then the sections are judged by the verifier

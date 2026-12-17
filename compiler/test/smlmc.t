@@ -185,7 +185,8 @@ and nothing is left behind.
   [1]
 
 An output that is the source, spelled alike, spelled another way or a
-hard link to it, or a source that is an output's partial file, is refused
+hard link to it, a source that is a symbolic link to an output, or a
+source that is an output's partial file, is refused
 before anything is written (status 2): the source stays as it was.
 
   $ cp end_to_end/sum_loop.sml s.sml
@@ -200,6 +201,10 @@ before anything is written (status 2): the source stays as it was.
   $ tools/smlmc build s.sml s.link s.code
   smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
   [2]
+  $ ln -s s.sml s.symlink
+  $ tools/smlmc build s.symlink s.fn s.sml
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  [2]
   $ cp s.sml x.partial
   $ tools/smlmc build x.partial s.fn x
   smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
@@ -210,4 +215,5 @@ before anything is written (status 2): the source stays as it was.
   s.link
   s.orig
   s.sml
+  s.symlink
   x.partial

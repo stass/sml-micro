@@ -5,6 +5,6 @@ item(id: :asm_output_may_replace_source, title: "smlmc asm lets CODE be its own 
     renames CODE's partial over it: the source text is lost. A source spelled x.partial with CODE
     x stops with "cannot write CODE: its .partial file exists: remove it", naming the source as
     the file to remove. Fix as build does: Cli.File carries the source path, and Smlmc compares
-    the identities of source, CODE and CODE's partial (Smlmc.named_files) before writing.
+    the identities of source, CODE and CODE's partial (Smlmc.named_twice) before writing.
     """).
 }

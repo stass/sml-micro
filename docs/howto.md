@@ -41,9 +41,9 @@ M0 in progress (repo + skeletons). Today:
   `smlm-verify` found beside the executable, links resolved
   (`Verifier.beside`), before
   any is renamed, all removed on refusal / no verdict / a failed rename;
-  two of source, outputs + partials that are one file (by dev + inode;
-  `named_files`) refused, the source before anything is written; a
-  stale partial named by role (`Cli.file.role`); a failed write = exit 1).
+  two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
+  `named_twice`) refused, the source before anything is written; a
+  stale partial named by role (`Cli.role`); a failed write = exit 1).
   `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program ~path text`
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry

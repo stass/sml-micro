@@ -66,7 +66,8 @@ let sections (outcome : Cli.outcome) =
     Alcotest.(check (pair string string))
       "paths" ("p.fn", "p.code") (functions.path, code.path);
     Alcotest.(check (pair string string))
-      "roles" ("FUNCTIONS", "CODE") (functions.role, code.role);
+      "roles" ("FUNCTIONS", "CODE")
+      (Cli.role_word functions.role, Cli.role_word code.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
     (functions.contents, code.contents)
   | Nothing | File _ -> Alcotest.fail "no image to write"
@@ -274,7 +275,7 @@ let switch_stub =
 
 (* The listing of [switch_stub].  The edge to A's case moves its payload
    word into n, so the JNZ at 9 lands on a stub of its own, after the
-   blocks: the MOV and JMP at 22, which carry the case's span (2:17), not
+   blocks: the MOV and JMP at 22, which carry the switch's span (2:17), not
    that of the block written before them (2:49). *)
 let switch_stub_listing =
   "slots\n\

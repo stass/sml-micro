@@ -25,7 +25,14 @@ type input =
   | Too_large
   | Unreadable of string
 
-type file = { role : string; path : string; contents : string }
+type role = Functions | Code | Listing
+
+let role_word = function
+  | Functions -> "FUNCTIONS"
+  | Code -> "CODE"
+  | Listing -> "LISTING"
+
+type file = { role : role; path : string; contents : string }
 
 type output =
   | Nothing
@@ -109,7 +116,7 @@ let assembled ~code text =
   | Error error -> input_refused "asm" (Asm.describe error)
   | Ok bytes ->
     { (answer ~status:0 ~stdout:"" ~stderr:"") with
-      output = File { role = "CODE"; path = code; contents = bytes } }
+      output = File { role = Code; path = code; contents = bytes } }
 
 let assemble_file ~read ~source ~code =
   match read ~path:source ~limit:Asm.max_source_bytes with
@@ -162,10 +169,10 @@ let image ~source ~functions ~code ~listing compiled =
       Image
         { source;
           functions =
-            { role = "FUNCTIONS";
+            { role = Functions;
               path = functions;
               contents = sections.function_table };
-          code = { role = "CODE"; path = code; contents = sections.code_section };
+          code = { role = Code; path = code; contents = sections.code_section };
           listing } }
 
 (* The listing is made only when LISTING is given. *)
@@ -175,7 +182,7 @@ let listed ~source ~functions ~code ~listing compiled =
   | Some path -> (
     match Driver.listing compiled with
     | Ok text ->
-      let listing = { role = "LISTING"; path; contents = text } in
+      let listing = { role = Listing; path; contents = text } in
       image ~source ~functions ~code ~listing:(Some listing) compiled
     | Error refusal -> driver_refused refusal)
 
