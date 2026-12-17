@@ -1,0 +1,10 @@
+item(id: :layout_spec_char_type, title: "spec/layout does not know char", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design section 4 makes `char` SML's 8-bit character, represented as `u8`: one scalar slot,
+    packed as a byte in specialized arrays. spec/layout's built-in types are u8 u16 u32 i8 i16
+    i32 (scalar), u64 i64, bytes and unit (spec/layout/README.md, "The built-in types"), so a
+    case with a `char` declares it by hand with `scalar`. Add `char` to the scalars, aligned once
+    at the end of the design revision that added it, before M3.3 types character literals.
+    """).
+}
