@@ -1,0 +1,29 @@
+item(id: :smlnj_oracle_review_followups, title: "SML/NJ oracle: findings of the M4.14a deep review left for M4.14b", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    compiler/test/smlnj_oracle.ml and compiler/test/smlnj/. Fixed in M4.14a: a Basis file that
+    does not load fails as Not_loaded naming it (load marks); read_answers returns only
+    untrusted text; compare_cases takes only a qualified installation; the printer runs outside
+    the function's handler; Domain maps to Overflow only through Oracle.conversion; no cases is
+    a failure. Left: (1) Two `same` entries naming each other pass check, and neither binding
+    is then compared or excluded: require a `same` target to carry pair or an exclusion. (2)
+    run's cleanup is not exception-safe (Fun.protect). (3) The shim files and the stub are
+    found relative to the current directory. (4) find_from allocates a substring per position.
+    (5) Labels go into SML string literals unescaped. (6) The classification cannot record "no
+    NaN inputs" for Real.signBit (design 18, Floats). (7) Readability: read_answers nests eight
+    matches deep (extract read_frame); check's list named unclassified also holds duplicates;
+    version scans with a ref loop; observe's two-stage result and comparison_files'
+    marked names split one ordering rule across two functions (return the expected list
+    from comparison_files). Review of the M4.14a fixes: (8) MEDIUM: the driver's Basis side
+    is unqualified SML text, so a top-level name SML/NJ provides that no Basis file defines
+    (rev, round, size, o) would silently be SML/NJ's own; every classified name is defined
+    in basis/ today, but nothing checks it: have the shim shadow SML/NJ's pervasive names the
+    Basis replaces, or name Basis bindings only through structures a load mark vouches for.
+    (9) frame.sml and the driver's pairing checks carry no load mark: a pairing that does not
+    type-check reads as no answer for the first case. (10) Case arguments are not
+    range-checked: an i32 argument outside 32 bits narrows on both sides and agrees; the
+    M4.14b generator must keep i32 inputs in range. (11) The range check holds only for
+    i32 results printed through Oracle.int and the combinators over it; the generator must
+    choose printers from the type.
+    """).
+}

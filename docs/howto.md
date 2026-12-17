@@ -87,7 +87,27 @@ M0 in progress (repo + skeletons). Today:
   non-canonical word = failure; resource fault = stopped earlier;
   no-verdict kinds counted, run fails above 10%; QCheck shrinks a
   failure to its smallest program. Seeded runner must say modes
-  disagree. Ad hoc: `differential.exe RUNNER SEEDED DIR [COUNT]`. `test/test_cli.ml` =
+  disagree. Ad hoc: `differential.exe RUNNER SEEDED DIR [COUNT]`.
+  SML/NJ oracle, level 1 (M4.14a, design 18): `test/smlnj_oracle.ml`
+  (public bindings from `Infer.program`'s env minus `Initial`'s;
+  classification check; `Primitive` structure written from
+  `Primitive.all`; SML/NJ via `Spawn`; framed answers by byte length,
+  `read_answers` = only reader; untrusted text only via `shown`).
+  SML files `test/smlnj/` (`shim.sml`: `NJ` = SML/NJ's own structures,
+  sized types (`i32` = SML/NJ `int`, stand-ins `i8 i16 u16 f32`),
+  `result`, `Shim` helpers; `oracle.sml`: fault mapping (`Domain` only
+  via `Oracle.conversion`), printers (`Oracle.int` = `i32`: outside 32
+  bits -> fault `Overflow`), `observe`; `classification`: `NAME VERDICT
+  TEXT`). Load order: Frame, shim, Primitive, oracle,
+  `Basis_text.files`, driver; each file but Frame and driver ends w/ a
+  load mark (`Load_mark`), so SML/NJ stopping at a load error fails as
+  `Not_loaded FILE`. `compare_cases` takes only `qualify`'s `qualified`.
+  New Basis binding -> `test_smlnj` (in
+  `@runtest`, no SML/NJ) names it until classified; a pairing's type is
+  checked only by the SML/NJ run. Run against SML/NJ: `dune build
+  @compiler/test/smlnj` (`sml` from `$SML` or PATH; not in `@runtest`,
+  not in gate until M4.14b). `smlnj_stub.exe` (env `SMLNJ_STUB`) fakes
+  failing SML/NJ. `test/test_cli.ml` =
   Alcotest + QCheck (fixed seed, fake reader; build refusals per stage); `test/test_code.ml` =
   programs of design 9 + spec/isa, one encoding, every first unit vs
   encoder-built oracle, refusals, asm errors, round-trip property;

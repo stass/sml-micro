@@ -1,0 +1,23 @@
+item(id: :smlnj_shim_i32_width, title: "Design 18 names i32 onto Int32 in the level 1 shim, which the Basis cannot load under", severity: :high) {
+  tag(name: :tooling).
+  closed(as: :done, note: "Design 18 states the shim's rule: int and i32 are SML/NJ's int, the 32-bit range checked inside the primitives and wherever an observation reads an i32 (Oracle.int: a value outside 32 bits is observed as the fault Overflow, which SMLMicro raises on producing it), stand-ins for i8, i16, u16 and f32 are literal-accepting types (so f32 and real are one type in SML/NJ); the cannot-check bullet names what level 1 misses as a result (an intermediate overflow that returns into range, callbacks after the faulting point). smlnj_level1 cases Int.~ and Int.abs at minInt disagreed (value 2147483648 against fault Overflow) and agree. Audit of basis/: no other i32 arithmetic can leave 32 bits on admitted inputs (List index arithmetic is guarded by i < 0, Char's by its range); I8, I16 and F32 operators are on excluded stand-ins.").
+  body(text: """
+    Design 18 "Level 1" says the shim names each sized type onto SML/NJ's structure of its
+    width and signedness, so i32 onto Int32. SMLMicro's int is i32, one type, and the Basis
+    uses both names for it (basis/integer.sml: `val abs : i32 -> i32 = abs` inside Int,
+    `~2147483648 : int`), while SML/NJ reads every literal the Basis leaves to defaulting at
+    its own 63-bit int. With i32 = Int32.int the two names split into two types and the Basis's
+    types no longer match the front end's. M4.14a's shim (compiler/test/smlnj/shim.sml) names
+    i32 onto SML/NJ's int and checks the 32-bit range in the primitives only. Consequence
+    (deep review of M4.14a, HIGH): every operation the Basis takes from SML/NJ's overloaded
+    operators at i32 (Int.~ and Int.abs, bound to `~` and `abs`, and their I32 aliases) runs
+    at 63 bits on the Basis side, so its 32-bit overflow goes unchecked by level 1, which is
+    wider than design 18's "width of defaulted integers" exception; and the classification's
+    pairings of Int.~ and Int.abs through Int32 will disagree at minInt where SMLMicro and SML
+    agree. Before M4.14b runs every pairing: reword design 18's shim sentence and its
+    "cannot check" bullet (own commit), and either exclude the i32 operations that can
+    overflow or route them through a checked primitive. The stand-ins i8, i16, u16 and f32
+    must be types with literals of their kind (Int32.int, IntInf.int, Word.word, real), since
+    the Basis writes literals at them; the design should say so too.
+    """).
+}

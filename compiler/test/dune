@@ -54,6 +54,42 @@
 (cram
  (deps ../bin/smlmc.exe spawn_stub.exe end_to_end/sum_loop.sml))
 
+; The SML/NJ oracle, level 1 of design 18 (Smlnj_oracle).  test_smlnj
+; needs no SML/NJ: the classification against the Basis, the reader of
+; answers, and smlnj_stub standing in for an SML/NJ that fails.
+; smlnj_level1 runs the installed SML/NJ, under the alias smlnj.
+
+(library
+ (name smlnj_oracle)
+ (wrapped false)
+ (modules smlnj_oracle)
+ (libraries syntax typing basis host))
+
+(executable
+ (name smlnj_stub)
+ (modules smlnj_stub)
+ (libraries smlnj_oracle))
+
+(test
+ (name test_smlnj)
+ (modules test_smlnj)
+ (deps
+  smlnj_stub.exe
+  (glob_files smlnj/*))
+ (libraries smlnj_oracle syntax basis alcotest))
+
+(executable
+ (name smlnj_level1)
+ (modules smlnj_level1)
+ (libraries smlnj_oracle basis unix))
+
+(rule
+ (alias smlnj)
+ (deps
+  (glob_files smlnj/*))
+ (action
+  (run %{exe:smlnj_level1.exe})))
+
 ; A test program with the Basis around it (Basis_fixture).
 
 (library

@@ -1,0 +1,662 @@
+(* Smlnj_oracle: see the interface.  Data flow: public_bindings reads the
+   environment the Basis leaves; check holds it against the
+   classification; qualify and compare_cases each write the SML files of
+   one run into a fresh directory, run SML/NJ on them through Spawn, and
+   read its output with read_answers, the only reader of SML/NJ's text.
+
+   Entry points: public_bindings, read_classification, check, qualify,
+   compare_cases.  Callers: test_smlnj (no SML/NJ needed) and
+   smlnj_level1 (the run against SML/NJ). *)
+
+(* The Basis's public bindings *)
+
+type binding = { name : string; ty : string }
+
+(* Each value name [env] binds below the structure path [prefix], with
+   its entry, skipping what [initial] binds to the same entry at the top
+   level: the compiler's own names are not the Basis's. *)
+let rec walk ~initial prefix env =
+  let qualified name = String.concat "." (List.rev (name :: prefix)) in
+  let inherited name entry =
+    prefix = []
+    && match Env.find initial name with Some e -> e == entry | None -> false
+  in
+  List.concat_map
+    (fun (b : Env.binding) ->
+      match b with
+      | Value_name { entry = Constructor _; _ } | Type_name _ -> []
+      | Value_name { name; entry = (Value _ | Primitive _) as entry } ->
+          if inherited name entry then [] else [ (qualified name, entry) ]
+      | Structure_name { name; structure } ->
+          let own =
+            prefix <> []
+            ||
+            match Env.find_structure initial [ name ] with
+            | Some s -> s != structure
+            | None -> true
+          in
+          if own then walk ~initial (name :: prefix) structure else []
+      | Opened structure -> walk ~initial prefix structure)
+    (Env.bindings env)
+
+let entries basis =
+  match Infer.program ~basis [] with
+  | Error error -> Error (Type_error.describe error)
+  | Ok closed -> Ok (walk ~initial:Initial.environment [] closed.environment)
+
+let describe_scheme (scheme : Types.scheme) =
+  String.concat "" (Types.describe [ scheme.body ])
+
+let entry_type (entry : Env.entry) =
+  match entry with
+  | Value { scheme; _ } | Constructor { scheme; _ } -> describe_scheme scheme
+  | Primitive (Named_reference named) ->
+      describe_scheme (Initial.primitive_scheme named)
+  | Primitive (Overload_reference _) -> "an overloaded operator"
+
+let public_bindings basis =
+  Result.map
+    (List.map (fun (name, entry) -> { name; ty = entry_type entry }))
+    (entries basis)
+
+(* The classification *)
+
+type exclusion = Added | Differs | Outside | Unspecified | Smlnj_bug
+
+type verdict =
+  | Pair of string
+  | Same of string
+  | Excluded of exclusion * string
+
+type entry = { binding : string; verdict : verdict }
+
+let verdict_of word text =
+  match word with
+  | "pair" -> Some (Pair text)
+  | "same" -> Some (Same text)
+  | "added" -> Some (Excluded (Added, text))
+  | "differs" -> Some (Excluded (Differs, text))
+  | "outside" -> Some (Excluded (Outside, text))
+  | "unspecified" -> Some (Excluded (Unspecified, text))
+  | "smlnj_bug" -> Some (Excluded (Smlnj_bug, text))
+  | _ -> None
+
+(* "NAME VERDICT TEXT": the first two words, then the rest trimmed. *)
+let read_line line =
+  let word from =
+    match String.index_from_opt line from ' ' with
+    | Some stop -> Some (String.sub line from (stop - from), stop + 1)
+    | None -> None
+  in
+  match word 0 with
+  | None -> None
+  | Some (binding, next) -> (
+      match word next with
+      | None -> None
+      | Some (verb, rest) -> (
+          let text =
+            String.trim (String.sub line rest (String.length line - rest))
+          in
+          if binding = "" || text = "" then None
+          else
+            match verdict_of verb text with
+            | Some verdict -> Some { binding; verdict }
+            | None -> None))
+
+let read_classification text =
+  let lines = String.split_on_char '\n' text in
+  let read (entries, errors) (number, line) =
+    let trimmed = String.trim line in
+    if trimmed = "" || trimmed.[0] = '#' then (entries, errors)
+    else
+      match read_line trimmed with
+      | Some entry -> (entry :: entries, errors)
+      | None ->
+          ( entries,
+            Printf.sprintf "line %d: not NAME VERDICT TEXT" number :: errors )
+  in
+  let entries, errors =
+    List.fold_left read ([], []) (List.mapi (fun i l -> (i + 1, l)) lines)
+  in
+  if errors = [] then Ok (List.rev entries) else Error (List.rev errors)
+
+let check basis classified =
+  match entries basis with
+  | Error reason -> [ "the Basis does not elaborate: " ^ reason ]
+  | Ok bound ->
+      let entry_of name = List.assoc_opt name bound in
+      let count name =
+        List.length (List.filter (fun e -> e.binding = name) classified)
+      in
+      let unclassified =
+        List.filter_map
+          (fun (name, _) ->
+            match count name with
+            | 0 -> Some ("unclassified: " ^ name)
+            | 1 -> None
+            | _ -> Some ("classified more than once: " ^ name))
+          bound
+      in
+      let stray =
+        List.filter_map
+          (fun { binding; verdict } ->
+            match (entry_of binding, verdict) with
+            | None, _ -> Some ("classifies no binding: " ^ binding)
+            | Some entry, Same other -> (
+                match entry_of other with
+                | Some e when e == entry -> None
+                | _ ->
+                    Some
+                      (Printf.sprintf "%s is not the same binding as %s"
+                         binding other))
+            | Some _, (Pair _ | Excluded _) -> None)
+          classified
+      in
+      unclassified @ stray
+
+(* Untrusted text: SML/NJ's.  Every byte outside printable ASCII, a
+   backslash and a newline included, is written as an escape, so the
+   text is one line that cannot move a terminal's cursor or reorder what
+   follows. *)
+type untrusted = string
+
+let shown text =
+  let buffer = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+      match c with
+      | '\\' -> Buffer.add_string buffer "\\\\"
+      | ' ' .. '~' -> Buffer.add_char buffer c
+      | '\n' -> Buffer.add_string buffer "\\n"
+      | _ -> Buffer.add_string buffer (Printf.sprintf "\\x%02x" (Char.code c)))
+    text;
+  Buffer.contents buffer
+
+(* The last [n] bytes of [text], the part a failure report keeps. *)
+let tail ?(n = 2000) text =
+  let length = String.length text in
+  if length <= n then text else String.sub text (length - n) n
+
+type installation = { program : string; environment : string list }
+
+type failure =
+  | Cannot_start of string
+  | Timed_out
+  | Crashed of int
+  | Output_past_bound
+  | Exited of int * untrusted
+  | Below_floor of untrusted
+  | No_version of untrusted
+  | Missing_capability of string * untrusted
+  | Not_loaded of string * untrusted
+  | Missing_answer of string * untrusted
+  | Broken_answer of string * string
+  | Extra_answer
+  | Unmapped of string * untrusted
+  | No_cases
+
+let describe_failure = function
+  | Cannot_start reason -> "SML/NJ cannot be started: " ^ reason
+  | Timed_out -> "SML/NJ ran past its deadline"
+  | Crashed signal -> Printf.sprintf "SML/NJ was ended by signal %d" signal
+  | Output_past_bound -> "SML/NJ wrote past its output bound"
+  | Exited (status, text) ->
+      Printf.sprintf "SML/NJ exited with status %d; its output ends: %s" status
+        (shown text)
+  | Below_floor version ->
+      "SML/NJ " ^ shown version ^ " is below the floor 110.99.6"
+  | No_version text -> "SML/NJ reported no version: " ^ shown text
+  | Missing_capability (capability, text) ->
+      Printf.sprintf "SML/NJ lacks the capability %s; its output ends: %s"
+        capability (shown text)
+  | Not_loaded (file, text) ->
+      Printf.sprintf "SML/NJ did not finish loading %s; its output ends: %s"
+        file (shown text)
+  | Missing_answer (label, text) ->
+      Printf.sprintf "SML/NJ gave no answer for case %s; its output ends: %s"
+        label (shown text)
+  | Broken_answer (label, what) ->
+      Printf.sprintf "SML/NJ's answer for case %s is broken: %s" label what
+  | Extra_answer -> "SML/NJ gave an answer after the last case"
+  | Unmapped (label, text) ->
+      Printf.sprintf "case %s raised %s, which no fault maps" label (shown text)
+  | No_cases -> "there are no cases to compare"
+
+(* The frame.  Frame.write in SML writes "BEGIN LABEL LENGTH\n", the
+   answer of LENGTH bytes, then "FINISH LABEL STATUS\n"; read_answers
+   reads exactly that.  Both come from the markers here. *)
+let begin_marker = "@@smlnj-oracle-begin "
+let finish_marker = "@@smlnj-oracle-finish "
+
+let frame_structure =
+  Printf.sprintf
+    {|structure Frame = struct
+  fun write (label, status, answer) =
+    (TextIO.output (TextIO.stdOut,
+       "%s" ^ label ^ " " ^ Int.toString (size answer) ^ "\n" ^ answer
+       ^ "%s" ^ label ^ " " ^ status ^ "\n");
+     TextIO.flushOut TextIO.stdOut)
+end
+|}
+    begin_marker finish_marker
+
+let frame label status answer =
+  Printf.sprintf "%s%s %d\n%s%s%s %s\n" begin_marker label
+    (String.length answer) answer finish_marker label status
+
+let find_from text pattern from =
+  let length = String.length pattern in
+  let rec at i =
+    if i + length > String.length text then None
+    else if String.sub text i length = pattern then Some i
+    else at (i + 1)
+  in
+  at from
+
+(* The digits of a length: at most 9, so the number cannot overflow. *)
+let read_length text =
+  if
+    text <> ""
+    && String.length text <= 9
+    && String.for_all (fun c -> c >= '0' && c <= '9') text
+  then Some (int_of_string text)
+  else None
+
+type expected = Load_mark of string | Case_answer of string
+
+let label_of = function
+  | Load_mark file -> "load/" ^ file
+  | Case_answer label -> label
+
+let read_answers ~expected output =
+  (* The text outside the answers read so far, for the report. *)
+  let outside = Buffer.create 256 in
+  let rec read position expected answers =
+    match expected with
+    | [] -> (
+        match find_from output begin_marker position with
+        | Some _ -> Error Extra_answer
+        | None -> Ok (List.rev answers))
+    | first :: rest -> (
+        let label = label_of first in
+        match find_from output begin_marker position with
+        | None -> (
+            Buffer.add_string outside
+              (String.sub output position (String.length output - position));
+            let text = tail (Buffer.contents outside) in
+            match first with
+            | Load_mark file -> Error (Not_loaded (file, text))
+            | Case_answer label -> Error (Missing_answer (label, text)))
+        | Some start -> (
+            Buffer.add_string outside
+              (String.sub output position (start - position));
+            let header = start + String.length begin_marker in
+            let broken what = Error (Broken_answer (label, what)) in
+            match String.index_from_opt output header '\n' with
+            | None -> broken "its header is unterminated"
+            | Some newline -> (
+                let fields =
+                  String.split_on_char ' '
+                    (String.sub output header (newline - header))
+                in
+                match fields with
+                | [ found; digits ] when found = label -> (
+                    match read_length digits with
+                    | None -> broken "its length does not read"
+                    | Some length -> (
+                        let body = newline + 1 in
+                        if body + length > String.length output then
+                          broken "it is shorter than its length"
+                        else
+                          let answer = String.sub output body length in
+                          let trailer = finish_marker ^ label ^ " " in
+                          let after = body + length in
+                          let has text at =
+                            at + String.length text <= String.length output
+                            && String.sub output at (String.length text) = text
+                          in
+                          let status_at = after + String.length trailer in
+                          if not (has trailer after) then
+                            broken "it is not completed"
+                          else if has "complete\n" status_at then
+                            let answers =
+                              match first with
+                              | Load_mark _ -> answers
+                              | Case_answer label -> (label, answer) :: answers
+                            in
+                            read
+                              (status_at + String.length "complete\n")
+                              rest answers
+                          else if has "unmapped\n" status_at then
+                            Error (Unmapped (label, answer))
+                          else broken "its status does not read"))
+                | [ found; _ ] -> (
+                    (* A mark missing before a later answer: the file
+                       did not load, whether or not SML/NJ went on. *)
+                    match first with
+                    | Load_mark file ->
+                        Error (Not_loaded (file, tail (Buffer.contents outside)))
+                    | Case_answer _ ->
+                        broken
+                          ("an answer for case " ^ shown found ^ " came instead"))
+                | _ -> broken "its header does not read")))
+  in
+  read 0 expected []
+
+(* The structure Primitive *)
+
+let integer (at : Types.integer) =
+  match at with
+  | I8 -> "Shim.i8"
+  | I16 -> "Shim.i16"
+  | I32 -> "Shim.i32"
+  | I64 -> "Shim.i64"
+  | U8 -> "Shim.u8"
+  | U16 -> "Shim.u16"
+  | U32 -> "Shim.u32"
+  | U64 -> "Shim.u64"
+
+let rounding (r : Float_rounding.rounding) =
+  match r with
+  | Floor -> "IEEEReal.TO_NEGINF"
+  | Ceiling -> "IEEEReal.TO_POSINF"
+  | Truncate -> "IEEEReal.TO_ZERO"
+  | Nearest -> "IEEEReal.TO_NEAREST"
+
+(* The SML value of [named], at the type Initial.primitive_scheme gives
+   it. *)
+let primitive_value (named : Primitive.named) =
+  let pair (from, into) = Printf.sprintf "(%s, %s)" (integer from) (integer into) in
+  match named with
+  | Quotient at -> "Shim.quot " ^ integer at
+  | Remainder at -> "Shim.rem " ^ integer at
+  | Bitwise { operation; at } ->
+      let f =
+        match operation with
+        | And -> "IntInf.andb"
+        | Or -> "IntInf.orb"
+        | Xor -> "IntInf.xorb"
+      in
+      Printf.sprintf "Shim.bitwise %s %s" f (integer at)
+  | Complement at -> "Shim.complement " ^ integer at
+  | Shift { shift; at } ->
+      let f =
+        match shift with
+        | Left -> "Shim.shiftLeft"
+        | Right_logical -> "Shim.shiftRightLogical"
+        | Right_arithmetic -> "Shim.shiftRightArithmetic"
+      in
+      f ^ " " ^ integer at
+  | Convert { from; into; misfit = Fault_overflow } ->
+      "Shim.convert " ^ pair (from, into)
+  | Convert { from; into; misfit = None_option } ->
+      "Shim.convertOption " ^ pair (from, into)
+  | Convert { from; into; misfit = Keep_low_bits } ->
+      "Shim.truncate " ^ pair (from, into)
+  | Char_to_u8 -> "Shim.charToU8"
+  | U8_to_char -> "Shim.u8ToChar"
+  | Bounds_fault -> "Shim.boundsFault"
+  | Unreachable_fault -> "Shim.unreachableFault"
+  | Float_equal F64 -> "Real.=="
+  | Float_to_bits F64 -> "Shim.f64ToBits"
+  | Float_of_bits F64 -> "Shim.f64FromBits"
+  | Integer_to_float { from; into = F64 } -> "Shim.integerToReal " ^ integer from
+  | Float_to_integer { from = F64; into; rounding = r } ->
+      Printf.sprintf "Shim.realToInteger %s %s" (rounding r) (integer into)
+  (* [f32] is the shim's stand-in, [real]: these only let the Basis load,
+     so a pattern is read and written as zero, and every binding whose
+     type holds [f32] is excluded. *)
+  | Float_equal F32 -> "Real.=="
+  | Float_to_bits F32 -> "(fn _ => 0w0) : f32 -> u32"
+  | Float_of_bits F32 -> "(fn _ => 0.0) : u32 -> f32"
+  | Float_convert _ -> "fn x => x"
+  | Integer_to_float { from; into = F32 } -> "Shim.integerToReal " ^ integer from
+  | Float_to_integer { from = F32; into; rounding = r } ->
+      Printf.sprintf "Shim.realToInteger %s %s" (rounding r) (integer into)
+
+let primitive_structure () =
+  let value named =
+    Printf.sprintf "  val %s = %s\n" (Primitive.name named)
+      (primitive_value named)
+  in
+  "structure Primitive = struct\n"
+  ^ String.concat "" (List.map value Primitive.all)
+  ^ "end\n"
+
+(* Running SML/NJ *)
+
+let output_limit = 4 * 1024 * 1024
+let seconds = 120.0
+
+let read_file path = In_channel.with_open_bin path In_channel.input_all
+
+let write_file path text =
+  Out_channel.with_open_bin path (fun channel ->
+      Out_channel.output_string channel text)
+
+(* SML/NJ run on [files], each (name, text), written in that order into a
+   fresh directory; its output, or the failure of the run itself. *)
+let run installation files =
+  let directory = Filename.temp_dir "smlnj-oracle" "" in
+  let paths =
+    List.map
+      (fun (name, text) ->
+        let path = Filename.concat directory (Filename.basename name) in
+        write_file path text;
+        path)
+      files
+  in
+  let finished =
+    Spawn.run ~program:installation.program ~arguments:paths
+      ~environment:installation.environment ~output_limit ~seconds
+  in
+  List.iter Sys.remove paths;
+  Sys.rmdir directory;
+  match finished with
+  | Error reason -> Error (Cannot_start reason)
+  | Ok { ending = Timed_out; _ } -> Error Timed_out
+  | Ok { ending = Signaled signal; _ } -> Error (Crashed signal)
+  | Ok { truncated = true; _ } -> Error Output_past_bound
+  | Ok { ending = Exited status; output; truncated = false } ->
+      Ok (status, output)
+
+(* The release in SML/NJ's banner, "[Version 2026.3; ...]" or, before
+   2025, "v110.99.6 [...]", as its numbers. *)
+let version output =
+  let numbers from =
+    let stop = ref from in
+    while
+      !stop < String.length output
+      && (match output.[!stop] with '0' .. '9' | '.' -> true | _ -> false)
+    do
+      incr stop
+    done;
+    let text = String.sub output from (!stop - from) in
+    let parts = String.split_on_char '.' text in
+    if
+      List.for_all (fun p -> p <> "" && String.length p <= 6) parts
+      && List.for_all
+           (fun p -> String.for_all (fun c -> c >= '0' && c <= '9') p)
+           parts
+    then Some (text, List.map int_of_string parts)
+    else None
+  in
+  let banner = "Standard ML of New Jersey" in
+  match find_from output banner 0 with
+  | None -> None
+  | Some at -> (
+      match find_from output "Version " at with
+      | Some v when v < at + 80 -> numbers (v + String.length "Version ")
+      | _ -> (
+          match find_from output " v" at with
+          | Some v when v < at + 80 -> numbers (v + 2)
+          | _ -> None))
+
+let floor_version = [ 110; 99; 6 ]
+
+(* Each capability as an SML test that is true when it holds.  The probe
+   loads before anything else, so a missing structure stops the load at
+   that capability and the answers name it. *)
+let capabilities =
+  [
+    ("Int32", "Int32.precision = SOME 32");
+    ("Int64", "Int64.precision = SOME 64");
+    ("Word8", "Word8.wordSize = 8");
+    ("Word32", "Word32.wordSize = 32");
+    ("Word64", "Word64.wordSize = 64");
+    ( "a default int of at least 32 bits",
+      "(case Int.precision of NONE => true | SOME p => p >= 32)" );
+    ( "real as binary64",
+      "Real.precision = 53 andalso Word8Vector.foldr (fn (b, l) => \
+       Word8.toInt b :: l) [] (PackReal64Big.toBytes ~1.5) = [191, 248, 0, 0, \
+       0, 0, 0, 0]" );
+  ]
+
+let probe_label name = "probe-" ^ String.map (fun c -> if c = ' ' then '-' else c) name
+
+let probe_file =
+  frame_structure
+  ^ String.concat ""
+      (List.map
+         (fun (name, test) ->
+           Printf.sprintf
+             "val () = Frame.write (\"%s\", \"complete\", if %s then \"yes\" \
+              else \"no\");\n"
+             (probe_label name) test)
+         capabilities)
+
+type qualified = { installation : installation }
+
+let qualify installation =
+  match run installation [ ("probe.sml", probe_file) ] with
+  | Error failure -> Error failure
+  | Ok (status, output) -> (
+      match version output with
+      | None -> Error (No_version (String.sub output 0 (min 200 (String.length output))))
+      | Some (text, numbers) when compare numbers floor_version < 0 ->
+          Error (Below_floor text)
+      | Some _ -> (
+          (* The first capability whose probe did not answer "yes": its
+             answer is absent, "no", or not of the frame the probe
+             writes. *)
+          let holds (name, _) =
+            let expected = frame (probe_label name) "complete" "yes" in
+            Option.is_some (find_from output expected 0)
+          in
+          match List.find_opt (fun c -> not (holds c)) capabilities with
+          | Some (name, _) -> Error (Missing_capability (name, tail output))
+          | None ->
+              if status = 0 then Ok { installation }
+              else Error (Exited (status, tail output))))
+
+(* The comparison *)
+
+
+type case = { binding : string; printer : string; arguments : string list }
+type outcome = { case : case; basis : untrusted; smlnj : untrusted }
+
+let same_answer (a : untrusted) (b : untrusted) = String.equal a b
+let shim_file name = read_file (Filename.concat "smlnj" name)
+
+(* The labels of the [n]th case's two answers. *)
+let labels_of n (case : case) =
+  [
+    Printf.sprintf "%s/%d/basis" case.binding n;
+    Printf.sprintf "%s/%d/smlnj" case.binding n;
+  ]
+
+(* The driver: each pairing bound as "pairingI" and checked against its
+   binding by a list of the two, whose fresh instances SML/NJ must unify:
+   the adaptation has the binding's type, up to instantiation; then each
+   case observed on the Basis's binding and on its pairing.  A case whose
+   binding is not paired is the caller's error. *)
+let driver entries cases =
+  let paired =
+    List.filter_map
+      (fun e ->
+        match e.verdict with
+        | Pair expression -> Some (e.binding, expression)
+        | Same _ | Excluded _ -> None)
+      entries
+  in
+  let pairing i (binding, expression) =
+    Printf.sprintf "val pairing%d = %s\nval _ = [pairing%d, %s]\n" i
+      expression i binding
+  in
+  let index binding =
+    match List.find_index (fun (b, _) -> b = binding) paired with
+    | Some i -> i
+    | None -> invalid_arg ("Smlnj_oracle: unpaired binding " ^ binding)
+  in
+  let observe label printer applied =
+    Printf.sprintf "val () = Oracle.observe \"%s\" (%s) (fn () => %s)\n"
+      label printer applied
+  in
+  let case_text n case =
+    let applied f =
+      String.concat " " (f :: List.map (fun a -> "(" ^ a ^ ")") case.arguments)
+    in
+    match labels_of n case with
+    | [ basis; smlnj ] ->
+        observe basis case.printer (applied case.binding)
+        ^ observe smlnj case.printer
+            (applied (Printf.sprintf "pairing%d" (index case.binding)))
+    | _ -> assert false
+  in
+  String.concat "" (List.mapi pairing paired)
+  ^ String.concat "" (List.mapi case_text cases)
+
+(* The files of a comparison, in the order SML/NJ loads them: Frame,
+   the shim, the Basis [basis], the driver; and the names of the marked
+   files, in that order.  Each file between Frame and the driver ends
+   with its load mark, which SML/NJ writes only once every declaration
+   before it has loaded, since it stops at a file's first error; the
+   driver's cases are answers of their own. *)
+let comparison_files ~basis entries cases =
+  let marked =
+    [
+      ("shim.sml", shim_file "shim.sml");
+      ("primitive.sml", primitive_structure ());
+      ("oracle.sml", shim_file "oracle.sml");
+    ]
+    @ List.mapi
+        (fun i (path, text) ->
+          (Printf.sprintf "basis%02d-%s" i (Filename.basename path), text))
+        basis
+  in
+  let mark (name, text) =
+    ( name,
+      text
+      ^ Printf.sprintf "\nval () = Frame.write (\"%s\", \"complete\", \"loaded\")\n"
+          (label_of (Load_mark name)) )
+  in
+  ( (("frame.sml", frame_structure) :: List.map mark marked)
+    @ [ ("driver.sml", driver entries cases) ],
+    List.map fst marked )
+
+let compare_cases { installation } ~basis entries cases =
+  if cases = [] then Error No_cases
+  else
+    let files, marked = comparison_files ~basis entries cases in
+    let expected =
+      List.map (fun name -> Load_mark name) marked
+      @ List.map
+          (fun label -> Case_answer label)
+          (List.concat (List.mapi labels_of cases))
+    in
+    match run installation files with
+    | Error failure -> Error failure
+    | Ok (status, output) -> (
+        match read_answers ~expected output with
+        | Error failure -> Error failure
+        | Ok _ when status <> 0 -> Error (Exited (status, tail output))
+        | Ok answers ->
+            (* Two answers per case, in the order of [expected]. *)
+            let rec outcomes cases answers =
+              match (cases, answers) with
+              | case :: cases, (_, basis) :: (_, smlnj) :: answers ->
+                  { case; basis; smlnj } :: outcomes cases answers
+              | [], [] -> []
+              | _ -> assert false
+            in
+            Ok (outcomes cases answers))

@@ -1,0 +1,230 @@
+(* Tests of the SML/NJ oracle that need no SML/NJ (Smlnj_oracle; design
+   18, "An independent implementation of SML"): the classification
+   classifies every public binding of the Basis exactly, and a binding
+   planted without an entry, one bound by a tuple pattern among them,
+   fails by name; the reader takes exactly one completed answer per case,
+   in order, and refuses a missing, extra, foreign, unterminated or
+   unmapped one; and an SML/NJ that exits without output, drops the last
+   answer or reports a release below the floor fails the run, naming the
+   cause (smlnj_stub in its place). *)
+
+let classification () =
+  match
+    Smlnj_oracle.read_classification
+      (In_channel.with_open_bin "smlnj/classification" In_channel.input_all)
+  with
+  | Ok entries -> entries
+  | Error errors -> Alcotest.fail (String.concat "\n" errors)
+
+let parsed text =
+  match Parse.program ~path:"planted.sml" text with
+  | Ok declarations -> declarations
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+let types_of basis =
+  match Smlnj_oracle.public_bindings basis with
+  | Ok bindings -> bindings
+  | Error reason -> Alcotest.fail reason
+
+let test_complete () =
+  let basis = Basis.declarations () in
+  let findings = Smlnj_oracle.check basis (classification ()) in
+  let typed finding =
+    (* Each unclassified binding with its type, to write its entry. *)
+    match String.split_on_char ' ' finding with
+    | [ "unclassified:"; name ] -> (
+        match
+          List.find_opt
+            (fun (b : Smlnj_oracle.binding) -> b.name = name)
+            (types_of basis)
+        with
+        | Some b -> finding ^ " : " ^ b.ty
+        | None -> finding)
+    | _ -> finding
+  in
+  Alcotest.(check (list string))
+    "findings" [] (List.map typed findings)
+
+(* A structure added to the Basis without entries: each of its bindings
+   is named, the two a tuple pattern binds included, and the helper its
+   [local] hides is not. *)
+let test_planted () =
+  let planted =
+    parsed
+      "structure Planted = struct\n\
+      \  val (left, right) = (1, 2)\n\
+      \  local fun hidden x = x in fun shown x = hidden x end\n\
+       end\n"
+  in
+  let basis = Basis.declarations () @ planted in
+  Alcotest.(check (list string))
+    "findings"
+    [
+      "unclassified: Planted.left";
+      "unclassified: Planted.right";
+      "unclassified: Planted.shown";
+    ]
+    (List.sort compare (Smlnj_oracle.check basis (classification ())))
+
+let test_stray_entry () =
+  let entries =
+    classification ()
+    @ [ { Smlnj_oracle.binding = "List.nowhere"; verdict = Pair "NJ.List.hd" } ]
+  in
+  Alcotest.(check (list string))
+    "findings"
+    [ "classifies no binding: List.nowhere" ]
+    (Smlnj_oracle.check (Basis.declarations ()) entries)
+
+let test_unreadable_line () =
+  match Smlnj_oracle.read_classification "List.hd pair NJ.List.hd\nList.tl\nList.null maybe x\n" with
+  | Ok _ -> Alcotest.fail "an unreadable line was read"
+  | Error errors ->
+      Alcotest.(check (list string))
+        "errors"
+        [ "line 2: not NAME VERDICT TEXT"; "line 3: not NAME VERDICT TEXT" ]
+        errors
+
+(* The reader *)
+
+let frame = Smlnj_oracle.frame
+let expected =
+  List.map
+    (fun label -> Smlnj_oracle.Case_answer label)
+    [ "a/0/basis"; "a/0/smlnj"; "b/1/basis" ]
+
+let read output =
+  match Smlnj_oracle.read_answers ~expected output with
+  | Ok answers ->
+      "ok "
+      ^ String.concat "|"
+          (List.map (fun (_, answer) -> Smlnj_oracle.shown answer) answers)
+  | Error failure -> Smlnj_oracle.describe_failure failure
+
+let expect_read name expected output =
+  Alcotest.(check string) name expected (read output)
+
+let test_reader () =
+  let banner = "Standard ML of New Jersey\n[opening driver.sml]\n" in
+  let all =
+    frame "a/0/basis" "complete" "value 1\ncalls "
+    ^ "noise\n"
+    ^ frame "a/0/smlnj" "complete" "value 1\ncalls "
+    ^ frame "b/1/basis" "complete" ""
+  in
+  (* Answers come back only as untrusted text, shown escaped. *)
+  expect_read "three answers" "ok value 1\\ncalls |value 1\\ncalls |"
+    (banner ^ all);
+  (* An answer holding a marker and a forged frame is read whole, by its
+     length. *)
+  let forged = frame "a/0/smlnj" "complete" "x" in
+  expect_read "a forged frame inside an answer"
+    ("ok "
+    ^ String.concat "\\n" (String.split_on_char '\n' forged)
+    ^ "|y|z")
+    (frame "a/0/basis" "complete" forged
+    ^ frame "a/0/smlnj" "complete" "y"
+    ^ frame "b/1/basis" "complete" "z");
+  expect_read "the last answer dropped"
+    "SML/NJ gave no answer for case b/1/basis; its output ends: noise\\n"
+    (frame "a/0/basis" "complete" "1" ^ frame "a/0/smlnj" "complete" "1" ^ "noise\n");
+  expect_read "an extra answer" "SML/NJ gave an answer after the last case"
+    (all ^ frame "c" "complete" "");
+  expect_read "an answer out of order"
+    "SML/NJ's answer for case a/0/basis is broken: an answer for case \
+     a/0/smlnj came instead"
+    (frame "a/0/smlnj" "complete" "1");
+  expect_read "an unterminated answer"
+    "SML/NJ's answer for case a/0/basis is broken: it is not completed"
+    "@@smlnj-oracle-begin a/0/basis 2\n12 and no end";
+  expect_read "a length that does not read"
+    "SML/NJ's answer for case a/0/basis is broken: its length does not read"
+    "@@smlnj-oracle-begin a/0/basis 99999999999\n";
+  expect_read "an unmapped exception"
+    "case a/0/basis raised exception Fail\\x1b[2J, which no fault maps"
+    (frame "a/0/basis" "unmapped" "exception Fail\027[2J")
+
+(* SML/NJ replaced by the stub *)
+
+let stub mode =
+  {
+    Smlnj_oracle.program = "./smlnj_stub.exe";
+    environment = [ "SMLNJ_STUB=" ^ mode ];
+  }
+
+let cases =
+  [
+    { Smlnj_oracle.binding = "List.length"; printer = "Oracle.int"; arguments = [ "[1, 2]" ] };
+    { binding = "List.rev"; printer = "Oracle.list Oracle.int"; arguments = [ "[1, 2]" ] };
+  ]
+
+(* The comparison of [cases] on the stub in [mode], once it qualifies:
+   a qualified installation is the only kind compare_cases takes. *)
+let compared ?(cases = cases) mode =
+  match Smlnj_oracle.qualify (stub mode) with
+  | Error failure -> "not qualified: " ^ Smlnj_oracle.describe_failure failure
+  | Ok qualified -> (
+      match
+        Smlnj_oracle.compare_cases qualified ~basis:Basis_text.files
+          (classification ()) cases
+      with
+      | Ok _ -> "agreed"
+      | Error failure -> Smlnj_oracle.describe_failure failure)
+
+let qualified mode =
+  match Smlnj_oracle.qualify (stub mode) with
+  | Ok _ -> "qualified"
+  | Error failure -> Smlnj_oracle.describe_failure failure
+
+let test_silent () =
+  Alcotest.(check string)
+    "comparison" "SML/NJ did not finish loading shim.sml; its output ends: "
+    (compared "silent");
+  Alcotest.(check string)
+    "qualifying" "SML/NJ reported no version: " (qualified "no_banner")
+
+(* A Basis file that does not load fails the run by its name, never as
+   cases without answers, and never lets SML/NJ's List answer. *)
+let test_stop_in_basis () =
+  let failure = compared "stop_in_basis" in
+  let has text = Option.is_some (Smlnj_oracle.find_from failure text 0) in
+  Alcotest.(check bool)
+    ("names list.sml: " ^ failure)
+    true
+    (has "SML/NJ did not finish loading basis" && has "-list.sml;")
+
+let test_no_cases () =
+  Alcotest.(check string)
+    "comparison" "there are no cases to compare" (compared ~cases:[] "silent")
+
+let test_drop_last () =
+  Alcotest.(check string)
+    "comparison"
+    "SML/NJ gave no answer for case List.rev/1/smlnj; its output ends: Standard ML of New Jersey [Version 2026.3; 64-bit]\\n"
+    (compared "drop_last")
+
+let test_below_floor () =
+  Alcotest.(check string)
+    "qualifying" "SML/NJ 110.98.1 is below the floor 110.99.6"
+    (qualified "old")
+
+let () =
+  Alcotest.run "smlnj"
+    [
+      ( "classification",
+        [
+          Alcotest.test_case "complete" `Quick test_complete;
+          Alcotest.test_case "a planted binding" `Quick test_planted;
+          Alcotest.test_case "a stray entry" `Quick test_stray_entry;
+          Alcotest.test_case "an unreadable line" `Quick test_unreadable_line;
+        ] );
+      ("answers", [ Alcotest.test_case "reader" `Quick test_reader ]);
+      ( "failing SML/NJ",
+        [
+          Alcotest.test_case "exits without output" `Quick test_silent;
+          Alcotest.test_case "drops the last answer" `Quick test_drop_last;
+          Alcotest.test_case "stops in a Basis file" `Quick test_stop_in_basis;
+          Alcotest.test_case "no cases" `Quick test_no_cases;
+          Alcotest.test_case "below the floor" `Quick test_below_floor;
+        ] );
+    ]
