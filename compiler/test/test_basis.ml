@@ -180,12 +180,17 @@ let expected_types =
     "List.rev : 'a list -> 'a list";
     "List.append : 'a list * 'a list -> 'a list";
     "List.getItem : 'a list -> ('a * 'a list) option";
+    "List.gather : 'a list list * 'a list -> 'a list";
     "List.concat : 'a list list -> 'a list";
     "List.app : ('a -> unit) -> 'a list -> unit";
+    "List.mapOnto : ('a -> 'b) * 'a list * 'b list -> 'b list";
     "List.map : ('a -> 'b) -> 'a list -> 'b list";
+    "List.mapPartialOnto : ('a -> 'b option) * 'a list * 'b list -> 'b list";
     "List.mapPartial : ('a -> 'b option) -> 'a list -> 'b list";
     "List.find : ('a -> bool) -> 'a list -> 'a option";
+    "List.filterOnto : ('a -> bool) * 'a list * 'a list -> 'a list";
     "List.filter : ('a -> bool) -> 'a list -> 'a list";
+    "List.partitionOnto : ('a -> bool) * 'a list * 'a list * 'a list -> 'a list * 'a list";
     "List.partition : ('a -> bool) -> 'a list -> 'a list * 'a list";
     "List.foldl : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
     "List.foldr : ('a * 'b -> 'b) -> 'b -> 'a list -> 'b";
@@ -195,6 +200,7 @@ let expected_types =
     "List.hd : 'a list -> 'a";
     "List.tl : 'a list -> 'a list";
     "List.last : 'a list -> 'a";
+    "List.takeOnto : 'a list * int * 'a list -> 'a list";
     "List.take : 'a list * int -> 'a list";
     "List.drop : 'a list * int -> 'a list";
     "List.tabulate : int * (int -> 'a) -> 'a list";
@@ -228,7 +234,7 @@ let basis_types () =
         (List.concat_map typed_binders typed)
 
 (* Each binder of the program as "name = value", then the stop, if any. *)
-let run_program program =
+let run_program ?step_bound program =
   let typed =
     match Basis_fixture.infer program with
     | Ok typed -> typed
@@ -237,7 +243,7 @@ let run_program program =
   (match Match_check.program typed with
   | Ok () -> ()
   | Error error -> Alcotest.fail (Match_check.describe error));
-  let outcome = Eval.program typed in
+  let outcome = Eval.program ?step_bound typed in
   let bound =
     List.map
       (fun (binding : Eval.binding) ->
@@ -558,6 +564,146 @@ let partial_lists =
     ("val a = List.tabulate (~1, fn i => i)", [ "fault Bounds" ]);
   ]
 
+(* The List functions that build a list loop by tail calls (design 4,
+   "Basis"), and each gives what the textbook recursion below gives: the
+   same result, and the same first callback run.  [probe] shows which
+   element its caller passed first by the fault it stops with: 1 divides
+   by zero, 2 takes the head of [[]], 3 overflows; it returns any other
+   element. *)
+let textbook =
+  "fun probe x = if x = 1 then x div 0 else if x = 2 then hd ([] : int \
+   list) else if x = 3 then 2147483647 + x else x\n\
+   fun tAppend ([], ys) = ys | tAppend (x :: xs, ys) = x :: tAppend (xs, \
+   ys)\n\
+   fun tConcat [] = [] | tConcat (xs :: rest) = tAppend (xs, tConcat \
+   rest)\n\
+   fun tMap _ [] = [] | tMap f (x :: xs) = f x :: tMap f xs\n\
+   fun tMapPartial _ [] = [] | tMapPartial f (x :: xs) = (case f x of SOME \
+   y => y :: tMapPartial f xs | NONE => tMapPartial f xs)\n\
+   fun tFilter _ [] = [] | tFilter keep (x :: xs) = if keep x then x :: \
+   tFilter keep xs else tFilter keep xs\n\
+   fun tPartition _ [] = ([], []) | tPartition keep (x :: xs) = let val \
+   kept = keep x val (yes, no) = tPartition keep xs in if kept then (x :: \
+   yes, no) else (yes, x :: no) end\n\
+   fun tTake (xs, n) = if n = 0 then [] else case xs of [] => tl ([] : int \
+   list) | x :: rest => x :: tTake (rest, n - 1)\n"
+
+(* The value of [r], or the stop before it: every line but the textbook's
+   own binders. *)
+let textbook_outcome expression =
+  run_reasons (textbook ^ "val r = " ^ expression)
+  |> List.filter (fun line -> not (String.ends_with ~suffix:" = fn" line))
+
+let same_as_textbook (library, recursion) =
+  Alcotest.check
+    (Alcotest.list Alcotest.string)
+    library
+    (textbook_outcome recursion)
+    (textbook_outcome library)
+
+let element_lists =
+  [ "([] : int list)"; "[4]"; "[5, 4, 6, 7]"; "[9, 4, 8, 5, 6]"; "[3, 2, 1]";
+    "[1, 2, 3]"; "[6, 2, 9, 1]"; "[4, 5, 3]" ]
+
+let with_callback library recursion callback =
+  List.map
+    (fun xs ->
+      ( Printf.sprintf "List.%s (%s) %s" library callback xs,
+        Printf.sprintf "%s (%s) %s" recursion callback xs ))
+    element_lists
+
+let with_pairs library recursion firsts seconds =
+  List.concat_map
+    (fun first ->
+      List.map
+        (fun second ->
+          ( Printf.sprintf "List.%s (%s, %s)" library first second,
+            Printf.sprintf "%s (%s, %s)" recursion first second ))
+        seconds)
+    firsts
+
+let inner_lists =
+  [ "([] : int list list)"; "[[] : int list]"; "[[], [], [4]]";
+    "[[4], [], [5, 6]]"; "[[4, 5]]"; "[[4], [5, 6], []]"; "[[], [7], []]" ]
+
+let keep_large = "fn x => probe x > 5"
+
+let against_textbook =
+  [ ( "append",
+      with_pairs "append" "tAppend" element_lists [ "([] : int list)"; "[8, 9]" ]
+    );
+    ( "concat",
+      List.map
+        (fun xss -> ("List.concat " ^ xss, "tConcat " ^ xss))
+        inner_lists );
+    ("map", with_callback "map" "tMap" "probe");
+    ( "mapPartial",
+      with_callback
+        "mapPartial"
+        "tMapPartial"
+        "fn x => if probe x > 5 then SOME (x * 10) else NONE" );
+    ("filter", with_callback "filter" "tFilter" keep_large);
+    ("partition", with_callback "partition" "tPartition" keep_large);
+    ("take", with_pairs "take" "tTake" element_lists [ "0"; "1"; "2"; "5" ])
+  ]
+
+let textbook_case (name, pairs) =
+  Alcotest.test_case name `Quick (fun () -> List.iter same_as_textbook pairs)
+
+(* [partition] runs its predicate on 2 before 1, left to right as SML's
+   Basis has it, so the head of [[]] faults before the division by zero. *)
+let callback_order =
+  [ ( "val a = List.partition (fn x => if x = 1 then x div 0 = 0 else hd [] \
+       = x) [2, 1]",
+      [ "fault Bounds" ] ) ]
+
+(* A list longer than the evaluator's nesting bound: a function that
+   recursed once per element would stop with "more than ... evaluations
+   open at once" instead of giving the length.  The step bound charges
+   the Basis's steps too, and building, walking and counting such a list
+   takes more than the default allows, so these run under ten times it.
+   Every List function but [foldr] is here. *)
+let long_lists =
+  let long = Eval.max_depth + 1 in
+  let big = Printf.sprintf "List.tabulate (%d, fn i => i)" long in
+  let count = string_of_int long in
+  let last = string_of_int (long - 1) in
+  List.map
+    (fun (expression, value) -> ("val n = " ^ expression, [ "n = " ^ value ]))
+    [ ( Printf.sprintf "length (List.append (%s, [0]))" big,
+        string_of_int (long + 1) );
+      ( Printf.sprintf "length (List.concat [%s, [0]])" big,
+        string_of_int (long + 1) );
+      ( Printf.sprintf "length (List.concat (List.map (fn x => [x]) (%s)))" big,
+        count );
+      (Printf.sprintf "length (List.map (fn x => x + 1) (%s))" big, count);
+      (Printf.sprintf "length (List.mapPartial (fn x => SOME x) (%s))" big, count);
+      (Printf.sprintf "length (List.filter (fn x => x >= 0) (%s))" big, count);
+      ( Printf.sprintf
+          "let val (yes, no) = List.partition (fn x => x mod 2 = 0) (%s) in \
+           length yes + length no end"
+          big,
+        count );
+      (Printf.sprintf "length (List.take (%s, %d))" big long, count);
+      (Printf.sprintf "length (List.take (%s, %d))" big (long - 1), last);
+      (Printf.sprintf "length (List.drop (%s, %d))" big long, "0");
+      (Printf.sprintf "List.nth (%s, %d)" big (long - 1), last);
+      (Printf.sprintf "List.last (%s)" big, last);
+      (Printf.sprintf "List.app (fn _ => ()) (%s)" big, "()");
+      (Printf.sprintf "List.find (fn x => x < 0) (%s)" big, "NONE");
+      (Printf.sprintf "List.exists (fn x => x < 0) (%s)" big, "false");
+      (Printf.sprintf "List.all (fn x => x >= 0) (%s)" big, "true");
+      (Printf.sprintf "List.foldl (fn (_, n) => n + 1) 0 (%s)" big, count);
+      (Printf.sprintf "length (List.rev (%s))" big, count) ]
+
+let long_case (text, expected) =
+  Alcotest.test_case text `Quick (fun () ->
+      Alcotest.check
+        (Alcotest.list Alcotest.string)
+        text
+        expected
+        (run_program ~step_bound:(10 * Eval.step_bound) (parse_exn text)))
+
 (* Floats (design 4, "Floating point").  Every pattern below is worked
    out by hand from the IEEE 754 formats: binary64 has a 52-bit fraction
    and exponent bias 1023, binary32 a 23-bit fraction and bias 127.  A
@@ -760,19 +906,19 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:66:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:100:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:81:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:115:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.hd ([] : int list)",
-      [ "fault Bounds at basis/list.sml:84:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:118:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.tl ([] : int list)",
-      [ "fault Bounds at basis/list.sml:87:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:121:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.last ([] : int list)",
-      [ "fault Bounds at basis/list.sml:90:17, in the declaration at \
+      [ "fault Bounds at basis/list.sml:124:17, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = valOf (NONE : int option)",
       [ "fault Bounds at basis/option.sml:10:20, in the declaration at \
@@ -879,6 +1025,9 @@ let () =
       ("float to integer", List.map case float_to_integer);
       ("float formats", List.map case float_formats);
       ("partial lists", List.map case partial_lists);
+      ("against the textbook", List.map textbook_case against_textbook);
+      ("callback order", List.map case callback_order);
+      ("long lists", List.map long_case long_lists);
       ( "positions",
         List.map position_case positions
         @ [ Alcotest.test_case "two files" `Quick two_files ] );

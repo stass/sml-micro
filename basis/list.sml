@@ -8,9 +8,14 @@
    out: `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
-   (basis_review_leftovers).  A loop over a list is a tail call,
-   so `length`, `rev` and `foldl` run in constant depth; `append`, `map`
-   and `foldr` recurse once per element, as in SML. *)
+   (basis_review_leftovers).
+
+   Every function but `foldr` runs in constant stack apart from its
+   callbacks (design 4, "Basis"): a loop over a list is a tail call.  A
+   function that builds a list conses what it keeps onto a reversed
+   accumulator and reverses it at the end, so it allocates two cells per
+   element kept and calls its callback on the elements left to right, as
+   SML's Basis has it.  `foldr` recurses once per element. *)
 
 structure List = struct
   fun null [] = true
@@ -28,39 +33,68 @@ structure List = struct
 
   fun rev xs = revAppend (xs, [])
 
-  fun append ([], ys) = ys
-    | append (x :: xs, ys) = x :: append (xs, ys)
+  (* `append (xs, [])` is `xs` itself, uncopied; otherwise `xs` is copied
+     and the result ends in `ys` itself. *)
+  fun append (xs, []) = xs
+    | append (xs, ys) = revAppend (rev xs, ys)
 
   fun getItem [] = NONE
     | getItem (x :: xs) = SOME (x, xs)
 
-  fun concat [] = []
-    | concat (xs :: rest) = append (xs, concat rest)
+  (* `gather` holds the elements so far reversed; each inner list costs
+     its length, an empty one a single step, and the result shares the
+     last inner list as `append` shares its second. *)
+  local
+    fun gather ([], acc) = rev acc
+      | gather ([last], acc) = revAppend (acc, last)
+      | gather (xs :: rest, acc) = gather (rest, revAppend (xs, acc))
+  in
+    fun concat xss = gather (xss, [])
+  end
 
   fun app _ [] = ()
     | app f (x :: xs) = (f x : unit; app f xs)
 
-  fun map _ [] = []
-    | map f (x :: xs) = f x :: map f xs
+  (* Each `...Onto` helper below conses what it keeps onto `acc`, which
+     holds it reversed, and reverses `acc` once at the end. *)
 
-  fun mapPartial _ [] = []
-    | mapPartial f (x :: xs) =
-        case f x of
-          SOME y => y :: mapPartial f xs
-        | NONE => mapPartial f xs
+  local
+    fun mapOnto (_, [], acc) = rev acc
+      | mapOnto (f, x :: xs, acc) = mapOnto (f, xs, f x :: acc)
+  in
+    fun map f xs = mapOnto (f, xs, [])
+  end
+
+  local
+    fun mapPartialOnto (_, [], acc) = rev acc
+      | mapPartialOnto (f, x :: xs, acc) =
+          case f x of
+            SOME y => mapPartialOnto (f, xs, y :: acc)
+          | NONE => mapPartialOnto (f, xs, acc)
+  in
+    fun mapPartial f xs = mapPartialOnto (f, xs, [])
+  end
 
   fun find _ [] = NONE
     | find keep (x :: xs) = if keep x then SOME x else find keep xs
 
-  fun filter _ [] = []
-    | filter keep (x :: xs) =
-        if keep x then x :: filter keep xs else filter keep xs
+  local
+    fun filterOnto (_, [], acc) = rev acc
+      | filterOnto (keep, x :: xs, acc) =
+          if keep x then filterOnto (keep, xs, x :: acc)
+          else filterOnto (keep, xs, acc)
+  in
+    fun filter keep xs = filterOnto (keep, xs, [])
+  end
 
-  fun partition _ [] = ([], [])
-    | partition keep (x :: xs) =
-        let val (yes, no) = partition keep xs in
-          if keep x then (x :: yes, no) else (yes, x :: no)
-        end
+  local
+    fun partitionOnto (_, [], yes, no) = (rev yes, rev no)
+      | partitionOnto (keep, x :: xs, yes, no) =
+          if keep x then partitionOnto (keep, xs, x :: yes, no)
+          else partitionOnto (keep, xs, yes, x :: no)
+  in
+    fun partition keep xs = partitionOnto (keep, xs, [], [])
+  end
 
   fun foldl _ acc [] = acc
     | foldl f acc (x :: xs) = foldl f (f (x, acc)) xs
@@ -91,13 +125,17 @@ structure List = struct
     | last [x] = x
     | last (_ :: rest) = last rest
 
-  fun take (xs, n) =
-    if n < 0 then Primitive.boundsFault ()
-    else if n = 0 then []
-    else
-      case xs of
-        [] => Primitive.boundsFault ()
-      | x :: rest => x :: take (rest, n - 1)
+  local
+    fun takeOnto (xs, n, acc) =
+      if n = 0 then rev acc
+      else
+        case xs of
+          [] => Primitive.boundsFault ()
+        | x :: rest => takeOnto (rest, n - 1, x :: acc)
+  in
+    fun take (xs, n) =
+      if n < 0 then Primitive.boundsFault () else takeOnto (xs, n, [])
+  end
 
   fun drop (xs, n) =
     if n < 0 then Primitive.boundsFault ()

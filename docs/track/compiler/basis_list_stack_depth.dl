@@ -1,4 +1,4 @@
-item(id: :basis_list_stack_depth, title: "Basis list functions use one stack frame per element, so long lists fault with StackLimit", severity: :high) {
+item(id: :basis_list_stack_depth, title: "Basis List.foldr uses one stack frame per element, so a long list faults with StackLimit", severity: :high) {
   body(text: """
     Decided 17 December 2026 after consultation
     (records:reviews/2026-12-17-opus-max-consult-list-stack.md,
@@ -6,17 +6,26 @@ item(id: :basis_list_stack_depth, title: "Basis list functions use one stack fra
     for 0.1: every List function runs in constant stack, the builders as reverse-then-build
     loops (two cells per retained element; append (xs, []) returns xs; written as direct loops,
     not foldl with a closure), stated in design 4 with callback order and allocations per
-    element; partition calls its predicate left to right (it calls it right to left today,
-    against the SML Basis; a test with an effectful predicate pins it). Rejected: the hybrid and
+    element; partition calls its predicate left to right, as the SML Basis says (it called it
+    right to left). Rejected: the hybrid and
     growing stacks. Correction to the options below: OCaml's stdlib never used the hybrid (Jane
     Street Base v0.15 did; OCaml 5 and Base v0.17 use [@tail_mod_cons]). foldr waits on the
     owner: foldl over rev keeps SML's results and order in constant stack but allocates, so
     @noheap code and lists of loan views would refuse it (build errors). Later: tail recursion
     modulo cons (idea below).
 
+    Done: `append`, `concat`, `map`, `mapPartial`, `filter`, `partition` and `take` in
+    basis/list.sml are tail-recursive loops gathering in reverse and reversing once; design 4
+    "Basis" (Lists) states constant stack, two cells per element kept, callbacks left to right
+    and `append (xs, [])` = `xs`. compiler/test/test_basis.ml checks each against the textbook
+    recursion (results, and the first callback run by the fault it stops with), partition's
+    order on its own, and each over a list one longer than the evaluator's nesting bound (the
+    old `map` stopped there with "more than 100000 evaluations open at once"). Open: `foldr`
+    (asks) and tail_mod_cons (idea).
+
     basis/list.sml's `append`, `concat`, `map`, `mapPartial`, `filter`, `partition`, `foldr`
-    and `take` recurse once per element, as in SML (the file's header says so). A process has a
-    fixed stack reservation (design 9, 12), so these fault with `StackLimit` on a list longer
+    and `take` recursed once per element (the file's header said "as in SML"). A process has a
+    fixed stack reservation (design 9, 12), so these faulted with `StackLimit` on a list longer
     than the reservation allows, far shorter than on a desktop SML, and the length is data: a
     list built from peer or device input lets the peer stop the process (design 4 "A fault that
     input can cause", design 12 restart allowance). Options: (1) keep SML's recursion and state
