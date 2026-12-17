@@ -260,6 +260,29 @@ let long_example () =
     ("line 1, column 11: " ^ missing ("(false" ^ underscores ^ ", ...)"))
     (diagnostic (Printf.sprintf "fun f t = case t of (%s) => 0" trues))
 
+(* The check reads a datatype's constructors from the datatype, never from
+   a declaration met earlier in its walk: with the declaration taken out
+   of the typed tree, as for a datatype of the initial basis or of another
+   unit, the match on it is still judged. *)
+let without_declaration () =
+  let typed =
+    typed_exn (parse_exn "datatype t = A | B fun f x = case x of A => 0")
+  in
+  let not_datatype (dec : Typed_tree.dec) =
+    match dec.desc with
+    | Datatype _ -> false
+    | Val _ | Fun _ | Abbreviation | Local _ -> true
+  in
+  let described =
+    match Match_check.program (List.filter not_datatype typed) with
+    | Ok () -> "accepted"
+    | Error error -> Match_check.describe error
+  in
+  Alcotest.(check string)
+    "diagnostic"
+    ("line 1, column 30: " ^ missing "B")
+    described
+
 (* The check answers every generated program that types, with no
    exception, and twice the same. *)
 let answer program =
@@ -294,6 +317,9 @@ let () =
           Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;
           Alcotest.test_case "long example" `Quick long_example ] );
+      ( "datatypes",
+        [ Alcotest.test_case "without its declaration" `Quick
+            without_declaration ] );
       ( "generated",
         [ QCheck_alcotest.to_alcotest
             ~rand:(Random.State.make [| 34 |])

@@ -309,14 +309,14 @@ type declared_datatype = {
 
 let declare_datatype cx (binding : Ast.datatype_binding Ast.node) =
   let { Ast.datatype_params; datatype_name; constructors } = binding.desc in
+  let declared_constructor (constructor : Ast.constructor_binding Ast.node) =
+    let { Ast.constructor_name; argument } = constructor.desc in
+    { Types.constructor_name; has_argument = Option.is_some argument }
+  in
   let datatype =
     Types.declare_datatype cx.types ~name:datatype_name
       ~arity:(List.length datatype_params)
-      ~constructor_arguments:
-        (List.map
-           (fun (constructor : Ast.constructor_binding Ast.node) ->
-             Option.is_some constructor.desc.argument)
-           constructors)
+      ~constructors:(List.map declared_constructor constructors)
   in
   let definition =
     type_definition binding.span datatype_params (fun _ variables ->
@@ -336,14 +336,9 @@ let type_name_of declared =
    [params t]. *)
 let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
   let result = declared.definition.body in
-  let constructor index (constructor : Ast.constructor_binding Ast.node) =
-    let { Ast.constructor_name; argument } = constructor.desc in
-    let con =
-      Constructor.declared declared.datatype ~index ~name:constructor_name
-        ~has_argument:(Option.is_some argument)
-    in
+  let constructor con (constructor : Ast.constructor_binding Ast.node) =
     let body =
-      match argument with
+      match constructor.desc.argument with
       | None -> result
       | Some argument ->
           let domain = elaborate cx env declared.parameters argument in
@@ -351,9 +346,14 @@ let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
     in
     (con, Types.same_quantified declared.definition body)
   in
+  (* [declare_datatype] recorded the datatype's constructors from these
+     same bindings, in order, so the two lists pair one to one. *)
   {
     datatype = declared.datatype;
-    constructors = List.mapi constructor declared.binding.desc.constructors;
+    constructors =
+      List.map2 constructor
+        (Constructor.of_datatype declared.datatype)
+        declared.binding.desc.constructors;
   }
 
 (* [datatype ... withtype ...]: every datatype is declared before any

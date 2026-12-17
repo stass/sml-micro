@@ -98,7 +98,8 @@ M0 in progress (repo + skeletons). Today:
   closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
   definition, `apply` expands it), `Value_var` (binder identity + span),
-  `Constructor` (datatype + index; initial `bool`, `list`; `declared`),
+  `Constructor` (datatype + index; initial `bool`, `list`; `of_datatype`
+  = a declared datatype's, which `Types.constructors` carries),
   `Typed_tree` (type-only: every node `{desc; ty; span}`; infix =
   operator applied to pair; `Operation of Infix.operation`,
   `Basis_function`; `Select` = `#lab e` (a selector is never a value); an
@@ -130,9 +131,10 @@ M0 in progress (repo + skeletons). Today:
   unbounded;
   redundant rule + refutable `val` = errors (tracker
   `match_refusal_readings`; open review items `match_check_followups`:
-  no caller yet, constructors found by walk order); bounds `max_depth` 100k + `max_steps` 20M per
-  program; answer types in `match_check_types.mli`; datatype constructors
-  read from `Datatype` decs, keyed by `Types.compare_datatype`). Tests:
+  no caller yet); bounds `max_depth` 100k + `max_steps` 20M per
+  program; answer types in `match_check_types.mli`; a datatype's
+  constructors read from the datatype (`Constructor.of_datatype`), never
+  from a dec met in the walk). Tests:
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds
   literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact

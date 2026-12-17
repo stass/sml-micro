@@ -69,12 +69,15 @@ type builtin =
   | List
   | Ref
 
+type declared_constructor = { constructor_name : string; has_argument : bool }
+
 (* [stamp] is the identity: the declarations of one inference number their
    datatypes in order, so two are the same exactly when their stamps are. *)
 type datatype = {
   stamp : int;
   name : string;
   datatype_arity : int;
+  constructors : declared_constructor array;  (* never written *)
   enum : bool;
 }
 
@@ -203,8 +206,6 @@ let same_tycon a b =
   | Datatype a, Datatype b -> a.stamp = b.stamp
   | Builtin _, Datatype _ | Datatype _, Builtin _ -> false
 
-let compare_datatype a b = Int.compare a.stamp b.stamp
-
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
   | Builtin (List | Ref) -> 1
@@ -232,6 +233,13 @@ let tycon_name = function
   | Datatype datatype -> datatype.name
 
 let nullary_enum datatype = datatype.enum
+
+let constructors datatype = Array.to_list datatype.constructors
+
+let constructor_at datatype index =
+  if index >= 0 && index < Array.length datatype.constructors then
+    Some datatype.constructors.(index)
+  else None
 
 let constructed tycon args =
   if List.compare_length_with args (arity tycon) <> 0 then
@@ -372,14 +380,21 @@ let same_quantified scheme body = { quantified = scheme.quantified; body }
 
 (* Design 4's nullary enum: one or more constructors, none with an
    argument. *)
-let declare_datatype cx ~name ~arity ~constructor_arguments =
+let declare_datatype cx ~name ~arity ~constructors =
   let stamp = cx.next_stamp in
   cx.next_stamp <- stamp + 1;
+  let takes_argument constructor = constructor.has_argument in
   let enum =
-    List.compare_length_with constructor_arguments 1 >= 0
-    && not (List.exists Fun.id constructor_arguments)
+    List.compare_length_with constructors 1 >= 0
+    && not (List.exists takes_argument constructors)
   in
-  { stamp; name; datatype_arity = arity; enum }
+  {
+    stamp;
+    name;
+    datatype_arity = arity;
+    constructors = Array.of_list constructors;
+    enum;
+  }
 
 (* The inference that raised past this point is abandoned with its
    context, so the level needs no restoring on that path. *)

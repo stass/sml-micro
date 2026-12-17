@@ -20,9 +20,12 @@ val nil : t
 (** [::], the constructor that the operator [::] always names. *)
 val cons : t
 
-(** [declared datatype ~index ~name ~has_argument] is the constructor at
-    [index] of a declared [datatype]. *)
-val declared :
-  Types.datatype -> index:int -> name:string -> has_argument:bool -> t
+(** [of_datatype datatype] is every constructor of a declared [datatype],
+    in declaration order (Types.constructors). *)
+val of_datatype : Types.datatype -> t list
+
+(** [sibling constructor index] is the constructor at [index] of the type
+    [constructor] belongs to, if it has one, without listing the others. *)
+val sibling : t -> int -> t option
 
 val equal : t -> t -> bool

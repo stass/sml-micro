@@ -71,20 +71,10 @@ type signature =
   | Complete of head list  (** every head of the type, in order *)
   | Incomplete of pattern  (** a value no head of the column matches *)
 
-module Datatype_map = Map.Make (struct
-  type t = Types.datatype
-
-  let compare = Types.compare_datatype
-end)
-
 module Label_map = Map.Make (String)
 
-(* What the walk of one program keeps: the constructors of each datatype
-   declared so far, in declaration order, and the steps left. *)
-type state = {
-  mutable datatypes : Constructor.t list Datatype_map.t;
-  mutable steps_left : int;
-}
+(* What the walk of one program keeps: the steps left. *)
+type state = { mutable steps_left : int }
 
 (* The check of one match, at [span]. *)
 type cx = { state : state; span : Span.t }
@@ -235,18 +225,6 @@ and record cx ty fields =
 
 (* Signatures *)
 
-let siblings cx (constructor : Constructor.t) =
-  match constructor.tycon with
-  | Builtin Bool -> [ Constructor.bool_false; Constructor.bool_true ]
-  | Builtin List -> [ Constructor.nil; Constructor.cons ]
-  | Builtin (Integer _ | Float _ | Char | String | Ref) ->
-      Internal_error.at cx.span "a constructor of a type without constructors"
-  | Datatype datatype -> (
-      match Datatype_map.find_opt datatype cx.state.datatypes with
-      | Some constructors -> constructors
-      | None ->
-          Internal_error.at cx.span "a constructor of an undeclared datatype")
-
 (* The first index from [expected] up that [heads], constructors sorted by
    index without repeats, do not hold. *)
 let rec first_absent expected = function
@@ -254,11 +232,12 @@ let rec first_absent expected = function
       first_absent (expected + 1) rest
   | [] | (Head_constructor _ | Head_product _ | Head_literal _) :: _ -> expected
 
-let constructor_signature cx constructor heads =
-  let siblings = siblings cx constructor in
-  match List.nth_opt siblings (first_absent 0 heads) with
-  | None ->
-      Complete (List.map (fun sibling -> Head_constructor sibling) siblings)
+(* [heads] are every constructor of the type exactly when none is absent
+   from them; the one missing is built alone, so the cost is that of the
+   heads, which the rows read paid for, whatever the datatype's size. *)
+let constructor_signature constructor heads =
+  match Constructor.sibling constructor (first_absent 0 heads) with
+  | None -> Complete heads
   | Some missing -> Incomplete (wildcard_node (Head_constructor missing))
 
 let character cx ordinal =
@@ -313,7 +292,7 @@ let signature cx heads =
   | [] -> Incomplete Any
   | (Head_product _ as head) :: _ -> Complete [ head ]
   | Head_constructor constructor :: _ ->
-      constructor_signature cx constructor heads
+      constructor_signature constructor heads
   | Head_literal { value; domain } :: _ ->
       literal_signature cx value domain heads
 
@@ -613,11 +592,6 @@ let check_redundancy cx problem rows =
 
 (* The walk *)
 
-let declare state (declaration : Typed_tree.datatype_declaration) =
-  let constructors = List.map fst declaration.constructors in
-  state.datatypes <-
-    Datatype_map.add declaration.datatype constructors state.datatypes
-
 let rec check_exp state (exp : Typed_tree.exp) =
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ -> ()
@@ -656,8 +630,7 @@ and check_dec state (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings -> List.iter (check_val_binding state) bindings
   | Fun { functions; _ } -> List.iter (check_function state) functions
-  | Datatype declarations -> List.iter (declare state) declarations
-  | Abbreviation -> ()
+  | Datatype _ | Abbreviation -> ()
   | Local { hidden; visible } -> List.iter (check_dec state) (hidden @ visible)
 
 (* A [val] pattern must match every value of its definition. *)
@@ -687,7 +660,7 @@ and check_clause_body state (clause : Typed_tree.clause Ast.node) =
   check_exp state clause.desc.clause_body
 
 let program typed =
-  let state = { datatypes = Datatype_map.empty; steps_left = max_steps } in
+  let state = { steps_left = max_steps } in
   match List.iter (check_dec state) typed with
   | () -> Ok ()
   | exception Refused error -> Error error

@@ -44,8 +44,12 @@ type builtin =
   | Ref
 
 (** A datatype a program declares.  Each declaration makes a new one,
-    different from every other, whatever its name. *)
+    different from every other, whatever its name, and it carries its
+    constructors ([constructors]). *)
 type datatype
+
+(** A constructor as its datatype's declaration gives it. *)
+type declared_constructor = { constructor_name : string; has_argument : bool }
 
 (** A named type constructor. *)
 type tycon = Builtin of builtin | Datatype of datatype
@@ -81,10 +85,6 @@ val same_variable : variable -> variable -> bool
 
 val same_tycon : tycon -> tycon -> bool
 
-(** [compare_datatype a b] orders datatypes by declaration, for maps keyed
-    by a datatype. *)
-val compare_datatype : datatype -> datatype -> int
-
 (** [arity tycon] is the number of arguments [tycon] takes. *)
 val arity : tycon -> int
 
@@ -111,6 +111,14 @@ val tuple_position : label -> int option
     takes no argument: design 4's nullary enum, a property of the
     declaration, never of the representation. *)
 val nullary_enum : datatype -> bool
+
+(** [constructors datatype] is every constructor of [datatype], in
+    declaration order. *)
+val constructors : datatype -> declared_constructor list
+
+(** [constructor_at datatype index] is the constructor of [datatype] at
+    [index], from 0, if it has one; in constant time. *)
+val constructor_at : datatype -> int -> declared_constructor option
 
 (** {1 Overloads} *)
 
@@ -161,12 +169,15 @@ val quantified_types : scheme -> t list
     parameters, made once. *)
 val same_quantified : scheme -> t -> scheme
 
-(** [declare_datatype cx ~name ~arity ~constructor_arguments] is a new
-    datatype named [name] (for diagnostics), different from every other,
-    of [arity] parameters whose constructors, in order, take an argument
-    where [constructor_arguments] says so. *)
+(** [declare_datatype cx ~name ~arity ~constructors] is a new datatype
+    named [name] (for diagnostics), different from every other, of [arity]
+    parameters, whose constructors are [constructors], in order. *)
 val declare_datatype :
-  cx -> name:string -> arity:int -> constructor_arguments:bool list -> datatype
+  cx ->
+  name:string ->
+  arity:int ->
+  constructors:declared_constructor list ->
+  datatype
 
 (** [with_inner_level cx f] runs [f] one let-nesting level deeper, for the
     definition of a binding that [close] then closes at the current
