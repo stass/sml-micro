@@ -1,0 +1,17 @@
+item(id: :tlc_liveness_counterexample_crash, title: "TLC can crash while printing a liveness counterexample, failing an exported-trace row", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    On p620 (FreeBSD, TLA+ tools 1.7.4) the gate's row Sched_broken_slot_passed_over_16.cfg
+    failed once: TLC found the expected LiveAppProgress violation over 9,028 distinct states, then
+    threw java.lang.ArrayIndexOutOfBoundsException ("arraycopy: length -104500 is negative")
+    while building the counterexample, so export_trace.rb saw no state and the row failed. The
+    same row passed in make spec-deep on p620 at 386a6b6 and in the Mac gate at 9bd3fb8; the
+    model did not change. The exported-trace rows depend on TLC printing a liveness
+    counterexample, which this release can fail to do. Options: rerun a trace row once when TLC
+    reports an internal exception (run.sh classifies it as a tool fault, never as a pass); move
+    the liveness trace rows to a newer pinned TLA+ release (tracker tla_tools_jar_unpinned);
+    export the loop trace from a safety configuration instead. The runner must never count the
+    crash as the expected violation.
+    """).
+  idea(name: :tlc_release_fixes_liveness_trace, claim: "A newer pinned TLA+ tools release prints this counterexample reliably; 20 runs of the row on p620 with each release settle it", verdict: :untested, evidence: "").
+}
