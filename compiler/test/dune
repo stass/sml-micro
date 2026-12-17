@@ -124,3 +124,19 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+(test
+ (name test_match_compile)
+ (modules test_match_compile)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))

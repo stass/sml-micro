@@ -18,6 +18,19 @@
           in (y.8)
       in (a.3)
     v}
+    After match compilation the same match is a decision: its tree, a
+    case that jumps on one line, then its join points, numbered as the
+    jumps name them, a payload leaf the tree does not read written [_]:
+    {v
+      let a.3 : u32 = decide
+        switch s.2
+          | Circle (field.9) => jump 0 (field.9)
+          | Square (field.10, field.11) => jump 1 (field.10, field.11)
+        join 0 (r.4 : u32) =
+          ...
+        join 1 (w.6 : u32, h.7 : u32) =
+          ...
+    v}
     A name is its source name and its number; an integer constant carries
     its type ([5:u32]), a character is written as in SML ([#"a"]). *)
 

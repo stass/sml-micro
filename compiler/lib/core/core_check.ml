@@ -7,8 +7,10 @@
    Scope is a map passed down the walk, from a variable's number to the
    variable defined with it: a function starts with its parameters, a
    binding adds what it defines for the rest of its block, after its own
-   computation is checked, and a rule adds what its patterns bind for its
-   body only, so a variable never leaves its block or its function.  A use
+   computation is checked, a rule adds what its patterns bind for its body
+   only, a join point its parameters for its block only, and a case of a
+   switch the payload leaves it reads for its subtree only, so a variable
+   never leaves its block or its function.  A use
    must be the very variable in scope (Core_name.same_var), and a datatype
    leaf, a callee or a constructor the very instance or function declared,
    so a number that two supplies both made cannot stand for another
@@ -50,6 +52,7 @@ type invariant =
   | Operation_type
   | Exact_leaves
   | Constant_range
+  | Total_switch
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
@@ -65,6 +68,7 @@ let invariant_name = function
   | Operation_type -> "operation type"
   | Exact_leaves -> "exact leaves"
   | Constant_range -> "constant range"
+  | Total_switch -> "total switch"
 
 let fail invariant span what = raise (Violation { invariant; span; what })
 
@@ -222,6 +226,51 @@ let operation_result cx span (operation : Infix.operation)
   | Ordering _, (Bool | Datatype _) ->
       undefined ()
 
+(* Decisions *)
+
+let join_point span joins index =
+  let found = if index < 0 then None else List.nth_opt joins index in
+  match found with
+  | Some (join : Core_ir.join) -> join
+  | None ->
+      fail Declared span
+        (Printf.sprintf "a jump to join point %d, which the decision lacks"
+           index)
+
+(* [case_key case] is the value a case names as text: the constructor's
+   index, or the scalar constant written in decimal or by name.  Two
+   cases of one switch, whose types the walk has checked to be the
+   subject's, name one value exactly when their keys are equal. *)
+let case_key (case : Core_ir.case) =
+  match case with
+  | Constructor_case { constructor; _ }
+  | Value_case { value = Constructed { constructor; _ }; _ } ->
+      Int.to_string constructor.index
+  | Value_case { value = Integer { value; _ }; _ } -> Exact.to_string value
+  | Value_case { value = Bool b; _ } -> Bool.to_string b
+  | Value_case { value = Char c; _ } -> Source_text.escaped_character c
+
+(* [value_count cx span subject] is how many values a switch without a
+   default must name: every constructor or both booleans.  An integer or
+   a character switch always has a default, so it has no such count. *)
+let value_count cx span (subject : Core_type.leaf) =
+  match subject with
+  | Bool -> Some 2
+  | Datatype datatype ->
+      Some (List.length (declaration cx span datatype).constructors)
+  | Integer _ | Char -> None
+
+let check_total cx span ~subject cases default =
+  let keys = List.sort_uniq String.compare (List.map case_key cases) in
+  if List.compare_length_with keys (List.length cases) <> 0 then
+    fail Total_switch span "the switch names a value twice";
+  match (default, value_count cx span subject) with
+  | Some _, _ -> ()
+  | None, Some count when List.compare_length_with keys count = 0 -> ()
+  | None, (Some _ | None) ->
+      fail Total_switch span
+        "the switch has no default and its cases do not name every value"
+
 (* The walk.  [result_types] is the types of the leaves a computation or a
    block must give. *)
 
@@ -258,6 +307,59 @@ and check_computation cx scope span ~result_types
   | Match { subjects; rules } ->
       let subjects = List.map (operand_type cx scope span) subjects in
       List.iter (check_rule cx scope span ~subjects ~result_types) rules
+  | Decide { joins; tree } ->
+      List.iter (check_join cx scope span ~result_types) joins;
+      check_tree cx scope span ~joins tree
+
+(* A join point sees the enclosing block's scope and its parameters,
+   nothing the tree defines. *)
+and check_join cx scope span ~result_types (join : Core_ir.join) =
+  List.iter (define cx) join.join_parameters;
+  check_block cx
+    (add_scope scope join.join_parameters)
+    span ~result_types join.join_body
+
+and check_tree cx scope span ~joins (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join; arguments } ->
+      let parameters = (join_point span joins join).join_parameters in
+      check_operands cx scope span ~what:"the jump's arguments"
+        (List.map Core_name.var_type parameters)
+        arguments
+  | Switch { subject; cases; default } ->
+      let subject = operand_type cx scope span subject in
+      List.iter (check_case cx scope span ~joins ~subject) cases;
+      check_total cx span ~subject cases default;
+      Option.iter (check_tree cx scope span ~joins) default
+
+and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
+  match case with
+  | Value_case { value; tree } ->
+      (match subject with
+      | Integer _ | Bool | Char -> ()
+      | Datatype _ ->
+          fail Operand_type span "a constant case on a datatype leaf");
+      expect_type span ~what:"the case" ~expected:subject
+        (constant_type cx span value);
+      check_tree cx scope span ~joins tree
+  | Constructor_case { constructor; fields; tree } ->
+      expect_type span ~what:"the case" ~expected:subject
+        (Datatype constructor.datatype);
+      let payload_types = constructor_payload cx span constructor in
+      expect_count span ~what:"the case's fields"
+        ~expected:(List.length payload_types)
+        (List.length fields);
+      let read = List.filter_map Fun.id fields in
+      List.iter2 (check_field span) payload_types fields;
+      List.iter (define cx) read;
+      check_tree cx (add_scope scope read) span ~joins tree
+
+and check_field span expected (field : Core_name.var option) =
+  Option.iter
+    (fun var ->
+      expect_type span ~what:(Core_name.var_text var) ~expected
+        (Core_name.var_type var))
+    field
 
 and check_rule cx scope span ~subjects ~result_types (rule : Core_ir.rule) =
   expect_count span ~what:"the rule's patterns"

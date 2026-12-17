@@ -1,0 +1,814 @@
+(* Tests of match compilation (Match_compile, design 8, "Match
+   compilation"): the decisions of small programs, one for each kind of
+   pattern, listed exactly as Core_print writes them and accepted by
+   Core_check, each worked out by hand; the column heuristic and its off
+   switch; the refusal over the work limit; a forbidden sample for each
+   rule Core_check gives decisions; and, over the programs of the
+   generator of M3.8, with the heuristic on and off: every program
+   compiles to one Core_check accepts, the same each time, with no match
+   left, no rule body copied, no column tested twice on a path, no
+   payload leaf read that its subtree does not use, and a tree that
+   selects for every sampled subject value the rule first-match
+   selection on the source patterns selects, with the same leaves bound.
+   Design 8 names no oracle of rule selection over the core IR, so the
+   first-match selection and the tree's run are small functions here. *)
+
+let parse_exn text =
+  match Parse.program text with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+let checked_exn text =
+  let closed =
+    match Infer.program ~basis:[] (parse_exn text) with
+    | Ok closed -> closed
+    | Error error -> Alcotest.fail (Type_error.describe error)
+  in
+  match Match_check.program closed.typed with
+  | Ok () -> closed
+  | Error error -> Alcotest.fail (Match_check.describe error)
+
+let refused (failure : Core_check.failure) program =
+  Printf.sprintf "Core_check refuses (%s: %s):\n%s"
+    (Core_check.invariant_name failure.invariant)
+    failure.what (Core_print.program program)
+
+(* The lowered program of a typed one, validated, with its supply. *)
+let lowered (closed : Infer.closed) =
+  let outcome = Eval.program closed.typed in
+  let names = Core_name.supply () in
+  let mono =
+    match Mono.entry closed { qualifiers = []; name = "main" } with
+    | Error error -> Error (Mono.describe_entry_error error)
+    | Ok entry -> (
+        match Mono.program names closed.typed [ entry ] with
+        | Error error -> Error ("monomorphization: " ^ Mono.describe_error error)
+        | Ok mono -> Ok mono)
+  in
+  match mono with
+  | Error message -> Error message
+  | Ok mono -> (
+      match Lower.program names mono outcome.bindings with
+      | Error error -> Error ("lowering: " ^ Lower.describe_error error)
+      | Ok program -> (
+          match Core_check.check program with
+          | Ok checked -> Ok (names, checked)
+          | Error failure -> Error (refused failure program)))
+
+(* [compiled choice typed] is the lowered program and the program match
+   compilation makes of it, which Core_check accepts. *)
+let compiled choice closed =
+  match lowered closed with
+  | Error message -> Error message
+  | Ok (names, checked) -> (
+      match Match_compile.program names choice checked with
+      | Error error -> Error (Match_compile.describe_error error)
+      | Ok program -> (
+          match Core_check.check program with
+          | Ok _ -> Ok (Core_check.program checked, program)
+          | Error failure -> Error (refused failure program)))
+
+let compiled_exn ?(choice = Match_compile.Heuristic) text =
+  match compiled choice (checked_exn text) with
+  | Ok pair -> pair
+  | Error message -> Alcotest.fail message
+
+(* [with_main call text] is [text] with the app's entry after it. *)
+let with_main call text = text ^ "fun main () = " ^ call ^ "\n"
+
+let check_listing ?choice ~call text expected =
+  let _, program = compiled_exn ?choice (with_main call text) in
+  Alcotest.(check string)
+    "listing"
+    (String.concat "\n" expected ^ "\n")
+    (Core_print.program program)
+
+(* Listings *)
+
+let scalar () =
+  check_listing ~call:"f 0"
+    "fun f (n : int) = case n of 0 => 10 | 1 => 20 | _ => 30\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (0:int)";
+      "  in (t.2)";
+      "fun f.1 (n.3 : int) : (int) =";
+      "  let t.4 : int = decide";
+      "    switch n.3";
+      "      | 0:int => jump 0 ()";
+      "      | 1:int => jump 1 ()";
+      "      | _ => jump 2 ()";
+      "    join 0 () =";
+      "      in (10:int)";
+      "    join 1 () =";
+      "      in (20:int)";
+      "    join 2 () =";
+      "      in (30:int)";
+      "  in (t.4)";
+    ]
+
+let enumeration () =
+  check_listing ~call:"f Red"
+    "datatype color = Red | Green | Blue\n\
+     fun f c = case c of Blue => 3 | Red => 1 | Green => 2\n"
+    [
+      "datatype color.0 =";
+      "  | Red";
+      "  | Green";
+      "  | Blue";
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (Red)";
+      "  in (t.2)";
+      "fun f.1 (c.3 : color.0) : (int) =";
+      "  let t.4 : int = decide";
+      "    switch c.3";
+      "      | Red => jump 1 ()";
+      "      | Green => jump 2 ()";
+      "      | Blue => jump 0 ()";
+      "    join 0 () =";
+      "      in (3:int)";
+      "    join 1 () =";
+      "      in (1:int)";
+      "    join 2 () =";
+      "      in (2:int)";
+      "  in (t.4)";
+    ]
+
+let tuple () =
+  check_listing ~call:"f (true, true)"
+    "fun f (a : bool, b : bool) =\n\
+    \  case (a, b) of (true, true) => 1 | (false, _) => 2 | (_, false) => 3\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (true, true)";
+      "  in (t.2)";
+      "fun f.1 (a.3 : bool, b.4 : bool) : (int) =";
+      "  let t.5 : int = decide";
+      "    switch a.3";
+      "      | false => jump 1 ()";
+      "      | true =>";
+      "        switch b.4";
+      "          | false => jump 2 ()";
+      "          | true => jump 0 ()";
+      "    join 0 () =";
+      "      in (1:int)";
+      "    join 1 () =";
+      "      in (2:int)";
+      "    join 2 () =";
+      "      in (3:int)";
+      "  in (t.5)";
+    ]
+
+let nested () =
+  check_listing ~call:"f Empty"
+    "datatype shape = Circle of int | Square of int * int | Empty\n\
+     fun f s = case s of Circle 0 => 0 | Square (w, 1) => w \
+     | Square (_, h) => h | Circle r => r | Empty => 5\n"
+    [
+      "datatype shape.0 =";
+      "  | Circle of int";
+      "  | Square of int, int";
+      "  | Empty";
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (Empty)";
+      "  in (t.2)";
+      "fun f.1 (s.3 : shape.0) : (int) =";
+      "  let t.7 : int = decide";
+      "    switch s.3";
+      "      | Circle (field.8) =>";
+      "        switch field.8";
+      "          | 0:int => jump 0 ()";
+      "          | _ => jump 3 (field.8)";
+      "      | Square (field.9, field.10) =>";
+      "        switch field.10";
+      "          | 1:int => jump 1 (field.9)";
+      "          | _ => jump 2 (field.10)";
+      "      | Empty => jump 4 ()";
+      "    join 0 () =";
+      "      in (0:int)";
+      "    join 1 (w.4 : int) =";
+      "      in (w.4)";
+      "    join 2 (h.5 : int) =";
+      "      in (h.5)";
+      "    join 3 (r.6 : int) =";
+      "      in (r.6)";
+      "    join 4 () =";
+      "      in (5:int)";
+      "  in (t.7)";
+    ]
+
+let literal () =
+  check_listing ~call:"f #\"a\""
+    "fun f (c : char) = case c of #\"b\" => 2 | #\"a\" => 1 | _ => 3\n"
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (#\"a\")";
+      "  in (t.2)";
+      "fun f.1 (c.3 : char) : (int) =";
+      "  let t.4 : int = decide";
+      "    switch c.3";
+      "      | #\"a\" => jump 1 ()";
+      "      | #\"b\" => jump 0 ()";
+      "      | _ => jump 2 ()";
+      "    join 0 () =";
+      "      in (2:int)";
+      "    join 1 () =";
+      "      in (1:int)";
+      "    join 2 () =";
+      "      in (3:int)";
+      "  in (t.4)";
+    ]
+
+(* The first rule tests both columns; the second column is tested by all
+   three rules, so the heuristic switches on it first. *)
+let heuristic_text =
+  "fun f (a : bool, b : bool) =\n\
+  \  case (a, b) of (true, true) => 1 | (_, true) => 2 | (_, false) => 3\n"
+
+let heuristic () =
+  check_listing ~call:"f (true, true)" heuristic_text
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (true, true)";
+      "  in (t.2)";
+      "fun f.1 (a.3 : bool, b.4 : bool) : (int) =";
+      "  let t.5 : int = decide";
+      "    switch b.4";
+      "      | false => jump 2 ()";
+      "      | true =>";
+      "        switch a.3";
+      "          | true => jump 0 ()";
+      "          | _ => jump 1 ()";
+      "    join 0 () =";
+      "      in (1:int)";
+      "    join 1 () =";
+      "      in (2:int)";
+      "    join 2 () =";
+      "      in (3:int)";
+      "  in (t.5)";
+    ]
+
+let leftmost () =
+  check_listing ~choice:Match_compile.Leftmost ~call:"f (true, true)" heuristic_text
+    [
+      "fun main.0 () : (int) =";
+      "  let t.2 : int = call f.1 (true, true)";
+      "  in (t.2)";
+      "fun f.1 (a.3 : bool, b.4 : bool) : (int) =";
+      "  let t.5 : int = decide";
+      "    switch a.3";
+      "      | true =>";
+      "        switch b.4";
+      "          | false => jump 2 ()";
+      "          | true => jump 0 ()";
+      "      | _ =>";
+      "        switch b.4";
+      "          | false => jump 2 ()";
+      "          | true => jump 1 ()";
+      "    join 0 () =";
+      "      in (1:int)";
+      "    join 1 () =";
+      "      in (2:int)";
+      "    join 2 () =";
+      "      in (3:int)";
+      "  in (t.5)";
+    ]
+
+(* A match over every value of an 8-bit type: no row reaches the default,
+   so the switch's last case becomes it. *)
+let every_value ~ty ~literal ~call () =
+  let rules = List.init 256 (fun i -> Printf.sprintf "%s => %d" (literal i) i) in
+  let text =
+    Printf.sprintf "fun f (x : %s) = case x of %s\n" ty (String.concat " | " rules)
+  in
+  let _, program = compiled_exn (with_main call text) in
+  let decisions =
+    List.concat_map
+      (fun (func : Core_ir.func) ->
+        List.filter_map
+          (fun (binding : Core_ir.binding) ->
+            match binding.computation with
+            | Decide { tree; _ } -> Some tree
+            | Match _ | Operation _ | Call _ | Construct _ -> None)
+          func.body.bindings)
+      program.functions
+  in
+  match decisions with
+  | [ Switch { cases; default = Some (Jump { join = 255; _ }); _ } ] ->
+      Alcotest.(check int) "cases" 255 (List.length cases)
+  | [] | (Jump _ | Switch _) :: _ -> Alcotest.fail "the default is not the last value's rule"
+
+let every_u8 = every_value ~ty:"u8" ~literal:(Printf.sprintf "%d") ~call:"f 0"
+
+let every_char =
+  every_value ~ty:"char"
+    ~literal:(fun i -> Printf.sprintf "#\"\\%03d\"" i)
+    ~call:"f #\"a\""
+
+(* The work limit.  Rule [i] of [pairs n] tests its own pair of the
+   subject's [2 n] booleans, so every rule's subtree is copied under both
+   branches of the rule before it, and the tree doubles with each rule. *)
+let pairs n =
+  let column i = Printf.sprintf "x%d" i in
+  let rule i =
+    List.init (2 * n) (fun c -> if c / 2 = i then "true" else "_")
+    |> String.concat ", "
+    |> Printf.sprintf "(%s) => %d" |> fun f -> f i
+  in
+  Printf.sprintf "fun f (%s) = case (%s) of %s | _ => %d\n"
+    (String.concat ", "
+       (List.init (2 * n) (fun c -> column c ^ " : bool")))
+    (String.concat ", " (List.init (2 * n) column))
+    (String.concat " | " (List.init n rule))
+    n
+
+let work_limit () =
+  let call n = Printf.sprintf "f (%s)" (String.concat ", " (List.init (2 * n) (fun _ -> "true"))) in
+  ignore (compiled_exn (with_main (call 6) (pairs 6)));
+  match compiled Match_compile.Heuristic (checked_exn (with_main (call 12) (pairs 12))) with
+  | Error message ->
+      let prefix =
+        Printf.sprintf "the match takes more than %d cells"
+          Match_compile.max_work
+      in
+      Alcotest.(check bool) message true (String.starts_with ~prefix message)
+  | Ok _ -> Alcotest.fail "a tree over the work limit was compiled"
+
+(* Values, first-match selection and the tree's run *)
+
+let rec equal_constant (a : Core_ir.constant) (b : Core_ir.constant) =
+  match (a, b) with
+  | Integer a, Integer b -> Exact.equal a.value b.value
+  | Bool a, Bool b -> Bool.equal a b
+  | Char a, Char b -> Source_text.compare_character a b = 0
+  | Constructed a, Constructed b ->
+      Int.equal a.constructor.index b.constructor.index
+      && List.equal equal_constant a.payload b.payload
+  | (Integer _ | Bool _ | Char _ | Constructed _), _ -> false
+
+(* [matches bound pattern value] is [bound] with what [pattern] binds,
+   if [value] matches it. *)
+let rec matches bound (pattern : Core_ir.pattern) (value : Core_ir.constant) =
+  match (pattern, value) with
+  | Pat_wildcard, _ -> Some bound
+  | Pat_bind { var; pattern }, _ -> matches ((var, value) :: bound) pattern value
+  | Pat_constant constant, _ ->
+      if equal_constant constant value then Some bound else None
+  | Pat_constructor { constructor; payload }, Constructed built
+    when Int.equal constructor.index built.constructor.index ->
+      matches_all bound payload built.payload
+  | Pat_constructor _, (Integer _ | Bool _ | Char _ | Constructed _) -> None
+
+and matches_all bound patterns values =
+  List.fold_left2
+    (fun bound pattern value ->
+      Option.bind bound (fun bound -> matches bound pattern value))
+    (Some bound) patterns values
+
+(* [first_match rules values] is the index of the first rule [values]
+   match, and the values of its variables in the order they are written. *)
+let first_match (rules : Core_ir.rule list) values =
+  List.find_mapi
+    (fun index (rule : Core_ir.rule) ->
+      matches_all [] rule.patterns values
+      |> Option.map (fun bound -> (index, List.rev_map snd bound)))
+    rules
+
+let lookup env var =
+  match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
+  | Some (_, value) -> value
+  | None -> Alcotest.fail ("unbound " ^ Core_name.var_text var)
+
+let value env (operand : Core_ir.operand) =
+  match operand with Var var -> lookup env var | Constant c -> c
+
+(* [run env tree] is the join point the tree jumps to and the values it
+   passes. *)
+let rec run env (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join; arguments } -> (join, List.map (value env) arguments)
+  | Switch { subject; cases; default } -> (
+      let subject = value env subject in
+      match (List.find_map (selects env subject) cases, default) with
+      | Some (env, tree), _ -> run env tree
+      | None, Some tree -> run env tree
+      | None, None -> Alcotest.fail "no case of a total switch selected")
+
+and selects env subject (case : Core_ir.case) =
+  match (case, subject) with
+  | Value_case { value; tree }, _ when equal_constant value subject ->
+      Some (env, tree)
+  | Constructor_case { constructor; fields; tree }, Constructed built
+    when Int.equal constructor.index built.constructor.index ->
+      let read env field value =
+        match field with Some var -> (var, value) :: env | None -> env
+      in
+      Some (List.fold_left2 read env fields built.payload, tree)
+  | ( (Value_case _ | Constructor_case _),
+      (Integer _ | Bool _ | Char _ | Constructed _) ) ->
+      None
+
+(* Sample subject values: for each leaf type, 0 and the scalars the match
+   names with their successors, both booleans, and the constructors of a
+   datatype over sampled payloads two levels deep. *)
+let rec scalars acc (pattern : Core_ir.pattern) =
+  match pattern with
+  | Pat_wildcard -> acc
+  | Pat_bind { pattern; _ } -> scalars acc pattern
+  | Pat_constructor { payload; _ } -> List.fold_left scalars acc payload
+  | Pat_constant constant -> constant_scalars acc constant
+
+and constant_scalars acc (constant : Core_ir.constant) =
+  match constant with
+  | Constructed { payload; _ } -> List.fold_left constant_scalars acc payload
+  | Integer { integer; value } ->
+      let next = Exact.add value (Exact.of_int 1) in
+      let more : Core_ir.constant list =
+        if Integer_arithmetic.fits integer next then
+          [ constant; Integer { integer; value = next } ]
+        else [ constant ]
+      in
+      more @ acc
+  | Bool _ | Char _ -> constant :: acc
+
+let take n list = List.filteri (fun i _ -> i < n) list
+
+let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
+    : Core_ir.constant list =
+  match leaf with
+  | Bool -> [ Bool false; Bool true ]
+  | Integer integer ->
+      Integer { integer; value = Exact.of_int 0 }
+      :: List.filter
+           (fun (named : Core_ir.constant) ->
+             match named with
+             | Integer i -> i.integer = integer
+             | Bool _ | Char _ | Constructed _ -> false)
+           named
+  | Char ->
+      Char (Source_text.character '\000')
+      :: List.filter
+           (fun (named : Core_ir.constant) ->
+             match named with
+             | Char _ -> true
+             | Integer _ | Bool _ | Constructed _ -> false)
+           named
+  | Datatype datatype ->
+      let declaration =
+        List.find
+          (fun (d : Core_ir.datatype_declaration) ->
+            Core_type.same_datatype d.declared datatype)
+          program.datatypes
+      in
+      List.concat
+        (List.mapi
+           (fun index (c : Core_ir.constructor_declaration) ->
+             if depth = 0 && c.payload_types <> [] then []
+             else
+               payloads program named (depth - 1) c.payload_types
+               |> take 6
+               |> List.map (fun payload : Core_ir.constant ->
+                      Constructed
+                        { constructor = { datatype; index }; payload }))
+           declaration.constructors)
+
+and payloads program named depth leaves =
+  List.fold_right
+    (fun leaf rest ->
+      let values = samples program named depth leaf in
+      List.concat_map (fun v -> List.map (fun r -> v :: r) rest) values
+      |> take 36)
+    leaves [ [] ]
+
+(* [differs program subjects rules decision] is a sampled subject value
+   for which the decision's tree and first-match selection disagree. *)
+let differs program subjects (rules : Core_ir.rule list) tree =
+  let named =
+    List.fold_left
+      (fun acc (rule : Core_ir.rule) -> List.fold_left scalars acc rule.patterns)
+      [] rules
+  in
+  let candidates =
+    List.map
+      (fun subject ->
+        Array.of_list
+          (match (subject : Core_ir.operand) with
+          | Constant c -> [ c ]
+          | Var var -> samples program named 2 (Core_name.var_type var)))
+      subjects
+  in
+  let random = Random.State.make [| List.length rules |] in
+  (* A variable named as two subjects has one value. *)
+  let draw (env, values) (subject : Core_ir.operand) candidates =
+    let fresh () = candidates.(Random.State.int random (Array.length candidates)) in
+    match subject with
+    | Constant c -> (env, c :: values)
+    | Var var -> (
+        match List.find_opt (fun (v, _) -> Core_name.same_var v var) env with
+        | Some (_, value) -> (env, value :: values)
+        | None ->
+            let value = fresh () in
+            ((var, value) :: env, value :: values))
+  in
+  let attempt _ =
+    let env, values = List.fold_left2 draw ([], []) subjects candidates in
+    let values = List.rev values in
+    let join, passed = run env tree in
+    match first_match rules values with
+    | Some (rule, bound)
+      when Int.equal rule join && List.equal equal_constant bound passed ->
+        false
+    | Some _ | None -> true
+  in
+  List.exists attempt (List.init 200 Fun.id)
+
+(* The counting tests of one decision: no path tests a variable twice
+   unless the match names it as two subjects; a case reads only payload
+   leaves its subtree uses; the tree jumps to every join point. *)
+let rec tested_twice path (tree : Core_ir.tree) =
+  match tree with
+  | Jump _ -> false
+  | Switch { subject; cases; default } ->
+      let path, again =
+        match subject with
+        | Var var -> (var :: path, List.exists (Core_name.same_var var) path)
+        | Constant _ -> (path, false)
+      in
+      again
+      || List.exists (fun case -> tested_twice path (case_tree case)) cases
+      || Option.fold ~none:false ~some:(tested_twice path) default
+
+and case_tree (case : Core_ir.case) =
+  match case with Value_case { tree; _ } | Constructor_case { tree; _ } -> tree
+
+let rec uses var (tree : Core_ir.tree) =
+  let is_var = function
+    | Core_ir.Var used -> Core_name.same_var used var
+    | Constant _ -> false
+  in
+  match tree with
+  | Jump { arguments; _ } -> List.exists is_var arguments
+  | Switch { subject; cases; default } ->
+      is_var subject
+      || List.exists (fun case -> uses var (case_tree case)) cases
+      || Option.fold ~none:false ~some:(uses var) default
+
+let rec reads_unused (tree : Core_ir.tree) =
+  let case_reads_unused (case : Core_ir.case) =
+    match case with
+    | Value_case { tree; _ } -> reads_unused tree
+    | Constructor_case { fields; tree; _ } ->
+        List.exists
+          (function Some var -> not (uses var tree) | None -> false)
+          fields
+        || reads_unused tree
+  in
+  match tree with
+  | Jump _ -> false
+  | Switch { cases; default; _ } ->
+      List.exists case_reads_unused cases
+      || Option.fold ~none:false ~some:reads_unused default
+
+let rec jumps acc (tree : Core_ir.tree) =
+  match tree with
+  | Jump { join; _ } -> join :: acc
+  | Switch { cases; default; _ } ->
+      let acc =
+        List.fold_left (fun acc case -> jumps acc (case_tree case)) acc cases
+      in
+      Option.fold ~none:acc ~some:(jumps acc) default
+
+let aliased subjects =
+  let vars =
+    List.filter_map
+      (function Core_ir.Var var -> Some var | Constant _ -> None)
+      subjects
+  in
+  List.length (List.sort_uniq Core_name.compare_var vars) < List.length vars
+
+(* [compare_programs source compiled] walks the program before and after
+   match compilation side by side and answers the first problem: a match
+   left, a binding added or lost, or a decision that fails a check
+   above. *)
+let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
+  let problem = ref None in
+  let report text = if Option.is_none !problem then problem := Some text in
+  let rec block (a : Core_ir.block) (b : Core_ir.block) =
+    if List.compare_lengths a.bindings b.bindings <> 0 then
+      report "a block's bindings changed"
+    else List.iter2 binding a.bindings b.bindings
+  and binding (a : Core_ir.binding) (b : Core_ir.binding) =
+    match (a.computation, b.computation) with
+    | Match { subjects; rules }, Decide { joins; tree } ->
+        decision subjects rules joins tree
+    | _, Match _ -> report "a match is left"
+    | Match _, (Operation _ | Call _ | Construct _) ->
+        report "a match became another computation"
+    | (Operation _ | Call _ | Construct _ | Decide _), _ -> ()
+  and decision subjects rules joins tree =
+    if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
+    else (
+      List.iter2
+        (fun (rule : Core_ir.rule) (join : Core_ir.join) ->
+          block rule.body join.join_body)
+        rules joins;
+      if (not (aliased subjects)) && tested_twice [] tree then
+        report "a path tests a variable twice";
+      if reads_unused tree then report "a case reads a leaf it does not use";
+      if List.length (List.sort_uniq Int.compare (jumps [] tree))
+         <> List.length joins
+      then report "a join point no jump reaches";
+      if differs source subjects rules tree then
+        report "the tree selects another rule than first match")
+  in
+  List.iter2
+    (fun (a : Core_ir.func) (b : Core_ir.func) -> block a.body b.body)
+    source.functions compiled.functions;
+  !problem
+
+let generated_typed (generated : Program_gen.t) =
+  match Infer.program ~basis:[] generated.program with
+  | Error error -> QCheck2.Test.fail_report (Type_error.describe error)
+  | Ok closed -> (
+      match Match_check.program closed.typed with
+      | Ok () -> closed
+      | Error error -> QCheck2.Test.fail_report (Match_check.describe error))
+
+let decisions_made = ref 0
+
+let rec count_decisions (block : Core_ir.block) =
+  List.fold_left
+    (fun sum (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Decide { joins; _ } ->
+          List.fold_left
+            (fun sum (join : Core_ir.join) -> sum + count_decisions join.join_body)
+            (sum + 1) joins
+      | Match _ | Operation _ | Call _ | Construct _ -> sum)
+    0 block.bindings
+
+let compiles_and_selects choice generated =
+  let typed = generated_typed generated in
+  match (Eval.program typed.Infer.typed).stopped with
+  | Some _ -> true
+  | None when Result.is_error (lowered typed) ->
+      (* a refusal of lowering, which test_lower covers *)
+      true
+  | None -> (
+      let once () =
+        match compiled choice typed with
+        | Error message -> QCheck2.Test.fail_report message
+        | Ok pair -> pair
+      in
+      let source, program = once () in
+      let _, again = once () in
+      List.iter
+        (fun (func : Core_ir.func) ->
+          decisions_made := !decisions_made + count_decisions func.body)
+        program.functions;
+      if Core_print.program program <> Core_print.program again then
+        QCheck2.Test.fail_report "two compilations differ"
+      else
+        match compare_programs source program with
+        | None -> true
+        | Some problem ->
+            QCheck2.Test.fail_reportf "%s:\n%s" problem
+              (Core_print.program program))
+
+let generated name choice =
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| 44 |])
+    (QCheck2.Test.make ~name ~count:2_000
+       ~print:(fun (generated : Program_gen.t) ->
+         Pretty.program generated.program)
+       Program_gen.program
+       (compiles_and_selects choice))
+
+(* Forbidden samples: one compiled program, each changed to break one
+   rule Core_check gives decisions, refused with that rule. *)
+
+let sample_text =
+  "datatype shape = Circle of int | Square of int * int | Empty\n\
+   fun f (s, n : int) = case (s, n) of (Circle r, 0) => r \
+   | (Square (w, _), _) => w | (_, m) => m\n"
+
+let map_first_decision change (program : Core_ir.program) =
+  let changed = ref false in
+  let binding (binding : Core_ir.binding) =
+    match binding.computation with
+    | Decide { joins; tree } when not !changed ->
+        changed := true;
+        let joins, tree = change joins tree in
+        { binding with computation = Decide { joins; tree } }
+    | Decide _ | Match _ | Operation _ | Call _ | Construct _ -> binding
+  in
+  let func (func : Core_ir.func) =
+    {
+      func with
+      body = { func.body with bindings = List.map binding func.body.bindings };
+    }
+  in
+  { program with functions = List.map func program.functions }
+
+let refused_by expected change =
+  let _, program = compiled_exn (with_main "f (Empty, 0)" sample_text) in
+  match Core_check.check (map_first_decision change program) with
+  | Ok _ -> Alcotest.fail "a broken decision was accepted"
+  | Error failure ->
+      Alcotest.(check string)
+        "invariant"
+        (Core_check.invariant_name expected)
+        (Core_check.invariant_name failure.invariant)
+
+let first_switch change (tree : Core_ir.tree) : Core_ir.tree =
+  match tree with
+  | Switch { subject; cases; default } -> change subject cases default
+  | Jump _ -> tree
+
+let no_default () =
+  refused_by Total_switch (fun joins tree ->
+      ( joins,
+        first_switch
+          (fun subject cases _ -> Switch { subject; cases; default = None })
+          tree ))
+
+let repeated_case () =
+  refused_by Total_switch (fun joins tree ->
+      ( joins,
+        first_switch
+          (fun subject cases default ->
+            (* The first constructor again, reading nothing, to the
+               default's tree, so only the repetition is wrong. *)
+            match (cases, default) with
+            | Constructor_case c :: _, Some tree ->
+                let fields = List.map (fun _ -> None) c.fields in
+                let again = Core_ir.Constructor_case { c with fields; tree } in
+                Switch { subject; cases = cases @ [ again ]; default }
+            | (Constructor_case _ | Value_case _) :: _, _ | [], _ ->
+                Alcotest.fail "the sample's switch is not on a datatype")
+          tree ))
+
+let missing_join () =
+  refused_by Declared (fun joins _ ->
+      (joins, Jump { join = List.length joins; arguments = [] }))
+
+let jump_arguments () =
+  refused_by Exact_leaves (fun joins _ -> (joins, Jump { join = 2; arguments = [] }))
+
+(* A join point's block uses a payload variable the tree read. *)
+let field_out_of_scope () =
+  refused_by Scope (fun joins tree ->
+      let field =
+        first_switch
+          (fun _ cases _ ->
+            match cases with
+            | Constructor_case { fields = Some var :: _; _ } :: _ ->
+                Jump { join = 0; arguments = [ Var var ] }
+            | (Constructor_case _ | Value_case _) :: _ | [] -> tree)
+          tree
+      in
+      match (field, joins) with
+      | Jump { arguments; _ }, (join : Core_ir.join) :: rest ->
+          ( { join with join_body = { join.join_body with result = arguments } }
+            :: rest,
+            tree )
+      | (Jump _ | Switch _), _ ->
+          Alcotest.fail "the sample's first case reads no field")
+
+let () =
+  Alcotest.run "match_compile"
+    [
+      ( "listings",
+        [
+          Alcotest.test_case "scalar" `Quick scalar;
+          Alcotest.test_case "enumeration" `Quick enumeration;
+          Alcotest.test_case "tuple" `Quick tuple;
+          Alcotest.test_case "nested" `Quick nested;
+          Alcotest.test_case "literal" `Quick literal;
+          Alcotest.test_case "heuristic" `Quick heuristic;
+          Alcotest.test_case "leftmost" `Quick leftmost;
+          Alcotest.test_case "every u8" `Quick every_u8;
+          Alcotest.test_case "every char" `Quick every_char;
+        ] );
+      ("refusals", [ Alcotest.test_case "work limit" `Quick work_limit ]);
+      ( "checker",
+        [
+          Alcotest.test_case "no default" `Quick no_default;
+          Alcotest.test_case "repeated case" `Quick repeated_case;
+          Alcotest.test_case "missing join point" `Quick missing_join;
+          Alcotest.test_case "jump arguments" `Quick jump_arguments;
+          Alcotest.test_case "field out of scope" `Quick field_out_of_scope;
+        ] );
+      ( "generated",
+        [
+          generated "generated programs, heuristic" Match_compile.Heuristic;
+          generated "generated programs, leftmost" Match_compile.Leftmost;
+          (* The property proves little if few programs hold decisions. *)
+          Alcotest.test_case "generated programs hold decisions" `Quick
+            (fun () ->
+              Alcotest.(check bool)
+                (Printf.sprintf "%d decisions" !decisions_made)
+                true
+                (!decisions_made >= 2_000));
+        ] );
+    ]

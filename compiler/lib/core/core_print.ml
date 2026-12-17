@@ -87,6 +87,9 @@ let operation_name (operation : Infix.operation) =
   | Ordering Less_or_equal -> "le"
   | Ordering Greater_or_equal -> "ge"
 
+let jump_text cx join arguments =
+  Printf.sprintf "jump %d %s" join (operands_text cx arguments)
+
 let rec pattern_text cx (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> "_"
@@ -117,6 +120,10 @@ and binding cx depth (binding : Core_ir.binding) =
   | Match { subjects; rules } ->
       line cx depth (start ^ "match " ^ operands_text cx subjects);
       List.iter (rule cx (depth + 1)) rules
+  | Decide { joins; tree = decision } ->
+      line cx depth (start ^ "decide");
+      tree cx (depth + 1) decision;
+      List.iteri (join cx (depth + 1)) joins
   | Operation { operation; at; left; right } ->
       line cx depth
         (Printf.sprintf "%s%s@%s %s %s" start (operation_name operation)
@@ -136,6 +143,43 @@ and rule cx depth (rule : Core_ir.rule) =
   line cx depth
     ("| " ^ commas (List.map (pattern_text cx) rule.patterns) ^ " =>");
   block cx (depth + 1) rule.body
+
+(* Decisions.  A switch's cases follow it one level deeper, the default
+   last as [_]; a case whose tree is a jump is one line, any other tree
+   starts on the next line, one level deeper.  The join points follow
+   the tree, numbered as jumps name them. *)
+
+and tree cx depth (decision : Core_ir.tree) =
+  match decision with
+  | Jump { join; arguments } -> line cx depth (jump_text cx join arguments)
+  | Switch { subject; cases; default } ->
+      line cx depth ("switch " ^ operand_text cx subject);
+      List.iter (case cx (depth + 1)) cases;
+      Option.iter (arm cx (depth + 1) "_") default
+
+and case cx depth (case : Core_ir.case) =
+  match case with
+  | Value_case { value; tree } -> arm cx depth (constant_text cx value) tree
+  | Constructor_case { constructor; fields; tree } ->
+      let field = function None -> "_" | Some var -> Core_name.var_text var in
+      arm cx depth
+        (applied (constructor_text cx constructor) (List.map field fields))
+        tree
+
+and arm cx depth label (decision : Core_ir.tree) =
+  match decision with
+  | Jump { join; arguments } ->
+      line cx depth
+        (Printf.sprintf "| %s => %s" label (jump_text cx join arguments))
+  | Switch _ ->
+      line cx depth ("| " ^ label ^ " =>");
+      tree cx (depth + 1) decision
+
+and join cx depth index (join : Core_ir.join) =
+  line cx depth
+    (Printf.sprintf "join %d %s =" index
+       (parenthesized (List.map typed_var_text join.join_parameters)));
+  block cx (depth + 1) join.join_body
 
 (* Declarations *)
 

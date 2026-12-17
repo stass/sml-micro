@@ -522,6 +522,10 @@ let constructions (program : Core_ir.program) =
         List.fold_left
           (fun sum (rule : Core_ir.rule) -> sum + in_block rule.body)
           0 rules
+    | Decide { joins; _ } ->
+        List.fold_left
+          (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
+          0 joins
     | Operation _ | Call _ -> 0
   in
   List.fold_left

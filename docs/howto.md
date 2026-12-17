@@ -243,18 +243,30 @@ M0 in progress (repo + skeletons). Today:
   `Char` = `Source_text.character`; operands,
   bindings `{defined; computation; span}`, computations `Operation`
   (`Infix.operation` at a scalar leaf) / `Call` (direct) / `Construct` /
-  `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool),
+  `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool)
+  / `Decide` (after match compilation: `joins` = rule bodies w/ the
+  pattern vars as parameters, `tree` = `Switch` on one leaf (value or
+  constructor cases, fields `var option` = read only if used, default) or
+  `Jump` to a join by index),
   blocks, flat list of closed functions, datatype declarations),
   `Core_check` (the one checker = design 5 validation; named invariants
   `One_definition`, `Scope`, `Declared`, `Operand_type`,
-  `Operation_type`, `Exact_leaves`, `Constant_range`; first failure w/
+  `Operation_type`, `Exact_leaves`, `Constant_range`, `Total_switch`;
+  first failure w/
   span + reason; abstract `Core_check.t` = only way to a validated
   program, negative test `test/negative/unchecked_core_program.ml`),
   `Core_print` (listing text, prints refused programs too; not read
-  back). Tests: `test/test_core.ml` (one program using every form,
-  printed exactly; each invariant broken once). Function values,
-  captures, objects, floats, regions, marks, the `option` marker +
-  M4.4's switches each join w/ their feature + checker rule.
+  back), `Match_compile` (M4.4, design 8 "Match compilation": validated
+  program + the program's `Core_name.supply` -> every `Match` a `Decide`;
+  Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
+  a match over `max_work` cells (tracker `match_tree_limit`); coverage
+  never re-decided: empty row set = `Internal_error`). Tests:
+  `test/test_core.ml` (one program using every form, printed exactly;
+  each invariant broken once), `test/test_match_compile.ml` (listings,
+  checker samples for decisions, generator property both modes: first
+  match vs tree on sampled values w/ a test-local oracle, counting
+  checks). Function values, captures, objects, floats, regions, marks +
+  the `option` marker each join w/ their feature + checker rule.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.entry closed long_name` checks an entry
   (looked up in `Infer.closed.environment`, the env the program leaves;

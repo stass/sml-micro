@@ -16,7 +16,8 @@
 
     This is the IR of first-order code.  Function values with their
     captures, object types, floats, regions and marks join it with the
-    features that bring them, and match compilation adds its switches. *)
+    features that bring them.  Match compilation (Match_compile) replaces
+    each match by a decision, so a program after it holds none. *)
 
 (** The constructor at [index] (from 0, in declaration order) of a
     datatype instance the program declares. *)
@@ -57,6 +58,10 @@ type computation =
           least one rule.  The rules cover every value, which the match
           check established on the source and Core_check does not check
           again (design 8, "Core IR"). *)
+  | Decide of { joins : join list; tree : tree }
+      (** a match after match compilation (design 8, "Match
+          compilation"): the tree runs, and the block of the join point it
+          jumps to gives the leaves the decision defines. *)
 
 (** A binding defines [defined] by [computation], which [span] locates in
     the source. *)
@@ -80,6 +85,35 @@ and pattern =
   | Pat_bind of { var : Core_name.var; pattern : pattern }
       (** binds the leaf to [var], which must also match [pattern]: a
           plain variable pattern has [Pat_wildcard] *)
+
+(** A join point: the block a jump runs with [join_parameters] bound to
+    the jump's arguments.  Its parameters are in scope in [join_body]
+    alone, which sees the enclosing block too but nothing the tree
+    defines. *)
+and join = { join_parameters : Core_name.var list; join_body : block }
+
+(** A decision tree: tests on one leaf at a time, ending in jumps. *)
+and tree =
+  | Jump of { join : int; arguments : operand list }
+      (** to the join point at [join] (from 0) of the decision, passing
+          exactly its parameter leaves *)
+  | Switch of { subject : operand; cases : case list; default : tree option }
+      (** the case naming the subject's value, or [default] when none
+          does.  The cases are distinct; [default] is absent only when
+          they name every value of a [bool] or a datatype instance. *)
+
+and case =
+  | Value_case of { value : constant; tree : tree }
+      (** a scalar subject equal to [value] *)
+  | Constructor_case of {
+      constructor : constructor;
+      fields : Core_name.var option list;
+      tree : tree;
+    }
+      (** a datatype subject built by [constructor]: one entry for each
+          payload leaf, the variable [tree] reads it as, or [None] where
+          [tree] does not use it.  The variables are in scope in [tree]
+          alone. *)
 
 (** A function: its parameter leaves, the types of its result leaves and
     its body.  Every function is closed: it uses only its parameters and

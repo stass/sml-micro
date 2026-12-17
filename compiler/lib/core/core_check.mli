@@ -15,16 +15,20 @@ type invariant =
           in *)
   | Declared
       (** every function, datatype instance and constructor named is one
-          the program declares, the very value declared *)
+          the program declares, the very value declared, and every jump
+          names a join point of its decision *)
   | Operand_type
       (** every operand, pattern, block result and defined leaf is at the
           leaf type its place takes *)
   | Operation_type  (** every operation is at a type it is defined at *)
   | Exact_leaves
-      (** a call, a constructor, a constant, a match and a block give and
-          take exactly as many leaves as their place takes, and a match has
-          a rule to give them *)
+      (** a call, a constructor, a constant, a match, a jump, a case's
+          fields and a block give and take exactly as many leaves as their
+          place takes, and a match has a rule to give them *)
   | Constant_range  (** every constant is a value of its type *)
+  | Total_switch
+      (** a switch's cases are distinct, and it has a default unless they
+          name every value of a [bool] or a datatype instance *)
 
 type failure = { invariant : invariant; span : Span.t; what : string }
 
