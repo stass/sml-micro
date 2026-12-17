@@ -8,4 +8,5 @@ item(id: :quot_rem_fixity, title: "Whether `quot` and `rem` are infix like `div`
     should say which, since a program ported from SML writes `Int.quot (a, b)`, while one written
     from the design's sentence may write `a quot b`.
     """).
+  closed(as: :done, note: "Design 4 follows SML and the parser: `quot` and `rem` are functions of the integer structures, written `Int.quot (a, b)`, not infix.").
 }

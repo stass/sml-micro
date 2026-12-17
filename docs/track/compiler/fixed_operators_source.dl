@@ -9,4 +9,5 @@ item(id: :fixed_operators_source, title: "Where the fixed infix operators are de
     `List.@` exist; else the Basis author of M3 has no stated way to define `@`, `^`, `o`,
     `before` or `:=`. Typing (M3.2) needs the answer.
     """).
+  closed(as: :done, note: "Design 4 \"What each operator means\": the compiler fixes each operator as the list constructor, an operation it types, or a fixed name of an ordinary Basis function (`@` List.append, `^` String.append, `o` General.compose, `before` General.first, `:=` General.assign); no source binds one, the Basis included. Qualified operator names are refused in 0.1 (owner); their parser refusal is qualified_operator_names.").
 }

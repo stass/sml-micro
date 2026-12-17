@@ -1,0 +1,15 @@
+item(id: :qualified_operator_names, title: "Refuse qualified operator names such as `Int.+` and `List.@` in the parser", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    The owner decided that 0.1 refuses a qualified operator name (`Int.+`, `Real.<`, `List.@`,
+    `String.^`), as design 4 states under "What each operator means". The lexer builds qualified
+    names (compiler/lib/syntax/lexer.mll, `LONG_ALNUM` and `LONG_SYMBOLIC`) and the parser
+    accepts them: compiler/test/test_syntax.ml round-trips `Int.+ (1, List.::)`, so `Int.+`
+    parses as a name that typing would look up. The refusal covers every infix identifier as
+    the last component, the alphanumeric ones (`Int.div`, `General.o`) included. Its diagnostic
+    names `op` with the operator, annotated where nothing else fixes the type
+    (`(op + : int * int -> int)`), or the named Basis function (`List.append` for `List.@`,
+    `String.append` for `String.^`); a negative test pins it. Best done before typing (M3.2)
+    consumes qualified names.
+    """).
+}

@@ -79,6 +79,7 @@ Made by the project owner on 15 December 2026.
 
 - Vector literals and monomorphic vectors (16 December 2026, "Yeah" to the recommendation): 0.1 has no `#[e1, …, en]` literal, as an expression or as a pattern, and no monomorphic vector structures (`Word8Vector`, `IntVector`, `RealVector` and the rest). A `#[` is refused with a diagnostic that names `vector [e1, …, en]`; a monomorphic structure with one that names `bytes` for `Word8Vector` and `t vector` for the others (section 4).
 - Default type of `/` (16 December 2026, "Yeah" to the recommendation): an otherwise unconstrained `/` is `real * real -> real`, as the SML Basis defaults it; an `f32` operand or annotation selects `f32` (section 4). It is one defaulting rule in the type checker beside the `int` default.
+- Fixed operators (16 December 2026): the compiler fixes what each infix identifier denotes and no source binds one, the Basis included, and each operator is the `list` constructor, an operation the compiler types, or a fixed name of an ordinary Basis function (section 4). Decided under the consulting rule with both advisors agreeing, not by the owner. The owner decided that `~` and `abs` stay ordinary names a binding may shadow, as in SML, and that qualified operator names such as `Int.+` and `List.@` are refused in 0.1.
 
 ## Open questions
 

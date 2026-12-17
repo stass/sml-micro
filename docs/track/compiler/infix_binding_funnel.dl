@@ -1,5 +1,7 @@
 item(id: :infix_binding_funnel, title: "The refusal to rebind an infix identifier rests on each binding production of the grammar", severity: :medium) {
   tag(name: :design).
+  idea(name: :operator_node, claim: "Representing `op +` in the tree as an operator node holding an `Infix.t`, not as a name spelled `+`, leaves no name in the tree that spells an operator, so typing can neither look one up nor bind one and this item closes by construction; settled by a parser test that `foldl op + 0 xs` and the pattern `op :: (h, t)` give operator nodes and no name in the parsed syntax corpus has an infix spelling, which fails when the parser is seeded to build a name for `op +`",
+       verdict: :untested, evidence: "").
   body(text: """
     Found by the code review of the core-form refusals. Each binding production of
     compiler/lib/syntax/parser.mly calls `binder` or `pattern_name`, or refuses on its own; a

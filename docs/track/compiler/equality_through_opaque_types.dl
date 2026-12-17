@@ -1,0 +1,13 @@
+item(id: :equality_through_opaque_types, title: "Whether `=` applies to an abstract type whose representation is a scalar", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by the design review of the fixed-operator meanings. Design 4 lets `=` and `<>` compare
+    a nullary enum or a scalar other than a float, and keeps opaque ascription and abstract
+    types. It does not say whether `=` sees through an abstract type whose representation is a
+    scalar, as `type t = u32` behind `:>`. SML '97 answers with `eqtype` in the signature;
+    SMLMicro has no equality type variables, and design 4 does not mention `eqtype`. Seeing
+    through would break the abstraction (a module could not change the representation without
+    changing which programs compile); refusing would make every abstract handle need a named
+    comparison. Typing (M3.2) and signatures (M3.5) need the answer.
+    """).
+}

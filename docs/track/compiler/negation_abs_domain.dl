@@ -1,0 +1,11 @@
+item(id: :negation_abs_domain, title: "Which types `~` and `abs` are overloaded over", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by the design review of the fixed-operator meanings. Design 4 says `~` and `abs` are
+    overloaded as arithmetic is, and arithmetic covers every integer type, the unsigned ones
+    included. SML's top-level `~` and `abs` cover `int` and `real` only, not words. Design 4
+    should say whether `~` and `abs` apply to `u8` to `u64` (with what meaning: `abs` is the
+    identity there and modular `~` is two's complement) or are refused on them, with a
+    diagnostic naming the replacement.
+    """).
+}
