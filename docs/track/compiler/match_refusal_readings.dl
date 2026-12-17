@@ -1,6 +1,4 @@
 item(id: :match_refusal_readings, title: "Whether a redundant rule and a refutable `val` pattern are errors", severity: :low) {
-  tag(name: :design).
-  tag(name: :question).
   body(text: """
     Design 4 says "A non-exhaustive match is a build error" and "Redundant clauses are
     reported", without saying whether reported means an error or a warning, or whether a `val`
@@ -17,5 +15,5 @@ item(id: :match_refusal_readings, title: "Whether a redundant rule and a refutab
     beside the sentence on non-exhaustive matches. Making these errors is a language rejection,
     so it is the owner's.
     """).
-  asks(question: "Are a redundant rule or clause and a refutable `val` pattern build errors (a, as implemented), or is redundancy a warning (b) or a refutable `val` a run-time `Bind` fault (c)?").
+  closed(as: :done, note: "The owner chose (a), both errors (16 December 2026); design 4 states it beside the non-exhaustive rule, with reason and user impact; match_check.ml already implements it.").
 }
