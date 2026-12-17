@@ -23,7 +23,8 @@ item(id: :guaranteed_tail_calls_on_later_targets, title: "Whether the later targ
     tail-call feature warns that the attribute is unknown (an error under -Werror), and mips
     crashes in the backend. A compiler that ignored the attribute silently would pass the
     probe; the warning set's -Werror is what turns an unknown attribute into a refusal.
-    The host tests (runtime/test/CMakeLists.txt: interp_builds_<strategy>, and the test build
+    The host tests (runtime/test/CMakeLists.txt: smlmicro_<strategy> and link_check_<strategy>
+    run over every offered strategy already, but the test build
     itself, which dispatch.cmake refuses unless all three are offered) assume a platform that
     offers every strategy; the first port that lacks one registers those tests only for its
     offered strategies.

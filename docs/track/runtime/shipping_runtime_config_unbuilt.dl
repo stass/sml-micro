@@ -11,4 +11,5 @@ item(id: :shipping_runtime_config_unbuilt, title: "The gate never compiles or li
     pass per offered strategy in the gate. Found by drift review 2
     (records:reviews/2026-12-17-opus-drift-review-2.md).
     """).
+  closed(as: :done, note: "smlmicro is the shipping archive (firmware, smlm-verify, tests naming no strategy); the test-only smlmicro_counting is linked only by targets naming a strategy; the plain build adds smlmicro_<s> per other offered strategy and runs link_check_<s> on each, replacing interp_builds_<S>. Seeded: a mutable global in a non-counting path passed the old link check and fails all three new ones; a compile error only in steps.h's non-counting #else fails the build of all three shipping archives (the old interp_builds_<S> tests did compile interp.c in that configuration, as ctest tests, never as a linked, link-checked archive).").
 }

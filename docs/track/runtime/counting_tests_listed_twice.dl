@@ -1,0 +1,14 @@
+item(id: :counting_tests_listed_twice, title: "Which tests take the counting archive is listed by hand, beside the SMLM_EVERY_DISPATCH list", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/test/CMakeLists.txt chooses each test's runtime archive from counting_tests and,
+    separately, defines SMLM_EVERY_DISPATCH on the targets listed at its end. A test that
+    includes support.h but is missing from counting_tests fails to link (missing support
+    symbols, or two archives), so a slip is loud, but the choice is enumerated rather than
+    derived. Derive the archive from the test's own libraries (smlm_support carrying
+    smlmicro_counting as its usage requirement, the loop linking smlmicro only to tests that do
+    not take smlm_support), keeping the owner's rule that only sources naming a strategy see
+    interp.h declare them. Found by the review of the change closing
+    shipping_runtime_config_unbuilt.
+    """).
+}

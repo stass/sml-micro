@@ -683,10 +683,15 @@ M0 in progress (repo + skeletons). Today:
   arguments, the rest in `*home`); build compiles the one CMake option
   `SMLM_DISPATCH` (switch|goto|tail; `cmake/dispatch.cmake`: probes
   `dispatch_<s>_probe.c`, refuses an unoffered one, default switch
-  everywhere until B1.6) names as `smlm_interpret`; host test build
-  (`SMLM_EVERY_DISPATCH`, PRIVATE on `smlmicro` + each test target that
-  names a strategy, list at the end of `test/CMakeLists.txt`) compiles
-  all three + `smlm_interpret_by()`, which also writes the fuel work)
+  everywhere until B1.6) names as `smlm_interpret`; archives made by
+  `smlm_runtime_archive()`: `smlmicro` = what ships (one strategy, no
+  counters; firmware, `smlm-verify`, tests naming no strategy),
+  test-only `smlmicro_counting` (`SMLM_EVERY_DISPATCH`: all three +
+  `smlm_interpret_by()`, which also writes the fuel work; linked only by
+  targets naming a strategy or reaching one via `smlm_support`:
+  `counting_tests` in `test/CMakeLists.txt`; each source naming one also
+  defines `SMLM_EVERY_DISPATCH`, list at its end), plain build adds
+  `smlmicro_<s>` per other offered strategy for the link check)
   + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
@@ -699,14 +704,15 @@ M0 in progress (repo + skeletons). Today:
   six, `smlm_reference_mode` = switch w/o advances, answer + saved-state
   comparisons, `smlm_watched_interpret()` = the one way tests call the
   interpreter: CPU-time watchdog aborts a call after 1-2 s, naming
-  what/seed/mode/call) + `instr.{h,c}` (same lib: `smlm_test_instr_at()`
-  = an admitted instruction read via `smlm_operands_at` + generated
-  tables, for tests + fuzz target; apart from `support.h`, which needs
-  `SMLM_EVERY_DISPATCH`) + `unit.{h,c}` runner (+ `smlm_unit_alloc()`:
-  exact zeroed allocation, stops on out of memory) + `modes.{h,c}`
-  (`smlm_modes_main()` takes two case lists: each-mode list run in all
+  what/seed/mode/call) + `modes.{h,c}` (same lib;
+  `smlm_modes_main()` takes two case lists: each-mode list run in all
   six modes, once list run once in the first mode; `smlm_mode()` = the
-  mode being run) + `vectors.{h,c}` (lib `smlm_unit`:
+  mode being run) + `instr.{h,c}` (lib `smlm_unit`, names no strategy,
+  links no RT archive: each executable links its own;
+  `smlm_test_instr_at()` = an admitted instruction read via
+  `smlm_operands_at` + generated tables, for tests + fuzz target) +
+  `unit.{h,c}` runner (same lib; + `smlm_unit_alloc()`: exact zeroed
+  allocation, stops on out of memory) + `vectors.{h,c}` (same lib:
   `smlm_vector_named()`, `smlm_process_vector_named()`,
   `smlm_vector_edited()` = a program copied w/ code units changed, each
   checked for its old value; a bad name or edit stops the test), each
@@ -755,14 +761,14 @@ M0 in progress (repo + skeletons). Today:
   C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
   toolchains),
   `link_check.rb` (link rules `static_state`, `unprefixed_global` +
-  `link_seeds/` breaking one each), `opcode_names.rb` (build check
+  `link_seeds/` breaking one each; test `link_check_<s>` per offered
+  strategy on its shipping archive: `smlmicro` or `smlmicro_<s>`, never
+  the counting one), `opcode_names.rb` (build check
   `opcode_named`: opcode enumerator or `meaning_<mnemonic>` outside
   `src/steps.h`; seed `source_seeds/`),
   `dispatch_not_offered_refused` (configure w/ `SMLM_DISPATCH=threaded`,
   no strategy, must fail naming strategy + platform; a known strategy
-  refused is not testable on a host), `interp_builds_<S>` (`interp.c`
-  compiled alone per strategy of `SMLM_DISPATCH_STRATEGIES`, firmware
-  configuration), `expect_compile_error.cmake` +
+  refused is not testable on a host), `expect_compile_error.cmake` +
   `compile_seeds/` (negative compile tests: a compile command run on a
   seed must fail w/ a substring; one seed per opaque type:
   `code_declared.c` = admitted code made outside admission,

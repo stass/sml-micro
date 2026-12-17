@@ -1,0 +1,15 @@
+item(id: :shipping_interpreter_never_run, title: "No test runs the interpreter of the runtime that ships", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    The host tests compile and link-check the shipping archive of every offered strategy
+    (smlmicro, smlmicro_<strategy>: runtime/test/CMakeLists.txt, link_check_<strategy>), but
+    every interpreter test calls smlm_interpret_by or smlm_watched_interpret, which live only in
+    the counting archive. smlm_interpret as firmware links it, and its non-counting paths
+    (tail_keep_work's no-op, the empty count_run/count_check in src/steps.h), are compiled but
+    never executed in the gate, so design 9's "the build under test is the build that ships"
+    and CLAUDE.md's "each strategy builds and passes the same tests" hold for compilation only.
+    Fix: one test linking smlmicro (and each smlmicro_<strategy>, or a per-strategy run) that
+    runs the process vectors through smlm_interpret and compares answers with the reference
+    mode. Found by the review of the change closing shipping_runtime_config_unbuilt.
+    """).
+}

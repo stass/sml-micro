@@ -83,18 +83,16 @@ add_test(NAME dispatch_not_offered_refused COMMAND ${CMAKE_COMMAND}
     "-DEXPECT=dispatch strategy threaded is not offered on ${smlm_platform}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 
-# interp.c compiles as each strategy builds it for a firmware, one strategy
-# and no counting, so a slip in the entry of a strategy that no platform
-# selects yet fails here, not on the first platform that selects it.
-foreach(name IN LISTS SMLM_DISPATCH_STRATEGIES)
-	string(TOUPPER "${name}" strategy)
-	add_test(NAME interp_builds_${strategy} COMMAND ${CMAKE_C_COMPILER}
-	    ${SMLM_C_STANDARD} ${SMLM_WARNINGS} ${SMLM_FREESTANDING} -O2
-	    -DSMLM_DISPATCH_IS_${strategy} -I${PROJECT_SOURCE_DIR}/src
-	    -I${PROJECT_SOURCE_DIR}/include -I${smlm_tables_dir} -c
-	    ${PROJECT_SOURCE_DIR}/src/interp.c
-	    -o ${CMAKE_CURRENT_BINARY_DIR}/interp_${strategy}.o)
-endforeach()
+# The runtime's test-only archive: the selected strategy as smlm_interpret,
+# plus every strategy through smlm_interpret_by (src/interp.h), which the
+# tests call and which also reports the call's fuel work, for the counting
+# test of block fuel charging (design section 9, "Tests").  No archive that
+# ships counts it.
+# Only the targets that name a strategy, or reach one through the test
+# support, link this archive; every other test links smlmicro, the archive
+# that ships.
+smlm_runtime_archive(smlmicro_counting ${SMLM_DISPATCH_DEFINITION}
+    SMLM_EVERY_DISPATCH)
 
 # The build check on opcode names (design section 9, "Dispatch strategies"):
 # no runtime source but the step definitions and admission's rules names an
@@ -134,16 +132,21 @@ foreach(seed_expect IN ITEMS "start_bytes_as_words|missing-braces"
 	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
 endforeach()
 
-# What the interpreter's tests and the fuzz target share (support.h, and
-# instr.h, the reader of admitted instructions), and the test runner with
-# the modes the interpreter suites run under and the access to the vectors.
-add_library(smlm_support STATIC support.c instr.c)
+# What every test may use, naming no dispatch strategy: the test runner,
+# the access to the vectors, and instr.h, the reader of admitted
+# instructions.  It calls the runtime but links no runtime archive, so each
+# executable links the one it runs against, after smlm_unit (GNU ld reads
+# archives in order).
+add_library(smlm_unit STATIC unit.c vectors.c instr.c)
+target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(smlm_unit PRIVATE smlm_tables smlm_vectors)
+# What the interpreter's tests and the fuzz target share, naming the
+# strategies: support.h, and the modes the interpreter suites run under.
+add_library(smlm_support STATIC support.c modes.c)
 target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_support PRIVATE smlmicro smlm_tables)
-add_library(smlm_unit STATIC unit.c modes.c vectors.c)
-target_include_directories(smlm_unit PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_unit PRIVATE smlm_support smlmicro smlm_tables
-    smlm_vectors)
+target_link_libraries(smlm_support PRIVATE smlm_unit smlmicro_counting
+    smlm_tables)
 
 if(SMLM_SANITIZE)
 	# Strict: stack use after return and initialization order are errors,
@@ -181,14 +184,23 @@ add_library(smlm_vectors INTERFACE ${smlm_vectors_outputs})
 target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 
 # The tests reach the runtime's own interfaces (src/*.h) as well as its
-# public header.
+# public header.  A test runs against the archive that ships unless it
+# names a strategy or reaches one through the test support (the fuzz
+# target, for test_fuzz_admission).
+set(counting_tests test_fuzz_admission test_process test_schedules)
 file(GLOB unit_tests CONFIGURE_DEPENDS test_*.c)
 foreach(source IN LISTS unit_tests)
 	get_filename_component(name "${source}" NAME_WE)
 	add_executable(${name} ${source})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(${name} PRIVATE smlm_unit smlm_support smlmicro
-	    smlm_tables smlm_vectors)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors)
+	if(name IN_LIST counting_tests)
+		target_link_libraries(${name} PRIVATE smlm_support
+		    smlmicro_counting)
+	else()
+		target_link_libraries(${name} PRIVATE smlmicro)
+	endif()
 	add_test(NAME ${name} COMMAND ${name})
 	if(SMLM_SANITIZE)
 		# A test may leave to the plain build a case that the
@@ -213,8 +225,8 @@ target_compile_definitions(test_smlm_verify PRIVATE
 add_library(smlm_fuzz_admission STATIC fuzz_admission.c fuzz_seeds.c)
 target_include_directories(smlm_fuzz_admission PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(smlm_fuzz_admission PRIVATE smlm_support smlmicro
-    smlm_tables smlm_vectors)
+target_link_libraries(smlm_fuzz_admission PRIVATE smlm_support smlm_unit
+    smlmicro_counting smlm_tables smlm_vectors)
 target_link_libraries(test_fuzz_admission PRIVATE smlm_fuzz_admission)
 target_compile_definitions(test_fuzz_admission PRIVATE
     "SMLM_FUZZ_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/admission\"")
@@ -222,7 +234,7 @@ add_executable(fuzz_admission_seeds fuzz_admission_seeds.c)
 target_include_directories(fuzz_admission_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
-    smlm_support smlmicro smlm_tables smlm_vectors)
+    smlm_support smlm_unit smlmicro_counting smlm_tables smlm_vectors)
 
 # The fuzzing build (SMLM_FUZZER, runtime/CMakeLists.txt): the target as a
 # libFuzzer binary, compiled from its own source since libFuzzer supplies
@@ -233,8 +245,8 @@ if(SMLM_FUZZER)
 	add_executable(fuzz_admission fuzz_admission.c)
 	target_include_directories(fuzz_admission PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(fuzz_admission PRIVATE smlm_support smlmicro
-	    smlm_tables)
+	target_link_libraries(fuzz_admission PRIVATE smlm_support smlm_unit
+	    smlmicro_counting smlm_tables)
 	target_compile_definitions(fuzz_admission PRIVATE SMLM_EVERY_DISPATCH)
 	target_link_options(fuzz_admission PRIVATE -fsanitize=fuzzer)
 
@@ -250,17 +262,23 @@ if(SMLM_FUZZER)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with
-# SMLM_EVERY_DISPATCH, which the runtime defines for itself.  The targets
-# whose sources name a strategy define it too, each for itself, so that no
-# other target linking the runtime or the test support sees interp.h
-# declare them (owner's decision); one missing here fails to compile.
-foreach(target IN ITEMS smlm_support smlm_unit smlm_fuzz_admission
-    test_process test_schedules)
+# SMLM_EVERY_DISPATCH, which the counting archive defines for itself.  The
+# targets whose sources name a strategy define it too, each for itself, so
+# that no other target linking a runtime archive or the test support sees
+# interp.h declare them (owner's decision); one missing here fails to
+# compile.
+foreach(target IN ITEMS smlm_support smlm_fuzz_admission test_process
+    test_schedules)
 	target_compile_definitions(${target} PRIVATE SMLM_EVERY_DISPATCH)
 endforeach()
 
 # The link rules hold for the runtime as it ships; sanitizer instrumentation
 # adds writable data of its own, so they are checked on the plain build.
+# They are checked on the archive that ships as each offered strategy builds
+# it: smlmicro for the strategy this build selects, and an archive of the
+# same configuration for each other strategy, so that the firmware
+# configuration of a strategy no platform selects yet compiles and keeps
+# the rules here, not first on the platform that selects it.
 if(NOT SMLM_SANITIZE)
 	if(NOT CMAKE_OBJDUMP)
 		message(FATAL_ERROR "the link check needs objdump; CMake found none")
@@ -272,8 +290,17 @@ if(NOT SMLM_SANITIZE)
 		    ${SMLM_FREESTANDING})
 	endforeach()
 
-	add_test(NAME link_check COMMAND ${SMLM_RUBY}
-	    ${CMAKE_CURRENT_SOURCE_DIR}/link_check.rb)
-	set_tests_properties(link_check PROPERTIES ENVIRONMENT
-	    "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:smlmicro>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>")
+	foreach(strategy IN LISTS smlm_dispatch_offered)
+		set(archive smlmicro)
+		if(NOT strategy STREQUAL SMLM_DISPATCH)
+			set(archive smlmicro_${strategy})
+			string(TOUPPER "${strategy}" upper)
+			smlm_runtime_archive(${archive}
+			    SMLM_DISPATCH_IS_${upper})
+		endif()
+		add_test(NAME link_check_${strategy} COMMAND ${SMLM_RUBY}
+		    ${CMAKE_CURRENT_SOURCE_DIR}/link_check.rb)
+		set_tests_properties(link_check_${strategy} PROPERTIES
+		    ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:${archive}>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>")
+	endforeach()
 endif()

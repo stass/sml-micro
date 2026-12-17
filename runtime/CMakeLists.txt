@@ -3,7 +3,9 @@
 # The portable runtime and its host tests.  The top-level Makefile drives two
 # builds of this project with SMLM_HOST_TESTS=ON: plain, and SMLM_SANITIZE=ON
 # (ASan and UBSan); make soak drives a third, the sanitizer build with
-# SMLM_FUZZER=ON.  A firmware build takes the library alone.
+# SMLM_FUZZER=ON.  A firmware build takes the library, smlmicro, alone;
+# smlm-verify and the host tests that name no dispatch strategy link the
+# same library.
 
 # 3.20: ctest --test-dir, which the Makefile uses.
 cmake_minimum_required(VERSION 3.20)
@@ -130,17 +132,24 @@ add_library(smlm_tables INTERFACE
     ${smlm_tables_dir}/smlm_isa.h ${smlm_tables_dir}/smlm_image.h)
 target_include_directories(smlm_tables INTERFACE ${smlm_tables_dir})
 
-add_library(smlmicro STATIC
-	src/admission.c
-	src/engine.c
-	src/interp.c
-	src/loader.c
-	src/verifier.c
-)
-target_include_directories(smlmicro PUBLIC include)
-target_link_libraries(smlmicro PRIVATE smlm_tables)
-target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
-target_compile_definitions(smlmicro PRIVATE ${SMLM_DISPATCH_DEFINITION})
+# One archive of the runtime, its sources compiled with the given
+# definitions.  smlmicro, below, is the archive that ships: one dispatch
+# strategy and no counters.  The host tests add archives of their own
+# (test/CMakeLists.txt), built the same way.
+function(smlm_runtime_archive name)
+	add_library(${name} STATIC
+		${PROJECT_SOURCE_DIR}/src/admission.c
+		${PROJECT_SOURCE_DIR}/src/engine.c
+		${PROJECT_SOURCE_DIR}/src/interp.c
+		${PROJECT_SOURCE_DIR}/src/loader.c
+		${PROJECT_SOURCE_DIR}/src/verifier.c
+	)
+	target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_tables)
+	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
+	target_compile_definitions(${name} PRIVATE ${ARGN})
+endfunction()
+smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
 # The host tools over the runtime, hosted C built for the machine the build
 # runs on, so a build for a device has none: smlm-verify judges code by the
@@ -155,13 +164,6 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 if(SMLM_HOST_TESTS)
-	# The host test build compiles every dispatch strategy, each reached
-	# through smlm_interpret_by (src/interp.h), which the tests call and
-	# which also reports the call's fuel work, for the counting test of
-	# block fuel charging (design section 9, "Tests"); no other build
-	# counts it.  Each test target that names a strategy defines
-	# SMLM_EVERY_DISPATCH itself (test/CMakeLists.txt).
-	target_compile_definitions(smlmicro PRIVATE SMLM_EVERY_DISPATCH)
 	enable_testing()
 	add_subdirectory(test)
 endif()
