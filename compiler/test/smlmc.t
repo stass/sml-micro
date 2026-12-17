@@ -1,5 +1,5 @@
 The smlmc executable: what it prints, on which stream, its exit status,
-and the files asm writes.
+and the files asm and build write.
 
   $ ../bin/smlmc.exe 2>/dev/null
   [2]
@@ -22,10 +22,6 @@ and the files asm writes.
     asm    assemble instruction text into a code section
     dis    print a code section as instruction text
     plan   print the planning report of a firmware build
-  [2]
-
-  $ ../bin/smlmc.exe build app.toml
-  smlmc build: not implemented yet: provided by plan item M4.6
   [2]
 
   $ ../bin/smlmc.exe plan firmware.toml
@@ -113,3 +109,50 @@ Wrong argument counts get the usage of the command.
   $ ../bin/smlmc.exe dis
   usage: smlmc dis CODE
   [2]
+
+build refuses a program with the diagnostic of the stage that refused it,
+the source path escaped, status 1, and writes nothing.
+
+  $ printf %s 'fun main () = 1 + true' > 'bad'"$(printf '\033')"'.sml'
+  $ ../bin/smlmc.exe build bad*.sml bad.fn bad.code
+  smlmc build: bad\027.sml:1:15: type mismatch in the argument of an application: expected int * int, found int * bool
+  [1]
+  $ test -e bad.fn -o -e bad.code -o -e bad.fn.partial -o -e bad.code.partial
+  [1]
+
+With no smlm-verify beside smlmc, build says so with status 2 and leaves
+neither file, nor a partial one.
+
+  $ ../bin/smlmc.exe build end_to_end/sum_loop.sml sum.fn sum.code
+  smlmc build: cannot run smlm-verify from smlmc's directory: No such file or directory
+  [2]
+  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  [1]
+
+A verifier that refuses what smlmc wrote (spawn_stub.exe, copied beside a
+copy of smlmc) makes it an internal error, status 3, and the files are
+removed.
+
+  $ mkdir tools
+  $ cp ../bin/smlmc.exe tools/smlmc
+  $ cp spawn_stub.exe tools/smlm-verify
+  $ tools/smlmc build end_to_end/sum_loop.sml sum.fn sum.code
+  smlmc build: internal error: the verifier refused the image: branch_target, function 0, pc 2
+  [3]
+  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  [1]
+
+Outputs that are one file spelled two ways, or one output that is the
+other's partial file, are refused before the verifier runs (status 2),
+and nothing is left behind.
+
+  $ tools/smlmc build end_to_end/sum_loop.sml ./k k
+  smlmc build: FUNCTIONS and CODE name the same file
+  [2]
+  $ mkdir b
+  $ tools/smlmc build end_to_end/sum_loop.sml b/x.partial b/x
+  smlmc build: FUNCTIONS and CODE name the same file
+  [2]
+  $ ls b
+  $ test -e k -o -e k.partial
+  [1]

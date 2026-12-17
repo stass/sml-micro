@@ -1,0 +1,10 @@
+item(id: :stale_partial_blocks_build, title: "A build stopped by a signal leaves PATH.partial files that refuse every later build", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (M1). smlmc writes outputs as PATH.partial with O_EXCL and
+    runs the verifier (up to 60 s) before renaming; a Ctrl-C then leaves both partials, and the
+    next build fails "its .partial file exists: remove it" without saying which output. Options:
+    unique partial names (PATH.partial.PID with O_EXCL), signal handlers that remove the recorded
+    partials, or at least name FUNCTIONS or CODE in the message.
+    """).
+  tag(name: :tooling).
+}

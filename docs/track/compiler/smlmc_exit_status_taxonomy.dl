@@ -1,0 +1,12 @@
+item(id: :smlmc_exit_status_taxonomy, title: "smlmc exits 1 for a failed write and the OCaml runtime's 2 for an escaped exception", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (M5, L4). Cli documents 1 = input refused, 2 = cannot carry
+    out, 3 = internal error, but smlmc.ml's write_failed_status is 1 for EEXIST, ENOSPC, EACCES,
+    and an exception escaping the driver (Out_of_memory, Stack_overflow) exits 2 through the
+    runtime with a backtrace text. Fix: write failures 2 (cram goldens change), catch
+    Out_of_memory and Stack_overflow by name at the top and report a resource refusal, with a
+    test. Also: Verifier's "ended by signal N (OCaml's number)" prints OCaml's negative signal
+    numbers; map Sys's signals to names.
+    """).
+  tag(name: :tooling).
+}

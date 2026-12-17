@@ -4,9 +4,9 @@
 (library
  (name cli)
  (modules cli)
- (libraries code))
+ (libraries code syntax driver))
 
 (executable
  (name smlmc)
  (modules smlmc)
- (libraries cli unix))
+ (libraries cli host unix))

@@ -1,0 +1,141 @@
+(* Driver: one program from its source text to the two sections of its
+   image (design 8, "Pipeline").
+
+   The stages, in order: the Basis and the source are typed as one closed
+   program (Parse, Basis, Infer); its matches are checked (Match_check),
+   the one way to the evaluator's write-back of the top-level values
+   (Write_back); monomorphization from the entry (Mono); lowering (Lower)
+   and match compilation (Match_compile), each output validated
+   (Core_check); SSA construction (Ssa_build), validated (Ssa_check); slot
+   assignment (Slots), validated (Slots_check); emission (Emit); and the
+   sections (Code_sections).  A self tail call is built as a jump to the
+   function's entry and a match compiled by the column heuristic, the
+   compiler's choices; the other settings are tests' off switches.
+
+   A stage that refuses the program stops with [Refused] and its
+   diagnostic; a validator that refuses a stage's output, or the
+   compiler's internal-error funnel (Internal_error), stops with
+   [Internal]: the program may be correct, the compiler is not.  [program]
+   catches both, the module's one exit.  Each stage's describe function
+   writes the text; one that leaves out its span gets it here, first, as
+   every diagnostic starts.
+
+   Entry point: [program].  Caller: Cli (smlmc build). *)
+
+type refusal = Refused of string | Internal of string
+
+exception Stopped of refusal
+
+let max_path_bytes = 4096
+
+let entry = { Ast.qualifiers = []; name = "main" }
+
+let refuse text = raise (Stopped (Refused text))
+
+let internal text = raise (Stopped (Internal text))
+
+let at span text = Span.describe span ^ ": " ^ text
+
+let parsed ~path text =
+  if String.length path > max_path_bytes then
+    refuse
+      (Printf.sprintf "the source path is longer than %d bytes" max_path_bytes)
+  else
+    match Parse.program ~path text with
+    | Ok program -> program
+    | Error error -> refuse (Parse.describe error)
+
+let typed program =
+  match Infer.program ~basis:(Basis.declarations ()) program with
+  | Ok closed -> closed
+  | Error error -> refuse (Type_error.describe error)
+
+let checked closed =
+  match Match_check.closed closed with
+  | Ok checked -> checked
+  | Error error -> refuse (Match_check.describe error)
+
+let written checked =
+  match Write_back.program checked with
+  | Ok written -> written
+  | Error stopped -> refuse (Eval.describe_stop stopped)
+
+let settled names written =
+  match Mono.program names written [ entry ] with
+  | Ok mono -> mono
+  | Error (Entry _ as error) -> refuse (Mono.describe_error error)
+  | Error (Walk walk as error) ->
+      refuse (at walk.span (Mono.describe_error error))
+
+let validated_core program =
+  match Core_check.check program with
+  | Ok checked -> checked
+  | Error failure ->
+      internal
+        (at failure.span
+           ("Core_check: "
+           ^ Core_check.invariant_name failure.invariant
+           ^ ": " ^ failure.what))
+
+let lowered mono =
+  match Lower.program mono with
+  | Ok lowered -> validated_core lowered
+  | Error error -> refuse (at error.span (Lower.describe_error error))
+
+let decided names checked =
+  match
+    Match_compile.program names Heuristic ~limit:Match_compile.max_work
+      checked
+  with
+  | Ok decided -> validated_core decided
+  | Error error -> refuse (at error.span (Match_compile.describe_error error))
+
+let ssa decided =
+  match Ssa_check.check (Ssa_build.program Jump_to_entry decided) with
+  | Ok checked -> checked
+  | Error failure ->
+      internal
+        (at failure.span
+           ("Ssa_check: "
+           ^ Ssa_check.invariant_name failure.invariant
+           ^ ": " ^ failure.what))
+
+let validated_slots layout checked slots =
+  match Slots_check.check layout checked slots with
+  | Ok assigned -> assigned
+  | Error failure ->
+      internal ("Slots_check: " ^ Slots_check.invariant_name failure.invariant)
+
+let assigned layout checked =
+  match Slots.program layout checked with
+  | Ok slots -> validated_slots layout checked slots
+  | Error refusal -> refuse (Slots.describe refusal)
+
+let emitted layout assigned =
+  match Emit.program layout assigned with
+  | Ok functions -> functions
+  | Error refusal -> refuse (Emit.describe refusal)
+
+let sections functions =
+  match Code_sections.write functions with
+  | Ok sections -> sections
+  | Error rule ->
+      refuse
+        ((Image.form_rule_info rule).name
+        ^ ": the program's code does not fit an image")
+
+let compiled ~path text =
+  let names = Core_name.supply () in
+  let mono = settled names (written (checked (typed (parsed ~path text)))) in
+  let layout = Mono.layout mono in
+  let decided = decided names (lowered mono) in
+  sections (emitted layout (assigned layout (ssa decided)))
+
+let program ~path text =
+  match compiled ~path text with
+  | sections -> Ok sections
+  | exception Stopped refusal -> Error refusal
+  | exception Internal_error.Stop { span = Some span; what } ->
+      Error (Internal (at span what))
+  | exception Internal_error.Stop { span = None; what } ->
+      Error (Internal what)

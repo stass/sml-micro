@@ -1,0 +1,9 @@
+item(id: :image_pair_not_atomic, title: "The function table and code files are renamed one after the other, not as one image", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (L6). smlmc renames FUNCTIONS then CODE once the verifier
+    admitted both; a SIGKILL between the two renames leaves the new function table beside an
+    older code file, a pair the verifier never judged together. Inherent to two files: it goes
+    when smlmc writes the image container, one file (tracker smlm_verify_reads_sections, M2.4).
+    """).
+  tag(name: :residual).
+}

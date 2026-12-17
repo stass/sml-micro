@@ -1,0 +1,10 @@
+item(id: :eval_program_takes_unchecked_tree, title: "Eval.program is public and takes a tree the match check may not have seen", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (L7). Write_back.program takes only Match_check.checked, so
+    the build's evaluation follows the check, but Eval.program itself takes any
+    Typed_tree.program and nine test files call it directly. Make it take Match_check.checked
+    (tests that evaluate unchecked trees go through the check), or state in eval.mli that only
+    Write_back reaches it in a build.
+    """).
+  tag(name: :design).
+}

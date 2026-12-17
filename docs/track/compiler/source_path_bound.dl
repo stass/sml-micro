@@ -7,4 +7,5 @@ item(id: :source_path_bound, title: "A source path has no length bound before it
     reads paths: the reader that supplies a path (command line, manifest) refuses one above a
     named maximum, and `Parse.program`'s contract states the bound it assumes.
     """).
+  closed(as: :done, note: "Done: Driver.program refuses a source path above Driver.max_path_bytes (4096) before parsing; Parse.program's contract names the reader's bound. test_cli `build refuses inputs`.").
 }

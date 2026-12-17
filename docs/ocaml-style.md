@@ -2,7 +2,7 @@
 
 Extends [code style](style.md); binds SM OCaml.
 
-Scope: `compiler/` (`lib/{syntax,typing,eval,core,ssa,emit}`, `bin/smlmc`,
+Scope: `compiler/` (`lib/{syntax,typing,eval,core,lower,ssa,emit,driver}`, `host/`, `bin/smlmc`,
 `test/`) + generated OCaml. Pins: toolchain table of
 [plan](implementation-plan.md) section 2 (dev host: OCaml 5.5.2, dune
 3.25.0); native (`ocamlopt`) only. Packages: those that table lists
@@ -55,7 +55,7 @@ One flag set, applied by root `env` stanza in every profile w/o
   expected type resolve.
 * Generated modules: owned by their generator
   ([generated code](style.md#generated-code)); never hand-edited.
-* **Pure libs** (`syntax`, `typing`, `eval`, `core`, `lower`, `ssa`, `emit`): no
+* **Pure libs** (`syntax`, `typing`, `eval`, `core`, `lower`, `ssa`, `emit`, `driver`): no
   I/O; read no clock, environment, random source. `unix`, `Sys`, channels,
   file access only in a host lib + `bin/`. Enforcement by curated prelude
   = tracker idea `ocaml_pure_prelude`.

@@ -1,0 +1,15 @@
+item(id: :spawn_process_group, title: "Spawn kills only the program it started, and a file without #! is run by /bin/sh", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (M3, L1, L5). docs/ocaml-style.md "Subprocesses" asks that
+    the child's process group be killed on every outcome; compiler/host/spawn.ml kills only the
+    pid, only at the deadline, because Unix.create_process_env cannot put the child in a group of
+    its own. A child that exits while something it started holds the pipe is reported
+    Timed_out, and that process is never killed. posix_spawnp, under create_process_env, runs an
+    executable file with no #! line through /bin/sh (verified on macOS with a stand-in
+    smlm-verify). Descriptors smlmc itself inherited without close-on-exec (a make jobserver)
+    reach the child. smlm-verify starts nothing, so no consumer breaks today. Options: fork +
+    setpgid + execv in Spawn (one domain), or change the style rule; owner's call on the rule.
+    """).
+  tag(name: :security).
+  tag(name: :tooling).
+}

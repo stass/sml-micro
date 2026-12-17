@@ -1,0 +1,14 @@
+item(id: :build_time_evaluation_unbounded, title: "Build-time evaluation of a top-level value has no time or memory bound", severity: :medium) {
+  body(text: """
+    Found by the deep review of M4.6c (M2). `smlmc build` is the first path from an untrusted
+    source file to the evaluator (Driver -> Write_back.program -> Eval.program), and
+    eval.mli states "no resource limits": `val x = let fun loop (n : int) : int = loop (n + 1)
+    in loop 0 end` with `fun main () = x` never ends (a tail call keeps the depth constant), and
+    a value that keeps allocating ends in Out_of_memory, which escapes as the OCaml runtime's
+    exit 2. CLAUDE.md "Untrusted input" bounds time on every reader. Fix: a named step budget
+    (and an allocation budget) in the evaluator that stops with a diagnostic naming the
+    declaration, stated in design 8 "Top-level values"; test with the loop above.
+    """).
+  tag(name: :security).
+  tag(name: :residual).
+}

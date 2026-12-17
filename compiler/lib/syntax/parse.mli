@@ -15,7 +15,8 @@ val max_nesting : int
 (** [program ~path text] is the declarations [text] spells, or the first
     error in it; every span of either names the file [path], as given
     (Source_text.path).  [text] and [path] are untrusted: any strings get
-    an answer. *)
+    an answer.  Nothing here bounds [path], which each diagnostic copies
+    escaped: the reader that supplies it does (Driver.max_path_bytes). *)
 val program : path:string -> string -> (Ast.program, error) result
 
 (** [describe error] is one line of text that says where and what, without

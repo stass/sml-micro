@@ -2,9 +2,14 @@
 
    Files are a list of (path, contents) that a fake [read] serves, so no
    test touches the file system.  A stub names the plan item that provides
-   it and fails.  asm answers with the file to write, dis with the text to
-   print, and each refuses an unreadable, oversized or malformed input
-   with status 1 and a message that quotes nothing from it.  As a property
+   it and fails.  build answers with the image to write, the same bytes
+   for the same source, and refuses a program with the diagnostic of the
+   stage that refused it (parse, type, match check, evaluator, entry, a
+   construct not compiled yet, the frame and branch limits); the answers
+   to the verifier's refusal and to no verdict are pinned.  asm answers
+   with the file to write, dis with the text to print, and each refuses an
+   unreadable, oversized or malformed input with status 1 and a message
+   that quotes nothing from it.  As a property
    over random argument lists, the answer to an unknown command does not
    depend on its words and reads no file.  The property's random state has
    a fixed seed.  The executable's output and exit statuses are pinned by
@@ -33,15 +38,127 @@ let check_outcome ~status ~stdout ~stderr (outcome : Cli.outcome) =
   Alcotest.(check string) "standard error" stderr outcome.stderr
 
 let check_no_write (outcome : Cli.outcome) =
-  Alcotest.(check bool) "no file written" true (Option.is_none outcome.write)
+  match outcome.output with
+  | Nothing -> ()
+  | File _ | Image _ -> Alcotest.fail "a file to write"
 
 let stub_names_its_item () =
-  let outcome = run [] [ "build"; "app.toml" ] in
+  let outcome = run [] [ "plan"; "firmware.toml" ] in
   check_outcome
     ~status:2
     ~stdout:""
-    ~stderr:"smlmc build: not implemented yet: provided by plan item M4.6\n"
+    ~stderr:"smlmc plan: not implemented yet: provided by plan item M9d.6\n"
     outcome
+
+(* build *)
+
+let sum_loop =
+  "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
+   fun main () = sum (3, 0)\n"
+
+let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.fn"; "p.code" ]
+
+(* The two sections of an answer that writes an image. *)
+let sections (outcome : Cli.outcome) =
+  match outcome.output with
+  | Image { functions; code } ->
+    Alcotest.(check (pair string string))
+      "paths" ("p.fn", "p.code") (functions.path, code.path);
+    (functions.contents, code.contents)
+  | Nothing | File _ -> Alcotest.fail "no image to write"
+
+let build_writes_the_image () =
+  let read, last_limit = reader [ ("p.sml", sum_loop) ] in
+  let outcome = Cli.run ~read [ "build"; "p.sml"; "p.fn"; "p.code" ] in
+  check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
+  Alcotest.(check (option int))
+    "read limit" (Some Parse.max_source_bytes) !last_limit;
+  let functions, code = sections outcome in
+  Alcotest.(check (pair string string))
+    "the same source, the same bytes" (functions, code)
+    (sections (build_text sum_loop));
+  (* main and sum, a word each *)
+  Alcotest.(check int) "function table" 8 (String.length functions);
+  match Dis.disassemble code with
+  | Ok _ -> ()
+  | Error refusal -> Alcotest.fail (Dis.describe refusal)
+
+let build_refuses text diagnostic () =
+  let outcome = build_text text in
+  check_outcome ~status:1 ~stdout:"" ~stderr:("smlmc build: " ^ diagnostic ^ "\n")
+    outcome;
+  check_no_write outcome
+
+(* A function of 257 live values, test_slots's [wide_text]. *)
+let wide_text =
+  let names = List.init 256 (Printf.sprintf "a%d") in
+  Printf.sprintf "fun f (x : int) =\n let\n%s\n in\n  %s\n end\nfun main () = f 1\n"
+    (String.concat "\n"
+       (List.mapi (fun index name -> Printf.sprintf "  val %s = x - %d" name index) names))
+    (String.concat " + " names)
+
+(* A loop whose jump back spans more than 32,768 code units, test_emit's
+   [branch_out_of_reach]. *)
+let far_branch_text =
+  let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
+  Printf.sprintf
+    "fun f (n : int, a0 : int) =\n  if n = 0 then a0 else let %s in f (n - 1, a12000) end\n\
+     fun main () = f (3, 0)\n"
+    (String.concat "\n" (List.init 12_000 binding))
+
+let refusals =
+  [ ("parse", "fun main () = (\n",
+     "p.sml:2:1: syntax error: the end of the text is not expected here");
+    ("type", "fun main () = 1 + true\n",
+     "p.sml:1:15: type mismatch in the argument of an application: expected \
+      int * int, found int * bool");
+    ("match check",
+     "fun f (x : int option) = case x of SOME y => y\nfun main () = f NONE\n",
+     "p.sml:1:26: this match is not exhaustive: no rule matches NONE");
+    ("evaluator", "val x = 1 div 0\nfun main () = x\n",
+     "fault DivideByZero at p.sml:1:9, in the declaration at p.sml:1:1");
+    ("entry", "fun f () = 1\n", "the entry main names no value");
+    ("not compiled yet",
+     "datatype l = N | C of int * l\n\
+      fun len (x : l) = case x of N => 0 | C (_, t) => 1 + len t\n\
+      fun f (n : int) = len (C (n, N))\nfun main () = f 2\n",
+     "p.sml:3:24: constructing a value of the boxed datatype declared at \
+      p.sml:1:1 is not compiled yet");
+    ("frame limit", wide_text, "f.1 needs more than the 256 slots a frame holds");
+    ("branch limit", far_branch_text,
+     "p.sml:1:5: f.1 is too large: a branch of its code reaches past the \
+      -32768 to 32767 code units a branch spans") ]
+
+let build_refuses_inputs () =
+  let input_refused args stderr =
+    check_outcome ~status:1 ~stdout:"" ~stderr (run [] args)
+  in
+  input_refused [ "build"; "none.sml"; "p.fn"; "p.code" ]
+    "smlmc build: cannot read the source: No such file or directory\n";
+  check_outcome ~status:1 ~stdout:""
+    ~stderr:
+      (Printf.sprintf "smlmc build: the source is larger than %d bytes\n"
+         Parse.max_source_bytes)
+    (run [ ("p.sml", String.make (Parse.max_source_bytes + 1) ' ') ]
+       [ "build"; "p.sml"; "p.fn"; "p.code" ]);
+  let long_path = String.make (Driver.max_path_bytes + 1) 'p' in
+  check_outcome ~status:1 ~stdout:""
+    ~stderr:
+      (Printf.sprintf "smlmc build: the source path is longer than %d bytes\n"
+         Driver.max_path_bytes)
+    (run [ (long_path, sum_loop) ] [ "build"; long_path; "p.fn"; "p.code" ]);
+  check_outcome ~status:2 ~stdout:""
+    ~stderr:"smlmc build: FUNCTIONS and CODE name the same file\n"
+    (run [ ("p.sml", sum_loop) ] [ "build"; "p.sml"; "p.out"; "p.out" ])
+
+let verifier_answers () =
+  check_outcome ~status:3 ~stdout:""
+    ~stderr:
+      "smlmc build: internal error: the verifier refused the image: \
+       branch_target, function 1, pc 4\n"
+    (Cli.verifier_refused "branch_target, function 1, pc 4");
+  check_outcome ~status:2 ~stdout:"" ~stderr:"smlmc build: no answer\n"
+    (Cli.no_verdict "no answer")
 
 (* LI r0,3 and HALT r0: units 0100 0003 0700, little-endian. *)
 let small_text = "LI r0,3\nHALT r0\n"
@@ -56,9 +173,9 @@ let asm_writes_the_code () =
     "read limit"
     (Some Asm.max_source_bytes)
     !last_limit;
-  match outcome.write with
-  | None -> Alcotest.fail "no file to write"
-  | Some file ->
+  match outcome.output with
+  | Nothing | Image _ -> Alcotest.fail "no file to write"
+  | File file ->
     Alcotest.(check string) "path" "p.bin" file.path;
     Alcotest.(check string) "code" small_code file.contents
 
@@ -129,7 +246,9 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "asm"; "p.s" ] "usage: smlmc asm SOURCE CODE\n";
   usage_of [ "asm"; "p.s"; "o"; "x" ] "usage: smlmc asm SOURCE CODE\n";
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
-  usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n"
+  usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
+  usage_of [ "build"; "p.sml"; "p.fn" ]
+    "usage: smlmc build SOURCE FUNCTIONS CODE\n"
 
 let unknown_command_lists =
   QCheck2.Gen.(pair string_small (list_small string_small))
@@ -155,6 +274,9 @@ let () =
     "smlmc"
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
+          Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
+          Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
+          Alcotest.test_case "the verifier's answers" `Quick verifier_answers;
           Alcotest.test_case "asm writes the code" `Quick asm_writes_the_code;
           Alcotest.test_case "asm refuses bad text" `Quick asm_refuses_bad_text;
           Alcotest.test_case
@@ -177,4 +299,9 @@ let () =
             wrong_argument_counts_get_usage;
           QCheck_alcotest.to_alcotest
             ~rand:(Random.State.make [| 3 |])
-            unknown_answer_ignores_words ] ) ]
+            unknown_answer_ignores_words ] );
+      ( "build refuses",
+        List.map
+          (fun (name, text, diagnostic) ->
+            Alcotest.test_case name `Quick (build_refuses text diagnostic))
+          refusals ) ]

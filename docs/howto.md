@@ -27,14 +27,38 @@ M0 in progress (repo + skeletons). Today:
   `Code_sections` (one writer of code section + function table, the bytes
   `smlm_admit` takes: functions (code + last slot) -> entries tile by
   construction; container around them = M2.4).
-  `bin/cli.ml` = argv -> answer (file to write, stdout, stderr, exit
-  status; reads only via the `read` it is handed), its table = every
-  `smlmc` subcommand: `asm SOURCE CODE`, `dis CODE`, stubs naming their
-  plan item (exit 2); input refused = exit 1; `bin/smlmc.ml` = executable
-  edge, the only I/O (Unix read w/ limit; output via `CODE.partial`,
-  created w/ `O_EXCL`, renamed when closed; a failed write = exit 1).
-  `test/test_cli.ml` =
-  Alcotest + QCheck (fixed seed, fake reader); `test/test_code.ml` =
+  `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
+  `Image {functions; code}`, stdout, stderr, exit status; reads only via
+  the `read` it is handed), its table = every `smlmc` subcommand: `build
+  SOURCE FUNCTIONS CODE`, `asm SOURCE CODE`, `dis CODE`, stubs naming
+  their plan item (exit 2); exit 0 done, 1 input refused, 2 cannot carry
+  out (usage, no verdict), 3 internal error (incl. the verifier refusing
+  smlmc's output); `bin/smlmc.ml` = executable edge, the only file I/O
+  (Unix read w/ limit; output via `PATH.partial`, created w/ `O_EXCL`,
+  renamed when closed; an `Image`'s two partials are judged by
+  `smlm-verify` found beside the executable, links resolved
+  (`Verifier.beside`), before
+  either is renamed, both removed on refusal / no verdict; outputs that
+  are one file or each other's partial (by dev + inode) refused; a failed
+  write = exit 1).
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program ~path text`
+  = source -> `Code_sections.t`, every stage in order (Basis first, entry
+  `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
+  refusal `Refused` (program) or `Internal` (a validator /
+  `Internal_error`); `Driver.max_path_bytes` bounds the source path.
+  `host/` (lib `host`, the only compiler lib w/ I/O) = `Spawn.run` (the
+  ONE way to run a program: argv, no shell parses it, no PATH lookup,
+  explicit environment, stdin null,
+  stdout + stderr one pipe bounded, deadline -> SIGKILL) + `Verifier`
+  (`run` + pure `judge` of smlm-verify's three answers; printable ASCII
+  only relayed). `test/test_host.ml` runs `test/spawn_stub.exe` (also
+  copied as a refusing `smlm-verify` by the cram test).
+  End-to-end: `make check C=end-to-end` stages `$BUILD/bin/{smlmc,
+  smlm-verify}` (dune + the `plain` CMake build) and runs
+  `compiler/test/end_to_end/run.rb`: each `*.sml` there built twice,
+  admitted, byte-identical. Dune tests can't reach the CMake build, so
+  admission is tested only there. `test/test_cli.ml` =
+  Alcotest + QCheck (fixed seed, fake reader; build refusals per stage); `test/test_code.ml` =
   programs of design 9 + spec/isa, one encoding, every first unit vs
   encoder-built oracle, refusals, asm errors, round-trip property;
   `test/fuzz_code.ml` = asm + dis fuzz targets (QCheck, fixed seeds);
@@ -440,9 +464,9 @@ M0 in progress (repo + skeletons). Today:
   branches on starts, no run-off). `test/ssa_pipeline.ml` (lib
   `ssa_testing`) = source -> validated SSA, shared w/ `test_slots`.
   Trap: the generator test can't see a dropped move (no semantics until
-  M4.8); listings catch it. Admission of emitted code: no OCaml path to
-  `smlm_admit`; probe by dumping `Code_sections.write` output and running
-  the runtime build's `smlm-verify app FUNCTIONS CODE`.
+  M4.8); listings catch it. Admission of emitted code: `smlmc build
+  P.sml P.fn P.code` w/ `smlm-verify` beside it (`make check
+  C=end-to-end` stages both in `$BUILD/bin`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
   `Ast.long_name list`) first checks every entry, in order, before any
@@ -817,8 +841,8 @@ M0 in progress (repo + skeletons). Today:
   `put_untrusted()` (escapes all but printable ASCII). Parses no image
   bytes itself, so no fuzz target of its own: `fuzz_admission` covers
   what it reads. Test `runtime/test/test_smlm_verify.c` spawns it on
-  every vector + bad files. smlmc wiring: tracker
-  `smlmc_runs_smlm_verify`.
+  every vector + bad files. smlmc runs it on every image it writes
+  (`compiler/host/verifier.ml`).
 
 ## Commands
 
@@ -841,7 +865,9 @@ Run from repo root.
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
   `$BUILD/compiler/default/compiler/bin/smlmc.exe` (hand assembly:
-  `smlmc.exe asm prog.s prog.bin`, `smlmc.exe dis prog.bin`); generated modules
+  `smlmc.exe asm prog.s prog.bin`, `smlmc.exe dis prog.bin`; `build`
+  needs `smlm-verify` beside it: use `$BUILD/bin/smlmc` after `make check
+  C=end-to-end`); generated modules
   `$BUILD/compiler/default/compiler/lib/tables/`. Needs opam env: `eval
   $(opam env)` first, or `DUNE='opam exec -- dune'`.
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo

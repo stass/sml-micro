@@ -16,7 +16,7 @@ CMAKE ?= cmake
 CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-gen check-compiler check-runtime
+GATE = spec check-gen check-compiler check-runtime check-end-to-end
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
@@ -25,14 +25,16 @@ RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
-	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%)
+	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
+	check-end-to-end
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
 	@echo '                           (runtime: plain and sanitizer builds,'
 	@echo '                           spec/<name> for one specification,'
 	@echo '                           tla/<filter> for matching models,'
-	@echo '                           gen for the table generator)'
+	@echo '                           gen for the table generator,'
+	@echo '                           end-to-end for smlmc build with smlm-verify)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -84,6 +86,24 @@ check-compiler:
 	mkdir -p '$(abspath $(BUILD))'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
 	  --build-dir '$(abspath $(BUILD))/compiler' @default @runtest
+
+# The compiler and the runtime together: smlmc and the plain build's
+# smlm-verify staged side by side in $(BUILD)/bin, as a release lays them
+# out and as smlmc build looks for the verifier (design 21), then each
+# program of compiler/test/end_to_end/ built twice to the same bytes, which
+# smlm-verify admits (compiler/test/end_to_end/run.rb).
+check-end-to-end:
+	mkdir -p '$(abspath $(BUILD))/bin'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/bin/smlmc.exe
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	$(CMAKE) --build '$(BUILD)/runtime/plain' --target smlm-verify
+	cp -f '$(abspath $(BUILD))/compiler/default/compiler/bin/smlmc.exe' \
+	    '$(abspath $(BUILD))/bin/smlmc'
+	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
+	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
+	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
 
 gate: $(GATE)
 

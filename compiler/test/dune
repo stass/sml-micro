@@ -1,7 +1,7 @@
 (test
  (name test_cli)
  (modules test_cli)
- (libraries cli code alcotest qcheck-core qcheck-alcotest))
+ (libraries cli code syntax driver alcotest qcheck-core qcheck-alcotest))
 
 (test
  (name test_code)
@@ -37,8 +37,22 @@
  (modules fuzz_syntax)
  (libraries syntax syntax_testing alcotest qcheck-core qcheck-alcotest))
 
+; A program the tests of the host library run, and the cram test copies
+; beside smlmc as a verifier that refuses (spawn_stub.ml).
+
+(executable
+ (name spawn_stub)
+ (modules spawn_stub)
+ (libraries unix))
+
+(test
+ (name test_host)
+ (modules test_host)
+ (deps spawn_stub.exe)
+ (libraries host alcotest))
+
 (cram
- (deps ../bin/smlmc.exe))
+ (deps ../bin/smlmc.exe spawn_stub.exe end_to_end/sum_loop.sml))
 
 ; A test program with the Basis around it (Basis_fixture).
 

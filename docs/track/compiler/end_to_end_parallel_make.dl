@@ -1,0 +1,9 @@
+item(id: :end_to_end_parallel_make, title: "check-end-to-end shares build directories with check-compiler and check-runtime-plain", severity: :low) {
+  body(text: """
+    Found by the deep review of M4.6c (L8). Under `make -j gate`, check-end-to-end runs dune in
+    $(BUILD)/compiler and Ninja in $(BUILD)/runtime/plain while check-compiler and
+    check-runtime-plain run in the same directories. Fix: order it after them (a prerequisite
+    on targets that build without testing), or state that the gate runs one suite at a time.
+    """).
+  tag(name: :tooling).
+}

@@ -10,17 +10,40 @@ type input =
 (** A file to write: its path, as given, and its bytes. *)
 type file = { path : string; contents : string }
 
-(** The answer: the file to write, if any; text for standard output and
-    standard error; the exit status.  Smlmc writes the file first; if that
-    fails, it reports the failure in place of the rest. *)
+(** What to write.  An image's two sections are written, then judged by
+    the verifier (Verifier), and kept only if it admits them. *)
+type output =
+  | Nothing
+  | File of file
+  | Image of { functions : file; code : file }
+
+(** The answer: what to write; text for standard output and standard
+    error; the exit status.  Smlmc writes first; if that fails, or the
+    verifier does not admit an image, it reports that in place of the
+    rest. *)
 type outcome = {
   status : int;
   stdout : string;
   stderr : string;
-  write : file option;
+  output : output;
 }
 
 (** [run ~read args] answers the arguments that follow the program name.
     [read ~path ~limit] is the contents of the file at [path] when it holds
     at most [limit] bytes. *)
 val run : read:(path:string -> limit:int -> input) -> string list -> outcome
+
+(** [verifier_refused refusal] is the answer when the verifier refuses an
+    image smlmc wrote, [refusal] being the text after "refused: ": an
+    internal error, since a refusal of the compiler's own output is a
+    defect of the compiler (design 10, "Verification"). *)
+val verifier_refused : string -> outcome
+
+(** The answer when FUNCTIONS and CODE are one file, or one is the other's
+    partial file, however they are spelled. *)
+val outputs_overlap : outcome
+
+(** [no_verdict reason] is the answer when the verifier gives no verdict
+    on an image smlmc wrote, for [reason]: smlmc cannot carry out the
+    build as asked. *)
+val no_verdict : string -> outcome

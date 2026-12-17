@@ -26,8 +26,8 @@ val program : Typed_tree.program -> (unit, error) result
     matches were never checked. *)
 type checked
 
-(** [closed program] is [program], checked as [program] above checks its
-    tree, or the first refusal. *)
+(** [closed c] is [c] once its tree passes the check [program] makes, or
+    the first refusal. *)
 val closed : Infer.closed -> (checked, error) result
 
 (** The closed program the check accepted. *)

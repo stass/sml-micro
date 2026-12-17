@@ -1,0 +1,9 @@
+; The compiler's host library: what smlmc does on the host besides reading
+; and writing its files.  Running another program (Spawn), and the
+; verifier run on what smlmc writes (Verifier).  The only library of the
+; compiler that does I/O.
+
+(library
+ (name host)
+ (wrapped false)
+ (libraries unix))

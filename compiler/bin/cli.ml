@@ -7,12 +7,16 @@
    own, so the answer is tested without running the binary or touching a
    file.
 
-   [commands] lists every subcommand the design and plan name.  asm and
-   dis are implemented; each other command names the plan item that
+   [commands] lists every subcommand the design and plan name.  build,
+   asm and dis are implemented; each other command names the plan item that
    provides it and answers "not implemented yet" with a nonzero status, so
    no caller mistakes a stub for success.  An unknown or missing command,
    or the wrong count of arguments, gets the usage text.  No argument and
-   no byte of an input is echoed: none is text smlmc vouches for.
+   no byte of an input is echoed: none is text smlmc vouches for.  A
+   diagnostic about a program names its source path, escaped (Driver).
+
+   Exit statuses: 0 done; 1 the input is refused; 2 the request cannot be
+   carried out as asked; 3 an internal error, a defect of the compiler.
 
    Entry point: [run], at the end.  Caller: Smlmc. *)
 
@@ -23,14 +27,20 @@ type input =
 
 type file = { path : string; contents : string }
 
+type output =
+  | Nothing
+  | File of file
+  | Image of { functions : file; code : file }
+
 type outcome = {
   status : int;
   stdout : string;
   stderr : string;
-  write : file option;
+  output : output;
 }
 
 type action =
+  | Build
   | Assemble
   | Disassemble
   | Provided_by of string
@@ -40,7 +50,7 @@ type command = { name : string; summary : string; action : action }
 let commands =
   [ { name = "build";
       summary = "compile a program into an image";
-      action = Provided_by "M4.6" };
+      action = Build };
     { name = "asm";
       summary = "assemble instruction text into a code section";
       action = Assemble };
@@ -60,6 +70,10 @@ let refused_status = 2
    decode. *)
 let input_refused_status = 1
 
+(* The status of a defect of the compiler: a check of its own output
+   failed. *)
+let internal_status = 3
+
 let usage =
   let line command =
     Printf.sprintf "  %-6s %s\n" command.name command.summary
@@ -68,7 +82,7 @@ let usage =
   ^ String.concat "" (List.map line commands)
 
 let answer ~status ~stdout ~stderr =
-  { status; stdout; stderr; write = None }
+  { status; stdout; stderr; output = Nothing }
 
 let refuse message = answer ~status:refused_status ~stdout:"" ~stderr:message
 
@@ -90,7 +104,7 @@ let assembled ~code text =
   | Error error -> input_refused "asm" (Asm.describe error)
   | Ok bytes ->
     { (answer ~status:0 ~stdout:"" ~stderr:"") with
-      write = Some { path = code; contents = bytes } }
+      output = File { path = code; contents = bytes } }
 
 let assemble_file ~read ~source ~code =
   match read ~path:source ~limit:Asm.max_source_bytes with
@@ -125,6 +139,54 @@ let disassemble ~read arguments =
   | [ code ] -> disassemble_file ~read ~code
   | _ -> refuse "usage: smlmc dis CODE\n"
 
+let internal command message =
+  answer
+    ~status:internal_status
+    ~stdout:""
+    ~stderr:(Printf.sprintf "smlmc %s: internal error: %s\n" command message)
+
+let image ~functions ~code (sections : Code_sections.t) =
+  { (answer ~status:0 ~stdout:"" ~stderr:"") with
+    output =
+      Image
+        { functions = { path = functions; contents = sections.function_table };
+          code = { path = code; contents = sections.code_section } } }
+
+let compiled ~source ~functions ~code text =
+  match Driver.program ~path:source text with
+  | Ok sections -> image ~functions ~code sections
+  | Error (Refused message) -> input_refused "build" message
+  | Error (Internal message) -> internal "build" message
+
+let build_file ~read ~source ~functions ~code =
+  match read ~path:source ~limit:Parse.max_source_bytes with
+  | Contents text -> compiled ~source ~functions ~code text
+  | Too_large ->
+    input_refused
+      "build"
+      (Printf.sprintf
+         "the source is larger than %d bytes"
+         Parse.max_source_bytes)
+  | Unreadable reason ->
+    input_refused "build" ("cannot read the source: " ^ reason)
+
+let outputs_overlap =
+  refuse "smlmc build: FUNCTIONS and CODE name the same file\n"
+
+(* Two outputs spelled alike are one file, written twice; Smlmc finds the
+   ones spelled differently. *)
+let build ~read arguments =
+  match arguments with
+  | [ source; functions; code ] ->
+    if String.equal functions code then outputs_overlap
+    else build_file ~read ~source ~functions ~code
+  | _ -> refuse "usage: smlmc build SOURCE FUNCTIONS CODE\n"
+
+let verifier_refused refusal =
+  internal "build" ("the verifier refused the image: " ^ refusal)
+
+let no_verdict reason = refuse ("smlmc build: " ^ reason ^ "\n")
+
 let find_command word =
   List.find_opt (fun command -> String.equal command.name word) commands
 
@@ -133,6 +195,7 @@ let answer_command ~read word arguments =
   | None -> refuse ("smlmc: unknown command\n" ^ usage)
   | Some ({ action = Provided_by item; _ } as command) ->
     not_implemented command item
+  | Some { action = Build; _ } -> build ~read arguments
   | Some { action = Assemble; _ } -> assemble ~read arguments
   | Some { action = Disassemble; _ } -> disassemble ~read arguments
 
