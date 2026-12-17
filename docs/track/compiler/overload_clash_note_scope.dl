@@ -1,0 +1,22 @@
+item(id: :overload_clash_note_scope, title: "The note naming the overload behind a type clash can name one that did not cause it", severity: :low) {
+  body(text: """
+    Found by the review of M3.3. A clash on a type an operator of the declaration fixed adds a
+    note naming that operator (for `=`: "write one helper for each type, or pass the comparison
+    as an argument", design 4's helper case). The note is right when a helper's monomorphic
+    operand type meets a second type, and is left out when the operator stands where the
+    diagnostic does; but it also appears where the operator only joined a type fixed elsewhere,
+    as in `val n = 5 fun g y = (y = n; y ^ "s")`, where the note names the `=` although `n` fixed
+    the type. Options: (a) keep, as the note stays true (the `=` does fix one type); (b) note
+    only where the clash is at an application of a binder whose type holds the operator's
+    variable, the helper case; (c) keep the uses on every link and name the use that bound the
+    type. compiler/lib/typing/types.ml (`literal_clash`, `bind_to_type`) and type_error.ml
+    (`fixed_note`). Recommendation: (b) when diagnostics get their review pass.
+
+    The fix-up review added two cases. When a literal and an `=` both refuse a type no
+    overload admits (a function, as in `let fun eq x = x = 0 in eq (fn y => y) end`), the
+    error is a plain mismatch noting the `=`, where `=`'s own refusal ("`=` does not apply to
+    functions") would say more: take the literal path (`literal_clash`) only when the type has
+    a family. And `division_hint` tells `mod` at a float type that `/` divides floats, which
+    `/` does not replace: hint only for `div`.
+    """).
+}

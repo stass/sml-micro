@@ -7,5 +7,9 @@ item(id: :negation_abs_domain, title: "Which types `~` and `abs` are overloaded 
     should say whether `~` and `abs` apply to `u8` to `u64` (with what meaning: `abs` is the
     identity there and modular `~` is two's complement) or are refused on them, with a
     diagnostic naming the replacement.
+
+    M3.3 left `~` and `abs` out of the initial environment: they need this answer and a
+    typed-tree form for an overloaded name that is not infix (an `Operation` is an infix
+    operator's); `0 - x` serves meanwhile. They land with M3.5's initial basis.
     """).
 }

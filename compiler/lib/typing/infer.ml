@@ -15,16 +15,24 @@
    group is generalized only once all its functions are typed
    ([infer_group]).
 
-   A top-level declaration is closed by two checks after its walk
-   ([infer_top_dec]): each [=] or [<>] in it must have an operand type the
-   rule of Equality admits, which a later part of the declaration may
-   still fix, so the check waits until the declaration is complete; and
-   no binder of the declaration may keep a variable the value restriction
-   left open.
+   Overloads (design 4).  Operators take their fixed meanings
+   (Infix.meaning).  Each use of an operation the compiler types, and
+   each integer or word literal, gives its type an overloaded variable
+   (Types.overloaded) that carries the use ([operation_type],
+   [literal_type]); unification refuses a type the use does not admit,
+   and generalization skips the variable, so every overload stays open
+   until its top-level declaration closes.
 
-   Operators take their fixed meanings (Infix.meaning).  Arithmetic and
-   ordering are typed at int only ([operation_type]): overloading over
-   the numeric types and char replaces that one function.
+   Closing a top-level declaration ([infer_top_dec]), in order: each
+   overload still open takes its default, and an [=] whose operand type
+   nothing fixed is refused (Types.default_overloads); each integer
+   literal must fit the type it got ([check_literal]); each binding the
+   declaration makes visible must have a type its scheme quantifies
+   wholly ([check_visible]), so a variable the value restriction left
+   open is refused even where a later declaration would fix it; and
+   every variable left, which no binder reaches, becomes [unit]
+   (Types.close_declaration).  The typed tree then holds only variables
+   some scheme quantifies.
 
    Types written in the source.  A type expression is elaborated into a
    type ([elaborate]): each type name applies its definition in the
@@ -55,13 +63,23 @@
 
 exception Failed of Type_error.t
 
-type pending_equality = { equality_span : Span.t; operand : Types.t }
+(* An integer or word literal, whose range waits for its type. *)
+type pending_literal = {
+  literal_span : Span.t;
+  negative : bool;
+  magnitude : Int64.t;
+  literal_ty : Types.t;
+}
 
 type cx = {
   types : Types.cx;
   vars : Value_var.supply;
-  mutable equalities : pending_equality list;
+  mutable literals : pending_literal list;
       (* of the current top-level declaration, newest first *)
+  mutable kept : Value_var.t list;
+      (* the binders of the current top-level declaration that are a whole
+         [val] binding the value restriction kept monomorphic: the
+         application it kept, which a [fun] would generalize *)
 }
 
 module Name_set = Set.Make (String)
@@ -121,8 +139,13 @@ let within span = function
 let unify cx span role ~expected ~found =
   match within span (Types.unify cx.types ~expected ~found) with
   | Types.Unified -> ()
-  | Mismatch -> fail span (Mismatch { role; expected; found })
+  | Mismatch { fixed_by } ->
+      fail span (Mismatch { role; expected; found; fixed_by })
   | Cyclic -> fail span (Cyclic { role; expected; found })
+  | Not_admitted { use; ty; equality } ->
+      fail span (Not_admitted { use; ty; equality })
+  | No_common_type { first; second } ->
+      fail span (No_common_type { first; second })
 
 let instantiate cx span scheme = within span (Types.instantiate cx.types scheme)
 
@@ -377,27 +400,29 @@ let generalized_bindings generalization scope =
 
 (* Literals *)
 
-(* A decimal literal is an int, whose range it must fit.  Overloaded
-   literals, typed by the expected type, replace this. *)
-let int_literal_fits ~negative magnitude =
-  let largest_magnitude = if negative then 0x8000_0000L else 0x7FFF_FFFFL in
-  Int64.unsigned_compare magnitude largest_magnitude <= 0
+(* An integer or word literal stands for any integer type its use admits
+   (Types), whose range it is checked against when its declaration
+   closes ([check_literal]). *)
+let integer_literal cx span site ~negative magnitude =
+  let literal_ty = Types.overloaded cx.types { site; span } in
+  cx.literals <-
+    { literal_span = span; negative; magnitude; literal_ty } :: cx.literals;
+  literal_ty
 
-let literal_type span (literal : Ast.literal) =
+let literal_type cx span (literal : Ast.literal) =
   match literal with
   | Int { negative; magnitude } ->
-      if not (int_literal_fits ~negative magnitude) then
-        fail span Int_literal_out_of_range;
-      Initial.int
+      integer_literal cx span Integer_literal ~negative magnitude
+  | Word magnitude ->
+      integer_literal cx span Word_literal ~negative:false magnitude
   | Char _ -> Initial.char
   | String _ -> Initial.string
-  | Word _ -> unsupported span Word_literals
   | Real _ -> unsupported span Real_literals
 
-let pattern_literal_type span (literal : Ast.literal) =
+let pattern_literal_type cx span (literal : Ast.literal) =
   match literal with
   | Real _ -> fail span Float_literal_pattern
-  | Int _ | Char _ | String _ | Word _ -> literal_type span literal
+  | Int _ | Char _ | String _ | Word _ -> literal_type cx span literal
 
 (* Names and operators *)
 
@@ -406,26 +431,15 @@ let lookup span env (long_name : Ast.long_name) =
   | _ :: _ -> unsupported span Qualified_names
   | [] -> Env.find env long_name.name
 
-(* The type of [=] and [<>]: a pair of one operand type, whose verdict
-   waits for the end of the top-level declaration. *)
-let equality_type cx span =
-  let operand = fresh cx in
-  cx.equalities <- { equality_span = span; operand } :: cx.equalities;
-  Types.arrow ~domain:(Types.tuple [ operand; operand ]) ~range:Initial.bool
-
-(* Arithmetic and ordering at int.  Overloading resolves these at one
-   numeric type (or char, for ordering) per use; it replaces this
-   function. *)
-let int_pair_to result =
-  Types.arrow ~domain:(Types.tuple [ Initial.int; Initial.int ]) ~range:result
-
-let operation_type cx span : Infix.operation -> Types.t = function
-  | Equality (Equal_to | Not_equal_to) -> equality_type cx span
-  | Arithmetic Float_divide -> unsupported span Float_division
-  | Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo) ->
-      int_pair_to Initial.int
-  | Ordering (Less_than | Greater_than | Less_or_equal | Greater_or_equal) ->
-      int_pair_to Initial.bool
+(* An operation on a pair of one operand type, an overloaded variable
+   that carries this use: arithmetic gives the operand type, [=] and
+   ordering [bool]. *)
+let operation_type cx span operator (operation : Infix.operation) =
+  let operand = Types.overloaded cx.types { site = Operator operator; span } in
+  let domain = Types.tuple [ operand; operand ] in
+  match operation with
+  | Equality _ | Ordering _ -> Types.arrow ~domain ~range:Initial.bool
+  | Arithmetic _ -> Types.arrow ~domain ~range:operand
 
 let basis_function_type cx span ~structure ~name =
   match Initial.basis_function_scheme ~structure ~name with
@@ -439,7 +453,10 @@ let infer_operator cx span operator : Typed_tree.exp =
       let scheme = Initial.constructor_scheme Constructor.cons in
       exp_node (Con Constructor.cons) (instantiate cx span scheme) span
   | Operation operation ->
-      exp_node (Operation operation) (operation_type cx span operation) span
+      exp_node
+        (Operation operation)
+        (operation_type cx span operator operation)
+        span
   | Basis_function { structure; name } ->
       exp_node
         (Basis_function { structure; name })
@@ -456,7 +473,7 @@ let new_binder cx env span name =
   (match Env.find env name with
   | Some (Constructor _) -> fail span Constructor_rebound
   | Some (Value _) | None -> ());
-  Value_var.fresh cx.vars name
+  Value_var.fresh cx.vars name span
 
 let bind_variable cx env scope span name ty =
   if Name_set.mem name scope.bound_names then fail span Duplicate_binder;
@@ -478,7 +495,7 @@ let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
   match pat.desc with
   | Pat_wildcard -> pat_node Pat_wildcard (fresh cx) span
   | Pat_literal literal ->
-      pat_node (Pat_literal literal) (pattern_literal_type span literal) span
+      pat_node (Pat_literal literal) (pattern_literal_type cx span literal) span
   | Pat_name long_name -> infer_pat_name cx env scope span long_name
   | Pat_con { con; arg } ->
       let con, scheme = applied_constructor span env con in
@@ -572,7 +589,7 @@ let builds_value (con : Constructor.t) =
   match con.tycon with
   | Builtin (Bool | List) | Datatype _ -> true
   | Builtin Ref -> false
-  | Builtin (Int | Char | String) ->
+  | Builtin (Integer _ | Float _ | Char | String) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : Typed_tree.exp) =
@@ -689,7 +706,7 @@ let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
   let span = exp.span in
   match exp.desc with
   | Literal literal ->
-      exp_node (Literal literal) (literal_type span literal) span
+      exp_node (Literal literal) (literal_type cx span literal) span
   | Name long_name -> infer_name cx env span long_name
   | Operator operator -> infer_operator cx span operator
   | Selector _ -> fail span Selector_unapplied
@@ -928,10 +945,16 @@ and infer_val_binding cx env ({ pattern; definition } : Ast.val_binding) =
           ~found:definition.ty;
         (pattern, definition))
   in
+  let generalizable = nonexpansive definition in
+  (match (generalizable, pattern.desc) with
+  | false, Pat_bind var -> cx.kept <- var :: cx.kept
+  | true, _
+  | ( false,
+      ( Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
+      | Pat_list _ | Pat_as _ ) ) ->
+      ());
   let generalization =
-    close cx definition.span
-      ~generalizable:(nonexpansive definition)
-      [ pattern.ty ]
+    close cx definition.span ~generalizable [ pattern.ty ]
   in
   let typed : Typed_tree.val_binding =
     { pattern; definition; generalized = Types.generalized generalization }
@@ -1025,67 +1048,62 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
 
 (* Top-level declarations *)
 
-let check_equality ({ equality_span; operand } : pending_equality) =
-  match Equality.classify operand with
-  | Admitted -> ()
-  | Open -> fail equality_span Equality_open
-  | Refused refused -> fail equality_span (Equality_refused refused)
+let default_overloads cx =
+  match Types.default_overloads cx.types with
+  | Defaulted -> ()
+  | No_default equality -> fail equality.span Equality_open
 
-let check_determined cx span ty =
-  if within span (Types.undetermined cx.types ty) then
-    fail span (Undetermined_binding ty)
+let integer_of span ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin (Integer integer); _ } -> integer
+  | Constructed
+      { tycon = Builtin (Float _ | Bool | Char | String | List | Ref); _ }
+  | Constructed { tycon = Datatype _; _ }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Internal_error.at span "an integer literal of a type no integer"
 
-(* The binders of a pattern, each with its span and type. *)
-let rec pattern_binders (pat : Typed_tree.pat) =
-  match pat.desc with
-  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> []
-  | Pat_bind _ -> [ (pat.span, pat.ty) ]
-  | Pat_con { arg = Some arg; _ } -> pattern_binders arg
-  | Pat_tuple pats | Pat_list pats -> List.concat_map pattern_binders pats
-  | Pat_record fields ->
-      List.concat_map
-        (fun ({ value; _ } : Typed_tree.pat Ast.field) -> pattern_binders value)
-        fields
-  | Pat_as { pat = inner; _ } -> (pat.span, pat.ty) :: pattern_binders inner
+let check_literal { literal_span; negative; magnitude; literal_ty } =
+  let integer = integer_of literal_span literal_ty in
+  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
+  let limit = if negative then negative_limit else positive_limit in
+  if Int64.unsigned_compare magnitude limit > 0 then
+    fail literal_span (Literal_out_of_range integer)
 
-let function_span (dec : Typed_tree.dec) (f : Typed_tree.function_binding) =
-  match f.clauses with
-  | first :: _ -> first.span
-  | [] -> dec.span
+(* A binding the declaration makes visible: its type may hold no variable
+   its scheme leaves free (design 4, "Top-level declarations and their
+   type variables").  A hidden binder of a [local] needs no check: a free
+   variable in it reaches a visible binding or no binder at all. *)
+let check_visible cx (binding : Env.binding) =
+  match binding with
+  | Value_name { entry = Value { var; scheme }; _ } ->
+      let span = Value_var.span var in
+      if within span (Types.undetermined cx.types scheme.body) then
+        fail
+          span
+          (Undetermined_binding
+             {
+               ty = scheme.body;
+               kept_application = List.exists (Value_var.equal var) cx.kept;
+             })
+  | Value_name { entry = Constructor _; _ } | Type_name _ -> ()
 
-(* Every binder a top-level declaration adds, hidden ones included: each
-   is a value of the program, evaluated at build time. *)
-let rec check_binders cx (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Val bindings ->
-      List.iter
-        (fun ({ pattern; _ } : Typed_tree.val_binding) ->
-          List.iter
-            (fun (span, ty) -> check_determined cx span ty)
-            (pattern_binders pattern))
-        bindings
-  | Fun { functions; _ } ->
-      List.iter
-        (fun (f : Typed_tree.function_binding) ->
-          check_determined cx (function_span dec f) f.function_ty)
-        functions
-  | Datatype _ | Abbreviation -> ()
-  | Local { hidden; visible } ->
-      List.iter (check_binders cx) hidden;
-      List.iter (check_binders cx) visible
-
-(* A declaration at the top level: its walk, then the checks that wait for
-   its end. *)
+(* A declaration at the top level: its walk, then the steps that wait for
+   its end, in the order the header gives. *)
 let infer_top_dec cx env dec =
-  cx.equalities <- [];
+  cx.literals <- [];
+  cx.kept <- [];
   let typed, bindings = infer_dec cx env ~nesting:Top_level dec in
-  List.iter check_equality (List.rev cx.equalities);
-  check_binders cx typed;
+  default_overloads cx;
+  List.iter check_literal (List.rev cx.literals);
+  List.iter (check_visible cx) bindings;
+  Types.close_declaration cx.types;
   (typed, bindings)
 
 let infer_program program =
   let types = Types.start () in
-  let cx = { types; vars = Value_var.supply (); equalities = [] } in
+  let cx =
+    { types; vars = Value_var.supply (); literals = []; kept = [] }
+  in
   let env = ref Initial.environment in
   List.map
     (fun dec ->

@@ -8,4 +8,5 @@ item(id: :equality_on_unit, title: "Typing: admit `=` and `<>` on unit", severit
     test; add the acceptance test and the faulting-operand test design 4 lists; the evaluator
     and lowering evaluate both operands and give the constant.
     """).
+  closed(as: :done, note: "Typing admits `=` and `<>` on unit and on every nullary enum of one or more constructors; `datatype w = W of unit` stays refused (tests in compiler/test/test_typing.ml). Evaluating both operands, and the faulting-operand test design 4 lists, belong to the evaluator (M3.6) and lowering (M4.3), which take their tests from design 4.").
 }

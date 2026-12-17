@@ -25,12 +25,21 @@ type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
-  | Word_literals
   | Real_literals
-  | Float_division
 
 type problem =
-  | Mismatch of { role : role; expected : Types.t; found : Types.t }
+  | Mismatch of {
+      role : role;
+      expected : Types.t;
+      found : Types.t;
+      fixed_by : Types.use option;
+    }
+  | Not_admitted of {
+      use : Types.use;
+      ty : Types.t;
+      equality : Types.use option;
+    }
+  | No_common_type of { first : Types.use; second : Types.use }
   | Cyclic of { role : role; expected : Types.t; found : Types.t }
   | Beyond_bound of Types.bound
   | Unbound_name
@@ -44,11 +53,10 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Int_literal_out_of_range
+  | Literal_out_of_range of Types.integer
   | Float_literal_pattern
-  | Equality_refused of Equality.refused
   | Equality_open
-  | Undetermined_binding of Types.t
+  | Undetermined_binding of { ty : Types.t; kept_application : bool }
   | Unbound_type_name
   | Type_arity of { takes : int; given : int }
   | Unbound_type_variable
@@ -89,9 +97,7 @@ let unsupported_text = function
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Qualified_names -> "qualified names, which need structures"
-  | Word_literals -> "word literals"
   | Real_literals -> "float literals"
-  | Float_division -> "`/`, which divides floats"
 
 let bound_text : Types.bound -> string = function
   | Too_deep ->
@@ -104,25 +110,6 @@ let bound_text : Types.bound -> string = function
          grows too large"
         Types.max_steps
 
-let refused_text : Equality.refused -> string = function
-  | On_text ->
-      "`=` does not apply to strings; compare them with `String.compare`"
-  | On_list ->
-      "`=` does not apply to lists; compare them with a function that walks \
-       both"
-  | On_ref -> "`=` does not apply to ref cells; compare what they hold"
-  | On_function -> "`=` does not apply to functions, which have no comparison"
-  | On_tuple -> "`=` does not apply to tuples; compare their components"
-  | On_unit -> "`=` does not apply to unit, which has one value"
-  | On_record -> "`=` does not apply to records; compare their fields"
-  | On_datatype ->
-      "`=` applies to a datatype only when it has two or more constructors \
-       and none takes an argument; compare these with a function that \
-       matches both"
-
-let arguments count =
-  Printf.sprintf "%d argument%s" count (if count = 1 then "" else "s")
-
 let two_types expected found =
   match Types.describe [ expected; found ] with
   | [ expected; found ] -> (expected, found)
@@ -133,14 +120,146 @@ let one_type t =
   | [ described ] -> described
   | _ -> Internal_error.unlocated "describe answered the wrong count"
 
-let problem_text = function
-  | Mismatch { role; expected; found } ->
+(* What follows "does not apply to" for [=] on a type it refuses. *)
+let refused_text : Equality.refused -> string = function
+  | On_float ->
+      "floats; compare them with `Real.==` and `Real.!=` (`F32.==` and \
+       `F32.!=` for f32), or their bit patterns with `toBits`"
+  | On_text -> "strings; compare them with `String.compare`"
+  | On_list -> "lists; compare them with a function that walks both"
+  | On_ref -> "ref cells; compare what they hold"
+  | On_function -> "functions, which have no comparison"
+  | On_tuple -> "tuples; compare their components"
+  | On_record -> "records; compare their fields"
+  | On_datatype ->
+      "a datatype with a constructor that takes an argument; compare these \
+       with a function that matches both"
+
+let same_position (a : Span.position) (b : Span.position) =
+  Int.equal a.line b.line && Int.equal a.column b.column
+
+let same_span (a : Span.t) (b : Span.t) =
+  same_position a.start b.start && same_position a.stop b.stop
+
+(* A use, named as "this" where the diagnostic stands, else with its
+   place. *)
+let use_text ~here (use : Types.use) =
+  let place =
+    if same_span use.span here then ""
+    else Printf.sprintf " at %s" (Span.describe use.span)
+  in
+  match use.site with
+  | Operator operator -> Printf.sprintf "`%s`%s" (Infix.spelling operator) place
+  | Integer_literal ->
+      if String.equal place "" then "this integer literal"
+      else "the integer literal" ^ place
+  | Word_literal ->
+      if String.equal place "" then "this word literal"
+      else "the word literal" ^ place
+
+let operator_note ~here (use : Types.use) operator =
+  match Infix.meaning operator with
+  | Operation (Equality _) ->
+      Printf.sprintf
+        "; the operand type of %s is one type in its whole top-level \
+         declaration: write one helper for each type, or pass the \
+         comparison as an argument"
+        (use_text ~here use)
+  | Operation (Arithmetic _ | Ordering _) | Constructor | Basis_function _ ->
+      Printf.sprintf
+        "; %s is used at one type in its whole top-level declaration"
+        (use_text ~here use)
+
+(* Design 4: an overload, and the operand type of [=], is one type in its
+   top-level declaration; the operator that fixed the clashing type is
+   named, unless it is applied right where the diagnostic stands, whose
+   own operands disagree. *)
+let fixed_note ~here = function
+  | None -> ""
+  | Some (use : Types.use) -> (
+      match use.site with
+      | Operator operator ->
+          if same_span use.span here then ""
+          else operator_note ~here use operator
+      | Integer_literal | Word_literal -> "")
+
+(* What kind of number a type is, for the division hints. *)
+type number = Integer_number | Float_number | Not_a_number
+
+let builtin_number : Types.builtin -> number = function
+  | Integer _ -> Integer_number
+  | Float _ -> Float_number
+  | Bool | Char | String | List | Ref -> Not_a_number
+
+let number_of ty =
+  match Types.view ty with
+  | Constructed { tycon = Builtin builtin; _ } -> builtin_number builtin
+  | Constructed { tycon = Datatype _; _ }
+  | Variable _ | Function _ | Tuple _ | Record _ ->
+      Not_a_number
+
+(* Where the other division would apply. *)
+let division_hint (operator : Infix.t) ty =
+  match (operator, number_of ty) with
+  | Divide, Integer_number -> "; `div` divides integers"
+  | (Div | Mod), Float_number -> "; `/` divides floats"
+  | (Divide | Div | Mod), (Integer_number | Float_number | Not_a_number)
+  | ( ( Times | Plus | Minus | Concat | Cons | Append | Equal | Not_equal
+      | Less | Greater | Less_equal | Greater_equal | Assign | Compose
+      | Before ),
+      (Integer_number | Float_number | Not_a_number) ) ->
+      ""
+
+let operator_refused ~here (use : Types.use) operator ty =
+  match Infix.meaning operator with
+  | Operation (Equality _) ->
+      Printf.sprintf
+        "%s does not apply to %s"
+        (use_text ~here use)
+        (refused_text (Equality.refusal ty))
+  | Operation (Arithmetic _ | Ordering _) | Constructor | Basis_function _ ->
+      Printf.sprintf
+        "%s does not apply to %s%s"
+        (use_text ~here use)
+        (one_type ty)
+        (division_hint operator ty)
+
+let not_admitted_text ~here (use : Types.use) ty =
+  match use.site with
+  | Operator operator -> operator_refused ~here use operator ty
+  | Integer_literal | Word_literal ->
+      Printf.sprintf
+        "%s cannot be of type %s"
+        (use_text ~here use)
+        (one_type ty)
+
+let range_text integer =
+  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
+  let low =
+    if Int64.equal negative_limit 0L then "0"
+    else Printf.sprintf "-%Lu" negative_limit
+  in
+  Printf.sprintf "%s to %Lu" low positive_limit
+
+let arguments count =
+  Printf.sprintf "%d argument%s" count (if count = 1 then "" else "s")
+
+let problem_text ~here = function
+  | Mismatch { role; expected; found; fixed_by } ->
       let expected, found = two_types expected found in
       Printf.sprintf
-        "type mismatch in %s: expected %s, found %s"
+        "type mismatch in %s: expected %s, found %s%s"
         (role_text role)
         expected
         found
+        (fixed_note ~here fixed_by)
+  | Not_admitted { use; ty; equality } ->
+      not_admitted_text ~here use ty ^ fixed_note ~here equality
+  | No_common_type { first; second } ->
+      Printf.sprintf
+        "no type admits both %s and %s"
+        (use_text ~here first)
+        (use_text ~here second)
   | Cyclic { role; expected; found } ->
       let expected, found = two_types expected found in
       Printf.sprintf
@@ -168,20 +287,25 @@ let problem_text = function
        of its function"
   | Val_rec_not_variable -> "`val rec` binds a name, not a pattern"
   | Val_rec_not_fn -> "`val rec` binds a `fn` expression"
-  | Int_literal_out_of_range ->
-      "this literal is outside the range of int, -2147483648 to 2147483647"
+  | Literal_out_of_range integer ->
+      Printf.sprintf
+        "this literal is outside the range of %s, %s"
+        (one_type (Types.constructed (Builtin (Integer integer)) []))
+        (range_text integer)
   | Float_literal_pattern ->
       "a float literal cannot be a pattern; compare with `Real.==` in the \
        clause body"
-  | Equality_refused refused -> refused_text refused
   | Equality_open ->
       "the operand type of this `=` or `<>` is not fixed by its declaration; \
        an annotation is needed"
-  | Undetermined_binding t ->
+  | Undetermined_binding { ty; kept_application } ->
       Printf.sprintf
         "the type %s of this top-level binding is not fixed by its \
-         declaration; an annotation is needed"
-        (one_type t)
+         declaration; an annotation is needed%s"
+        (one_type ty)
+        (if kept_application then
+           ", or a function written `fun f x = ...`, which generalizes"
+         else "")
   | Unbound_type_name -> "this type name is not bound"
   | Type_arity { takes; given } ->
       Printf.sprintf
@@ -213,4 +337,7 @@ let problem_text = function
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 
 let describe { span; problem } =
-  Printf.sprintf "%s: %s" (Span.describe span) (problem_text problem)
+  Printf.sprintf
+    "%s: %s"
+    (Span.describe span)
+    (problem_text ~here:span problem)

@@ -86,8 +86,8 @@ let type_cases =
       [ "int -> bool"; "int -> bool" ] );
     ("val x = 1 val x = true", [ "int"; "bool" ]);
     ("val (a, b) = (1, [true])", [ "int * bool list" ]);
-    (* No binder keeps the open type, so the check for one passes. *)
-    ("val _ = (fn x => x) []", [ "'a list" ]);
+    (* No binder keeps the open type: typing fixes it to unit. *)
+    ("val _ = (fn x => x) []", [ "unit list" ]);
     (* `=` on a nullary enum and on non-float scalars. *)
     ("val b = #\"a\" = #\"b\" andalso true <> false", [ "bool" ]);
     ("fun eq (x, y) = x = y + 0", [ "int * int -> bool" ]);
@@ -138,7 +138,58 @@ let type_cases =
     (* `=` applies to a declared nullary enum. *)
     ( "datatype color = Red | Green fun same (a, b) = a = Red andalso b <> \
        Green",
-      [ "color * color -> bool" ] ) ]
+      [ "color * color -> bool" ] );
+    (* Design 4, overloading: defaulting to int, joint resolution of the
+       overloads on one type, [/] making its type real. *)
+    ("fun add (x, y) = x + y", [ "int * int -> int" ]);
+    ("fun h x = x + x / x", [ "real -> real" ]);
+    ("fun f x = (x + x) = x", [ "int -> bool" ]);
+    ("fun less (x, y) = x < y", [ "int * int -> bool" ]);
+    ("fun d (x, y) = x div y mod 2", [ "int * int -> int" ]);
+    ( "fun c (x, y) = x < y andalso x = #\"a\"",
+      [ "char * char -> bool" ] );
+    ("fun g (x : f32) = x / x + x", [ "f32 -> f32" ]);
+    ("fun r (x : f64) = x * x", [ "real -> real" ]);
+    ("fun w (x, y) = x + y + 0w1", [ "u32 * u32 -> u32" ]);
+    ("val l = [0w1, 2]", [ "u32 list" ]);
+    ("val s = let fun double x = x + x in double (2 : i16) end", [ "i16" ]);
+    (* Literals: decimal to int, word to word, narrowed by the expected
+       type within its range; a character literal is a char. *)
+    ("val w = 0w7", [ "u32" ]);
+    ("val c = #\"a\"", [ "char" ]);
+    ("val b : byte = 255", [ "u8" ]);
+    ("val b : u8 = 0w255", [ "u8" ]);
+    ("val n : i8 = ~128", [ "i8" ]);
+    ("val n : i16 = ~32768", [ "i16" ]);
+    ("val n : u16 = 65535", [ "u16" ]);
+    ("val n : i32 = 2147483647", [ "int" ]);
+    ("val n : word = 4294967295", [ "u32" ]);
+    ("val n : i64 = ~9223372036854775808", [ "i64" ]);
+    ("val n : u64 = 18446744073709551615", [ "u64" ]);
+    ("fun z 0 = true | z (_ : u8) = false", [ "u8 -> bool" ]);
+    (* `=`: its operand type is resolved as an overload's, never
+       generalized; on unit; on a nullary enum of one constructor; a type
+       variable inside a known operand type generalizes. *)
+    ("val b = let fun eq (x, y) = x = y in eq (1, 2) end", [ "bool" ]);
+    ("val b = () = ()", [ "bool" ]);
+    ("datatype one = One val b = One = One", [ "bool" ]);
+    ( "datatype 'b proxy = Proxy fun same (p, q) = p = q andalso p = Proxy",
+      [ "'a proxy * 'a proxy -> bool" ] );
+    (* Top-level type variables: a scheme that quantifies them is fine;
+       the hidden part of a [local] is closed with the visible part; a
+       variable no binder reaches is fixed to unit. *)
+    ( "val id = fn x => x val empty = [] val p = (id 1, id true, 1 :: \
+       empty, true :: empty)",
+      [ "'a -> 'a"; "'a list"; "int * bool * int list * bool list" ] );
+    ( "local val r = (fn x => x) (fn y => y) in val n = r 1 end",
+      [ "int -> int"; "int" ] );
+    ("val k = (fn _ => 1) (fn z => z)", [ "int" ]);
+    (* An overloaded variable escapes its binding ungeneralized: a later
+       binding nested as deep must not quantify a variable it reaches. *)
+    ( "datatype 'b proxy = Proxy val r = let val g = fn y => y = y val k0 = \
+       fn () => g Proxy val k = fn p => g p in g (Proxy : int proxy) end",
+      [ "bool" ] );
+    ("fun k () = (fn _ => 1) (fn z => z)", [ "unit -> int" ]) ]
 
 let type_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -169,8 +220,21 @@ let annotation_mismatch =
   "type mismatch in a type annotation: expected bool, found int"
 
 let equality_on_datatype =
-  "`=` applies to a datatype only when it has two or more constructors and \
-   none takes an argument; compare these with a function that matches both"
+  "`=` does not apply to a datatype with a constructor that takes an \
+   argument; compare these with a function that matches both"
+
+let one_helper_each =
+  "is one type in its whole top-level declaration: write one helper for \
+   each type, or pass the comparison as an argument"
+
+let not_fixed_binding ty =
+  Printf.sprintf
+    "the type %s of this top-level binding is not fixed by its declaration; \
+     an annotation is needed"
+    ty
+
+let out_of_range ty range =
+  Printf.sprintf "this literal is outside the range of %s, %s" ty range
 
 (* Each source and the exact diagnostic of its first type error. *)
 let error_cases =
@@ -180,20 +244,104 @@ let error_cases =
     ( "val v = let val f = (fn x => x) (fn y => y) in (f 1, f true) end",
       "line 1, column 56: type mismatch in the argument of an application: \
        expected int, found bool" );
-    ( "val f = (fn x => x) (fn y => y)",
-      "line 1, column 5: the type 'a -> 'a of this top-level binding is not \
-       fixed by its declaration; an annotation is needed" );
+    ( "val f = (fn x => x) (fn y => y) val y = f 7",
+      "line 1, column 5: "
+      ^ not_fixed_binding "'a -> 'a"
+      ^ ", or a function written `fun f x = ...`, which generalizes" );
+    ( "local val r = (fn x => x) [] in fun pair x = (x, r) end",
+      "line 1, column 37: " ^ not_fixed_binding "'a -> 'a * 'b list" );
     ( "fun f x = (f 1; f true; x)",
       "line 1, column 19: type mismatch in the argument of an application: \
        expected int, found bool" );
     ("fun eq (x, y) = x = y", "line 1, column 17: " ^ not_fixed_equality);
-    ( "val b = let fun eq (x, y) = x = y in eq (1, 2) end",
-      "line 1, column 29: " ^ not_fixed_equality );
+    (* The operand type of `=` is never generalized: a helper used at two
+       types is refused, naming the `=`, whichever use comes first. *)
+    ( "val b = let fun eq (x, y) = x = y in eq (1, 2) andalso eq (true, \
+       false) end",
+      "line 1, column 59: type mismatch in the argument of an application: \
+       expected int * int, found bool * bool; the operand type of `=` at \
+       line 1, column 29 " ^ one_helper_each );
+    ( "val b = let fun eq (x, y) = x = y in eq (true, false) andalso eq (1, \
+       2) end",
+      "line 1, column 66: type mismatch in the argument of an application: \
+       expected bool * bool, found int * int; the operand type of `=` at \
+       line 1, column 29 " ^ one_helper_each );
+    ( "fun t (a : int, b : bool) = let fun eq (x, y) = x = y in eq (a, a) \
+       andalso eq (b, b) end",
+      "line 1, column 79: type mismatch in the argument of an application: \
+       expected int * int, found bool * bool; the operand type of `=` at \
+       line 1, column 49 " ^ one_helper_each );
+    (* A literal among the refused uses makes a plain mismatch; the `=`
+       applied right there is not blamed for its own operands. *)
+    ( "fun f x = if x = 0 then \"zero\" else x",
+      "line 1, column 37: type mismatch in the branches of `if`: expected \
+       string, found int; the operand type of `=` at line 1, column 14 "
+      ^ one_helper_each );
+    ( "val b = 1 = true",
+      "line 1, column 9: type mismatch in the argument of an application: \
+       expected int * int, found int * bool" );
+    ( "val (f, n) = ((fn x => x) (fn y => y), 1)",
+      "line 1, column 6: " ^ not_fixed_binding "'a -> 'a" );
+    ( "fun g x = (x / x) = x",
+      "line 1, column 11: no type admits both `/` at line 1, column 12 and \
+       `=`" );
+    ( "fun f x = x / x div x",
+      "line 1, column 11: no type admits both `/` at line 1, column 11 and \
+       `div`" );
+    ( "val p = let fun double x = x + x in (double 1, double true) end",
+      "line 1, column 55: type mismatch in the argument of an application: \
+       expected int, found bool; `+` at line 1, column 28 is used at one type \
+       in its whole top-level declaration" );
+    ("val c = #\"a\" + #\"b\"", "line 1, column 9: `+` does not apply to char");
+    ( "fun h (x : int) = x / x",
+      "line 1, column 19: `/` does not apply to int; `div` divides integers" );
+    ( "fun h (x : real) = x mod x",
+      "line 1, column 20: `mod` does not apply to real; `/` divides floats" );
+    ( "fun e (x : real) = x = x",
+      "line 1, column 20: `=` does not apply to floats; compare them with \
+       `Real.==` and `Real.!=` (`F32.==` and `F32.!=` for f32), or their bit \
+       patterns with `toBits`" );
+    ( "fun e (x : f32, y : real) = x + y",
+      "line 1, column 29: type mismatch in the argument of an application: \
+       expected f32 * f32, found f32 * real" );
+    ( "val x : int = 0w1",
+      "line 1, column 5: type mismatch in a `val` pattern and its \
+       definition: expected int, found u32" );
+    ( "val x = 1 + true",
+      "line 1, column 9: type mismatch in the argument of an application: \
+       expected int * int, found int * bool" );
+    ( "fun f (x, y) = x + true",
+      "line 1, column 16: `+` does not apply to bool" );
+    ( "datatype w = W of unit val b = W () = W ()",
+      "line 1, column 32: " ^ equality_on_datatype );
+    (* Literal ranges, at each integer type's edges. *)
+    ("val x : u8 = 256", "line 1, column 14: " ^ out_of_range "u8" "0 to 255");
+    ("val x : u8 = ~1", "line 1, column 14: " ^ out_of_range "u8" "0 to 255");
+    ( "val x : u8 = 0w256",
+      "line 1, column 14: " ^ out_of_range "u8" "0 to 255" );
+    ( "val x : i8 = 128",
+      "line 1, column 14: " ^ out_of_range "i8" "-128 to 127" );
+    ( "val x : i8 = ~129",
+      "line 1, column 14: " ^ out_of_range "i8" "-128 to 127" );
+    ( "val x : i16 = 32768",
+      "line 1, column 15: " ^ out_of_range "i16" "-32768 to 32767" );
+    ( "val x : u16 = 65536",
+      "line 1, column 15: " ^ out_of_range "u16" "0 to 65535" );
+    ( "val x = ~2147483649",
+      "line 1, column 9: "
+      ^ out_of_range "int" "-2147483648 to 2147483647" );
+    ( "val x : u32 = 4294967296",
+      "line 1, column 15: " ^ out_of_range "u32" "0 to 4294967295" );
+    ( "val x : i64 = 9223372036854775808",
+      "line 1, column 15: "
+      ^ out_of_range "i64" "-9223372036854775808 to 9223372036854775807" );
+    ( "val x : u64 = ~1",
+      "line 1, column 15: " ^ out_of_range "u64" "0 to 18446744073709551615" );
     ( "val b = [1] = [2]",
       "line 1, column 9: `=` does not apply to lists; compare them with a \
        function that walks both" );
     ( "val b = \"a\" <> \"b\"",
-      "line 1, column 9: `=` does not apply to strings; compare them with \
+      "line 1, column 9: `<>` does not apply to strings; compare them with \
        `String.compare`" );
     ( "val b = (fn x => x) = (fn y => y)",
       "line 1, column 9: `=` does not apply to functions, which have no \
@@ -201,8 +349,6 @@ let error_cases =
     ( "val b = (1, 2) = (1, 2)",
       "line 1, column 9: `=` does not apply to tuples; compare their \
        components" );
-    ( "val b = () = ()",
-      "line 1, column 9: `=` does not apply to unit, which has one value" );
     ("val x = y", "line 1, column 9: this name is not bound");
     ( "val x = if true then 1 else false",
       "line 1, column 29: type mismatch in the branches of `if`: expected \
@@ -234,9 +380,6 @@ let error_cases =
     ( "fun f 0 = 1 | f _ = true",
       "line 1, column 21: type mismatch in the results of a function's \
        clauses: expected int, found bool" );
-    ( "val x = 1 + true",
-      "line 1, column 9: type mismatch in the argument of an application: \
-       expected int * int, found int * bool" );
     ( "fun f (x, x) = x",
       "line 1, column 11: this name is bound twice in one binding" );
     ( "val a = 1 and a = 2",
@@ -289,10 +432,10 @@ let error_cases =
        x) end",
       "line 1, column 66: type mismatch in the argument of an application: \
        expected int, found bool" );
-    ("val x = 0w1", "line 1, column 9: typing does not support word literals");
     ("val x = 1.0", "line 1, column 9: typing does not support float literals");
     ( "val x = 1 / 2",
-      "line 1, column 9: typing does not support `/`, which divides floats" );
+      "line 1, column 9: no type admits both `/` and the integer literal at \
+       line 1, column 9" );
     (* Datatypes and constructors. *)
     ( "datatype t = A of int fun f A = 1",
       "line 1, column 29: this constructor needs an argument" );
@@ -383,8 +526,6 @@ let error_cases =
     (* `=` on datatypes and records. *)
     ( "datatype t = A of int | B val b = A 1 = B",
       "line 1, column 35: " ^ equality_on_datatype );
-    ( "datatype u = U val b = U = U",
-      "line 1, column 24: " ^ equality_on_datatype );
     ( "val b = {a = 1} = {a = 1}",
       "line 1, column 9: `=` does not apply to records; compare their fields" );
     ( "val x = List.map",
@@ -528,7 +669,8 @@ let application (exp : Typed_tree.exp) =
 let meaning_cases =
   [ ("val x = [1] @ [2]", "List.append", "int list * int list -> int list");
     ("val x = 1 :: [2]", "constructor ::", "int * int list -> int list");
-    ("val x = 1 < 2", "less than", "int * int -> bool") ]
+    ("val x = 1 < 2", "less than", "int * int -> bool");
+    ("val x = 0w1 < 2", "less than", "u32 * u32 -> bool") ]
 
 let meaning_test (text, expected_head, expected_type) =
   Alcotest.test_case text `Quick (fun () ->
@@ -543,6 +685,78 @@ let meaning_test (text, expected_head, expected_type) =
             (describe_one arg.ty)
       | Variable _ | Constructed _ | Tuple _ | Record _ ->
           Alcotest.fail "not a function")
+
+(* Every type in a typed tree, for the check that typing leaves none open
+   (design 8, step 2: only variables some scheme quantifies). *)
+let rec exp_types (exp : Typed_tree.exp) =
+  exp.ty :: exp_part_types exp.desc
+
+and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
+  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ -> []
+  | Tuple exps | Sequence exps | List exps -> List.concat_map exp_types exps
+  | Select { record; _ } -> exp_types record
+  | Record fields ->
+      List.concat_map
+        (fun ({ value; _ } : Typed_tree.exp Ast.field) -> exp_types value)
+        fields
+  | Let { decs; body } -> List.concat_map dec_types decs @ exp_types body
+  | Apply { func = left; arg = right }
+  | Andalso { left; right }
+  | Orelse { left; right }
+  | While { condition = left; body = right } ->
+      exp_types left @ exp_types right
+  | If { condition; consequent; alternative } ->
+      List.concat_map exp_types [ condition; consequent; alternative ]
+  | Case { subject; rules } ->
+      exp_types subject @ List.concat_map rule_types rules
+  | Fn rules -> List.concat_map rule_types rules
+
+and rule_types ({ pat; body } : Typed_tree.rule) =
+  pat_types pat @ exp_types body
+
+and pat_types (pat : Typed_tree.pat) =
+  pat.ty
+  ::
+  (match pat.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_bind _ | Pat_con { arg = None; _ } ->
+      []
+  | Pat_con { arg = Some inner; _ } | Pat_as { pat = inner; _ } ->
+      pat_types inner
+  | Pat_tuple pats | Pat_list pats -> List.concat_map pat_types pats
+  | Pat_record fields ->
+      List.concat_map
+        (fun ({ value; _ } : Typed_tree.pat Ast.field) -> pat_types value)
+        fields)
+
+and dec_types (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Val bindings ->
+      List.concat_map
+        (fun ({ pattern; definition; _ } : Typed_tree.val_binding) ->
+          pat_types pattern @ exp_types definition)
+        bindings
+  | Fun { functions; _ } -> List.concat_map function_types functions
+  | Datatype _ | Abbreviation -> []
+  | Local { hidden; visible } -> List.concat_map dec_types (hidden @ visible)
+
+and function_types (f : Typed_tree.function_binding) =
+  f.function_ty
+  :: List.concat_map
+       (fun (clause : Typed_tree.clause Ast.node) ->
+         List.concat_map pat_types clause.desc.params
+         @ exp_types clause.desc.clause_body)
+       f.clauses
+
+let closed_test (text, _) =
+  Alcotest.test_case text `Quick (fun () ->
+      let cx = Types.start () in
+      List.iter
+        (fun ty ->
+          match Types.undetermined cx ty with
+          | Within false -> ()
+          | Within true -> Alcotest.fail ("open type " ^ describe_one ty)
+          | Beyond _ -> Alcotest.fail "beyond a bound")
+        (List.concat_map dec_types (typed_exn text)))
 
 (* Typing answers every generated tree, with no exception, and twice the
    same; generated names are mostly unbound, so most answers are errors,
@@ -577,6 +791,7 @@ let () =
           Alcotest.test_case "wide datatype" `Quick wide_datatype ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
+      ("closed trees", List.map closed_test type_cases);
       ( "generated",
         [ QCheck_alcotest.to_alcotest
             ~rand:(Random.State.make [| 17 |])

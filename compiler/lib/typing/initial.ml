@@ -4,7 +4,7 @@
    [environment], [constructor_scheme], [basis_function_scheme].  Callers:
    Infer. *)
 
-let int = Types.constructed (Builtin Int) []
+let int = Types.constructed (Builtin (Integer I32)) []
 
 let bool = Types.constructed (Builtin Bool) []
 
@@ -38,7 +38,7 @@ let constructor_scheme (con : Constructor.t) =
         Types.generic_scheme ~arity:1
           (one_variable (fun a -> arrow (pair a (list a)) (list a)))
       else Types.generic_scheme ~arity:1 (one_variable list)
-  | Builtin (Int | Char | String | Ref) | Datatype _ ->
+  | Builtin (Integer _ | Float _ | Char | String | Ref) | Datatype _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
 (* A type name of the initial environment: its type constructor applied
@@ -49,6 +49,24 @@ let builtin_type name builtin =
     Types.generic_scheme ~arity:(Types.arity tycon) (Types.constructed tycon)
   in
   Env.Type_name { name; definition }
+
+(* Design 4's integer and float types: [int] is [i32], [word] is [u32],
+   [byte] is [u8], and [real] is [f64]. *)
+let integer_names : (string * Types.integer) list =
+  [ ("int", I32);
+    ("i8", I8);
+    ("i16", I16);
+    ("i32", I32);
+    ("i64", I64);
+    ("u8", U8);
+    ("u16", U16);
+    ("u32", U32);
+    ("u64", U64);
+    ("word", U32);
+    ("byte", U8) ]
+
+let float_names : (string * Types.float_format) list =
+  [ ("real", F64); ("f64", F64); ("f32", F32) ]
 
 let environment =
   let constructor (con : Constructor.t) =
@@ -62,8 +80,13 @@ let environment =
     Env.empty
     (List.map constructor
        [ Constructor.bool_false; Constructor.bool_true; Constructor.nil ]
-    @ [ builtin_type "int" Int;
-        builtin_type "bool" Bool;
+    @ List.map
+        (fun (name, integer) -> builtin_type name (Integer integer))
+        integer_names
+    @ List.map
+        (fun (name, format) -> builtin_type name (Float format))
+        float_names
+    @ [ builtin_type "bool" Bool;
         builtin_type "char" Char;
         builtin_type "string" String;
         builtin_type "list" List;

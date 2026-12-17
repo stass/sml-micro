@@ -1,0 +1,12 @@
+item(id: :conversion_naming_rule_placement, title: "The integer conversion naming rule needs the integer structures", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Plan item M3.3 lists the conversion naming rule (design 4, Numbers: `toU16` and its
+    siblings return `option`, `fromInt` faults with `Overflow`, `truncate` keeps the low bits).
+    The rule names functions of the integer structures, which need structures and qualified
+    names (M3.5) and are Basis code (M3.7, "the integer structures"); typing has no rule of its
+    own to check, as conversions are never implicit and mixed widths are a type mismatch. M3.3
+    left it out. Recommendation: move the clause from M3.3 to M3.7 in the plan, whose tests
+    then check each structure's conversions by the rule.
+    """).
+}

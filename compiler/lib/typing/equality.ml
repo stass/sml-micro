@@ -1,34 +1,34 @@
-(* Equality: the verdict on [=] and [<>] at one operand type.  [bool] and
-   every declared nullary enum (Types.nullary_enum) are nullary enums;
-   [int] and [char] are scalars; no float type is in the initial
-   environment.  Entry point: [classify].  Caller: Infer, when it closes a
-   top-level declaration. *)
+(* Equality: the reason [=] and [<>] refuse a type, for the diagnostic.
+   Which types they admit is Types's decision (its overload families);
+   a type it admits reaching here is an internal error.  Entry point:
+   [refusal].  Caller: Type_error. *)
 
 type refused =
+  | On_float
   | On_text
   | On_list
   | On_ref
   | On_function
   | On_tuple
-  | On_unit
   | On_record
   | On_datatype
 
-type verdict = Admitted | Open | Refused of refused
+let admitted_here () =
+  Internal_error.unlocated "the refusal of a type `=` admits"
 
-let classify_builtin : Types.builtin -> verdict = function
-  | Int | Bool | Char -> Admitted
-  | String -> Refused On_text
-  | List -> Refused On_list
-  | Ref -> Refused On_ref
+let builtin_refusal : Types.builtin -> refused = function
+  | Float _ -> On_float
+  | String -> On_text
+  | List -> On_list
+  | Ref -> On_ref
+  | Integer _ | Bool | Char -> admitted_here ()
 
-let classify operand =
+let refusal operand =
   match Types.view operand with
-  | Variable _ -> Open
-  | Constructed { tycon = Builtin builtin; _ } -> classify_builtin builtin
+  | Constructed { tycon = Builtin builtin; _ } -> builtin_refusal builtin
   | Constructed { tycon = Datatype datatype; _ } ->
-      if Types.nullary_enum datatype then Admitted else Refused On_datatype
-  | Function _ -> Refused On_function
-  | Tuple [] -> Refused On_unit
-  | Tuple (_ :: _) -> Refused On_tuple
-  | Record _ -> Refused On_record
+      if Types.nullary_enum datatype then admitted_here () else On_datatype
+  | Function _ -> On_function
+  | Tuple (_ :: _) -> On_tuple
+  | Record _ -> On_record
+  | Tuple [] | Variable _ -> admitted_here ()

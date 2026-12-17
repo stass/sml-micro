@@ -12,4 +12,5 @@ item(id: :equality_operand_generalization, title: "Typing: resolve the operand t
     overloads, so generalization skips it and joint resolution checks it; lands with M3.3, with
     the tests design 4 lists.
     """).
+  closed(as: :done, note: "Implemented with M3.3: the operand variable of `=` is an overloaded variable (Types.overloaded) carrying its use, never generalized and settled with the overloads on its type when the top-level declaration closes, adding the condition that the type admit `=`, with no default; a helper used at two types is refused naming the `=`. Tests in compiler/test/test_typing.ml.").
 }

@@ -30,12 +30,28 @@ type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
-  | Word_literals
-  | Real_literals
-  | Float_division
+  | Real_literals  (** float literals *)
 
 type problem =
-  | Mismatch of { role : role; expected : Types.t; found : Types.t }
+  | Mismatch of {
+      role : role;
+      expected : Types.t;
+      found : Types.t;
+      fixed_by : Types.use option;
+          (** the [=] whose operand type one of the two is, if its own
+              declaration fixed it *)
+    }
+  | Not_admitted of {
+      use : Types.use;
+      ty : Types.t;
+      equality : Types.use option;
+          (** an [=] whose operand type is the same variable *)
+    }
+      (** an overloaded operator or a literal met a type it does not
+          admit, as [+] does [bool] *)
+  | No_common_type of { first : Types.use; second : Types.use }
+      (** two uses on one type that no type admits both of, as [/] and
+          [div] *)
   | Cyclic of { role : role; expected : Types.t; found : Types.t }
       (** the occurs check: [expected] and [found] are equal only if a
           variable contains itself *)
@@ -53,13 +69,15 @@ type problem =
   | Clause_arity_differs
   | Val_rec_not_variable
   | Val_rec_not_fn
-  | Int_literal_out_of_range
+  | Literal_out_of_range of Types.integer
   | Float_literal_pattern
-  | Equality_refused of Equality.refused
   | Equality_open
-  | Undetermined_binding of Types.t
-      (** a top-level binder whose type keeps a variable that the value
-          restriction kept from generalization *)
+      (** an [=] whose operand type nothing in its declaration fixes *)
+  | Undetermined_binding of { ty : Types.t; kept_application : bool }
+      (** a binding a top-level declaration makes visible whose type keeps
+          a variable that the value restriction kept from
+          generalization; [kept_application] when the binding is itself
+          the expression the restriction kept *)
   | Unbound_type_name
   | Type_arity of { takes : int; given : int }
       (** a type name applied to another number of arguments than its

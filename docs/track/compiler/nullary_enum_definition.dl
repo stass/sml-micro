@@ -11,4 +11,5 @@ item(id: :nullary_enum_definition, title: "Which datatypes are the nullary enums
     by representation, admitting `C of unit`. Recommendation: (a), stated in design 4 by naming
     design 6's rule.
     """).
+  closed(as: :done, note: "Design 4 defines a nullary enum as a datatype whose constructors are all nullary, one or more, a property of the declaration; Types.nullary_enum follows it with M3.3, and `datatype w = W of unit` stays refused.").
 }

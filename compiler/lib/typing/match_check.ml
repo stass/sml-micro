@@ -148,15 +148,24 @@ let literal_value cx : Ast.literal -> literal = function
   | Int { negative; magnitude } -> integer ~negative ~magnitude
   | Char character -> Character character
   | String text -> Text text
-  | Word _ | Real _ ->
-      Internal_error.at cx.span "a word or real literal pattern after typing"
+  | Word magnitude -> integer ~negative:false ~magnitude
+  | Real _ -> Internal_error.at cx.span "a real literal pattern after typing"
+
+(* An integer type of [bits] bits has 2^bits values; a 64-bit type's count
+   does not fit an OCaml int, and no match lists 2^64 literals, so it counts
+   as unbounded. *)
+let integer_domain : Types.integer -> domain = function
+  | I8 | U8 -> Finite 0x100
+  | I16 | U16 -> Finite 0x1_0000
+  | I32 | U32 -> Finite 0x1_0000_0000
+  | I64 | U64 -> Unbounded
 
 let literal_domain cx ty =
   match Types.view ty with
   | Constructed { tycon = Builtin Char; _ } -> Finite 256
-  | Constructed { tycon = Builtin Int; _ } -> Finite 0x1_0000_0000
+  | Constructed { tycon = Builtin (Integer integer); _ } -> integer_domain integer
   | Constructed { tycon = Builtin String; _ } -> Unbounded
-  | Constructed { tycon = Builtin (Bool | List | Ref) | Datatype _; _ }
+  | Constructed { tycon = Builtin (Float _ | Bool | List | Ref) | Datatype _; _ }
   | Variable _ | Function _ | Tuple _ | Record _ ->
       Internal_error.at cx.span "a literal pattern of a type without literals"
 
@@ -230,7 +239,7 @@ let siblings cx (constructor : Constructor.t) =
   match constructor.tycon with
   | Builtin Bool -> [ Constructor.bool_false; Constructor.bool_true ]
   | Builtin List -> [ Constructor.nil; Constructor.cons ]
-  | Builtin (Int | Char | String | Ref) ->
+  | Builtin (Integer _ | Float _ | Char | String | Ref) ->
       Internal_error.at cx.span "a constructor of a type without constructors"
   | Datatype datatype -> (
       match Datatype_map.find_opt datatype cx.state.datatypes with

@@ -9,13 +9,16 @@ type supply
 
 val supply : unit -> supply
 
-(** [fresh supply name] is a new binder for the source name [name].  The
-    name is source text: it is kept for listings, never shown in a
-    diagnostic. *)
-val fresh : supply -> string -> t
+(** [fresh supply name span] is a new binder for the source name [name],
+    bound at [span].  The name is source text: it is kept for listings,
+    never shown in a diagnostic. *)
+val fresh : supply -> string -> Span.t -> t
 
 val equal : t -> t -> bool
 
 val compare : t -> t -> int
 
 val name : t -> string
+
+(** Where the binder is bound. *)
+val span : t -> Span.t

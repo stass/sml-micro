@@ -1,0 +1,11 @@
+item(id: :word_literal_types, title: "Which integer types a word literal may take", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4's integer table says `0w` literals default to `word` and the expected type may
+    narrow a literal that fits; it does not say whether a word literal may take a signed type
+    (`val x : int = 0w1`). Options: (a) unsigned types only, as in SML, where a word literal is
+    a word; (b) every integer type, as a decimal literal does. compiler/lib/typing/types.ml
+    (`admitted`) implements (a), the reading that refuses more; the refusal is a plain type
+    mismatch (expected int, found u32). Recommendation: (a), stated in design 4's table.
+    """).
+}

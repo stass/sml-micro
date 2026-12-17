@@ -27,6 +27,8 @@ let accepted_cases =
     "val (a, b) = (1, true)";
     "val {x = a, y = b} = {y = 2, x = 1}";
     "val _ = 1";
+    (* a word literal pattern, on an integer type other than int *)
+    "fun f (n : u32) = case n of 0w0 => 0 | _ => 1";
     "fun f l = case l of [] => 0 | x :: _ => x";
     "fun f l = case l of [] => 0 | [x] => x | x :: y :: _ => y";
     option
@@ -131,6 +133,8 @@ let refused_cases =
     (* redundancy *)
     ( "fun f n = case n of 1 => 0 | 0x1 => 1 | _ => 2",
       "line 1, column 30: " ^ redundant_rule );
+    ( "fun f (n : u32) = case n of 0w1 => 0 | 0wx1 => 1 | _ => 2",
+      "line 1, column 40: " ^ redundant_rule );
     ( "fun f b = case b of _ => 0 | true => 1",
       "line 1, column 30: " ^ redundant_rule );
     ( "fun f n = case n of 1 => 0 | 2 => 1 | 1 => 2 | _ => 3",

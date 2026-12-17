@@ -1,0 +1,14 @@
+item(id: :declaration_close_single_funnel, title: "Closing a top-level declaration is a sequence the caller strings together", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the review of M3.3. compiler/lib/typing/infer.ml `infer_top_dec` resets
+    `cx.literals` and `cx.kept`, then calls `default_overloads`, `check_literal`,
+    `check_visible` and Types.close_declaration in that order. Dropping or moving
+    `check_visible` after `close_declaration` would fix a free variable to unit and accept
+    `val f = (fn x => x) (fn y => y)` as `unit -> unit`, wrong output that looks right. Convert
+    to one closing function that takes the visible bindings and returns a variant (`Closed`,
+    `No_default`, `Out_of_range`, `Undetermined`), with the literal's sign and magnitude carried
+    in its use so the range check runs while defaulting over the one variable log, and Infer's
+    `cx.literals` goes away.
+    """).
+}

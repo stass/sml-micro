@@ -1,0 +1,19 @@
+item(id: :overload_policy_module, title: "The overload policy is one table inside Types; `=` admission has a second statement in Equality", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the review of M3.3. compiler/lib/typing/types.ml (about 1,040 lines) holds the
+    representation, unification, the overload policy (`family`, `demand`, `admitted`,
+    `default_builtin`, `disjoint_pair`, `refusal`), declaration closing and printing. The policy
+    is pure and could be its own module reviewed alone. Equality.refusal restates which types
+    `=` admits through its internal-error arms; it could take that answer from the table.
+    `disjoint_pair` relies on a property of the table (demands that meet two by two have a
+    family in common); a test over all 128 subsets of the seven demands would pin it. The note
+    on links (`fixed_by`, `chain_equality`, compress copying it) exists only to choose a
+    diagnostic: see overload_clash_note_scope.
+
+    The fix-up review added: `refusal` folds the impossible empty refusal into the literal case
+    (pass the refused uses as head and tail); the overloaded arm of `generalize` and
+    `keep_monomorphic`'s `lower` both move a variable to the current level (one helper); and
+    `Types.generalized` is an identity function that can go.
+    """).
+}

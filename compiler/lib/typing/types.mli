@@ -5,15 +5,43 @@
     function type, a tuple type or a record type.  Inference refines
     variables in place, so a type is only ever read through [view], which
     sees through every variable already solved.  Once Infer has finished a
-    declaration at the top level, no operation here changes any type of
-    it: every variable left in it is generic or open (Typed_tree).
+    declaration at the top level ([close_declaration]), no operation here
+    changes any type of it: every variable left in it is generic.
+
+    Overloads (design 4, "Static and dynamic rules").  An operator the
+    compiler types, or an integer literal, gives its type a variable that
+    carries the [use]: the variable stands for one type the use admits,
+    and is never generalized.  Unification refuses to solve it with a type
+    a use does not admit, or to join it with a variable whose uses no one
+    type admits; when the top-level declaration closes, a variable still
+    unsolved takes its default ([default_overloads]).
 
     A type abbreviation is no type of its own: elaboration replaces it by
     its definition ([apply]), so every type here is already expanded. *)
 
+(** The integer types of design 4: [I32] is [int]. *)
+type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+
+(** The values of an integer type: the largest magnitude of a negative
+    one and of a positive one, each read as an unsigned 64-bit number (as
+    Ast's literal magnitudes are). *)
+type range = { negative_limit : Int64.t; positive_limit : Int64.t }
+
+val integer_range : integer -> range
+
+(** The float types of design 4: [F64] is [real]. *)
+type float_format = F32 | F64
+
 (** The type constructors the compiler knows before any declaration: the
     initial environment's (Initial). *)
-type builtin = Int | Bool | Char | String | List | Ref
+type builtin =
+  | Integer of integer
+  | Float of float_format
+  | Bool
+  | Char
+  | String
+  | List
+  | Ref
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name. *)
@@ -79,10 +107,20 @@ val record : (label * t) list -> t
     names, from 1, if it is a number. *)
 val tuple_position : label -> int option
 
-(** [nullary_enum datatype] says whether [datatype] has two or more
-    constructors and none takes an argument: the datatypes design 6
-    represents as a scalar, and the only ones design 4's [=] applies to. *)
+(** [nullary_enum datatype] says whether every constructor of [datatype]
+    takes no argument: design 4's nullary enum, a property of the
+    declaration, never of the representation. *)
 val nullary_enum : datatype -> bool
+
+(** {1 Overloads} *)
+
+(** What gave a type an overloaded variable. *)
+type site =
+  | Operator of Infix.t  (** an operation the compiler types (Infix.meaning) *)
+  | Integer_literal  (** [5], [~0x1F] *)
+  | Word_literal  (** [0w5] *)
+
+type use = { site : site; span : Span.t }
 
 (** A type scheme: [body] with each of [quantified] standing for any
     type.  A monomorphic scheme quantifies nothing. *)
@@ -102,6 +140,10 @@ val start : unit -> cx
 
 (** [fresh cx] is a new variable at the current level. *)
 val fresh : cx -> t
+
+(** [overloaded cx use] is a new variable at the current level that stands
+    for one type [use] admits. *)
+val overloaded : cx -> use -> t
 
 (** [generic_scheme ~arity build] is the scheme that quantifies [arity]
     new variables over [build] applied to them: the scheme of a
@@ -145,8 +187,17 @@ type 'a bounded = Within of 'a | Beyond of bound
 
 type unification =
   | Unified
-  | Mismatch  (** two different constructors, or arities that differ *)
+  | Mismatch of { fixed_by : use option }
+      (** two different constructors, or arities that differ; where one of
+          them is the type an overload of this declaration fixed (an [=]
+          before another operator), that overload *)
   | Cyclic  (** a variable would have to contain itself (occurs check) *)
+  | Not_admitted of { use : use; ty : t; equality : use option }
+      (** an overloaded variable met [ty], which [use] does not admit;
+          [equality] is an [=] whose operand type the variable also is,
+          when [use] is not that [=] *)
+  | No_common_type of { first : use; second : use }
+      (** two overloaded variables met, and no type admits both uses *)
 
 (** [unify cx ~expected ~found] makes the two types equal by solving
     variables in both.  After [Mismatch] or [Cyclic] the types are
@@ -160,8 +211,9 @@ type generalization
 
 (** [close cx ~generalizable types] ends the inner level of a binding whose
     types are [types].  If [generalizable], every variable of the inner
-    level in them becomes generic; otherwise (the value restriction) none
-    does, and they join the current level, where a later generalization at
+    level in them becomes generic, except an overloaded one, which is
+    never generalized and joins the current level; otherwise (the value
+    restriction) none does, and they join the current level, where a later generalization at
     this level cannot quantify them either. *)
 val close : cx -> generalizable:bool -> t list -> generalization bounded
 
@@ -202,6 +254,26 @@ val undetermined : cx -> t -> bool bounded
     constructor, a record label), an identifier the lexer admitted, as a
     diagnostic prints it: cut short with [...] when long. *)
 val printed_name : string -> string
+(** {1 Closing a top-level declaration} *)
+
+type defaulting =
+  | Defaulted
+  | No_default of use
+      (** an overloaded variable whose only uses are [=], which brings no
+          default: the [=] *)
+
+(** [default_overloads cx] solves each overloaded variable made since the
+    last [close_declaration] that is still unsolved with its default:
+    [u32] where a word literal uses it, [real] where [/] does, [int]
+    otherwise; or answers the first whose uses are all [=]. *)
+val default_overloads : cx -> defaulting
+
+(** [close_declaration cx] ends a top-level declaration, after its
+    refusals: each variable made since the last call that no scheme
+    quantifies and nothing solved, which no binder can reach any more,
+    becomes [unit] (design 8, step 2), and the [=] that fixed a type is
+    forgotten, so a later declaration's mismatch does not name it. *)
+val close_declaration : cx -> unit
 
 (** [describe types] writes each type in SML syntax, naming variables
     ['a], ['b], ... in order of first appearance across all of [types], so

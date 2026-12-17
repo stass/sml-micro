@@ -30,11 +30,44 @@
    equal exactly when their field lists unify pairwise; labels [1] to [n]
    make a tuple type instead ([record]), so a type has one form.
 
-   Entry points: [view] for readers; [start], [fresh], [declare_datatype],
-   [unify], [close], [instantiate], [apply], [undetermined] for Infer;
+   Overloads.  An overloaded variable carries its uses, at most one per
+   demand (what the use asks of the type: [demand]), so a variable many
+   operators share stays small.  Each demand admits some families of
+   types ([admitted]); binding the variable to a type checks that every
+   use admits the type's family ([bind_to_type]), and joining two
+   overloaded variables checks that some family admits the uses of both
+   ([join_uses]).  [generalize] does not quantify an overloaded
+   variable but moves it to the current level, as it escapes.  Every
+   variable [fresh] or [overloaded] makes is logged in [cx.made] until
+   the top-level declaration closes, where [default_overloads] solves the
+   overloaded ones still open and [close_declaration] fixes the rest to
+   [unit].
+
+   Naming the [=].  A variable whose uses include an [=], once bound to a
+   type that is no variable, keeps that [=] on its link
+   ([fixed_by]), and [compress] keeps it on every link of the
+   chain; so when a later unification clashes on that type, the mismatch
+   names the [=] (design 4: a helper used at two types).
+   [close_declaration] forgets these, as each declaration's [=] is
+   settled.
+
+   Entry points: [view] for readers; [start], [fresh], [overloaded],
+   [declare_datatype], [unify], [close], [instantiate], [apply],
+   [undetermined], [default_overloads], [close_declaration] for Infer;
    [describe] for diagnostics. *)
 
-type builtin = Int | Bool | Char | String | List | Ref
+type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+
+type float_format = F32 | F64
+
+type builtin =
+  | Integer of integer
+  | Float of float_format
+  | Bool
+  | Char
+  | String
+  | List
+  | Ref
 
 (* [stamp] is the identity: the declarations of one inference number their
    datatypes in order, so two are the same exactly when their stamps are. *)
@@ -49,6 +82,10 @@ type tycon = Builtin of builtin | Datatype of datatype
 
 type label = string
 
+type site = Operator of Infix.t | Integer_literal | Word_literal
+
+type use = { site : site; span : Span.t }
+
 type t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
@@ -60,7 +97,12 @@ and field = { label : label; field_ty : t }
 
 and variable = { mutable state : state }
 
-and state = Unbound of { level : int } | Link of t | Generic
+(* [uses]: the overloads an unbound variable stands for, none for an
+   ordinary one. *)
+and state =
+  | Unbound of { level : int; uses : use list }
+  | Link of { target : t; fixed_by : use option }
+  | Generic
 
 type view =
   | Variable of variable
@@ -77,15 +119,29 @@ type cx = {
   mutable level : int;
   mutable steps_left : int;
   mutable next_stamp : int;
+  mutable made : variable list;
+      (* every variable made since the top-level declaration began, newest
+         first *)
 }
 
 type bound = Too_deep | Too_much_work
 
 type 'a bounded = Within of 'a | Beyond of bound
 
-type unification = Unified | Mismatch | Cyclic
+type unification =
+  | Unified
+  | Mismatch of { fixed_by : use option }
+  | Cyclic
+  | Not_admitted of { use : use; ty : t; equality : use option }
+  | No_common_type of { first : use; second : use }
 
-type stop = Bound of bound | Clash | Cycle
+type stop =
+  | Bound of bound
+  | Clash
+  | Cycle
+  | Fixed_clash of use  (* a clash on a type an [=] fixed *)
+  | Refused of { use : use; ty : t; equality : use option }
+  | Disjoint of { first : use; second : use }
 
 exception Stopped of stop
 
@@ -98,13 +154,48 @@ let max_steps = 20_000_000
 
 (* Representation *)
 
+let integer_rank = function
+  | I8 -> 0
+  | I16 -> 1
+  | I32 -> 2
+  | I64 -> 3
+  | U8 -> 4
+  | U16 -> 5
+  | U32 -> 6
+  | U64 -> 7
+
+type range = { negative_limit : Int64.t; positive_limit : Int64.t }
+
+(* A signed type of [bits] holds -2^(bits-1) to 2^(bits-1)-1, an unsigned
+   one 0 to 2^bits-1; at 64 bits the limits wrap as unsigned values. *)
+let signed_range bits =
+  let negative_limit = Int64.shift_left 1L (bits - 1) in
+  { negative_limit; positive_limit = Int64.pred negative_limit }
+
+let unsigned_range bits =
+  let positive_limit = Int64.pred (Int64.shift_left 1L bits) in
+  { negative_limit = 0L; positive_limit }
+
+let integer_range = function
+  | I8 -> signed_range 8
+  | I16 -> signed_range 16
+  | I32 -> signed_range 32
+  | I64 -> signed_range 64
+  | U8 -> unsigned_range 8
+  | U16 -> unsigned_range 16
+  | U32 -> unsigned_range 32
+  | U64 -> { negative_limit = 0L; positive_limit = -1L }
+
+let float_rank = function F32 -> 0 | F64 -> 1
+
 let builtin_rank = function
-  | Int -> 0
-  | Bool -> 1
-  | Char -> 2
-  | String -> 3
-  | List -> 4
-  | Ref -> 5
+  | Integer integer -> integer_rank integer
+  | Float format -> 8 + float_rank format
+  | Bool -> 10
+  | Char -> 11
+  | String -> 12
+  | List -> 13
+  | Ref -> 14
 
 let same_tycon a b =
   match (a, b) with
@@ -115,12 +206,24 @@ let same_tycon a b =
 let compare_datatype a b = Int.compare a.stamp b.stamp
 
 let arity = function
-  | Builtin (Int | Bool | Char | String) -> 0
+  | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
   | Builtin (List | Ref) -> 1
   | Datatype datatype -> datatype.datatype_arity
 
+let integer_name = function
+  | I8 -> "i8"
+  | I16 -> "i16"
+  | I32 -> "int"
+  | I64 -> "i64"
+  | U8 -> "u8"
+  | U16 -> "u16"
+  | U32 -> "u32"
+  | U64 -> "u64"
+
 let tycon_name = function
-  | Builtin Int -> "int"
+  | Builtin (Integer integer) -> integer_name integer
+  | Builtin (Float F32) -> "f32"
+  | Builtin (Float F64) -> "real"
   | Builtin Bool -> "bool"
   | Builtin Char -> "char"
   | Builtin String -> "string"
@@ -195,26 +298,43 @@ let same_variable a b = a == b
    long chain takes no native stack. *)
 let rec final_of t =
   match t with
-  | Var { state = Link target; _ } -> final_of target
+  | Var { state = Link { target; _ }; _ } -> final_of target
   | Var { state = Unbound _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       t
 
+(* The [=] noted on the chain from [t]: only the last link can hold one,
+   as only a link to a type that is no variable gets one ([bind_to_type])
+   and [compress] copies it to the links before. *)
+let rec chain_equality t =
+  match t with
+  | Var { state = Link { target = Var { state = Link _; _ } as target; _ }; _ }
+    ->
+      chain_equality target
+  | Var { state = Link { fixed_by; _ }; _ } -> fixed_by
+  | Var { state = Unbound _ | Generic; _ }
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      None
+
 (* Points every link of the chain from [t] at [final], so the next resolve
    takes one step. *)
-let rec compress t final =
+let rec compress t final fixed_by =
   match t with
-  | Var ({ state = Link target; _ } as variable) ->
-      variable.state <- Link final;
-      compress target final
+  | Var ({ state = Link { target; _ }; _ } as variable) ->
+      variable.state <- Link { target = final; fixed_by };
+      compress target final fixed_by
   | Var { state = Unbound _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       ()
 
-let resolve t =
+(* [t] with its chain followed, and the [=] noted on the chain. *)
+let resolve_noted t =
   let final = final_of t in
-  compress t final;
-  final
+  let equality = chain_equality t in
+  compress t final equality;
+  (final, equality)
+
+let resolve t = fst (resolve_noted t)
 
 let view t =
   match resolve t with
@@ -226,11 +346,19 @@ let view t =
 
 (* Inference state *)
 
-let start () = { level = 0; steps_left = max_steps; next_stamp = 0 }
+let start () =
+  { level = 0; steps_left = max_steps; next_stamp = 0; made = [] }
 
 let new_variable state = { state }
 
-let fresh cx = Var (new_variable (Unbound { level = cx.level }))
+let logged cx uses =
+  let variable = new_variable (Unbound { level = cx.level; uses }) in
+  cx.made <- variable :: cx.made;
+  Var variable
+
+let fresh cx = logged cx []
+
+let overloaded cx use = logged cx [ use ]
 
 let generic_scheme ~arity build =
   let quantified = List.init arity (fun _ -> new_variable Generic) in
@@ -242,13 +370,13 @@ let quantified_types scheme =
 
 let same_quantified scheme body = { quantified = scheme.quantified; body }
 
-(* Design 6's scalar datatype: two or more constructors, none with an
+(* Design 4's nullary enum: one or more constructors, none with an
    argument. *)
 let declare_datatype cx ~name ~arity ~constructor_arguments =
   let stamp = cx.next_stamp in
   cx.next_stamp <- stamp + 1;
   let enum =
-    List.compare_length_with constructor_arguments 2 >= 0
+    List.compare_length_with constructor_arguments 1 >= 0
     && not (List.exists Fun.id constructor_arguments)
   in
   { stamp; name; datatype_arity = arity; enum }
@@ -271,8 +399,137 @@ let bounded walk =
   match walk () with
   | result -> Within result
   | exception Stopped (Bound bound) -> Beyond bound
-  | exception Stopped (Clash | Cycle) ->
+  | exception
+      Stopped (Clash | Cycle | Fixed_clash _ | Refused _ | Disjoint _) ->
       Internal_error.unlocated "unification stop outside unify"
+
+(* Overloads *)
+
+(* The families of types an overload may stand for: [Enumerated] is
+   [unit], [bool] and every nullary enum. *)
+type family = Signed | Unsigned | Floating | Character | Enumerated
+
+let all_families = [ Signed; Unsigned; Floating; Character; Enumerated ]
+
+let family_rank = function
+  | Signed -> 0
+  | Unsigned -> 1
+  | Floating -> 2
+  | Character -> 3
+  | Enumerated -> 4
+
+let same_family a b = Int.equal (family_rank a) (family_rank b)
+
+(* What a use asks of its type. *)
+type demand =
+  | Arithmetic  (* [+ - *] *)
+  | Float_division  (* [/] *)
+  | Integer_division  (* [div mod] *)
+  | Ordering
+  | Equality
+  | Integer_constant  (* an integer literal *)
+  | Word_constant  (* a word literal *)
+
+let operation_demand : Infix.operation -> demand = function
+  | Arithmetic (Add | Subtract | Multiply) -> Arithmetic
+  | Arithmetic Float_divide -> Float_division
+  | Arithmetic (Floor_divide | Floor_modulo) -> Integer_division
+  | Ordering _ -> Ordering
+  | Equality _ -> Equality
+
+let operator_demand operator =
+  match Infix.meaning operator with
+  | Operation operation -> operation_demand operation
+  | Constructor | Basis_function _ ->
+      Internal_error.unlocated "an overload of an operator typing does not type"
+
+let demand use =
+  match use.site with
+  | Operator operator -> operator_demand operator
+  | Integer_literal -> Integer_constant
+  | Word_literal -> Word_constant
+
+(* Design 4: arithmetic over the integer and float types, [/] over the
+   floats, [div] and [mod] over the integers, ordering also over [char],
+   [=] over [unit], nullary enums and the scalars other than floats; an
+   integer literal over the integer types, a word literal over the
+   unsigned ones. *)
+let admitted = function
+  | Arithmetic -> [ Signed; Unsigned; Floating ]
+  | Float_division -> [ Floating ]
+  | Integer_division | Integer_constant -> [ Signed; Unsigned ]
+  | Ordering -> [ Signed; Unsigned; Floating; Character ]
+  | Equality -> [ Signed; Unsigned; Character; Enumerated ]
+  | Word_constant -> [ Unsigned ]
+
+let demand_rank = function
+  | Arithmetic -> 0
+  | Float_division -> 1
+  | Integer_division -> 2
+  | Ordering -> 3
+  | Equality -> 4
+  | Integer_constant -> 5
+  | Word_constant -> 6
+
+let demands wanted use =
+  Int.equal (demand_rank (demand use)) (demand_rank wanted)
+
+let same_demand a b = demands (demand a) b
+
+let is_equality use = demands Equality use
+
+let admits use family = List.exists (same_family family) (admitted (demand use))
+
+let admit_all uses family = List.for_all (fun use -> admits use family) uses
+
+let builtin_family = function
+  | Integer (I8 | I16 | I32 | I64) -> Some Signed
+  | Integer (U8 | U16 | U32 | U64) -> Some Unsigned
+  | Float _ -> Some Floating
+  | Char -> Some Character
+  | Bool -> Some Enumerated
+  | String | List | Ref -> None
+
+(* The family of a type that is no variable, if any overload admits it. *)
+let family_of t =
+  match t with
+  | Con { tycon = Builtin builtin; _ } -> builtin_family builtin
+  | Con { tycon = Datatype datatype; _ } ->
+      if datatype.enum then Some Enumerated else None
+  | Product [] -> Some Enumerated
+  | Product (_ :: _) | Arrow _ | Fields _ -> None
+  | Var _ -> Internal_error.unlocated "the family of a variable"
+
+(* [uses] with each of [more] whose demand none of them has. *)
+let merge_uses uses more =
+  List.fold_left
+    (fun kept use ->
+      if List.exists (same_demand use) kept then kept else kept @ [ use ])
+    uses
+    more
+
+let is_literal use =
+  match use.site with
+  | Integer_literal | Word_literal -> true
+  | Operator _ -> false
+
+(* Two uses no one family admits, one of [first] and one of [second].
+   Among the sets [admitted] lists, any whose every two meet have a
+   family in common, so a set of uses no family admits has such a pair;
+   the search fails only on a broken invariant. *)
+let disjoint_pair first second =
+  let pairs =
+    List.concat_map (fun a -> List.map (fun b -> (a, b)) second) first
+  in
+  let common (a, b) = List.exists (admit_all [ a; b ]) all_families in
+  match List.find_opt (fun pair -> not (common pair)) pairs with
+  | Some (first, second) ->
+      if is_literal first then Disjoint { first = second; second = first }
+      else Disjoint { first; second }
+  | None -> Internal_error.unlocated "uses without a disjoint pair"
+
+let equality_besides use uses =
+  List.find_opt (fun other -> is_equality other && other != use) uses
 
 (* Unification *)
 
@@ -281,8 +538,8 @@ let bounded walk =
 let adjust_level ~variable ~level other =
   if other == variable then raise (Stopped Cycle);
   match other.state with
-  | Unbound { level = other_level } ->
-      if other_level > level then other.state <- Unbound { level }
+  | Unbound { level = other_level; uses } ->
+      if other_level > level then other.state <- Unbound { level; uses }
   | Generic -> Internal_error.unlocated "unifying with a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
 
@@ -302,19 +559,90 @@ let rec occurs_adjust cx depth ~variable ~level t =
       occurs_adjust cx (depth + 1) ~variable ~level domain;
       occurs_adjust cx (depth + 1) ~variable ~level range
 
+(* [other], an unbound variable, takes on [uses] too, which some family
+   must admit together with its own. *)
+let join_uses other uses =
+  match other.state with
+  | Unbound { level; uses = own } ->
+      if not (List.exists (admit_all (own @ uses)) all_families) then
+        raise (Stopped (disjoint_pair own uses));
+      other.state <- Unbound { level; uses = merge_uses own uses }
+  | Generic -> Internal_error.unlocated "joining uses with a generic variable"
+  | Link _ -> Internal_error.unlocated "unresolved link"
+
+let either first second =
+  match first with Some _ -> first | None -> second
+
+(* A mismatch where a literal refuses: the literal is a constant of an
+   integer type, so the clash is the one the reader expects; an operator
+   the variable also carries, an [=] first, is noted. *)
+let literal_clash uses =
+  let operator = List.find_opt (fun use -> not (is_literal use)) uses in
+  match either (List.find_opt is_equality uses) operator with
+  | Some use -> Fixed_clash use
+  | None -> Clash
+
+(* Why unification stops where [refused], some of [uses], do not admit
+   [t]: a plain mismatch where a literal is among them, else the first
+   operator is named. *)
+let refusal uses t refused =
+  match (List.exists is_literal refused, refused) with
+  | true, _ | false, [] -> literal_clash uses
+  | false, use :: _ ->
+      Refused { use; ty = t; equality = equality_besides use uses }
+
+(* Stops the unification if any of [uses] does not admit [t], a type that
+   is no variable. *)
+let check_admitted uses t =
+  let refused =
+    match family_of t with
+    | None -> uses
+    | Some family -> List.filter (fun use -> not (admits use family)) uses
+  in
+  match refused with
+  | [] -> ()
+  | _ :: _ -> raise (Stopped (refusal uses t refused))
+
+(* [t] is [other]'s own node, so every chain ends at one node and
+   [unify_at] knows a variable met by itself. *)
+let bind_to_variable variable uses other t =
+  join_uses other uses;
+  variable.state <- Link { target = t; fixed_by = None }
+
+let bind_to_type variable uses t =
+  check_admitted uses t;
+  variable.state <-
+    Link { target = t; fixed_by = List.find_opt is_equality uses }
+
+(* [t] is resolved. *)
 let bind cx depth variable t =
   match variable.state with
-  | Unbound { level } ->
+  | Unbound { level; uses } -> (
       occurs_adjust cx depth ~variable ~level t;
-      variable.state <- Link t
+      match t with
+      | Var other -> bind_to_variable variable uses other t
+      | Con _ | Arrow _ | Product _ | Fields _ -> bind_to_type variable uses t)
   | Generic -> Internal_error.unlocated "unifying a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
 
+
+(* Where either side passed a link an [=] noted, a clash right here is on
+   the type that [=] fixed. *)
 let rec unify_at cx depth expected found =
   visit cx depth;
-  let expected = resolve expected in
-  let found = resolve found in
-  if expected != found then unify_resolved cx (depth + 1) expected found
+  let expected, expected_equality = resolve_noted expected in
+  let found, found_equality = resolve_noted found in
+  if expected != found then
+    match either expected_equality found_equality with
+    | None -> unify_resolved cx (depth + 1) expected found
+    | Some equality -> unify_noted cx (depth + 1) equality expected found
+
+and unify_noted cx depth equality expected found =
+  match unify_resolved cx depth expected found with
+  | () -> ()
+  | exception Stopped Clash -> raise (Stopped (Fixed_clash equality))
+  | exception Stopped (Refused { use; ty; equality = None }) ->
+      raise (Stopped (Refused { use; ty; equality = Some equality }))
 
 and unify_resolved cx depth expected found =
   match (expected, found) with
@@ -354,8 +682,14 @@ and unify_fields cx depth expected found =
 let unify cx ~expected ~found =
   match unify_at cx 0 expected found with
   | () -> Within Unified
-  | exception Stopped Clash -> Within Mismatch
+  | exception Stopped Clash -> Within (Mismatch { fixed_by = None })
+  | exception Stopped (Fixed_clash equality) ->
+      Within (Mismatch { fixed_by = Some equality })
   | exception Stopped Cycle -> Within Cyclic
+  | exception Stopped (Refused { use; ty; equality }) ->
+      Within (Not_admitted { use; ty; equality })
+  | exception Stopped (Disjoint { first; second }) ->
+      Within (No_common_type { first; second })
   | exception Stopped (Bound bound) -> Beyond bound
 
 (* Generalization *)
@@ -375,26 +709,35 @@ let rec iter_variables cx depth on_variable t =
       iter_variables cx (depth + 1) on_variable domain;
       iter_variables cx (depth + 1) on_variable range
 
-let deeper_than_current cx variable =
-  match variable.state with
-  | Unbound { level } -> level > cx.level
-  | Generic | Link _ -> false
-
+(* Each variable of the inner level becomes generic, except an overloaded
+   one (design 4: never generalized), which joins the current level as a
+   variable the value restriction keeps does: it escapes the binding, so
+   no later generalization at this level may quantify it, nor a variable
+   that a later solution of it holds. *)
 let generalize cx types =
   let generalized = ref [] in
   let quantify variable =
-    if deeper_than_current cx variable then begin
-      variable.state <- Generic;
-      generalized := variable :: !generalized
-    end
+    match variable.state with
+    | Unbound { level; uses = [] } ->
+        if level > cx.level then begin
+          variable.state <- Generic;
+          generalized := variable :: !generalized
+        end
+    | Unbound { level; uses = _ :: _ as uses } ->
+        if level > cx.level then
+          variable.state <- Unbound { level = cx.level; uses }
+    | Generic | Link _ -> ()
   in
   List.iter (iter_variables cx 0 quantify) types;
   List.rev !generalized
 
 let keep_monomorphic cx types =
   let lower variable =
-    if deeper_than_current cx variable then
-      variable.state <- Unbound { level = cx.level }
+    match variable.state with
+    | Unbound { level; uses } ->
+        if level > cx.level then
+          variable.state <- Unbound { level = cx.level; uses }
+    | Generic | Link _ -> ()
   in
   List.iter (iter_variables cx 0 lower) types;
   []
@@ -516,6 +859,62 @@ let undetermined cx t =
       iter_variables cx 0 note t;
       !found)
 
+(* Closing a top-level declaration *)
+
+type defaulting = Defaulted | No_default of use
+
+let unit_type = Product []
+
+(* Design 4: a word literal's default is [word], [/]'s is [real], every
+   other overload's [int]. *)
+let default_builtin uses =
+  if List.exists (demands Word_constant) uses then Integer U32
+  else if List.exists (demands Float_division) uses then Float F64
+  else Integer I32
+
+let default_variable variable uses =
+  let default = Con { tycon = Builtin (default_builtin uses); args = [] } in
+  let admitted =
+    Option.fold ~none:false ~some:(admit_all uses) (family_of default)
+  in
+  if not admitted then Internal_error.unlocated "a default its uses refuse";
+  variable.state <- Link { target = default; fixed_by = None }
+
+(* [=] brings no default of its own. *)
+let settle_variable variable =
+  match variable.state with
+  | Unbound { uses = first :: _ as uses; _ } ->
+      if List.for_all is_equality uses then No_default first
+      else begin
+        default_variable variable uses;
+        Defaulted
+      end
+  | Unbound { uses = []; _ } | Link _ | Generic -> Defaulted
+
+let default_overloads cx =
+  let rec settle = function
+    | [] -> Defaulted
+    | variable :: rest -> (
+        match settle_variable variable with
+        | Defaulted -> settle rest
+        | No_default use -> No_default use)
+  in
+  settle (List.rev cx.made)
+
+let close_variable variable =
+  match variable.state with
+  | Unbound { uses = []; _ } ->
+      variable.state <- Link { target = unit_type; fixed_by = None }
+  | Unbound { uses = _ :: _; _ } ->
+      Internal_error.unlocated "an overload open when its declaration closes"
+  | Link { target; fixed_by = Some _ } ->
+      variable.state <- Link { target; fixed_by = None }
+  | Link { fixed_by = None; _ } | Generic -> ()
+
+let close_declaration cx =
+  List.iter close_variable cx.made;
+  cx.made <- []
+
 (* Printing *)
 
 (* A diagnostic shows the shape of a type, not all of it. *)
@@ -549,6 +948,19 @@ let name_of printer variable =
       printer.names <- (variable, name) :: printer.names;
       name
 
+(* An overloaded variable reads as the type it defaults to, as the
+   reader of design 4 expects of a literal; one only [=] uses, which has
+   no default, as a variable. *)
+let print_variable printer variable =
+  let name =
+    match variable.state with
+    | Unbound { uses = _ :: _ as uses; _ } ->
+        if List.for_all is_equality uses then name_of printer variable
+        else tycon_name (Builtin (default_builtin uses))
+    | Unbound { uses = []; _ } | Link _ | Generic -> name_of printer variable
+  in
+  Buffer.add_string printer.buffer name
+
 (* A name a program declared (a datatype, a constructor, a record label):
    an identifier the lexer admitted, printable ASCII only (letters, digits,
    [_] and ['], or symbol characters), cut at [max_printed_name] characters
@@ -568,8 +980,7 @@ let rec print printer depth precedence t =
   else print_view printer depth precedence (view t)
 
 and print_view printer depth precedence = function
-  | Variable variable ->
-      Buffer.add_string printer.buffer (name_of printer variable)
+  | Variable variable -> print_variable printer variable
   | Constructed { tycon; args } -> print_constructed printer depth tycon args
   | Tuple [] -> Buffer.add_string printer.buffer "unit"
   | Tuple components ->

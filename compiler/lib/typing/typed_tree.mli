@@ -13,14 +13,16 @@
     annotation leaves no node: the type it gave is the type of the node it
     annotated.  No type holds an abbreviation (Types).
 
-    Types.  After typing, a type variable in the tree is generic, bound by
-    the [generalized] list of the declaration that quantified it, or it is
-    open: no binder of the program can reach it any more, as the type of
-    [z] in [(fn _ => 1) (fn z => z)], or the type of a binder inside a
-    function that the value restriction kept monomorphic and nothing used.
-    Any type for an open variable gives the same behavior.  A use of a polymorphic binder carries the instance of its
-    type at that use; a use inside its own recursive group carries the
-    group's own type variables, as recursion is monomorphic. *)
+    Types.  After typing, every type variable in the tree is generic,
+    bound by the [generalized] list of the declaration that quantified it
+    (design 8, step 2).  Every overload is settled: an [Operation] node's
+    type is the operation at one type, and a literal's type is the one
+    integer type it has.  A variable no binder could reach any more when
+    its top-level declaration closed, as the type of [z] in
+    [(fn _ => 1) (fn z => z)], was fixed to [unit].  A use of a
+    polymorphic binder carries the instance of its type at that use; a
+    use inside its own recursive group carries the group's own type
+    variables, as recursion is monomorphic. *)
 
 type 'desc node = { desc : 'desc; ty : Types.t; span : Span.t }
 

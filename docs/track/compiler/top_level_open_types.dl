@@ -14,4 +14,5 @@ item(id: :top_level_open_types, title: "Typing: check free type variables on exp
     unbound variable to `unit`; give the refusal the diagnostic above; add the tests design 4
     lists. Then the typed tree's type view for lowering can drop the unbound case.
     """).
+  closed(as: :done, note: "Implemented with M3.3: Infer checks the bindings a top-level declaration makes visible (`check_visible`), refusing a variable a scheme leaves free with a diagnostic that proposes an annotation and, for the application the value restriction kept, `fun f x = ...`; then Types.close_declaration fixes every variable no binder reaches to unit, and a test checks that no typed tree of the type cases holds an open variable. No lowering view exists yet to drop the unbound case from.").
 }

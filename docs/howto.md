@@ -77,35 +77,51 @@ M0 in progress (repo + skeletons). Today:
   @compiler/test/runtest` (dune reruns only changed tests). Trap: a
   grammar change -> rerun Menhir w/ `--explain` in a scratch dir to see
   a conflict's derivation; `.conflicts` never in tree.
-  `lib/typing/` (lib `typing`, unwrapped, pure; M3.2a + b) = HM inference:
+  `lib/typing/` (lib `typing`, unwrapped, pure; M3.2a + b, M3.3) = HM
+  inference:
   `Types` (abstract `t` read via `view`; mutable vars, level-based
   generalization; `unify`/`close`/`instantiate`/`apply` answer
   `Within`/`Beyond` (depth bound 2000, step budget 20M); `close`
   = the one place the value restriction acts; `describe` names vars
-  `'a`.. per message, cuts large types; `tycon` = `Builtin` or
-  `Datatype` (stamp per declaration, `nullary_enum` = design 6 scalar
-  datatype); `Record` view = closed, label order, labels 1..n become
+  `'a`.. per message (an overloaded var prints as its default), cuts
+  large types; `tycon` = `Builtin` (`Integer I8..U64`, `I32` = int;
+  `Float F32|F64`, `F64` = real; `integer_range`) or `Datatype` (stamp
+  per declaration, `nullary_enum` = design 4's, one or more nullary
+  constructors); overloads: `overloaded cx use` = var carrying its
+  `use` (operator or integer/word literal + span), never generalized;
+  `admitted` = the one table demand -> families; unify refuses a type a
+  use does not admit (`Not_admitted`) or two vars no type admits both
+  (`No_common_type`); a var w/ an `=` use keeps that `=` on its link so a
+  later clash names it; every var made is logged per top-level dec:
+  `default_overloads` (word lit -> u32, `/` -> real, else int; only-`=`
+  -> `No_default`), `close_declaration` (rest -> unit); `Record` view =
+  closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
-  definition, `apply` expands it), `Value_var` (binder identity),
+  definition, `apply` expands it), `Value_var` (binder identity + span),
   `Constructor` (datatype + index; initial `bool`, `list`; `declared`),
   `Typed_tree` (type-only: every node `{desc; ty; span}`; infix =
   operator applied to pair; `Operation of Infix.operation`,
   `Basis_function`; `Select` = `#lab e` (a selector is never a value); an
-  annotation leaves no node; decs keep `generalized` vars; `Datatype`
-  keeps constructors + schemes for M3.4), `Env` (value + type name
-  spaces; `Value_name`/`Type_name` bindings), `Initial` (minimal env:
-  types int bool char string list ref unit, false true nil ::, types of
-  the Basis functions operators name; M3.5's Basis replaces it),
-  `Equality` (`=` verdict per operand type), `Type_error` (problems +
+  annotation leaves no node; decs keep `generalized` vars, the only vars
+  left in the tree; `Datatype` keeps constructors + schemes for M3.4),
+  `Env` (value + type name spaces; `Value_name`/`Type_name` bindings),
+  `Initial` (minimal env: integer + float types incl. aliases word byte
+  i32 f64, bool char string list ref unit, false true nil ::, types of
+  the Basis functions operators name; M3.5's Basis replaces it; no `~`,
+  `abs` yet: `negation_abs_domain`), `Equality` (names why `=` refuses
+  a type; Types decides), `Type_error` (problems +
   text; never source text), `Infer` (entry `program`; one exception;
   `new_binder` = the one way a value name gets a binder, refuses
   constructor names; `elaborate` = type expressions (abbreviation scope
   = names bound before, so no cycle); `infer_datatype` declares a group's
   datatypes before elaborating constructors; `datatype` in `let`
-  refused; selector typed only applied, on a type known there; top-level
-  dec closed by the `=` checks + undetermined-binder check; M3.3 slot =
-  `operation_type`, arithmetic/ordering at int; unsupported constructs
-  refused by name), `Internal_error` (the lib's stop funnel),
+  refused; selector typed only applied, on a type known there;
+  `operation_type` + `literal_type` make overloaded vars; `infer_top_dec`
+  closes a top-level dec: defaults, literal ranges (`check_literal`),
+  visible bindings (`check_visible`, hidden `local` binders unchecked),
+  `Types.close_declaration`; float literals refused until M4.11;
+  unsupported constructs refused by name), `Internal_error` (the lib's
+  stop funnel),
   `Match_check` (M3.4; entry `program` over Infer's typed tree, a
   separate pass the elaboration stage runs after Infer: exhaustiveness +
   redundancy of every `case`, `fn`, `fun` clause set, `val rec`, `val`
@@ -118,7 +134,7 @@ M0 in progress (repo + skeletons). Today:
   program; answer types in `match_check_types.mli`; datatype constructors
   read from `Datatype` decs, keyed by `Types.compare_datatype`). Tests:
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds
-  incl. doubling abbreviations, operator meanings, QCheck over
+  literal ranges, incl. doubling abbreviations, operator meanings, no open var in any typed tree, QCheck over
   `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact
   diagnostics w/ examples, char domain, bounds, QCheck).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
