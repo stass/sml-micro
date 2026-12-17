@@ -298,7 +298,9 @@ let typed text =
   | Ok closed -> (
       match Match_check.closed closed with
       | Ok checked -> Ok checked
-      | Error error -> Error (Match_check.describe error))
+      | Error errors ->
+          Error
+            (String.concat "\n" (List.map Match_check.describe errors)))
 
 (* [compiled self closed] is the core program match compilation leaves of
    [closed], validated, and its SSA form, or the stage that refused. *)

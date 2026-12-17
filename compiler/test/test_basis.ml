@@ -250,7 +250,9 @@ let run_program ?step_bound program =
   in
   (match Match_check.program typed with
   | Ok () -> ()
-  | Error error -> Alcotest.fail (Match_check.describe error));
+  | Error errors ->
+      Alcotest.fail
+        (String.concat "\n" (List.map Match_check.describe errors)));
   let outcome = Eval.program ?step_bound typed in
   let bound =
     List.map

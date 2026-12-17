@@ -27,7 +27,9 @@ let checked_exn text =
   in
   match Match_check.closed closed with
   | Ok checked -> checked
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  | Error errors ->
+      Alcotest.fail
+        (String.concat "\n" (List.map Match_check.describe errors))
 
 let refused (failure : Core_check.failure) program =
   Printf.sprintf "Core_check refuses (%s: %s):\n%s"
@@ -722,7 +724,9 @@ let generated_typed (generated : Program_gen.t) =
   | Ok closed -> (
       match Match_check.closed closed with
       | Ok checked -> checked
-      | Error error -> QCheck2.Test.fail_report (Match_check.describe error))
+      | Error errors ->
+          QCheck2.Test.fail_report
+            (String.concat "\n" (List.map Match_check.describe errors)))
 
 let decisions_made = ref 0
 

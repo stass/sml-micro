@@ -29,7 +29,9 @@ let checked_exn ?basis text =
   | Ok closed -> (
       match Match_check.closed closed with
       | Ok checked -> checked
-      | Error error -> Alcotest.fail (Match_check.describe error))
+      | Error errors ->
+          Alcotest.fail
+            (String.concat "\n" (List.map Match_check.describe errors)))
 
 let long_name text =
   match List.rev (String.split_on_char '.' text) with

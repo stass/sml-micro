@@ -1,0 +1,11 @@
+item(id: :driver_refused_nonempty, title: "Driver's refusal can hold an empty list of diagnostics", severity: :low) {
+  body(text: """
+    Driver.refusal is `Refused of string list`, documented as holding at least one diagnostic
+    (compiler/lib/driver/driver.mli). Nothing in the type stops an empty list: one would make
+    smlmc build exit 1 with no message. Match_check.program never answers `Error []` (its one
+    `Error` site matches `[]` first) and every other stage refuses with one line, so no path
+    produces it today. A non-empty shape (`Refused of string * string list`, or a non-empty
+    list type the match check answers too) would make it unrepresentable.
+    Record: the review of the change that closed match_check_all_refusals.
+    """).
+}

@@ -102,7 +102,9 @@ let checked_exn generated =
   let typed = typed_exn generated in
   match Match_check.program typed with
   | Ok () -> typed
-  | Error error -> QCheck2.Test.fail_report (Match_check.describe error)
+  | Error errors ->
+      QCheck2.Test.fail_report
+        (String.concat "\n" (List.map Match_check.describe errors))
 
 let passes_match_check generated =
   let (_ : Typed_tree.program) = checked_exn generated in

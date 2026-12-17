@@ -1,8 +1,9 @@
 (* Tests of Match_check: programs whose matches are exhaustive and free of
    redundant rules, each accepted; the exact diagnostic of each missing
    value and redundant rule or clause, its example worked out by hand from
-   the patterns; the literal domains (256 characters, 2^bits values of an
-   integer type, unbounded strings); the bounds on depth and work; and a
+   the patterns; every refusal of a program, in source order; the literal
+   domains (256 characters, 2^bits values of an integer type, unbounded
+   strings); the bounds on depth, work and the refusals reported; and a
    property that the check answers every generated program that types,
    twice the same. *)
 
@@ -17,6 +18,10 @@ let typed_exn program =
   | Error error -> Alcotest.fail (Type_error.describe error)
 
 let checked text = Match_check.program (typed_exn (parse_exn text))
+
+(* The diagnostics of [errors], one line each. *)
+let described errors =
+  String.concat "\n" (List.map Match_check.describe errors)
 
 let option = "datatype 'a option = NONE | SOME of 'a\n"
 
@@ -58,14 +63,14 @@ let accepted_test text =
   Alcotest.test_case text `Quick (fun () ->
       match checked text with
       | Ok () -> ()
-      | Error error -> Alcotest.fail (Match_check.describe error))
+      | Error errors -> Alcotest.fail (described errors))
 
 (* Refused *)
 
 let diagnostic text =
   match checked text with
   | Ok () -> Alcotest.fail "accepted, expected a refusal"
-  | Error error -> Match_check.describe error
+  | Error errors -> described errors
 
 let missing example =
   "this match is not exhaustive: no rule matches " ^ example
@@ -81,7 +86,7 @@ let redundant_clause =
   "this clause is redundant: the clauses before it match all the arguments \
    it matches"
 
-(* Each source and the exact diagnostic of its first refusal. *)
+(* Each source and the exact diagnostics of its refusals. *)
 let refused_cases =
   [ ( "fun f b = case b of true => 1",
       "test.sml:1:11: " ^ missing "false" );
@@ -166,9 +171,10 @@ let refused_cases =
     (* a datatype declared inside [let] *)
     ( "fun f x = let datatype t = A | B in case A of A => 0 end",
       "test.sml:1:37: " ^ missing "B" );
-    (* exhaustiveness is checked before redundancy *)
+    (* exhaustiveness is reported before redundancy *)
     ( "fun f b = case b of true => 0 | true => 1",
-      "test.sml:1:11: " ^ missing "false" );
+      "test.sml:1:11: " ^ missing "false" ^ "\ntest.sml:1:33: "
+      ^ redundant_rule );
     (* literal domains: an int has 2^32 values and a string no bound, so
        both need a wildcard here; the example is the first value of 0, 1,
        2, ... or "", "0", "1", ... not listed *)
@@ -196,7 +202,7 @@ let character_rules ~skip =
 let all_characters () =
   match checked ("fun f c = case c of " ^ character_rules ~skip:(-1)) with
   | Ok () -> ()
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  | Error errors -> Alcotest.fail (described errors)
 
 let one_character_missing () =
   Alcotest.(check string)
@@ -225,24 +231,32 @@ let signed_example () =
       ("fun f (n : i8) = case n of " ^ integer_rules ~low:(-128) ~high:127)
   with
   | Ok () -> ()
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  | Error errors -> Alcotest.fail (described errors)
 
 (* The same at the other widths and at an unsigned type: a [u8] match is
-   exhaustive over 0 to 255, an [i16] one misses only ~1 below 0 to 32767. *)
+   exhaustive over 0 to 255, an [i16] one misses only ~1 below 0 to 32767.
+   The redundancy check of a match of 32,768 rules or more then passes the
+   budget (tracker match_check_rule_count), whose refusal follows. *)
+let beyond_budget span =
+  Printf.sprintf
+    "\ntest.sml:%s: the matches of this program up to this one take more \
+     than %d steps to check: they have too many cases"
+    span Match_check.max_steps
+
 let integer_widths () =
   (match
      checked ("fun f (n : u8) = case n of " ^ integer_rules ~low:0 ~high:255)
    with
   | Ok () -> ()
-  | Error error -> Alcotest.fail (Match_check.describe error));
+  | Error errors -> Alcotest.fail (described errors));
   Alcotest.(check string)
     "missing"
-    ("test.sml:1:19: " ^ missing "~1")
+    ("test.sml:1:19: " ^ missing "~1" ^ beyond_budget "1:19")
     (diagnostic
        ("fun f (n : i16) = case n of " ^ integer_rules ~low:0 ~high:32767));
   Alcotest.(check string)
     "missing"
-    ("test.sml:1:19: " ^ missing "0")
+    ("test.sml:1:19: " ^ missing "0" ^ beyond_budget "1:19")
     (diagnostic
        ("fun f (n : u16) = case n of " ^ integer_rules ~low:1 ~high:65535))
 
@@ -254,6 +268,37 @@ let wildcard_after_all_characters () =
     "redundant"
     true
     (String.ends_with ~suffix:redundant_rule (diagnostic text))
+
+(* Every refusal of a program, in source order: a match that is not
+   exhaustive, a redundant rule after it, and another match that is not
+   exhaustive. *)
+let every_refusal () =
+  Alcotest.(check string)
+    "diagnostics"
+    (String.concat "\n"
+       [ "test.sml:1:11: " ^ missing "false";
+         "test.sml:2:46: " ^ redundant_rule;
+         "test.sml:3:11: " ^ missing "_ :: _" ])
+    (diagnostic
+       "fun f b = case b of true => 0\n\
+        fun g b = case b of true => 0 | false => 1 | _ => 2\n\
+        fun h l = case l of [] => 0\n")
+
+(* Nested matches, in source order too: a [case] before the [case] its
+   subject holds, and a match in a rule's body before a later redundant
+   rule. *)
+let nested_in_source_order () =
+  Alcotest.(check string)
+    "diagnostics"
+    (String.concat "\n"
+       [ "test.sml:1:11: " ^ missing "1";
+         "test.sml:1:17: " ^ missing "false";
+         "test.sml:2:11: " ^ missing "2";
+         "test.sml:2:27: " ^ missing "0";
+         "test.sml:2:56: " ^ redundant_rule ])
+    (diagnostic
+       "fun g y = case (case y of true => 1) of 0 => 1\n\
+        fun f x = case x of 0 => (case x of 1 => 2) | 1 => 3 | 1 => 4\n")
 
 (* Bounds *)
 
@@ -281,6 +326,37 @@ let too_much_work () =
         more than %d steps to check: they have too many cases"
        Match_check.max_steps)
     (diagnostic (splitting_function 30))
+
+(* The budget ends the check: its refusal comes after those found before
+   it. *)
+let found_then_too_much_work () =
+  Alcotest.(check string)
+    "work"
+    (Printf.sprintf
+       "test.sml:1:11: %s\n\
+        test.sml:2:5: the matches of this program up to this one take more \
+        than %d steps to check: they have too many cases"
+       (missing "false") Match_check.max_steps)
+    (diagnostic
+       ("fun g b = case b of true => 0\n" ^ splitting_function 30))
+
+(* The check reports [max_refusals] refusals, then stops at the next. *)
+let too_many_refusals () =
+  let line index = Printf.sprintf "test.sml:%d:11: " (index + 1) in
+  Alcotest.(check string)
+    "refusals"
+    (String.concat "\n"
+       (List.init Match_check.max_refusals (fun index ->
+            line index ^ missing "false")
+       @ [ line Match_check.max_refusals
+           ^ Printf.sprintf
+               "the check of this program's matches stops here: it has \
+                reported %d refusals before this one"
+               Match_check.max_refusals ]))
+    (diagnostic
+       (String.concat ""
+          (List.init (Match_check.max_refusals + 1) (fun _ ->
+               "fun f b = case b of true => 0\n"))))
 
 let splitting_within () =
   Alcotest.(check bool)
@@ -335,15 +411,15 @@ let without_declaration () =
     | Datatype _ -> false
     | Val _ | Fun _ | Local _ -> true
   in
-  let described =
+  let answer =
     match Match_check.program (List.filter not_datatype typed) with
     | Ok () -> "accepted"
-    | Error error -> Match_check.describe error
+    | Error errors -> described errors
   in
   Alcotest.(check string)
     "diagnostic"
     ("test.sml:1:30: " ^ missing "B")
-    described
+    answer
 
 (* The check answers every generated program that types, with no
    exception, and twice the same. *)
@@ -353,7 +429,7 @@ let answer program =
   | Ok typed -> (
       match Match_check.program typed with
       | Ok () -> "accepted"
-      | Error error -> Match_check.describe error)
+      | Error errors -> described errors)
 
 let generated_answers =
   QCheck2.Test.make
@@ -368,6 +444,9 @@ let () =
     "match check"
     [ ("accepted", List.map accepted_test accepted_cases);
       ("refused", List.map refused_test refused_cases);
+      ( "every refusal",
+        [ Alcotest.test_case "in source order" `Quick every_refusal;
+          Alcotest.test_case "nested" `Quick nested_in_source_order ] );
       ( "characters",
         [ Alcotest.test_case "all 256" `Quick all_characters;
           Alcotest.test_case "one missing" `Quick one_character_missing;
@@ -378,6 +457,9 @@ let () =
           Alcotest.test_case "widths" `Quick integer_widths ] );
       ( "bounds",
         [ Alcotest.test_case "too much work" `Quick too_much_work;
+          Alcotest.test_case "too many refusals" `Quick too_many_refusals;
+          Alcotest.test_case "found, then too much work" `Quick
+            found_then_too_much_work;
           Alcotest.test_case "splitting within" `Quick splitting_within;
           Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;

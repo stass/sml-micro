@@ -11,9 +11,9 @@ type construct =
           (Typed_tree.Val_star_declaration): its [Err] rule matches every
           [Err], so only its pattern can leave a value unmatched *)
 
-(** The bounds on the check: how deep its search goes, and the steps of
-    all the checks of one program together. *)
-type bound = Too_deep | Too_much_work
+(** The bounds on the check: how deep its search goes, the steps of all
+    the checks of one program together, and the refusals it reports. *)
+type bound = Too_deep | Too_much_work | Too_many_refusals
 
 type problem =
   | Not_exhaustive of { construct : construct; example : string }

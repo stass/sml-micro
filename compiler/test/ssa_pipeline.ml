@@ -12,7 +12,9 @@ let typed ?(basis = false) text =
   | Ok closed -> (
       match Match_check.closed closed with
       | Ok checked -> Ok checked
-      | Error error -> Error (Match_check.describe error))
+      | Error errors ->
+          Error
+            (String.concat "\n" (List.map Match_check.describe errors)))
 
 let compiled self (closed : Match_check.checked) =
   let names = Core_name.supply () in

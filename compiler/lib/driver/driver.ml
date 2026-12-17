@@ -13,8 +13,11 @@
    compiler's choices; the other settings are tests' off switches.
 
    A stage that refuses the program stops with [Refused] and its
-   diagnostic; a validator that refuses a stage's output, or the
-   compiler's internal-error funnel (Internal_error), stops with
+   diagnostics, one line each: one for each refusal of Match_check, which
+   reports every match the program gets wrong, and one from any other
+   stage, which stops at the first problem.  A validator that refuses a
+   stage's output, or the compiler's internal-error funnel
+   (Internal_error), stops with
    [Internal]: the program may be correct, the compiler is not.  [program]
    and [listing] catch both, through the module's one exit [caught].
    Each stage's describe function writes the text; one that leaves out
@@ -23,7 +26,7 @@
    Entry points: [program]; [sections] and [listing] of what it built.
    Caller: Cli (smlmc build). *)
 
-type refusal = Refused of string | Internal of string
+type refusal = Refused of string list | Internal of string
 
 exception Stopped of refusal
 
@@ -31,7 +34,9 @@ let max_path_bytes = 4096
 
 let entry = { Ast.qualifiers = []; name = "main" }
 
-let refuse text = raise (Stopped (Refused text))
+let refuse_each texts = raise (Stopped (Refused texts))
+
+let refuse text = refuse_each [ text ]
 
 let internal text = raise (Stopped (Internal text))
 
@@ -54,7 +59,7 @@ let typed program =
 let checked closed =
   match Match_check.closed closed with
   | Ok checked -> checked
-  | Error error -> refuse (Match_check.describe error)
+  | Error errors -> refuse_each (List.map Match_check.describe errors)
 
 let written checked =
   match Write_back.program checked with

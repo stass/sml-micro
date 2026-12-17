@@ -2,7 +2,7 @@
    program.
 
    Input: the typed tree of a whole program (Typed_tree), as Infer gives
-   it.  Output: nothing, or the first refusal in source order.  A [case] or
+   it.  Output: nothing, or every refusal in source order.  A [case] or
    [fn] is a match whose rules are rows of one column; one function of a
    [fun] group or [val rec] is a match whose clauses are rows of one column
    for each parameter; a [val] binding is a match of one row.  A match must
@@ -29,9 +29,13 @@
    Bounds: usefulness takes time exponential in the width of the patterns
    in the worst case.  Every call of [useful] and every row a call reads is
    a step of one budget for the whole program ([max_steps]), and the
-   search recurses at most [max_depth] deep; past either, the program is
-   refused with a diagnostic at the match.  The walk of the tree recurses
-   only as deep as the tree nests, which Parse bounds.
+   search recurses at most [max_depth] deep.  The check reports at most
+   [max_refusals] refusals, so its answer is bounded whatever the source
+   holds.  Past any of the three, the check stops: its answer is the
+   refusals found before, then the bound's.  The walk visits the matches
+   in source order, each match's exhaustiveness before its subject and each
+   rule's redundancy before its body, so the refusals come in source
+   order.  It recurses only as deep as the tree nests, which Parse bounds.
 
    Entry point: [program], last.  Callers: the stage after Infer (design 8,
    step 2) and the tests. *)
@@ -42,7 +46,11 @@ let max_depth = 100_000
 
 let max_steps = 20_000_000
 
-exception Refused of error
+let max_refusals = 100
+
+(* A bound the check passed, at the match it was checking: it ends the
+   walk. *)
+exception Beyond of error
 
 (* The simplified patterns *)
 
@@ -72,17 +80,25 @@ type signature =
   | Complete of head list  (** every head of the type, in order *)
   | Incomplete of pattern  (** a value no head of the column matches *)
 
-(* What the walk of one program keeps: the steps left. *)
-type state = { mutable steps_left : int }
+(* What the walk of one program keeps: the steps left, and the refusals
+   found so far, the last first. *)
+type state = { mutable steps_left : int; mutable found : error list }
 
 (* The check of one match, at [span]. *)
 type cx = { state : state; span : Span.t }
 
-let refuse span problem = raise (Refused { span; problem })
+let beyond_at span bound =
+  raise (Beyond { span; problem = Beyond_bound bound })
+
+let beyond cx bound = beyond_at cx.span bound
+
+let report cx span problem =
+  if List.compare_length_with cx.state.found max_refusals >= 0 then
+    beyond_at span Too_many_refusals;
+  cx.state.found <- { span; problem } :: cx.state.found
 
 let step cx count =
-  if cx.state.steps_left < count then
-    refuse cx.span (Beyond_bound Too_much_work);
+  if cx.state.steps_left < count then beyond cx Too_much_work;
   cx.state.steps_left <- cx.state.steps_left - count
 
 (* Heads *)
@@ -375,7 +391,7 @@ let or_else first next =
    some row matches every value [vector] matches: Maranget's U, answering
    with the example of his I. *)
 let rec useful cx ~depth rows vector =
-  if depth > max_depth then refuse cx.span (Beyond_bound Too_deep);
+  if depth > max_depth then beyond cx Too_deep;
   step cx (1 + List.length rows);
   match (rows, vector) with
   | [], _ -> Some vector
@@ -598,15 +614,25 @@ let check_exhaustive cx construct rows =
   | None -> ()
   | Some example ->
       let example = example_text cx example in
-      refuse cx.span (Not_exhaustive { construct; example })
+      report cx cx.span (Not_exhaustive { construct; example })
 
 (* A row is redundant when it is not useful for the rows before it.  [rows]
-   pairs each row with the span of its rule or clause. *)
-let check_redundancy cx problem rows =
-  let check earlier (row, span) =
-    match useful cx ~depth:0 earlier row with
-    | None -> refuse span problem
-    | Some _ -> row :: earlier
+   pairs each row with the span of its rule or clause and the rule or
+   clause, which [inside] checks after the row, in source order.  A
+   redundant row stays out of the rows the next ones are checked against:
+   it matches only values the rows before it match, so leaving it out
+   changes no answer and saves steps. *)
+let check_redundancy cx problem ~inside rows =
+  let check earlier (row, span, item) =
+    let earlier =
+      match useful cx ~depth:0 earlier row with
+      | None ->
+          report cx span problem;
+          earlier
+      | Some _ -> row :: earlier
+    in
+    inside item;
+    earlier
   in
   ignore (List.fold_left check [] rows : pattern list list)
 
@@ -628,9 +654,12 @@ let rec check_exp state (exp : Typed_tree.exp) =
       List.iter (check_exp state) [ condition; consequent; alternative ]
   | While { condition; body } -> List.iter (check_exp state) [ condition; body ]
   | Case { subject; rules; written } ->
-      check_exp state subject;
-      check_rules state (case_construct exp.span written rules) rules
-  | Fn rules -> check_rules state (exp.span, Match_check_types.Rules) rules
+      check_rules state
+        (case_construct exp.span written rules)
+        ~subject:(Some subject) rules
+  | Fn rules ->
+      check_rules state (exp.span, Match_check_types.Rules) ~subject:None
+        rules
 
 and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value
@@ -646,17 +675,19 @@ and case_construct span (written : Typed_tree.written_case) rules =
   | Val_star_declaration, [] ->
       Internal_error.at span "a val* without its rules"
 
-(* The rules of a [case] or [fn], then the matches in their bodies;
-   [construct] is what a refusal names. *)
-and check_rules state (span, construct) rules =
+(* The rules of a [case] or [fn], then the matches of its [subject], which
+   follows the [case] keyword or a [val*] pattern, then each rule and the
+   matches in its body; [construct] is what a refusal names. *)
+and check_rules state (span, construct) ~subject rules =
   let cx = { state; span } in
   let row (rule : Typed_tree.rule) =
-    ([ simplify cx rule.pat ], rule.pat.span)
+    ([ simplify cx rule.pat ], rule.pat.span, rule)
   in
   let rows = List.map row rules in
-  check_exhaustive cx construct (List.map fst rows);
-  check_redundancy cx Redundant_rule rows;
-  List.iter (fun (rule : Typed_tree.rule) -> check_exp state rule.body) rules
+  check_exhaustive cx construct (List.map (fun (row, _, _) -> row) rows);
+  Option.iter (check_exp state) subject;
+  check_redundancy cx Redundant_rule rows
+    ~inside:(fun (rule : Typed_tree.rule) -> check_exp state rule.body)
 
 and check_dec state (dec : Typed_tree.dec) =
   match dec.desc with
@@ -671,8 +702,8 @@ and check_val_binding state (binding : Typed_tree.val_binding) =
   check_exhaustive cx Val_pattern [ [ simplify cx binding.pattern ] ];
   check_exp state binding.definition
 
-(* The clauses of one function, a row of its parameters each, then the
-   matches in their bodies. *)
+(* The clauses of one function, a row of its parameters each, then each
+   clause and the matches in its body. *)
 and check_function state (binding : Typed_tree.function_binding) =
   let span =
     match binding.clauses with
@@ -681,21 +712,26 @@ and check_function state (binding : Typed_tree.function_binding) =
   in
   let cx = { state; span } in
   let row (clause : Typed_tree.clause Ast.node) =
-    (List.map (simplify cx) clause.desc.params, clause.span)
+    (List.map (simplify cx) clause.desc.params, clause.span, clause)
   in
   let rows = List.map row binding.clauses in
-  check_exhaustive cx Clauses (List.map fst rows);
-  check_redundancy cx Redundant_clause rows;
-  List.iter (check_clause_body state) binding.clauses
+  check_exhaustive cx Clauses (List.map (fun (row, _, _) -> row) rows);
+  check_redundancy cx Redundant_clause rows
+    ~inside:(check_clause_body state)
 
 and check_clause_body state (clause : Typed_tree.clause Ast.node) =
   check_exp state clause.desc.clause_body
 
+(* The refusals in the order the walk found them, which is source order,
+   and a bound's last. *)
 let program typed =
-  let state = { steps_left = max_steps } in
-  match List.iter (check_dec state) typed with
-  | () -> Ok ()
-  | exception Refused error -> Error error
+  let state = { steps_left = max_steps; found = [] } in
+  let found =
+    match List.iter (check_dec state) typed with
+    | () -> state.found
+    | exception Beyond bound -> bound :: state.found
+  in
+  match List.rev found with [] -> Ok () | refusals -> Error refusals
 
 type checked = Infer.closed
 
@@ -717,6 +753,11 @@ let bound_text : Match_check_types.bound -> string = function
         "the matches of this program up to this one take more than %d steps \
          to check: they have too many cases"
         max_steps
+  | Too_many_refusals ->
+      Printf.sprintf
+        "the check of this program's matches stops here: it has reported \
+         %d refusals before this one"
+        max_refusals
 
 let problem_text : Match_check_types.problem -> string = function
   | Not_exhaustive { construct = Rules; example } ->

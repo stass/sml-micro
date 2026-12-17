@@ -4,15 +4,19 @@
     caller reads the source and writes the sections; the driver does no
     I/O. *)
 
-(** Why no sections: the program is refused, with the diagnostic of the
-    stage that refused it; or a check of the compiler's own output failed,
-    a defect of the compiler rather than of the program.  Each text is one
+(** Why no sections: the program is refused, with the diagnostics of the
+    stage that refused it, at least one, in source order (the match check
+    gives one for each match the program gets wrong, up to
+    Match_check.max_refusals and a last one if it stops there; every
+    other stage one); or a check of the compiler's own output failed, a
+    defect of the compiler rather than of the program.  Each text is one
     line without a newline, naming a place only through [Span.describe]. *)
-type refusal = Refused of string | Internal of string
+type refusal = Refused of string list | Internal of string
 
 (** The longest source path [program] takes, in bytes.  The path is the
     user's text, which every diagnostic copies escaped (Span.describe), so
-    a bound on it bounds each diagnostic. *)
+    a bound on it bounds each diagnostic, and with the bound on their
+    count, all of them. *)
 val max_path_bytes : int
 
 (** The name of the app's entry: a top-level [fun main ()] of type
@@ -24,7 +28,7 @@ val entry : Ast.long_name
 type t
 
 (** [program ~path text] is the program [text] spells, compiled after the
-    Basis with [entry] as its one entry, or the first refusal.  [path]
+    Basis with [entry] as its one entry, or its refusal.  [path]
     names the file in every diagnostic.  [text] and [path] are untrusted:
     any strings get an answer.  The same strings give the same bytes. *)
 val program : path:string -> string -> (t, refusal) result

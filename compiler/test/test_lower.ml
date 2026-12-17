@@ -28,7 +28,9 @@ let checked_exn ?(basis = false) text =
   in
   match Match_check.closed closed with
   | Ok checked -> checked
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  | Error errors ->
+      Alcotest.fail
+        (String.concat "\n" (List.map Match_check.describe errors))
 
 (* [text] with the app's entry, [fun main () = call], after it: the lines
    of [text] keep their numbers. *)
@@ -1114,7 +1116,9 @@ let generated_closed (generated : Program_gen.t) =
   | Ok closed -> (
       match Match_check.closed closed with
       | Ok checked -> checked
-      | Error error -> QCheck2.Test.fail_report (Match_check.describe error))
+      | Error errors ->
+          QCheck2.Test.fail_report
+            (String.concat "\n" (List.map Match_check.describe errors)))
 
 (* Every generated program whose top-level values the evaluator computes
    lowers to a program Core_check accepts, the same twice, with exactly

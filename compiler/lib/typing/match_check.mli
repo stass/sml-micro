@@ -14,12 +14,19 @@ val max_depth : int
 (** The steps all the checks of one program may take together. *)
 val max_steps : int
 
+(** The refusals the check of one program reports; it stops at the one
+    after them. *)
+val max_refusals : int
+
 (** [program typed] is [Ok ()] when every match of [typed] is exhaustive
-    and none has a redundant rule or clause, or the first refusal in
-    source order: of a match, its exhaustiveness before the redundancy of
-    its rules, in order, and before the matches inside it.  [typed] is
-    what Infer.program answered for a program. *)
-val program : Typed_tree.program -> (unit, error) result
+    and none has a redundant rule or clause, or else every refusal, at
+    least one, in source order: of a match, its exhaustiveness, then the
+    matches of its subject, then each rule's redundancy followed by the
+    matches in the rule's body.  A bound the check passes ends it: its
+    refusal comes last, after those found before it; [max_refusals] of
+    them is such a bound.  [typed] is what Infer.program answered for a
+    program. *)
+val program : Typed_tree.program -> (unit, error list) result
 
 (** A closed program the check accepted: the one way into the evaluator's
     write-back ([Write_back.program]), so no later stage sees a tree whose
@@ -27,8 +34,8 @@ val program : Typed_tree.program -> (unit, error) result
 type checked
 
 (** [closed c] is [c] once its tree passes the check [program] makes, or
-    the first refusal. *)
-val closed : Infer.closed -> (checked, error) result
+    the refusals [program] answers. *)
+val closed : Infer.closed -> (checked, error list) result
 
 (** The closed program the check accepted. *)
 val closed_program : checked -> Infer.closed

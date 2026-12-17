@@ -12,4 +12,5 @@ item(id: :match_check_all_refusals, title: "Match check reports every refusal of
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 6. Related:
     match_check_rule_count.
     """).
+  closed(as: :done, note: "Match_check.program answers every refusal in source order (an error list): the walk checks a match, then its subject, then each rule's redundancy and its body. A bound ends the walk and its refusal follows those found before: depth, the step budget, and max_refusals (100), which bounds the output, since each line repeats the escaped path (up to 4 bytes per path byte). Driver.Refused carries a list of one-line diagnostics and smlmc build prints each on its own line. Tests: test_match_check every_refusal, nested, too_many_refusals, found_then_too_much_work; test_cli every_match_refusal; a seeded first-only answer and a seeded subject-first walk each fail them. Review finding left open: driver_refused_nonempty.").
 }

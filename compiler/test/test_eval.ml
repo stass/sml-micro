@@ -20,7 +20,9 @@ let checked_exn text =
   in
   match Match_check.program typed with
   | Ok () -> typed
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  | Error errors ->
+      Alcotest.fail
+        (String.concat "\n" (List.map Match_check.describe errors))
 
 (* Each binder of the program as "name = value", then the stop, if
    any. *)

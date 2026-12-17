@@ -337,7 +337,9 @@ let oracle ty text =
         | Error error -> failwith (Type_error.describe error)
         | Ok closed -> (
             match Match_check.closed closed with
-            | Error error -> failwith (Match_check.describe error)
+            | Error errors ->
+                failwith
+                  (String.concat "\n" (List.map Match_check.describe errors))
             | Ok checked -> Match_check.closed_program checked))
   in
   let outcome = Eval.program closed.typed in
@@ -482,7 +484,8 @@ let check runner (generated : Program_gen.t) =
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
-  | _, Error (Refused why) -> No_verdict ("not compiled: " ^ why)
+  | _, Error (Refused why) ->
+      No_verdict ("not compiled: " ^ String.concat "; " why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
       compare_answers (layouts_of ty) ty answer

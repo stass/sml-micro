@@ -278,8 +278,13 @@ M0 in progress (repo + skeletons). Today:
   unbounded;
   redundant rule + refutable `val` = errors (tracker
   `match_refusal_readings`; open review items `match_check_followups`:
-  no caller yet); bounds `max_depth` 100k + `max_steps` 20M per
-  program; answer types in `match_check_types.mli`; a datatype's
+  no caller yet); answers every refusal in source order (error list;
+  walk order = source order: match, subject, then each rule's
+  redundancy + body; `Driver.Refused` = list of lines, `smlmc build`
+  prints each; every other stage stops at its first); bounds
+  `max_depth` 100k + `max_steps` 20M + `max_refusals` 100 per program,
+  a bound ends the walk, its refusal last;
+  answer types in `match_check_types.mli`; a datatype's
   constructors read from the datatype (`Constructor.of_datatype`), never
   from a dec met in the walk). Tests:
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds

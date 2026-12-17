@@ -98,11 +98,16 @@ let answer ~status ~stdout ~stderr =
 
 let refuse message = answer ~status:refused_status ~stdout:"" ~stderr:message
 
-let input_refused command message =
+(* Each message on a line of its own, after the command's name. *)
+let input_refused_each command messages =
   answer
     ~status:input_refused_status
     ~stdout:""
-    ~stderr:(Printf.sprintf "smlmc %s: %s\n" command message)
+    ~stderr:
+      (String.concat ""
+         (List.map (Printf.sprintf "smlmc %s: %s\n" command) messages))
+
+let input_refused command message = input_refused_each command [ message ]
 
 let not_implemented command item =
   refuse
@@ -159,7 +164,7 @@ let internal command message =
 
 let driver_refused (refusal : Driver.refusal) =
   match refusal with
-  | Refused message -> input_refused "build" message
+  | Refused messages -> input_refused_each "build" messages
   | Internal message -> internal "build" message
 
 let image ~source ~functions ~code ~listing compiled =

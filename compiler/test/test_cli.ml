@@ -116,11 +116,26 @@ let build_computes_top_level_values () =
              && String.ends_with ~suffix:",5050" line)
            lines)
 
-let build_refuses text diagnostic () =
+(* [text] refused with [diagnostics], each on a line of its own. *)
+let build_refuses_each text diagnostics () =
+  let line diagnostic = "smlmc build: " ^ diagnostic ^ "\n" in
   let outcome = build_text text in
-  check_outcome ~status:1 ~stdout:"" ~stderr:("smlmc build: " ^ diagnostic ^ "\n")
+  check_outcome ~status:1 ~stdout:""
+    ~stderr:(String.concat "" (List.map line diagnostics))
     outcome;
   check_no_write outcome
+
+let build_refuses text diagnostic = build_refuses_each text [ diagnostic ]
+
+(* Every match the program gets wrong, in source order. *)
+let every_match_refusal =
+  build_refuses_each
+    "fun f (x : int option) = case x of SOME y => y\n\
+     fun g b = case b of true => 0 | false => 1 | _ => 2\n\
+     fun main () = f NONE + g true\n"
+    [ "p.sml:1:26: this match is not exhaustive: no rule matches NONE";
+      "p.sml:2:46: this rule is redundant: the rules before it match every \
+       value it matches" ]
 
 (* A function of 257 live values, test_slots's [wide_text]. *)
 let wide_text =
@@ -505,4 +520,6 @@ let () =
         List.map
           (fun (name, text, diagnostic) ->
             Alcotest.test_case name `Quick (build_refuses text diagnostic))
-          refusals ) ]
+          refusals
+        @ [ Alcotest.test_case "every match refusal" `Quick
+              every_match_refusal ] ) ]
