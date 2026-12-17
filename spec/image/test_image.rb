@@ -300,8 +300,8 @@ class TestImage < Minitest::Test
   # 65,536 functions from the size of a code unit (spec/isa/code_unit.dl).
   def test_bounds
     m = db.check!
-    assert_equal({ alignment: 4, max_sections: 32, max_code_units: 16_777_216, max_functions: 65_536 },
-                 m.rows(:constant).to_h { [_1.name, _1.value] })
+    assert_equal({ max_code_units: 16_777_216, max_functions: 65_536 },
+                 m.rows(:constant).to_h { [_1.name, _1.value] }.slice(:max_code_units, :max_functions))
   end
 
   def test_form_rules

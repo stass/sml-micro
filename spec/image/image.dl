@@ -16,6 +16,16 @@ relation constant(name: symbol, value: integer) lone per name.
 constant(name: :alignment, value: 4).       # sections are four-byte aligned
 constant(name: :max_sections, value: 32).   # at most 32 sections
 
+# The values of a version 1 header (10 "Container version 1"). The magic is
+# the ASCII bytes SMLM, stated as the little-endian u32 they are: 0x53 S,
+# 0x4D M, 0x4C L, 0x4D M from the lowest byte up, since every multibyte
+# integer of the format is little-endian. Version 1 defines no feature bit.
+constant(name: :magic, value: 0x4D4C4D53).
+constant(name: :major_version, value: 1).
+constant(name: :minor_version, value: 0).
+constant(name: :cost_profile, value: 1).   # 11 "Cost profile 1", the only one
+constant(name: :import_abi, value: 1).     # the only one
+
 # A fixed-size record layout: the header and the directory record.
 relation layout(name: symbol, bytes: integer) lone per name.
 
@@ -69,7 +79,7 @@ forbid layout_size_mismatch if
   layout(name: l, bytes: n), t = sum(s) { field(layout: l, size: s) }, t != n.
 
 # Section kinds.
-relation section_kind(id: integer, name: string, optional: 0..1)
+relation section_kind(id: 0..65535, name: string, optional: 0..1)
   lone per id, lone per name.
 section_kind(id: 1, name: "Code", optional: 0).
 section_kind(id: 2, name: "Functions", optional: 0).

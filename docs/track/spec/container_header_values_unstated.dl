@@ -15,4 +15,5 @@ item(id: :container_header_values_unstated, title: "Container version 1 leaves h
     typed integer, so the generated C lookup takes int32_t while the directory record stores the
     kind as u16. spec/bytes/README.md Findings 1 and 2.
     """).
+  closed(as: :done, note: "Design 10 states version 1.0, no feature bit, cost profile 1 and import ABI 1; spec/image carries the magic, versions, cost profile and import ABI as constants the generator emits and spec/bytes reads; section_kind.id is typed 0..65535. Byte order stays one little-endian load per reader.").
 }

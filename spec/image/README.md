@@ -10,7 +10,7 @@ All from section 10 "Container version 1". Part 3 also from the G3 note, "Functi
 
 | Relation | Content |
 |---|---|
-| `constant` | Alignment 4, at most 32 sections. Derived: `max_code_units` (2^24, from the width of the entry field) and `max_functions` (65,536, the range of a function ID in one code unit). |
+| `constant` | Alignment 4, at most 32 sections; the values of a version 1 header: the magic (ASCII `SMLM` as the little-endian u32 0x4D4C4D53), major 1, minor 0, cost profile 1, import ABI 1. Derived: `max_code_units` (2^24, from the width of the entry field) and `max_functions` (65,536, the range of a function ID in one code unit). |
 | `layout` | `header` 32 bytes, `directory_record` 12 bytes. |
 | `scalar` | Sizes of `u8`, `u16`, `u32`. |
 | `field` | Fields of a layout: offset, size, type, meaning. The header table's rows with two fields are split (`major`, `minor` at 4 and 5; `section_count`, `cost_profile` at 20 and 22; `process_class_count`, `import_abi` at 24 and 26). |
@@ -75,8 +75,8 @@ The images of the form rules are built from [`samples.rb`](samples.rb) (`form_im
 2. **Zero padding.** "With zero padding" cannot be checked: the model has no image bytes, only the directory.
 3. **Unknown kinds.** Not stated whether a kind 9 or above is rejected by the container check or ignored. Choice: a `Dangling` finding, which also hides the `missing_required_kind` check for that image (it depends on `record`).
 4. **Checked by subtraction.** Not expressible: Strata integers are exact, so a C overflow is not modeled.
-5. **Header values not modeled.** Magic, versions, features, CRC32, cost profile, import ABI and the process class count (listed "in the quota section") need bytes or section contents.
+5. **Header values not checked against an image.** The values version 1 fixes (magic, versions, cost profile, import ABI) are `constant` facts; an image here has no bytes, so required features, the CRC32 and the process class count (listed "in the quota section") are not modeled, and `spec/bytes` checks a fixture's header bytes against the constants.
 6. **Count mismatch.** A header count different from the number of records is not stated but follows from "section count" and "at most 32"; modeled as `section_count_mismatch`. The too-many case reports two findings.
 7. **Which section is last.** The design says "its last section"; with empty sections at the same offset the model takes the maximum end of any section or the directory. Any such order gives the same total.
 8. **Strata.** A domain type (`kind: section_kind`) makes an unknown kind a `Dangling` finding, which skips the constraints that depend on `record`. Constraints on a layout are written once for the header and the directory record.
-9. **Header values for generation.** The generator (`tools/gen`) emits the header and directory record layouts, but the magic bytes `SMLM` (only in a field's meaning), the version (major 1; no minor is named) and the little-endian byte order (only a comment) are not facts, so the loader, the fixtures and the emitter would each copy them. `section_kind.id` is typed `integer`, so the generated C lookup takes `int32_t` although the record stores a u16. Tracker `image_header_values_not_facts`.
+9. **Header values for generation.** The magic, the version, the cost profile and the import ABI were not facts, so the loader, the fixtures and the writer would each have copied them; design 10 now states them and they are `constant` rows the generator emits. `section_kind.id` is typed 0..65535, the u16 of the directory record, so the generated C lookup takes a `uint16_t`. Byte order stays a comment: every reader has one little-endian load and no table could drive it.

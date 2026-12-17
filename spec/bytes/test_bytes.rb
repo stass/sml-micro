@@ -17,28 +17,40 @@ class TestBytes < Minitest::Test
 
   # ---- empty_image.hex ----------------------------------------------------
 
-  # Header values that spec/image does not model (its README, Open 5),
-  # each with the design text it comes from.
+  # Header values that depend on an image rather than on the version, each
+  # with the design text it comes from. The others are facts of spec/image
+  # (`version_values`).
   UNMODELED = {
-    magic: "SMLM",          # "ASCII SMLM"
-    major: 1,               # "Container version 1"
-    minor: 0,               # not stated: container_header_values_unstated
-    required_features: 0,   # no feature bit is defined
-    cost_profile: 1,        # section 11, "Cost profile 1"
-    process_class_count: 0, # no process class in an empty quota section
-    import_abi: 1           # not stated: container_header_values_unstated
+    required_features: 0,   # "Version 1 defines no bit."
+    process_class_count: 0  # no process class in an empty quota section
   }.freeze
+  
+  # The magic is the design text "ASCII SMLM" read as the spec states it,
+  # a little-endian u32.
+  def test_magic_is_smlm
+    magic = version_values(image_model)[:magic]
+    assert_equal "SMLM", [magic].pack("V")
+  end
 
   def test_empty_image
-    m = image_model
-    header = m.rows(:image_header, image: :empty).first
-    records = m.rows(:record, image: :empty).sort_by(&:index)
-    bytes = hex_bytes(lines("empty_image.hex").flat_map(&:split))
+    check_container(:empty, "valid_empty.dl", "empty_image.hex")
+  end
+
+  # Checks the fixture `hex` against image `id` of case `file`: its size,
+  # header values, CRC-32, directory records and zero padding (every byte
+  # after the directory that no section holds). Returns the model and the
+  # bytes.
+  def check_container(id, file, hex)
+    m = image_model(file)
+    header = m.rows(:image_header, image: id).first
+    records = m.rows(:record, image: id).sort_by(&:index)
+    bytes = hex_bytes(lines(hex).flat_map(&:split))
     assert_equal header.total_bytes, bytes.size
 
     fields = decode(m, :header, bytes, 0)
-    assert_equal header.to_h.except(:image).merge(UNMODELED),
-                 fields.except(:crc32)
+    assert_equal header.to_h.except(:image).merge(UNMODELED)
+                       .merge(version_values(m)),
+                 fields.except(:crc32).merge(magic: little_endian(bytes[0, 4]))
 
     crc = m.rows(:field, layout: :header, name: :crc32).first
     zeroed = bytes.dup.fill(0, crc.offset, crc.size)
@@ -50,6 +62,12 @@ class TestBytes < Minitest::Test
              header.directory_offset + (size * r.index))
     end
     assert_equal records.map { _1.to_h.except(:image, :index) }, directory
+
+    dir_end = header.directory_offset + (size * records.size)
+    held = records.flat_map { (_1.offset...(_1.offset + _1.bytes)).to_a }
+    padding = (dir_end...bytes.size).to_a - held
+    assert_equal [0] * padding.size, padding.map { bytes[_1] }
+    [m, bytes]
   end
 
   # ---- telemetry.txt ------------------------------------------------------
@@ -136,12 +154,21 @@ class TestBytes < Minitest::Test
     Integer(token, 10)
   end
 
-  def image_model
+  def image_model(file = "valid_empty.dl")
     Strata.program(files: [File.join(DIR, "..", "isa", "code_unit.dl"), File.join(IMAGE, "image.dl")])
-          .database(files: [File.join(IMAGE, "cases", "valid_empty.dl")])
+          .database(files: [File.join(IMAGE, "cases", file)])
           .check!
   end
 
+  # The header fields whose values version 1 fixes, from the constants of
+  # spec/image, by field name.
+  def version_values(model)
+    c = model.rows(:constant).to_h { [_1.name, _1.value] }
+    { magic: c.fetch(:magic), major: c.fetch(:major_version),
+      minor: c.fetch(:minor_version), cost_profile: c.fetch(:cost_profile),
+      import_abi: c.fetch(:import_abi) }
+  end
+  
   # The values of the fields of `layout` in the instance at `base`, by
   # name. Offsets, sizes and types are the spec's; integers are
   # little-endian.
