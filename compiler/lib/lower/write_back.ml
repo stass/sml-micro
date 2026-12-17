@@ -106,7 +106,10 @@ type t = {
   bindings : Eval.binding list;
 }
 
-let program ({ typed; environment } : Infer.closed) =
+let program checked =
+  let ({ typed; environment } : Infer.closed) =
+    Match_check.closed_program checked
+  in
   match Eval.program typed with
   | { stopped = Some stopped; bindings = _ } -> Error stopped
   | { stopped = None; bindings } ->

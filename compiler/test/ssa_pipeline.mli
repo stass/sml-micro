@@ -4,7 +4,8 @@
 
 (** [typed program] is [program] typed and its matches checked, after the
     Basis when [basis] (default [false]). *)
-val typed : ?basis:bool -> Ast.program -> (Infer.closed, string) result
+val typed :
+  ?basis:bool -> Ast.program -> (Match_check.checked, string) result
 
 (** [compiled self closed] is the layout of [closed] and its validated SSA
     form, a self tail call built as [self] says, or the stage before slot
@@ -12,5 +13,5 @@ val typed : ?basis:bool -> Ast.program -> (Infer.closed, string) result
     SSA checker). *)
 val compiled :
   Ssa_build.self_tail_call ->
-  Infer.closed ->
+  Match_check.checked ->
   (Layout.t * Ssa_check.t, string) result

@@ -21,6 +21,18 @@ val max_steps : int
     what Infer.program answered for a program. *)
 val program : Typed_tree.program -> (unit, error) result
 
+(** A closed program the check accepted: the one way into the evaluator's
+    write-back ([Write_back.program]), so no later stage sees a tree whose
+    matches were never checked. *)
+type checked
+
+(** [closed program] is [program], checked as [program] above checks its
+    tree, or the first refusal. *)
+val closed : Infer.closed -> (checked, error) result
+
+(** The closed program the check accepted. *)
+val closed_program : checked -> Infer.closed
+
 (** [describe error] is one line that says where and what, without a
     newline. *)
 val describe : error -> string

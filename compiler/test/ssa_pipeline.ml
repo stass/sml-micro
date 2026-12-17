@@ -10,11 +10,11 @@ let typed ?(basis = false) text =
   match closed with
   | Error error -> Error (Type_error.describe error)
   | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> Ok closed
+      match Match_check.closed closed with
+      | Ok checked -> Ok checked
       | Error error -> Error (Match_check.describe error))
 
-let compiled self (closed : Infer.closed) =
+let compiled self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =

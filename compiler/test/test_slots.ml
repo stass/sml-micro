@@ -697,7 +697,10 @@ let constructors (ssa : Ssa_ir.program) =
 let assigns_and_checks self (generated : Program_gen.t) =
   match typed generated.program with
   | Error message -> QCheck2.Test.fail_report message
-  | Ok closed when Option.is_some (Eval.program closed.typed).stopped -> true
+  | Ok closed
+    when Option.is_some
+           (Eval.program (Match_check.closed_program closed).typed).stopped ->
+      true
   | Ok closed -> (
       match compiled self closed with
       | Error message when String.starts_with ~prefix:"Ssa_check" message ->

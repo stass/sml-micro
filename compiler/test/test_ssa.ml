@@ -296,13 +296,13 @@ let typed text =
   match Infer.program ~basis:[] text with
   | Error error -> Error (Type_error.describe error)
   | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> Ok closed
+      match Match_check.closed closed with
+      | Ok checked -> Ok checked
       | Error error -> Error (Match_check.describe error))
 
 (* [compiled self closed] is the core program match compilation leaves of
    [closed], validated, and its SSA form, or the stage that refused. *)
-let compiled self (closed : Infer.closed) =
+let compiled self (closed : Match_check.checked) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =
@@ -945,7 +945,10 @@ let functions_built = ref 0
 let builds_and_counts self (generated : Program_gen.t) =
   match typed generated.program with
   | Error message -> QCheck2.Test.fail_report message
-  | Ok closed when Option.is_some (Eval.program closed.typed).stopped -> true
+  | Ok closed
+    when Option.is_some
+           (Eval.program (Match_check.closed_program closed).typed).stopped ->
+      true
   | Ok closed -> (
       match (compiled self closed, compiled self closed) with
       | Error message, _

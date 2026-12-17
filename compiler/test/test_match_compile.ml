@@ -25,8 +25,8 @@ let checked_exn text =
     | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
-  match Match_check.program closed.typed with
-  | Ok () -> closed
+  match Match_check.closed closed with
+  | Ok checked -> checked
   | Error error -> Alcotest.fail (Match_check.describe error)
 
 let refused (failure : Core_check.failure) program =
@@ -35,7 +35,7 @@ let refused (failure : Core_check.failure) program =
     failure.what (Core_print.program program)
 
 (* The lowered program of a typed one, validated, with its supply. *)
-let lowered (closed : Infer.closed) =
+let lowered (closed : Match_check.checked) =
   let written =
     match Write_back.program closed with
     | Ok written -> written
@@ -720,8 +720,8 @@ let generated_typed (generated : Program_gen.t) =
   match Infer.program ~basis:[] generated.program with
   | Error error -> QCheck2.Test.fail_report (Type_error.describe error)
   | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> closed
+      match Match_check.closed closed with
+      | Ok checked -> checked
       | Error error -> QCheck2.Test.fail_report (Match_check.describe error))
 
 let decisions_made = ref 0
@@ -739,7 +739,7 @@ let rec count_decisions (block : Core_ir.block) =
 
 let compiles_and_selects choice generated =
   let typed = generated_typed generated in
-  match (Eval.program typed.Infer.typed).stopped with
+  match (Eval.program (Match_check.closed_program typed).typed).stopped with
   | Some _ -> true
   | None when Result.is_error (lowered typed) ->
       (* a refusal of lowering, which test_lower covers *)

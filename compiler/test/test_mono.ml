@@ -27,8 +27,8 @@ let checked_exn ?basis text =
   match closed with
   | Error error -> Alcotest.fail (Type_error.describe error)
   | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> closed
+      match Match_check.closed closed with
+      | Ok checked -> checked
       | Error error -> Alcotest.fail (Match_check.describe error))
 
 let long_name text =

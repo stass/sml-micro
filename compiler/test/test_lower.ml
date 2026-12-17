@@ -26,8 +26,8 @@ let checked_exn ?(basis = false) text =
     | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
-  match Match_check.program closed.typed with
-  | Ok () -> closed
+  match Match_check.closed closed with
+  | Ok checked -> checked
   | Error error -> Alcotest.fail (Match_check.describe error)
 
 (* [text] with the app's entry, [fun main () = call], after it: the lines
@@ -35,14 +35,14 @@ let checked_exn ?(basis = false) text =
 let with_main call text = text ^ "fun main () = " ^ call ^ "\n"
 
 (* The evaluator's values, written back into the typed tree. *)
-let written_back (closed : Infer.closed) =
+let written_back (closed : Match_check.checked) =
   match Write_back.program closed with
   | Ok written -> written
   | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
 
 (* The evaluator's values, the instances reached from the entry [main]
    and the lowered program of a closed program, or the first refusal. *)
-let lower (closed : Infer.closed) =
+let lower (closed : Match_check.checked) =
   let written = written_back closed in
   let names = Core_name.supply () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
@@ -1056,8 +1056,8 @@ let generated_closed (generated : Program_gen.t) =
   match Infer.program ~basis:[] generated.program with
   | Error error -> QCheck2.Test.fail_report (Type_error.describe error)
   | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> closed
+      match Match_check.closed closed with
+      | Ok checked -> checked
       | Error error -> QCheck2.Test.fail_report (Match_check.describe error))
 
 (* Every generated program whose top-level values the evaluator computes
@@ -1068,7 +1068,7 @@ let lowered_count = ref 0
 
 let lowers_and_checks generated =
   let closed = generated_closed generated in
-  match (Eval.program closed.typed).stopped with
+  match (Eval.program (Match_check.closed_program closed).typed).stopped with
   | Some _ -> true
   | None -> (
       incr lowered_count;

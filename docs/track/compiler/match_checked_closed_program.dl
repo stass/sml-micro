@@ -9,4 +9,5 @@ item(id: :match_checked_closed_program, title: "Nothing in the types says the tr
     Match_check makes, taken by Write_back.program), so the order cannot be got wrong. Before
     the first driver (M4.6's `smlmc build`).
     """).
+  closed(as: :done, note: "Done: Match_check.closed answers an abstract Match_check.checked, the closed program the check accepted, and Write_back.program takes only that, so a tree reaches the evaluator and lowering only through the check. Negative compile test test/negative/unchecked_matches.ml.").
 }

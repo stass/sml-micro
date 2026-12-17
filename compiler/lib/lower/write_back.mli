@@ -17,11 +17,11 @@
     looked up in another elaboration. *)
 type t
 
-(** [program closed] runs the evaluator over [closed]'s tree, a program
-    typing and the match check accepted, and writes back the values it
+(** [program checked] runs the evaluator over the tree of the closed
+    program the match check accepted, and writes back the values it
     answers; or the evaluator's first stop, which stops the build (design
     8, "Top-level values"). *)
-val program : Infer.closed -> (t, Eval.stopped) result
+val program : Match_check.checked -> (t, Eval.stopped) result
 
 (** The tree with the values written back. *)
 val typed : t -> Typed_tree.program

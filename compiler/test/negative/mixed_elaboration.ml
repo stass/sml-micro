@@ -6,4 +6,4 @@
    other function of the tree would be settled as the entry. *)
 
 let mixed (a : Infer.closed) (b : Infer.closed) =
-  Write_back.program { typed = a.typed; environment = b.environment }
+  Match_check.closed { typed = a.typed; environment = b.environment }

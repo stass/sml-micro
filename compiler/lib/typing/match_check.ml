@@ -674,6 +674,13 @@ let program typed =
   | () -> Ok ()
   | exception Refused error -> Error error
 
+type checked = Infer.closed
+
+let closed (closed : Infer.closed) =
+  Result.map (fun () -> closed) (program closed.typed)
+
+let closed_program checked = checked
+
 (* Diagnostics *)
 
 let bound_text : Match_check_types.bound -> string = function
