@@ -335,7 +335,9 @@ Not enabled:
   `_Static_assert()`.
 * `-Wnull-dereference`: result depends on optimization level; false
   positives.
-* `-Wdouble-promotion`, `-Wfloat-equal`: RT has no floating point.
+* `-Wfloat-equal`: the float comparison steps are IEEE 754 equality on
+  purpose. `-Wdouble-promotion`: promotion is exact, and each float
+  step computes in its own format (`steps.h`).
 * `-Wframe-larger-than=`, `-Wstack-usage=`: limit comes w/ the static
   stack bound of the first port (its stack check: recursion rule above).
 

@@ -78,6 +78,13 @@ endif()
 # own structures in it, so the runtime is built without type-based alias
 # analysis (design section 14 "Lent storage is untyped bytes").
 set(SMLM_FREESTANDING -ffreestanding -nostdlibinc -fno-strict-aliasing)
+# The float steps round each operation once in its declared type (design
+# section 9, "Floating point"; docs/c-style.md): no contraction into a
+# fused multiply-add, and no errno, so on a core with the format in
+# hardware a square root is the core's instruction, not a call into a math
+# library (a build without it is qualified per design section 14).  steps.h
+# asserts the evaluation method.
+list(APPEND SMLM_FREESTANDING -ffp-contract=off -fno-math-errno)
 
 # The compiler must accept the C23 the runtime uses, with the runtime's own
 # flags.  This, not the version number, is the check that holds for every

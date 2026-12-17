@@ -1,0 +1,13 @@
+item(id: :float_decoded_unused_fields, title: "spec/isa decodes a float's significand and exponent, and tells finite from infinite, but no rule reads them", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    isa.dl's float section derives float_decoded with m, e and the classes finite, infinite and
+    nan (float_class), and float_operand, which also holds result patterns. The rules read only
+    whether a pattern is a NaN and its sign. Derive, don't declare: reduce float_decoded to a NaN
+    test over float_field and drop float_class, unless float_results_computed_in_spec computes
+    results and needs them; rename float_operand to float_pattern, since it holds results too.
+    Found in the review of M4.12a.
+    """).
+  needs(on: :float_results_computed_in_spec).
+}

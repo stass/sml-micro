@@ -1241,6 +1241,196 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
 }
 
 /*
+ * Floating point (design section 9, "Floating point"): an f32 is the
+ * pattern in one slot, a real the pattern in the pair from its slot.  An
+ * arithmetic step computes in its declared type, rounded once (contraction
+ * off, the evaluation method asserted below; a square root is the builtin,
+ * which -fno-math-errno makes the core's instruction where the core has the
+ * format in hardware), and
+ * then makes a NaN result the canonical NaN of spec/isa by one integer test
+ * of its pattern, so no core's or helper's NaN pattern shows.  A pattern
+ * moves between a slot and a C float through a union, which keeps every
+ * bit; nothing else here holds a float.  Each meaning reads its operands
+ * into locals before it writes A, as the integer steps do.
+ */
+static_assert(__FLT_EVAL_METHOD__ == 0,
+    "float steps: each operation must be evaluated in its declared type");
+static_assert(sizeof(float) == 4 && sizeof(double) == 8,
+    "float steps: f32 and real are binary32 and binary64");
+
+typedef union {
+	uint32_t	bits;
+	float		value;
+} smlm_f32_t;
+
+typedef union {
+	uint64_t	bits;
+	double		value;
+} smlm_f64_t;
+
+/* The f32 in slot i. */
+[[gnu::always_inline]] static inline float
+f32_at(const uint32_t *slots, uint32_t i)
+{
+	return ((smlm_f32_t){ .bits = slots[i] }.value);
+}
+
+/* The real in slots i and i + 1. */
+[[gnu::always_inline]] static inline double
+f64_at(const uint32_t *slots, uint32_t i)
+{
+	return ((smlm_f64_t){ .bits = pair_at(slots, i) }.value);
+}
+
+/* Slot i becomes the pattern of x, the canonical NaN if x is a NaN. */
+[[gnu::always_inline]] static inline void
+set_f32(uint32_t *slots, uint32_t i, float x)
+{
+	uint32_t bits;
+
+	bits = ((smlm_f32_t){ .value = x }).bits;
+	slots[i] = (bits & 0x7FFFFFFFu) > 0x7F800000u ?
+	    SMLM_ISA_CANONICAL_NAN_F32 : bits;
+}
+
+/* Slots i and i + 1 become the pattern of x, canonical if x is a NaN. */
+[[gnu::always_inline]] static inline void
+set_f64(uint32_t *slots, uint32_t i, double x)
+{
+	uint64_t bits;
+
+	bits = ((smlm_f64_t){ .value = x }).bits;
+	set_pair(slots, i, (bits & UINT64_C(0x7FFFFFFFFFFFFFFF)) >
+	    UINT64_C(0x7FF0000000000000) ?
+	    (uint64_t)SMLM_ISA_CANONICAL_NAN_REAL_HIGH << 32 : bits);
+}
+
+/* FADD, FSUB, FMUL, FDIV A,B: A becomes A op B, rounded once. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fadd(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, f32_at(r->slots, o->a) + f32_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fsub(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, f32_at(r->slots, o->a) - f32_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fmul(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, f32_at(r->slots, o->a) * f32_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fdiv(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, f32_at(r->slots, o->a) / f32_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* FSQRT A,B: A becomes the square root of B, rounded once. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fsqrt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f32(r->slots, o->a, __builtin_sqrtf(f32_at(r->slots, o->b)));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * FEQ, FLT, FLE A,B: A becomes 1 if A equals, is below, or is at most B,
+ * otherwise 0.  C's comparisons are IEEE 754's: -0 equals +0, and a NaN
+ * operand makes each false.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_feq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f32_at(r->slots, o->a) == f32_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_flt(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f32_at(r->slots, o->a) < f32_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fle(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f32_at(r->slots, o->a) <= f32_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+/* FADD64, FSUB64, FMUL64, FDIV64 A,B: as FADD to FDIV on reals. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fadd64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, f64_at(r->slots, o->a) + f64_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fsub64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, f64_at(r->slots, o->a) - f64_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fmul64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, f64_at(r->slots, o->a) * f64_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fdiv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, f64_at(r->slots, o->a) / f64_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/* FSQRT64 A,B: the pair A becomes the square root of the pair B. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fsqrt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_f64(r->slots, o->a, __builtin_sqrt(f64_at(r->slots, o->b)));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * FEQ64, FLT64, FLE64 A,B: as FEQ to FLE on reals; the result goes into
+ * the first slot of A and the second stays.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_feq64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f64_at(r->slots, o->a) == f64_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_flt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f64_at(r->slots, o->a) < f64_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fle64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = f64_at(r->slots, o->a) <= f64_at(r->slots, o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * Charges the price of the step of op whose operands are *o (smlm_price()),
  * and returns true if it fits the fuel left; otherwise returns false with
  * the price as the fuel needed and charges nothing.  A step of a paid run

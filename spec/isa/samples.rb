@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "strata"
+require_relative "float_vectors"
 
 # The programs of spec/isa that decoders are tested on: the program cases,
 # and the refused programs, each a valid case with one edit, or two where
@@ -14,11 +15,12 @@ module IsaSamples
   RULES = File.join(DIR, "isa.dl")
   CODE_UNIT = File.join(DIR, "code_unit.dl")
 
-  # The case files that state programs. The other cases add rows to the
-  # opcode table.
+  # The cases that state programs, each a file of cases/ except
+  # float_vectors, which FloatVectors lays out (database). The other cases
+  # add rows to the opcode table.
   PROGRAM_CASES = %w[
     alu calls checked classes division division_edges edges enter_first faults get8 golden jump_forward_after_jmp leave_unopened
-    immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
+    float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
 
@@ -84,6 +86,10 @@ module IsaSamples
     pair_frame_fit_255: ["pair_frame", :pair_frame, [[:recode, 14, 0xDDF1]]],
     pairs_b_in_last_slot: ["pairs", :pairs, [[:reslot, 2, 8]]],
     pairs_fit_in_last_slot: ["pairs", :pairs, [[:reslot, 0, 28]]],
+    float_frame_add_255: ["float_frame", :float_frame, [[:recode, 1, 0x88FC]]],
+    float_frame_b_255: ["float_frame", :float_frame, [[:recode, 1, 0x88EF]]],
+    float_frame_compare_255: ["float_frame", :float_frame, [[:recode, 3, 0x8EFE]]],
+    float_frame_sqrt_255: ["float_frame", :float_frame, [[:recode, 5, 0x8CFC]]],
     # Design 9 "Call and return", "Operands and prices", on the program ret:
     # RET r15,14 in function 2, whose last slot is 15, a count one above its
     # top whose span from A would also leave the frame (only the count is
@@ -150,9 +156,14 @@ module IsaSamples
 
   def program = @program ||= Strata.program(files: [CODE_UNIT, RULES])
 
-  # The database of the named case files.
+  # The database of the named cases: each a file of cases/, except
+  # float_vectors, whose text FloatVectors lays out from the vectors file
+  # and the opcode table of rules.
   def database(*names, rules: program)
-    rules.database(files: names.map { File.join(DIR, "cases", "#{_1}.dl") })
+    generated = "float_vectors"
+    files = (names - [generated]).map { File.join(DIR, "cases", "#{_1}.dl") }
+    text = names.include?(generated) ? [FloatVectors.case_text(rules.database.check!)] : []
+    rules.database(files:, text:, name: generated)
   end
 
   # The database of a refused program, and its program's id.

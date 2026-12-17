@@ -108,6 +108,16 @@ let wide_programs () =
     ~units:
       [ 0xC702; 0xFFFF; 0xCCEC; 0xDA10; 0xFF03; 0xD32F; 0xD645; 0xDD60;
         0x0700 ];
+  (* The float rows: f32 operands in words, a square root that reads only
+     B, real pairs (one at 254 with a prefix), a real square root writing a
+     pair, a real comparison. *)
+  check_program
+    ~name:"floats"
+    ~text:
+      "FADD r0,r1\nFSQRT r2,r3\nFLE r4,r5\nFADD64 r254,r252\nFSQRT64 r6,r8\n\
+       FLT64 r10,r12\nHALT r0\n"
+    ~units:
+      [ 0x8001; 0x8423; 0x8745; 0xFFFF; 0x88EC; 0x8C68; 0x8EAC; 0x0700 ];
   (* Returns: three words from slot 1, thirteen from slot 16 under a
      prefix, and none, whose A is then 0. *)
   check_program

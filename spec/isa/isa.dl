@@ -102,6 +102,7 @@ operand(name: :immediate, reads: 0, writes: 0, immediate: 1, counted: 0).  # a n
 operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0, counted: 0).  # a 64-bit value read
 operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # read, then written
 operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # read; its first slot written
+operand(name: :write_pair,   reads: 0, writes: 2, immediate: 0, counted: 0).  # a 64-bit value written
 operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
 
 relation trailing(name: symbol, unit: 0..1) lone per name.
@@ -267,6 +268,28 @@ opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :
 opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# 9 "Floating point": the arithmetic and comparisons, each operation in each
+# format an opcode of its own, in the forms of the integers: an f32 in one
+# slot, a real in the pair from its slot. A square root is A <- op B; a real
+# comparison writes 0 or 1 into the first slot of A. Every step commits. The
+# prices are provisional until a board measurement sets them (11 "POLL and
+# the cost floor"; tracker float_step_prices).
+opcode(number: 0x80, mnemonic: "FADD",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x81, mnemonic: "FSUB",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x82, mnemonic: "FMUL",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x83, mnemonic: "FDIV",    trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x84, mnemonic: "FSQRT",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x85, mnemonic: "FEQ",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x86, mnemonic: "FLT",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x87, mnemonic: "FLE",     trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x88, mnemonic: "FADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x89, mnemonic: "FSUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8A, mnemonic: "FMUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8B, mnemonic: "FDIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8C, mnemonic: "FSQRT64", trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8D, mnemonic: "FEQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8E, mnemonic: "FLT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x8F, mnemonic: "FLE64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
@@ -343,6 +366,7 @@ family(name: :memory, behavior: "Reserve, allocate in heap or region, load tag o
 family(name: :matching, behavior: "Begin match, demand bits, read integer, test literal, slice, commit, restore. A mismatch jumps to a verified clause continuation.").
 family(name: :builders, behavior: "Reserve builder, emit integer, bulk copy, seal, discard. Track the private writer and progress.").
 family(name: :processes, behavior: "Spawn, send, receive, monitor, timer, native import, scoped call. Reserve the host request before publication.").
+family(name: :floats, behavior: "Floating point on f32 in one slot and real in two: arithmetic, square root, rounding to an integral value, comparison, conversions, each operation in each format an opcode of its own. A result depends on the operand patterns alone.").
 family(name: :poll_profile, behavior: "Explicit poll, profiling and slow-path operations, among them the named language fault. Production images reject test-only instructions.").
 
 family_range(family: :bringup, lo: 0x00, hi: 0x0F).
@@ -353,6 +377,7 @@ family_range(family: :matching, lo: 0x40, hi: 0x4F).
 family_range(family: :builders, lo: 0x50, hi: 0x5F).
 family_range(family: :processes, lo: 0x60, hi: 0x6F).
 family_range(family: :poll_profile, lo: 0x70, hi: 0x7F).
+family_range(family: :floats, lo: 0x80, hi: 0xBF).
 family_range(family: :integers, lo: 0xC0, hi: 0xDF).
 
 # Two ranges overlap when the one that starts later starts inside the other.
@@ -1509,6 +1534,199 @@ fit(proc: x, spent: sp, mnemonic: "FITS64", value: s, lo: 0 - c, hi: max(c - 1, 
 fit(proc: x, spent: sp, mnemonic: "FITU64", value: u, lo: 0, hi: shl(1, n) - 1) if
   ex(proc: x, spent: sp, mnemonic: "FITU64", a: a, b: n),
   pair(proc: x, spent: sp, slot: a, value: u).
+
+# ---------------------------------------------------------------------------
+# Floating point (design 9 "Floating point"; section 4). A float is its IEEE
+# 754 binary pattern, an f32 in one slot and a real in the pair from its
+# slot. A format is its width, its precision p (the significand's bits, the
+# implicit one included) and emax, its bias; its exponent field is the bits
+# that remain. A comparison is computed here: by value, a NaN operand
+# unordered. An arithmetic step's result is IEEE 754's, rounded once to
+# nearest with ties to even, subnormals kept, every NaN result the
+# canonical NaN of its format. Strata's integers stay below 2^64, short of
+# a real product, quotient or root (106 bits and more), and this
+# specification computes no arithmetic result, not even those that would
+# fit: it states them as facts (float_result), the hand-worked vectors of
+# float_vectors.txt, and runs a step only on operands that a fact covers.
+# It checks of each fact what it can: a NaN result is the canonical NaN
+# (spec/isa/README.md, Findings).
+# ---------------------------------------------------------------------------
+
+relation float_format(name: symbol, bits: integer, precision: integer, emax: integer)
+  lone per name.
+float_format(name: :f32, bits: 32, precision: 24, emax: 127).
+float_format(name: :f64, bits: 64, precision: 53, emax: 1023).
+
+# The canonical NaNs, which the C and OCaml tables carry: a real's as the
+# high word of its pair, whose low word is 0, so that every constant is a
+# word. Each is its format's quiet NaN with no payload.
+constant(name: :canonical_nan_f32, value: 0x7FC00000).
+constant(name: :canonical_nan_real_high, value: 0x7FF80000).
+relation float_nan(format: float_format, pattern: integer) lone per format.
+float_nan(format: :f32, pattern: n) if constant(name: :canonical_nan_f32, value: n).
+float_nan(format: :f64, pattern: shl(h, 32)) if constant(name: :canonical_nan_real_high, value: h).
+forbid canonical_nan_misstated if
+  float_nan(format: f, pattern: n), float_format(name: f, bits: w, precision: p),
+  n != shl(shl(1, w - p + 1) - 1, p - 2).
+
+# The operations. compares: the step writes 0 or 1, not a float.
+relation float_operation(name: symbol, compares: 0..1) lone per name.
+float_operation(name: :add,  compares: 0).
+float_operation(name: :sub,  compares: 0).
+float_operation(name: :mul,  compares: 0).
+float_operation(name: :div,  compares: 0).
+float_operation(name: :sqrt, compares: 0).
+float_operation(name: :eq,   compares: 1).
+float_operation(name: :lt,   compares: 1).
+float_operation(name: :le,   compares: 1).
+relation unary(operation: float_operation).
+unary(operation: :sqrt).
+
+relation float_op(mnemonic: opcode, format: float_format, operation: float_operation)
+  lone per mnemonic.
+float_op(mnemonic: "FADD",    format: :f32, operation: :add).
+float_op(mnemonic: "FSUB",    format: :f32, operation: :sub).
+float_op(mnemonic: "FMUL",    format: :f32, operation: :mul).
+float_op(mnemonic: "FDIV",    format: :f32, operation: :div).
+float_op(mnemonic: "FSQRT",   format: :f32, operation: :sqrt).
+float_op(mnemonic: "FEQ",     format: :f32, operation: :eq).
+float_op(mnemonic: "FLT",     format: :f32, operation: :lt).
+float_op(mnemonic: "FLE",     format: :f32, operation: :le).
+float_op(mnemonic: "FADD64",  format: :f64, operation: :add).
+float_op(mnemonic: "FSUB64",  format: :f64, operation: :sub).
+float_op(mnemonic: "FMUL64",  format: :f64, operation: :mul).
+float_op(mnemonic: "FDIV64",  format: :f64, operation: :div).
+float_op(mnemonic: "FSQRT64", format: :f64, operation: :sqrt).
+float_op(mnemonic: "FEQ64",   format: :f64, operation: :eq).
+float_op(mnemonic: "FLT64",   format: :f64, operation: :lt).
+float_op(mnemonic: "FLE64",   format: :f64, operation: :le).
+
+# 9 "Operand forms": each row of the family states an operation, and its
+# roles are those of the operation's format and kind: an f32 a word, a real
+# a pair, a square root reading B alone, a comparison writing A's first
+# slot. A row the run would read at the wrong span, or of no operation, is
+# refused.
+relation float_roles(format: float_format, unary: 0..1, compares: 0..1, a: operand, b: operand)
+  lone per (format, unary, compares).
+float_roles(format: :f32, unary: 0, compares: 0, a: :update, b: :read).
+float_roles(format: :f32, unary: 1, compares: 0, a: :write, b: :read).
+float_roles(format: :f32, unary: 0, compares: 1, a: :update, b: :read).
+float_roles(format: :f64, unary: 0, compares: 0, a: :update_pair, b: :read_pair).
+float_roles(format: :f64, unary: 1, compares: 0, a: :write_pair, b: :read_pair).
+float_roles(format: :f64, unary: 0, compares: 1, a: :compare_pair, b: :read_pair).
+relation float_row(mnemonic: opcode).
+float_row(mnemonic: m) if
+  float_op(mnemonic: m, format: f, operation: o), unary(operation: o),
+  float_operation(name: o, compares: c), opcode(mnemonic: m, a: ra, b: rb),
+  float_roles(format: f, unary: 1, compares: c, a: ra, b: rb).
+float_row(mnemonic: m) if
+  float_op(mnemonic: m, format: f, operation: o), not unary(operation: o),
+  float_operation(name: o, compares: c), opcode(mnemonic: m, a: ra, b: rb),
+  float_roles(format: f, unary: 0, compares: c, a: ra, b: rb).
+forbid float_row_unlike_its_operation if
+  opcode(number: n, mnemonic: m), family_of(number: n, family: :floats), not float_row(mnemonic: m).
+
+# The operands of a float step: A's pattern x (B's again for a square root,
+# whose A is only written) and B's pattern y.
+relation float_read(proc: process, spent: integer, slot: integer, format: float_format,
+                    pattern: integer).
+float_read(proc: x, spent: sp, slot: i, format: :f32, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name), float_op(mnemonic: name, format: :f32),
+  read_slot(proc: x, spent: sp, slot: i), slot(proc: x, spent: sp, slot: i, value: v).
+float_read(proc: x, spent: sp, slot: i, format: :f64, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name), float_op(mnemonic: name, format: :f64),
+  pair(proc: x, spent: sp, slot: i, value: v).
+relation float_step(proc: process, spent: integer, a: integer, format: float_format,
+                    operation: float_operation, x: integer, y: integer) lone per (proc, spent).
+float_step(proc: p, spent: sp, a: a, format: f, operation: o, x: u, y: v) if
+  ex(proc: p, spent: sp, mnemonic: name, a: a, b: b), float_op(mnemonic: name, format: f, operation: o),
+  not unary(operation: o),
+  float_read(proc: p, spent: sp, slot: a, format: f, pattern: u),
+  float_read(proc: p, spent: sp, slot: b, format: f, pattern: v).
+float_step(proc: p, spent: sp, a: a, format: f, operation: o, x: v, y: v) if
+  ex(proc: p, spent: sp, mnemonic: name, a: a, b: b), float_op(mnemonic: name, format: f, operation: o),
+  unary(operation: o), float_read(proc: p, spent: sp, slot: b, format: f, pattern: v).
+
+# A pattern decoded: its sign and kind, and for a finite one its value
+# m * 2^e, m the significand as an integer (0 for a zero). k is the
+# exponent field and g the fraction.
+relation float_class(name: symbol).
+float_class(name: :finite). float_class(name: :infinite). float_class(name: :nan).
+relation float_operand(format: float_format, pattern: integer).
+float_operand(format: f, pattern: u) if float_step(format: f, x: u).
+float_operand(format: f, pattern: v) if float_step(format: f, y: v).
+relation float_field(format: float_format, pattern: integer, sign: 0..1, k: integer, g: integer,
+                     top: integer) lone per (format, pattern).
+float_field(format: f, pattern: v, sign: shr(v, w - 1), k: band(shr(v, p - 1), t),
+            g: band(v, shl(1, p - 1) - 1), top: t) if
+  float_operand(format: f, pattern: v), float_format(name: f, bits: w, precision: p),
+  t = shl(1, w - p) - 1.
+relation float_decoded(format: float_format, pattern: integer, sign: 0..1, kind: float_class,
+                       m: integer, e: integer) lone per (format, pattern).
+float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: g + shl(1, p - 1), e: k + 1 - q - p) if
+  float_field(format: f, pattern: v, sign: s, k: k, g: g, top: t), k > 0, k < t,
+  float_format(name: f, precision: p, emax: q).
+float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: g, e: 2 - q - p) if
+  float_field(format: f, pattern: v, sign: s, k: 0, g: g), float_format(name: f, precision: p, emax: q).
+float_decoded(format: f, pattern: v, sign: s, kind: :infinite, m: 0, e: 0) if
+  float_field(format: f, pattern: v, sign: s, k: t, g: 0, top: t).
+float_decoded(format: f, pattern: v, sign: s, kind: :nan, m: 0, e: 0) if
+  float_field(format: f, pattern: v, sign: s, k: t, g: g, top: t), g > 0.
+
+# The result of an arithmetic step on the patterns x and y (y alone for a
+# square root, whose x is y again): a hand-worked vector. A NaN result is
+# the canonical NaN.
+relation float_result(mnemonic: opcode, x: integer, y: integer, value: integer)
+  lone per (mnemonic, x, y).
+float_operand(format: f, pattern: r) if
+  float_result(mnemonic: m, value: r), float_op(mnemonic: m, format: f).
+forbid float_nan_not_canonical if
+  float_result(mnemonic: m, value: r), float_op(mnemonic: m, format: f),
+  float_decoded(format: f, pattern: r, kind: :nan), float_nan(format: f, pattern: n), r != n.
+
+# The value a float step writes: a result pattern, or a comparison's 0 or 1.
+relation float_out(proc: process, spent: integer, value: integer)
+  one per (proc, spent), in float_step(proc, spent).
+float_out(proc: p, spent: sp, value: r) if
+  float_step(proc: p, spent: sp, operation: o, x: u, y: v), float_operation(name: o, compares: 0),
+  ex(proc: p, spent: sp, mnemonic: name), float_result(mnemonic: name, x: u, y: v, value: r).
+# Comparisons order by value: a pattern that is not a NaN has the key of
+# its sign and magnitude, so -0 and +0 share key 0 and negative numbers
+# come in order of value, not of pattern.
+relation float_key(format: float_format, pattern: integer, key: integer) lone per (format, pattern).
+float_key(format: f, pattern: v, key: (1 - 2 * s) * band(v, shl(1, w - 1) - 1)) if
+  float_decoded(format: f, pattern: v, sign: s, kind: c), c != :nan, float_format(name: f, bits: w).
+relation float_compared(proc: process, spent: integer, operation: float_operation, x: integer,
+                        y: integer).
+float_compared(proc: p, spent: sp, operation: o, x: k, y: j) if
+  float_step(proc: p, spent: sp, format: f, operation: o, x: u, y: v), float_operation(name: o, compares: 1),
+  float_key(format: f, pattern: u, key: k), float_key(format: f, pattern: v, key: j).
+float_out(proc: p, spent: sp, value: 0) if
+  float_step(proc: p, spent: sp, format: f, operation: o, x: u), float_operation(name: o, compares: 1),
+  float_decoded(format: f, pattern: u, kind: :nan).
+float_out(proc: p, spent: sp, value: 0) if
+  float_step(proc: p, spent: sp, format: f, operation: o, y: v), float_operation(name: o, compares: 1),
+  float_decoded(format: f, pattern: v, kind: :nan).
+float_out(proc: p, spent: sp, value: 1) if float_compared(proc: p, spent: sp, operation: :eq, x: k, y: k).
+float_out(proc: p, spent: sp, value: 0) if float_compared(proc: p, spent: sp, operation: :eq, x: k, y: j), k != j.
+float_out(proc: p, spent: sp, value: 1) if float_compared(proc: p, spent: sp, operation: :lt, x: k, y: j), k < j.
+float_out(proc: p, spent: sp, value: 0) if float_compared(proc: p, spent: sp, operation: :lt, x: k, y: j), k >= j.
+float_out(proc: p, spent: sp, value: 1) if float_compared(proc: p, spent: sp, operation: :le, x: k, y: j), k <= j.
+float_out(proc: p, spent: sp, value: 0) if float_compared(proc: p, spent: sp, operation: :le, x: k, y: j), k > j.
+
+# The writes: an f32 result, or any comparison's 0 or 1, into the first slot
+# of A; a real result into A's pair, low word first.
+ex_write(proc: p, spent: sp, slot: a, value: v) if
+  float_step(proc: p, spent: sp, a: a, format: :f32), float_out(proc: p, spent: sp, value: v).
+ex_write(proc: p, spent: sp, slot: a, value: v) if
+  float_step(proc: p, spent: sp, a: a, format: :f64, operation: o), float_operation(name: o, compares: 1),
+  float_out(proc: p, spent: sp, value: v).
+ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
+  float_step(proc: p, spent: sp, a: a, format: :f64, operation: o), float_operation(name: o, compares: 0),
+  float_out(proc: p, spent: sp, value: v), word_bits(modulus: m).
+ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
+  float_step(proc: p, spent: sp, a: a, format: :f64, operation: o), float_operation(name: o, compares: 0),
+  float_out(proc: p, spent: sp, value: v), word_bits(modulus: m).
 
 # A committed step writes the words of its destination, slots of the frame
 # it ran in.

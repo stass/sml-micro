@@ -38,13 +38,19 @@ let b_role opcode = Isa.operand_info (Isa.opcode_info opcode).b
 
 (* The opcodes whose result is the same with A and B exchanged.  Selection
    puts a constant operand of one in A, where it is loaded into the
-   result's place, instead of in B, where it would take a scratch word. *)
+   result's place, instead of in B, where it would take a scratch word.  A
+   float sum, product or equality is one of them: its result depends on
+   the operand patterns alone, every NaN result canonical (design 9,
+   "Floating point"). *)
 let commutative (opcode : Isa.opcode) =
   match opcode with
   | Opcode_add | Opcode_mul | Opcode_addo | Opcode_mulo | Opcode_and | Opcode_or
   | Opcode_xor | Opcode_eq | Opcode_add64 | Opcode_mul64 | Opcode_addo64
-  | Opcode_mulo64 | Opcode_eq64 ->
+  | Opcode_mulo64 | Opcode_eq64 | Opcode_fadd | Opcode_fmul | Opcode_feq
+  | Opcode_fadd64 | Opcode_fmul64 | Opcode_feq64 ->
       true
+  | Opcode_fsub | Opcode_fdiv | Opcode_fsqrt | Opcode_flt | Opcode_fle
+  | Opcode_fsub64 | Opcode_fdiv64 | Opcode_fsqrt64 | Opcode_flt64 | Opcode_fle64
   | Opcode_nop | Opcode_li | Opcode_mov | Opcode_sub | Opcode_jnz | Opcode_jmp
   | Opcode_halt | Opcode_yield | Opcode_enter | Opcode_leave | Opcode_get8
   | Opcode_shr | Opcode_subo | Opcode_quot | Opcode_rem | Opcode_div | Opcode_mod

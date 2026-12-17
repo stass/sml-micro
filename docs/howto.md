@@ -835,7 +835,18 @@ M0 in progress (repo + skeletons). Today:
   (low word + high digit; products by digits of 2^32 in `product`), never
   a value >= 2^64; 0/1/-1/min/max vectors: table `spec/isa/integer_vectors.rb`
   (reference results from section 4), cases `edges`, `pair_edges`; a
-  family's ranges in `family_range`; language faults = `fault` (design 4
+  family's ranges in `family_range`; floats (80-BF): `float_op` names each
+  row's format + operation, `float_row_unlike_its_operation` ties its roles
+  (`write_pair` = a real square root's A); comparisons computed in DL,
+  arithmetic results = `float_result` facts (Strata ints < 2^64), the
+  hand vectors of `spec/isa/float_vectors.txt` (one source: test_isa.rb
+  via `float_vectors.rb`, evaluator test reads the file, runtime via
+  process vectors); case `float_vectors` has no file: `IsaSamples.database`
+  gives it `FloatVectors.case_text` (numbers, prices, prefix from the
+  rules); a float step on operands no
+  fact covers has no outcome (add the vector); C steps: union pun, NaN
+  canonical by one integer test (`set_f32`, `set_f64`), flags
+  `-ffp-contract=off -fno-math-errno` in `SMLM_FREESTANDING`; language faults = `fault` (design 4
   list, keyed by `number`: C enum value = FAULT's immediate; OCaml
   `Isa.fault`, design-4 spelling via `Core_print.fault_name`); `FAULT n`
   (0x70) range stated in its row, tied to the numbers by

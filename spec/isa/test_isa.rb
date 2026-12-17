@@ -4,6 +4,7 @@
 #   ruby -I tools/strata/lib spec/isa/test_isa.rb
 require "minitest/autorun"
 require "strata"
+require_relative "float_vectors"
 require_relative "integer_vectors"
 require_relative "samples"
 
@@ -114,18 +115,19 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, 0x70, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, 0x70, *0x80..0x8F, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
-                   a_values: 256, b_values: 256 },
+                   a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
+                   canonical_nan_real_high: 0x7FF80000 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
-    assert_equal [*0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
-    assert_equal 8, m.rows(:family).count
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDD], m.rows(:family_of, family: :integers).map(&:number).sort
     assert_equal [[0x10, 0x1F], [0xC0, 0xDF]],
@@ -143,7 +145,8 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
                    view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
-                   update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], moved: [0, 0, 0, 1] },
+                   update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
+                   moved: [0, 0, 0, 1] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1, fn: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
@@ -255,7 +258,7 @@ class TestIsa < Minitest::Test
   end
 
   def test_opcode_outside_ranges
-    assert_equal [[:violation, :opcode_outside_ranges, { n: 0x80 }]], findings(db("opcode_out_of_range"))
+    assert_equal [[:violation, :opcode_outside_ranges, { n: 0xE0 }]], findings(db("opcode_out_of_range"))
   end
 
   def test_wide_prefix_is_not_an_opcode
@@ -930,6 +933,55 @@ class TestIsa < Minitest::Test
   end
 
   # ---- design 9 "Integers": 0, 1, -1, the minimum and the maximum ---------
+
+  # Design 9 "Floating point": the float vectors (float_vectors.txt), run by
+  # spec/isa's rules from the case that float_vectors.rb lays out, end with
+  # each expected pattern.
+  def test_float_vectors
+    rows = model.rows(:opcode)
+    m = model("float_vectors")
+    FloatVectors.functions(rows).each_with_index do |f, i|
+      assert_equal FloatVectors.slots(f), last_slots(m, :"float_vectors_#{i}"), "float_vectors_#{i}"
+    end
+  end
+
+  # A seeded failure caught by the vectors: a comparison by pattern instead
+  # of value (-0 below +0, -1 below -2). The seeded key is the pattern v
+  # itself: "0 * s * w" adds nothing and leaves s and w in the rule.
+  def test_float_vectors_seeded
+    rows = model.rows(:opcode)
+    rules = patched("key: (1 - 2 * s) * band(v, shl(1, w - 1) - 1)" => "key: v + 0 * s * w")
+    m = db("float_vectors", rules:).check!
+    ends = FloatVectors.functions(rows).each_index.map { last_slots(m, :"float_vectors_#{_1}") }
+    refute_equal FloatVectors.functions(rows).map { FloatVectors.slots(_1) }, ends
+  end
+
+  # The float rules, each fired by one broken fact: a canonical NaN with a
+  # payload, a real square root whose A is read as well as written, and a
+  # vector whose NaN result keeps its operand's payload.
+  def test_float_rules
+    rules = patched("constant(name: :canonical_nan_f32, value: 0x7FC00000)" =>
+                    "constant(name: :canonical_nan_f32, value: 0x7FC00001)")
+    assert_equal [%i[violation canonical_nan_misstated]], kinds(db(rules:))
+    row = 'mnemonic: "FSQRT64", trailing: :none, a: :write_pair,'
+    rules = patched(row => row.sub(":write_pair", ":update_pair"))
+    assert_equal [%i[violation float_row_unlike_its_operation]], kinds(db(rules:))
+    payload = "float_result(mnemonic: \"FADD\", x: 0x7FC00042, y: 0x0, value: 0x7FC00042)."
+    assert_equal [%i[violation float_nan_not_canonical]], kinds(db.with(text: payload))
+  end
+
+  # Design 9 "Floating point": real operands at 252 and 254 in a frame of
+  # 256 slots are admitted and run; a pair moved to 255, as A of a sum, a
+  # comparison or a square root, or as B, is refused by slot_out_of_frame
+  # alone.
+  def test_float_frame
+    m = model("float_frame")
+    assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
+    { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 2,
+      float_frame_sqrt_255: 4 }.each do |name, pc|
+      assert_refused(sample(name), :float_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
+    end
+  end
 
   # Every function of integer_vectors.rb halts with its five values and the
   # result that section 4's definitions give for each operation on them, at

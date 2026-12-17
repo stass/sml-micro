@@ -8,7 +8,10 @@ item(id: :runtime_32bit_host_build, title: "make gate has no 32-bit host build o
     and tested on the macOS host where the skeleton was built; it is due before the first code
     whose behavior depends on word size (M1.1 decoder). From plan M4.12 the build also computes
     floats with SSE, not the x87 unit (docs/c-style.md; design section 9 "Floating point"), and
-    runs the float vectors, whose x87 seeded failures need this build.
+    runs the float vectors, whose x87 seeded failures need this build. The vectors of M4.12a
+    (spec/isa/float_vectors.txt) already run on the 64-bit hosts through the process vectors;
+    this build runs them unchanged, and steps.h's static assertion of __FLT_EVAL_METHOD__ == 0
+    refuses it until it computes with SSE.
     FLT_EVAL_METHOD == 0 under -msse2 -mfpmath=sse covers arithmetic only. clang 23.1.7 for
     i386 still lowers casts between floats and 64-bit integers to x87 code: fildll, fadds, fstps
     for u64 to f32, and fnstcw, fldcw, fistpll, fldcw for float to i64 and u64 (external review

@@ -364,10 +364,64 @@ let oracle name format count =
     (operands_gen format)
     (correctly_rounded format)
 
+(* The float vectors of spec/isa (design 9, "Floating point", test row
+   "Float vectors"), which spec/isa's test and the runtime's steps also
+   run: each line of spec/isa/float_vectors.txt, a mnemonic and three hex
+   patterns, through the evaluator's operation of that mnemonic.  The
+   evaluator has no square root (tracker float_square_root_name), so the
+   square root vectors are left to spec/isa and the runtime. *)
+let isa_vectors_file = "../../spec/isa/float_vectors.txt"
+
+let isa_vector_case line =
+  let format, base =
+    match String.split_on_char ' ' line with
+    | mnemonic :: _ when String.ends_with ~suffix:"64" mnemonic ->
+        (Float_pattern.F64, String.sub mnemonic 0 (String.length mnemonic - 2))
+    | mnemonic :: _ -> (Float_pattern.F32, mnemonic)
+    | [] -> Alcotest.failf "%s: an empty vector" isa_vectors_file
+  in
+  let bits text = pattern format (Int64.of_string ("0x" ^ text)) in
+  let arithmetic operation a b expected =
+    Some
+      (Alcotest.test_case line `Quick (fun () ->
+           Alcotest.(check string)
+             line
+             (hex (bits expected))
+             (hex (Float_arithmetic.arithmetic format operation (bits a) (bits b)))))
+  in
+  let ordering holds a b expected =
+    Some
+      (Alcotest.test_case line `Quick (fun () ->
+           Alcotest.(check bool) line (expected = "1") (holds (bits a) (bits b))))
+  in
+  match (base, List.tl (String.split_on_char ' ' line)) with
+  | "FADD", [ a; b; r ] -> arithmetic Infix.Add a b r
+  | "FSUB", [ a; b; r ] -> arithmetic Infix.Subtract a b r
+  | "FMUL", [ a; b; r ] -> arithmetic Infix.Multiply a b r
+  | "FDIV", [ a; b; r ] -> arithmetic Infix.Float_divide a b r
+  | "FEQ", [ a; b; r ] -> ordering (Float_arithmetic.equal format) a b r
+  | "FLT", [ a; b; r ] ->
+      ordering (Float_arithmetic.holds format Infix.Less_than) a b r
+  | "FLE", [ a; b; r ] ->
+      ordering (Float_arithmetic.holds format Infix.Less_or_equal) a b r
+  | "FSQRT", [ "-"; _; _ ] -> None
+  | _ -> Alcotest.failf "%s: not a vector: %s" isa_vectors_file line
+
+let isa_vectors () =
+  In_channel.with_open_text isa_vectors_file In_channel.input_all
+  |> String.split_on_char '\n'
+  |> List.map (fun line ->
+         String.split_on_char ' ' line
+         |> List.filter (( <> ) "")
+         |> String.concat " ")
+  |> List.filter (fun line -> line <> "" && line.[0] <> '#')
+  |> List.filter_map isa_vector_case
+
 let () =
   Alcotest.run
     "float arithmetic"
-    [ ("real", List.map (arithmetic_case F64) real_vectors);
+    [ ("spec/isa vectors", isa_vectors ());
+      ("real", List.map (arithmetic_case F64) real_vectors);
       ("f32", List.map (arithmetic_case F32) f32_vectors);
       ("sign operations", sign_cases);
       ( "ordering",

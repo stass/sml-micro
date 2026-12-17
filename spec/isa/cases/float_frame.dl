@@ -1,0 +1,23 @@
+# Design 9 "Floating point", "Operand forms": real operands from slot 252
+# in a frame of 256 slots, as A and B of a sum, of a comparison and of a
+# square root, and an f32 in the last slot. samples.rb moves an operand to
+# 255, where its pair leaves the frame. The slots start at 0, +0.0, and the
+# float_result facts give each arithmetic step on it its result, +0.0.
+program(id: :float_frame, role: :test) {
+  function(id: 0, last_slot: 255) {
+    code(at: 0, value: 0xFFFF).  # FADD64 r254,r252
+    code(at: 1, value: 0x88EC).
+    code(at: 2, value: 0xFFFF).  # FLT64 r252,r254
+    code(at: 3, value: 0x8ECE).
+    code(at: 4, value: 0xFFFF).  # FSQRT64 r254,r252
+    code(at: 5, value: 0x8CEC).
+    code(at: 6, value: 0xFFFF).  # FADD r255,r252
+    code(at: 7, value: 0x80FC).
+    code(at: 8, value: 0xFFF0).  # HALT r255
+    code(at: 9, value: 0x07F0).
+  }
+}
+process(id: :float_frame, prog: :float_frame, entry: 0, scratch: 0).
+float_result(mnemonic: "FADD64", x: 0x0, y: 0x0, value: 0x0).
+float_result(mnemonic: "FSQRT64", x: 0x0, y: 0x0, value: 0x0).
+float_result(mnemonic: "FADD", x: 0x0, y: 0x0, value: 0x0).

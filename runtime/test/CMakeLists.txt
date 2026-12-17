@@ -168,12 +168,14 @@ endif()
 # specification derives; and the process vectors (smlm_process_vectors.h):
 # every process of spec/isa that starts, with the state its model derives.
 # tools/gen/vectors.rb writes both into a directory it owns.  The command
-# reruns when a specification, its samples, the generator or the Strata
-# library changes.
+# reruns when a specification, the Ruby that lays out its samples and cases,
+# the float vectors, the generator or the Strata library changes.
 set(smlm_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/vectors)
 set(smlm_vectors_outputs ${smlm_vectors_dir}/smlm_admission_vectors.h
     ${smlm_vectors_dir}/smlm_process_vectors.h)
-file(GLOB smlm_samples CONFIGURE_DEPENDS ${smlm_root}/spec/*/samples.rb)
+file(GLOB smlm_samples CONFIGURE_DEPENDS ${smlm_root}/spec/*/samples.rb
+    ${smlm_root}/spec/isa/float_vectors.rb
+    ${smlm_root}/spec/isa/float_vectors.txt)
 add_custom_command(
     OUTPUT ${smlm_vectors_outputs}
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/vectors.rb ${smlm_vectors_dir}

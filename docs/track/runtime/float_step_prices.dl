@@ -1,0 +1,10 @@
+item(id: :float_step_prices, title: "The float steps' prices are provisional", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The cost column of spec/isa's float rows (80-8F) holds guesses at the cost floor of design
+    11 on a core with both formats in hardware, higher for a real step than for its f32 step
+    and highest for division and square root. A core without double precision computes the real steps with helper routines,
+    whose worst operands cost far more cycles. The prices follow a board measurement of each
+    step at its worst operands (plan B2.2), with int64_step_fits_maxstep's question of MAXSTEP.
+    """).
+}

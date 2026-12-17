@@ -12,6 +12,8 @@ item(id: :fuzz_seeds_every_process, title: "Fuzz seeds run only function 0, so m
     only ADD64, SUB64, MUL64 and those in pair_carry and pair_frame start a seed. The table
     cap rose to 252 bytes (63 functions) for the 36 functions of pairs; an entry byte
     (recommended: one seed per process, each run from its own entry) is about forty lines in
-    fuzz_admission.c and the seed writer.
+    fuzz_admission.c and the seed writer. The float cases have the shape too: function 0 of
+    float_vectors holds FADD alone and float_frame adds FADD64, FLT64 and FSQRT64, so the other
+    twelve float opcodes start no seed (review of M4.12a).
     """).
 }

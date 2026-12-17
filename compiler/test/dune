@@ -104,6 +104,7 @@
 (test
  (name test_float_arithmetic)
  (modules test_float_arithmetic)
+ (deps %{workspace_root}/spec/isa/float_vectors.txt)
  (libraries syntax exact scalar alcotest qcheck-core qcheck-alcotest))
 
 (test

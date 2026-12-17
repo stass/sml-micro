@@ -1,0 +1,17 @@
+item(id: :float_results_computed_in_spec, title: "spec/isa states float arithmetic results as facts instead of computing them", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 9 makes every float result IEEE 754's, and spec/isa should be the oracle of the
+    runtime's steps. Strata's integers stay below 2^64 in magnitude: every f32 operation and a
+    real sum or difference fit when aligned to a guard, a round and a sticky bit (p + 3 bits),
+    but the exact product of two real significands (106 bits), a real quotient or root does not. spec/isa computes the comparisons and takes each arithmetic result from
+    a float_result fact, the hand-worked vectors of spec/isa/float_vectors.txt (spec/isa
+    README, finding 31): a step on operands no fact covers has no outcome, and a wrong vector
+    is caught only by the evaluator's test and the runtime's steps disagreeing with it. A
+    rounding written in the rules was tried and refused by Strata at shl(8388608, 51).
+    """).
+  idea(name: :fitting_ops_in_rules, claim: "with guard, round and sticky bits every f32 operation and the real sum and difference fit below 2^64, so one rounding rule computes them and float_result facts remain only for the real product, quotient and root; settled by writing the rules and running them against float_vectors.txt (review of M4.12a)",
+       verdict: :untested, evidence: "").
+  idea(name: :wider_strata_integers, claim: "Strata integers of a declared larger bound let isa.dl compute IEEE results in about 150 lines of rules (decode, exact sum/product/quotient with a sticky bit, Newton's integer root, one rounding), so float_result facts go away; settled by writing the rules against float_vectors.txt", verdict: :untested, evidence: "").
+  idea(name: :rounding_by_digits, claim: "the digit arithmetic of pair_result (digits of 2^32) extends to the rounding of a real result without changing Strata, at a cost in rules that the measurement of their line count settles", verdict: :untested, evidence: "").
+}

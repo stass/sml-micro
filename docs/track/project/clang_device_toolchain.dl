@@ -23,7 +23,12 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
     build needs the runtime's own square root). A hard-float M55 build must link no float helper:
     clang 23.1.7 calls __aeabi_ul2f, __aeabi_l2d, __aeabi_d2lz, __aeabi_d2ulz and __aeabi_f2lz for
     C casts between floats and 64-bit integers even with the FPU, which is why those conversions
-    are the runtime's own integer routine (design 9). External review of the floating-point
+    are the runtime's own integer routine (design 9). With the M4.12a steps, clang 23.1.7 at -O2
+    for -mcpu=cortex-m55 -mfloat-abi=hard calls no helper in any float step (vsqrt.f32,
+    vsqrt.f64); for a core without double precision (-mcpu=cortex-m55+nofp.dp) the f32 steps
+    stay on the FPU and the real steps call __aeabi_dadd, __aeabi_dsub, __aeabi_dmul,
+    __aeabi_ddiv, __aeabi_dcmpeq, __aeabi_dcmplt, __aeabi_dcmple and, for FSQRT64, sqrt itself
+    despite -fno-math-errno: such a build needs the runtime's own real square root. External review of the floating-point
     design, finding H2 (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     Settled for bare metal by M4.12 and M2.6's first Arm build, for Zephyr's final link (GCC
     12.2's libgcc) by Z1.1; a core without the FPU is qualified when a supported build has one. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from
