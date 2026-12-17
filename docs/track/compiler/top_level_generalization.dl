@@ -1,8 +1,10 @@
 item(id: :top_level_generalization, title: "Typing: does the value restriction protect anything at top level here", severity: :low) {
-  asks(question: "Top-level value restriction for 0.1: (a) keep SML '97, as SML/NJ and MLton (Astra; stated in design 4 as kept for familiarity, not soundness), or (b) relax at top level only (Opus-max; sound here, removes one refusal, accepts e.g. val f = (fn x => x) (fn y => y) at two types). Relaxing everywhere is rejected by both. Coordinator: (a): the gain is small (List.rev o List.rev stays refused anyway), it keeps parity with the SML/NJ oracle, and (b) can come later without breaking any program.").
   tag(name: :design).
-  tag(name: :question).
   body(text: """
+    Owner answer, 17 December 2026: (a), keep SML '97's value restriction at top level; design 4
+    Alternatives states it is kept for familiarity and oracle parity, not soundness, and names
+    the build-time purity it would rest on if relaxed.
+
     Problem: SML's value restriction refuses `val revrev = List.rev o List.rev` and
     `val e = List.rev []` at top level (a free type variable left, design 4:29). The restriction
     exists to stop a polymorphic cell being written at two types. Here build-time evaluation
@@ -34,4 +36,5 @@ item(id: :top_level_generalization, title: "Typing: does the value restriction p
     differ on the rule: Astra keeps SML '97 for 0.1 (medium) until real programs show demand;
     Opus-max relaxes at top level only (about 65-70%), which removes the design 4:55 refusal.
     """).
+  closed(as: :done, note: "Owner chose to keep SML '97 at top level (17 December 2026); design 4 Alternatives records why and what relaxing would rest on.").
 }
