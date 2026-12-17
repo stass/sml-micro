@@ -1,4 +1,4 @@
-item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 need rewording after G5", severity: :medium) {
+item(id: :plan_wording_after_g5, title: "Plan items M5.4, M6.2 and M6.6 need rewording after G5", severity: :medium) {
   needs(on: :g5_locality).
   tag(name: :design).
   body(text: """
@@ -12,6 +12,8 @@ item(id: :plan_wording_after_g5, title: "Plan items M4.3, M5.4, M6.2 and M6.6 ne
     and refusal of a bad scoped interface; M6.5 Basis checked through bodies; M6.6 region-identity
     validation plus the two effect tests.
     The owner answered the four questions as recommended (section 20, Decisions recorded), so the
-    rewording can follow section 5.
+    rewording can follow section 5. M4.3 was reworded when it was split into M4.3a to M4.3c, after
+    section 5: its parts lower first-order code, so region operands and the closure rules join with
+    M5.4 and M6.
     """).
 }
