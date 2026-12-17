@@ -15,7 +15,7 @@ item(id: :slots_review_residuals, title: "Slot assignment: smaller findings of i
     and compiler/test/test_slots.ml pass 80 columns. (5) The 12-word limit is written in Slots
     and in Lower. (6) The generator's programs hold no boxed datatype, so the root maps of the
     generator path are empty; references come only from the hand tests. (7) The pipeline helper
-    of compiler/test/test_slots.ml repeats that of compiler/test/test_ssa.ml; one in
-    program_testing would serve both.
+    of compiler/test/test_ssa.ml is repeated by compiler/test/ssa_pipeline.ml, which serves
+    test_slots and test_emit; test_ssa could use it too.
     """).
 }

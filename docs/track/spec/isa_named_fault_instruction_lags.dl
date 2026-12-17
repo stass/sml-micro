@@ -6,6 +6,11 @@ item(id: :isa_named_fault_instruction_lags, title: "spec/isa lacks the instructi
     by `Primitive.boundsFault`). spec/isa needs its row: opcode, operand range, price, and the
     verifier rule refusing an operand that names no language fault, with its forbidden sample.
     Its consumer is in place: lowering turns `Primitive.boundsFault ()` into the core IR's
-    `Fault Bounds` (Core_ir.Fault), which emission (M4.6) turns into this instruction.
+    `Fault Bounds` (Core_ir.Fault), which emission turns into this instruction. Until the row
+    lands, Emit (compiler/lib/emit) refuses a function holding a fault with the diagnostic
+    Fault_not_compiled, never an instruction that means something else. No test reaches that
+    refusal: every fault is in Basis list code, which Slots refuses first as a boxed datatype
+    (construct_and_tag_slots). The row's landing adds its emission and a listing in
+    compiler/test/test_emit.ml.
     """).
 }

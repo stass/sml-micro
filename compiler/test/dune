@@ -180,6 +180,15 @@
   qcheck-core
   qcheck-alcotest))
 
+; The stages before slot assignment (Ssa_pipeline), for the tests of slot
+; assignment and emission.
+
+(library
+ (name ssa_testing)
+ (wrapped false)
+ (modules ssa_pipeline)
+ (libraries syntax typing core eval lower ssa basis_testing))
+
 (test
  (name test_slots)
  (modules test_slots)
@@ -192,6 +201,7 @@
   eval
   lower
   ssa
+  ssa_testing
   program_testing
   alcotest
   qcheck-core
@@ -203,3 +213,26 @@
  (name test_select)
  (modules test_select)
  (libraries syntax typing scalar core tables ssa alcotest))
+
+; Emission: listings and counts of fixed programs derived by hand, and
+; every program of the generator emitted, decoded back and emitted the
+; same twice.
+
+(test
+ (name test_emit)
+ (modules test_emit)
+ (libraries
+  syntax
+  typing
+  core
+  eval
+  ssa
+  code
+  tables
+  emit
+  ssa_testing
+  program_testing
+  syntax_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))

@@ -404,6 +404,27 @@ M0 in progress (repo + skeletons). Today:
   Core_ir built directly w/ `Layout.program` over hand declarations.
   Trap: counting tests can't see which constant a load writes (a
   dropped tag hides behind the zero fill): pin a listing or a table row.
+  `lib/emit/` (lib `emit`, unwrapped, pure; M4.6b) = design 8 "SSA and
+  slots" "Emission": `Emit.program layout checked` -> `Code_sections.func
+  list` (function ID = place in the SSA program) or a refusal
+  (`Fault_not_compiled`: no fault row in spec/isa, tracker
+  `isa_named_fault_instruction_lags`; `Branch_out_of_reach`: delta past
+  16 bits, no long form; `Code_too_large`; `Too_many_functions`, checked
+  before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Blocks in SSA order, jump to
+  next block elided; a branched constructor case that moves payload words
+  goes through a stub after the blocks; a compare switch w/o default
+  doesn't compare its last case. Items + labels, then two passes (lengths
+  never depend on a delta). Writes no root map yet (tracker
+  `image_spec_root_map_tables`). Tests: `test/test_emit.ml` (hand
+  listings: sum loop both self-call modes, call chain, value switch, flat
+  construct + switch, conversions; branch-out-of-reach refusal via 12,000
+  bindings; generator both modes: emitted twice same, decoded back,
+  branches on starts, no run-off). `test/ssa_pipeline.ml` (lib
+  `ssa_testing`) = source -> validated SSA, shared w/ `test_slots`.
+  Trap: the generator test can't see a dropped move (no semantics until
+  M4.8); listings catch it. Admission of emitted code: no OCaml path to
+  `smlm_admit`; probe by dumping `Code_sections.write` output and running
+  the runtime build's `smlm-verify app FUNCTIONS CODE`.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
   `Ast.long_name list`) first checks every entry, in order, before any

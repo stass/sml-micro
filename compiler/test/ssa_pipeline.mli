@@ -1,0 +1,16 @@
+(** The compiler's stages from source text to a checked slot assignment,
+    for the tests of slot assignment and emission: each stage's refusal as
+    the text of its diagnostic. *)
+
+(** [typed program] is [program] typed and its matches checked, after the
+    Basis when [basis] (default [false]). *)
+val typed : ?basis:bool -> Ast.program -> (Infer.closed, string) result
+
+(** [compiled self closed] is the layout of [closed] and its validated SSA
+    form, a self tail call built as [self] says, or the stage before slot
+    assignment that refused it, its name first ("Ssa_check: ..." for the
+    SSA checker). *)
+val compiled :
+  Ssa_build.self_tail_call ->
+  Infer.closed ->
+  (Layout.t * Ssa_check.t, string) result

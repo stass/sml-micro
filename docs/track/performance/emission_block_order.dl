@@ -1,0 +1,12 @@
+item(id: :emission_block_order, title: "Emission writes blocks in SSA order, which costs jumps a layout could save", severity: :low) {
+  idea(name: :fall_through_layout_pays, claim: "Placing each block after the predecessor whose branch falls through to it, and a branched edge's payload moves in line where its target follows, removes most executed JMPs without lengthening code; the count of JMP steps run over the M4 corpus and generator programs under smlm, SSA order against such a layout, settles it", verdict: :untested, evidence: "").
+  body(text: """
+    Emit (compiler/lib/emit) writes a function's blocks in the SSA program's order, and a jump to
+    the block written next is no instruction. Three shapes still take a JMP: a branch on a bool
+    whose false target is not the next block (the sum loop of compiler/test/test_emit.ml runs
+    JNZ, then JMP over the then arm, every iteration: one of about nine steps); a value switch
+    whose default block is not next; and a branched constructor case that moves payload words,
+    which runs a stub after the blocks and jumps back. Measure with the M4.8 harness, as
+    two_address_mov_share and constant_operand_steps do.
+    """).
+}

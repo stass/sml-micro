@@ -1,0 +1,408 @@
+(* Tests of emission (design 8, "SSA and slots", "Emission"; design 9):
+   listings of fixed programs, each instruction derived by hand from the
+   slot listing of compiler/test/test_slots.ml or from the program's slots
+   as the comment beside it states them (a loop both ways a self tail
+   call is built, a call chain, a value switch, a flat constructor and its
+   switch, the conversion kinds); the refusal of a branch out of reach (a
+   language fault, a code section's length and a table's count of
+   functions are not reached by any test: see Emit.reason); and every
+   program of the generator of M3.8, both ways a self tail call is built,
+   emitted twice the same, decoded back by the generated decoder to the
+   units it was encoded as, every branch landing on an instruction start of
+   its own function and no function's code running off its end. *)
+
+let parse_exn text =
+  match Parse.program ~path:"test.sml" text with
+  | Ok program -> program
+  | Error error -> Alcotest.fail (Parse.describe error)
+
+(* The checked slots of [text], or the stage that refused it. *)
+let assigned ?basis self program =
+  match Ssa_pipeline.typed ?basis program with
+  | Error message -> Error message
+  | Ok closed -> (
+      match Ssa_pipeline.compiled self closed with
+      | Error message -> Error message
+      | Ok (layout, checked) -> (
+          match Slots.program layout checked with
+          | Error refusal -> Error (Slots.describe refusal)
+          | Ok slots -> (
+              match Slots_check.check layout checked slots with
+              | Ok checked -> Ok (layout, checked)
+              | Error failure ->
+                  Error
+                    ("Slots_check: "
+                    ^ Slots_check.invariant_name failure.invariant))))
+
+let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
+  match assigned ?basis self (parse_exn text) with
+  | Ok pair -> pair
+  | Error message -> Alcotest.fail message
+
+let emitted_exn ?basis ?self text =
+  let layout, checked = assigned_exn ?basis ?self text in
+  match Emit.program layout checked with
+  | Ok functions -> (checked, functions)
+  | Error refusal -> Alcotest.fail (Emit.describe refusal)
+
+(* The code of the function whose name is [name], with its last slot. *)
+let function_named (checked, functions) name =
+  let names =
+    List.map
+      (fun (func : Ssa_ir.func) -> func.name)
+      (Slots_check.program checked).functions
+  in
+  let found =
+    List.find_opt
+      (fun (func_name, _) ->
+        String.starts_with ~prefix:(name ^ ".")
+          (Core_name.func_text func_name))
+      (List.combine names functions)
+  in
+  match found with
+  | Some (_, func) -> func
+  | None -> Alcotest.fail ("no function " ^ name)
+
+let text_of (func : Code_sections.func) =
+  match Dis.disassemble (Code_units.to_string func.code) with
+  | Ok text -> text
+  | Error refusal -> Alcotest.fail (Dis.describe refusal)
+
+(* [expected] is the function's last slot, then its instructions. *)
+let check_function emitted name expected =
+  let (func : Code_sections.func) = function_named emitted name in
+  Alcotest.(check string)
+    name
+    (String.concat "\n" expected ^ "\n")
+    (Printf.sprintf "last slot %d\n%s" func.last_slot (text_of func))
+
+(* Listings *)
+
+let loop_text =
+  "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
+   fun main () = sum (3, 0)\n"
+
+(* The slots of test_slots.ml's loop listing, written in order.  Block 0:
+   0 loaded into t.5's place, EQ with n; the branch on t.5 goes to block
+   1 (acc, the then arm) when it holds, else jumps over block 1 to block
+   2.  Block 2: n copied to slot 2, 1 into the scratch word 3, SUB, ADD
+   into acc's slot, the jump's move of n - 1 to n's slot, and the jump to
+   the entry, 16 units back from its own end. *)
+let loop_listing () =
+  let emitted = emitted_exn loop_text in
+  check_function emitted "main"
+    [ "last slot 1"; "LI r0,3"; "LI r1,0"; "TAILCALL r0,2,1" ];
+  check_function emitted "sum"
+    [
+      "last slot 3";
+      "LI r2,0";
+      "EQ r2,r0";
+      "JNZ r2,+2";
+      "JMP +1";
+      "RET r1,1";
+      "MOV r2,r0";
+      "LI r3,1";
+      "SUBO r2,r3";
+      "ADDO r1,r0";
+      "MOV r0,r2";
+      "JMP -16";
+    ]
+
+(* With the self tail call kept a TAILCALL, block 2 computes n - 1 and
+   acc + n in place and moves both words to slot 0 itself: no jump back. *)
+let loop_as_tail_call () =
+  let emitted = emitted_exn ~self:Ssa_build.Tail_call loop_text in
+  check_function emitted "sum"
+    [
+      "last slot 3";
+      "LI r2,0";
+      "EQ r2,r0";
+      "JNZ r2,+2";
+      "JMP +1";
+      "RET r1,1";
+      "MOV r2,r0";
+      "LI r3,1";
+      "SUBO r2,r3";
+      "ADDO r1,r0";
+      "MOV r0,r2";
+      "TAILCALL r0,2,1";
+    ]
+
+(* x is live across the call, so the record is slot 1; a = x + 1 and
+   b = x + 2 load their constants into their places in the window (2 and
+   3), the commutative constant first, and add x; the call moves nothing;
+   its result comes back in slot 2, which g (a, b) + x adds x to in
+   place, and the return moves it to slot 0. *)
+let call_chain () =
+  let emitted =
+    emitted_exn
+      "fun g (a : int, b : int) = a * b\n\
+       fun f (x : int) = let val a = x + 1 val b = x + 2 in g (a, b) + x end\n\
+       fun main () = f 3\n"
+  in
+  check_function emitted "g" [ "last slot 1"; "MULO r0,r1"; "RET r0,1" ];
+  check_function emitted "f"
+    [
+      "last slot 3";
+      "LI r2,1";
+      "ADDO r2,r0";
+      "LI r3,2";
+      "ADDO r3,r0";
+      "CALL r1,2";
+      "ADDO r2,r0";
+      "RET r2,1";
+    ]
+
+(* Each case's constant into the scratch word, EQ with x, a branch to
+   its block; the default where the code goes on. *)
+let value_switch () =
+  let emitted =
+    emitted_exn
+      "fun f (x : int) = case x of 1 => 10 | 2 => 20 | 3 => 30 | _ => 0\n\
+       fun main () = f 3\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 1";
+      "LI r1,1";
+      "EQ r1,r0";
+      "JNZ r1,+12";
+      "LI r1,2";
+      "EQ r1,r0";
+      "JNZ r1,+10";
+      "LI r1,3";
+      "EQ r1,r0";
+      "JNZ r1,+8";
+      "JMP +9";
+      "LI r0,10";
+      "RET r0,1";
+      "LI r0,20";
+      "RET r0,1";
+      "LI r0,30";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+    ]
+
+(* A x: its tag (A's number, 0), x and the zero word B uses and A does not,
+   placed in the call's window; g's switch compares the tag word with each
+   constructor's number but the last, which needs no comparison, and each
+   case moves the payload word its target reads into its parameter's
+   slot, on the way through a stub where it is branched to. *)
+let flat_constructor_and_switch () =
+  let emitted =
+    emitted_exn
+      "datatype t = A of int | B of int * int\n\
+       fun g (v : t) = case v of A n => n | B (_, m) => m\n\
+       fun f (x : int) = g (A x) + x\n\
+       fun main () = f 3\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 4";
+      "LI r2,0";
+      "MOV r3,r0";
+      "LI r4,0";
+      "CALL r1,2";
+      "ADDO r2,r0";
+      "RET r2,1";
+    ];
+  check_function emitted "g"
+    [
+      "last slot 3";
+      "LI r3,0";
+      "EQ r3,r0";
+      "JNZ r3,+5";
+      "MOV r3,r2";
+      "JMP +1";
+      "RET r3,1";
+      "RET r3,1";
+      "MOV r3,r1";
+      "JMP -5";
+    ]
+
+(* b in slot 0, c in 1 and 2.  U16.fromInt b: b copied to its result's
+   place, 3, and the unsigned fit to 16 bits, as int is signed (design 9,
+   "Conversions").  I8.truncate c: c's low word in place, c dying, and the
+   extension from 8 bits.  Int.toLarge b: b's word into 4, then its copy
+   shifted right arithmetically by 31 into the high word, 5.  The return
+   gathers the four result words from slot 2: two moves, 4 and 5 in place. *)
+let conversions () =
+  let emitted =
+    emitted_exn ~basis:true
+      "fun f (b : int, c : i64) = \
+       (U16.fromInt b, I8.truncate c, Int.toLarge b)\n\
+       fun main () = f (1, 2)\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 5";
+      "MOV r3,r0";
+      "FITU r3,16";
+      "SEXT r1,8";
+      "MOV r4,r0";
+      "MOV r5,r4";
+      "SAR r5,31";
+      "MOV r2,r3";
+      "MOV r3,r1";
+      "RET r2,4";
+    ]
+
+(* Refusals *)
+
+let reason_name (reason : Emit.reason) =
+  match reason with
+  | Fault_not_compiled -> "a language fault"
+  | Branch_out_of_reach -> "a branch out of reach"
+  | Code_too_large -> "code too large"
+  | Too_many_functions -> "too many functions"
+
+(* [layout, checked] refused for [expected], with the diagnostic
+   [diagnostic]. *)
+let check_refused expected diagnostic (layout, checked) =
+  match Emit.program layout checked with
+  | Error refusal ->
+      Alcotest.(check string) "reason" (reason_name expected)
+        (reason_name refusal.reason);
+      Alcotest.(check string) "diagnostic" diagnostic (Emit.describe refusal)
+  | Ok _ -> Alcotest.fail (reason_name expected ^ " was emitted")
+
+(* A loop whose body is 12,000 additions of a constant, at least three
+   code units each (the load of 1 and the addition): the jump back to the
+   entry spans more than 32,768 units. *)
+let branch_out_of_reach () =
+  let additions = 12_000 in
+  let binding index = Printf.sprintf "val a%d = a%d + 1" (index + 1) index in
+  let text =
+    Printf.sprintf
+      "fun f (n : int, a0 : int) =\n\
+      \  if n = 0 then a0 else let %s in f (n - 1, a%d) end\n\
+       fun main () = f (3, 0)\n"
+      (String.concat "\n" (List.init additions binding))
+      additions
+  in
+  check_refused Branch_out_of_reach
+    "test.sml:1:5: f.1 is too large: a branch of its code reaches past the \
+     -32768 to 32767 code units a branch spans"
+    (assigned_exn text)
+
+(* The generator *)
+
+let functions_emitted = ref 0
+
+(* The instruction starts of [code] and the instructions there, decoded
+   back, or the first PC that does not decode. *)
+let decoded code =
+  let count = Code_units.count code in
+  let rec walk pc found =
+    if pc >= count then Ok (List.rev found)
+    else
+      match Instruction.decode code ~pc with
+      | Ok decoded -> walk (pc + decoded.length) ((pc, decoded) :: found)
+      | Error reason ->
+          Error (Printf.sprintf "pc %d: %s" pc (Isa.reason_info reason).name)
+  in
+  walk 0 []
+
+(* What admission's branch and end rules check of one function, and that
+   each instruction encodes back to the units it was read from. *)
+let well_formed ~functions (func : Code_sections.func) =
+  match decoded func.code with
+  | Error message -> Some message
+  | Ok instructions ->
+      let starts = List.map fst instructions in
+      let problem (pc, ({ instruction; length } : Instruction.decoded)) =
+        let info = Isa.opcode_info instruction.opcode in
+        let units =
+          List.init length (fun offset ->
+              Code_units.get func.code (pc + offset))
+        in
+        if Instruction.encode instruction <> units then
+          Some (Printf.sprintf "pc %d encodes otherwise" pc)
+        else
+          match info.trailing with
+          | Trailing_s
+            when not (List.mem (pc + length + instruction.imm) starts) ->
+              Some (Printf.sprintf "pc %d branches to no instruction start" pc)
+          | Trailing_fn when instruction.imm >= functions ->
+              Some (Printf.sprintf "pc %d names no function" pc)
+          | Trailing_s | Trailing_fn | Trailing_k | Trailing_none -> None
+      in
+      let last_falls_through =
+        match List.rev instructions with
+        | (_, { instruction; _ }) :: _ -> (
+            match (Isa.opcode_info instruction.opcode).flow with
+            | Flow_jump | Flow_end | Flow_return | Flow_tail -> false
+            | Flow_seq | Flow_cond | Flow_pause | Flow_call -> true)
+        | [] -> true
+      in
+      if last_falls_through then Some "the code runs off its end"
+      else List.find_map problem instructions
+
+let emits_and_decodes self (generated : Program_gen.t) =
+  match assigned self generated.program with
+  | Error message when String.starts_with ~prefix:"Slots_check" message ->
+      QCheck2.Test.fail_report message
+  | Error _ -> true
+  | Ok (layout, checked) -> (
+      match (Emit.program layout checked, Emit.program layout checked) with
+      | Error { reason; _ }, Error _
+        when reason_name reason = reason_name Fault_not_compiled ->
+          true
+      | Error refusal, _ | _, Error refusal ->
+          QCheck2.Test.fail_report (Emit.describe refusal)
+      | Ok functions, Ok again -> (
+          let bytes functions =
+            List.map
+              (fun (func : Code_sections.func) ->
+                (Code_units.to_string func.code, func.last_slot))
+              functions
+          in
+          if bytes functions <> bytes again then
+            QCheck2.Test.fail_report "two emissions differ"
+          else
+            let count = List.length functions in
+            match List.find_map (well_formed ~functions:count) functions with
+            | Some problem -> QCheck2.Test.fail_report problem
+            | None ->
+                functions_emitted := !functions_emitted + count;
+                true))
+
+let generated name self =
+  QCheck_alcotest.to_alcotest
+    ~rand:(Random.State.make [| 46 |])
+    (QCheck2.Test.make ~name ~count:2_000
+       ~print:(fun (generated : Program_gen.t) ->
+         Pretty.program generated.program)
+       Program_gen.program (emits_and_decodes self))
+
+let generator_reaches () =
+  Alcotest.(check bool)
+    "functions emitted from the generator's programs" true
+    (!functions_emitted > 1_000)
+
+let () =
+  Alcotest.run "emit"
+    [
+      ( "listing",
+        [
+          Alcotest.test_case "a loop" `Quick loop_listing;
+          Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
+          Alcotest.test_case "a call chain" `Quick call_chain;
+          Alcotest.test_case "a value switch" `Quick value_switch;
+          Alcotest.test_case "a flat constructor and its switch" `Quick
+            flat_constructor_and_switch;
+          Alcotest.test_case "conversions" `Quick conversions;
+        ] );
+      ( "refusal",
+        [
+          Alcotest.test_case "a branch out of reach" `Quick branch_out_of_reach;
+        ] );
+      ( "generator",
+        [
+          generated "jump to entry" Ssa_build.Jump_to_entry;
+          generated "tail call" Ssa_build.Tail_call;
+          Alcotest.test_case "the generator reaches emission" `Quick
+            generator_reaches;
+        ] );
+    ]

@@ -26,5 +26,7 @@ item(id: :image_spec_root_map_tables, title: "spec/image lacks the root-map tabl
     image, a vector shape naming a mutable array shape); the schemas; the form of the constant
     section; the functions; the root-map table; the process classes. G3's key convention (two tables
     keyed by PC and kind) is superseded.
+    Emission (compiler/lib/emit) writes no map yet: the roots that Slots_ir gives each call and
+    collection point wait for this table, and Emit keys each by the PC of its point when it lands.
     """).
 }

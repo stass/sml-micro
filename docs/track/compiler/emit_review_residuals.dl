@@ -1,0 +1,25 @@
+item(id: :emit_review_residuals, title: "Emission: findings of its code review left open", severity: :medium) {
+  tag(name: :residual).
+  body(text: """
+    From the code review of Emit (compiler/lib/emit, design 8 "SSA and slots", "Emission").
+    (1) Where a flat value's tag and payload words lie is decided in four places:
+    Select.construction (by the order of its parts), Select.datatype_switch, Emit.tag_words and
+    Emit.constant_words, and Emit.case_moves's payload offset. Slots_check never sees a
+    constructor case's edge moves, since Slots_ir.Switch carries none, and the generator test
+    cannot see a wrong move; one listing (compiler/test/test_emit.ml, a flat switch reading
+    payload word 2) pins the offset. Fix by one source: Layout functions for the tag words and a
+    payload leaf's offset, used by Select and Emit; or Slots putting the case-edge moves into
+    Slots_ir.Switch, so Slots_check checks them as every other placement.
+    (2) A constructor case moves every parameter of its target, a jump only the live ones
+    (Slots_ir.Jump); a dead payload parameter costs a MOV on that edge. Skip dead parameters
+    once (1) puts the moves in Slots_ir, where liveness is known.
+    (3) Three refusals have no test: Fault_not_compiled (every fault is in Basis list code,
+    which Slots refuses first: isa_named_fault_instruction_lags), Code_too_large (a function of
+    2^24 units) and Too_many_functions (65,537 functions). The generator test checks decoding,
+    branch targets and the end of each function, not slot spans or immediates against the
+    frame: admission is that oracle, run by smlmc on every image it writes
+    (smlmc_runs_smlm_verify), and the generator test then gains it.
+    (4) The diagnostics name a function as f.1 (Core_name.func_text), as Slots.describe does
+    (slots_review_residuals (2)).
+    """).
+}

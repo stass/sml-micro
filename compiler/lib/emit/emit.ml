@@ -1,0 +1,711 @@
+(* Emission: the code of each function of a checked slot assignment
+   (design 8, "SSA and slots", "Emission"; design 9).
+
+   [program] walks each function of the SSA program beside its slots,
+   which Slots_check accepted, so the n-th block and instruction of one
+   describe the n-th of the other.  It writes the blocks in their order as
+   a list of items: instructions the generated encoder made, branches to
+   labels, and the labels.  A label is a block or an edge stub: a switch
+   edge that moves payload words into its target's parameters is written
+   after the function's blocks, as its moves and a jump to the target,
+   and the switch branches to it.  A jump, or the last edge of a switch,
+   to the block written next is no instruction.
+
+   [code] then lays the items out.  An instruction's length depends only
+   on its operands (a WIDE prefix where one is above 15, the trailing unit
+   of its opcode), never on a branch's delta, so one pass places every
+   label and a second encodes each branch with its delta, which
+   Instruction.make refuses out of reach.
+
+   Read next: Select (the steps of a computation and how a switch
+   compares), Slots_ir (the moves and scratch words), Instruction (the
+   encoder), Code_sections (what takes the result). *)
+
+type reason =
+  | Fault_not_compiled
+  | Branch_out_of_reach
+  | Code_too_large
+  | Too_many_functions
+type refusal = { func : Core_name.func; span : Span.t; reason : reason }
+
+exception Refused of { span : Span.t; reason : reason }
+
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Func_map = Map.Make (struct
+  type t = Core_name.func
+
+  let compare = Core_name.compare_func
+end)
+
+(* A place in a function's code: the start of a block, or of the stub of
+   a switch edge, numbered in the order the stubs are made. *)
+type label = Block of int | Stub of int
+
+let compare_label a b =
+  match (a, b) with
+  | Block a, Block b | Stub a, Stub b -> Int.compare a b
+  | Block _, Stub _ -> -1
+  | Stub _, Block _ -> 1
+
+module Label_map = Map.Make (struct
+  type t = label
+
+  let compare = compare_label
+end)
+
+type item =
+  | Instruction of Instruction.t
+  | Jump of label
+  | Jump_unless_zero of { slot : int; target : label }  (** [JNZ] *)
+  | Place of label
+
+(* An edge out of a block: the moves that place what it passes, then
+   [target]. *)
+type edge = { target : int; moves : Slots_ir.move list }
+
+(* What the walk of one function knows and has written: [items] and
+   [stubs] in reverse, the stubs' edges with their labels. *)
+type cx = {
+  layout : Layout.t;
+  payloads : Core_ir.datatype_declaration list;
+  ids : int Func_map.t;
+  firsts : int Var_map.t;
+  mutable items : item list;
+  mutable stubs : (int * edge) list;
+}
+
+(* Instructions *)
+
+let add cx instruction = cx.items <- Instruction instruction :: cx.items
+
+let operand_not_given operand =
+  Internal_error.unlocated
+    (Printf.sprintf "emission asked for an operand %s it does not give"
+       (match (operand : Instruction.operand) with
+       | Slot_a -> "A"
+       | Slot_b -> "B"
+       | Immediate -> "immediate"
+       | Constant -> "constant"
+       | Delta -> "delta"
+       | Function -> "function"))
+
+(* The operands of a function's own instructions lie in its checked
+   frame, so only a branch's delta can be out of range (see [code]). *)
+let made opcode value =
+  match Instruction.make opcode value with
+  | Ok instruction -> instruction
+  | Error _ ->
+      Internal_error.unlocated
+        ("emission gave "
+        ^ (Isa.opcode_info opcode).mnemonic
+        ^ " an operand out of its range")
+
+let slot_and_constant opcode slot k =
+  made opcode (function
+    | Slot_a -> slot
+    | Constant -> k
+    | (Slot_b | Immediate | Delta | Function) as operand ->
+        operand_not_given operand)
+
+(* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
+   the load of its high half (design 9, "Constants"). *)
+let load_word cx slot word =
+  let half = 1 lsl 16 in
+  add cx (slot_and_constant Opcode_li slot (word land (half - 1)));
+  if word >= half then add cx (slot_and_constant Opcode_lih slot (word lsr 16))
+
+let slot_pair opcode a b =
+  made opcode (function
+    | Slot_a -> a
+    | Slot_b | Immediate -> b
+    | (Constant | Delta | Function) as operand -> operand_not_given operand)
+
+(* Constants *)
+
+let declaration cx (datatype : Core_type.datatype) =
+  match
+    List.find_opt
+      (fun (declaration : Core_ir.datatype_declaration) ->
+        Core_type.same_datatype declaration.declared datatype)
+      cx.payloads
+  with
+  | Some declaration -> declaration
+  | None ->
+      Internal_error.unlocated
+        "emission met a datatype the program does not declare"
+
+let payload_types cx (constructor : Core_ir.constructor) =
+  match
+    List.nth_opt
+      (declaration cx constructor.datatype).constructors
+      constructor.index
+  with
+  | Some declared -> declared.payload_types
+  | None ->
+      Internal_error.unlocated
+        "emission met a constructor its datatype does not declare"
+
+(* The words before a constructor's payload: its tag word, if any. *)
+let tag_words cx (datatype : Core_type.datatype) =
+  match Layout.representation cx.layout datatype with
+  | Enumeration | Flat { tagged = true; _ } -> 1
+  | Nullable | Flat { tagged = false; _ } -> 0
+  | Boxed ->
+      Internal_error.unlocated
+        "emission met a boxed datatype slot assignment refuses"
+
+(* The words of a constant as its value occupies them in slots (design 6):
+   an integer's low word first, a bool as 0 or 1, a character's ordinal,
+   and a constructor's tag, payload and the zero words it does not use. *)
+let rec constant_words cx (constant : Core_ir.constant) =
+  match constant with
+  | Integer { integer; value } ->
+      let bits = Exact.low_bits value in
+      let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
+      let high = Int64.to_int (Int64.shift_right_logical bits 32) in
+      if Layout.count cx.layout [ Integer integer ] = 2 then [ low; high ]
+      else [ low ]
+  | Bool value -> [ (if value then 1 else 0) ]
+  | Char character -> [ Source_text.ordinal character ]
+  | Constructed { constructor; payload } ->
+      let tag =
+        if tag_words cx constructor.datatype = 1 then [ constructor.index ]
+        else []
+      in
+      let used = tag @ List.concat_map (constant_words cx) payload in
+      let unused =
+        Layout.count cx.layout [ Datatype constructor.datatype ]
+        - List.length used
+      in
+      if unused < 0 then
+        Internal_error.unlocated
+          "emission met a constant wider than its datatype";
+      used @ List.init unused (fun _ -> 0)
+
+let constant_word cx constant word =
+  match List.nth_opt (constant_words cx constant) word with
+  | Some value -> value
+  | None -> Internal_error.unlocated "emission read a word past its constant"
+
+(* Moves *)
+
+let first cx var =
+  match Var_map.find_opt var cx.firsts with
+  | Some slot -> slot
+  | None ->
+      Internal_error.at (Core_name.var_span var)
+        "emission met a value that has no slot"
+
+let write_move cx (given : Slots_ir.move) =
+  match given.source with
+  | Slot source -> add cx (slot_pair Opcode_mov given.destination source)
+  | Constant_word { constant; word } ->
+      load_word cx given.destination (constant_word cx constant word)
+
+let moves cx = List.iter (write_move cx)
+
+(* Instructions of the SSA program *)
+
+(* One step of a selection (Select.step), A at the result's word; an [LI]
+   step's number is its trailing constant. *)
+let write_step cx ~result ~(scratch : Slots_ir.scratch option)
+    (step : Select.step) =
+  let a = result + step.word in
+  let b =
+    match (step.second, scratch) with
+    | Value { var; word }, _ -> first cx var + word
+    | Scratch offset, Some scratch -> scratch.first + offset
+    | Scratch _, None ->
+        Internal_error.unlocated
+          "emission met a step reading scratch words it has none of"
+    | Result_word word, _ -> result + word
+    | Immediate number, _ -> number
+  in
+  add cx
+    (made step.opcode (function
+      | Slot_a -> a
+      | Slot_b | Immediate | Constant -> b
+      | (Delta | Function) as operand ->
+          operand_not_given operand))
+
+let result_slot cx (instruction : Ssa_ir.instruction) =
+  match instruction.defined with
+  | [ var ] -> first cx var
+  | _ ->
+      Internal_error.at instruction.span "emission met steps with no one result"
+
+let compute cx (instruction : Ssa_ir.instruction) placements scratch =
+  moves cx placements;
+  match Select.computation cx.layout instruction.computation with
+  | Selected { steps = []; _ } -> ()
+  | Selected { steps; _ } ->
+      let result = result_slot cx instruction in
+      List.iter (write_step cx ~result ~scratch) steps
+  | By_convention | Not_compiled _ ->
+      Internal_error.at instruction.span
+        "emission met a computation slot assignment places no steps for"
+
+let function_id cx callee =
+  match Func_map.find_opt callee cx.ids with
+  | Some id -> id
+  | None ->
+      Internal_error.at (Core_name.func_span callee)
+        "emission met a call of no function of the program"
+
+let call cx (instruction : Ssa_ir.instruction) ~record placements =
+  match instruction.computation with
+  | Call { callee; _ } ->
+      moves cx placements;
+      let id = function_id cx callee in
+      add cx
+        (made Opcode_call (function
+          | Slot_a -> record
+          | Function -> id
+          | (Slot_b | Immediate | Constant | Delta) as operand ->
+              operand_not_given operand))
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
+  | Match _ | Decide _ ->
+      Internal_error.at instruction.span "emission met a call slot of no call"
+
+let write_instruction cx (instruction : Ssa_ir.instruction)
+    (slots : Slots_ir.instruction) =
+  match slots with
+  | Compute { moves; scratch } -> compute cx instruction moves scratch
+  | Call { record; moves; _ } -> call cx instruction ~record moves
+  | Collect _ ->
+      Internal_error.at instruction.span
+        "emission met a collection point, which slot assignment never builds"
+
+(* Edges *)
+
+let jump cx target = cx.items <- Jump target :: cx.items
+let jump_unless_zero cx slot target =
+  cx.items <- Jump_unless_zero { slot; target } :: cx.items
+
+(* Where a branch along [edge] lands: its target's block when it moves
+   nothing, else a stub of its own. *)
+let branch_label cx edge =
+  match edge.moves with
+  | [] -> Block edge.target
+  | _ :: _ ->
+      let stub = List.length cx.stubs in
+      cx.stubs <- (stub, edge) :: cx.stubs;
+      Stub stub
+
+(* [edge] written where the code goes on: its moves, then a jump unless
+   its target is the block written next. *)
+let continue_along cx ~label edge =
+  moves cx edge.moves;
+  if edge.target <> label + 1 then jump cx (Block edge.target)
+
+(* A constructor case's edge: a move for each word of each payload leaf
+   its target reads, from the subject's words (design 8: a constructor
+   case's parameters take no word of the subject, so the moves can run in
+   any order). *)
+let case_moves cx ~(subject : Core_ir.operand)
+    (constructor : Core_ir.constructor) fields parameters =
+  let leaves = payload_types cx constructor in
+  let offset field =
+    tag_words cx constructor.datatype
+    + Layout.count cx.layout
+        (List.filteri (fun index _ -> index < field) leaves)
+  in
+  let source word : Slots_ir.source =
+    match subject with
+    | Var var -> Slot (first cx var + word)
+    | Constant constant -> Constant_word { constant; word }
+  in
+  let leaf_moves field parameter =
+    let from = offset field in
+    match Layout.count cx.layout [ Core_name.var_type parameter ] with
+    | 0 -> []
+    | width ->
+        let destination = first cx parameter in
+        List.init width (fun word ->
+            {
+              Slots_ir.destination = destination + word;
+              source = source (from + word);
+            })
+  in
+  if List.compare_lengths fields parameters <> 0 then
+    Internal_error.unlocated
+      "emission met a case passing other than its target's parameters";
+  List.concat (List.map2 leaf_moves fields parameters)
+
+let case_edge cx ~parameters ~subject (case : Ssa_ir.case) =
+  match case with
+  | Value_case { target; _ } -> { target; moves = [] }
+  | Constructor_case { constructor; fields; target } ->
+      {
+        target;
+        moves = case_moves cx ~subject constructor fields (parameters target);
+      }
+
+let default_edge target = { target; moves = [] }
+
+(* Switches *)
+
+type switch = {
+  subject : Core_ir.operand;
+  cases : Ssa_ir.case list;
+  default : int option;
+  span : Span.t;
+}
+
+let edge_or_default cx ~parameters (switch : switch) case =
+  match (case, switch.default) with
+  | Some case, _ -> case_edge cx ~parameters ~subject:switch.subject case
+  | None, Some target -> default_edge target
+  | None, None ->
+      Internal_error.at switch.span
+        "emission met a switch with no edge for a value"
+
+let untagged cx datatype =
+  match Layout.representation cx.layout datatype with
+  | Flat { tagged = false; _ } -> true
+  | Flat { tagged = true; _ } | Enumeration | Nullable | Boxed -> false
+
+(* A switch whose case is known: a subject of one constructor, or a
+   constant. *)
+let known_case cx (switch : switch) =
+  match switch.subject with
+  | Var var -> (
+      match Core_name.var_type var with
+      | Datatype datatype when untagged cx datatype ->
+          List.nth_opt switch.cases 0
+      | Datatype _ | Integer _ | Bool | Char ->
+          Internal_error.at switch.span
+            "emission met a known case of a subject of several")
+  | Constant (Constructed { constructor = subject; _ }) ->
+      List.find_opt
+        (fun (case : Ssa_ir.case) ->
+          match case with
+          | Constructor_case { constructor; _ } ->
+              constructor.index = subject.index
+          | Value_case _ -> false)
+        switch.cases
+  | Constant ((Integer _ | Bool _ | Char _) as subject) ->
+      let words = constant_words cx subject in
+      List.find_opt
+        (fun (case : Ssa_ir.case) ->
+          match case with
+          | Value_case { value; _ } ->
+              List.equal Int.equal (constant_words cx value) words
+          | Constructor_case _ -> false)
+        switch.cases
+
+(* Whether a case of a branch is taken when its subject's word is not
+   zero: [true] of a bool, or the constructor of a nullable reference
+   with a payload. *)
+let nonzero cx (case : Ssa_ir.case) =
+  match case with
+  | Value_case { value = Bool value; _ } -> value
+  | Value_case { value = Integer _ | Char _ | Constructed _; _ } ->
+      Internal_error.unlocated "emission met a branch on no bool or reference"
+  | Constructor_case { constructor; _ } -> (
+      match payload_types cx constructor with [] -> false | _ :: _ -> true)
+
+let branch_switch cx ~label ~parameters (switch : switch) =
+  let subject =
+    match switch.subject with
+    | Var var -> first cx var
+    | Constant _ ->
+        Internal_error.at switch.span "emission met a branch on a constant"
+  in
+  let taken = List.find_opt (nonzero cx) switch.cases in
+  let fallen =
+    List.find_opt (fun case -> not (nonzero cx case)) switch.cases
+  in
+  let taken = edge_or_default cx ~parameters switch taken in
+  let fallen = edge_or_default cx ~parameters switch fallen in
+  jump_unless_zero cx subject (branch_label cx taken);
+  continue_along cx ~label fallen
+
+(* The number a case compares its subject's word or words with. *)
+let case_key cx (case : Ssa_ir.case) =
+  match case with
+  | Value_case { value; _ } -> constant_words cx value
+  | Constructor_case { constructor; _ } -> [ constructor.index ]
+
+(* Each case in turn: its key into the scratch words, the comparison with
+   the subject, a branch on its result.  The default, or with none the
+   last case, which then needs no comparison, is where the code goes on. *)
+let compare_switch cx ~label ~parameters (switch : switch) opcode
+    (scratch : Slots_ir.scratch) =
+  let subject =
+    match switch.subject with
+    | Var var -> first cx var
+    | Constant _ ->
+        Internal_error.at switch.span "emission met a comparison of a constant"
+  in
+  let compared, last =
+    match (switch.default, List.rev switch.cases) with
+    | Some target, _ -> (switch.cases, default_edge target)
+    | None, last :: earlier ->
+        ( List.rev earlier,
+          case_edge cx ~parameters ~subject:switch.subject last )
+    | None, [] ->
+        Internal_error.at switch.span
+          "emission met a switch with no case and no default"
+  in
+  List.iter
+    (fun case ->
+      let key = case_key cx case in
+      if List.length key <> scratch.words then
+        Internal_error.at switch.span
+          "emission met a case key of other words than its scratch";
+      List.iteri
+        (fun word number -> load_word cx (scratch.first + word) number)
+        key;
+      add cx (slot_pair opcode scratch.first subject);
+      let edge = case_edge cx ~parameters ~subject:switch.subject case in
+      jump_unless_zero cx scratch.first (branch_label cx edge))
+    compared;
+  continue_along cx ~label last
+
+let write_switch cx ~label ~parameters (switch : switch)
+    (scratch : Slots_ir.scratch option) =
+  match (Select.switch cx.layout switch.subject, scratch) with
+  | Static, _ ->
+      continue_along cx ~label
+        (edge_or_default cx ~parameters switch (known_case cx switch))
+  | Branch, _ -> branch_switch cx ~label ~parameters switch
+  | Compare opcode, Some scratch ->
+      compare_switch cx ~label ~parameters switch opcode scratch
+  | Compare _, None ->
+      Internal_error.at switch.span
+        "emission met a comparison with no scratch words"
+  | Unswitched _, _ ->
+      Internal_error.at switch.span
+        "emission met a switch slot assignment refuses"
+
+(* Terminators *)
+
+(* A return's or a tail call's span: no word names no slot, so A is 0. *)
+let span_start ~first ~words = if words = 0 then 0 else first
+
+let terminator cx ~label ~parameters (block : Ssa_ir.block)
+    (slots : Slots_ir.terminator) =
+  match (block.terminator, slots) with
+  | Jump { target; _ }, Jump { moves } ->
+      continue_along cx ~label { target; moves }
+  | Switch { subject; cases; default }, Switch { scratch } ->
+      write_switch cx ~label ~parameters
+        { subject; cases; default; span = block.span }
+        scratch
+  | Return _, Return { first; words; moves = placements } ->
+      moves cx placements;
+      add cx
+        (made Opcode_ret (function
+          | Slot_a -> span_start ~first ~words
+          | Immediate -> words
+          | (Slot_b | Constant | Delta | Function) as operand ->
+              operand_not_given operand))
+  | Tail_call { callee; _ }, Tail_call { first; words; moves = placements } ->
+      moves cx placements;
+      let id = function_id cx callee in
+      add cx
+        (made Opcode_tailcall (function
+          | Slot_a -> span_start ~first ~words
+          | Immediate -> words
+          | Function -> id
+          | (Slot_b | Constant | Delta) as operand ->
+              operand_not_given operand))
+  | Fault _, Fault ->
+      raise (Refused { span = block.span; reason = Fault_not_compiled })
+  | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
+      (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
+      Internal_error.at block.span "emission met slots of another terminator"
+
+(* Layout *)
+
+(* A branch item's instruction with [delta]: [None] when the delta is out
+   of reach; [Error] never names another operand, as its slot lies in the
+   checked frame. *)
+let branch_instruction ~delta opcode slot =
+  let value (operand : Instruction.operand) =
+    match operand with
+    | Slot_a -> slot
+    | Delta -> delta
+    | (Slot_b | Immediate | Constant | Function) as operand ->
+        operand_not_given operand
+  in
+  match Instruction.make opcode value with
+  | Ok instruction -> Some instruction
+  | Error Delta -> None
+  | Error (Slot_a | Slot_b | Immediate | Constant | Function) ->
+      Internal_error.unlocated "emission branched on a slot out of range"
+
+(* [item]'s instruction with [delta], if it is a branch. *)
+let with_delta ~delta item =
+  match item with
+  | Place _ | Instruction _ -> None
+  | Jump _ -> Some (branch_instruction ~delta Opcode_jmp 0)
+  | Jump_unless_zero { slot; _ } ->
+      Some (branch_instruction ~delta Opcode_jnz slot)
+
+(* An item's length in code units, which no delta changes. *)
+let length item =
+  match (item, with_delta ~delta:0 item) with
+  | Place _, _ -> 0
+  | Instruction instruction, _
+  | (Jump _ | Jump_unless_zero _), Some (Some instruction) ->
+      List.length (Instruction.encode instruction)
+  | (Jump _ | Jump_unless_zero _), (None | Some None) ->
+      Internal_error.unlocated "emission met a branch that cannot reach itself"
+
+let label_pcs items =
+  let add (labels, pc) item =
+    match item with
+    | Place label -> (Label_map.add label pc labels, pc)
+    | Instruction _ | Jump _ | Jump_unless_zero _ -> (labels, pc + length item)
+  in
+  fst (List.fold_left add (Label_map.empty, 0) items)
+
+let branch_at span labels target =
+  match Label_map.find_opt target labels with
+  | Some at -> at
+  | None ->
+      Internal_error.at span "emission branched to a label it never placed"
+
+(* [item] at [pc] as the instruction it encodes, a branch with its delta
+   from its own end to its label. *)
+let resolved span labels ~pc item =
+  match item with
+  | Place _ -> None
+  | Instruction instruction -> Some instruction
+  | Jump target | Jump_unless_zero { target; _ } -> (
+      let delta = branch_at span labels target - (pc + length item) in
+      match with_delta ~delta item with
+      | Some (Some instruction) -> Some instruction
+      | Some None -> raise (Refused { span; reason = Branch_out_of_reach })
+      | None ->
+          Internal_error.at span "emission met a branch that is no branch")
+
+(* The code units of [items]: the PC of each label, then each item
+   encoded. *)
+let code span items =
+  let labels = label_pcs items in
+  let buffer = Buffer.create 256 in
+  let pc = ref 0 in
+  let encode item =
+    match resolved span labels ~pc:!pc item with
+    | None -> ()
+    | Some instruction ->
+        let units = Instruction.encode instruction in
+        List.iter (Code_units.add buffer) units;
+        pc := !pc + List.length units
+  in
+  List.iter encode items;
+  match Code_units.of_bytes (Buffer.contents buffer) with
+  | Some units -> units
+  | None -> raise (Refused { span; reason = Code_too_large })
+
+(* Functions *)
+
+let rec zip what ~span visit xs ys =
+  match (xs, ys) with
+  | [], [] -> ()
+  | x :: xs, y :: ys ->
+      visit x y;
+      zip what ~span visit xs ys
+  | [], _ :: _ | _ :: _, [] ->
+      Internal_error.at span ("emission met slots of another count of " ^ what)
+
+let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
+    (slots : Slots_ir.func) =
+  let span = Core_name.func_span func.name in
+  let firsts =
+    List.fold_left
+      (fun firsts (value : Slots_ir.value) ->
+        Var_map.add value.var value.first firsts)
+      Var_map.empty slots.values
+  in
+  let blocks = Array.of_list func.blocks in
+  let parameters target =
+    if target >= 0 && target < Array.length blocks then
+      blocks.(target).parameters
+    else Internal_error.at span "emission met an edge to no block"
+  in
+  let cx = { layout; payloads; ids; firsts; items = []; stubs = [] } in
+  let label = ref 0 in
+  zip "blocks" ~span
+    (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
+      cx.items <- Place (Block !label) :: cx.items;
+      zip "instructions" ~span (write_instruction cx) block.instructions
+        block_slots.instructions;
+      terminator cx ~label:!label ~parameters block block_slots.terminator;
+      incr label)
+    func.blocks slots.blocks;
+  List.iter
+    (fun (stub, edge) ->
+      cx.items <- Place (Stub stub) :: cx.items;
+      moves cx edge.moves;
+      jump cx (Block edge.target))
+    (List.rev cx.stubs);
+  {
+    Code_sections.code = code span (List.rev cx.items);
+    last_slot = slots.frame - 1;
+  }
+
+let program layout checked =
+  let ssa = Slots_check.program checked in
+  let slots = Slots_check.slots checked in
+  let ids =
+    List.fold_left
+      (fun (ids, id) (func : Ssa_ir.func) ->
+        (Func_map.add func.name id ids, id + 1))
+      (Func_map.empty, 0) ssa.functions
+    |> fst
+  in
+  let rec emit emitted functions slot_functions =
+    match (functions, slot_functions) with
+    | [], [] -> Ok (List.rev emitted)
+    | (func : Ssa_ir.func) :: functions, func_slots :: slot_functions -> (
+        match
+          emit_function ~layout ~payloads:ssa.datatypes ~ids func func_slots
+        with
+        | emitted_function ->
+            emit (emitted_function :: emitted) functions slot_functions
+        | exception Refused { span; reason } ->
+            Error { func = func.name; span; reason })
+    | [], _ :: _ | _ :: _, [] ->
+        Internal_error.unlocated
+          "emission met slots of another count of functions"
+  in
+  (* A function ID past the table's bound refuses the program before any
+     call is encoded with it. *)
+  match List.filteri (fun id _ -> id >= Image.max_functions) ssa.functions with
+  | (first_past : Ssa_ir.func) :: _ ->
+      Error
+        {
+          func = first_past.name;
+          span = Core_name.func_span first_past.name;
+          reason = Too_many_functions;
+        }
+  | [] -> emit [] ssa.functions slots.functions
+
+let describe { func; span; reason } =
+  let name = Core_name.func_text func in
+  match reason with
+  | Fault_not_compiled ->
+      Printf.sprintf "%s: a language fault in %s is not compiled yet"
+        (Span.describe span) name
+  | Branch_out_of_reach ->
+      Printf.sprintf
+        "%s: %s is too large: a branch of its code reaches past the %d to %d \
+         code units a branch spans"
+        (Span.describe span) name (Instruction.range Delta).low
+        (Instruction.range Delta).high
+  | Code_too_large ->
+      Printf.sprintf
+        "%s: %s is too large: its code is longer than a code section holds"
+        (Span.describe span) name
+  | Too_many_functions ->
+      Printf.sprintf "%s: %s is past the %d functions an image holds"
+        (Span.describe span) name Image.max_functions

@@ -14,43 +14,8 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-let typed text =
-  match Infer.program ~basis:[] text with
-  | Error error -> Error (Type_error.describe error)
-  | Ok closed -> (
-      match Match_check.program closed.typed with
-      | Ok () -> Ok closed
-      | Error error -> Error (Match_check.describe error))
-
-(* The layout of a closed program and its validated SSA form, or the
-   stage before slot assignment that refused it. *)
-let compiled self (closed : Infer.closed) =
-  let names = Core_name.supply () in
-  let ( let* ) = Result.bind in
-  let* written =
-    Result.map_error Eval.describe_stop (Write_back.program closed)
-  in
-  let* mono =
-    Result.map_error Mono.describe_error
-      (Mono.program names written [ { qualifiers = []; name = "main" } ])
-  in
-  let* lowered =
-    Result.map_error Lower.describe_error (Lower.program mono)
-  in
-  let core_refused (failure : Core_check.failure) =
-    "Core_check: " ^ Core_check.invariant_name failure.invariant ^ ": " ^ failure.what
-  in
-  let* checked = Result.map_error core_refused (Core_check.check lowered) in
-  let* decided =
-    Result.map_error Match_compile.describe_error
-      (Match_compile.program names Heuristic ~limit:Match_compile.max_work checked)
-  in
-  let* decided = Result.map_error core_refused (Core_check.check decided) in
-  let ssa = Ssa_build.program self decided in
-  match Ssa_check.check ssa with
-  | Ok checked -> Ok (Mono.layout mono, checked)
-  | Error failure ->
-      Error ("Ssa_check: " ^ Ssa_check.invariant_name failure.invariant)
+let typed = Ssa_pipeline.typed
+let compiled = Ssa_pipeline.compiled
 
 let compiled_exn text =
   match typed (parse_exn text) with
