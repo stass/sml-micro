@@ -55,7 +55,7 @@ spec: $(addprefix check-spec/,$(SPECS)) check-tla
 
 # The opt-in cases that are too slow for every change.
 spec-deep:
-	OWNERSHIP_DEEP=1 $(MAKE) --no-print-directory spec
+	SPEC_DEEP=1 $(MAKE) --no-print-directory spec
 
 check-spec/%:
 	$(RUBY) -I tools/strata/lib spec/$*/test_$*.rb

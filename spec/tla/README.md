@@ -15,6 +15,7 @@ looks for the jar at the macOS Toolbox path; set `TLA_TOOLS_JAR` to use another.
 cd spec/tla
 ./run.sh                    # every row of the table
 ./run.sh RunnerSmoke        # rows whose module name contains the argument
+SPEC_DEEP=1 ./run.sh        # also the rows marked deep (make spec-deep)
 ```
 
 The exit status is 0 only if every row met its expectation. Checks run in
@@ -31,7 +32,7 @@ model that must keep going states that as a temporal property.
 The `CHECKS` table in `run.sh` lists every check, one row each:
 
 ```
-<Module> <config-file> <expectation> <kind>
+<Module> <config-file> <expectation> <kind> <when>
 ```
 
 The expectation is one of:
@@ -46,7 +47,12 @@ The expectation is one of:
 Any other outcome fails the row: a different invariant, a clean pass, a parse
 error. The kind is `plain` for hand-written TLA+ and `pcal` for a PlusCal
 model, whose translation the runner regenerates in place before any check
-starts. Every `.cfg` file in the directory must appear in the table; the runner
+starts. The last column is `always` for a row every run checks (`make spec`,
+and so `make gate`) and `deep` for a row too slow for every change: it runs
+only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
+of any other run counts the deep rows it left out. `SPEC_DEEP` is the one
+switch for every slow case: the ownership spec's deep cases read it too.
+Every `.cfg` file in the directory must appear in the table; the runner
 refuses to start if one does not, because no row would check it.
 
 ## Broken configs

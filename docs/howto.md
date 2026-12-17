@@ -352,15 +352,16 @@ M0 in progress (repo + skeletons). Today:
 
 Run from repo root.
 
-* `make spec` = every spec + every model + `tools/track`; `make
-  spec-deep` adds `OWNERSHIP_DEEP=1`. One: `make check C=spec/<name>`,
+* `make spec` = every spec + every model row marked `always` + `tools/track`;
+  `make spec-deep` adds `SPEC_DEEP=1` (one switch: spec deep cases + model
+  rows marked `deep`). One: `make check C=spec/<name>`,
   `make check C=tla` or `C=tla/<filter>`. Direct commands below.
 
 * One spec: `ruby -I tools/strata/lib spec/<name>/test_<name>.rb`; one
   test: add `-n test_name`. `ownership` ~1 min; its deep cases only w/
-  `OWNERSHIP_DEEP=1` (milestone gates).
-* Models: `spec/tla/run.sh [filter]`; `TLA_NO_CACHE=1` reruns all; logs
-  under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
+  `SPEC_DEEP=1` (milestone gates).
+* Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
+  `TLA_NO_CACHE=1` reruns all; logs under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
   macOS Toolbox path).
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary

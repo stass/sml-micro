@@ -20,6 +20,7 @@
 # Usage:
 #   ./run.sh                 # check every model
 #   ./run.sh RunnerSmoke     # check only models whose name matches the filter
+#   SPEC_DEEP=1 ./run.sh     # also the rows marked `deep' (make spec-deep)
 #
 set -u
 
@@ -143,45 +144,45 @@ if [ -n "$CACHE_DIR" ]; then
 fi
 
 CHECKS=$(cat <<'EOF'
-RunnerSmoke           RunnerSmoke.cfg                      PASS                                       plain
-RunnerSmoke           RunnerSmoke_broken_bound.cfg         VIOLATION:Bounded                          plain
-RunnerSmoke           RunnerSmoke_broken_fairness.cfg      LIVENESS:ReachesMax                        plain
-RunnerSmokePcal       RunnerSmokePcal.cfg                  PASS                                       pcal
-Sched                 Sched.cfg                            PASS                                       plain
-Sched                 Sched_step.cfg                       PASS                                       plain
-Sched                 Sched_scopes.cfg                     PASS                                       plain
-Sched                 Sched_grants.cfg                     PASS                                       plain
-Sched                 Sched_grants_svccap.cfg              PASS                                       plain
-Sched                 Sched_deadline.cfg                   PASS                                       plain
-Sched                 Sched_alarm.cfg                      PASS                                       plain
-Sched                 Sched_progress.cfg                   PASS                                       plain
-Sched                 Sched_broken_keep_fragment.cfg       VIOLATION:Conservation                     plain
-Sched                 Sched_broken_grant_fits.cfg          VIOLATION:FragmentBound                    plain
-Sched                 Sched_broken_observe_every_end.cfg   VIOLATION:ObserveAfterUnit                 plain
-Sched                 Sched_broken_credit_only.cfg         VIOLATION:TurnEndCause                     plain
-Sched                 Sched_broken_period_return.cfg       VIOLATION:PeriodCap                        plain
-Sched                 Sched_broken_ack_at_entry.cfg        VIOLATION:StopWithinPoll                   plain
-Sched                 Sched_broken_overdraw.cfg            VIOLATION:NoOverdraw                       plain
-Sched                 Sched_broken_turn_first.cfg          VIOLATION:MandatoryFirst                   plain
-Sched                 Sched_broken_hidden_cutoff.cfg       VIOLATION:ExpiredHolderNeverRuns           plain
-Sched                 Sched_broken_halt_lazy.cfg           VIOLATION:HaltedNeverRuns                  plain
-Sched                 Sched_broken_alarm_at_handout.cfg    VIOLATION:AlarmEarliest                    plain
-Sched                 Sched_broken_zero_duration.cfg       VIOLATION:HandOutStraight                  plain
-Sched                 Sched_slots.cfg                      PASS                                       plain
-Sched                 Sched_sources.cfg                    PASS                                       plain
-Sched                 Sched_broken_need_shortfall.cfg      VIOLATION:NeedExact                        plain
-Sched                 Sched_broken_wake_no_period.cfg      VIOLATION:WakeAhead                        plain
-Sched                 Sched_broken_mand_credit.cfg         VIOLATION:EveryUnitPaid                    plain
-Sched                 Sched_broken_keep_queue.cfg          VIOLATION:MandatoryAnswers                 plain
-Sched                 Sched_broken_quantum_short.cfg       VIOLATION:PollsApart                       plain
-Sched                 Sched_broken_no_poll_cap.cfg         VIOLATION:PollDistance                     plain
-Sched                 Sched_broken_keep_nofit.cfg          VIOLATION:Settled                          plain
-Sched                 Sched_broken_pcur_stuck.cfg          VIOLATION:CursorPastLast                   plain
-Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain
-Sched                 Sched_broken_remove_lazy.cfg         LIVENESS:LiveMarksRemoved                  plain
-Sched                 Sched_broken_expire_lazy.cfg         LIVENESS:LiveExpiryReclaimed               plain
-Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain
-Sched                 Sched_broken_scur_stuck.cfg          LIVENESS:LiveSourceProgress                plain
+RunnerSmoke           RunnerSmoke.cfg                      PASS                                       plain  always
+RunnerSmoke           RunnerSmoke_broken_bound.cfg         VIOLATION:Bounded                          plain  always
+RunnerSmoke           RunnerSmoke_broken_fairness.cfg      LIVENESS:ReachesMax                        plain  always
+RunnerSmokePcal       RunnerSmokePcal.cfg                  PASS                                       pcal   always
+Sched                 Sched.cfg                            PASS                                       plain  always
+Sched                 Sched_step.cfg                       PASS                                       plain  always
+Sched                 Sched_scopes.cfg                     PASS                                       plain  always
+Sched                 Sched_grants.cfg                     PASS                                       plain  always
+Sched                 Sched_grants_svccap.cfg              PASS                                       plain  always
+Sched                 Sched_deadline.cfg                   PASS                                       plain  always
+Sched                 Sched_alarm.cfg                      PASS                                       plain  always
+Sched                 Sched_progress.cfg                   PASS                                       plain  always
+Sched                 Sched_broken_keep_fragment.cfg       VIOLATION:Conservation                     plain  always
+Sched                 Sched_broken_grant_fits.cfg          VIOLATION:FragmentBound                    plain  always
+Sched                 Sched_broken_observe_every_end.cfg   VIOLATION:ObserveAfterUnit                 plain  always
+Sched                 Sched_broken_credit_only.cfg         VIOLATION:TurnEndCause                     plain  always
+Sched                 Sched_broken_period_return.cfg       VIOLATION:PeriodCap                        plain  always
+Sched                 Sched_broken_ack_at_entry.cfg        VIOLATION:StopWithinPoll                   plain  always
+Sched                 Sched_broken_overdraw.cfg            VIOLATION:NoOverdraw                       plain  always
+Sched                 Sched_broken_turn_first.cfg          VIOLATION:MandatoryFirst                   plain  always
+Sched                 Sched_broken_hidden_cutoff.cfg       VIOLATION:ExpiredHolderNeverRuns           plain  always
+Sched                 Sched_broken_halt_lazy.cfg           VIOLATION:HaltedNeverRuns                  plain  always
+Sched                 Sched_broken_alarm_at_handout.cfg    VIOLATION:AlarmEarliest                    plain  always
+Sched                 Sched_broken_zero_duration.cfg       VIOLATION:HandOutStraight                  plain  always
+Sched                 Sched_slots.cfg                      PASS                                       plain  always
+Sched                 Sched_sources.cfg                    PASS                                       plain  always
+Sched                 Sched_broken_need_shortfall.cfg      VIOLATION:NeedExact                        plain  always
+Sched                 Sched_broken_wake_no_period.cfg      VIOLATION:WakeAhead                        plain  always
+Sched                 Sched_broken_mand_credit.cfg         VIOLATION:EveryUnitPaid                    plain  always
+Sched                 Sched_broken_keep_queue.cfg          VIOLATION:MandatoryAnswers                 plain  always
+Sched                 Sched_broken_quantum_short.cfg       VIOLATION:PollsApart                       plain  always
+Sched                 Sched_broken_no_poll_cap.cfg         VIOLATION:PollDistance                     plain  always
+Sched                 Sched_broken_keep_nofit.cfg          VIOLATION:Settled                          plain  always
+Sched                 Sched_broken_pcur_stuck.cfg          VIOLATION:CursorPastLast                   plain  always
+Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain  always
+Sched                 Sched_broken_remove_lazy.cfg         LIVENESS:LiveMarksRemoved                  plain  always
+Sched                 Sched_broken_expire_lazy.cfg         LIVENESS:LiveExpiryReclaimed               plain  always
+Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain  always
+Sched                 Sched_broken_scur_stuck.cfg          LIVENESS:LiveSourceProgress                plain  always
 EOF
 )
 
@@ -256,15 +257,34 @@ printf '%-22s %-36s %-42s %-8s %s\n' \
     "MODULE" "CONFIG" "EXPECT" "RESULT" "TIME"
 printf '%s\n' "------------------------------------------------------------------------------------------------------------"
 
-# The rows this run will check, after the filter.
-printf '%s\n' "$CHECKS" | while read -r module cfg expect kind; do
+# The rows this run will check, after the filter.  A `deep' row runs only
+# when SPEC_DEEP is set (`make spec-deep'); the rows it leaves out are listed
+# in $WORK/deep_skipped so the totals line can say that they did not run.  A
+# row whose last column is neither `always' nor `deep' stops the run: a typo
+# there would otherwise drop the row from every run without a word.
+: > "$WORK/deep_skipped"
+: > "$WORK/bad_when"
+printf '%s\n' "$CHECKS" | while read -r module cfg expect kind when; do
     [ -z "${module:-}" ] && continue
     case "$module" in \#*) continue ;; esac
+    case "${when:-}" in
+        always) ;;
+        deep) if [ -z "${SPEC_DEEP:-}" ]; then
+                  printf '%s\n' "$cfg" >> "$WORK/deep_skipped"
+                  continue
+              fi ;;
+        *) printf '%s %s\n' "$cfg" "${when:-}" >> "$WORK/bad_when"; continue ;;
+    esac
     if [ -n "$FILTER" ] && ! printf '%s' "$module" | grep -qF "$FILTER"; then
         continue
     fi
     printf '%s\t%s\t%s\t%s\n' "$module" "$cfg" "$expect" "${kind:-plain}"
 done > "$WORK/rows"
+if [ -s "$WORK/bad_when" ]; then
+    echo "run.sh: rows whose last column is not \`always' or \`deep':" >&2
+    sed 's/^/  /' "$WORK/bad_when" >&2
+    exit 2
+fi
 
 # ---------------------------------------------------------------------------
 # Phase 1: regenerate every PlusCal translation, serially, BEFORE any check
@@ -543,6 +563,10 @@ if [ "$cached" -gt 0 ]; then
         "$((pass - cached))" "$cached"
 fi
 printf '\n'
+if [ -s "$WORK/deep_skipped" ]; then
+    printf 'Not run: %d deep rows (SPEC_DEEP=1, or make spec-deep, runs them)\n' \
+        "$(wc -l < "$WORK/deep_skipped" | tr -d ' ')"
+fi
 
 # WHERE THE TIME WENT.  The suite's cost is concentrated, not spread: without
 # this it takes a separate investigation to learn which models are worth

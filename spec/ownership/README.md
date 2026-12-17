@@ -17,7 +17,7 @@ The model follows draft 0.4 of the design, and draft 0.5 for the block quota, wh
 ruby -I tools/strata/lib spec/ownership/test_ownership.rb
 ```
 
-The test takes about one minute. With `OWNERSHIP_DEEP=1` it also explores `cases/full.dl` and `cases/deep.dl`, which takes about three and a half minutes more. With `OWNERSHIP_STATS=1` it prints the counts in the table under [States explored](#states-explored).
+The test takes about one minute. With `SPEC_DEEP=1` it also explores `cases/full.dl` and `cases/deep.dl`, which takes about three and a half minutes more. With `OWNERSHIP_STATS=1` it prints the counts in the table under [States explored](#states-explored).
 
 ## What is modeled
 
@@ -83,7 +83,7 @@ Three constraints check the bounds themselves. `records_not_covered` and `blocks
 
 Every case has two transfer records and two blocks. With a block quota of one (`quota.dl`, `loans.dl`) the app never has two transfers outstanding, which is why those two cases are small; with a quota of two and two blocks the quota never refuses what the pool would grant, so the state counts of `pair.dl`, `full.dl` and `deep.dl` are the same as before the block of an abandoned transfer was charged. All cases stay inside Strata's default limits of 2,097,152 derived rows and 100,000,000 steps. The test asserts each state count.
 
-One model covers everything, and the cases divide the depth. `small.dl` is the smallest world in which every transition of a request can happen, and the broken variants run on it. Its block quota is two, because the ABA case needs two transfers outstanding at once and the block of an abandoned transfer counts against the quota. `quota.dl` is `small.dl` with a block quota of one: the app never has two blocks out of the pool, and the two variants about the quota run on it. `loans.dl` has one request slot in depth: a loan, the receive queue, four process generations and four request generations. `pair.dl` has two request slots and two requests in flight, with one process generation, so the process ends and does not restart. These four are the default test. `full.dl` adds a restart to `pair.dl`, and `deep.dl` has two request slots and three generations at both levels without loans. Those two run only with `OWNERSHIP_DEEP=1`. The receive queue together with two request slots, and a loan together with two request slots and three process generations, were not explored.
+One model covers everything, and the cases divide the depth. `small.dl` is the smallest world in which every transition of a request can happen, and the broken variants run on it. Its block quota is two, because the ABA case needs two transfers outstanding at once and the block of an abandoned transfer counts against the quota. `quota.dl` is `small.dl` with a block quota of one: the app never has two blocks out of the pool, and the two variants about the quota run on it. `loans.dl` has one request slot in depth: a loan, the receive queue, four process generations and four request generations. `pair.dl` has two request slots and two requests in flight, with one process generation, so the process ends and does not restart. These four are the default test. `full.dl` adds a restart to `pair.dl`, and `deep.dl` has two request slots and three generations at both levels without loans. Those two run only with `SPEC_DEEP=1`. The receive queue together with two request slots, and a loan together with two request slots and three process generations, were not explored.
 
 ## Transitions
 

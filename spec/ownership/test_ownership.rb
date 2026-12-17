@@ -2,7 +2,7 @@
 
 # Run from the repository root:
 #   ruby -I tools/strata/lib spec/ownership/test_ownership.rb
-# Set OWNERSHIP_DEEP=1 to also explore cases/full.dl and cases/deep.dl.
+# Set SPEC_DEEP=1 to also explore cases/full.dl and cases/deep.dl.
 # Set OWNERSHIP_STATS=1 to print the row and step counts that README.md quotes.
 
 require "minitest/autorun"
@@ -52,12 +52,12 @@ class TestOwnership < Minitest::Test
   def test_pair_has_no_findings = assert_clean("pair.dl")
 
   def test_full_has_no_findings
-    skip "set OWNERSHIP_DEEP=1 to run" unless ENV["OWNERSHIP_DEEP"]
+    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"]
     assert_clean("full.dl")
   end
 
   def test_deep_has_no_findings
-    skip "set OWNERSHIP_DEEP=1 to run" unless ENV["OWNERSHIP_DEEP"]
+    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"]
     assert_clean("deep.dl")
   end
 
