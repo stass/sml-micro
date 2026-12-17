@@ -1,8 +1,14 @@
 item(id: :float_conversion_names, title: "Names of the float conversions design 4 implies but does not name: option forms, other integer types, rounding modes, real to f32", severity: :medium) {
   tag(name: :question).
   tag(name: :design).
-  asks(question: "Consultants (17 December 2026; records:reviews/2026-12-17-gpt-6.3-astra-consult-float-conversion-names.md and the Opus-max answer) agree on option A's core: `IEEEReal.rounding_mode`; `Real.toU16 : rounding_mode -> real -> u16 option` (and toI8..toU64, F32 likewise); `toInt`/`toLargeInt` fault as in SML; `floor`..`round`, `fromInt`, `fromLargeInt` kept; keep `F32.fromReal`, `Real.nan`, `F32.nan`; `fromLarge` refused naming `F32.fromReal`. They split on two points. (1) Faulting conversions into the other integer types: Astra adds destination-side names (`U16.fromF32 : rounding_mode -> f32 -> u16`, `U16.fromReal`) and `F32.fromU16`-style names from each unsigned type; Opus adds none: faulting composes as `U16.fromInt (Real.toInt mode x)` (or `valOf (Real.toU64 mode x)`), unsigned sources go through `toLarge` and one `fromLargeWord : u64 -> real` (80 primitives instead of 128). (2) Saturation: Astra adds `U16.fromF32Sat`/`I16.fromF32Sat` (+ fromRealSat), clamping to the type's range, faulting on NaN; Opus refuses it in Real/F32 (design 4 already rejects it outside `Fixed`; the limit is usually the application's, e.g. a 12-bit DAC behind a u16; clamp-then-convert keeps NaN a fault; type-range saturation belongs in `Fixed.Q15`/`Q31`). Coordinator recommendation: Opus's trimmed A (fewer names, composes like the integers, design 4's existing saturation rule kept). Which, for (1) and (2)?").
   body(text: """
+    Decided by the owner (17 December 2026), point (1): Opus's trimmed option A: no
+    destination-side faulting names; faulting composes as `U16.fromInt (Real.toInt mode x)`,
+    unsigned sources go through `toLarge` and one `fromLargeWord : u64 -> real`. Point (2),
+    saturating conversions: the owner asked how useful they are to real programs before
+    deciding; a usefulness check (Opus-max and Astra) is under way, and the question comes back
+    to the owner with its result.
+
     Found while implementing M4.11c (design 4, "Conversions are explicit", "Basis"). The
     primitive set (Primitive.Float_to_integer, Integer_to_float) already carries the target
     type and the rounding, so any option adds Basis bindings and `Primitive.all` members, not

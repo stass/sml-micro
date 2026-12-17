@@ -1,7 +1,10 @@
 item(id: :partial_list_option_fault, title: "Which fault `hd`, `tl`, `last` and `valOf` take where SML raises `Empty` or `Option`", severity: :low) {
   tag(name: :design).
-  asks(question: "Do `hd`, `tl`, `last` and `valOf` fault with `Bounds` (recommended), or with new faults `Empty` and `Option`?").
   body(text: """
+    Decided by the owner (17 December 2026): A, `hd`, `tl`, `last` and `valOf` fault with
+    `Bounds` (as `List.nth (xs, 0)` does); no new fault kind. Remains: design 4's Basis text,
+    basis/list.sml and basis/option.sml, evaluator tests.
+
     M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
     records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): the reviewers split. Opus
     recommends `Bounds` (`hd xs` is `List.nth (xs, 0)`, which already faults `Bounds`;
