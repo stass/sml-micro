@@ -193,7 +193,8 @@ M0 in progress (repo + skeletons). Today:
   range or rounding to infinity) into the decided aliases (`exp`, `dec`,
   ...) every later stage reads (`Literal` = `Typed_tree.literal`: integer
   value w/ its type, float pattern; a field's `label` = its
-  `Typed_tree.position` in its type's label order, `Record` fields in
+  `Typed_tree.position` in its type's label order (`Types.field_positions`
+  map once per record node, never a scan per field), `Record` fields in
   source order = evaluation order; Decide binds children in source
   order so the first refusal is the first in source); a new decision =
   a parameter + a case in `Decide`, never a consumer re-deriving it
@@ -220,7 +221,8 @@ M0 in progress (repo + skeletons). Today:
   value + build-time flag `Eval` (`named_result`, `at_build_time`),
   core computations `Primitive_lowering.form` (lower lib; each form
   carries the decided operand type, `Lower` builds them, reading an
-  operand's leaves only for an enumerated `=`'s instance; instructions = back end's, M4.6; float primitives ->
+  operand's leaves only for a `Constructor_equality`'s instance;
+  `Equal_unit` vs `Equal_constructor` decided in typing); instructions = back end's, M4.6; float primitives ->
   `Float_primitive`, never built: Mono refuses the float first); new
   primitive -> add a
   constructor, the build names every stage that must state it;

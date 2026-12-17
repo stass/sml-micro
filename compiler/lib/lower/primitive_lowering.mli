@@ -13,11 +13,14 @@
 type form =
   | Operation of { operation : Infix.operation; at : Core_type.leaf }
       (** one operation on the pair of integers or characters [at] *)
-  | Enumerated_equality of Infix.equality
-      (** [=] or [<>] on [unit], [bool] or a nullary enum: one equality
-          on the pair at the operand's leaf, which names the instance (a
-          datatype's, or [bool]), or none for [unit], whose values are all
-          equal *)
+  | Unit_equality of Infix.equality
+      (** [=] or [<>] on [unit]: the constant answer, after the operands
+          ran, since [unit] has one value *)
+  | Constructor_equality of Infix.equality
+      (** [=] or [<>] on [bool] or a nullary enum: one equality on the
+          pair at the operand's leaf, an enumerated leaf that names the
+          instance (a datatype's at its arguments, or [bool]), a fact of
+          lowering, not of typing *)
   | Integer_operation of {
       operation : Core_ir.integer_operation;
       at : Types.integer;

@@ -40,7 +40,8 @@ type ordered = Ordered_number of number | Ordered_char
 type equality_type =
   | Equal_integer of Types.integer
   | Equal_char
-  | Equal_enumerated
+  | Equal_unit
+  | Equal_constructor
 
 type ring = Add | Subtract | Multiply
 
@@ -73,7 +74,8 @@ type kind =
   | Integer_kind of Types.integer
   | Float_kind of Types.float_format
   | Char_kind
-  | Enumerated_kind  (* [unit], [bool], a nullary enum *)
+  | Unit_kind
+  | Enumeration_kind  (* [bool], a nullary enum *)
   | Other_kind
 
 let kind ty =
@@ -83,40 +85,44 @@ let kind ty =
       | Integer integer -> Integer_kind integer
       | Float format -> Float_kind format
       | Char -> Char_kind
-      | Bool -> Enumerated_kind
+      | Bool -> Enumeration_kind
       | String | List | Option | Result | Ref -> Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
-      if Types.nullary_enum datatype then Enumerated_kind else Other_kind
-  | Tuple [] -> Enumerated_kind
+      if Types.nullary_enum datatype then Enumeration_kind else Other_kind
+  | Tuple [] -> Unit_kind
   | Tuple (_ :: _) | Variable _ | Function _ | Record _ -> Other_kind
 
 let number ty =
   match kind ty with
   | Integer_kind integer -> Integer_number integer
   | Float_kind format -> Float_number format
-  | Char_kind | Enumerated_kind | Other_kind -> refused ty
+  | Char_kind | Unit_kind | Enumeration_kind | Other_kind -> refused ty
 
 let integer ty =
   match kind ty with
   | Integer_kind integer -> integer
-  | Float_kind _ | Char_kind | Enumerated_kind | Other_kind -> refused ty
+  | Float_kind _ | Char_kind | Unit_kind | Enumeration_kind | Other_kind ->
+      refused ty
 
 let float_format ty =
   match kind ty with
   | Float_kind format -> format
-  | Integer_kind _ | Char_kind | Enumerated_kind | Other_kind -> refused ty
+  | Integer_kind _ | Char_kind | Unit_kind | Enumeration_kind | Other_kind ->
+      refused ty
 
 let ordered ty =
   match kind ty with
   | Char_kind -> Ordered_char
-  | Integer_kind _ | Float_kind _ | Enumerated_kind | Other_kind ->
+  | Integer_kind _ | Float_kind _ | Unit_kind | Enumeration_kind | Other_kind
+    ->
       Ordered_number (number ty)
 
 let equality_type ty =
   match kind ty with
   | Integer_kind integer -> Equal_integer integer
   | Char_kind -> Equal_char
-  | Enumerated_kind -> Equal_enumerated
+  | Unit_kind -> Equal_unit
+  | Enumeration_kind -> Equal_constructor
   | Float_kind _ | Other_kind -> refused ty
 
 

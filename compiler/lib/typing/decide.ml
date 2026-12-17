@@ -61,30 +61,21 @@ let literal span ty : Ast.literal -> literal = function
   | String text -> String_value text
 
 
-(* A field's position in [ty], the record or tuple type it is a field of:
-   Infer unified [ty] with a record type that has [label], and the settled
-   declaration leaves no record type open. *)
-let position span ty label : position =
-  let found =
-    match Types.view ty with
-    | Record fields ->
-        List.find_index
-          (fun (field : Types.field) -> String.equal field.label label)
-          fields
-    | Tuple components ->
-        Option.bind (Types.tuple_position label) (fun component ->
-            if component <= List.length components then Some (component - 1)
-            else None)
-    | Variable _ | Constructed _ | Function _ -> None
-  in
-  match found with
+(* A field's position by [positions], the lookup of the record or tuple
+   type it is a field of: a record expression or pattern builds one map
+   per node (Types.field_positions), so its n fields cost n lookups, not
+   n scans; a selection looks up its one field (Types.field_position).
+   Infer unified the type with a record type that has [label], and the
+   settled declaration leaves no record type open. *)
+let position span positions label : position =
+  match positions label with
   | Some position -> position
   | None -> Internal_error.at span "a field its record type does not have"
 
-let positioned span ty decide_value ({ label; value } : (Ast.label, _) field)
-    : (position, _) field =
+let positioned span positions decide_value
+    ({ label; value } : (Ast.label, _) field) : (position, _) field =
   let value = decide_value value in
-  { label = position span ty label; value }
+  { label = position span positions label; value }
 
 (* The walk binds every child before the next, in source order, so the
    first literal refused is the first in the source: OCaml evaluates the
@@ -99,7 +90,8 @@ let rec pat (node : (Ast.literal, Ast.label) pat_of) : Typed_tree.pat =
     | Pat_con { con; arg } -> Pat_con { con; arg = Option.map pat arg }
     | Pat_tuple parts -> Pat_tuple (List.map pat parts)
     | Pat_record fields ->
-        Pat_record (List.map (positioned node.span node.ty pat) fields)
+        let positions = Types.field_positions node.ty in
+        Pat_record (List.map (positioned node.span positions pat) fields)
     | Pat_list elements -> Pat_list (List.map pat elements)
     | Pat_as { var; pat = inner } -> Pat_as { var; pat = pat inner }
   in
@@ -115,9 +107,11 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
     | Tuple parts -> Tuple (List.map exp parts)
     | Select { label; record } ->
         let record = exp record in
-        Select { label = position node.span record.ty label; record }
+        let positions = Types.field_position record.ty in
+        Select { label = position node.span positions label; record }
     | Record fields ->
-        Record (List.map (positioned node.span node.ty exp) fields)
+        let positions = Types.field_positions node.ty in
+        Record (List.map (positioned node.span positions exp) fields)
     | Sequence parts -> Sequence (List.map exp parts)
     | List elements -> List (List.map exp elements)
     | Let { decs; body } ->

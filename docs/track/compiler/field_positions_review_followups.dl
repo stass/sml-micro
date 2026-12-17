@@ -1,28 +1,32 @@
-item(id: :field_positions_review_followups, title: "Decide's field positions cost quadratic uncharged work; the enumerated `=` reads its operand's leaf", severity: :medium) {
+item(id: :field_positions_review_followups, title: "Field positions: unchecked permutation invariant and tidy-ups from review", severity: :low) {
   tag(name: :security).
   body(text: """
     Deep review of the typing_resolves_once change (fields by position; lowering forms with the
     decided type), no CRITICAL or HIGH. Open:
-    (medium) Decide.position scans the type's fields once per field, so a record expression or
-    pattern of n fields costs n^2/2 uncharged label compares: a 1 MiB source of about 150k
-    fields compiles for minutes. Fix: one label-to-index map per node, or sort the node's labels
-    with Types' label order and zip; let Types export the lookup (it restates Types' own
-    by-label / tuple_position rule, low).
-    (medium) Primitive_lowering.Enumerated_equality reads the operand's leaves both for the
-    instance (a lowering fact) and for whether the operand is unit (a typing decision), and does
-    not refuse a non-enumerated leaf; design 8 says no stage after typing reads an operation's
-    type from its node. Fix: split Equal_enumerated into unit and constructor equality, refuse
-    other leaves, state the instance read in design 8.
-    (medium) value_text.mli still promises SML notation `{a = 1, b = ()}`; every record now
-    prints as a tuple, `{a = 1}` as `(1)`. Fix the doc, or pass the type to describe.
     (low) The permutation invariant of positions (Infer's distinct labels + exact record type) is
     unchecked: Eval would leave an unfilled slot as unit, `.(i)` raises Invalid_argument outside
     Internal_error, lower.ml uses List.nth. Check width once in Decide; use bounds-checked lookups.
     (low) Typed_tree.position is a transparent int.
-    (low) Tidy: test_eval wide_components comment says 12 million steps (now about 2 million,
-    under the bound, so lifting it is stale); typed_tree.mli `type pat =(`; decide.ml double
-    blank line and detached source-order comment; eval `operands` is an alias of `pair`;
-    record_value allocates twice (Array then Iarray); test_lower "forms carry decided types"
-    restates `form` (keep the Char_to_u8 / U8_to_char rows only).
+    (low) Tidy: typed_tree.mli `type pat =(`; decide.ml double blank line and detached
+    source-order comment; eval `operands` is an alias of `pair`; record_value allocates twice
+    (Array then Iarray); test_lower "forms carry decided types" restates `form` (keep the
+    Char_to_u8 / U8_to_char rows only).
+    (low) Value_text prints a record as its fields in label order in parentheses, as a tuple,
+    since values carry no labels. Labels back would need a type-directed printer: each binder's
+    type in Eval's bindings and the argument scheme of every constructor (in the typed program's
+    datatype declarations, not in Types), applied at the instance's arguments; about 100 lines
+    for test output only.
+    (low) A selection scans its record type up to its field (Types.field_position), so m
+    selections of late fields of an n-field record cost m*n uncharged compares in Decide; Infer's
+    20M-step budget caps the source (about 5 s at 8000 x 8000 before this lookup's fix, less
+    after). Charge Decide's work, or share one map per record type across a declaration.
+    (low) Lower's Constructor_equality refuses an integer or char leaf but takes any datatype
+    leaf: whether it is an enumeration rests on typing's nullary_enum (Core_check's
+    nullary_enumeration may back it; unverified); the refusal has no seeded-fault test.
+    (low) Types.field_positions keeps the last of two equal labels where a scan keeps the first;
+    they agree under the distinct-labels invariant above.
+    (low) test_typing wide_record bounds processor time (2 s, about 0.5 s on a dev host, 7 s
+    unfixed), Basis included; a host 4x slower would flake: a counting test or a ratio between
+    widths n and 2n would not.
     """).
 }

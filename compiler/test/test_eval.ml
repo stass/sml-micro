@@ -326,8 +326,7 @@ let too_deep () =
    of a tuple: a recursion through the last component of a tuple 2000
    wide, 1000 deep, runs within a host stack of 32 MiB, far less than
    OCaml's default.  It fails when the components of a tuple are
-   evaluated by a recursion that keeps a host frame per component.  Its
-   12 million steps pass the step bound, which this test lifts. *)
+   evaluated by a recursion that keeps a host frame per component. *)
 let wide_components () =
   let zeros = String.concat ", " (List.init 1999 (fun _ -> "0")) in
   let text =
@@ -341,7 +340,7 @@ let wide_components () =
   let outcome =
     Fun.protect
       ~finally:(fun () -> Gc.set default)
-      (fun () -> Eval.program ~step_bound:max_int program)
+      (fun () -> Eval.program program)
   in
   Alcotest.(check (list string))
     "values"

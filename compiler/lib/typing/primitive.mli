@@ -90,13 +90,15 @@ type number =
 (** What [<], [>], [<=] and [>=] are over: the numbers and [char]. *)
 type ordered = Ordered_number of number | Ordered_char
 
-(** What [=] and [<>] are over: the integer types, [char], and the
-    enumerated types ([unit], [bool] and every nullary enum), whose values
-    are equal when they are the same constructor. *)
+(** What [=] and [<>] are over: the integer types, [char], [unit], whose
+    one value is equal to itself, and the enumerations ([bool] and every
+    nullary enum), whose values are equal when they are the same
+    constructor. *)
 type equality_type =
   | Equal_integer of Types.integer
   | Equal_char
-  | Equal_enumerated
+  | Equal_unit
+  | Equal_constructor
 
 type ring = Add | Subtract | Multiply
 

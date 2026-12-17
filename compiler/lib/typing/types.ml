@@ -404,6 +404,34 @@ let start () =
 
 let new_variable state = { state }
 
+module Label_map = Map.Make (String)
+
+(* The position of the [label] field of [components], a tuple's. *)
+let component_position components label =
+  Option.bind (tuple_position label) (fun component ->
+      if component <= List.length components then Some (component - 1)
+      else None)
+
+let field_position ty label =
+  match view ty with
+  | Record fields ->
+      List.find_index (fun field -> String.equal field.label label) fields
+  | Tuple components -> component_position components label
+  | Variable _ | Constructed _ | Function _ -> None
+
+let field_positions ty =
+  match view ty with
+  | Record fields ->
+      let _, positions =
+        List.fold_left
+          (fun (index, positions) field ->
+            (index + 1, Label_map.add field.label index positions))
+          (0, Label_map.empty) fields
+      in
+      fun label -> Label_map.find_opt label positions
+  | Tuple components -> component_position components
+  | Variable _ | Constructed _ | Function _ -> fun _ -> None
+
 let logged cx uses =
   let variable = new_variable (Unbound { level = cx.level; uses }) in
   cx.made <- variable :: cx.made;

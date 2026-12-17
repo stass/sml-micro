@@ -769,6 +769,29 @@ let wide_datatype () =
   in
   Alcotest.(check int) "binders" 1 (List.length (types_of text))
 
+(* Deciding the positions of a record's fields costs time near linear in
+   its width, on source a compiler takes from anyone: a record expression
+   and a record pattern of 40,000 fields each (the source just under its
+   1 MiB bound), with the Basis, type within two seconds of processor
+   time, about half a second on a development host.  A lookup that scans
+   the record type once per field takes about 1.6 billion label compares
+   here, over seven seconds. *)
+let wide_record () =
+  let count = 40_000 in
+  let fields value =
+    String.concat ", "
+      (List.init count (fun index -> Printf.sprintf "f%d = %s" index value))
+  in
+  let text =
+    Printf.sprintf "val r = {%s}\nval {%s} = r" (fields "0") (fields "_")
+  in
+  let start = Sys.time () in
+  let binders = List.length (types_of text) in
+  let seconds = Sys.time () -. start in
+  Alcotest.(check int) "binders" 2 binders;
+  if seconds > 2.0 then
+    Alcotest.failf "typing a record of %d fields took %.1f s" count seconds
+
 (* The typed tree *)
 
 let definition_of (dec : Typed_tree.dec) =
@@ -795,11 +818,11 @@ let named_operations : (Primitive.t * string) list =
     (less_than U32, "less than at u32");
     (Overloaded (Negate (Float_number F64)), "negation at real");
     ( Overloaded
-        (Operator (Equality { equality = Equal_to; at = Equal_enumerated })),
+        (Operator (Equality { equality = Equal_to; at = Equal_constructor })),
       "equality at an enumeration" );
     ( Overloaded
-        (Operator (Equality { equality = Not_equal_to; at = Equal_enumerated })),
-      "inequality at an enumeration" ) ]
+        (Operator (Equality { equality = Not_equal_to; at = Equal_unit })),
+      "inequality at unit" ) ]
 
 (* What an applied expression is, in words, for the checks below. *)
 let head (exp : Typed_tree.exp) =
@@ -830,7 +853,7 @@ let meaning_cases =
     ("val x = 0w1 < 2", "less than at u32", "u32 * u32 -> bool");
     ("val x = ~ 1.5", "negation at real", "real -> real");
     ("val x = true = false", "equality at an enumeration", "bool * bool -> bool");
-    ("val x = () <> ()", "inequality at an enumeration", "unit * unit -> bool") ]
+    ("val x = () <> ()", "inequality at unit", "unit * unit -> bool") ]
 
 let meaning_test (text, expected_head, expected_type) =
   Alcotest.test_case text `Quick (fun () ->
@@ -1223,7 +1246,8 @@ let () =
             doubling_abbreviations;
           Alcotest.test_case "doubling parameterized abbreviations" `Quick
             doubling_parameterized_abbreviations;
-          Alcotest.test_case "wide datatype" `Quick wide_datatype ] );
+          Alcotest.test_case "wide datatype" `Quick wide_datatype;
+          Alcotest.test_case "wide record" `Quick wide_record ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
       ("closed trees", List.map closed_test type_cases);

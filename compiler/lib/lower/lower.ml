@@ -843,7 +843,9 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
 
 (* A primitive applied: its operand, then the computations
    Primitive_lowering states for it, at the operand type typing decided;
-   the operand's leaves only give an enumerated type's instance. *)
+   the operand's leaves only give the instance a constructor equality
+   compares at, [bool] or a datatype's (typing decided it is an
+   enumeration). *)
 and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
     (primitive : Primitive.t) (arg : Typed_tree.exp) =
   let found = lower_exp cx builder arg in
@@ -853,14 +855,14 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   match (Primitive_lowering.form primitive, found) with
   | Operation { operation; at }, [ left; right ] ->
       compute builder (Operation { operation; at; left; right })
-  | Enumerated_equality equality, found -> (
-      match (leaves cx arg.span arg.ty, found) with
-      (* Equality on unit: every value is equal, after the operands ran. *)
-      | [], [] -> [ Constant (Bool (equality = Equal_to)) ]
-      | [ at; _ ], [ left; right ] ->
+  | Unit_equality equality, [] -> [ Constant (Bool (equality = Equal_to)) ]
+  | Constructor_equality equality, [ left; right ] -> (
+      match leaves cx arg.span arg.ty with
+      | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | _, _ -> Internal_error.at exp.span "an enumerated pair of another shape")
+      | [ (Integer _ | Char); _ ] | [] | [ _ ] | _ :: _ :: _ :: _ ->
+          Internal_error.at exp.span "a constructor equality off an enumeration")
   | Integer_operation { operation; at }, [ left; right ] ->
       compute builder (Integer_operation { operation; at; left; right })
   | Negate at, [ x ] -> compute builder (negation at x)
@@ -900,8 +902,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Fault fault, _ -> compute builder (Fault fault)
   | Float_primitive, _ ->
       Internal_error.at exp.span "a float primitive Mono refused"
-  | ( ( Operation _ | Integer_operation _ | Negate _ | Absolute _
-      | Complement _ | Convert _ | Convert_option _ ),
+  | ( ( Operation _ | Unit_equality _ | Constructor_equality _
+      | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
+      | Convert_option _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

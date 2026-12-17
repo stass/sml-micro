@@ -659,10 +659,15 @@ let forms_carry_decided_types () =
     Primitive.(
       Overloaded (Operator (Ring { operation = Add; at = Integer_number U16 })));
   check "= at bool"
-    Primitive_lowering.(Enumerated_equality Infix.Equal_to)
+    Primitive_lowering.(Constructor_equality Infix.Equal_to)
     Primitive.(
       Overloaded
-        (Operator (Equality { equality = Infix.Equal_to; at = Equal_enumerated })));
+        (Operator (Equality { equality = Infix.Equal_to; at = Equal_constructor })));
+  check "<> at unit"
+    Primitive_lowering.(Unit_equality Infix.Not_equal_to)
+    Primitive.(
+      Overloaded
+        (Operator (Equality { equality = Infix.Not_equal_to; at = Equal_unit })));
   check "quot at i8"
     Primitive_lowering.(
       Integer_operation { operation = Core_ir.Quotient; at = Types.I8 })

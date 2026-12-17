@@ -139,6 +139,18 @@ val record : (label * t) list -> t
     names, from 1, if it is a number. *)
 val tuple_position : label -> int option
 
+(** [field_position ty label] is the position of the field [label] of
+    [ty], from 0 in label order, if [ty] is a record or tuple type that
+    has it; it scans [ty]'s fields up to that one, for a caller that
+    looks up one field. *)
+val field_position : t -> label -> int option
+
+(** [field_positions ty] is [field_position ty] for a caller that looks
+    up many fields of one type: building it walks [ty]'s fields once, and
+    each lookup takes time logarithmic in their count, so finding every
+    field of a wide record is never quadratic in its width. *)
+val field_positions : t -> label -> int option
+
 (** [nullary_enum datatype] says whether every constructor of [datatype]
     takes no argument: design 4's nullary enum, a property of the
     declaration, never of the representation. *)

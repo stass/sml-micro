@@ -199,22 +199,16 @@ let is_unit span (value : Value.t) =
   | Function _ ->
       not_a span "unit"
 
-(* An enumerated type's values ([unit], [bool], a nullary enum) are equal
-   when they are the same constructor. *)
-let enumerated_equal span (a : Value.t) b =
-  match a with
-  | Constructed { con; arg = None } -> Constructor.equal con (nullary_of span b)
-  | Record fields when Iarray.length fields = 0 -> is_unit span b
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
-      not_a span "an enumerated value"
-
+(* [unit]'s one value is equal to itself; an enumeration's values ([bool],
+   a nullary enum) are equal when they are the same constructor. *)
 let equal span (at : Primitive.equality_type) a b =
   match at with
   | Equal_integer _ -> Exact.equal (integer_of span a) (integer_of span b)
   | Equal_char ->
       Source_text.compare_character (char_of span a) (char_of span b) = 0
-  | Equal_enumerated -> enumerated_equal span a b
+  | Equal_unit -> is_unit span a && is_unit span b
+  | Equal_constructor ->
+      Constructor.equal (nullary_of span a) (nullary_of span b)
 
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
   match result with
