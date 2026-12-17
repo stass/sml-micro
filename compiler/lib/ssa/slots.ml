@@ -21,7 +21,7 @@ type refusal = { func : Core_name.func }
    once in [program]. *)
 exception Frame_exceeded
 
-let max_frame = 256
+let max_frame = Image.max_frame_slots
 let max_call_words = 12
 
 module Var_map = Map.Make (struct

@@ -9,6 +9,11 @@
  (libraries code tables alcotest qcheck-core qcheck-alcotest))
 
 (test
+ (name test_code_sections)
+ (modules test_code_sections)
+ (libraries code tables alcotest))
+
+(test
  (name fuzz_code)
  (modules fuzz_code)
  (libraries code tables alcotest qcheck-core qcheck-alcotest))

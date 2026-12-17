@@ -23,7 +23,10 @@ M0 in progress (repo + skeletons). Today:
   `make` + `decode` build one; `encode`; decode checks the 4 encoding
   rules in rank order), `Code_units` (code section bytes, little-endian,
   bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
-  "Development loop"), `Dis` (code -> text; spelling in its header).
+  "Development loop"), `Dis` (code -> text; spelling in its header),
+  `Code_sections` (one writer of code section + function table, the bytes
+  `smlm_admit` takes: functions (code + last slot) -> entries tile by
+  construction; container around them = M2.4).
   `bin/cli.ml` = argv -> answer (file to write, stdout, stderr, exit
   status; reads only via the `read` it is handed), its table = every
   `smlmc` subcommand: `asm SOURCE CODE`, `dis CODE`, stubs naming their

@@ -1,6 +1,7 @@
 ; Instructions as code units and as text: the encoder and decoder of the
 ; instruction word (Instruction), the code section as bytes (Code_units),
-; the assembler (Asm) and the disassembler (Dis).  Pure: no I/O.
+; the assembler (Asm), the disassembler (Dis) and the writer of the code
+; section and the function table (Code_sections).  Pure: no I/O.
 
 (library
  (name code)

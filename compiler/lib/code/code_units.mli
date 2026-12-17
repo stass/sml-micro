@@ -13,6 +13,9 @@ val max_bytes : int
     section may: the two cases of the image rule code_section_size. *)
 val of_bytes : string -> t option
 
+(** The bytes of the units, as [of_bytes] was given them. *)
+val to_string : t -> string
+
 (** The count of units. *)
 val count : t -> int
 

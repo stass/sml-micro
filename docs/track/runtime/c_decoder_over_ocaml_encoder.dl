@@ -8,5 +8,8 @@ item(id: :c_decoder_over_ocaml_encoder, title: "The C decoder is not yet tested 
     bases 15, 253 and 254, the ends of each immediate's range) and for random programs from a fixed
     seed, admitted by the C decoder in role test with a frame of 256 slots, with the instruction
     starts the encoder laid down and the operands it encoded. A disagreement is a bug of one side.
+    The same holds for the sections: smlm_admit over Code_sections.write output (compiler/lib/code),
+    with the bounds (65,536 functions, 2^24 units, last slot 255, an entry with bit 23 set); the
+    writer's three refusals mirror admission's form rules by reading only.
     """).
 }

@@ -21,6 +21,7 @@ let of_bytes bytes =
   if whole && count <= Image.max_code_units then Some { bytes; count }
   else None
 
+let to_string units = units.bytes
 let count units = units.count
 
 let get units pc =
