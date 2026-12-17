@@ -240,6 +240,15 @@ let float_of span (value : Value.t) =
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       not_a span "a float"
 
+(* A float that typing gave [format]; one of the other format is a typing
+   or elaboration mistake.  Float_arithmetic checks its own operands, so
+   only the primitives that read a pattern elsewhere check here. *)
+let float_at span format value =
+  let pattern = float_of span value in
+  if Float_pattern.format pattern <> format then
+    Internal_error.at span "Eval: a float of the other format";
+  pattern
+
 let char_of span (value : Value.t) =
   match value with
   | Char c -> c
@@ -352,7 +361,9 @@ let at_build_time : Primitive.t -> bool = function
   | Overloaded (Operator _ | Negate | Absolute) -> true
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
-      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault ) ->
+      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Float_equal _
+      | Float_to_bits _ | Float_of_bits _ | Float_convert _
+      | Integer_to_float _ | Float_to_integer _ ) ->
       true
 
 let function_domain span ty =
@@ -432,6 +443,26 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | Some c -> Char c
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
+  | Float_equal format ->
+      let a, b = operands span arg in
+      bool
+        (Float_arithmetic.equal format (float_of span a) (float_of span b))
+  | Float_to_bits format ->
+      let pattern = float_at span format arg in
+      Integer (Exact.of_unsigned_int64 (Float_pattern.bits pattern))
+  | Float_of_bits format ->
+      Float
+        (Float_pattern.of_bits format (Exact.low_bits (integer_of span arg)))
+  | Float_convert { from; into } ->
+      Float (Float_arithmetic.convert ~from ~into (float_of span arg))
+  | Integer_to_float { into; from = _ } ->
+      Float (Float_rounding.of_integer into (integer_of span arg))
+  | Float_to_integer { from; into; rounding } -> (
+      (* Design 4: a NaN, an infinity and a value that does not fit all
+         fault with [Overflow]. *)
+      match Float_rounding.to_integer rounding (float_at span from arg) with
+      | Some n when Integer_arithmetic.fits into n -> Integer n
+      | Some _ | None -> stop_at span (Fault Overflow))
 
 let primitive_result span (primitive : Primitive.t) ty arg =
   if not (at_build_time primitive) then

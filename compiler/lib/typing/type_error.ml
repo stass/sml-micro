@@ -24,6 +24,8 @@ type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
 
+type float_name = Float_compare | Float_sign | Float_from_large
+
 type problem =
   | Mismatch of {
       role : role;
@@ -41,6 +43,7 @@ type problem =
   | Beyond_bound of Types.bound
   | Unbound_name
   | Unbound_from_large
+  | Unbound_float_name of { structure : string; name : float_name }
   | Undeclared_basis_function of {
       operator : Infix.t;
       structure : string;
@@ -324,6 +327,28 @@ let problem_text ~here = function
   | Unbound_from_large ->
       "this name is not bound; an unsigned structure has no `fromLarge`, \
        because SML's keeps the low bits: `truncate` does that"
+  | Unbound_float_name { structure; name = Float_sign } ->
+      Printf.sprintf
+        "this name is not bound; `%s.sign` is not offered, since it fails \
+         on a NaN: `%s.compareReal (x, 0.0)` cannot, and gives `EQUAL` for \
+         either zero and `UNORDERED` for a NaN; `%s.signBit` reads the sign \
+         of the representation, which a zero has too"
+        structure
+        structure
+        structure
+  | Unbound_float_name { structure; name = Float_compare } ->
+      Printf.sprintf
+        "this name is not bound; `%s.compare` is not offered, since it fails \
+         on a NaN: `%s.compareReal` cannot, and its result includes \
+         `IEEEReal.UNORDERED`"
+        structure
+        structure
+  | Unbound_float_name { structure; name = Float_from_large } ->
+      Printf.sprintf
+        "this name is not bound; `%s.fromLarge` is not offered, since SML's \
+         takes a rounding mode and only rounding to nearest exists: \
+         `F32.fromReal` rounds a `real` into `f32`"
+        structure
   | Undeclared_basis_function { operator; structure; name } ->
       Printf.sprintf
         "`%s` names the Basis function `%s.%s`, which the Basis does not \

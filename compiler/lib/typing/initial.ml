@@ -91,6 +91,14 @@ let datatype_names : (string * Types.builtin) list =
 
 let integer integer = Types.constructed (Builtin (Integer integer)) []
 
+let float format = Types.constructed (Builtin (Float format)) []
+
+(* The unsigned type of a float's width, which holds its pattern (design
+   4, [toBits]). *)
+let bits_type : Types.float_format -> Types.integer = function
+  | F32 -> U32
+  | F64 -> U64
+
 (* A named primitive's type (design 8, "Primitives").  Every one is
    monomorphic but [boundsFault], whose result is any type, as SML's
    [raise] is. *)
@@ -107,6 +115,18 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Char_to_u8 -> Types.monomorphic (arrow char (integer U8))
   | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
   | Bounds_fault -> Types.generic_scheme ~arity:1 (one_variable (arrow unit))
+  | Float_equal format ->
+      Types.monomorphic (arrow (pair (float format) (float format)) bool)
+  | Float_to_bits format ->
+      Types.monomorphic (arrow (float format) (integer (bits_type format)))
+  | Float_of_bits format ->
+      Types.monomorphic (arrow (integer (bits_type format)) (float format))
+  | Float_convert { from; into } ->
+      Types.monomorphic (arrow (float from) (float into))
+  | Integer_to_float { from; into } ->
+      Types.monomorphic (arrow (integer from) (float into))
+  | Float_to_integer { from; into; rounding = _ } ->
+      Types.monomorphic (arrow (float from) (integer into))
 
 let environment =
   let constructor (con : Constructor.t) =

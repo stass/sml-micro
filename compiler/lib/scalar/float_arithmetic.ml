@@ -17,7 +17,11 @@
    and subnormal results among the vectors worked out by hand, and both
    formats against an exact-rational oracle.  Each step is one OCaml float
    operation whose result is read back to a pattern, so no multiplication
-   feeds an addition that a native code generator could fuse.
+   feeds an addition that a native code generator could fuse.  A
+   conversion between the formats is the same reading and rounding with
+   no operation between: exact to binary64, rounded once to binary32,
+   where C's conversion gives the infinity IEEE 754 does when the rounded
+   value overflows [L15].
 
    A NaN result, from a NaN operand or an invalid operation, becomes the
    canonical NaN before its pattern is read, so the host's choice of NaN
@@ -88,3 +92,14 @@ let holds format (ordering : Infix.ordering) a b =
   | Greater_than -> x > y
   | Less_or_equal -> x <= y
   | Greater_or_equal -> x >= y
+
+(* OCaml's [=] on two values of type [float] is IEEE 754's equality, as
+   its orderings are; [Float.equal] is not, since it makes a NaN equal to
+   itself. *)
+let equal format a b =
+  let (x : float) = to_float format a and (y : float) = to_float format b in
+  x = y
+
+(* [to_float] reads the operand exactly; [of_float] rounds it once into
+   [into] (header) and makes a NaN canonical. *)
+let convert ~from ~into a = of_float into (to_float from a)

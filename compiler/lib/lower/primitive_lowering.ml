@@ -7,6 +7,7 @@ type form =
   | Convert of Core_ir.misfit
   | Convert_option of Types.integer
   | Fault of Core_ir.fault
+  | Float_primitive
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
   | And -> And
@@ -40,3 +41,7 @@ let form : Primitive.t -> form = function
       Convert Keep_low_bits
   | Named (Char_to_u8 | U8_to_char) -> Convert Fault_overflow
   | Named Bounds_fault -> Fault Bounds
+  | Named
+      ( Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
+      | Integer_to_float _ | Float_to_integer _ ) ->
+      Float_primitive

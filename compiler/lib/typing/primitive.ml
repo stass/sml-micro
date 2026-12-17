@@ -18,6 +18,16 @@ type named =
   | Char_to_u8
   | U8_to_char
   | Bounds_fault
+  | Float_equal of Types.float_format
+  | Float_to_bits of Types.float_format
+  | Float_of_bits of Types.float_format
+  | Float_convert of { from : Types.float_format; into : Types.float_format }
+  | Integer_to_float of { from : Types.integer; into : Types.float_format }
+  | Float_to_integer of {
+      from : Types.float_format;
+      into : Types.integer;
+      rounding : Float_rounding.rounding;
+    }
 
 type t = Overloaded of Overload.t | Named of named
 
@@ -71,6 +81,32 @@ let all =
     integers
   @ conversions
   @ [ Char_to_u8; U8_to_char; Bounds_fault ]
+  @ List.concat_map
+      (fun (format : Types.float_format) ->
+        let other : Types.float_format =
+          match format with F32 -> F64 | F64 -> F32
+        in
+        [ Float_equal format;
+          Float_to_bits format;
+          Float_of_bits format;
+          Float_convert { from = format; into = other };
+          Integer_to_float { from = I32; into = format };
+          Integer_to_float { from = I64; into = format } ]
+        @ List.map
+            (fun rounding ->
+              Float_to_integer { from = format; into = I32; rounding })
+            [ Float_rounding.Floor; Ceiling; Truncate; Nearest ])
+      [ F32; F64 ]
+
+let float_name : Types.float_format -> string = function
+  | F32 -> "F32"
+  | F64 -> "F64"
+
+let rounding_name : Float_rounding.rounding -> string = function
+  | Floor -> "Floor"
+  | Ceiling -> "Ceil"
+  | Truncate -> "Trunc"
+  | Nearest -> "Round"
 
 let bitwise_name = function And -> "andb" | Or -> "orb" | Xor -> "xorb"
 
@@ -97,6 +133,18 @@ let name = function
   | Char_to_u8 -> "charToU8"
   | U8_to_char -> "u8ToChar"
   | Bounds_fault -> "boundsFault"
+  | Float_equal format -> "equal" ^ float_name format
+  | Float_to_bits format ->
+      String.lowercase_ascii (float_name format) ^ "ToBits"
+  | Float_of_bits format ->
+      String.lowercase_ascii (float_name format) ^ "FromBits"
+  | Float_convert { from; into } ->
+      String.lowercase_ascii (float_name from) ^ "To" ^ float_name into
+  | Integer_to_float { from; into } ->
+      String.lowercase_ascii (integer_name from) ^ "To" ^ float_name into
+  | Float_to_integer { from; into; rounding } ->
+      String.lowercase_ascii (float_name from)
+      ^ "To" ^ integer_name into ^ rounding_name rounding
 
 let spelling = function
   | Overloaded overload -> Overload.spelling overload

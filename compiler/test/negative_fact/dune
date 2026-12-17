@@ -9,6 +9,7 @@
  (deps
   missing_fact.sh
   (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi)
+  (glob_files ../../lib/exact/.exact.objs/byte/*.cmi)
   (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
   (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
   (glob_files ../../lib/core/.core.objs/byte/*.cmi))
@@ -21,6 +22,7 @@
    %{dep:../../lib/lower/primitive_lowering.mli}
    %{dep:../../lib/lower/primitive_lowering.ml}
    ../../lib/syntax/.syntax.objs/byte
+   ../../lib/exact/.exact.objs/byte
    ../../lib/typing/.typing.objs/byte
    ../../lib/scalar/.scalar.objs/byte
    ../../lib/core/.core.objs/byte)))

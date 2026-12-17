@@ -9,7 +9,8 @@
     its format, and every NaN it gives is [canonical_nan].  A sign
     operation ([negate], [absolute]) acts on the sign bit of the pattern
     alone, so it keeps a NaN's payload, a signaling NaN's included.  An
-    ordering ([holds]) produces no float.
+    ordering ([holds], [equal]) produces no float.  A conversion between
+    the formats ([convert]) is an arithmetic step.
 
     Each operation takes the format typing gave it; an operand of the
     other format, which typing never admits, is an internal error. *)
@@ -47,3 +48,18 @@ val holds :
   Float_pattern.t ->
   Float_pattern.t ->
   bool
+
+(** [equal format a b] is IEEE 754's equality, [Real.==]: false when
+    either operand is a NaN, so a NaN is unequal to itself, and true for
+    the two zeros. *)
+val equal : Float_pattern.format -> Float_pattern.t -> Float_pattern.t -> bool
+
+(** [convert ~from ~into a] is [a], of format [from], in format [into]:
+    an arithmetic step, so [F32] to [F64] is exact, [F64] to [F32] rounds
+    once and gives an infinity exactly where the rounded value overflows,
+    and every NaN becomes [canonical_nan into]. *)
+val convert :
+  from:Float_pattern.format ->
+  into:Float_pattern.format ->
+  Float_pattern.t ->
+  Float_pattern.t

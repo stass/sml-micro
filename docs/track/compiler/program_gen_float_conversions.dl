@@ -1,0 +1,9 @@
+item(id: :program_gen_float_conversions, title: "The program generator's float expressions use no conversion", severity: :low) {
+  body(text: """
+    M4.11b's generator (test/program_gen.ml) builds float arithmetic and orderings; M4.11c's
+    conversions (`real`, `floor` to `round`, `F32.toLarge`, `F32.fromReal`, `toBits`,
+    `fromBits`, `Real.==`) are tested by hand vectors only (test_basis float suites). Fix: the
+    generator draws them too, so the differential suite of M4.13 meets conversions at random
+    operands.
+    """).
+}

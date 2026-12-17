@@ -814,6 +814,21 @@ let local_dec ~decs env span hidden visible :
   in
   ({ desc = Local { hidden; visible }; span }, visible_bindings)
 
+(* A name of SML's REAL that design 4 refuses in [Real], [F64] or [F32],
+   with the structure as the program wrote it. *)
+let refused_float_name (long_name : Ast.long_name) =
+  let refused : Type_error.float_name option =
+    match long_name.name with
+    | "compare" -> Some Float_compare
+    | "sign" -> Some Float_sign
+    | "fromLarge" -> Some Float_from_large
+    | _ -> None
+  in
+  match (List.rev long_name.qualifiers, refused) with
+  | (("Real" | "F64" | "F32") as structure) :: _, Some name ->
+      Some (Type_error.Unbound_float_name { structure; name })
+  | _, _ -> None
+
 let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
   let span = exp.span in
   match exp.desc with
@@ -870,14 +885,18 @@ and infer_name cx env span long_name =
       exp_node (Con con) (instantiate cx span scheme) span
   | Some (Primitive primitive) ->
       exp_node (Operation primitive) (primitive_type cx span primitive) span
-  (* Design 4 refuses the unsigned [fromLarge] by leaving it unbound, with
-     a diagnostic that names its replacement (tracker
-     refused_basis_name_by_spelling). *)
-  | None
-    when (not (List.is_empty long_name.qualifiers))
-         && String.equal long_name.name "fromLarge" ->
-      fail span Unbound_from_large
-  | None -> fail span Unbound_name
+  (* Design 4 refuses the unsigned [fromLarge], and [compare], [sign] and
+     [fromLarge] on floats, by leaving them unbound, with a diagnostic that
+     names the replacement (tracker refused_basis_name_by_spelling). *)
+  | None -> (
+      match refused_float_name long_name with
+      | Some problem -> fail span problem
+      | None ->
+          if
+            (not (List.is_empty long_name.qualifiers))
+            && String.equal long_name.name "fromLarge"
+          then fail span Unbound_from_large
+          else fail span Unbound_name)
 
 and infer_list cx env span exps =
   let element = fresh cx in

@@ -1,19 +1,8 @@
 (* Float_literal: a decimal literal rounded once into binary32 or binary64.
 
    The literal is read as a sign, its significant digits and a power of
-   ten, [scale]: its magnitude is digits * 10^scale.  That magnitude is a
-   fraction of two exact integers (Exact); the conversion finds the
-   exponent of the result's least significant bit, divides, and rounds the
-   quotient by comparing twice the remainder with the divisor.  No step
-   approximates, so the result is the correctly rounded one.
-
-   The formats [L14, Tables D-1 and D-2]: a precision of p bits (24, 53)
-   and an exponent field of w bits (8, 11), so emax = 2^(w-1) - 1 and
-   emin = 1 - emax.  A finite float is m * 2^k with m < 2^p and k at least
-   kmin = emin - (p - 1).  A normal one has m >= 2^(p-1) and is encoded
-   with exponent field k - kmin + 1 and fraction m - 2^(p-1); a subnormal
-   one, m < 2^(p-1) at k = kmin, with exponent field 0 and fraction m.  The
-   largest k is kmax = emax - (p - 1).
+   ten, [scale]: its magnitude is digits * 10^scale, a fraction of two
+   exact integers (Exact), which Float_rounding rounds into the format.
 
    Bounds.  Every midpoint between neighboring floats of either format,
    the boundary to infinity and half the least subnormal included, is
@@ -50,24 +39,6 @@ let exponent_limit = 1_000_000_000
 let overflow_power = 309
 
 let zero_power = -325
-
-(* A format as the conversion uses it: the precision, and the least and
-   greatest exponent of a float's least significant bit (header). *)
-type parameters = { precision : int; least : int; greatest : int }
-
-let parameters (format : Float_pattern.format) =
-  let precision, exponent_bits =
-    match format with
-    | F32 -> (24, 8)
-    | F64 -> (53, 11)
-  in
-  let emax = (1 lsl (exponent_bits - 1)) - 1 in
-  let emin = 1 - emax in
-  {
-    precision;
-    least = emin - (precision - 1);
-    greatest = emax - (precision - 1);
-  }
 
 (* Reading the text the lexer accepted. *)
 
@@ -201,105 +172,19 @@ let integer_of_digits digits =
     Exact.zero
     digits
 
-(* [numerator >= denominator * 2^power], with no negative shift. *)
-let at_least_power numerator denominator power =
-  if power >= 0 then
-    Exact.compare numerator (Exact.shift_left denominator power) >= 0
-  else Exact.compare (Exact.shift_left numerator (-power)) denominator >= 0
+let one = Exact.of_int 1
 
-(* [floor (log2 (numerator / denominator))] for positive operands.  With
-   bit lengths a and c, the fraction lies strictly between 2^(a-c-1) and
-   2^(a-c+1), so the answer is a - c or one less. *)
-let floor_log2 numerator denominator =
-  let estimate = Exact.bit_length numerator - Exact.bit_length denominator in
-  if at_least_power numerator denominator estimate then estimate
-  else estimate - 1
-
-(* [dividend / divisor] rounded to nearest with ties to even, for a
-   quotient below 2^bits.  Restoring division over the quotient's bits
-   alone, highest first: the operands run to a few thousand bits, the
-   quotient to [precision], so the work grows with the quotient. *)
-let round_quotient dividend divisor bits =
-  let rec divide bit quotient remainder =
-    if bit < 0 then (quotient, remainder)
-    else
-      let place = Exact.shift_left divisor bit in
-      if Exact.compare remainder place >= 0 then
-        divide
-          (bit - 1)
-          (Int64.logor quotient (Int64.shift_left 1L bit))
-          (Exact.subtract remainder place)
-      else divide (bit - 1) quotient remainder
-  in
-  let quotient, remainder = divide (bits - 1) 0L dividend in
-  if Exact.compare remainder divisor >= 0 then
-    Internal_error.unlocated "Float_literal: a quotient past its bound";
-  let against_half = Exact.compare (Exact.shift_left remainder 1) divisor in
-  let odd = Int64.equal (Int64.logand quotient 1L) 1L in
-  if against_half > 0 || (against_half = 0 && odd) then Int64.succ quotient
-  else quotient
-
-(* The pattern of m * 2^k (header), sign aside. *)
-let encode parameters significand exponent =
-  let hidden = Int64.shift_left 1L (parameters.precision - 1) in
-  if Int64.compare significand hidden < 0 then begin
-    if exponent <> parameters.least then
-      Internal_error.unlocated "Float_literal: a subnormal above the least";
-    significand
-  end
-  else
-    Int64.logor
-      (Int64.shift_left
-         (Int64.of_int (exponent - parameters.least + 1))
-         (parameters.precision - 1))
-      (Int64.sub significand hidden)
-
-(* The magnitude [numerator / denominator], positive, rounded: the
-   exponent k of its least significant bit is the one that leaves p bits
-   above it, or kmin, so the quotient by 2^k lies below 2^p; it is
-   rounded, and a rounding up to 2^p carries into k. *)
-let round_fraction parameters numerator denominator =
-  let exponent =
-    Int.max
-      parameters.least
-      (floor_log2 numerator denominator - (parameters.precision - 1))
-  in
-  let dividend, divisor =
-    if exponent >= 0 then (numerator, Exact.shift_left denominator exponent)
-    else (Exact.shift_left numerator (-exponent), denominator)
-  in
-  let significand = round_quotient dividend divisor parameters.precision in
-  let carried =
-    Int64.equal significand (Int64.shift_left 1L parameters.precision)
-  in
-  let significand, exponent =
-    if carried then (Int64.shift_right_logical significand 1, exponent + 1)
-    else (significand, exponent)
-  in
-  if exponent > parameters.greatest then None
-  else Some (encode parameters significand exponent)
-
-let round_magnitude parameters { digits; scale; negative = _ } =
+let round format text =
+  let { digits; scale; negative } = read text in
   let length = String.length digits in
-  if length = 0 then Some 0L
+  let zero = Float_rounding.round format ~negative Exact.zero one in
+  if length = 0 then zero
   else if length - 1 + scale >= overflow_power then None
-  else if length + scale <= zero_power then Some 0L
+  else if length + scale <= zero_power then zero
   else
     let integer = integer_of_digits digits in
     if scale >= 0 then
-      round_fraction
-        parameters
+      Float_rounding.round format ~negative
         (Exact.multiply (power_of_ten scale) integer)
-        (Exact.of_int 1)
-    else round_fraction parameters integer (power_of_ten (-scale))
-
-let round format text =
-  let decimal = read text in
-  let sign =
-    if decimal.negative then
-      Int64.shift_left 1L (Float_pattern.width format - 1)
-    else 0L
-  in
-  Option.map
-    (fun magnitude -> Float_pattern.of_bits format (Int64.logor sign magnitude))
-    (round_magnitude (parameters format) decimal)
+        one
+    else Float_rounding.round format ~negative integer (power_of_ten (-scale))

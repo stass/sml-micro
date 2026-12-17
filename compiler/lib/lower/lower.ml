@@ -908,6 +908,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       lower_convert_option ~name cx builder exp result
         ~from:(integer_at exp.span from) ~into x
   | Fault fault, _, _ -> compute builder (Fault fault)
+  | Float_primitive, _, _ ->
+      Internal_error.at exp.span "a float primitive Mono refused"
   | ( ( Operation _ | Integer_operation _ | Negate | Absolute | Complement
       | Convert _ | Convert_option _ ),
       _,

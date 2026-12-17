@@ -1,0 +1,13 @@
+item(id: :float_primitive_review_leftovers, title: "Review findings of M4.11c's float primitives left for later", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the review of M4.11c. (1) `Primitive.Float_convert { from; into }` can hold F32 to F32,
+    and `Integer_to_float.from` any integer type, which only `Primitive.all` keeps out, as for
+    `Convert`: name the target alone for Float_convert so the illegal member cannot be written.
+    (2) Two routines round into f32: Float_rounding exactly, and Float_arithmetic.convert from
+    F64 through C's double-to-float conversion behind `Int32.bits_of_float`, which ISO C leaves
+    undefined out of range unless Annex F holds; routing it through Float_rounding (decode to
+    m * 2^k, then round) gives one source and drops the host dependence. (3) `sign_bit` is
+    defined in both float_arithmetic.ml and float_rounding.ml; it belongs in Float_pattern.
+    """).
+}

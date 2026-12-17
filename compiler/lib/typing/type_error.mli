@@ -29,6 +29,12 @@ type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
 
+(** The names of SML's REAL that design 4 refuses in a float structure:
+    [compare] and [sign] fail only on a NaN, where [compareReal] cannot
+    fail; [fromLarge] takes a rounding mode, and only rounding to nearest
+    exists. *)
+type float_name = Float_compare | Float_sign | Float_from_large
+
 type problem =
   | Mismatch of {
       role : role;
@@ -59,6 +65,10 @@ type problem =
       (** an unbound [fromLarge]: the unsigned structures have none,
           because SML's keeps the low bits, which only [truncate] does
           (design 4, "Numbers") *)
+  | Unbound_float_name of { structure : string; name : float_name }
+      (** a name of SML's REAL left unbound in [Real], [F64] or [F32], as
+          the program qualified it (design 4, "Where SML raises",
+          "Conversions are explicit") *)
   | Undeclared_basis_function of {
       operator : Infix.t;
       structure : string;

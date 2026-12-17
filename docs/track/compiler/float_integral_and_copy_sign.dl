@@ -1,0 +1,12 @@
+item(id: :float_integral_and_copy_sign, title: "Rounding to an integral value and copying a sign have no Basis name or evaluator case", severity: :medium) {
+  body(text: """
+    Design 9 ("Floating point") makes rounding to an integral value an arithmetic step and
+    copying a sign a bit operation; design 4 says `Real` and `F32` hold the operations above,
+    and plan row M4.11 promises copying a sign in the evaluator. M4.11c binds neither: SML's
+    `realFloor`, `realCeil`, `realTrunc`, `realRound` and `copySign` are unbound, and the
+    primitive set has no member for them. Fix: primitives for both (the rounding through
+    Float_rounding, which returns the operand for a NaN or an infinity as SML's REAL says, a
+    NaN made canonical; copySign on the pattern), bound in basis/real.sml, with hand vectors.
+    From the review of M4.11c.
+    """).
+}

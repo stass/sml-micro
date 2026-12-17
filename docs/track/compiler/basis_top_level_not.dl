@@ -1,0 +1,8 @@
+item(id: :basis_top_level_not, title: "SML's top-level `not` is not bound", severity: :low) {
+  body(text: """
+    SML's initial basis has `not : bool -> bool` at top level (and `Bool.not`), and design 4
+    lists `Bool` among the 0.1 structures, but neither is bound: basis/real.sml writes
+    `if == (x, y) then false else true` for `!=`. Found while writing M4.11c. Fix: a
+    `bool.sml` with `Bool.not` and the top-level `not`, with a Basis types test.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :float_conversion_names, title: "Names of the float conversions design 4 implies but does not name: option forms, other integer types, rounding modes, real to f32", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "Design 4 says a float-to-integer conversion names its rounding and follows the integer naming rule (a faulting form and an `option` form), and that every integer converts to a float, but names only SML's `floor`, `ceil`, `trunc`, `round` and `real`. M4.11c binds what SML names with SML's types: `fromInt`, `fromLargeInt` (i64), and `floor` to `round` into `int` (faulting), in `Real`/`F64` and `F32`, plus `F32.toLarge` (f32 to real) and a new `F32.fromReal` (real to f32), since SML's `fromLarge` takes a rounding mode that design 9 does not offer. Options: (A) SML's shape: `IEEEReal.rounding_mode` added; `toInt : rounding_mode -> real -> int` (faults), `toI8` to `toU64 : rounding_mode -> real -> t option` by the integer naming rule, `toLargeInt` into i64; from the unsigned types a name per type; `fromLarge` refused with a diagnostic naming `F32.fromReal`, as only to-nearest exists. 4 public names per structure over 4 roundings x 2 forms x 8 types x 2 formats = 128 primitives. (B) Rounding in the name: `floorToI8`, `roundToU16Option` and so on: 64 public names per structure, no new type. (C) Keep the M4.11c set: faulting conversions into `int` only; other types through `Int`'s conversions, NaN and range checked by hand. Recommendation: A, since SML programs already write `Real.toInt IEEEReal.TO_NEAREST x`. Also: keep `F32.fromReal` (or name it `Real.toF32`), and keep `Real.nan` and `F32.nan` (no SML name; design 4 says the structures name the NaN)?").
+  body(text: """
+    Found while implementing M4.11c (design 4, "Conversions are explicit", "Basis"). The
+    primitive set (Primitive.Float_to_integer, Integer_to_float) already carries the target
+    type and the rounding, so any option adds Basis bindings and `Primitive.all` members, not
+    new mechanism. SML's REAL page [L6]: `toInt`, `toLargeInt` and `fromLarge` take
+    `IEEEReal.rounding_mode`.
+    """).
+}

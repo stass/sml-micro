@@ -144,14 +144,18 @@ M0 in progress (repo + skeletons). Today:
   program naming it gets "structure name is not bound"; a datatype may
   redeclare option/result constructors, not bool/list's), `Primitive`
   (the one closed set: `Overloaded of Overload.t | Named of named`; `all`,
-  `name` (`quotI32`, `i32ToU8Option`, `u64ToU8Truncate`, `boundsFault`); each stage states
+  `name` (`quotI32`, `i32ToU8Option`, `u64ToU8Truncate`, `boundsFault`,
+  `equalF64`, `f32ToBits`, `i64ToF32`, `f64ToI32Floor`); each stage states
   its fact by a total match: type `Initial.primitive_scheme` / `Infer`,
   value + build-time flag `Eval` (`named_result`, `at_build_time`),
   core computations `Primitive_lowering.form` (lower lib; `Lower`
-  builds them; instructions = back end's, M4.6); new primitive -> add a
+  builds them; instructions = back end's, M4.6; float primitives ->
+  `Float_primitive`, never built: Mono refuses the float first); new
+  primitive -> add a
   constructor, the build names every stage that must state it;
   `test/negative_fact/missing_fact.sh` compiles `Primitive_lowering`
-  against `primitive.mli` w/ one member more, must fail), `Equality`
+  against `primitive.mli` w/ one member more, must fail; its dune rule
+  lists each lib `primitive.mli` reads, `exact` for `Float_rounding`), `Equality`
   (names why `=` refuses a type; Types decides), `Type_error` (problems +
   text; never source text), `Infer` (entry `program ~basis` -> `closed`
   = typed tree + env the program leaves (required;
@@ -204,8 +208,12 @@ M0 in progress (repo + skeletons). Today:
   (the compiler's own decimal conversion, design 4 Alternatives: exact
   fraction, digits past 800 -> sticky 1, restoring division over the
   quotient's bits; `round format text` -> pattern or `None` =
-  infinity). Tests `test/test_float_literal.ml` (hand vectors, own
-  decoder round trip + midpoints, binary64 vs host `float_of_string`).
+  infinity) over `Float_rounding` (exact fraction -> pattern, once,
+  ties to even; `of_integer` (so `i64` -> `f32` never passes binary64);
+  `to_integer` by `Floor | Ceiling | Truncate | Nearest`, `None` for
+  NaN/infinity). Tests `test/test_float_literal.ml` (hand vectors, own
+  decoder round trip + midpoints, binary64 vs host `float_of_string`);
+  conversions via `test/test_basis.ml` float suites.
   `lib/scalar/` (lib `scalar`, unwrapped, pure; M3.6) = the one
   arithmetic of scalar types (design 8; constant folding to share it):
   `Integer_arithmetic` (design 4 integer ops: exact result, then width
@@ -216,7 +224,9 @@ M0 in progress (repo + skeletons). Today:
   step = one binary64 op, `f32` rounded once more by
   `Int32.bits_of_float` (exact for + - * / [L5]), NaN result ->
   `canonical_nan` before reading bits; `~`/`abs` on the sign bit
-  only; `holds` = IEEE ordering, NaN -> false). Tests
+  only; `holds` = IEEE ordering, NaN -> false; `equal` = `Real.==`
+  (OCaml `=` on `float`, never `Float.equal`, which makes NaN equal to
+  itself); `convert` between formats). Tests
   `test/test_float_arithmetic.ml` (hand vectors per op + sign ops +
   ordering, exact-rational oracle: binary search over patterns w/
   `Exact`, both formats). Trap: x86-64's own NaN for 0/0 is negative
@@ -251,9 +261,17 @@ M0 in progress (repo + skeletons). Today:
   `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign,
   conversions incl. toLarge fromLarge (signed only) truncate, quot rem
   (signed), bit ops + named shifts (unsigned), `~` `abs`), `char.sml`
-  (`Char`). Refused Basis name = binding left out + its own
-  `Type_error` problem raised in `Infer.infer_name` on the unbound name
-  (`U8.fromLarge` -> `Unbound_from_large` naming `truncate`).
+  (`Char`), `real.sml` (`IEEEReal` = `real_order` alone, `Real`/`F64`,
+  `F32`: constants as `fromBits` patterns (`nan` = `0.0 / 0.0`), `==` primitive, `!=`
+  isNan isFinite signBit compareReal min max in SM, conversions =
+  primitives, `F32.fromReal`/`toLarge` between formats; top-level
+  `real floor ceil trunc round`; no top-level `not` yet). Refused Basis
+  name = binding left out + its own `Type_error` problem raised in
+  `Infer.infer_name` on the unbound name, keyed on spelling (tracker
+  `refused_basis_name_by_spelling`): `U8.fromLarge` ->
+  `Unbound_from_large` naming `truncate`; `Real`/`F64`/`F32` `.compare`,
+  `.sign` -> `Unbound_float_name` naming `compareReal`, `.fromLarge` ->
+  naming `F32.fromReal`.
   `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
   `Basis_text` from the files the dune rule lists, in that order (= the
   elaboration order; new file -> list it there); `Basis.declarations ()`

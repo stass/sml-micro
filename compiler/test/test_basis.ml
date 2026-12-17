@@ -106,6 +106,44 @@ let char_types =
   @ [ "toUpper : char -> char"; "toLower : char -> char" ]
   |> List.map (fun line -> "Char." ^ line)
 
+(* The members of a float structure at [ty], whose pattern is the
+   unsigned [bits]; [between] are its conversions between the formats. *)
+let floats name ty bits between =
+  let pair = ty ^ " * " ^ ty in
+  [ "radix : int";
+    "precision : int";
+    "fromBits : " ^ bits ^ " -> " ^ ty;
+    "toBits : " ^ ty ^ " -> " ^ bits ]
+  @ List.map
+      (fun constant -> constant ^ " : " ^ ty)
+      [ "posInf"; "negInf"; "nan"; "maxFinite"; "minPos"; "minNormalPos" ]
+  @ [ "== : " ^ pair ^ " -> bool";
+      "!= : " ^ pair ^ " -> bool";
+      "isNan : " ^ ty ^ " -> bool";
+      "isFinite : " ^ ty ^ " -> bool";
+      "signBit : " ^ ty ^ " -> bool";
+      "compareReal : " ^ pair ^ " -> real_order";
+      "min : " ^ pair ^ " -> " ^ ty;
+      "max : " ^ pair ^ " -> " ^ ty;
+      "fromInt : int -> " ^ ty;
+      "fromLargeInt : i64 -> " ^ ty ]
+  @ between
+  @ List.map
+      (fun rounding -> rounding ^ " : " ^ ty ^ " -> int")
+      [ "floor"; "ceil"; "trunc"; "round" ]
+  @ [ "abs : " ^ ty ^ " -> " ^ ty; "~ : " ^ ty ^ " -> " ^ ty ]
+  |> List.map (fun line -> name ^ "." ^ line)
+
+let float_types =
+  floats "Real" "real" "u64" [ "toLarge : real -> real" ]
+  @ floats "F32" "f32" "u32"
+      [ "toLarge : f32 -> real"; "fromReal : real -> f32" ]
+  @ [ "top.real : int -> real";
+      "top.floor : real -> int";
+      "top.ceil : real -> int";
+      "top.trunc : real -> int";
+      "top.round : real -> int" ]
+
 (* The structure of each binder is written beside it here; the typed tree
    names binders only, so the check compares the part after the dot. *)
 let expected_types =
@@ -162,6 +200,7 @@ let expected_types =
   @ signed "I64" "i64" @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
+  @ float_types
 
 let after_dot line =
   match String.index_opt line '.' with
@@ -482,6 +521,203 @@ let partial_lists =
     ("val a = List.drop ([1], ~1)", [ "fault Bounds" ]);
   ]
 
+(* Floats (design 4, "Floating point").  Every pattern below is worked
+   out by hand from the IEEE 754 formats: binary64 has a 52-bit fraction
+   and exponent bias 1023, binary32 a 23-bit fraction and bias 127.  A
+   float shows as the [fromBits] of its pattern. *)
+
+(* The constants are the patterns SML's REAL names [L6]; the infinities
+   and the NaN are also what the arithmetic gives, and the finite ones
+   what their decimal literals round to. *)
+let float_constants =
+  [ ( "val a = Real.posInf val b = Real.negInf val c = Real.nan val d = \
+       Real.maxFinite val e = Real.minPos val f = Real.minNormalPos",
+      [ "a = Real.fromBits 0wx7FF0000000000000";
+        "b = Real.fromBits 0wxFFF0000000000000";
+        "c = Real.fromBits 0wx7FF8000000000000";
+        "d = Real.fromBits 0wx7FEFFFFFFFFFFFFF";
+        "e = Real.fromBits 0wx0000000000000001";
+        "f = Real.fromBits 0wx0010000000000000" ] );
+    ( "val a = F32.posInf val b = F32.negInf val c = F32.nan val d = \
+       F32.maxFinite val e = F32.minPos val f = F32.minNormalPos",
+      [ "a = F32.fromBits 0wx7F800000";
+        "b = F32.fromBits 0wxFF800000";
+        "c = F32.fromBits 0wx7FC00000";
+        "d = F32.fromBits 0wx7F7FFFFF";
+        "e = F32.fromBits 0wx00000001";
+        "f = F32.fromBits 0wx00800000" ] );
+    ( "val a = Real.toBits (1.0 / 0.0) = Real.toBits Real.posInf val b = \
+       Real.toBits (0.0 / 0.0) = Real.toBits Real.nan val c = Real.== \
+       (Real.maxFinite, 1.7976931348623157E308) val d = Real.== \
+       (Real.minPos, 4.9E~324) val e = Real.== (Real.minNormalPos, \
+       2.2250738585072014E~308) val f = F32.== (F32.maxFinite, \
+       3.40282347E38) val g = F32.== (F32.minPos, 1.4E~45) val h = \
+       Real.radix val i = Real.precision val j = F32.precision",
+      [ "a = true"; "b = true"; "c = true"; "d = true"; "e = true";
+        "f = true"; "g = true"; "h = 2"; "i = 53"; "j = 24" ] ) ]
+
+(* [==] and [!=] compare as IEEE 754 does; [compareReal] orders. *)
+let float_equality =
+  [ ( "val a = Real.== (Real.nan, Real.nan) val b = Real.!= (Real.nan, \
+       Real.nan) val c = Real.== (0.0, ~0.0) val d = Real.!= (0.0, ~0.0) \
+       val e = Real.== (Real.posInf, Real.posInf) val f = Real.== (1.0, \
+       Real.fromBits 0wx3FF0000000000001) val g = F32.== (F32.fromBits \
+       0wx7FC00001, F32.fromBits 0wx7FC00001) val h = F64.== (1.5, 1.5)",
+      [ "a = false"; "b = true"; "c = true"; "d = false"; "e = true";
+        "f = false"; "g = false"; "h = true" ] );
+    ( "val a = Real.compareReal (1.0, 2.0) val b = Real.compareReal (2.0, \
+       1.0) val c = Real.compareReal (0.0, ~0.0) val d = Real.compareReal \
+       (Real.nan, 1.0) val e = Real.compareReal (1.0, Real.nan) val f = \
+       F32.compareReal (~0.0, 0.0) val g = F32.compareReal (F32.nan, \
+       F32.nan) val h = F32.compareReal (F32.negInf, ~1.0)",
+      [ "a = LESS"; "b = GREATER"; "c = EQUAL"; "d = UNORDERED";
+        "e = UNORDERED"; "f = EQUAL"; "g = UNORDERED"; "h = LESS" ] ) ]
+
+(* Classification reads the pattern: a signaling NaN is a NaN, and the
+   sign bit of a zero and of a NaN counts.  [min] and [max] return the
+   other argument when exactly one is a NaN [L6]. *)
+let float_classification =
+  [ ( "val a = Real.isNan Real.nan val b = Real.isNan (Real.fromBits \
+       0wx7FF0000000000001) val c = Real.isNan Real.posInf val d = \
+       Real.isFinite Real.maxFinite val e = Real.isFinite Real.minPos val \
+       f = Real.isFinite Real.negInf val g = Real.isFinite Real.nan val h = \
+       F32.isNan (F32.fromBits 0wxFF800001) val i = F32.isFinite \
+       F32.posInf",
+      [ "a = true"; "b = true"; "c = false"; "d = true"; "e = true";
+        "f = false"; "g = false"; "h = true"; "i = false" ] );
+    ( "val a = Real.signBit ~0.0 val b = Real.signBit 0.0 val c = \
+       Real.signBit Real.negInf val d = Real.signBit (Real.fromBits \
+       0wxFFF8000000000000) val e = Real.signBit Real.nan val f = \
+       F32.signBit (~0.0 : f32) val g = F32.signBit F32.minPos",
+      [ "a = true"; "b = false"; "c = true"; "d = true"; "e = false";
+        "f = true"; "g = false" ] );
+    ( "val a = Real.min (1.0, Real.nan) val b = Real.min (Real.nan, 1.0) \
+       val c = Real.max (Real.nan, 2.0) val d = Real.min (1.0, 2.0) val e = \
+       Real.max (1.0, 2.0) val f = Real.isNan (Real.max (Real.nan, \
+       Real.nan)) val g = F32.min (2.0, F32.nan)",
+      [ "a = Real.fromBits 0wx3FF0000000000000";
+        "b = Real.fromBits 0wx3FF0000000000000";
+        "c = Real.fromBits 0wx4000000000000000";
+        "d = Real.fromBits 0wx3FF0000000000000";
+        "e = Real.fromBits 0wx4000000000000000";
+        "f = true";
+        "g = F32.fromBits 0wx40000000" ] ) ]
+
+(* [toBits] and [fromBits] keep the whole pattern, a NaN's payload and a
+   signaling NaN's included. *)
+let float_bits =
+  [ ( "val a = Real.toBits (Real.fromBits 0wx7FF0000000000001) val b = \
+       Real.toBits (Real.fromBits 0wxFFF8000000000001) val c = F32.toBits \
+       (F32.fromBits 0wxFFC12345) val d = Real.toBits ~0.0 val e = \
+       F32.toBits (~ (F32.fromBits 0wx7F800001))",
+      [ "a = 9218868437227405313"; "b = 18444492273895866369";
+        "c = 4290847557"; "d = 9223372036854775808"; "e = 4286578689" ] ) ]
+
+(* From an integer: rounded once to nearest with ties to even, directly
+   into the format.  2^24 + 1 and 2^24 + 3 are ties in [f32], 2^53 + 1
+   and 2^53 + 3 in [real].  2^53 + 2^29 + 1 rounds up to 2^53 + 2^30 in
+   [f32]; through binary64 it would first become the tie 2^53 + 2^29 and
+   then 2^53. *)
+let integer_to_float =
+  [ ( "val a = Real.fromInt 0 val b = Real.fromInt ~1 val c = real \
+       2147483647 val d = real ~2147483648 val e = Real.fromLargeInt \
+       9007199254740993 val f = Real.fromLargeInt 9007199254740995 val g = \
+       Real.fromLargeInt 9223372036854775807 val h = Real.fromLargeInt \
+       ~9223372036854775808",
+      [ "a = Real.fromBits 0wx0000000000000000";
+        "b = Real.fromBits 0wxBFF0000000000000";
+        "c = Real.fromBits 0wx41DFFFFFFFC00000";
+        "d = Real.fromBits 0wxC1E0000000000000";
+        "e = Real.fromBits 0wx4340000000000000";
+        "f = Real.fromBits 0wx4340000000000002";
+        "g = Real.fromBits 0wx43E0000000000000";
+        "h = Real.fromBits 0wxC3E0000000000000" ] );
+    ( "val a = F32.fromInt 16777217 val b = F32.fromInt 16777219 val c = \
+       F32.fromInt 2147483647 val d = F32.fromInt ~16777217 val e = \
+       F32.fromLargeInt 9007199791611905 val f = F32.fromLargeInt \
+       ~9223372036854775808",
+      [ "a = F32.fromBits 0wx4B800000";
+        "b = F32.fromBits 0wx4B800002";
+        "c = F32.fromBits 0wx4F000000";
+        "d = F32.fromBits 0wxCB800000";
+        "e = F32.fromBits 0wx5A000001";
+        "f = F32.fromBits 0wxDF000000" ] ) ]
+
+(* To an integer by each rounding; [round] breaks a tie toward the even
+   integer, and 0.49999999999999994, the float below 0.5, rounds to 0.
+   A NaN, an infinity and a value outside [int] fault with [Overflow]
+   (design 4, "Where SML raises"). *)
+let float_to_integer =
+  [ ( "val a = floor 2.5 val b = ceil 2.5 val c = trunc 2.5 val d = round \
+       2.5 val e = round 3.5 val f = floor ~2.5 val g = ceil ~2.5 val h = \
+       trunc ~2.5 val i = round ~2.5 val j = round 0.49999999999999994 val \
+       k = round ~0.5 val l = floor ~0.0 val m = round 1.5",
+      [ "a = 2"; "b = 3"; "c = 2"; "d = 2"; "e = 4"; "f = ~3"; "g = ~2";
+        "h = ~2"; "i = ~2"; "j = 0"; "k = 0"; "l = 0"; "m = 2" ] );
+    ( "val a = floor Real.minPos val b = ceil Real.minPos val c = floor (~ \
+       Real.minPos) val d = ceil (~ Real.minPos) val e = round Real.minPos \
+       val f = trunc 2147483647.9 val g = ceil ~2147483648.5 val h = trunc \
+       ~2147483648.9 val i = round ~2147483648.5 val j = F32.round (2.5 : \
+       f32) val k = F32.trunc (~2147483648.0 : f32) val l = F32.ceil \
+       F32.minPos",
+      [ "a = 0"; "b = 1"; "c = ~1"; "d = 0"; "e = 0"; "f = 2147483647";
+        "g = ~2147483648"; "h = ~2147483648"; "i = ~2147483648"; "j = 2";
+        "k = ~2147483648"; "l = 1" ] );
+    ("val a = floor 2147483648.0", [ "fault Overflow" ]);
+    ("val a = ceil 2147483647.5", [ "fault Overflow" ]);
+    ("val a = floor ~2147483648.5", [ "fault Overflow" ]);
+    ("val a = round 2147483647.5", [ "fault Overflow" ]);
+    ("val a = trunc Real.maxFinite", [ "fault Overflow" ]);
+    ("val a = floor Real.nan", [ "fault Overflow" ]);
+    ( "val a = round (Real.fromBits 0wxFFF0000000000001)",
+      [ "fault Overflow" ] );
+    ("val a = ceil Real.posInf", [ "fault Overflow" ]);
+    ("val a = trunc Real.negInf", [ "fault Overflow" ]);
+    ("val a = F32.floor F32.nan", [ "fault Overflow" ]);
+    ("val a = F32.trunc (2147483648.0 : f32)", [ "fault Overflow" ]) ]
+
+(* Between the formats: [f32] to [real] is exact and makes every NaN the
+   canonical one; [real] to [f32] rounds once, ties to even, and gives an
+   infinity exactly when the rounded value overflows.  0x47EFFFFFF0000000
+   is the midpoint between the largest [f32] and 2^128, a tie that rounds
+   to the even 2^128 and so to the infinity; 0x47EFFFFFE0000001 lies just
+   above the largest [f32] and rounds down to it.  0x3FF0000010000000 is
+   1 + 2^-24, the tie between 1 and the next [f32], and 0x3FF0000030000000
+   the next tie up; 0x3690000000000000 is 2^-150, half the least
+   subnormal. *)
+let float_formats =
+  [ ( "val a = F32.toLarge (F32.fromBits 0wx7FC00001) val b = F32.toLarge \
+       (F32.fromBits 0wxFF800001) val c = F32.toLarge F32.minPos val d = \
+       F32.toLarge (~0.0 : f32) val e = F32.toLarge F32.maxFinite val f = \
+       Real.toLarge 1.5",
+      [ "a = Real.fromBits 0wx7FF8000000000000";
+        "b = Real.fromBits 0wx7FF8000000000000";
+        "c = Real.fromBits 0wx36A0000000000000";
+        "d = Real.fromBits 0wx8000000000000000";
+        "e = Real.fromBits 0wx47EFFFFFE0000000";
+        "f = Real.fromBits 0wx3FF8000000000000" ] );
+    ( "val a = F32.fromReal Real.maxFinite val b = F32.fromReal \
+       (Real.fromBits 0wx47EFFFFFF0000000) val c = F32.fromReal \
+       (Real.fromBits 0wx47EFFFFFEFFFFFFF) val d = F32.fromReal \
+       (Real.fromBits 0wx47EFFFFFE0000001) val e = F32.fromReal \
+       (Real.fromBits 0wx3FF0000010000000) val f = F32.fromReal \
+       (Real.fromBits 0wx3FF0000030000000) val g = F32.fromReal \
+       (Real.fromBits 0wx7FF0000000000001) val h = F32.fromReal \
+       (Real.fromBits 0wx3690000000000000) val i = F32.fromReal \
+       (Real.fromBits 0wx3690000000000001) val j = F32.fromReal ~0.0 val \
+       k = F32.fromReal (Real.fromBits 0wxC7EFFFFFF0000000)",
+      [ "a = F32.fromBits 0wx7F800000";
+        "b = F32.fromBits 0wx7F800000";
+        "c = F32.fromBits 0wx7F7FFFFF";
+        "d = F32.fromBits 0wx7F7FFFFF";
+        "e = F32.fromBits 0wx3F800000";
+        "f = F32.fromBits 0wx3F800002";
+        "g = F32.fromBits 0wx7FC00000";
+        "h = F32.fromBits 0wx00000000";
+        "i = F32.fromBits 0wx00000001";
+        "j = F32.fromBits 0wx80000000";
+        "k = F32.fromBits 0wxFF800000" ] ) ]
+
 (* A fault inside Basis code is reported where the Basis faults, in the
    Basis file that holds it; the declaration that ran into it is the
    program's. *)
@@ -527,7 +763,38 @@ let typing_cases =
     ( "fun f (x : u64) = U64.fromLarge x",
       "refused: test.sml:1:19: this name is not bound; an unsigned \
        structure has no `fromLarge`, because SML's keeps the low bits: \
-       `truncate` does that" ) ]
+       `truncate` does that" );
+    ( "val a = Real.compare (1.0, 2.0)",
+      "refused: test.sml:1:9: this name is not bound; `Real.compare` is \
+       not offered, since it fails on a NaN: `Real.compareReal` cannot, \
+       and its result includes `IEEEReal.UNORDERED`" );
+    ( "val a = F32.compare",
+      "refused: test.sml:1:9: this name is not bound; `F32.compare` is not \
+       offered, since it fails on a NaN: `F32.compareReal` cannot, and its \
+       result includes `IEEEReal.UNORDERED`" );
+    ( "fun s (x : real) = F64.sign x",
+      "refused: test.sml:1:20: this name is not bound; `F64.sign` is not \
+       offered, since it fails on a NaN: `F64.compareReal (x, 0.0)` \
+       cannot, and gives `EQUAL` for either zero and `UNORDERED` for a \
+       NaN; `F64.signBit` reads the sign of the representation, which a \
+       zero has too" );
+    ( "val a = F32.sign",
+      "refused: test.sml:1:9: this name is not bound; `F32.sign` is not \
+       offered, since it fails on a NaN: `F32.compareReal (x, 0.0)` \
+       cannot, and gives `EQUAL` for either zero and `UNORDERED` for a \
+       NaN; `F32.signBit` reads the sign of the representation, which a \
+       zero has too" );
+    ( "val a = F32.fromLarge 1.0",
+      "refused: test.sml:1:9: this name is not bound; `F32.fromLarge` is \
+       not offered, since SML's takes a rounding mode and only rounding to \
+       nearest exists: `F32.fromReal` rounds a `real` into `f32`" );
+    ("val a = Int.compare (1, 2)", "a : order");
+    ( "val a = M.compare",
+      "refused: test.sml:1:9: this structure name is not bound" );
+    ( "fun s (x : f32) = F32.compareReal (x, 0.0)",
+      "s : f32 -> real_order" );
+    ( "fun t (x : real) = Real.compareReal (x, 0.0)",
+      "t : real -> real_order" ) ]
 
 (* The Basis cannot re-export the structure [Primitive]: a Basis that
    opens it is a defect of the compiler, refused while it elaborates. *)
@@ -554,6 +821,13 @@ let () =
       ("bits", List.map case bits);
       ("signs", List.map case signs);
       ("Char", List.map case char);
+      ("float constants", List.map case float_constants);
+      ("float equality", List.map case float_equality);
+      ("float classification", List.map case float_classification);
+      ("float bits", List.map case float_bits);
+      ("integer to float", List.map case integer_to_float);
+      ("float to integer", List.map case float_to_integer);
+      ("float formats", List.map case float_formats);
       ("partial lists", List.map case partial_lists);
       ( "positions",
         List.map position_case positions

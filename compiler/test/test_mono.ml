@@ -495,6 +495,13 @@ let unsupported () =
   (* A float literal the evaluator runs is refused here, never lowered. *)
   check_refusal "fun main () = if 1.5 < 2.0 then 1 else 0\n" ~line:1
     ~column:18 "a float value is not compiled yet; instantiation path: main.0";
+  (* A float primitive of the Basis is refused for its float operand or
+     result, never reaching lowering's form for it. *)
+  check_refusal "fun main () = floor (real 3)\n" ~line:1 ~column:22
+    "a float value is not compiled yet; instantiation path: main.0";
+  check_refusal "fun main () = Real.toBits (Real.fromBits 0w1)\n" ~line:1
+    ~column:28
+    "a float value is not compiled yet; instantiation path: main.0";
   check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
     ~column:16
     "a string or ref value is not compiled yet; instantiation path: main.0"

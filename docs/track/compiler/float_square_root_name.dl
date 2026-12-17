@@ -1,0 +1,10 @@
+item(id: :float_square_root_name, title: "Square root is a float step of design 9 with no Basis name", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4 ("Rounding") and design 9 ("Floating point") make square root an arithmetic step,
+    rounded once, but design 4's Basis names no function for it: `Math` lists `sin`, `cos`,
+    `atan2`, `exp`, `ln` and `pow`, where SML's MATH names `sqrt`. M4.11c binds none. Fix:
+    design 4 adds `Math.sqrt` (SML's name) for `real` and `f32`, bound to a primitive with its
+    own step, when `Math` is built.
+    """).
+}

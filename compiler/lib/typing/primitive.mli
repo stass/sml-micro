@@ -45,19 +45,42 @@ type named =
   | Bounds_fault
       (** [unit -> 'a]: stops the process with the [Bounds] fault, for
           the Basis code SML raises [Subscript] or [Size] in *)
+  | Float_equal of Types.float_format
+      (** [==]: IEEE 754's equality, false when either operand is a NaN,
+          true for the two zeros *)
+  | Float_to_bits of Types.float_format
+      (** [toBits]: the pattern as a [u32] or [u64]; a bit operation *)
+  | Float_of_bits of Types.float_format
+      (** [fromBits]: the float a [u32] or [u64] pattern is, its whole
+          pattern kept; a bit operation *)
+  | Float_convert of { from : Types.float_format; into : Types.float_format }
+      (** an arithmetic step: [f32] to [real] exactly, [real] to [f32]
+          rounded once; a NaN becomes the canonical NaN *)
+  | Integer_to_float of { from : Types.integer; into : Types.float_format }
+      (** rounded once to nearest with ties to even; never faults *)
+  | Float_to_integer of {
+      from : Types.float_format;
+      into : Types.integer;
+      rounding : Float_rounding.rounding;
+    }
+      (** the integer [rounding] gives; faults [Overflow] for a NaN, an
+          infinity or a value that does not fit [into] *)
 
 type t = Overloaded of Overload.t | Named of named
 
 (** Every named primitive, in a fixed order: the members of the structure
     [Primitive].  A [Convert] from a type to itself is not one, and one
     that keeps the low bits is from [i64] or [u64] only, into a narrower
-    type of the same signedness: design 4's [truncate]. *)
+    type of the same signedness: design 4's [truncate].  The conversions
+    between floats and integers are those the Basis names: from [int] and
+    [i64], and to [int] by each rounding. *)
 val all : named list
 
 (** [name primitive] is its member name in the structure [Primitive]:
     [quotI32], [andbU8], [shiftLeftU16], [i32ToU8] (faults),
     [i32ToU8Option], [u64ToU8Truncate], [charToU8], [u8ToChar],
-    [boundsFault]. *)
+    [boundsFault], [equalF64], [f32ToBits], [f32FromBits], [f32ToF64],
+    [i64ToF32], [f64ToI32Floor]. *)
 val name : named -> string
 
 (** [spelling primitive] is how a diagnostic names it: an overload as a

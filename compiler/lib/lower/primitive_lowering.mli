@@ -28,5 +28,9 @@ type form =
           operand's type can pass, tested; [SOME] of the conversion when
           every test passes, [NONE] otherwise *)
   | Fault of Core_ir.fault  (** the fault, after its [unit] operand *)
+  | Float_primitive
+      (** a primitive whose operand or result is a float: never built,
+          since Mono refuses every float value first (floats are not
+          compiled yet) *)
 
 val form : Primitive.t -> form

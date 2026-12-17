@@ -5,4 +5,5 @@ item(id: :float_infinity_names, title: "The refusal of an infinite float literal
     name them. When M4.11c adds the float structures, they must bind exactly these names, with a
     test that evaluates each, or the diagnostic points at nothing. From the review of M4.11a.
     """).
+  closed(as: :done, note: "basis/real.sml binds Real.posInf, Real.negInf, F32.posInf and F32.negInf as their patterns; test_basis's float constants suite evaluates each and checks Real.posInf against 1.0 / 0.0.").
 }
