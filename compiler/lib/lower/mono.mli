@@ -112,14 +112,23 @@ type instance
     in. *)
 type value_instance
 
-(** [program names typed entries] settles the instances of [typed], a
-    program typing and the match check accepted, reached from [entries]
-    (each from [entry] on the same program, in order), naming each
-    function instance from [names], the supply lowering then makes the
-    program's variables from; or the first refusal, in the order of the
-    work list. *)
+(** [program names written entries] settles the instances of the tree
+    [written] holds, the evaluator's values written back into it
+    (Write_back), reached from [entries] (each from [entry] on the same
+    program, in order), naming each function instance from [names], the
+    supply lowering then makes the program's variables from; or the first
+    refusal, in the order of the work list. *)
 val program :
-  Core_name.supply -> Typed_tree.program -> entry list -> (t, error) result
+  Core_name.supply -> Write_back.t -> entry list -> (t, error) result
+
+(** The supply [program] named the function instances from, which
+    lowering makes the program's variables from. *)
+val supply : t -> Core_name.supply
+
+(** The evaluator's values of the top-level binders of the program
+    [program] settled, from the same [Write_back.t]: the constants
+    lowering reads. *)
+val values : t -> Eval.binding list
 
 (** Every datatype instance, each after the instances its payloads name
     (except through a cycle), with its constructors in declaration

@@ -254,6 +254,8 @@ type t = {
   layout : Layout.t;  (* of the instances of [in_order] *)
   instances : instance list;  (* in work-list order *)
   values_made : value_instance list;  (* in order made *)
+  supply : Core_name.supply;  (* the instances' names came from *)
+  written : Write_back.t;  (* the program settled *)
 }
 
 (* Who answers a question about an instance: the collection, which makes
@@ -1248,7 +1250,8 @@ let by_binding values =
         map)
     Binding_map.empty (List.rev values)
 
-let collect names program entries =
+let collect names written entries =
+  let program = Write_back.typed written in
   let state =
     {
       names;
@@ -1280,14 +1283,19 @@ let collect names program entries =
     layout = Layout.program (List.map snd in_order);
     instances = List.rev state.made_functions;
     values_made;
+    supply = names;
+    written;
   }
 
-let program names typed entries =
-  match collect names typed entries with
+let program names written entries =
+  match collect names written entries with
   | t -> Ok t
   | exception Refused error -> Error error
 
 (* Lowering's questions *)
+
+let supply t = t.supply
+let values t = Write_back.bindings t.written
 
 let leaves t place span ty = spread (Find t) place.place_assignment span ty
 

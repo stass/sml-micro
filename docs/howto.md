@@ -405,14 +405,20 @@ M0 in progress (repo + skeletons). Today:
   yet, so polymorphic test programs rely on inference; an entry whose
   result type mentions a variable is polymorphic (use `#2 (f x)` etc.).
   `Write_back` (same lib) = design 8 "Top-level values" write-back:
-  `Write_back.program eval_bindings typed` -> tree where every use of a
-  top-level binder whose value is a primitive (`val toInt =
-  Primitive.u8ToI32`, the app's own aliases too) is `Operation p`; feed
-  that tree to `Mono.program` (else Mono refuses the alias as a function
-  value). Other values stay `Var` (constants: stopgap below).
-  `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program names
-  mono eval_bindings` (same `names` supply Mono got) -> unchecked
-  `Core_ir.program`; caller runs `Core_check` (failure = compiler bug).
+  `Write_back.program typed` runs `Eval.program` itself -> `Ok
+  Write_back.t` (abstract: tree + the values evaluated from it) or `Error
+  stopped` (stops the build); in the tree every use of a top-level binder
+  whose value is a primitive (`val toInt = Primitive.u8ToI32`, the app's
+  own aliases too) is `Operation p`. The one way in: `Mono.program names
+  written entries` takes only a `Write_back.t`, so no caller can skip the
+  write-back or pair values w/ another tree (negative compile test
+  `test/negative/unwritten_tree.ml`; entries not yet: tracker
+  `mono_entry_one_funnel`). Other values stay `Var` (constants:
+  stopgap below).
+  `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program mono`
+  (names from `Mono.supply`, values from `Mono.values`) ->
+  unchecked `Core_ir.program`; caller runs `Core_check` (failure =
+  compiler bug).
   Pass 1 `scope_of`: tally each instantiated binding's text (uses, calls,
   binds, nested funs) -> `binder_types` (every value bound inside a
   function = local; else top-level -> evaluator's value as constants) +

@@ -1,5 +1,6 @@
 item(id: :write_back_one_funnel, title: "The write-back, Mono and Lower take the evaluator's answer and the tree as separate arguments a caller must pair", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Write_back.program evaluates the tree itself and returns an abstract Write_back.t (the written-back tree with the values evaluated from it) or the evaluator's stop; Mono.program takes only a Write_back.t and Lower reads the values from Mono.values. Negative compile test test/negative/unwritten_tree.ml. The entry half of the same pairing is mono_entry_one_funnel.").
   body(text: """
     Found by the code review of primitive lowering (M1). The pipeline is Eval.program, then
     Write_back.program bindings typed, then Mono.program on the tree it returns, then

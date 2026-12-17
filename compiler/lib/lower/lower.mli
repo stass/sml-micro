@@ -5,7 +5,8 @@
     the core program of design 5: tuples and records spread into leaves,
     every decision a match over leaves, every function closed.
 
-    It asks Mono only [leaves] and [callee], so it makes no instance and
+    It asks Mono only for the settled instances and the evaluator's
+    values ([Mono.values]), so it makes no instance and
     meets no type over design 5's bounds.  It builds nothing the program
     did not write: the only [Construct] is a constructor the source
     applies, a cell of a list expression it writes, or the [SOME] of a
@@ -59,15 +60,10 @@ type error = { reason : reason; span : Span.t }
 (** [describe_error error] is the refusal as one line, without its span. *)
 val describe_error : error -> string
 
-(** [program names mono values] is the core program of the instances
-    [mono] settled, the datatype instances as [Mono.datatypes] declares
-    them and the functions in the order of [Mono.functions], each
-    followed by the loop functions of its [while] loops.  [names] is the
-    supply [mono] was made from; [values] are the evaluator's values of
-    the program's top-level binders, which every top-level value a
-    function uses must be among. *)
-val program :
-  Core_name.supply ->
-  Mono.t ->
-  Eval.binding list ->
-  (Core_ir.program, error) result
+(** [program mono] is the core program of the instances [mono]
+    settled, the datatype instances as [Mono.datatypes] declares them and
+    the functions in the order of [Mono.functions], each followed by the
+    loop functions of its [while] loops, its variables named from
+    [Mono.supply].  A top-level value a function uses is read from
+    [Mono.values], the evaluator's values of the same program. *)
+val program : Mono.t -> (Core_ir.program, error) result

@@ -14,6 +14,8 @@
   (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
   (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
   (glob_files ../../lib/core/.core.objs/byte/*.cmi)
+  (glob_files ../../lib/eval/.eval.objs/byte/*.cmi)
+  (glob_files ../../lib/lower/.lower.objs/byte/*.cmi)
   (glob_files ../../lib/ssa/.ssa.objs/byte/*.cmi))
  (action
   (run
@@ -26,4 +28,6 @@
    ../../lib/typing/.typing.objs/byte
    ../../lib/scalar/.scalar.objs/byte
    ../../lib/core/.core.objs/byte
+   ../../lib/eval/.eval.objs/byte
+   ../../lib/lower/.lower.objs/byte
    ../../lib/ssa/.ssa.objs/byte)))

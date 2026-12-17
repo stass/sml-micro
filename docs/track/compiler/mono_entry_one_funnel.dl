@@ -1,0 +1,14 @@
+item(id: :mono_entry_one_funnel, title: "Mono's entries are checked against one elaboration and settled in a tree a caller passes separately", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found while closing write_back_one_funnel. Mono.entry checks an entry name against an
+    Infer.closed and answers its binder (a Value_var.t); Mono.program then settles that binder in
+    the tree of the Write_back.t it is given. Nothing ties the two to one elaboration, and binder
+    ids are numbered from a supply per elaboration, so an entry from another elaboration names
+    some other binder of the tree: the wrong function settled as the entry, or a refusal that
+    names the wrong thing (no caller does this today, only tests call these). Fix by the same
+    funnel: Write_back.program takes the Infer.closed and keeps it, and Mono.program takes the
+    entry names and checks them against the program it holds, its entry refusals joining its
+    errors; Mono.entry then goes. Before the first driver (M4.6's `smlmc build`).
+    """).
+}

@@ -1240,17 +1240,17 @@ let lower_function state instance : Core_ir.func =
     body;
   }
 
-let program names mono (values : Eval.binding list) =
+let program mono =
   let state =
     {
-      names;
+      names = Mono.supply mono;
       mono;
       scope = scope_of mono;
       values =
         List.fold_left
           (fun values (binding : Eval.binding) ->
             Var_map.add binding.var binding.value values)
-          Var_map.empty values;
+          Var_map.empty (Mono.values mono);
       declarations =
         List.fold_left
           (fun declarations (declaration : Core_ir.datatype_declaration) ->

@@ -1,0 +1,11 @@
+item(id: :generated_tests_evaluate_twice, title: "The generated-program properties of the lowering tests run the evaluator twice per program", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the code review of the Write_back funnel. The QCheck properties over generated
+    programs in compiler/test (test_lower lowers_and_checks, test_match_compile
+    compiles_and_selects, test_ssa and test_slots assigns_and_checks and its kin) first call
+    Eval.program to skip a program whose evaluation stops, and their helper then evaluates the
+    same tree again inside Write_back.program. Fix: the helpers take the Write_back.t (or
+    answer its stop as a skip) so each program is evaluated once; test cost only.
+    """).
+}

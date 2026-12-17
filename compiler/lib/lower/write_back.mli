@@ -1,6 +1,6 @@
 (** Write_back: the evaluator's values written back into the typed tree
-    (design 8, "Top-level values"), the tree monomorphization and lowering
-    take.
+    (design 8, "Top-level values"), the tree monomorphization settles
+    and lowering reads.
 
     Each use of a top-level binder whose value the evaluator computed as a
     primitive becomes that primitive ([Typed_tree.Operation]) at the type
@@ -9,6 +9,21 @@
     stays a use of its binder, which lowering reads as the evaluator's
     constants (tracker [lowering_value_constants_stopgap]). *)
 
-(** [program bindings typed] is [typed] with the values of [bindings],
-    Eval's answer for [typed], written back. *)
-val program : Eval.binding list -> Typed_tree.program -> Typed_tree.program
+(** A program the evaluator ran to its end, with its values written back:
+    the one way into monomorphization and lowering ([Mono.program]).  A
+    tree reaches them only with the values evaluated from it, so no stage
+    sees a tree whose primitives were not written back, or values of
+    another tree. *)
+type t
+
+(** [program typed] runs the evaluator over [typed], a program typing and
+    the match check accepted, and writes back the values it answers; or
+    the evaluator's first stop, which stops the build (design 8,
+    "Top-level values"). *)
+val program : Typed_tree.program -> (t, Eval.stopped) result
+
+(** The tree with the values written back. *)
+val typed : t -> Typed_tree.program
+
+(** The evaluator's values of the tree's top-level binders, in order. *)
+val bindings : t -> Eval.binding list

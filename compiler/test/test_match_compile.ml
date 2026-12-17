@@ -36,20 +36,24 @@ let refused (failure : Core_check.failure) program =
 
 (* The lowered program of a typed one, validated, with its supply. *)
 let lowered (closed : Infer.closed) =
-  let outcome = Eval.program closed.typed in
+  let written =
+    match Write_back.program closed.typed with
+    | Ok written -> written
+    | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
+  in
   let names = Core_name.supply () in
   let mono =
     match Mono.entry closed { qualifiers = []; name = "main" } with
     | Error error -> Error (Mono.describe_entry_error error)
     | Ok entry -> (
-        match Mono.program names closed.typed [ entry ] with
+        match Mono.program names written [ entry ] with
         | Error error -> Error ("monomorphization: " ^ Mono.describe_error error)
         | Ok mono -> Ok mono)
   in
   match mono with
   | Error message -> Error message
   | Ok mono -> (
-      match Lower.program names mono outcome.bindings with
+      match Lower.program mono with
       | Error error -> Error ("lowering: " ^ Lower.describe_error error)
       | Ok program -> (
           match Core_check.check program with

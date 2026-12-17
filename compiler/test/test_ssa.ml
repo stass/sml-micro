@@ -300,18 +300,20 @@ let typed text =
 (* [compiled self closed] is the core program match compilation leaves of
    [closed], validated, and its SSA form, or the stage that refused. *)
 let compiled self (closed : Infer.closed) =
-  let outcome = Eval.program closed.typed in
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
+  let* written =
+    Result.map_error Eval.describe_stop (Write_back.program closed.typed)
+  in
   let* entry =
     Result.map_error Mono.describe_entry_error
       (Mono.entry closed { qualifiers = []; name = "main" })
   in
   let* mono =
-    Result.map_error Mono.describe_error (Mono.program names closed.typed [ entry ])
+    Result.map_error Mono.describe_error (Mono.program names written [ entry ])
   in
   let* lowered =
-    Result.map_error Lower.describe_error (Lower.program names mono outcome.bindings)
+    Result.map_error Lower.describe_error (Lower.program mono)
   in
   let core_refused (failure : Core_check.failure) =
     "Core_check: " ^ Core_check.invariant_name failure.invariant ^ ": " ^ failure.what

@@ -1,7 +1,8 @@
-(* Write_back: one walk over the typed tree that replaces each use of a
-   binder bound to a primitive by the primitive.  Binders are unique, so
-   no scope is tracked: a local binder is never among the top-level
-   bindings. *)
+(* Write_back: the evaluator run over the typed tree, then one walk that
+   replaces each use of a binder bound to a primitive by the primitive.  The
+   result keeps the tree and the values it was evaluated to together.
+   Binders are unique, so no scope is tracked: a local binder is never
+   among the top-level bindings. *)
 
 let primitives (bindings : Eval.binding list) =
   List.fold_left
@@ -99,4 +100,13 @@ and function_binding primitives (binding : Typed_tree.function_binding) =
         binding.clauses;
   }
 
-let program bindings typed = List.map (dec (primitives bindings)) typed
+type t = { typed : Typed_tree.program; bindings : Eval.binding list }
+
+let program typed =
+  match Eval.program typed with
+  | { stopped = Some stopped; bindings = _ } -> Error stopped
+  | { stopped = None; bindings } ->
+      Ok { typed = List.map (dec (primitives bindings)) typed; bindings }
+
+let typed t = t.typed
+let bindings t = t.bindings

@@ -43,8 +43,13 @@ let entry_exn closed name =
 
 let settle ?basis ?(entries = [ "main" ]) text =
   let closed = checked_exn ?basis text in
+  let written =
+    match Write_back.program closed.typed with
+    | Ok written -> written
+    | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
+  in
   ( closed,
-    Mono.program (Core_name.supply ()) closed.typed
+    Mono.program (Core_name.supply ()) written
       (List.map (entry_exn closed) entries) )
 
 let settled_exn ?basis ?entries text =
