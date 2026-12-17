@@ -42,9 +42,6 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     a source with its own order (SourceOrder); several marks per process; due scopes in deadline
     order.
     Review of part 2 (deep-reviewer, internal), not fixed in it:
-    StopHonored is deleted but design 11's invariants table (row on the stop flag) and the g2
-    idea stop_consumed_by_return still name it; point both at StopWithinPoll and ack_at_entry,
-    the design in its own commit (medium).
     Conjuncts with no seeded fault: StopWithinPoll's during-run bound (ack_at_entry now fails
     the at-entry conjunct first; seed a poll that ignores the flag after the first), NeedExact's
     worker and cost conjuncts, WakeAhead's "zero exactly when runnable" (expire_lazy on a

@@ -13,7 +13,7 @@ item(id: :g2_engine_ports_scheduling, title: "G2: engine, ports and scheduling, 
        verdict: :untested, evidence: "").
   idea(name: :clear_stack_in_own_turns, claim: "Clearing a process's frame stack at its start, in its own turns and fuel, bounds clearing per period under slot reuse and charges it to the app that spawns; the scheduler model with repeated short-lived spawns beside another app settles it",
        verdict: :untested, evidence: "").
-  idea(name: :stop_consumed_by_return, claim: "Making every return of smlm_run consume the stop request closes the acknowledgment and sleep protocol with no further state; the scheduler model's StopHonored property and its broken configuration settle it",
+  idea(name: :stop_consumed_by_return, claim: "Making every return of smlm_run consume the stop request closes the acknowledgment and sleep protocol with no further state; the scheduler model's StopWithinPoll property (a run entered with a stop pending spends nothing; within a run a poll comes within POLL fuel) and its broken configuration ack_at_entry settle it",
        verdict: :untested, evidence: "").
   idea(name: :judge_turn_when_next, claim: "Judging a turn only in a pass with an empty mandatory queue makes the schedule independent of where worker calls begin and end; the scheduler model's SchedPair module comparing two executions settles it",
        verdict: :untested, evidence: "").
