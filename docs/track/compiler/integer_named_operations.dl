@@ -1,4 +1,4 @@
-item(id: :integer_named_operations, title: "The checked-unsigned and saturating integer operations design 4 promises are not in the Basis", severity: :medium) {
+item(id: :integer_named_operations, title: "The named integer operations design 4 promises are not in the Basis: checked unsigned, saturating, and signed forms that return option", severity: :medium) {
   body(text: """
     M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
     records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). Counters, sensor accumulation
@@ -7,5 +7,15 @@ item(id: :integer_named_operations, title: "The checked-unsigned and saturating 
     vectors, no redundant wrapping aliases: ordinary unsigned addition already wraps, so an
     `addWrap` name adds nothing). Within design 4's stated scope; widening it is a scope fork
     for the owner.
+
+    Failure model (owner, 17 December 2026; design 4 "Where SML raises"): every failure an
+    operation's operands can cause has a way around it that cannot fail, signed arithmetic
+    included, because a fault a peer's data can trigger spends the restart allowance (design
+    12). Each signed operation that faults, addition, subtraction, multiplication, `~`, `abs`,
+    `div` and `quot`, at every signed width (`i8`, `i16`, `int`, `i64`), needs a named form
+    that returns `NONE` where the operation faults; basis/integer.sml has none today. Choose
+    the names here, with boundary vectors (the maximum plus one, the minimum times -1, the
+    minimum divided by -1, a zero divisor) and a test that each form returns NONE where the
+    faulting form faults, which fails when the form is written over the faulting operation.
     """).
 }

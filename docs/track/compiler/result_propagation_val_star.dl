@@ -1,0 +1,19 @@
+item(id: :result_propagation_val_star, title: "Implement `val*`, the declaration in `let` that passes an `Err` on", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Design 4 spells result propagation `val* p = e`, a declaration inside `let ... in ... end` (your 17 December 2026 \"Use ocaml's let* or similar\"). Confirm the spelling, or name another; the alternatives weighed are in design 4's last group of Alternatives considered.").
+  body(text: """
+    Owner decision of 17 December 2026 (design 4 "Failure model", "Passing an error on";
+    design 20 "Decisions recorded", failure model). Work: the lexer's `val*` token (`val`
+    directly before `*`); the parser's placement (only among a `let`'s declarations; refused
+    at the top level, in a structure, in either part of a `local`, with `and` and with `rec`,
+    each diagnostic naming the replacement); typing of the declaration as written (error type
+    one through the chain, diagnostics naming `Result.mapErr` for differing error types,
+    `Result.fromOption` for an option, `case` otherwise) and elaboration into the `case` it
+    means, with the initial `result`'s constructors whatever the program binds; the Basis
+    function `Result.fromOption : 'e -> 'a option -> ('a, 'e) result` (basis/result.sml),
+    which the rule of design 4 needs to bring an option into a chain. The evaluator and
+    lowering gain nothing: they meet the `case`. Tests are design 4's list for `val*`, each
+    with its seeded failure, including the allocation-counting test on a `@noalloc` chain over
+    flat results, the tail-position loop and the evaluator/compiled differential.
+    """).
+}

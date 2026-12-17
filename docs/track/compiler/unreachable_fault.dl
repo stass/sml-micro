@@ -1,0 +1,18 @@
+item(id: :unreachable_fault, title: "Add the `Unreachable` fault and `General.unreachable`", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Owner decision of 17 December 2026 (design 4 "Failure model", fault table and "The
+    deliberate fault"; design 20 "Decisions recorded", failure model). spec/isa lags the design:
+    its `fault` relation gains `fault(name: :unreachable, number: 10)` after `:quota`, FAULT's
+    `high` becomes 10 (fault_range_not_the_faults checks it), and spec/isa/cases/faults.dl and
+    any case that counts the faults are updated with a case showing the new number; the
+    generated C and OCaml fault tables follow from the spec, and the runtime's fault naming and
+    reporting take the new member through them. Compiler: a primitive that faults with
+    `Unreachable` (beside `Primitive.boundsFault`), typed `unit -> 'a`, which build-time
+    evaluation admits and stops the build with; `General.unreachable` bound to it in
+    basis/general.sml; lowering through FAULT at the use, so the report's PC maps to the use's
+    line; the `raise` refusal's diagnostic (compiler/lib/syntax/parse.ml, refused_text) names
+    `General.unreachable` for an impossible branch. Tests are design 4's list for the
+    deliberate fault, each with its seeded failure.
+    """).
+}
