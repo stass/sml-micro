@@ -7,4 +7,5 @@ item(id: :effect_annotations_unchecked, title: "Effect annotations are accepted 
     fails when the refusal is removed; parsing stays. Found by drift review 2
     (records:reviews/2026-12-17-opus-drift-review-2.md).
     """).
+  closed(as: :done, note: "Typing refuses an effect annotation: Type_error.Unsupported (Effect_annotation a), `typing does not support the annotation `@noheap`, which is checked from M6.10 on`, at the annotation (Infer, Fun case); test_typing error cases cover each of the three, and fail if the refusal is removed. Parsing and the lexical rule stay. M6.10 replaces the refusal with the check; Typed_tree.Fun.annotations is the seam it uses.").
 }

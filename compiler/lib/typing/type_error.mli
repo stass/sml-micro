@@ -28,6 +28,9 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
+  | Effect_annotation of Annotation.t
+      (** checked from M6.10 on, when effect summaries exist; accepted
+          unchecked it would promise what the build does not keep *)
 
 (** The names of SML's REAL that design 4 refuses in a float structure:
     [compare] and [sign] fail only on a NaN, where [compareReal] cannot

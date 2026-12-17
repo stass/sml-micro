@@ -1046,6 +1046,8 @@ and infer_dec cx env (dec : Ast.dec) :
   | Val { tyvars = []; recursive = true; bindings } ->
       let functions = List.map val_rec_function bindings in
       infer_group cx env span ~annotations:[] functions
+  | Fun { annotations = { desc; span } :: _; tyvars = []; _ } ->
+      unsupported span (Effect_annotation desc)
   | Fun { annotations; tyvars = []; functions } ->
       let functions =
         List.map

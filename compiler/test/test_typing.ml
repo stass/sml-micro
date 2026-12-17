@@ -652,6 +652,19 @@ let error_cases =
     ( "val assign = op :=",
       "test.sml:1:14: `:=` names the Basis function `General.assign`, \
        which the Basis does not provide" );
+    (* Effect annotations parse but are not checked before M6.10. *)
+    ( "@noheap fun f x = x",
+      "test.sml:1:1: typing does not support the annotation `@noheap`, \
+       which is checked from M6.10 on" );
+    ( "val y = 1\n@noalloc fun f x = x",
+      "test.sml:2:1: typing does not support the annotation `@noalloc`, \
+       which is checked from M6.10 on" );
+    ( "val y = let @nosuspend fun f x = x in f end",
+      "test.sml:1:13: typing does not support the annotation \
+       `@nosuspend`, which is checked from M6.10 on" );
+    ( "@noheap @nosuspend fun f x = x",
+      "test.sml:1:1: typing does not support the annotation `@noheap`, \
+       which is checked from M6.10 on" );
     ( "fun 'a f x = x",
       "test.sml:1:1: typing does not support explicit type variables \
        after `val` or `fun`" ) ]

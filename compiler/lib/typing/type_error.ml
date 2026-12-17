@@ -23,6 +23,7 @@ type role =
 type unsupported =
   | Type_variables_in_annotations
   | Explicit_type_variables
+  | Effect_annotation of Annotation.t
 
 type float_name = Float_compare | Float_sign | Float_from_large
 
@@ -102,6 +103,10 @@ let role_text = function
 let unsupported_text = function
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
+  | Effect_annotation annotation ->
+      Printf.sprintf
+        "the annotation `%s`, which is checked from M6.10 on"
+        (Annotation.spelling annotation)
 
 let bound_text : Types.bound -> string = function
   | Too_deep ->
