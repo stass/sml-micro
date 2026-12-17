@@ -1,0 +1,37 @@
+item(id: :nullable_one_nullary_datatypes, title: "Layout: a datatype with one nullary constructor and one other is a nullable reference (list, trees), not only option", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :design).
+  body(text: """
+    Problem: lists and Leaf | Node trees are SML's main data, and every match on them resolves
+    an image object (range test, start-map bit, header, shape table) and loads a shape tag
+    where a null test would do. An option-shaped user datatype (Empty | Node of ...) takes two
+    slots, a tag and a reference.
+    What we do: only `option` is laid out as a nullable reference (design 6:47 step 5, "Only
+    option is treated this way"); a recursive datatype is boxed and its nullary constructors are
+    singleton image objects (design 6:48 step 6; spec/layout/README.md:97 "nil is a reference to
+    an image object"); a list match reads the shape tag (design 8:179, family 30-3F). The
+    spec/layout README finding 4 (:182-185) records this as intended and states no reason.
+    It costs a Core IR option marker (core_ir_option_marker) and a step-1 exemption.
+    What others do: MLton one pointer constructor plus small immediates, an untagged object
+    (`TyconRep.SmallAndBox`, `SmallAndObjptr`, mlton/backend/packed-representation.fun:1718-1736,
+    chosen from :1873; ConRep.Tag beside object pointers, :1350-1358, 1991); OCaml constant
+    constructors are immediates, `Val_emptylist` and `Val_none` are `Val_int(0)`, tested by
+    Is_block (runtime/caml/mlvalues.h:74, 474, 479); BEAM NIL is an immediate (erl_term.h:285);
+    SML/NJ tagged-int constants, a single record constructor untagged. Three implementations
+    and two audits (compiler finding 2, runtime finding 2) agree and we differ without a stated
+    reason; decided work under the owner's rule of 17 December 2026.
+    Recommendation: a structural rule: exactly one nullary constructor and one other
+    constructor makes a nullable reference (the payload itself if it is one non-nullable
+    reference, else an untagged object); null is the nullary constructor. Covers option, list,
+    trees. Deletes the option marker and the step-1 exemption. Work: a spec/layout revision with
+    a case showing the difference (list and a Leaf | Node tree) and a revised finding 4,
+    layout.ml, design 6 steps 5-6 and design 16 "List and tree churn" (line 65); do it before
+    M5. Optionally small process-block offsets as immediates for several nullary constructors.
+    To check first (medium confidence): the codec, the sendable check, the constant section, and
+    the null case in the tag load. Design 8 and the spec revision align once, at the end of the
+    design revision.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d finding 2;
+    records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d finding 2. Supersedes the reason
+    for core_ir_option_marker.
+    """).
+}

@@ -1,0 +1,21 @@
+item(id: :match_resolves_once, title: "A match resolves its object once and reads the tag without the shape table", severity: :medium) {
+  tag(name: :hypothesis).
+  body(text: """
+    Problem: matching `x :: r` takes three dispatches and three object resolutions, and the tag
+    is found through the shape table.
+    What we do: each field, tag and length load re-resolves the object (design 6:351; resolver
+    table design 6:163-171); a boxed datatype's tag lives in the shape, not the header (design
+    6:49, 92).
+    What others do: OCaml SWITCH reads the tag from the header (interp.c:915; Tag_hd
+    mlvalues.h:159) and GETFIELD0..3; BEAM get_list loads head and tail at once (emu/ops.tab:204)
+    and fuses is_tagged_tuple with select_tuple_arity (ops.tab:196); MLton branches on the
+    header's type index (gc/object.h:61-63).
+    Recommendation: a destructuring load that resolves once under the named shape and writes n
+    consecutive fields; make the tag derivable without the table (consecutive shape IDs per
+    datatype in tag order, or a branch on shape ID). One or two instructions with fixtures and
+    decoder check, in spec/isa first. Interacts with nullable_one_nullary_datatypes (a list
+    match then needs no tag at all) and with the opcode space reserved by two_address_mov_share.
+    Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 3.
+    """).
+  idea(name: :destructuring_load_pays, claim: "A destructuring load that resolves the object once saves a measurable share of dispatches and resolutions in the matches of the M4 and M5 corpora; counting resolutions and dispatches per match, with the list and tree matches separate, settles it", verdict: :untested, evidence: "").
+}

@@ -1,0 +1,17 @@
+item(id: :late_reply_after_timeout, title: "A reply that arrives after its request timed out lands in the mailbox", severity: :low) {
+  tag(name: :question).
+  asks(question: "Late replies after a receiveBy timeout: (a) document the Basis pattern (request ids by convention, the program drops a stale reply) for 0.1, or (b) a one-shot cancelable reply registration like BEAM's alias, after which a send returns Closed and writes nothing? Recommended: (a) for 0.1, revisit with links.").
+  body(text: """
+    Problem: request identifiers are by convention (design 12:18); when receiveBy gives up, the
+    late reply still arrives, uses ring capacity, may make a later send fail with Full, and the
+    program must recognize and drop it.
+    What we do: nothing beyond the convention.
+    What others do: OTP 24+ gen:call monitors with `{alias, demonitor}` so late replies are
+    dropped (lib/stdlib/src/gen.erl:250-263). Lightly challenges "request identifiers by
+    convention".
+    Options: (a) document the Basis pattern; costs nothing. (b) a one-shot reply registration
+    the receiver cancels; a send after cancel returns Closed and writes nothing; new mechanism,
+    needs a design and a spec. Recommended: (a) for 0.1, revisit when links arrive.
+    Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 8.
+    """).
+}

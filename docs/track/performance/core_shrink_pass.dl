@@ -1,0 +1,16 @@
+item(id: :core_shrink_pass, title: "One linear shrink pass over core IR before separate optimizations", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Problem: design 8:9 lists separate step-3 passes and none is built beyond match
+    compilation. Nothing plans known-case, inline-once, constant folding of matches or
+    jump-chain removal, yet design 5:74 inlines Option and Result combinators whose bodies match
+    on what the caller just built; each such match is a decision tree on a known constructor.
+    What others do: MLton's shrinker (mlton/ssa/shrink.fun; known case :854-905) runs after every
+    SSA pass (simplify.fun); OCaml simplif.ml.
+    Recommendation: a shrinker in MLton's shape as the first optimization, with an off switch
+    and counting tests (the project rule for optimizations); the differential suite runs it off
+    and on. Medium cost; medium confidence.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 5.
+    """).
+  idea(name: :shrink_removes_known_matches, claim: "A shrink pass over core IR (known case, inline once, dead code) cuts instruction counts over the M4 and M5 corpora, mostly in inlined Option and Result combinators; corpus instruction counts with and without the pass settle it", verdict: :untested, evidence: "").
+}

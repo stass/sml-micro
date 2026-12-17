@@ -1,0 +1,16 @@
+item(id: :monitor_end_reason, title: "A monitor message does not say how the process ended", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :design).
+  body(text: """
+    Problem: a supervisor that gets a monitor message cannot tell a normal return from a fault,
+    which fault, an app halt, or a process that had already ended when the monitor was set.
+    What we do: the registration message is encoded once and carries origin and missed
+    (design 12:47); no end reason.
+    What others do: BEAM `{'DOWN', Ref, process, From, Reason}` (erl_proc_sig_queue.c:1648-1649),
+    and `noproc` for a process already gone.
+    Recommendation: deliver an end kind (returned, fault kind, halted, already ended) beside
+    origin and missed in the receiveFrom forms, one word; spec/mailbox and design 12 change
+    first (spec first, with a case showing the difference).
+    Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 7.
+    """).
+}

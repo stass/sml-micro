@@ -1,19 +1,29 @@
-item(id: :while_contification, title: "A while loop function is not yet built as blocks of its caller", severity: :medium) {
-  closed(as: :done, note: "Ssa_build contifies every loop function: Core_ir.func carries a loop mark that only Lower.lower_while sets, Core_check refuses a loop function without exactly one call site outside itself (Loop_called_once), and the loop is built as blocks of the function holding that call, with a continuation block where the while is not in tail position. Tests: test_ssa (a while over 13 words, nested, continuing, in tail) and test_core (two outside calls, none).").
+item(id: :while_contification, title: "A local function with one continuation is built as blocks of its caller (while done)", severity: :medium) {
   body(text: """
-    Design 8 ("Lowering", "SSA and slots") never refuses a `while` for the variables it uses:
-    step 4 builds its loop function as blocks of the function it stands in, the `while` a jump
-    to its entry block, its self tail calls jumps there, its return a jump to the continuation,
-    and the checker refuses a loop function with another call site. Ssa_build does not do this
-    yet: a loop function is still a function of its own, called once by its `while`. Lowering
-    already exempts a loop function from the 12-word check of a call (Lower.check_call_words
-    runs only for source functions), so a `while` over 12 words of variables lowers and builds
-    in SSA, and slot assignment, which keeps the limits as an invariant, would stop on it as a
-    compiler error. It needs a way for
-    step 4 to know a loop function (a mark on the core function, or the derived fact "one call
-    site outside itself, otherwise only self tail calls"), the checker invariant, and the
-    continuation block where the `while` is not in tail position.
+    Done for `while`: Ssa_build contifies every loop function: Core_ir.func carries a loop mark
+    that only Lower.lower_while sets, Core_check refuses a loop function without exactly one
+    call site outside itself (Loop_called_once), and the loop is built as blocks of the function
+    holding that call, with a continuation block where the while is not in tail position. Tests:
+    test_ssa (a while over 13 words, nested, continuing, in tail) and test_core (two outside
+    calls, none). Open: the generalization below.
+
+    Generalize to every local function with one continuation (audit finding, 17 December 2026).
+    A nested `fun loop` is a real CALL with a frame (3 + B fuel); its captured variables become
+    parameters counted against the 12-word call limit and refused when over (design 5:74,
+    design 8:76, lower.ml:331 `check_call_words`), while the same loop as `while` is never
+    refused. SML loops are local recursive helpers, so this is the common case. MLton contifies
+    any function whose calls all return to one continuation (Fluet-Weeks dominator analysis,
+    mlton/ssa/contify.fun:8-11; run three times, simplify.fun:54, :90, :95); OCaml turns local
+    functions fully applied in one tail scope into static handlers (lambda/simplif.ml:796-818).
+    Recommendation: derive "one non-tail call site plus its own tail calls, or only tail-called
+    within one function" on core IR or SSA; build such a function in place; exempt it from the
+    call-word check; delete the loop mark and Loop_called_once; revise design 8 and narrow
+    design 5's 12-word refusal for these functions (narrowing a refusal is a scope fork: the
+    owner's rule of 17 December 2026 decides it, mainstream agreeing). Medium cost; high
+    confidence on the gap, medium on the exact rule. Record:
+    records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 1.
     """).
   idea(name: :contify_while, claim: "Building a while loop function as blocks of its caller makes no call and no per-iteration move; settled by a counting test where a while over 13 words of variables compiles with no CALL and no move inside the loop",
        verdict: :implemented, evidence: "compiler/test/test_ssa.ml while_in_place: a while over six i64 and one int (13 words) compiles to an SSA program of main and f only, f with no call instruction and no tail call, one loop entry block of 7 parameters entered by one jump and whose back edge passes exactly those parameters, so the SSA form asks for no move per iteration; that no slot move follows rests on slot assignment adding a move only where a value must be in two places (design 8). Fails on the unfixed build (a function while of its own). Seeded faults: dropping the continuation edge fails three while tests (Ssa_check exact leaves), keeping the call fails all four; dropping the inside-loop guard makes the test of a loop called inside itself run away (killed at 4.5 GB after 3 min). Per-iteration moves when a caller variable is live after the loop: tracker loop_parameter_copies.").
+  idea(name: :contify_local_functions, claim: "Building every local function with one continuation as blocks of its caller removes the CALL, the frame and the 12-word refusal for nested loop functions; settled by a counting test where a nested `fun loop` over 13 words of captured variables compiles with no CALL and is not refused, and by the corpus count of CALL steps removed", verdict: :untested, evidence: "").
 }

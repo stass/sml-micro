@@ -1,0 +1,15 @@
+item(id: :list_total_nth, title: "Basis: List.nth has no total form; take and drop need a length guard", severity: :low) {
+  body(text: """
+    Problem: design 4 asks for total forms on input paths, and List.nth, take and drop fault
+    Bounds past the end; a program that must not fault first counts the list, an extra pass.
+    What we do: basis/list.sml:111-146 (nth, take, drop fault Bounds); design 4:99 names the
+    length guard, design 4:101 asks for total forms.
+    What others do: OCaml `List.nth_opt` (stdlib/list.ml:45), take and drop clamp (:292-307); Base
+    `List.nth` returns an option (src/list.mli:58), take and drop clamp, take returns the list
+    when n >= length (:435-442).
+    Recommendation: one total nth twin returning an option, named by the design's idiom for total
+    twins; design 4 names the length guard for take and drop (or clamping forms).
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 5. Related:
+    basis_list_allocation_counting (take's transient copy before faulting).
+    """).
+}

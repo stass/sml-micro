@@ -1,0 +1,18 @@
+item(id: :word_bit_counting, title: "Bit counting on words: popCount, count leading zeros, count trailing zeros", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Problem: free-slot and IRQ bitmaps, priority masks and log2 sizing need the population count
+    and the position of the highest or lowest set bit. In SM they are a fuel-charged loop of up
+    to 64 iterations; the Cortex-M profile has a single-cycle CLZ.
+    What we do: nothing; popcount, clz and ctz appear nowhere in docs/design or spec/isa.
+    What others do: SML/NJ `Word.popCount` (base/system/Basis/Implementation/word.sig:70); Base
+    popcount, clz, ctz, ceil_pow2, floor_log2, is_pow2 (src/int_intf.ml:208, 304-331).
+    Recommendation: a design decision, settled by consulting (Opus-max and Astra) and recorded in
+    design 4 and design 9: instructions in spec/isa (one fuel step each, an instruction family
+    with the spec facts, verifier rules, fixtures and decoder check the project requires), or
+    Basis code over existing instructions (a loop, a table, or a binary-search sequence).
+    Unsigned structures first (U8 to U64 and Word). Counting the fuel of the Basis form against
+    one instruction settles it.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 7.
+    """).
+}

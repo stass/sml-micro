@@ -6,6 +6,8 @@ item(id: :core_ir_option_marker, title: "Core IR: a datatype declaration says wh
     get. Core_ir.datatype_declaration (compiler/lib/core/core_ir.mli) carries a name for
     listings and the payloads only. The marker matters once reference leaves exist (M5); it
     joins the declaration then, set by monomorphization from the Basis datatype's identity, and
-    layout reads it.
+    layout reads it. nullable_one_nullary_datatypes would lay out every datatype of one
+    nullary and one other constructor as a nullable reference, which deletes this marker and
+    the step-1 exemption; decide that item before M5 builds the marker.
     """).
 }

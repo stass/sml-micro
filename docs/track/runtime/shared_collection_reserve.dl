@@ -1,0 +1,24 @@
+item(id: :shared_collection_reserve, title: "Every process keeps a second heap space it rarely uses", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Problem: a Cheney pair per process means 8 processes of heap H reserve 16H; one shared spare
+    would need about 9H. On the target, RAM is the scarce resource.
+    What we do: design 6:241 (Cheney pair per process; design 16:9 "Two spaces of 4,096 bytes");
+    the only alternative named is "a nonmoving allocator (later)" (design 6:261).
+    What others do: BEAM allocates the new space only during a collection and frees the old,
+    resizing after (erl_gc.c:1520-1566; adjust_after_fullsweep 2074-2104); MLton copies only
+    when a second heap fits, else Jonkers mark-compact (gc/garbage-collection.c:26-35;
+    mark-compact.c:11, 394).
+    Recommendation: a design consultation (Opus-max and Astra, one self-contained brief) before
+    any decision. Candidate: a per-app (or per-class) shared collection reserve: copy into a
+    spare, the old space becomes the spare; a process that must collect while every spare is
+    busy waits, bounded by another collection in the same app and paid from that app's fuel.
+    That adds a wait state to the process model and conflicts with "a process block is
+    physically contiguous in 0.1" (design 6:76), and what one app's collection can make
+    another wait for must stay bounded and declared (isolation rule). Fallback: sliding
+    mark-compact for tight classes (bounded steps, no write barrier because the process does
+    not run while collected).
+    Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 1. Related:
+    collection_overhead_visibility.
+    """).
+}

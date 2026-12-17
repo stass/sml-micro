@@ -1,0 +1,28 @@
+item(id: :integer_bit_reinterpretation, title: "Integers: same-width signed and unsigned reinterpretation, and U*.fromInt on a negative", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "U*.fromInt on a negative: (a) keep it checked (faults Overflow, like Base's of_int_exn) and add same-width fromBits and toBits reinterpretations (I16.fromBits : u16 -> i16, I16.toBits : i16 -> u16, likewise I8, Int, I64) plus a user-impact sentence in design 4 at the fromInt rule; or (b) make U*.fromInt wrap, as SML's Word.fromInt, MLton and OCaml do? Recommended: (a).").
+  body(text: """
+    Problem: a negative signed value's bit pattern cannot be put into an unsigned type of the
+    same width without arithmetic through i64, and reading a u16 register as i16 takes three
+    conversions. Signed ADC and IMU values arriving as u16, CRC, hash and mask inputs, and
+    `Word.fromInt ~1` masks in ported SML all hit it; ported SML faults at run time where it
+    expected a wrap ("familiar only where true").
+    What we do: unsigned `fromInt` faults Overflow on a negative (basis/integer.sml:154, 182,
+    210, 238; design 4:130); `truncate` only from the same-signedness 64-bit type
+    (compiler/lib/typing/primitive.ml:196-209, `Keep_low_bits` only when from = large into).
+    Design 4:130 has a user-impact note for `fromLarge`, not for `fromInt`.
+    What others do: MLton `Word.fromInt = W.sextdFromInt`, `toIntX`
+    (basis-library/integer/word.sml:55-56; word.sig:13-22 `toLargeX`, `toLargeIntX`,
+    `fromLargeInt`); SML/NJ the same (Basis spec); OCaml `Int32.of_int` wraps
+    (stdlib/int32.mli:127-130); Base keeps both: `of_int_exn` faults, `of_int_trunc` and
+    `of_int64_trunc` wrap (src/int32.mli:37-40), beside the option `of_int` (:24).
+    Options: (a) keeps the checked `fromInt` (it already has Base's shape) and adds the
+    reinterpretations, at most one extension instruction; no bits are dropped, so the naming
+    rule for conversions is not in conflict. (b) matches SML, MLton and OCaml but drops the
+    check that catches a negative reaching an unsigned type by mistake. Recommended: (a). Waits
+    on the owner's answer; the rest of the Basis does not depend on it.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 1. Related:
+    integer_truncate_reading, basis_integer_structures_repeat.
+    """).
+}

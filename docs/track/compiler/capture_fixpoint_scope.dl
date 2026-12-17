@@ -1,0 +1,14 @@
+item(id: :capture_fixpoint_scope, title: "Lower.settle_captures maps every function each round", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Problem: capture computation is quadratic in functions times chain length; low impact now.
+    What we do: `settle_captures` (compiler/lib/lower/lower.ml:240-246) maps every function each
+    round until no capture grows.
+    What others do: MLton computes free variables in one pass over recursive groups
+    (mlton/closure-convert/lambda-free.fun).
+    Recommendation: run the fixpoint per top-level function, or over strongly connected
+    components in reverse topological order. Small; high confidence.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 9. Related:
+    capture_words_before_layout.
+    """).
+}

@@ -16,5 +16,17 @@ item(id: :switch_jump_table, title: "A switch over a table of jumps for dense ma
     recommends deferring it until a consumer is measured. A decision tree of depth d over tags
     costs about 3d steps (a constant, a comparison, a branch at each level), so a match of 8
     constructors costs about 9 steps where the switch costs 2.
+
+    Sparse switches (audit finding, 17 December 2026). Scalar switches that are not dense are a
+    linear chain of compares (design 8:178-179; compiler/lib/emit/emit.ml:453
+    `compare_switch`), so fuel grows linearly with the number of cases (opcode and
+    character-class matches). OCaml builds binary test trees plus jump tables
+    (lambda/switch.ml:150-209, :495); SML/NJ uses binary search
+    (base/compiler/CPS/convert/switch.sml:209); MLton uses jump tables
+    (mlton/codegen/amd64-codegen/amd64-generate-transfers.fun:1660). Recommendation: binary
+    search over the sorted keys above about 4 cases, settled as one switch-strategy item with
+    the jump table by measuring both on the corpus. Small; high confidence. Record:
+    records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 3.
     """).
+  idea(name: :binary_search_beats_chain, claim: "Above about 4 cases a binary search over the sorted keys takes fewer steps and fuel than the linear compare chain on the sparse scalar matches of the M4 and M5 corpora; counting the steps of each such match compiled both ways settles it", verdict: :untested, evidence: "").
 }

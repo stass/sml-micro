@@ -1,0 +1,18 @@
+item(id: :function_merging_home, title: "Merging equal functions is promised by design and built nowhere", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Problem: design 6:33 and design 8:57 ("merging equal code is the work of step 4") promise
+    that equal monomorphic instances share code, but no pass in step 4's list (design 8:10), no
+    plan item, no tracker item and no code does it. Monomorphization code growth is the main
+    flash risk and the 4,096 specialization cap does not bound size. Equal instances also need
+    shared boxed shapes (nullable_one_nullary_datatypes).
+    What we do: whole-program monomorphization keyed by leaves (merges more than MLton's keying
+    by type); nothing after it merges.
+    What others do: monomorphizing native toolchains rely on identical-code folding (general
+    practice, not from the pinned sources).
+    Recommendation: decide where merging lives, in design 8 step 4 or drop the two sentences;
+    settle by measuring duplicate function bytes in the size report over the M4 and M5 corpora.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 4.
+    """).
+  idea(name: :duplicate_function_bytes, claim: "Equal instances after monomorphization hold a share of code bytes that merging would remove and the specialization cap does not bound; the size report's duplicate function bytes over the M4 and M5 corpora settle it", verdict: :untested, evidence: "").
+}

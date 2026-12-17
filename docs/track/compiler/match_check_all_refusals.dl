@@ -1,0 +1,15 @@
+item(id: :match_check_all_refusals, title: "Match check reports every refusal of a program, not the first", severity: :low) {
+  body(text: """
+    Problem: a program with several non-exhaustive or redundant matches shows one diagnostic per
+    build; because both are errors here, fixing them takes one build each.
+    What we do: one diagnostic per build (compiler/lib/driver/driver.ml:47-113); Match_check stops at
+    the first refusal (match_check.ml:4-5, :694-698); infer.ml:5-7 stops at the first type error.
+    What others do: SML/NJ reports each match's problems and continues
+    (FLINT/trans/matchcomp.sml:1180-1206); MLton reports all type errors; OCaml stops at the
+    first type error but reports every match warning (typing/parmatch.ml).
+    Recommendation: Match_check collects every refusal; keep stopping at the first type error.
+    Small; high confidence.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 6. Related:
+    match_check_rule_count.
+    """).
+}

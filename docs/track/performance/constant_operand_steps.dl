@@ -1,4 +1,4 @@
-item(id: :constant_operand_steps, title: "Constant operands cost a load step each use: immediate forms or loop hoisting may pay", severity: :low) {
+item(id: :constant_operand_steps, title: "Constant operands cost a load step each use: immediate forms or loop hoisting may pay", severity: :medium) {
   body(text: """
     With per-use constant loads (tracker slots_scratch_words), a non-commutative constant second
     operand (x - 1, x < k) costs one LI step, one dispatch, one code unit and one scratch word each
@@ -13,6 +13,13 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     opcode and the share that run more than once per activation; fuel is charged per step, so the
     count is the fuel saved; cycles need the bench harness (call_benchmark) and the E8. Same corpus
     walk as two_address_mov_share.
+
+    Audit of 17 December 2026 (records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d,
+    finding 4): OCaml and BEAM both have immediate and fused forms (OCaml OFFSETINT and
+    BEQ..BULTINT, interp.c:1162-1180; BEAM i_increment and the specialized immediate tests,
+    emu/ops.tab:488-518, 1565-1574). Raised to medium because the encoding freezes at 0.1:
+    reserve opcode space for add-immediate, compare-immediate-branch and three-operand forms
+    before the freeze, and run the corpus counts now.
     """).
   needs(on: :slots_scratch_words).
   idea(name: :immediate_forms_pay, claim: "Immediate forms of SUB and the comparisons remove enough dynamic LI steps over the M4 corpus to justify a new opcode range; settled by the dynamic LI count by opcode", verdict: :untested, evidence: "").

@@ -1,0 +1,17 @@
+item(id: :basis_list_pair, title: "Basis: no ListPair structure", severity: :medium) {
+  body(text: """
+    Problem: pairing two lists (zip, unzip, map2, fold over two lists) is common in input
+    handling and a program that needs it writes a recursive helper with its own stack depth.
+    What we do: no ListPair in basis/.
+    What others do: MLton and SML/NJ ship the Basis-required ListPair (MLton
+    basis-library/list/list-pair.sml; SML/NJ base/system/Basis/Implementation/list-pair.sml);
+    OCaml combine, split, map2, iter2, fold_left2 (stdlib/list.ml:130-184, 345-354); Base zip with
+    `Or_unequal_lengths`, unzip, map2 (src/list.mli:211-252).
+    Recommendation: a ListPair structure with SML's meanings, constant stack, about 60 lines. The
+    Eq forms (zipEq, mapEq, ...) fault Bounds where SML raises UnequalLengths, or are refused
+    with a diagnostic naming the total form; design 4 says which. A new structure is a Basis
+    scope addition, stated in design 4. Decided work under the owner's rule of 17 December 2026.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 6. Related:
+    basis_list_stack_depth.
+    """).
+}

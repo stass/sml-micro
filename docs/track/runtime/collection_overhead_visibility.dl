@@ -1,0 +1,20 @@
+item(id: :collection_overhead_visibility, title: "A process thrashing its fixed heap shows no sign", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Problem: with fixed heaps a nearly full process collects at almost every RESERVE (and a
+    receive reserves for the largest message first, design 12:37), so an app loses its fuel to
+    collection with no fault, counter, event or limit anywhere. The only outcome is HeapLimit
+    (design 6:247); design 16:29 shows the sensitivity.
+    What we do: no per-process collection counter; heap_pressure_event is low and untested.
+    What others do: they resize by survival, so thrashing is rare, and they count it: BEAM grows
+    above 75% live after a full collection (erl_gc.c:2090-2092); MLton sizeofHeapDesired
+    (gc/heap.c:35-40); OCaml space_overhead.
+    Recommendation: per-process counters (collections, words copied, highest survival) in
+    health, trace (designs 14 and 17) and the planning report; consider a JVM-style
+    collection-overhead HeapLimit (k collections in a row each leaving less than a stated
+    fraction free). The counters are decided work; the limit is a design decision, so the
+    design change goes first.
+    Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 5. Related:
+    heap_pressure_event (the program-visible event before HeapLimit), survivor_recopy_share.
+    """).
+}

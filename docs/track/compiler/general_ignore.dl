@@ -1,0 +1,15 @@
+item(id: :general_ignore, title: "Basis: ignore is missing from General and the top level", severity: :low) {
+  body(text: """
+    Problem: a program that runs a call for its effect and wants to drop the result has no name for
+    that. Sequencing does not require unit (compiler/lib/typing/infer.ml:857-859), so `ignore` is
+    the only portable way to say "the result is dropped on purpose".
+    What we do: basis/general.sml has compose and first and no ignore; the top-level bindings match
+    SML's initial basis except this one.
+    What others do: SML General.ignore and the top-level `ignore`; OCaml Stdlib.ignore; Base
+    `ignore`. All agree; no stated reason for the gap, so the owner's rule of 17 December 2026
+    applies.
+    Recommendation: `fun ignore _ = ()` in General and at the top level.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 8 (sources pinned in
+    records:reviews/2026-12-17-audit-sources.md@153ee9d). Related: project/discarded_result_warning.
+    """).
+}

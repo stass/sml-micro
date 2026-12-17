@@ -1,0 +1,17 @@
+item(id: :result_basics_and_fold, title: "Basis: Result predicates and conversions, and a fold that stops at the first Err", severity: :medium) {
+  body(text: """
+    Problem: without exceptions, List.foldl cannot stop early, so a fold that can fail is a hand
+    loop with `val*`; and Result lacks the small functions every program rewrites.
+    What we do: Result has map, mapErr, bind, withDefault, fromOption (basis/result.sml); no
+    early-exit fold.
+    What others do: Base `fold_result` and `fold_until` (src/container_intf.ml:58-96),
+    `Result.combine_errors` (src/result.mli:74); OCaml and Base `is_ok`, `is_error`,
+    `to_option`/`ok`, `iter` (OCaml stdlib/result.mli:64-98; Base result.mli:49-56).
+    Recommendation: `List.foldlResult : ('a * 'b -> ('b, 'e) result) -> 'b -> 'a list ->
+    ('b, 'e) result` (constant stack, stops at the first Err); `Result.isOk`, `Result.toOption`,
+    `Result.app`; a design 4 sentence. Mainstream agrees, so decided work under the owner's rule
+    of 17 December 2026.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 3. Related:
+    result_propagation_val_star, result_basis_datatype.
+    """).
+}

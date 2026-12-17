@@ -1,0 +1,15 @@
+item(id: :float_text_round_trip, title: "Float to text should read back to the same float", severity: :low) {
+  body(text: """
+    Problem: a float printed and parsed again should be the same float; SML's default prints 12
+    significant digits, which is not enough, so logs and wire text lose bits.
+    What we do: the text functions are not designed yet (design 4:171); nothing built.
+    What others do: SML Real.toString is `fmt (GEN NONE)`, 12 significant digits (MLton
+    basis-library/real/real.sml:630, 659); Base Float.to_string picks the shortest of %.15g,
+    %.16g, %.17g that reads back (src/float.ml:137-173).
+    Recommendation: when the text functions are designed, round-trip by default (shortest of
+    the three that reads back), with an explicit digit-count form for SML's behavior; design 4
+    states the choice. Later work, waits for the String and text design.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 10. Related:
+    float_literal_structured_decimal.
+    """).
+}

@@ -1,0 +1,21 @@
+item(id: :top_level_generalization, title: "Typing: does the value restriction protect anything at top level here", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Problem: SML's value restriction refuses `val revrev = List.rev o List.rev` and
+    `val e = List.rev []` at top level (a free type variable left, design 4:29). The restriction
+    exists to stop a polymorphic cell being written at two types. Here build-time evaluation
+    refuses refs, arrays, regions and processes (design 8:216) and captured closures have no
+    constant form (design 8:220), so a top-level val cannot create a cell; the evaluator writes
+    a polymorphic value per instance.
+    What we do: the SML '97 value restriction (compiler/lib/typing/infer.ml:688-704, :1197).
+    What others do: OCaml relaxes it (Garrigue's relaxed value restriction); SML/NJ and MLton
+    keep plain SML '97. So mainstream does not agree: this is a language rule, not decided
+    work.
+    Recommendation: first a soundness consultation (Opus-max and Astra, one self-contained
+    brief, read-only), on whether any construct reachable at top level can make a cell
+    (medium confidence on soundness today). Only then, if sound, an owner question with the
+    options (keep SML '97, relax at top level only, relax everywhere). Related:
+    top_level_open_types, mono_polymorphic_local_value.
+    Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 7.
+    """).
+}

@@ -7,6 +7,12 @@ item(id: :one_pattern_matrix, title: "Match check and match compilation are two 
     limit after the evaluator ran it. A decision tree built once on the typed tree would answer
     both (missing leaf = non-exhaustive, unreached rule = redundant). Would revise design 8's
     "decides nothing about coverage"; high cost. Idea only.
+    Evidence from the audit of 17 December 2026
+    (records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 8; not a consensus):
+    SML/NJ derives coverage from compilation (FLINT/trans/matchcomp.sml:1180-1186); MLton
+    records examples at the leaves of the match compiler
+    (mlton/match-compile/match-compile.fun:722-760); OCaml keeps usefulness
+    (typing/parmatch.ml) and compilation separate, as we do.
     """).
   tag(name: :simplify).
   idea(name: :decision_tree_checks_coverage, claim: "A decision tree built on the typed tree reports the same non-exhaustive and redundant witnesses as Match_check over the match-check test corpus", verdict: :untested, evidence: "").

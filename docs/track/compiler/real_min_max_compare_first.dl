@@ -1,0 +1,14 @@
+item(id: :real_min_max_compare_first, title: "Basis: Real.min and max compare first and test NaN only when both comparisons fail", severity: :low) {
+  body(text: """
+    Problem: the common case (neither argument NaN) pays three comparisons where one or two
+    decide it.
+    What we do: Real.min and max test NaN before comparing (basis/real.sml:54-57, 93-96).
+    What others do: MLton compares first and tests NaN only when both comparisons fail
+    (basis-library/real/real.sml:184-194); same results except which NaN comes back when both
+    are NaN. Equal zeros return the first argument in MLton and here (SML); OCaml Float.min
+    orders -0 below +0 (stdlib/float.ml:152-160), which we do not copy.
+    Recommendation: reorder as MLton; a test pins the both-NaN and the equal-zeros results.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 9.
+    """).
+  tag(name: :simplify).
+}

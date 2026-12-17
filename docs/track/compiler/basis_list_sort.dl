@@ -1,0 +1,16 @@
+item(id: :basis_list_sort, title: "Basis: no list sort", severity: :medium) {
+  body(text: """
+    Problem: median filters, top-k and ordered output need a sort; hand-rolled sorts tend to be
+    quadratic or to use a stack frame per element.
+    What we do: nothing in basis/list.sml.
+    What others do: OCaml `List.stable_sort`, a length-directed merge sort with tail-recursive
+    merges and log n depth (stdlib/list.ml:368-433); Base `sort` and `stable_sort`
+    (src/list.mli:161-164); SML/NJ `ListMergeSort` in smlnj-lib (the SML Basis has none).
+    Recommendation: `List.sort` and a stable form: a stable bottom-up merge sort in constant
+    stack, about n log n transient cells, about 40 lines, the comparison a function returning
+    `order`; design 4 states the cell cost. Later an in-place Array sort. Scope addition to the
+    Basis; decided work under the owner's rule of 17 December 2026.
+    Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 4. Related:
+    basis_list_stack_depth, basis_list_allocation_counting.
+    """).
+}

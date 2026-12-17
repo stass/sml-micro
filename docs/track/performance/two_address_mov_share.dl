@@ -1,4 +1,4 @@
-item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that feed only a branch in compiled code", severity: :low) {
+item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that feed only a branch in compiled code", severity: :medium) {
   idea(name: :three_address_or_fused_compare_pays, claim: "The two-address forms of design 9 cost a measurable share of MOVs, and comparisons that feed only a JNZ are common enough that a three-address form or a fused compare-and-branch saves more steps than its opcodes cost; counting MOVs and compare-into-JNZ pairs in the M4 corpus settles it",
        verdict: :untested, evidence: "").
   body(text: """
@@ -6,5 +6,17 @@ item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that f
     Keep: the two-address forms stay for M4. Design 9 adds a fused instruction only after a
     measured comparison against the unfused form, with the same logical costs, interruption
     states and fault locations.
+
+    Audit of 17 December 2026 (records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d,
+    finding 4): OCaml's bytecode has BEQ, BNEQ, BLTINT .. BULTINT and OFFSETINT
+    (interp.c:1162-1180), PUSHACC1, APPTERM2; BEAM specializes immediate tests at load
+    (i_is_eq_exact_immed, emu/ops.tab:488-518) and has i_increment (ops.tab:1565-1574); both
+    thread code at load (OCaml caml_thread_code, fix_code.c:127), where we run in place (design
+    9). We have no immediate operands, no fused compare-and-branch and no three-operand forms
+    (spec/isa/isa.dl: EQ or LT into a slot, then JNZ; no JZ; only DE-DF free in the integer
+    ranges). A counted loop pays LI, MOV, the compare and JNZ, and dispatch dominates. The
+    encoding freezes at 0.1, so raised to medium: run the corpus counts now that M4 emits
+    code, and reserve opcode space for compare-immediate-branch, add-immediate and
+    three-operand forms before the freeze. Same walk as constant_operand_steps.
     """).
 }
