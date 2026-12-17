@@ -1,37 +1,79 @@
-item(id: :nullable_one_nullary_datatypes, title: "Layout: a datatype with one nullary constructor and one other is a nullable reference (list, trees), not only option", severity: :medium) {
+item(id: :nullable_one_nullary_datatypes, title: "Layout: null is the first nullary constructor of every datatype with one, represented by one reference (option, list, trees); align spec/layout and the compiler", severity: :medium) {
   tag(name: :spec).
-  tag(name: :design).
   body(text: """
-    Problem: lists and Leaf | Node trees are SML's main data, and every match on them resolves
-    an image object (range test, start-map bit, header, shape table) and loads a shape tag
-    where a null test would do. An option-shaped user datatype (Empty | Node of ...) takes two
-    slots, a tag and a reference.
-    What we do: only `option` is laid out as a nullable reference (design 6:47 step 5, "Only
-    option is treated this way"); a recursive datatype is boxed and its nullary constructors are
-    singleton image objects (design 6:48 step 6; spec/layout/README.md:97 "nil is a reference to
-    an image object"); a list match reads the shape tag (design 8:179, family 30-3F). The
-    spec/layout README finding 4 (:182-185) records this as intended and states no reason.
-    It costs a Core IR option marker (core_ir_option_marker) and a step-1 exemption.
-    What others do: MLton one pointer constructor plus small immediates, an untagged object
-    (`TyconRep.SmallAndBox`, `SmallAndObjptr`, mlton/backend/packed-representation.fun:1718-1736,
-    chosen from :1873; ConRep.Tag beside object pointers, :1350-1358, 1991); OCaml constant
-    constructors are immediates, `Val_emptylist` and `Val_none` are `Val_int(0)`, tested by
-    Is_block (runtime/caml/mlvalues.h:74, 474, 479); BEAM NIL is an immediate (erl_term.h:285);
-    SML/NJ tagged-int constants, a single record constructor untagged. Three implementations
-    and two audits (compiler finding 2, runtime finding 2) agree and we differ without a stated
-    reason; decided work under the owner's rule of 17 December 2026.
-    Recommendation: a structural rule: exactly one nullary constructor and one other
-    constructor makes a nullable reference (the payload itself if it is one non-nullable
-    reference, else an untagged object); null is the nullary constructor. Covers option, list,
-    trees. Deletes the option marker and the step-1 exemption. Work: a spec/layout revision with
-    a case showing the difference (list and a Leaf | Node tree) and a revised finding 4,
-    layout.ml, design 6 steps 5-6 and design 16 "List and tree churn" (line 65); do it before
-    M5. Optionally small process-block offsets as immediates for several nullary constructors.
-    To check first (medium confidence): the codec, the sendable check, the constant section, and
-    the null case in the tag load. Design 8 and the spec revision align once, at the end of the
-    design revision.
+    Problem: lists and Leaf | Node trees are SML's main data, and every match on them resolved
+    an image object (range test, start-map bit, header, shape table) to load a shape tag where
+    a null test would do; an option-shaped user datatype (Absent | Present of node) took two
+    slots. MLton, OCaml, SML/NJ and BEAM keep nullary constructors out of the heap and test
+    them without reading an object; we differed without a stated reason, which the owner's rule
+    of 17 December 2026 settles.
+    Design decided (design 6, "Representation of datatypes", steps 1, 5, 6, 7 and the paragraph
+    after them; "Alternatives considered", Representation): wherever a datatype with a nullary
+    constructor is represented by one reference, null is its first one, the null constructor. Step 5: a
+    datatype of exactly two constructors, one nullary and one whose payload is one non-nullable
+    reference, is that reference, nullable (option and every user datatype of its form). Step
+    6: a boxed datatype's first nullary constructor is null, further ones stay image singletons;
+    this covers boxed datatypes with several other constructors, whose tag stays in the shape.
+    Step 1 by a structural exemption, not by name, shape or declaration order: a declaration whose
+    payloads (through tuples, records, abbreviations, abstract types) reach datatypes only
+    through its own type parameters is exempt, decided before specialization; every other
+    datatype that reaches itself (plain reachability) is boxed. An edge out of an exempt instance
+    descends into a proper part of a finite type argument, so no cycle is all exempt and every
+    cycle is broken; option, result, 'a maybe and W of 'a * u32 * u32 are exempt, u32 list and
+    nat = Zero | Succ of nat are boxed; a wrapper naming another datatype ('a tagged = Tagged of
+    'a option * u32) is boxed conservatively on a cycle. Representation does not depend on the
+    order or grouping of declarations. Step 1 boxes a subset of what the option-by-name rule
+    boxed, but later steps can still box: with 'a w = W of 'a * u32 * u32 and t = T of (t w *
+    u32) option, t w is exempt and three slots, the option's payload four, so the option is boxed
+    and SOME (x, n) allocates where the by-name rule kept it flat (Astra round 2's
+    counterexample; it holds under declaration order too). A match tests null first to
+    decide; a boxed constructor's payload is then read by field loads under its shape through
+    the resolver (design 8: inline payloads come from the subject's slots). The tag load, the
+    resolver, the collector and admission are unchanged; the codec encodes null as its
+    constructor (design 12); `option` of a nullable reference (u32 list option) is flat, tag and
+    reference. Null is a datatype's own first nullary constructor; a one-constructor datatype has
+    none and inherits its payload's null through step 4 (Shelf of u32 vector option: Shelf NONE
+    is null), which the single-constructor switch already decides. Design 8:
+    the Core IR option marker is gone; a list or tree match decides with one comparison and no
+    resolution, any other with at most one. MLton's several immediates rejected: a third class
+    of reference word for every reader, where null is a class all already treat.
+    Remaining work, before M5.3:
+    (1) spec/layout revision: step 1 by the exemption (an exempt fact per declaration; `not
+    option` in `recursive` replaced by `not exempt`, with every non-exempt datatype that reaches
+    itself boxed, not one chosen member per strongly connected component; Open finding 1, :223,
+    restated: no cycle is all exempt), step 5 by shape, step 6 with a null constructor and
+    singletons only after it; cases showing the difference (u32 list, a Leaf | Node tree, Eof |
+    Comma | Word, Absent | Present of node declared after node, as 'a maybe and declared together
+    with it, nat, u32 list option, t = A | B of t option with the option flat, 'a tagged boxed on
+    a cycle, the t w counterexample with its option boxed, Shelf of u32 vector option nullable
+    with Shelf NONE null); option_in_cycle (:143-144,
+    Queue of u32 * (queue * u32) option) keeps its flat option; the zero-slot payload, datatype
+    z = Z with Empty of z | Present of u32 vector and the reversed order Present of u32 vector |
+    Empty of z, Empty null in both; finding 4 rewritten (option was not intended to be special;
+    closed by this design change) and finding 5 (a boxed datatype with a nullary constructor is
+    nullable); README rows for steps 1, 5, 6 (spec/layout/README.md:87-88, :95-97) and cases
+    empty_pair, end_next, mutual_recursion, packet option, list_cell, (chunk * bytes) option
+    (:121-146).
+    (2) compiler: delete the existing option marker (core_ir.mli:191-195 `option : bool`,
+    mono.ml:833, layout.ml:157-165 and :244) and give each instance its declaration's exempt
+    flag, computed before specialization (design 8 "Datatype instances are declared in the
+    program"); layout.ml's step-1 filter by the exemption, its
+    Nullable case by shape, and a null constructor on boxed representations, named by layout;
+    match lowering (Select.switch) per design 8 "A constructor that allocates nothing is a
+    placement"; Emit.nonzero (compiler/lib/emit/emit.ml:416-425) decides by payload leaves, so
+    Empty of z with datatype z = Z (no slots) is taken as non-null: it must ask layout which
+    constructor is null; docs/howto.md's Layout entry (option field, step 1) follows the code;
+    construct_and_tag_slots names N of a list as a boxed image constant, which it no longer is
+    (a placement of null).
+    (3) the tests of design 6 Verification (the list, tree and Eof | Comma | Word matches; the
+    Empty of z | Present of u32 vector matches in both orders and the queue option as
+    differential cases against the evaluator; the forged list word) and the counting tests
+    (summing a 100-cell list loads no tag; building SOME (q, n) of the queue allocates nothing;
+    building SOME (x, n) of t's option allocates one object, zero if w is denied the exemption),
+    with M5.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d finding 2;
-    records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d finding 2. Supersedes the reason
-    for core_ir_option_marker.
+    records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d finding 2;
+    records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2;
+    records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors-round2.md@a3d3af7.
     """).
 }

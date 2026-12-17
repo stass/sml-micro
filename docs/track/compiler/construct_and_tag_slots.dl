@@ -16,5 +16,15 @@ item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a 
     Collect: Slots_ir.Collect, Slots.collection_point and Slots_check's collection-point shape
     and root maps stay for it, unreached; root maps of calls are tested with a nullable
     reference passed in as NONE.
+    Boxed payload contract (design 6 paragraph after the steps; design 8 "A constructor that
+    allocates nothing is a placement" and "Emission"): a switch only decides the constructor;
+    a case's edge obtains the payload. A flat datatype's or a nullable reference's payload is
+    MOVed from the subject's slots; a boxed constructor's payload words are field loads from the
+    subject's object under the selected constructor's shape, through the resolver, so Select
+    gives each boxed case's edge the field loads its target's parameters read (never a MOV of
+    subject words: for x :: rest the subject is one reference slot, and the next frame words
+    are unrelated). A decision on null reads no object; the payload loads do. Test: a list
+    match against the evaluator, seeded with the payload MOVed from the subject's slots.
+    Record: records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2 HIGH.
   """).
 }

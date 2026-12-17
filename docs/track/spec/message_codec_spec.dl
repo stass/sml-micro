@@ -44,5 +44,25 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     of a datatype entry; tuples, records, unit and a one-constructor flat datatype have no entry)
     and the visit figures per byte and per object, with the forbidden schema sample and the case of
     64 u8 option elements counted as 129 words of w.
+    Null constructors (design 6 steps 5 and 6; design 12 "Send is atomic"): three requirements of
+    the retired G6 note's codec table (669bcae:docs/gates/g6-messaging.md:201-206) are
+    superseded and must not be carried forward: a nullable reference's null alternative need not
+    be constructor 0 (datatype reply = Data of u32 vector | Missing: null is constructor 1);
+    a boxed datatype's nullary constructors get a singleton only when they are not its
+    null constructor (Eof | Comma | Word of bytes * u32: Eof is null, only Comma has a
+    singleton); and the payload of a nullable reference need not be a boxed datatype (reply's is
+    a vector), while a boxed datatype is no longer non-nullable by being boxed. Admission
+    establishes that a descriptor's null alternative and its singleton alternatives are
+    distinct, each names its constructor's wire number, the null one is the type's null
+    constructor and each singleton an object of its constructor's shape, and that the payload
+    reference a nullable representation reuses cannot itself be null. Cases: reply round-trips
+    Missing as null and Data as its reference; Eof | Comma | Word round-trips all three;
+    forbidden samples: a descriptor naming constructor 0 as null for reply, one giving Eof a
+    singleton, one naming Comma both null and singleton, and, with datatype packet = Empty | Pair
+    of bytes * u32 (boxed, Empty null), one describing packet option as a nullable reference to
+    packet, which would decode NONE and SOME Empty alike (design 6 makes it flat, tag and
+    reference).
+    Record: records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2;
+    records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors-round2.md@a3d3af7.
     """).
 }

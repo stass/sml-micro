@@ -10,4 +10,5 @@ item(id: :core_ir_option_marker, title: "Core IR: a datatype declaration says wh
     nullary and one other constructor as a nullable reference, which deletes this marker and
     the step-1 exemption; decide that item before M5 builds the marker.
     """).
+  closed(as: :superseded, note: "Superseded by nullable_one_nullary_datatypes: design 6 lays out every datatype by shape, so layout needs no option marker. The marker already exists (core_ir.mli:191-195, set in mono.ml:833, read by layout.ml:157 and :244), contrary to this item's body; deleting it is part of that item.").
 }
