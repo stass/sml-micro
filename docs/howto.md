@@ -371,10 +371,12 @@ M0 in progress (repo + skeletons). Today:
   Gap: a constructor's payload constants and a constructor switch's tag
   comparison get no slot yet (tracker `construct_and_tag_slots`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
-  "Monomorphization": `Mono.entry closed long_name` checks an entry
-  (looked up in `Infer.closed.environment`, the env the program leaves;
-  top-level `fun`, group quantifies nothing, type `unit -> t`: stopgap
-  `interim_unit_entry`); `Mono.program names typed entries` settles
+  "Monomorphization": `Mono.program names written entries` (entries =
+  `Ast.long_name list`) first checks every entry, in order, before any
+  walk (looked up in `Write_back.environment written`, the env the same
+  elaboration left; top-level `fun`, group quantifies nothing, type
+  `unit -> t`: stopgap `interim_unit_entry`; refusal = `Entry
+  entry_error`, a walk's = `Walk walk_error`), then settles
   every instance reached from the entries before lowering (registry pass
   over all decs: funs, datatypes, vars of polymorphic local vals w/ the
   `code` (function + innermost `while`) they stand in -> work list:
@@ -394,7 +396,7 @@ M0 in progress (repo + skeletons). Today:
   (lowering's `leaves`/`callee`/`value_used`: lookup only, miss =
   `Internal_error`). Cap `max_instances` 4,096 datatype +
   function + value together; refusal = counts per kind + 3 declarations
-  w/ most instances. Every `Mono.error` has `path` entry -> instance.
+  w/ most instances. Every `Walk` error has `path` entry -> instance.
   Datatypes listed in dependency order (DFS, explicit stack). Function
   position of `Apply` never spread (call/constructor/operation); any
   other function-typed node refused `Unsupported Function_type`.
@@ -408,15 +410,18 @@ M0 in progress (repo + skeletons). Today:
   yet, so polymorphic test programs rely on inference; an entry whose
   result type mentions a variable is polymorphic (use `#2 (f x)` etc.).
   `Write_back` (same lib) = design 8 "Top-level values" write-back:
-  `Write_back.program typed` runs `Eval.program` itself -> `Ok
-  Write_back.t` (abstract: tree + the values evaluated from it) or `Error
+  `Write_back.program closed` (an `Infer.closed`) runs `Eval.program`
+  itself -> `Ok Write_back.t` (abstract: tree + the values evaluated
+  from it + the env its elaboration left) or `Error
   stopped` (stops the build); in the tree every use of a top-level binder
   whose value is a primitive (`val toInt = Primitive.u8ToI32`, the app's
   own aliases too) is `Operation p`. The one way in: `Mono.program names
-  written entries` takes only a `Write_back.t`, so no caller can skip the
-  write-back or pair values w/ another tree (negative compile test
-  `test/negative/unwritten_tree.ml`; entries not yet: tracker
-  `mono_entry_one_funnel`). Other values stay `Var` (constants:
+  written entries` takes only a `Write_back.t` and entry names, so no
+  caller can skip the write-back, pair values w/ another tree, or pass an
+  entry binder of another elaboration (binder ids are numbered per
+  elaboration); `Infer.closed` is `private` (only `Infer.program` makes
+  one), so no tree + env of two elaborations (negative compile tests
+  `test/negative/unwritten_tree.ml`, `mixed_elaboration.ml`). Other values stay `Var` (constants:
   stopgap below).
   `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program mono`
   (names from `Mono.supply`, values from `Mono.values`) ->

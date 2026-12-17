@@ -20,11 +20,13 @@
     stops as an internal error (Internal_error), never as a diagnostic
     about the program. *)
 
-(** {1 Entries} *)
+(** {1 Refusals} *)
 
-(** An app's entry function, checked: the root of monomorphization. *)
-type entry
-
+(** Why an entry is refused.  An entry is the function its name names in
+    the environment the program leaves, the lookup a process class's
+    entry gets (design 12): a top-level [fun] whose group quantifies no
+    variable, of type [unit -> t] until process classes exist (tracker
+    [interim_unit_entry]). *)
 type entry_refusal =
   | Entry_unbound  (** the name is bound to no value *)
   | Entry_not_function
@@ -35,17 +37,6 @@ type entry_refusal =
 (** The entry as written, its qualifiers joined by dots, and why it is
     refused. *)
 type entry_error = { entry_name : string; refusal : entry_refusal }
-
-(** [entry closed name] is the function [name] names in the environment
-    [closed] leaves, the lookup a process class's entry gets (design 12):
-    a top-level [fun] whose group quantifies no variable, of type
-    [unit -> t] until process classes exist (tracker
-    [interim_unit_entry]). *)
-val entry : Infer.closed -> Ast.long_name -> (entry, entry_error) result
-
-val describe_entry_error : entry_error -> string
-
-(** {1 Refusals} *)
 
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
@@ -81,7 +72,11 @@ type reason =
     met it, or for [Too_many_instances] to the first instance past the
     cap, entry first; a refusal in the Basis's source names the use in
     the program that reached it. *)
-type error = { reason : reason; span : Span.t; path : step list }
+type walk_error = { reason : reason; span : Span.t; path : step list }
+
+(** A refusal of [program]: an entry, refused before any walk, or a
+    refusal a walk met. *)
+type error = Entry of entry_error | Walk of walk_error
 
 (** The leaves of one type: the slots of a frame (design 5). *)
 val max_leaves : int
@@ -93,8 +88,9 @@ val max_nodes : int
     together (design 8, "Monomorphization"). *)
 val max_instances : int
 
-(** [describe_error error] is the refusal with its path as one line,
-    without its span; a long path is cut short in the middle. *)
+(** [describe_error error] is the refusal as one line: the entry it names,
+    or the reason with its path, without its span; a long path is cut
+    short in the middle. *)
 val describe_error : error -> string
 
 (** {1 Instances} *)
@@ -114,12 +110,15 @@ type value_instance
 
 (** [program names written entries] settles the instances of the tree
     [written] holds, the evaluator's values written back into it
-    (Write_back), reached from [entries] (each from [entry] on the same
-    program, in order), naming each function instance from [names], the
-    supply lowering then makes the program's variables from; or the first
-    refusal, in the order of the work list. *)
+    (Write_back), reached from the functions [entries] name in the
+    environment the same program leaves, in order, naming each function
+    instance from [names], the supply lowering then makes the program's
+    variables from.  Or the first refusal: the first entry refused, in
+    the order given, before any walk; else the first refusal in the order
+    of the work list.  An entry is looked up only in the program it
+    settles, so no entry can name a binder of another elaboration. *)
 val program :
-  Core_name.supply -> Write_back.t -> entry list -> (t, error) result
+  Core_name.supply -> Write_back.t -> Ast.long_name list -> (t, error) result
 
 (** The supply [program] named the function instances from, which
     lowering makes the program's variables from. *)

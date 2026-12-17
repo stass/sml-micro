@@ -1,6 +1,6 @@
-(* Mono: monomorphization (design 8, "Monomorphization").  [entry]
-   checks an app's entry against the environment the closed program
-   leaves.  [program] first registers every function, datatype and
+(* Mono: monomorphization (design 8, "Monomorphization").  [program]
+   first checks each entry ([entry]) against the environment the program
+   leaves.  Then it registers every function, datatype and
    polymorphic local value declaration of the typed tree (the functions
    with the group's quantified variables and the function they are
    nested in; the values with the variables they generalize and the code
@@ -23,7 +23,7 @@
    (the cap, only while collecting); each carries the path from an entry
    to the instance it was raised in, and [program] catches it.
 
-   Entry: [entry], then [program]; lowering then asks [leaves], [callee],
+   Entry: [program]; lowering then asks [leaves], [callee],
    [value_instances] and [value_used]. *)
 
 type unsupported =
@@ -45,9 +45,19 @@ type reason =
     }
   | Unsupported of unsupported
 
-type error = { reason : reason; span : Span.t; path : step list }
+type walk_error = { reason : reason; span : Span.t; path : step list }
 
-exception Refused of error
+type entry_refusal =
+  | Entry_unbound
+  | Entry_not_function
+  | Entry_polymorphic
+  | Entry_not_unit_argument
+
+type entry_error = { entry_name : string; refusal : entry_refusal }
+
+type error = Entry of entry_error | Walk of walk_error
+
+exception Refused of walk_error
 
 let max_leaves = 256
 
@@ -331,12 +341,25 @@ let reason_text = function
         max_instances datatypes functions values (most_text most)
   | Unsupported unsupported -> unsupported_text unsupported
 
-let describe_error error =
-  match error.path with
-  | [] -> reason_text error.reason
-  | _ :: _ ->
-      Printf.sprintf "%s; instantiation path: %s" (reason_text error.reason)
-        (path_text error.path)
+let entry_text entry_name = function
+  | Entry_unbound -> Printf.sprintf "the entry %s names no value" entry_name
+  | Entry_not_function ->
+      Printf.sprintf "the entry %s is not a function a top-level fun declares"
+        entry_name
+  | Entry_polymorphic ->
+      Printf.sprintf
+        "the entry %s is polymorphic: an entry's fun group quantifies no \
+         type variable"
+        entry_name
+  | Entry_not_unit_argument ->
+      Printf.sprintf "the entry %s does not have a type unit -> t" entry_name
+
+let describe_error = function
+  | Entry { entry_name; refusal } -> entry_text entry_name refusal
+  | Walk { reason; span = _; path = [] } -> reason_text reason
+  | Walk { reason; span = _; path = _ :: _ as path } ->
+      Printf.sprintf "%s; instantiation path: %s" (reason_text reason)
+        (path_text path)
 
 (* Registering the declarations *)
 
@@ -452,30 +475,6 @@ let register (program : Typed_tree.program) =
 
 (* Entries *)
 
-type entry = Value_var.t
-
-type entry_refusal =
-  | Entry_unbound
-  | Entry_not_function
-  | Entry_polymorphic
-  | Entry_not_unit_argument
-
-type entry_error = { entry_name : string; refusal : entry_refusal }
-
-let describe_entry_error { entry_name; refusal } =
-  match refusal with
-  | Entry_unbound -> Printf.sprintf "the entry %s names no value" entry_name
-  | Entry_not_function ->
-      Printf.sprintf "the entry %s is not a function a top-level fun declares"
-        entry_name
-  | Entry_polymorphic ->
-      Printf.sprintf
-        "the entry %s is polymorphic: an entry's fun group quantifies no \
-         type variable"
-        entry_name
-  | Entry_not_unit_argument ->
-      Printf.sprintf "the entry %s does not have a type unit -> t" entry_name
-
 (* The [fun] group of the top-level function [var], with the variables it
    quantifies: a structure's declarations stand among the program's. *)
 let rec top_level_function var (dec : Typed_tree.dec) =
@@ -496,19 +495,24 @@ let is_unit ty =
   | Tuple (_ :: _) | Variable _ | Record _ | Function _ | Constructed _ ->
       false
 
-let entry (closed : Infer.closed) (name : Ast.long_name) =
+(* The binder of the entry [name] in the environment the program [written]
+   holds leaves, checked against the same program's tree: a binder is
+   numbered per elaboration, so the two must be of one. *)
+let entry written (name : Ast.long_name) =
   let entry_name = String.concat "." (name.qualifiers @ [ name.name ]) in
   let refused refusal = Error { entry_name; refusal } in
   let found =
     Option.bind
-      (Env.find_structure closed.environment name.qualifiers)
+      (Env.find_structure (Write_back.environment written) name.qualifiers)
       (fun structure -> Env.find structure name.name)
   in
   match found with
   | None -> refused Entry_unbound
   | Some (Constructor _ | Primitive _) -> refused Entry_not_function
   | Some (Value { var; scheme = _ }) -> (
-      match List.find_map (top_level_function var) closed.typed with
+      match
+        List.find_map (top_level_function var) (Write_back.typed written)
+      with
       | None -> refused Entry_not_function
       | Some (_, _ :: _) -> refused Entry_polymorphic
       | Some (binding, []) -> (
@@ -561,7 +565,7 @@ let refuse maker reason span =
   | Find _ ->
       Internal_error.at span
         ("monomorphization did not settle this: "
-        ^ describe_error { reason; span; path = [] })
+        ^ describe_error (Walk { reason; span; path = [] }))
 
 (* The declarations with the most instances, at most [shown], each named
    with where it is declared. *)
@@ -1250,7 +1254,7 @@ let by_binding values =
         map)
     Binding_map.empty (List.rev values)
 
-let collect names written entries =
+let collect names written roots =
   let program = Write_back.typed written in
   let state =
     {
@@ -1269,7 +1273,7 @@ let collect names written entries =
       pending_functions = Queue.create ();
     }
   in
-  List.iter (make_root state) entries;
+  List.iter (make_root state) roots;
   settle state;
   let values_made = List.rev state.made_values in
   let in_order = dependency_order (List.rev state.made_datatypes) in
@@ -1287,10 +1291,21 @@ let collect names written entries =
     written;
   }
 
+(* Every entry is checked before any walk, the first refused in order
+   stopping the build. *)
+let rec roots written = function
+  | [] -> Ok []
+  | name :: rest ->
+      Result.bind (entry written name) (fun root ->
+          Result.map (List.cons root) (roots written rest))
+
 let program names written entries =
-  match collect names written entries with
-  | t -> Ok t
-  | exception Refused error -> Error error
+  match roots written entries with
+  | Error error -> Error (Entry error)
+  | Ok roots -> (
+      match collect names written roots with
+      | t -> Ok t
+      | exception Refused error -> Error (Walk error))
 
 (* Lowering's questions *)
 

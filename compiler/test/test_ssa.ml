@@ -303,14 +303,11 @@ let compiled self (closed : Infer.closed) =
   let names = Core_name.supply () in
   let ( let* ) = Result.bind in
   let* written =
-    Result.map_error Eval.describe_stop (Write_back.program closed.typed)
-  in
-  let* entry =
-    Result.map_error Mono.describe_entry_error
-      (Mono.entry closed { qualifiers = []; name = "main" })
+    Result.map_error Eval.describe_stop (Write_back.program closed)
   in
   let* mono =
-    Result.map_error Mono.describe_error (Mono.program names written [ entry ])
+    Result.map_error Mono.describe_error
+      (Mono.program names written [ { qualifiers = []; name = "main" } ])
   in
   let* lowered =
     Result.map_error Lower.describe_error (Lower.program mono)

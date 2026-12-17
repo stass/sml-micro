@@ -1,0 +1,12 @@
+item(id: :match_checked_closed_program, title: "Nothing in the types says the tree Write_back evaluates passed the match check", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found in the review of mono_entry_one_funnel. Write_back.program takes an Infer.closed and
+    states that its tree is one the match check accepted, but callers run Match_check.program
+    on closed.typed as a separate step and then pass closed: a caller that forgets the step
+    evaluates and lowers a tree whose matches were never checked. Same class as the entry and
+    write-back funnels: make the step the one way in (Infer.program or a checked type that only
+    Match_check makes, taken by Write_back.program), so the order cannot be got wrong. Before
+    the first driver (M4.6's `smlmc build`).
+    """).
+}

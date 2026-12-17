@@ -100,13 +100,23 @@ and function_binding primitives (binding : Typed_tree.function_binding) =
         binding.clauses;
   }
 
-type t = { typed : Typed_tree.program; bindings : Eval.binding list }
+type t = {
+  typed : Typed_tree.program;
+  environment : Env.t;
+  bindings : Eval.binding list;
+}
 
-let program typed =
+let program ({ typed; environment } : Infer.closed) =
   match Eval.program typed with
   | { stopped = Some stopped; bindings = _ } -> Error stopped
   | { stopped = None; bindings } ->
-      Ok { typed = List.map (dec (primitives bindings)) typed; bindings }
+      Ok
+        {
+          typed = List.map (dec (primitives bindings)) typed;
+          environment;
+          bindings;
+        }
 
 let typed t = t.typed
+let environment t = t.environment
 let bindings t = t.bindings

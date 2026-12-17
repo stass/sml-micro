@@ -36,7 +36,7 @@ let with_main call text = text ^ "fun main () = " ^ call ^ "\n"
 
 (* The evaluator's values, written back into the typed tree. *)
 let written_back (closed : Infer.closed) =
-  match Write_back.program closed.typed with
+  match Write_back.program closed with
   | Ok written -> written
   | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
 
@@ -45,15 +45,14 @@ let written_back (closed : Infer.closed) =
 let lower (closed : Infer.closed) =
   let written = written_back closed in
   let names = Core_name.supply () in
-  match Mono.entry closed { qualifiers = []; name = "main" } with
-  | Error error -> Error (Mono.describe_entry_error error)
-  | Ok entry -> (
-      match Mono.program names written [ entry ] with
-      | Error error -> Error ("monomorphization: " ^ Mono.describe_error error)
-      | Ok mono -> (
-          match Lower.program mono with
-          | Error error -> Error ("lowering: " ^ Lower.describe_error error)
-          | Ok program -> Ok (mono, program)))
+  match Mono.program names written [ { qualifiers = []; name = "main" } ] with
+  | Error (Entry _ as error) -> Error (Mono.describe_error error)
+  | Error (Walk _ as error) ->
+      Error ("monomorphization: " ^ Mono.describe_error error)
+  | Ok mono -> (
+      match Lower.program mono with
+      | Error error -> Error ("lowering: " ^ Lower.describe_error error)
+      | Ok program -> Ok (mono, program))
 
 (* The listing of a program Core_check accepts. *)
 let checked_listing program =
@@ -87,12 +86,7 @@ let refusal ~call text =
   let closed = checked_exn (with_main call text) in
   let written = written_back closed in
   let names = Core_name.supply () in
-  let entry =
-    match Mono.entry closed { qualifiers = []; name = "main" } with
-    | Ok entry -> entry
-    | Error error -> Alcotest.fail (Mono.describe_entry_error error)
-  in
-  match Mono.program names written [ entry ] with
+  match Mono.program names written [ { qualifiers = []; name = "main" } ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       match Lower.program mono with

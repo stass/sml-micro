@@ -1,5 +1,6 @@
 item(id: :mono_entry_one_funnel, title: "Mono's entries are checked against one elaboration and settled in a tree a caller passes separately", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Write_back.program takes the Infer.closed and keeps its environment beside the written tree; Mono.program takes entry names, checks each in order against the program it holds before any walk, and answers an entry refusal as Mono.error Entry beside Walk; Mono.entry is gone. Infer.closed is private, so no closed program pairs one elaboration's tree with another's environment (negative compile test test/negative/mixed_elaboration.ml).").
   body(text: """
     Found while closing write_back_one_funnel. Mono.entry checks an entry name against an
     Infer.closed and answers its binder (a Value_var.t); Mono.program then settles that binder in

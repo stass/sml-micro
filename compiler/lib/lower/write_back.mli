@@ -11,19 +11,24 @@
 
 (** A program the evaluator ran to its end, with its values written back:
     the one way into monomorphization and lowering ([Mono.program]).  A
-    tree reaches them only with the values evaluated from it, so no stage
-    sees a tree whose primitives were not written back, or values of
-    another tree. *)
+    tree reaches them only with the values evaluated from it and the
+    environment its elaboration left, so no stage sees a tree whose
+    primitives were not written back, values of another tree, or an entry
+    looked up in another elaboration. *)
 type t
 
-(** [program typed] runs the evaluator over [typed], a program typing and
-    the match check accepted, and writes back the values it answers; or
-    the evaluator's first stop, which stops the build (design 8,
-    "Top-level values"). *)
-val program : Typed_tree.program -> (t, Eval.stopped) result
+(** [program closed] runs the evaluator over [closed]'s tree, a program
+    typing and the match check accepted, and writes back the values it
+    answers; or the evaluator's first stop, which stops the build (design
+    8, "Top-level values"). *)
+val program : Infer.closed -> (t, Eval.stopped) result
 
 (** The tree with the values written back. *)
 val typed : t -> Typed_tree.program
+
+(** The environment the program leaves, in which its entries are looked
+    up ([Mono.program]). *)
+val environment : t -> Env.t
 
 (** The evaluator's values of the tree's top-level binders, in order. *)
 val bindings : t -> Eval.binding list

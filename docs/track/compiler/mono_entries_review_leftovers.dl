@@ -2,9 +2,8 @@ item(id: :mono_entries_review_leftovers, title: "Review leftovers of Mono's entr
   tag(name: :simplify).
   body(text: """
     From the review of the change that made the app's entries the roots of monomorphization
-    and added value instances (compiler/lib/lower/mono.ml, lower.ml). (1) Mono.program takes
-    entries checked against some Infer.closed and the typed tree separately, and accepts an
-    empty entry list; take the closed program and a non-empty list instead. (2) Lower's
+    and added value instances (compiler/lib/lower/mono.ml, lower.ml). (1) Mono.program accepts an
+    empty entry list; take a non-empty list instead. (2) Lower's
     bind_patterns branches on the value instance in three places; classify once (monomorphic
     binding or value instance) and act in two functions. (3) A value instance is named
     after its binding's first variable, so a use of `b` in `val (a, b) = ([], [])` lists as
@@ -16,8 +15,9 @@ item(id: :mono_entries_review_leftovers, title: "Review leftovers of Mono's entr
     property does not cover them. (6) Captures are computed by Lower's tally of the source
     text, a second walk beside Mono's of reached code; computing them from Mono's walk would
     also stop an uncalled nested function from adding to its parent's argument words
-    (tracker captured_polymorphic_value). (7) Security, at M8.3: Mono.describe_entry_error
-    prints the entry name as given; read from a manifest it is untrusted text and must be
-    lexed as a long name or pass the escaping funnel.
+    (tracker captured_polymorphic_value). (7) Security, at M8.3: Mono.describe_error of an
+    Entry refusal prints the entry name as given; read from a manifest it is untrusted text and must be
+    lexed as a long name or pass the escaping funnel; bound the name length and the number of
+    entries Mono.program takes (each entry scans the top-level declarations).
     """).
 }

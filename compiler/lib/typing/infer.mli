@@ -5,9 +5,10 @@
     giving the typed tree. *)
 
 (** A closed program: its typed tree, and the environment it leaves, in
-    which an app's entry is looked up (Mono.entry; design 8,
-    "Monomorphization"). *)
-type closed = { typed : Typed_tree.program; environment : Env.t }
+    which an app's entry is looked up (Mono.program; design 8,
+    "Monomorphization").  Private: only [program] makes one, so the tree
+    and the environment are of one elaboration. *)
+type closed = private { typed : Typed_tree.program; environment : Env.t }
 
 (** [program ~basis ast] is the closed program the Basis's declarations
     [basis] and the program's [ast] make, or the first type error in their

@@ -36,21 +36,15 @@ let long_name text =
   | name :: qualifiers -> { Ast.qualifiers = List.rev qualifiers; name }
   | [] -> Alcotest.fail "an empty name"
 
-let entry_exn closed name =
-  match Mono.entry closed (long_name name) with
-  | Ok entry -> entry
-  | Error error -> Alcotest.fail (Mono.describe_entry_error error)
-
 let settle ?basis ?(entries = [ "main" ]) text =
   let closed = checked_exn ?basis text in
   let written =
-    match Write_back.program closed.typed with
+    match Write_back.program closed with
     | Ok written -> written
     | Error stopped -> Alcotest.fail (Eval.describe_stop stopped)
   in
   ( closed,
-    Mono.program (Core_name.supply ()) written
-      (List.map (entry_exn closed) entries) )
+    Mono.program (Core_name.supply ()) written (List.map long_name entries) )
 
 let settled_exn ?basis ?entries text =
   match settle ?basis ?entries text with
@@ -63,7 +57,8 @@ let listing ?basis ?entries text =
 let refusal ?basis text =
   match settle ?basis text with
   | _, Ok t -> Alcotest.fail ("accepted:\n" ^ Mono.describe t)
-  | _, Error error -> error
+  | _, Error (Walk error) -> error
+  | _, Error (Entry _ as error) -> Alcotest.fail (Mono.describe_error error)
 
 let check_listing ?basis ?entries text expected =
   Alcotest.check Alcotest.string
@@ -75,17 +70,21 @@ let check_listing ?basis ?entries text expected =
    starts at. *)
 let check_refusal ?basis text ~line ~column expected =
   let error = refusal ?basis text in
-  Alcotest.(check string) "message" expected (Mono.describe_error error);
+  Alcotest.(check string) "message" expected (Mono.describe_error (Walk error));
   Alcotest.(check (pair int int))
     "start" (line, column)
     (error.span.start.line, error.span.start.column)
 
 (* Entries *)
 
-let entry_refusal text name =
-  match Mono.entry (checked_exn text) (long_name name) with
-  | Ok _ -> Alcotest.fail ("accepted the entry " ^ name)
-  | Error error -> Mono.describe_entry_error error
+let entries_refusal text entries =
+  match settle ~entries text with
+  | _, Ok _ -> Alcotest.fail "accepted the entries"
+  | _, Error (Entry _ as error) -> Mono.describe_error error
+  | _, Error (Walk _ as error) ->
+      Alcotest.fail ("refused past the entries: " ^ Mono.describe_error error)
+
+let entry_refusal text name = entries_refusal text [ name ]
 
 (* An entry is found in the environment the program leaves, inside a
    structure too, and only a top-level unit function that quantifies no
@@ -120,6 +119,21 @@ let entries () =
      variable";
   check "v" "the entry v is not a function a top-level fun declares";
   check "D" "the entry D is not a function a top-level fun declares"
+
+(* Every entry is checked before any walk: the first refused in the order
+   given stops the build, even past an entry whose walk would refuse. *)
+let entry_before_walk () =
+  let text = "fun main () = \"s\"\nfun f (x : int) = x\n" in
+  Alcotest.(check string)
+    "the walk alone"
+    "a string or ref value is not compiled yet; instantiation path: main.0"
+    (Mono.describe_error (Walk (refusal text)));
+  Alcotest.(check string)
+    "after a refused walk" "the entry nope names no value"
+    (entries_refusal text [ "main"; "nope" ]);
+  Alcotest.(check string)
+    "first in order" "the entry f does not have a type unit -> t"
+    (entries_refusal text [ "f"; "nope" ])
 
 (* Only what an entry reaches has instances: an unused function, even one
    that would be refused, is neither walked nor refused; two entries are
@@ -455,7 +469,7 @@ let instance_cap () =
         "at the declaration" (1, 1)
         (error.span.start.line, error.span.start.column)
   | Too_many_leaves | Too_many_nodes | Unsupported _ ->
-      Alcotest.fail (Mono.describe_error error)
+      Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A built-in datatype counts as one declaration, named as built in. *)
 let cap_names_declarations () =
@@ -468,7 +482,7 @@ let cap_names_declarations () =
         "most" [ "t (line 1, column 1)"; "list (built in)"; "main (line 2, column 5)" ]
         (List.map fst most)
   | Too_many_leaves | Too_many_nodes | Unsupported _ ->
-      Alcotest.fail (Mono.describe_error error)
+      Alcotest.fail (Mono.describe_error (Walk error))
 
 (* Not yet compiled *)
 
@@ -545,6 +559,7 @@ let () =
       ( "entries",
         [
           Alcotest.test_case "entries" `Quick entries;
+          Alcotest.test_case "entry before walk" `Quick entry_before_walk;
           Alcotest.test_case "reached from entries" `Quick reached_from_entries;
           Alcotest.test_case "basis by use" `Quick basis_by_use;
         ] );
