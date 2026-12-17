@@ -143,15 +143,13 @@ target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
 target_compile_definitions(smlmicro PRIVATE ${SMLM_DISPATCH_DEFINITION})
 
 if(SMLM_HOST_TESTS)
-	# The host test build counts the interpreter's fuel work into each
-	# call's answer, for the counting test of block fuel charging (design
-	# section 9, "Tests"); every other build leaves them zero.  It also
-	# compiles every dispatch strategy, each reached through
-	# smlm_interpret_by (src/interp.h), which the tests call; each test
-	# target that names a strategy defines SMLM_EVERY_DISPATCH itself
-	# (test/CMakeLists.txt).
-	target_compile_definitions(smlmicro PRIVATE SMLM_COUNT_FUEL_WORK
-	    SMLM_EVERY_DISPATCH)
+	# The host test build compiles every dispatch strategy, each reached
+	# through smlm_interpret_by (src/interp.h), which the tests call and
+	# which also reports the call's fuel work, for the counting test of
+	# block fuel charging (design section 9, "Tests"); no other build
+	# counts it.  Each test target that names a strategy defines
+	# SMLM_EVERY_DISPATCH itself (test/CMakeLists.txt).
+	target_compile_definitions(smlmicro PRIVATE SMLM_EVERY_DISPATCH)
 	enable_testing()
 	add_subdirectory(test)
 endif()

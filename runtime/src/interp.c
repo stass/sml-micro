@@ -61,6 +61,15 @@
 /* The interpreter's own header, steps.h, refuses every other includer. */
 #define	SMLM_INTERPRETER
 
+/*
+ * smlm_interpret_by reports the fuel work of its call, so the build that
+ * offers it counts the work (steps.h, count_run() and count_check()), and
+ * no other build does.
+ */
+#ifdef SMLM_EVERY_DISPATCH
+#define	SMLM_COUNT_FUEL_WORK
+#endif
+
 #include "admission.h"
 #include "interp.h"
 #include "load.h"
@@ -89,7 +98,7 @@ typedef smlm_step_next_t smlm_strategy_t(smlm_hot_t *home);
 static smlm_process_t *cleared(smlm_process_storage_t *storage);
 static smlm_call_t ended(const smlm_process_t *process, smlm_fuel_t left);
 static inline smlm_call_t interpret(smlm_strategy_t *strategy,
-    smlm_process_t *process, smlm_fuel_t quantum);
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_hot_t *r);
 
 smlm_start_outcome_t
 smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
@@ -452,12 +461,14 @@ tail_call(smlm_hot_t *home)
 smlm_call_t
 smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 {
+	smlm_hot_t r;
+
 #if defined(SMLM_DISPATCH_IS_SWITCH)
-	return (interpret(switch_call, process, quantum));
+	return (interpret(switch_call, process, quantum, &r));
 #elif defined(SMLM_DISPATCH_IS_GOTO)
-	return (interpret(goto_call, process, quantum));
+	return (interpret(goto_call, process, quantum, &r));
 #elif defined(SMLM_DISPATCH_IS_TAIL)
-	return (interpret(tail_call, process, quantum));
+	return (interpret(tail_call, process, quantum, &r));
 #else
 #error "the build names no dispatch strategy (runtime/cmake/dispatch.cmake)"
 #endif
@@ -466,37 +477,49 @@ smlm_interpret(smlm_process_t *process, smlm_fuel_t quantum)
 #ifdef SMLM_EVERY_DISPATCH
 smlm_call_t
 smlm_interpret_by(smlm_dispatch_t dispatch, smlm_process_t *process,
-    smlm_fuel_t quantum)
+    smlm_fuel_t quantum, smlm_fuel_work_t *work)
 {
+	smlm_hot_t r;
+	smlm_call_t call;
+
 	switch (dispatch) {
 	case SMLM_DISPATCH_SWITCH:
-		return (interpret(switch_call, process, quantum));
+		call = interpret(switch_call, process, quantum, &r);
+		break;
 	case SMLM_DISPATCH_GOTO:
-		return (interpret(goto_call, process, quantum));
+		call = interpret(goto_call, process, quantum, &r);
+		break;
 	case SMLM_DISPATCH_TAIL:
-		return (interpret(tail_call, process, quantum));
+		call = interpret(tail_call, process, quantum, &r);
+		break;
+	default:
+		/* Not reached: the caller passes a member of smlm_dispatch_t. */
+		__builtin_trap();
 	}
-	/* Not reached: the caller passes a member of smlm_dispatch_t. */
-	__builtin_trap();
+	*work = r.work;
+	return (call);
 }
 #endif
 
 /*
  * A call of the interpreter under strategy, which is a constant where the
- * entries call it.
+ * entries call it.  *r is the call's hot state, which it leaves as the
+ * call ended it; a call on a process that has ended runs no step and
+ * leaves *r all zero, so its fuel work is none.
  */
 [[gnu::always_inline]] static inline smlm_call_t
 interpret(smlm_strategy_t *strategy, smlm_process_t *process,
-    smlm_fuel_t quantum)
+    smlm_fuel_t quantum, smlm_hot_t *r)
 {
 	smlm_call_t call;
-	smlm_hot_t r;
 	smlm_step_next_t next;
 
-	if (process->status != SMLM_ISA_STATUS_READY)
+	if (process->status != SMLM_ISA_STATUS_READY) {
+		*r = (smlm_hot_t){};
 		return (ended(process, quantum));
+	}
 
-	r = (smlm_hot_t){
+	*r = (smlm_hot_t){
 		.process = process,
 		.code = smlm_code_bytes(process->code),
 		.advances = smlm_code_advances(process->code),
@@ -504,29 +527,27 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.pc = process->pc.raw,
 		.left = quantum.raw,
 		.need = 0,
-		.work = { .run_charges = 0 },
 	};
-	next = strategy(&r);
+	next = strategy(r);
 
 	/*
 	 * Out of fuel, the PC names the pending step; after a YIELD, the
 	 * instruction after it; at an end, the instruction that ended it.
 	 */
-	process->pc = smlm_code_units(r.pc);
+	process->pc = smlm_code_units(r->pc);
 	if (next == SMLM_STEP_OUT_OF_FUEL)
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_OUT_OF_FUEL,
-			.needed = smlm_fuel(r.need),
-			.left = smlm_fuel(r.left),
+			.needed = smlm_fuel(r->need),
+			.left = smlm_fuel(r->left),
 		};
 	else if (next == SMLM_STEP_YIELDED)
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_YIELDED,
-			.left = smlm_fuel(r.left),
+			.left = smlm_fuel(r->left),
 		};
 	else
-		call = ended(process, smlm_fuel(r.left));
-	call.work = r.work;
+		call = ended(process, smlm_fuel(r->left));
 	return (call);
 }
 

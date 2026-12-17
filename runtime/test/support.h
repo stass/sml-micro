@@ -72,14 +72,11 @@ bool	smlm_is_end(smlm_isa_result_t result);
 /* Both calls ended the process the same way, with the same payload. */
 bool	smlm_same_end(const smlm_call_t *a, const smlm_call_t *b);
 
-/*
- * The same answer: the result, its payload and the fuel left.  The fuel
- * work, which is no part of the answer, is smlm_same_work's.
- */
+/* The same answer: the result, its payload and the fuel left. */
 bool	smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b);
 
 /* The same fuel work: the charges of runs and the checks of single steps. */
-bool	smlm_same_work(const smlm_call_t *a, const smlm_call_t *b);
+bool	smlm_same_work(const smlm_fuel_work_t *a, const smlm_fuel_work_t *b);
 
 /* The saved state of a process as the readers of interp.h give it. */
 typedef struct smlm_saved smlm_saved_t;
@@ -130,11 +127,11 @@ struct smlm_watch {
 };
 
 /*
- * smlm_interpret_by under the strategy of watch->mode, watched as above.
- * Every call of the interpreter that a test or the fuzz target makes goes
- * through this.
+ * smlm_interpret_by under the strategy of watch->mode, watched as above,
+ * which writes the call's fuel work to *work.  Every call of the
+ * interpreter that a test or the fuzz target makes goes through this.
  */
 smlm_call_t	smlm_watched_interpret(const smlm_watch_t *watch,
-    smlm_process_t *process, smlm_fuel_t quantum);
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work);
 
 #endif /* !SMLM_SUPPORT_H */

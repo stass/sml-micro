@@ -139,8 +139,8 @@ typedef enum smlm_payment {
  * The hot state of a call, which a dispatch keeps in locals and the steps
  * update: the process, its code bytes and advances (NULL when block
  * charging is off), the slot base, the PC, the fuel left, the fuel the
- * pending step needs when it does not fit, and the fuel work of the call,
- * which only the host test build counts (count_run(), count_check()).
+ * pending step needs when it does not fit, and, in the build that counts
+ * it (interp.c), the fuel work of the call (count_run(), count_check()).
  *
  * A strategy keeps the PC and the fuel in its own copy for the whole call
  * and writes them back when the call ends.  The stop invariant (design
@@ -159,7 +159,9 @@ struct smlm_hot {
 	uint32_t		 pc;
 	uint32_t		 left;
 	uint32_t		 need;
+#ifdef SMLM_COUNT_FUEL_WORK
 	smlm_fuel_work_t	 work;
+#endif
 };
 
 /*

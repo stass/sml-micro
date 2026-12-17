@@ -113,10 +113,10 @@ smlm_same_answer(const smlm_call_t *a, const smlm_call_t *b)
 }
 
 bool
-smlm_same_work(const smlm_call_t *a, const smlm_call_t *b)
+smlm_same_work(const smlm_fuel_work_t *a, const smlm_fuel_work_t *b)
 {
-	return (a->work.run_charges == b->work.run_charges &&
-	    a->work.step_checks == b->work.step_checks);
+	return (a->run_charges == b->run_charges &&
+	    a->step_checks == b->step_checks);
 }
 
 bool
@@ -169,7 +169,7 @@ smlm_same_state(const smlm_process_t *a, const uint32_t *slots_a,
 
 smlm_call_t
 smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
-    smlm_fuel_t quantum)
+    smlm_fuel_t quantum, smlm_fuel_work_t *work)
 {
 	smlm_call_t got;
 
@@ -178,7 +178,7 @@ smlm_watched_interpret(const smlm_watch_t *watch, smlm_process_t *process,
 	watching = *watch;
 	begun = 1;
 	calling = 1;
-	got = smlm_interpret_by(watch->mode.strategy, process, quantum);
+	got = smlm_interpret_by(watch->mode.strategy, process, quantum, work);
 	calling = 0;
 	return (got);
 }

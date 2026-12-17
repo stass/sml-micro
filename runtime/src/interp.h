@@ -117,28 +117,11 @@ struct smlm_region_state {
 };
 
 /*
- * The fuel work of one call of the interpreter (design section 9, "Tests"):
- * the charges of paid runs, and the fuel checks of steps that pay for
- * themselves, the check that finds a step too dear included.  The host test
- * build of the runtime counts it; every other build leaves it zero, so the
- * type has one layout in every build and the counting costs a step nothing
- * where it is off.
- */
-typedef struct smlm_fuel_work smlm_fuel_work_t;
-
-struct smlm_fuel_work {
-	uint32_t	run_charges;
-	uint32_t	step_checks;
-};
-
-/*
  * What a call of the interpreter returns: one of the four results, its
  * payload, and the fuel the call left of its quantum, from 0 to the
  * quantum.  The result's payload is the fuel the pending step needs, more
  * than the fuel left, for out of fuel; the value of the HALT's slot for
- * halted; the fault for faulted; and nothing for yielded.  It also carries
- * the call's fuel work, which is no part of the answer, leaves no trace in
- * the process and is zero but in the host test build.
+ * halted; the fault for faulted; and nothing for yielded.
  */
 typedef struct smlm_call smlm_call_t;
 
@@ -153,7 +136,6 @@ struct smlm_call {
 		smlm_isa_fault_t	 fault;
 	};
 	smlm_fuel_t		 left;
-	smlm_fuel_work_t	 work;
 };
 
 /*
@@ -194,9 +176,35 @@ typedef enum smlm_dispatch {
 	SMLM_DISPATCH_TAIL,
 } smlm_dispatch_t;
 
-/* smlm_interpret, under the dispatch strategy dispatch. */
+/*
+ * The fuel work of one call of the interpreter, which the counting test of
+ * block fuel charging reads (design section 9, "Tests"): the charges of
+ * paid runs, and the fuel checks of steps that pay for themselves, the
+ * check that finds a step too dear included.  Only the host test build
+ * counts it, and only smlm_interpret_by reports it, so no other build
+ * carries a counter or spends a step on one.  Every step costs at least 1,
+ * so a call makes at most one piece of work more than its quantum: a count
+ * wider than the fuel holds it.
+ */
+typedef struct smlm_fuel_work smlm_fuel_work_t;
+
+struct smlm_fuel_work {
+	uint64_t	run_charges;
+	uint64_t	step_checks;
+};
+
+static_assert(sizeof(((smlm_fuel_work_t){}).run_charges) >
+    sizeof(((smlm_fuel_t){}).raw) &&
+    sizeof(((smlm_fuel_work_t){}).step_checks) >
+    sizeof(((smlm_fuel_t){}).raw),
+    "a call's fuel work can exceed its quantum by one: count it wider");
+
+/*
+ * smlm_interpret, under the dispatch strategy dispatch, which also writes
+ * the call's fuel work to *work.
+ */
 smlm_call_t	smlm_interpret_by(smlm_dispatch_t dispatch,
-    smlm_process_t *process, smlm_fuel_t quantum);
+    smlm_process_t *process, smlm_fuel_t quantum, smlm_fuel_work_t *work);
 #endif
 
 /* The saved state of a process. */

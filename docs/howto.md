@@ -97,9 +97,10 @@ M0 in progress (repo + skeletons). Today:
   `entry_function_missing`, `entry_frame_exceeds_stack`; optional
   `smlm_test_object_t`, GET8's stopgap; its one owner lookup `readable()`)
   + `smlm_interpret` (process + `smlm_fuel_t` quantum ->
-  `smlm_call_t`: result, its payload, fuel left, fuel work `work`
-  (counted only w/ `SMLM_COUNT_FUEL_WORK`, which CMake sets on the host
-  test build; zero elsewhere); `steps.h` (`#error` unless the includer
+  `smlm_call_t`: result, its payload, fuel left; no fuel work: only
+  `smlm_interpret_by()` reports it, as `smlm_fuel_work_t` (64-bit
+  counts), counted only where `interp.c` derives
+  `SMLM_COUNT_FUEL_WORK` from `SMLM_EVERY_DISPATCH`); `steps.h` (`#error` unless the includer
   defines `SMLM_INTERPRETER`, which only `interp.c` does;
   only runtime source but `admission.c` that may name an opcode) = one
   meaning `meaning_<mnemonic>(r, o, end)` per instruction (type
@@ -136,7 +137,7 @@ M0 in progress (repo + skeletons). Today:
   everywhere until B1.6) names as `smlm_interpret`; host test build
   (`SMLM_EVERY_DISPATCH`, PRIVATE on `smlmicro` + each test target that
   names a strategy, list at the end of `test/CMakeLists.txt`) compiles
-  all three + `smlm_interpret_by()`)
+  all three + `smlm_interpret_by()`, which also writes the fuel work)
   + readers `smlm_process_*`; tests
   reach `src/*.h`); `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
@@ -179,15 +180,15 @@ M0 in progress (repo + skeletons). Today:
   under the same
   quanta + one reference in `smlm_reference_mode` under the single-step
   schedule; `lineup_call()` checks every call (answer = first process's,
-  fuel work = first of same charging, state = reference's at the fuel
-  spent), a failure = `breach_t` (promise + mode named); random
+  state = reference's at the fuel spent, fuel work = what
+  `work_model_t` derives from the reference's steps in each mode, exact), a failure = `breach_t` (promise + mode named); random
   programs, expected-call cases, hostile owner, fault in a run =
   lineups, run once; one-process tests run in each mode; seeded
   failures = edited programs or adapters (`interp_t`) around
   `smlm_watched_interpret`, never runtime options; code admitted only by
   `open_process()`, w/ advances when its mode has block charging;
   block charging's own cases (counting test, run that does not fit,
-  fault in a run, advance past an entry) + `check_work()` per call;
+  fault in a run, advance past an entry);
   random tests = seeds 1-2000, failure prints its seed + mode,
   `SMLM_SEED=<n>` reruns one, `SMLM_SEED=<a>-<b>` a range: `make soak`),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input

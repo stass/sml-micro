@@ -391,6 +391,7 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	const smlm_vector_point_t *after;
 	const smlm_vector_schedule_t *schedule;
 	smlm_call_t got;
+	smlm_fuel_work_t ignored;
 	smlm_test_object_t object;
 	lent_t l;
 	uint32_t quantum, spent;
@@ -415,7 +416,7 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 		quantum = schedule->quanta[i];
 		l.watch.call = (uint32_t)i;
 		got = smlm_watched_interpret(&l.watch, l.process,
-		    smlm_fuel(quantum));
+		    smlm_fuel(quantum), &ignored);
 		if (got.left.raw > quantum)
 			break;
 		spent += quantum - got.left.raw;
