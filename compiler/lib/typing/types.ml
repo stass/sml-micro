@@ -197,27 +197,30 @@ let integer_rank = function
   | U32 -> 6
   | U64 -> 7
 
+type integer_form = { bits : int; signed : bool }
+
+let integer_form = function
+  | I8 -> { bits = 8; signed = true }
+  | I16 -> { bits = 16; signed = true }
+  | I32 -> { bits = 32; signed = true }
+  | I64 -> { bits = 64; signed = true }
+  | U8 -> { bits = 8; signed = false }
+  | U16 -> { bits = 16; signed = false }
+  | U32 -> { bits = 32; signed = false }
+  | U64 -> { bits = 64; signed = false }
+
 type range = { negative_limit : Int64.t; positive_limit : Int64.t }
 
 (* A signed type of [bits] holds -2^(bits-1) to 2^(bits-1)-1, an unsigned
    one 0 to 2^bits-1; at 64 bits the limits wrap as unsigned values. *)
-let signed_range bits =
-  let negative_limit = Int64.shift_left 1L (bits - 1) in
-  { negative_limit; positive_limit = Int64.pred negative_limit }
-
-let unsigned_range bits =
-  let positive_limit = Int64.pred (Int64.shift_left 1L bits) in
-  { negative_limit = 0L; positive_limit }
-
-let integer_range = function
-  | I8 -> signed_range 8
-  | I16 -> signed_range 16
-  | I32 -> signed_range 32
-  | I64 -> signed_range 64
-  | U8 -> unsigned_range 8
-  | U16 -> unsigned_range 16
-  | U32 -> unsigned_range 32
-  | U64 -> { negative_limit = 0L; positive_limit = -1L }
+let integer_range integer =
+  let { bits; signed } = integer_form integer in
+  if signed then
+    let negative_limit = Int64.shift_left 1L (bits - 1) in
+    { negative_limit; positive_limit = Int64.pred negative_limit }
+  else
+    { negative_limit = 0L;
+      positive_limit = Int64.shift_right_logical (-1L) (64 - bits) }
 
 let float_rank = function F32 -> 0 | F64 -> 1
 

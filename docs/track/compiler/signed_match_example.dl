@@ -1,4 +1,5 @@
 item(id: :signed_match_example, title: "A missing-case example can lie outside a signed integer type", severity: :medium) {
+  closed(as: :done, note: "Types.integer_form (bits, signed) is the one statement of an integer type; integer_range, match_check's value count and its missing examples (0 up to the largest value, then ~1 down to the smallest), and Integer_arithmetic's bits and signedness derive from it, the scalar walk over the largest value deleted. Regression test test_match_check 'signed example': an i8 match over 0..127 reported 128, now ~1; one over -128..127 is exhaustive.").
   body(text: """
     M3 simplicity review (Astra; records:reviews/2026-12-17-opus-simplicity-m3.md,
     records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md). The match checker remembers an

@@ -152,7 +152,9 @@ M0 in progress (repo + skeletons). Today:
   = the one place the value restriction acts; `describe` names vars
   `'a`.. per message (an overloaded var prints as its default), cuts
   large types; `tycon` = `Builtin` (`Integer I8..U64`, `I32` = int;
-  `Float F32|F64`, `F64` = real; `integer_range`) or `Datatype` (stamp
+  `Float F32|F64`, `F64` = real; `integer_form` = bits + signedness, the
+  one statement of an integer type: `integer_range`, match_check's value
+  count + examples, scalar's width derive from it) or `Datatype` (stamp
   per declaration, `nullary_enum` = design 4's, one or more nullary
   constructors); overloads: `overloaded cx use` = var carrying its
   `use` (site `Overloaded` of an `Overload.t` = an operator's operation,
@@ -273,8 +275,8 @@ M0 in progress (repo + skeletons). Today:
   `lib/scalar/` (lib `scalar`, unwrapped, pure; M3.6) = the one
   arithmetic of scalar types (design 8; constant folding to share it):
   `Integer_arithmetic` (design 4 integer ops: exact result, then width
-  from `Types.integer_range` alone: signed -> `Overflow` outside range,
-  unsigned -> modulo 2^w; zero divisor -> `Divide_by_zero`; min mod ~1
+  + signedness from `Types.integer_form`, range from `integer_range`:
+  signed -> `Overflow` outside range, unsigned -> modulo 2^w; zero divisor -> `Divide_by_zero`; min mod ~1
   = 0; `literal` range check). `Float_arithmetic` (design 4 + 9 float
   ops on `Float_pattern`; the one module computing w/ OCaml `float`:
   step = one binary64 op, `f32` rounded once more by

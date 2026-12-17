@@ -1,9 +1,10 @@
 (* Tests of Match_check: programs whose matches are exhaustive and free of
    redundant rules, each accepted; the exact diagnostic of each missing
    value and redundant rule or clause, its example worked out by hand from
-   the patterns; the literal domains (256 characters, unbounded integers
-   and strings); the bounds on depth and work; and a property that the
-   check answers every generated program that types, twice the same. *)
+   the patterns; the literal domains (256 characters, 2^bits values of an
+   integer type, unbounded strings); the bounds on depth and work; and a
+   property that the check answers every generated program that types,
+   twice the same. *)
 
 let parse_exn text =
   match Parse.program ~path:"test.sml" text with
@@ -197,6 +198,48 @@ let one_character_missing () =
     ("test.sml:1:11: " ^ missing "#\"a\"")
     (diagnostic ("fun f c = case c of " ^ character_rules ~skip:97))
 
+(* Integers: a missing example is a value of the type.  An [i8] match over
+   0 to 127 misses only negative values, and one over all 256 values is
+   exhaustive. *)
+let integer_rules ~low ~high =
+  List.init (high - low + 1) (fun offset ->
+      let value = low + offset in
+      if value < 0 then Printf.sprintf "~%d => 0" (-value)
+      else Printf.sprintf "%d => 0" value)
+  |> String.concat " | "
+
+let signed_example () =
+  Alcotest.(check string)
+    "missing"
+    ("test.sml:1:18: " ^ missing "~1")
+    (diagnostic
+       ("fun f (n : i8) = case n of " ^ integer_rules ~low:0 ~high:127));
+  match
+    checked
+      ("fun f (n : i8) = case n of " ^ integer_rules ~low:(-128) ~high:127)
+  with
+  | Ok () -> ()
+  | Error error -> Alcotest.fail (Match_check.describe error)
+
+(* The same at the other widths and at an unsigned type: a [u8] match is
+   exhaustive over 0 to 255, an [i16] one misses only ~1 below 0 to 32767. *)
+let integer_widths () =
+  (match
+     checked ("fun f (n : u8) = case n of " ^ integer_rules ~low:0 ~high:255)
+   with
+  | Ok () -> ()
+  | Error error -> Alcotest.fail (Match_check.describe error));
+  Alcotest.(check string)
+    "missing"
+    ("test.sml:1:19: " ^ missing "~1")
+    (diagnostic
+       ("fun f (n : i16) = case n of " ^ integer_rules ~low:0 ~high:32767));
+  Alcotest.(check string)
+    "missing"
+    ("test.sml:1:19: " ^ missing "0")
+    (diagnostic
+       ("fun f (n : u16) = case n of " ^ integer_rules ~low:1 ~high:65535))
+
 let wildcard_after_all_characters () =
   let text =
     "fun f c = case c of " ^ character_rules ~skip:(-1) ^ " | _ => 0"
@@ -324,6 +367,9 @@ let () =
           Alcotest.test_case "one missing" `Quick one_character_missing;
           Alcotest.test_case "wildcard after all" `Quick
             wildcard_after_all_characters ] );
+      ( "integers",
+        [ Alcotest.test_case "signed example" `Quick signed_example;
+          Alcotest.test_case "widths" `Quick integer_widths ] );
       ( "bounds",
         [ Alcotest.test_case "too much work" `Quick too_much_work;
           Alcotest.test_case "splitting within" `Quick splitting_within;

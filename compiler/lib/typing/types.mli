@@ -31,6 +31,14 @@
 (** The integer types of design 4: [I32] is [int]. *)
 type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
 
+(** How an integer type holds its values: its width in bits, and whether
+    it is signed (two's complement) or unsigned.  The one statement of an
+    integer type's values: its range, the count of its values and its bit
+    patterns are derived from it. *)
+type integer_form = { bits : int; signed : bool }
+
+val integer_form : integer -> integer_form
+
 (** The values of an integer type: the largest magnitude of a negative
     one and of a positive one, each read as an unsigned 64-bit number (as
     Ast's literal magnitudes are). *)

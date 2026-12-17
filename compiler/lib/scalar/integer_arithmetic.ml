@@ -1,8 +1,8 @@
 (* Integer_arithmetic: design 4's integer operations, as an exact result
-   (Exact) and then the width of the type it is computed at.  The width is
-   read from Types.integer_range, the one statement of each type's values:
-   a type with no negative value is unsigned, and its modulus is one more
-   than its largest value.  Callers: the evaluator (Eval). *)
+   (Exact) and then the width of the type it is computed at.  The width,
+   the signedness and the range are read from Types.integer_form and
+   Types.integer_range, which derives from it: an unsigned type's modulus
+   is one more than its largest value.  Callers: the evaluator (Eval). *)
 
 type fault = Overflow | Divide_by_zero
 
@@ -15,7 +15,7 @@ type width =
 let width integer =
   let { Types.negative_limit; positive_limit } = Types.integer_range integer in
   let highest = Exact.of_unsigned_int64 positive_limit in
-  if Int64.equal negative_limit 0L then
+  if not (Types.integer_form integer).signed then
     Modular { modulus = Exact.add highest (Exact.of_int 1) }
   else
     Checked
@@ -105,18 +105,9 @@ let remainder (_ : Types.integer) a b =
    pattern reads back as a value of the type: sign-extended at a signed
    type, so above the signed maximum it is negative. *)
 
-(* The width: the bits of the largest value, and one more, the sign,
-   when the type has negative values. *)
-let bits integer =
-  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
-  let rec count n bits =
-    if Int64.equal n 0L then bits
-    else count (Int64.shift_right_logical n 1) (bits + 1)
-  in
-  count positive_limit 0 + if Int64.equal negative_limit 0L then 0 else 1
+let bits integer = (Types.integer_form integer).bits
 
-let signed integer =
-  not (Int64.equal (Types.integer_range integer).negative_limit 0L)
+let signed integer = (Types.integer_form integer).signed
 
 (* The value of a pattern: its low [bits] bits, sign-extended at a
    signed type. *)

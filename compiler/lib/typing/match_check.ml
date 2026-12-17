@@ -48,8 +48,9 @@ exception Refused of error
 
 type shape = Tuple_shape | Record_shape of Types.label list
 
-(* How many values a literal's type has. *)
-type domain = Finite of int | Unbounded
+(* The type of a literal column: it says how many values the column has
+   and which values a missing example is drawn from. *)
+type literal_type = Integer_type of Types.integer | Char_type | String_type
 
 (* A literal's value; an integer is never negative zero, so [~0] and [0]
    are one value. *)
@@ -61,7 +62,7 @@ type literal =
 type head =
   | Head_constructor of Constructor.t
   | Head_product of { shape : shape; arity : int }
-  | Head_literal of { value : literal; domain : domain }
+  | Head_literal of { value : literal; literal_type : literal_type }
 
 (* A [Node] has as many [args] as its head takes ([arity]). *)
 type pattern = Any | Node of { head : head; args : pattern list }
@@ -141,20 +142,11 @@ let literal_value cx : Ast.literal -> literal = function
   | Word magnitude -> integer ~negative:false ~magnitude
   | Real _ -> Internal_error.at cx.span "a real literal pattern after typing"
 
-(* An integer type of [bits] bits has 2^bits values; a 64-bit type's count
-   does not fit an OCaml int, and no match lists 2^64 literals, so it counts
-   as unbounded. *)
-let integer_domain : Types.integer -> domain = function
-  | I8 | U8 -> Finite 0x100
-  | I16 | U16 -> Finite 0x1_0000
-  | I32 | U32 -> Finite 0x1_0000_0000
-  | I64 | U64 -> Unbounded
-
-let literal_domain cx ty =
+let literal_type cx ty =
   match Types.view ty with
-  | Constructed { tycon = Builtin Char; _ } -> Finite 256
-  | Constructed { tycon = Builtin (Integer integer); _ } -> integer_domain integer
-  | Constructed { tycon = Builtin String; _ } -> Unbounded
+  | Constructed { tycon = Builtin Char; _ } -> Char_type
+  | Constructed { tycon = Builtin (Integer integer); _ } -> Integer_type integer
+  | Constructed { tycon = Builtin String; _ } -> String_type
   | Constructed
       {
         tycon =
@@ -199,8 +191,8 @@ let rec simplify cx (pat : Typed_tree.pat) =
   | Pat_as { pat; _ } -> simplify cx pat
   | Pat_literal literal ->
       let value = literal_value cx literal in
-      let domain = literal_domain cx pat.ty in
-      Node { head = Head_literal { value; domain }; args = [] }
+      let literal_type = literal_type cx pat.ty in
+      Node { head = Head_literal { value; literal_type }; args = [] }
   | Pat_con { con; arg } ->
       Node { head = Head_constructor con; args = constructor_args cx arg }
   | Pat_tuple pats -> product cx Tuple_shape pats
@@ -259,21 +251,27 @@ let text cx bytes =
   | Some text -> text
   | None -> Internal_error.at cx.span "a generated text that is not UTF-8"
 
-(* The candidate example [index] of the literal type that [kind], any
-   literal of that type, names by its constructor: distinct for distinct
-   indexes, so the first [n + 1] hold one that [n] values do not. *)
-let candidate cx kind index =
-  match kind with
-  | Integer _ -> integer ~negative:false ~magnitude:(Int64.of_int index)
-  | Character _ -> Character (character cx index)
-  | Text _ ->
+(* The candidate example [index] of [literal_type]: a value of the type,
+   distinct for distinct indexes below the type's count, so the first
+   [n + 1] hold one that [n] values do not.  An integer type's candidates
+   are 0 up to its largest value, then ~1, ~2 and on to its smallest. *)
+let candidate cx literal_type index =
+  match literal_type with
+  | Integer_type integer_type ->
+      let { Types.positive_limit; _ } = Types.integer_range integer_type in
+      let index = Int64.of_int index in
+      if Int64.unsigned_compare index positive_limit <= 0 then
+        integer ~negative:false ~magnitude:index
+      else integer ~negative:true ~magnitude:(Int64.sub index positive_limit)
+  | Char_type -> Character (character cx index)
+  | String_type ->
       Text (text cx (if index = 0 then "" else Int.to_string (index - 1)))
 
-let rec first_missing cx kind present index =
+let rec first_missing cx literal_type present index =
   step cx 1;
-  let value = candidate cx kind index in
+  let value = candidate cx literal_type index in
   if Literal_set.mem value present then
-    first_missing cx kind present (index + 1)
+    first_missing cx literal_type present (index + 1)
   else value
 
 let literal_of_head cx = function
@@ -281,17 +279,28 @@ let literal_of_head cx = function
   | Head_constructor _ | Head_product _ ->
       Internal_error.at cx.span "patterns of different kinds in one column"
 
-let covers domain count =
-  match domain with
-  | Finite size -> count >= size
-  | Unbounded -> false
+(* How many values a literal type has: an integer type of [bits] bits has
+   2^bits.  A count that does not fit an OCaml int (a 64-bit type's, and
+   a 32-bit type's on a 32-bit OCaml) counts as unbounded: no match lists
+   that many literals. *)
+let cardinality = function
+  | Integer_type integer ->
+      let { Types.bits; _ } = Types.integer_form integer in
+      if bits < Sys.int_size then Some (1 lsl bits) else None
+  | Char_type -> Some 256
+  | String_type -> None
 
-let literal_signature cx kind domain heads =
-  if covers domain (List.length heads) then Complete heads
+let covers literal_type count =
+  match cardinality literal_type with
+  | Some size -> count >= size
+  | None -> false
+
+let literal_signature cx literal_type heads =
+  if covers literal_type (List.length heads) then Complete heads
   else
     let present = Literal_set.of_list (List.map (literal_of_head cx) heads) in
-    let value = first_missing cx kind present 0 in
-    Incomplete (Node { head = Head_literal { value; domain }; args = [] })
+    let value = first_missing cx literal_type present 0 in
+    Incomplete (Node { head = Head_literal { value; literal_type }; args = [] })
 
 (* Classifies [heads], a column's distinct heads, sorted.  Finding a
    literal no head holds is a search, so this classifier charges its steps
@@ -302,8 +311,8 @@ let signature cx heads =
   | (Head_product _ as head) :: _ -> Complete [ head ]
   | Head_constructor constructor :: _ ->
       constructor_signature constructor heads
-  | Head_literal { value; domain } :: _ ->
-      literal_signature cx value domain heads
+  | Head_literal { value = _; literal_type } :: _ ->
+      literal_signature cx literal_type heads
 
 (* Matrices *)
 

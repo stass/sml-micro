@@ -8,8 +8,8 @@
     [2^width], as its arithmetic is modular.  [div] and [mod] floor, and a
     zero divisor faults with [Divide_by_zero] at every type.  So the signed
     minimum divided by [~1] overflows, and the signed minimum modulo [~1]
-    is [0].  The range of each type, and whether it is signed, come from
-    [Types.integer_range] alone. *)
+    is [0].  The width of each type, and whether it is signed, come from
+    [Types.integer_form] alone. *)
 
 (** The language faults of design 4 that integer arithmetic raises. *)
 type fault = Overflow | Divide_by_zero
