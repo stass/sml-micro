@@ -26,5 +26,11 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     After the internal review of the second revision: an element or length row names an array or a
     vector shape only, with a forbidden sample naming the bit string shape; byte and bit strings are
     read through views (section 7).
+    Region limits (decision of 2026-12-17, region_limit_range): ENTER's row takes a slot operand A
+    read as a u32 count of bytes instead of a trailing unit, one code unit in all; the cases that
+    write ENTER 64 and the seventeen ENTERs of region_marks_full load the limit with LI first, and
+    their PCs and fuel counts move. A case with a limit slot of 2^32 - 1 after the bump offset has
+    moved keeps the old ceiling. The interpreter's ENTER and the hand-assembled bring-up images
+    follow the row.
     """).
 }

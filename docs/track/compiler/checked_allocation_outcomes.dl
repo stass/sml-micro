@@ -1,15 +1,20 @@
 item(id: :checked_allocation_outcomes, title: "Whether 0.1 has a checked heap allocation such as tryCopyHeap", severity: :medium) {
+  closed(as: :done, note: "Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing (records:reviews/2026-12-17-gpt-6.3-astra-consult-g4-questions.md@8a6d0b4, Q2): heap allocation stays fault-only in 0.1, with no tryCopyHeap; the only checked allocations are the region's tryNewIn forms. Design section 6 (Alternatives considered) gives the reasons and section 20 records the decision. Followed by checked_region_forms_unnamed, serve_region_limit, heap_pressure_event and peer_data_bound_user_docs.").
   tag(name: :question).
   tag(name: :design).
-  asks(question: "Design 6 once named a tryCopyHeap returning option, which no section defines. Recommended, and written into design 6 pending your answer: no checked heap allocation in 0.1; a heap allocation succeeds or faults, and only a region's tryNewIn returns NONE. Alternative: define Bytes.tryCopyHeap returning NONE for an object above the heap's limit, for one larger than the space, and for no room after one collection, as its own collection point. Keep it out, or define it?").
   body(text: """
     Found by the first external review of G4 (finding H4,
     records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round1.md@165a945): a checked copy
     placed in a reservation group, or one whose room is short after collection, could not return
-    NONE under the collector's finish rule. Design 6's second revision removes the name, so a heap
-    allocation has no checked form; the internal review of that revision (Astra, high) agreed
-    technically and noted that removing a named operation is the owner's call. Either answer
-    keeps the rest of G4: the alternative adds a collection point whose finishing step returns
-    NONE instead of HeapLimit, a balance of zero after it, and a root map at it.
+    NONE under the collector's finish rule.
+    Answer, reasons: a heap NONE would depend on what the compiler removed and how it laid data
+    out, so results would vary with optimization flags (design 5 forbids that for regions); one
+    checked call does not make recovery possible, since the next cell or closure can still fault;
+    the firmware patterns that need a value already have one (send Full, writer Err Full,
+    tryNewIn NONE, spawn NoSlot); kept data gets a bound in the program, and HeapLimit is a sizing
+    bug handled by restart and monitors, the split of design 12 (Failure handling). Astra noted
+    that restart loses process state and queued messages, so restart handles exceptional
+    exhaustion, not routine input pressure; should a checked copy ever be needed, it separates a
+    request too large for any space from exhaustion, as send's TooLarge and Full do.
     """).
 }

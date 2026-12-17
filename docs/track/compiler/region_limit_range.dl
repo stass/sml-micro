@@ -1,15 +1,20 @@
 item(id: :region_limit_range, title: "A region limit above 65,535 bytes has no encoding", severity: :medium) {
+  closed(as: :done, note: "Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing (records:reviews/2026-12-17-gpt-6.3-astra-consult-g4-questions.md@8a6d0b4, Q1): no source limit is refused for its size; ENTER reads a 32-bit limit from a slot, and a region object reaches the size field's 65,535 payload words, as an image object does. Design sections 5, 6, 9 and 20 state it; spec/isa and spec/layout follow under isa_spec_lags_g4 and layout_spec_lags_g4.").
   tag(name: :question).
   tag(name: :design).
-  asks(question: "A `region r limit n` with n above 65,535 bytes cannot be compiled, because ENTER carries a 16-bit ceiling (design 9). Recommended: refuse such a limit at compile time with a diagnostic naming 65,535, which matches the region object limit design 6 now states and fits device scratch of a few KiB. Alternative: widen ENTER's operand to 32 bits, which keeps every limit expressible and lets a region object reach the size field's 65,535 words (a 262,136-byte byte string), at one more trailing unit per ENTER and a change to the bring-up slice. Refuse, or widen?").
   body(text: """
     Found by the first external review of G4 (finding M3,
-    records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round1.md@165a945). Design 5 states no
-    range for limit, and design 9 gives ENTER a u16 count of bytes. Design 6's second revision sets
-    the region object limit to what ENTER reaches (16,382 payload words, a 65,524-byte byte string)
-    and fixes the fault precedence (ObjectTooLarge above the limit, RegionLimit for no room), which
-    holds under either answer; only the figure changes under the second. A refusal is a language
-    rejection (CLAUDE.md, language scope), so the owner decides. Either answer adds a sentence to
-    design 5 and a negative test or an ENTER row change in spec/isa.
+    records:reviews/2026-12-17-gpt-6.3-astra-max-g4-external-round1.md@165a945). Design 5 stated no
+    range for limit, and design 9 gave ENTER a u16 count of bytes, from which design 6 derived a
+    region object limit of 16,382 payload words (a 65,524-byte byte string). The fault precedence
+    (ObjectTooLarge above the limit, RegionLimit for no room) holds unchanged.
+    Answer: ENTER A reads the limit from a slot, loaded as any constant is (LI, plus the load of
+    the high half from 2^16 up), not from a trailing unit, since design 9 rejects three-unit
+    forms. The interpreter keeps the new ceiling within the old one without wrapping, so any slot
+    value a hand-built image supplies is safe. Cost: one or two constant loads per region entry,
+    none when hoisted out of a loop. On a device the scratch bounds a region anyway; on a host,
+    where heap objects stop at 256 payload words, a region is the only place to build large data
+    at run time (a 64 KiB read buffer, a 320 by 240 RGB565 frame), and a refusal that only works
+    around the encoding is not a valid language rejection.
     """).
 }

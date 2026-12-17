@@ -17,7 +17,7 @@ The section serves the language (the `region` block, `at`, the `local` mark, sec
 
 ## Overview
 
-A region is written `region r limit n in e end`. `limit` is an upper bound in bytes, headers and padding included, and reserves nothing. A nested region takes the minimum of its parent's ceiling and its own. A process has a fixed number of region marks, an engine configuration value, and opening one more is a `RegionLimit` fault.
+A region is written `region r limit n in e end`. `limit` is an upper bound in bytes, headers and padding included, and reserves nothing. `n` is a constant, any count of bytes below 2³², and no limit is refused for its size: `ENTER` reads the limit from a slot as a 32-bit count, loaded as any constant is (section 9), and a limit beyond the scratch left opens only what is left. A nested region takes the minimum of its parent's ceiling and its own. A process has a fixed number of region marks, an engine configuration value, and opening one more is a `RegionLimit` fault.
 
 ### Placing an allocation
 
@@ -30,7 +30,7 @@ There are two ways to place an allocation outside the heap.
 
 **A region is not a value.** A name of type `region` has no runtime representation. It is used only after `at` and as an argument of a call, and it is in scope only in the function body that binds it: not in a `fn` written in that body and not in a `fun` declared in it. So it cannot be stored, returned or captured by any closure. This is a rule of the type checker, which reports such a use with the advice to pass the region at the call that allocates. A closure that needs to allocate takes a region parameter. A partial application is a closure like any other, so for `fun copy r x = …` the use `copy r` stands for `fn x => copy r x` and is rejected, while `copy r input` and `(copy r) input` are one call and are accepted. A type variable is never instantiated with `region`.
 
-An allocation that would pass the ceiling faults with `RegionLimit`; the `tryNewIn` variants return `NONE` instead, and fault with `ObjectTooLarge` as the plain forms do for an object no region can hold (section 6). A failed allocation leaves the bump offset unchanged, and there is no silent fallback to the heap.
+An allocation that would pass the ceiling faults with `RegionLimit`; the `tryNewIn` variants return `NONE` instead (the set of them is named with the Basis, tracker `checked_region_forms_unnamed`), and fault with `ObjectTooLarge` as the plain forms do for an object no region can hold (section 6). A failed allocation leaves the bump offset unchanged, and there is no silent fallback to the heap.
 
 ### What a value may borrow from
 
@@ -101,7 +101,7 @@ A call inside a `region` block is not a tail call, because the block must still 
 
 - **Build error.** A cycle of direct calls in which the recursive call is the last thing a `region` block does, and the block is the last thing the function does, directly or through further blocks that are each last, keeps one more region open per iteration. The compiler rejects it and prints the rewrite: end the block, then call. The rule is syntactic; it also rejects such a recursion that would have ended, and does not see one written another way.
 - **Warning.** A tail call that passes the function's own region parameter is a proper tail call whose allocations accumulate in the caller's region. The compiler warns when a recursive cycle allocates in a region parameter.
-- **Standard loop.** `Process.serve (mailbox, state, handler)` receives one message at a time, opens one region per message, and carries the returned state, which must be global, into the next iteration. It is the recommended shape of a process and cannot leak a region.
+- **Standard loop.** `Process.serve (mailbox, state, handler)` receives one message at a time, opens one region per message, and carries the returned state, which must be global, into the next iteration. It is the recommended shape of a process and cannot leak a region. The limit of its per-message region is open (tracker `serve_region_limit`); because `ENTER` reads its limit from a slot, `serve` can take that limit as an argument.
 
 Recursion through a function value, and recursion inside a block that is not a tail call, are not found statically; they end in `RegionLimit` when the region marks are used up, or in `StackLimit`.
 

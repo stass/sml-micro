@@ -1,0 +1,11 @@
+item(id: :serve_region_limit, title: "Process.serve's per-message region has no stated limit", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design section 5 (Standard loop) says Process.serve, and serveFrom beside it, opens one region
+    per message, but states no limit for that region, so neither the compiler nor a reader knows
+    what a handler may allocate there. Because ENTER reads its limit from a slot (decision of
+    2026-12-17, region_limit_range), serve can take the limit as an argument without a constant
+    per call site; the alternatives are a limit derived from the message type's largest copy, or
+    one from the manifest. Settled in design 5 and design 12 before the standard loop is built.
+    """).
+}

@@ -1,0 +1,14 @@
+item(id: :checked_region_forms_unnamed, title: "The set of checked region allocations is not named", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design section 5 says the tryNewIn variants return NONE where the plain form faults with
+    RegionLimit, and section 6 makes them the only checked allocations (checked_allocation_outcomes),
+    but no section names them. The region allocations are at r on a constructor, ref or fn;
+    Array.newIn; Bytes.copyIn; Bytes.buildIn and Bits.buildIn; Vector.tabulateIn and
+    Vector.fromListIn; receiveIn and receiveFromIn. Naming the set decides, for each, whether it
+    has a checked form and what it returns once work has started (a tabulate callback that has
+    run, a build that has written). The case firmware needs first is copying data from a peer, so
+    Array.tryNewIn and a Bytes.tryCopyIn (r, view) are the likely minimum. Settled in design 5
+    with the Basis signatures, before M5's region allocations.
+    """).
+}

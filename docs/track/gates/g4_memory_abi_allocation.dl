@@ -90,8 +90,10 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     family row; a decode's w bounds object words, not result slots; registration sizes its message
     by send's walk; nullability qualified for arrays the Basis fills; checked heap allocation put
     to the owner. Lows: a 256-word evacuation test, section 4's fault rows, stale tracker text.
-    Remains: the owner's answers to checked_allocation_outcomes and region_limit_range, and
-    acceptance; spec alignment (layout_spec_lags_g4, vector_specs_lag_design,
+    checked_allocation_outcomes and region_limit_range decided 2026-12-17 under the consulting rule
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-g4-questions.md@8a6d0b4): heap allocation
+    fault-only; ENTER reads a 32-bit limit from a slot, so a region object has the size field's
+    limit. Remains: acceptance; spec alignment (layout_spec_lags_g4, vector_specs_lag_design,
     isa_spec_lags_g4, image_spec_constant_section, image_spec_root_map_tables,
     budget_spec_lags_g4, message_codec_spec, the step sizes in cost_profile_in_specs).
     """).
