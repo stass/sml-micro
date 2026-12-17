@@ -89,4 +89,16 @@ val {x = px, y : i16 as py} = point
 val f : (int -> int) -> int list -> {a : int, b : 'a} = g
 |}
 
-let programs = [ counter; lists; datatypes; expressions; declarations ]
+let annotations =
+  {|(* Character literals, and effect annotations before a `fun`. *)
+@noheap @nosuspend
+fun isSeparator c = c = #" " orelse c = #"\t" orelse c = #"\044"
+
+@noalloc fun digits (c :: cs) =
+      if Char.isDigit c then Char.ord c - Char.ord #"0" :: digits cs else []
+  | digits [] = []
+and count xs = List.length (xs @ys)
+|}
+
+let programs =
+  [ counter; lists; datatypes; expressions; declarations; annotations ]

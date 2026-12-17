@@ -27,6 +27,12 @@ type problem =
   | Text_not_utf_8  (** the escapes of a literal spell invalid UTF-8 *)
   | Control_in_literal  (** a raw control character in a literal *)
   | Not_one_character  (** a character literal holds not exactly one *)
+  | Multibyte_character
+      (** a character literal holds one character outside ASCII, written
+          as itself or as escapes, which UTF-8 spells in more than one
+          byte *)
+  | Annotation_name of Annotation.t
+      (** the reserved word of an annotation used as an identifier *)
   | Integer_too_large  (** a magnitude above [2^64 - 1] *)
   | Refused of refused
   | Unsupported of unsupported

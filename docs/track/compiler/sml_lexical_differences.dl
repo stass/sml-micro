@@ -4,11 +4,16 @@ item(id: :sml_lexical_differences, title: "Places where the lexer reads differen
     Found by the code review of the syntax library; each is confirmed by a probe.
     (1) `div`, `mod`, `o` and `before` cannot be record labels or selectors (`{div = 1}`,
     `#mod r`): the lexer makes them infix tokens before the grammar sees a label; SML allows them.
-    (2) Reserved words are read as parts of a qualified name (`A.val`, `A.raise`).
+    (2) Reserved words are read as parts of a qualified name (`A.val`, `A.raise`), the annotation
+    names too (`M.noheap`, `noheap.x`), although design 4 ("Effect annotations") refuses a
+    reserved name used as an identifier.
     (3) `op` before a qualified name (`op List.map`) is a syntax error; SML allows it.
     (4) A float literal in a pattern (`fn 1.5 => 1`) parses; design 4 refuses it at typing, with
     a diagnostic naming `==` (M4.11), which must not be forgotten.
     (5) A UTF-8 byte-order mark at the start of a file is "a character that starts no token";
     skip it or refuse it with a clear diagnostic.
+    (6) `@` inside a symbolic run (`xs ::@noheap`, `!@nosuspend`) is part of a symbolic
+    identifier, so the name after it is refused as reserved rather than the `@` read as an
+    annotation; nothing wrong is accepted, but the diagnostic misleads.
     """).
 }

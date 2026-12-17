@@ -90,14 +90,14 @@ let literal_gen : Ast.literal Gen.t =
       Gen.map
         (fun text -> Ast.Real text)
         (Gen.oneof_list [ "1.5"; "~2.0"; "6.02E23"; "1E~9"; "0.0e0" ]);
-      Gen.map
-        (fun text -> Ast.Char text)
-        (Gen.oneof_list
-           [ "a"; "\""; "\\"; "\n"; "\xc3\xa9"; "\xf0\x9f\x98\x80" ]);
+      Gen.map (fun byte -> Ast.Char byte) Gen.char;
       Gen.map (fun text -> Ast.String text) text_gen ]
 
 (* Lists of up to [most] elements, and of [least] or more. *)
 let list_gen ~least ~most gen = Gen.list_size (Gen.int_range least most) gen
+
+let annotations_gen =
+  list_gen ~least:0 ~most:2 (Gen.map node (Gen.oneof_list Annotation.all))
 
 let fields_gen gen =
   list_gen ~least:0 ~most:3
@@ -271,8 +271,10 @@ and dec_gen depth : Ast.dec Gen.t =
         tyvars_gen
         Gen.bool
         (list_gen ~least:1 ~most:2 val_binding);
-      Gen.map2
-        (fun tyvars functions -> node (Ast.Fun { tyvars; functions }))
+      Gen.map3
+        (fun annotations tyvars functions ->
+          node (Ast.Fun { annotations; tyvars; functions }))
+        annotations_gen
         tyvars_gen
         (list_gen ~least:1 ~most:2 (list_gen ~least:1 ~most:3 clause));
       Gen.map

@@ -50,7 +50,18 @@ let structure_cases =
     ( {|val s = "a\tb\"\\\065\^@\u00e9\240\159\152\128"|},
       {|val s = "a\009b\"\\A\000\195\169\240\159\152\128"|} ^ "\n" );
     ("val s = \"gap\\  \n  \\ped\"", "val s = \"gapped\"\n");
-    ("val c = #\"\\u00e9\"", "val c = #\"\\195\\169\"\n");
+    ( {|val c = [#"a", #"\233", #"\n", #"\"", #"\^@", #"\u0041", #"\  \b"]|},
+      {|val c = [#"a", #"\233", #"\010", #"\"", #"\000", #"A", #"b"]|} ^ "\n"
+    );
+    ("val c = #\"\\127\"", "val c = #\"\\127\"\n");
+    ("@noheap fun f x = x", "@noheap fun f x = x\n");
+    ( "@noalloc @nosuspend fun f x = g x and g y = y",
+      "@noalloc @nosuspend fun f x = g x and g y = y\n" );
+    ("val x = xs @ys @ zs", "val x = xs @ (ys @ zs)\n");
+    ("val x = xs@noheapx", "val x = xs @ noheapx\n");
+    ("val x = xs @noheap fun f x = x", "val x = xs\n@noheap fun f x = x\n");
+    ( "val y = let @nosuspend fun f x = x in f end",
+      "val y = let @nosuspend fun f x = x in f end\n" );
     ("val x : t as p = e", "val (x as p) : t = e\n");
     ("val x as p : t = e", "val x as p : t = e\n");
     ("val SOME x :: xs = e", "val SOME x :: xs = e\n");
@@ -113,6 +124,22 @@ let spans_test () =
       check_span "second dec" "3:1-3:12" second.span
   | _ -> Alcotest.fail "not two declarations"
 
+(* An annotated `fun` spans from its first annotation, an unannotated one
+   from `fun`. *)
+let annotation_spans_test () =
+  let source = "val x = 1\n@noheap  @noalloc fun f x = x\nfun g y = y" in
+  match parse_exn source with
+  | [ _; annotated; plain ] ->
+      check_span "annotated dec" "2:1-2:30" annotated.span;
+      (match annotated.desc with
+       | Fun { annotations = [ first; second ]; tyvars = _; functions = _ } ->
+           check_span "first annotation" "2:1-2:8" first.span;
+           check_span "second annotation" "2:10-2:18" second.span
+       | Fun _ | Val _ | Type _ | Datatype _ | Local _ ->
+           Alcotest.fail "not a fun with two annotations");
+      check_span "plain dec" "3:1-3:12" plain.span
+  | _ -> Alcotest.fail "not three declarations"
+
 (* Round trips *)
 
 let round_trips program =
@@ -135,6 +162,15 @@ let generated_round_trip =
     round_trips
 
 (* Refusals and problems *)
+
+let misplaced =
+  "is an effect annotation, which stands only before `fun`; to append, \
+   write a blank after `@`"
+
+let multibyte =
+  "a character literal holds one 8-bit character, and this one takes more \
+   than one byte in UTF-8: write it in a string literal, or a byte as \
+   `\\ddd`; Unicode code points as characters come after SMLMicro 0.1"
 
 let error_cases =
   [ ( "val x = raise Fail",
@@ -191,6 +227,11 @@ let error_cases =
        escape, such as `\\t`" );
     ( "val s = \"\\255\"",
       "line 1, column 9: the escapes of this literal spell no UTF-8 text" );
+    ("val c = #\"\\u00e9\"", "line 1, column 9: " ^ multibyte);
+    ("val c = #\"\xc3\xa9\"", "line 1, column 9: " ^ multibyte);
+    ("val c = #\"\\195\\169\"", "line 1, column 9: " ^ multibyte);
+    ( "val c = #\"\"",
+      "line 1, column 9: a character literal must hold exactly one character" );
     ( "val c = #\"ab\"",
       "line 1, column 9: a character literal must hold exactly one character" );
     ( "val n = 18446744073709551616",
@@ -209,8 +250,26 @@ let error_cases =
       "line 1, column 11: syntax error: `=` is not expected here" );
     ( "fun f x = case x of A => 1 | f y = 2",
       "line 1, column 34: syntax error: `=` is not expected here" );
-    ( "@noheap fun f x = x",
-      "line 1, column 1: syntax error: `@` is not expected here" );
+    ("@noheap val x = 1", "line 1, column 1: `@noheap` " ^ misplaced);
+    ("val x = xs @noheap", "line 1, column 12: `@noheap` " ^ misplaced);
+    ("val x = (xs @noheap)", "line 1, column 13: `@noheap` " ^ misplaced);
+    ("val x = xs @noalloc ys", "line 1, column 12: `@noalloc` " ^ misplaced);
+    ( "@noalloc @nosuspend type t = int",
+      "line 1, column 10: `@nosuspend` " ^ misplaced );
+    ("@noheap", "line 1, column 1: `@noheap` " ^ misplaced);
+    ( "val x = if a then b @noheap fun f x = x",
+      "line 1, column 21: syntax error: `@noheap` is not expected here" );
+    ( "val x = (a, b @noheap @noalloc fun f x = x",
+      "line 1, column 15: syntax error: `@noheap` is not expected here" );
+    ( "val x = xs@ys )",
+      "line 1, column 15: syntax error: `)` is not expected here" );
+    ("val c = #\"\\u0080\"", "line 1, column 9: " ^ multibyte);
+    ( "val noheap = 1",
+      "line 1, column 5: `noheap` is reserved for the effect annotation \
+       `@noheap`: choose another name" );
+    ( "fun f nosuspend = 1",
+      "line 1, column 7: `nosuspend` is reserved for the effect annotation \
+       `@nosuspend`: choose another name" );
     ( "val x = 1 + + 2",
       "line 1, column 13: syntax error: `+` is not expected here" );
     ( "fun op + (a, b) = a",
@@ -345,7 +404,10 @@ let () =
   Alcotest.run
     "syntax"
     [ ("structure", List.map structure_test structure_cases);
-      ("spans", [ Alcotest.test_case "spans" `Quick spans_test ]);
+      ( "spans",
+        [ Alcotest.test_case "spans" `Quick spans_test;
+          Alcotest.test_case "annotation spans" `Quick annotation_spans_test ]
+      );
       ( "round trip",
         List.mapi
           (fun index text ->

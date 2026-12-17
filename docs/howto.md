@@ -40,10 +40,14 @@ M0 in progress (repo + skeletons). Today:
   golden of binary (files, stdout, stderr, exit status).
   `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
   `Span` (line + byte column from 1), `Infix` (the fixed infix set + its
-  spellings), `Ast` (type-only `ast.mli`: SML core w/o exceptions, every
-  node `{desc; span}`), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
+  spellings), `Annotation` (the closed set `@noheap`, `@noalloc`,
+  `@nosuspend`; names reserved), `Ast` (type-only `ast.mli`: SML core
+  w/o exceptions, every node `{desc; span}`; `Char` = one byte; `Fun`
+  keeps its annotations), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
   `Token`/`Problem`, refusals of design 4 w/ replacement named;
-  `*_types.mli` hold answer types), `Parser` (`parser.mly`, Menhir
+  `*_types.mli` hold answer types; `@` + word = annotation only if the
+  word names one, else the rule gives the word back and answers append),
+  `Parser` (`parser.mly`, Menhir
   `--table --strict`: a new unresolved conflict fails the build; header
   lists each precedence resolution; reads design 4's refused core forms
   (rebound infix, infix-form clause, constructor `op`, `val ... and rec`,
@@ -52,7 +56,9 @@ M0 in progress (repo + skeletons). Today:
   refusal = constructor there + text in `Parse.refused_form_text` + case
   in `error_cases`), `Nesting` (depth bound), `Parse`
   (entry: size bound 1 MiB, UTF-8 check, lexer + parser via Menhir's
-  incremental API, nesting bound 1000; `describe` quotes no source text),
+  incremental API, nesting bound 1000; a syntax error at or right after
+  an annotation = misplaced annotation, reported at it; `describe` quotes
+  no source text),
   `Pretty` (tree -> text that parses back; every infix operand
   parenthesized). Tests: `test/test_syntax.ml` (structure via Pretty,
   spans, corpus + QCheck round trip, exact diagnostics, size/depth

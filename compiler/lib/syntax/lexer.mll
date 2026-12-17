@@ -6,19 +6,22 @@
    identifier is classified once, in [classify_alnum] or
    [classify_symbolic]: an infix identifier becomes the token of its
    precedence level (Infix gives the fixed set), a reserved word its
-   keyword token, a word SMLMicro leaves out its refusal, anything else an
-   identifier.
+   keyword token, a word SMLMicro leaves out its refusal, the name of an
+   annotation its refusal as a reserved word, anything else an identifier.
+   `@` directly before the name of an annotation is that annotation
+   (Annotation); every other `@` is list append.
 
    The lexer is quiet: it never raises, and a problem is an answer
    ([Problem]) that stops Parse.  Literals are read once into the values
    the tree keeps: an integer as its unsigned 64-bit magnitude (a larger
-   one is a problem), a string or character with its escapes decoded and
-   checked to be UTF-8 text.  A float literal keeps its text (design 4
-   rounds it into the format its type selects).
+   one is a problem), a string with its escapes decoded and checked to be
+   UTF-8 text, a character as its one byte.  A float literal keeps its
+   text (design 4 rounds it into the format its type selects).
 
-   Bounds: every rule consumes at least one byte or ends the text, and the
-   comment, string and gap rules are tail calls, so work is linear in the
-   text and the native stack does not grow with it.
+   Bounds: every rule consumes at least one byte or ends the text (the
+   rule for `@` before a word gives the word back, so a byte is read at
+   most twice), and the comment, string and gap rules are tail calls, so
+   work is linear in the text and the native stack does not grow with it.
 
    Entry point: [token].  Caller: Parse. *)
 
@@ -27,6 +30,8 @@ type word =
   | Keyword of Parser.token
   | Refused_word of Lexer_types.refused
   | Unsupported_word of Lexer_types.unsupported
+  | Annotation_word of Annotation.t
+      (** a name that only an annotation, written `@name`, may use *)
 
 type refused = Lexer_types.refused
 
@@ -36,10 +41,14 @@ type problem = Lexer_types.problem
 
 type outcome = Lexer_types.outcome
 
-(* SML's reserved words that are not infix identifiers, and the words of
-   Standard ML that SMLMicro reserves but does not read. *)
+(* SML's reserved words that are not infix identifiers, the words of
+   Standard ML that SMLMicro reserves but does not read, and the names of
+   the annotations. *)
 let reserved_words =
-  [ ("and", Keyword Parser.AND);
+  List.map
+    (fun annotation -> (Annotation.name annotation, Annotation_word annotation))
+    Annotation.all
+  @ [ ("and", Keyword Parser.AND);
     ("andalso", Keyword Parser.ANDALSO);
     ("as", Keyword Parser.AS);
     ("case", Keyword Parser.CASE);
@@ -113,6 +122,7 @@ let word_outcome word : outcome =
   | Keyword token -> Token token
   | Refused_word construct -> Problem (Refused construct)
   | Unsupported_word construct -> Problem (Unsupported construct)
+  | Annotation_word annotation -> Problem (Annotation_name annotation)
 
 let classify table ~identifier name : outcome =
   match Infix.of_spelling name with
@@ -174,8 +184,12 @@ let is_one_character text =
   && Uchar.utf_decode_length (String.get_utf_8_uchar text 0)
      = String.length text
 
+(* A character is 8 bits (design 4, "Characters"): its literal holds one
+   byte after escapes.  A character outside ASCII, written as itself or as
+   an escape, is several bytes, and is refused as such. *)
 let char_literal text : outcome =
-  if is_one_character text then Token (LITERAL (Ast.Char text))
+  if String.length text = 1 then Token (LITERAL (Ast.Char text.[0]))
+  else if is_one_character text then Problem Multibyte_character
   else Problem Not_one_character
 
 (* The answer for a literal whose body [ended] as given: the token [make]
@@ -217,13 +231,24 @@ let emit (token : Parser.token) : outcome = Token token
 
 let fail (problem : problem) : outcome = Problem problem
 
+(* `@` directly before a word is an annotation only when the word names
+   one (design 4, "Effect annotations"); before any other word it is list
+   append, so `xs @ys` appends.  The rule that read `@` and the word then
+   gives the word back: the lexeme ends after the `@`, which still makes
+   progress, and the next token starts at the word. *)
+let append_before_word (lexbuf : Lexing.lexbuf) : outcome =
+  let start = lexbuf.lex_start_p in
+  lexbuf.lex_curr_pos <- lexbuf.lex_start_pos + 1;
+  lexbuf.lex_curr_p <- { start with pos_cnum = start.pos_cnum + 1 };
+  Token (infix_token Append)
+
 let quoted spelling = "`" ^ spelling ^ "`"
 
 let reserved_spelling token =
   let spells (_, word) =
     match word with
     | Keyword reserved -> reserved = token
-    | Refused_word _ | Unsupported_word _ -> false
+    | Refused_word _ | Unsupported_word _ | Annotation_word _ -> false
   in
   match List.find_opt spells (reserved_words @ reserved_symbols) with
   | Some (spelling, _) -> quoted spelling
@@ -235,6 +260,7 @@ let describe_token (token : Parser.token) =
   | LONG_ALNUM _ | LONG_SYMBOLIC _ -> "a qualified identifier"
   | TYVAR _ -> "a type variable"
   | LITERAL _ | NAT _ -> "a literal"
+  | ANNOTATION annotation -> quoted (Annotation.spelling annotation)
   | INFIX7 operator
   | INFIX6 operator
   | INFIXR5 operator
@@ -312,6 +338,10 @@ rule token = parse
       { emit (LONG_ALNUM (long_name path name)) }
   | ((alnum '.')+ as path) (symbolic as name)
       { emit (LONG_SYMBOLIC (long_name path name)) }
+  | '@' (alnum as word)
+      { match Annotation.of_name word with
+        | Some annotation -> emit (ANNOTATION annotation)
+        | None -> append_before_word lexbuf }
   | symbolic as run { classify_symbolic run }
   | '(' { emit LPAREN }
   | ')' { emit RPAREN }

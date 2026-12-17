@@ -73,22 +73,59 @@ let check_utf_8 text =
 let lexeme_span lexbuf =
   Span.of_lexing (Lexing.lexeme_start_p lexbuf, Lexing.lexeme_end_p lexbuf)
 
+(* The annotation [token] is, if it is one.  A search of the closed set,
+   since a match on Parser.token with a wildcard would be fragile. *)
+let annotation_of token =
+  List.find_opt
+    (fun annotation -> token = Parser.ANNOTATION annotation)
+    Annotation.all
+
+(* True when the next token of [lexbuf] may follow an annotation: `fun` or
+   another annotation.  Read only once the parse has failed. *)
+let annotation_follows lexbuf =
+  match Lexer.token lexbuf with
+  | Token token -> token = Parser.FUN || Option.is_some (annotation_of token)
+  | Problem _ -> false
+
+(* A syntax error at the token [current], offered after [previous].  An
+   annotation and `fun` start a declaration in the same places, and after
+   an annotation the grammar takes only another annotation or `fun`.  So
+   an error right after an annotation means the annotation marks nothing,
+   and so does an error at an annotation that `fun` does not follow; both
+   are reported at the annotation, as misplaced.  An error at an
+   annotation before `fun` is a declaration where none may start, reported
+   as any unexpected token. *)
+let syntax_error lexbuf ~previous ~current =
+  let token, span = current in
+  let misplaced =
+    match (annotation_of token, previous) with
+    | Some annotation, _ ->
+        if annotation_follows lexbuf then None else Some (annotation, span)
+    | None, Some (previous_token, previous_span) ->
+        Option.map
+          (fun annotation -> (annotation, previous_span))
+          (annotation_of previous_token)
+    | None, None -> None
+  in
+  match misplaced with
+  | Some (annotation, span) -> fail span (Misplaced_annotation annotation)
+  | None -> fail span (Unexpected token)
+
 (* The parser between tokens: it runs until it needs the next token, takes
-   the whole text, or meets a token it cannot take, which is [last]. *)
-let rec drive lexbuf ~last checkpoint =
+   the whole text, or meets a token it cannot take, which is [current];
+   [previous] is the token offered before [current], if any. *)
+let rec drive lexbuf ~previous ~current checkpoint =
   match checkpoint with
-  | I.InputNeeded _ -> offer lexbuf checkpoint
+  | I.InputNeeded _ -> offer lexbuf ~previous:(Some current) checkpoint
   | I.Shifting _ | I.AboutToReduce _ ->
       (match I.resume checkpoint with
-      | resumed -> drive lexbuf ~last resumed
+      | resumed -> drive lexbuf ~previous ~current resumed
       | exception Grammar_refusal.Refused (span, form) ->
           fail span (Refused_form form))
-  | I.HandlingError _ | I.Rejected ->
-      let token, span = last in
-      fail span (Unexpected token)
+  | I.HandlingError _ | I.Rejected -> syntax_error lexbuf ~previous ~current
   | I.Accepted program -> program
 
-and offer lexbuf checkpoint =
+and offer lexbuf ~previous checkpoint =
   match Lexer.token lexbuf with
   | Problem problem -> fail (lexeme_span lexbuf) (Lexical problem)
   | Token token ->
@@ -97,12 +134,13 @@ and offer lexbuf checkpoint =
       in
       drive
         lexbuf
-        ~last:(token, lexeme_span lexbuf)
+        ~previous
+        ~current:(token, lexeme_span lexbuf)
         (I.offer checkpoint supplied)
 
 let parse text =
   let lexbuf = Lexing.from_string text in
-  offer lexbuf (Parser.Incremental.program lexbuf.lex_curr_p)
+  offer lexbuf ~previous:None (Parser.Incremental.program lexbuf.lex_curr_p)
 
 let check_nesting program =
   match Nesting.beyond ~limit:max_nesting program with
@@ -177,6 +215,16 @@ let lexical_text : Lexer.problem -> string = function
        `\\t`"
   | Not_one_character ->
       "a character literal must hold exactly one character"
+  | Multibyte_character ->
+      "a character literal holds one 8-bit character, and this one takes \
+       more than one byte in UTF-8: write it in a string literal, or a byte \
+       as `\\ddd`; Unicode code points as characters come after SMLMicro \
+       0.1"
+  | Annotation_name annotation ->
+      Printf.sprintf
+        "`%s` is reserved for the effect annotation `%s`: choose another name"
+        (Annotation.name annotation)
+        (Annotation.spelling annotation)
   | Integer_too_large ->
       "an integer literal above 2^64 - 1, the largest of any integer type"
   | Refused construct -> refused_text construct
@@ -189,6 +237,11 @@ let problem_text : problem -> string = function
   | Lexical problem -> lexical_text problem
   | Unexpected token ->
       "syntax error: " ^ Lexer.describe_token token ^ " is not expected here"
+  | Misplaced_annotation annotation ->
+      Printf.sprintf
+        "`%s` is an effect annotation, which stands only before `fun`; to \
+         append, write a blank after `@`"
+        (Annotation.spelling annotation)
   | Refused_form form -> refused_form_text form
   | Too_deep -> Printf.sprintf "nested more than %d deep" max_nesting
 

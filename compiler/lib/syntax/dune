@@ -1,9 +1,9 @@
 ; The front end's reading of source text (design 8, step 1): the spans of
-; source positions (Span), the fixed infix operators (Infix), the syntax
-; tree (Ast), the lexer (Lexer, from lexer.mll), the grammar (Parser, from
-; parser.mly), the core forms it refuses (Grammar_refusal), the nesting
-; bound (Nesting), the entry point (Parse) and the printer (Pretty).  Pure:
-; no I/O.
+; source positions (Span), the fixed infix operators (Infix), the effect
+; annotations (Annotation), the syntax tree (Ast), the lexer (Lexer, from
+; lexer.mll), the grammar (Parser, from parser.mly), the core forms it
+; refuses (Grammar_refusal), the nesting bound (Nesting), the entry point
+; (Parse) and the printer (Pretty).  Pure: no I/O.
 
 (library
  (name syntax)

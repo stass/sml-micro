@@ -67,7 +67,7 @@ let literal : Ast.literal -> string = function
       (if negative then "~" else "") ^ Printf.sprintf "%Lu" magnitude
   | Word value -> Printf.sprintf "0w%Lu" value
   | Real text -> text
-  | Char text -> "#\"" ^ escaped text ^ "\""
+  | Char byte -> "#\"" ^ escaped (String.make 1 byte) ^ "\""
   | String text -> "\"" ^ escaped text ^ "\""
 
 let record fields value =
@@ -240,8 +240,13 @@ and dec (d : Ast.dec) =
       ^ tyvars_prefix tyvars
       ^ (if recursive then "rec " else "")
       ^ String.concat " and " (List.map val_binding bindings)
-  | Fun { tyvars; functions } ->
-      "fun "
+  | Fun { annotations; tyvars; functions } ->
+      String.concat
+        ""
+        (List.map
+           (fun (a : Annotation.t Ast.node) -> Annotation.spelling a.desc ^ " ")
+           annotations)
+      ^ "fun "
       ^ tyvars_prefix tyvars
       ^ String.concat " and " (List.map (alternatives clause) functions)
   | Type bindings ->

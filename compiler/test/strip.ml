@@ -85,8 +85,12 @@ and dec (d : Ast.dec) : Ast.dec =
     (match d.desc with
      | Val { tyvars; recursive; bindings } ->
          Val { tyvars; recursive; bindings = List.map val_binding bindings }
-     | Fun { tyvars; functions } ->
-         Fun { tyvars; functions = List.map (List.map clause) functions }
+     | Fun { annotations; tyvars; functions } ->
+         Fun
+           { annotations =
+               List.map (fun (a : _ Ast.node) -> node a.desc) annotations;
+             tyvars;
+             functions = List.map (List.map clause) functions }
      | Type bindings -> Type (List.map type_binding bindings)
      | Datatype { datatypes; withtypes } ->
          Datatype

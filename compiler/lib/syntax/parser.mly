@@ -7,6 +7,10 @@
    (the table back end, see the dune stanza) and owns the error path: a
    semantic action fails only by refusing a form ([refuse]).
 
+   Effect annotations stand only before `fun` ([annotation]); the grammar
+   has no other place for one, so an annotation elsewhere is a syntax
+   error, which Parse words as a misplaced annotation.
+
    The grammar also reads the SML core forms that design 4 refuses, each
    only far enough to refuse it at its exact span (Grammar_refusal): a
    binding of an infix identifier ([binder]), an infix-form `fun` clause,
@@ -73,6 +77,7 @@ let pattern_name loc (name : Ast.long_name) =
 %token <string> ALNUM SYMBOLIC TYVAR
 %token <Ast.long_name> LONG_ALNUM LONG_SYMBOLIC
 %token <Ast.literal> LITERAL
+%token <Annotation.t> ANNOTATION
 %token <Int64.t> NAT
 %token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
 %token STAR EQUALS CONS
@@ -340,9 +345,11 @@ dec:
       { node $loc (Ast.Val { tyvars; recursive = false; bindings }) }
   | VAL tyvars = tyvars REC bindings = val_bindings
       { node $loc (Ast.Val { tyvars; recursive = true; bindings }) }
-  | FUN tyvars = tyvars
+  | annotations = annotations FUN tyvars = tyvars
     functions = separated_nonempty_list(AND, clauses)
-      { node $loc (Ast.Fun { tyvars; functions }) }
+      { (* $symbolstartpos: with no annotation, the span starts at `fun`. *)
+        node ($symbolstartpos, $endpos)
+          (Ast.Fun { annotations; tyvars; functions }) }
   | TYPE bindings = separated_nonempty_list(AND, type_binding)
       { node $loc (Ast.Type bindings) }
   | DATATYPE datatypes = separated_nonempty_list(AND, datatype_binding)
@@ -352,6 +359,15 @@ dec:
       { node $loc (Ast.Datatype { datatypes; withtypes }) }
   | LOCAL hidden = decs IN visible = decs END
       { node $loc (Ast.Local { hidden; visible }) }
+
+(* An annotation marks the `fun` it stands before.  Anywhere else the
+   grammar has no place for it, and Parse reports it as misplaced. *)
+%inline annotations:
+  | (* none *) { [] }
+  | annotations = nonempty_list(annotation) { annotations }
+
+annotation:
+  | a = ANNOTATION { node $loc a }
 
 val_bindings:
   | b = val_binding { [ b ] }

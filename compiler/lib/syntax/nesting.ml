@@ -109,7 +109,7 @@ and dec cx depth (d : Ast.dec) =
   match d.desc with
   | Val { tyvars = _; recursive = _; bindings } ->
       List.iter (val_binding cx (depth + 1)) bindings
-  | Fun { tyvars = _; functions } ->
+  | Fun { annotations = _; tyvars = _; functions } ->
       List.iter (List.iter (clause cx (depth + 1))) functions
   | Type bindings -> List.iter (type_binding cx (depth + 1)) bindings
   | Datatype { datatypes; withtypes } ->
