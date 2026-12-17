@@ -20,4 +20,9 @@ val nil : t
 (** [::], the constructor that the operator [::] always names. *)
 val cons : t
 
+(** [declared datatype ~index ~name ~has_argument] is the constructor at
+    [index] of a declared [datatype]. *)
+val declared :
+  Types.datatype -> index:int -> name:string -> has_argument:bool -> t
+
 val equal : t -> t -> bool

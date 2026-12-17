@@ -9,7 +9,9 @@
     constructor [Constructor.cons], [=] and the other operations are
     [Operation] at the type the node carries, and [@], [^], [o], [before]
     and [:=] name their Basis function.  An infix application [a op b] is
-    the application of the operator to the pair [(a, b)], as in SML.
+    the application of the operator to the pair [(a, b)], as in SML.  An
+    annotation leaves no node: the type it gave is the type of the node it
+    annotated.  No type holds an abbreviation (Types).
 
     Types.  After typing, a type variable in the tree is generic, bound by
     the [generalized] list of the declaration that quantified it, or it is
@@ -31,6 +33,9 @@ and pat_desc =
   | Pat_con of { con : Constructor.t; arg : pat option }
       (** [x :: xs] is [::] applied to the pair pattern [(x, xs)]. *)
   | Pat_tuple of pat list  (** none, or two or more *)
+  | Pat_record of pat Ast.field list
+      (** every field of the record type, in source order; the node's type
+          is a tuple type where the labels are [1] to [n] *)
   | Pat_list of pat list
   | Pat_as of { var : Value_var.t; pat : pat }
 
@@ -48,6 +53,11 @@ and exp_desc =
       (** the Basis's own declaration of this name, whatever the name
           means where the operator stands *)
   | Tuple of exp list  (** none, or two or more *)
+  | Select of { label : Ast.label; record : exp }
+      (** [#lab record], at the type of the field *)
+  | Record of exp Ast.field list
+      (** in source order, the order of evaluation; the node's type is a
+          tuple type where the labels are [1] to [n] *)
   | Sequence of exp list  (** two or more; the value is the last's *)
   | List of exp list
   | Let of { decs : dec list; body : exp }
@@ -73,7 +83,18 @@ and dec_desc =
     }
       (** A recursive group: [fun ... and ...], and [val rec], whose
           [fn] rules are the clauses of one parameter each. *)
+  | Datatype of datatype_declaration list
+      (** the datatypes of one [datatype] declaration, mutually recursive *)
+  | Abbreviation
+      (** a [type] declaration: elaboration expanded each use of its
+          names, so nothing after typing reads it *)
   | Local of { hidden : dec list; visible : dec list }
+
+and datatype_declaration = {
+  datatype : Types.datatype;
+  constructors : (Constructor.t * Types.scheme) list;
+      (** every constructor, in declaration order (Constructor.index) *)
+}
 
 and val_binding = {
   pattern : pat;

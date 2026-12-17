@@ -26,6 +26,26 @@
    ordering are typed at int only ([operation_type]): overloading over
    the numeric types and char replaces that one function.
 
+   Types written in the source.  A type expression is elaborated into a
+   type ([elaborate]): each type name applies its definition in the
+   environment (Env.find_type, Types.apply), so an abbreviation is
+   expanded where it is used and no type holds one.  A type declaration
+   sees only the type names bound before it, and the [withtype] bindings
+   of a [datatype] see its datatypes but not each other, as in SML; so no
+   definition can name itself, and an abbreviation cannot be cyclic.  The
+   datatypes of one declaration are declared (Types.declare_datatype)
+   before any constructor's argument type is elaborated, so they may name
+   each other and themselves.  An annotation unifies its type with what
+   it annotates and leaves no node in the typed tree; a type variable in
+   one is refused until explicit type variables are scoped.
+
+   Records are closed: a record expression or pattern has exactly the
+   fields it lists, and a pattern with [...] is refused.  A field selector
+   [#lab] is typed only applied, and only when the type of its argument is
+   a record or tuple type at that point of the walk ([infer_selection]):
+   design 4 asks for a statically known record type, read here as known
+   where the selector stands.
+
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
    diagnostics here ([within]).
@@ -45,6 +65,7 @@ type cx = {
 }
 
 module Name_set = Set.Make (String)
+module Names = Map.Make (String)
 
 (* The variables one pattern, or the parameters of one clause, bind. *)
 type pattern_scope = {
@@ -62,7 +83,19 @@ type source_function = {
   source_clauses : source_clause Ast.node list;
 }
 
-and source_clause = { source_params : Ast.pat list; source_body : Ast.exp }
+and source_clause = {
+  source_params : Ast.pat list;
+  source_result_ty : Ast.ty option;
+  source_body : Ast.exp;
+}
+
+(* Where a declaration stands: a datatype declared inside an expression is
+   refused, as its type could escape the [let] that names it. *)
+type nesting = Top_level | In_expression
+
+(* What a type variable in a type expression may name: a parameter of the
+   type declaration it is part of, or, in an annotation, nothing. *)
+type type_variables = Parameters of Types.t Names.t | In_annotation
 
 (* A function of a group while its bodies are typed. *)
 type group_member = {
@@ -103,7 +136,7 @@ let rec curried params result =
 let function_parts span t =
   match Types.view t with
   | Function { domain; range } -> (domain, range)
-  | Variable _ | Constructed _ | Tuple _ ->
+  | Variable _ | Constructed _ | Tuple _ | Record _ ->
       Internal_error.at span "a constructor's type is no function type"
 
 let last_type span (exps : Typed_tree.exp list) =
@@ -113,7 +146,222 @@ let last_type span (exps : Typed_tree.exp list) =
 
 let new_scope () = { bound = []; bound_names = Name_set.empty }
 
-let value_binding name var scheme = { Env.name; entry = Value { var; scheme } }
+let value_binding name var scheme =
+  Env.Value_name { name; entry = Value { var; scheme } }
+
+(* Fails at the span of the first name already seen. *)
+let check_distinct problem (names : (string * Span.t) list) =
+  ignore
+    (List.fold_left
+       (fun seen (name, span) ->
+         if Name_set.mem name seen then fail span problem;
+         Name_set.add name seen)
+       Name_set.empty
+       names)
+
+(* The labels of a record expression, pattern or type, each at the span of
+   its field's value. *)
+let check_distinct_labels (fields : _ Ast.node Ast.field list) =
+  check_distinct Duplicate_label
+    (List.map
+       (fun ({ label; value } : _ Ast.node Ast.field) -> (label, value.span))
+       fields)
+
+(* Type expressions *)
+
+let lookup_type span env (long_name : Ast.long_name) =
+  match long_name.qualifiers with
+  | _ :: _ -> unsupported span Qualified_names
+  | [] -> (
+      match Env.find_type env long_name.name with
+      | Some definition -> definition
+      | None -> fail span Unbound_type_name)
+
+let type_variable span tyvars name =
+  match tyvars with
+  | In_annotation -> unsupported span Type_variables_in_annotations
+  | Parameters parameters -> (
+      match Names.find_opt name parameters with
+      | Some ty -> ty
+      | None -> fail span Unbound_type_variable)
+
+(* The type a type expression stands for.  The recursion follows the
+   syntax tree, whose depth Parse bounds; applying a definition is a
+   bounded walk of its body. *)
+let rec elaborate cx env tyvars (ty : Ast.ty) =
+  let span = ty.span in
+  match ty.desc with
+  | Ty_var name -> type_variable span tyvars name
+  | Ty_con { args; con } ->
+      let definition = lookup_type span env con in
+      let args = List.map (elaborate cx env tyvars) args in
+      let takes = List.length definition.quantified in
+      let given = List.length args in
+      if takes <> given then fail span (Type_arity { takes; given });
+      within span (Types.apply cx.types definition args)
+  | Ty_tuple tys -> Types.tuple (List.map (elaborate cx env tyvars) tys)
+  | Ty_record fields ->
+      check_distinct_labels fields;
+      Types.record
+        (List.map
+           (fun ({ label; value } : Ast.ty Ast.field) ->
+             (label, elaborate cx env tyvars value))
+           fields)
+  | Ty_arrow { domain; range } ->
+      let domain = elaborate cx env tyvars domain in
+      Types.arrow ~domain ~range:(elaborate cx env tyvars range)
+
+(* An annotation: what it annotates has its type. *)
+let annotate cx env span ty found =
+  let annotated = elaborate cx env In_annotation ty in
+  unify cx span Annotation ~expected:annotated ~found
+
+(* Type declarations *)
+
+let type_names (bindings : Ast.type_binding Ast.node list) =
+  List.map
+    (fun (binding : Ast.type_binding Ast.node) ->
+      (binding.desc.type_name, binding.span))
+    bindings
+
+(* The definition of a type name with [parameters]: [build] applied to
+   one quantified variable for each and to the scope that names them. *)
+let parameter_scope parameters variables =
+  Parameters
+    (List.fold_left2
+       (fun scope parameter variable -> Names.add parameter variable scope)
+       Names.empty parameters variables)
+
+let type_definition span parameters build =
+  check_distinct Duplicate_type_parameter
+    (List.map (fun parameter -> (parameter, span)) parameters);
+  Types.generic_scheme ~arity:(List.length parameters) (fun variables ->
+      build (parameter_scope parameters variables) variables)
+
+(* [type params name = ty]: its definition is [ty], elaborated in [env],
+   which does not hold [name] itself. *)
+let abbreviation cx env (binding : Ast.type_binding Ast.node) =
+  let { Ast.type_params; type_name; abbreviation } = binding.desc in
+  let definition =
+    type_definition binding.span type_params (fun tyvars _ ->
+        elaborate cx env tyvars abbreviation)
+  in
+  Env.Type_name { name = type_name; definition }
+
+(* The constructors of a [datatype] declaration are distinct, and none is
+   an initial constructor: [true], [false] and [nil] keep their meaning,
+   which [if], list patterns and literals rely on, as in SML. *)
+let check_constructor_names env (datatypes : Ast.datatype_binding Ast.node list)
+    =
+  let constructors =
+    List.concat_map
+      (fun (datatype : Ast.datatype_binding Ast.node) ->
+        datatype.desc.constructors)
+      datatypes
+  in
+  List.iter
+    (fun (constructor : Ast.constructor_binding Ast.node) ->
+      match Env.find env constructor.desc.constructor_name with
+      | Some (Constructor { con = { tycon = Builtin _; _ }; _ }) ->
+          fail constructor.span Initial_constructor_rebound
+      | Some (Constructor { con = { tycon = Datatype _; _ }; _ } | Value _)
+      | None ->
+          ())
+    constructors;
+  check_distinct Duplicate_constructor
+    (List.map
+       (fun (constructor : Ast.constructor_binding Ast.node) ->
+         (constructor.desc.constructor_name, constructor.span))
+       constructors)
+
+(* A datatype of a declaration once declared: its type name's
+   [definition] quantifies the parameters over [result], the datatype
+   applied to them, and [parameters] names them for its constructors. *)
+type declared_datatype = {
+  binding : Ast.datatype_binding Ast.node;
+  datatype : Types.datatype;
+  definition : Types.scheme;
+  parameters : type_variables;
+}
+
+let declare_datatype cx (binding : Ast.datatype_binding Ast.node) =
+  let { Ast.datatype_params; datatype_name; constructors } = binding.desc in
+  let datatype =
+    Types.declare_datatype cx.types ~name:datatype_name
+      ~arity:(List.length datatype_params)
+      ~constructor_arguments:
+        (List.map
+           (fun (constructor : Ast.constructor_binding Ast.node) ->
+             Option.is_some constructor.desc.argument)
+           constructors)
+  in
+  let definition =
+    type_definition binding.span datatype_params (fun _ variables ->
+        Types.constructed (Datatype datatype) variables)
+  in
+  let parameters =
+    parameter_scope datatype_params (Types.quantified_types definition)
+  in
+  { binding; datatype; definition; parameters }
+
+let type_name_of declared =
+  let name = declared.binding.desc.datatype_name in
+  Env.Type_name { name; definition = declared.definition }
+
+(* Each constructor's scheme quantifies the datatype's own parameters, made
+   once: [C of ty] is [ty -> params t], a constructor without argument
+   [params t]. *)
+let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
+  let result = declared.definition.body in
+  let constructor index (constructor : Ast.constructor_binding Ast.node) =
+    let { Ast.constructor_name; argument } = constructor.desc in
+    let con =
+      Constructor.declared declared.datatype ~index ~name:constructor_name
+        ~has_argument:(Option.is_some argument)
+    in
+    let body =
+      match argument with
+      | None -> result
+      | Some argument ->
+          let domain = elaborate cx env declared.parameters argument in
+          Types.arrow ~domain ~range:result
+    in
+    (con, Types.same_quantified declared.definition body)
+  in
+  {
+    datatype = declared.datatype;
+    constructors = List.mapi constructor declared.binding.desc.constructors;
+  }
+
+(* [datatype ... withtype ...]: every datatype is declared before any
+   constructor's argument is elaborated, so they may name each other; the
+   [withtype] bindings see the datatypes, and the constructors see both. *)
+let infer_datatype cx env span datatypes withtypes =
+  check_distinct Duplicate_type_name
+    (List.map
+       (fun (datatype : Ast.datatype_binding Ast.node) ->
+         (datatype.desc.datatype_name, datatype.span))
+       datatypes
+    @ type_names withtypes);
+  check_constructor_names env datatypes;
+  let declared = List.map (declare_datatype cx) datatypes in
+  let datatype_names = List.map type_name_of declared in
+  let datatype_env = Env.extend env datatype_names in
+  let abbreviations = List.map (abbreviation cx datatype_env) withtypes in
+  let constructor_env = Env.extend datatype_env abbreviations in
+  let typed = List.map (datatype_constructors cx constructor_env) declared in
+  let constructor_bindings =
+    List.concat_map
+      (fun ({ constructors; _ } : Typed_tree.datatype_declaration) ->
+        List.map
+          (fun ((con : Constructor.t), scheme) ->
+            Env.Value_name
+              { name = con.name; entry = Constructor { con; scheme } })
+          constructors)
+      typed
+  in
+  ( { Ast.desc = Typed_tree.Datatype typed; span },
+    datatype_names @ abbreviations @ constructor_bindings )
 
 let monomorphic_bindings scope =
   List.rev_map
@@ -247,9 +495,32 @@ let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
         (Types.tuple (List.map (fun (p : Typed_tree.pat) -> p.ty) pats))
         span
   | Pat_list pats -> infer_pat_list cx env scope span pats
-  | Pat_record _ -> unsupported span Records
-  | Pat_constraint _ -> unsupported span Type_annotations
+  | Pat_record { flexible = true; _ } ->
+      unsupported span Flexible_record_patterns
+  | Pat_record { fields; flexible = false } ->
+      infer_pat_record cx env scope span fields
+  | Pat_constraint { pat; ty } ->
+      let pat = infer_pat cx env scope pat in
+      annotate cx env pat.span ty pat.ty;
+      pat
   | Pat_as { alias; pat } -> infer_pat_as cx env scope span alias pat
+
+and infer_pat_record cx env scope span fields =
+  check_distinct_labels fields;
+  let fields =
+    List.map
+      (fun ({ label; value } : Ast.pat Ast.field) ->
+        { Ast.label; value = infer_pat cx env scope value })
+      fields
+  in
+  let record_ty =
+    Types.record
+      (List.map
+         (fun ({ label; value } : Typed_tree.pat Ast.field) ->
+           (label, value.ty))
+         fields)
+  in
+  pat_node (Pat_record fields) record_ty span
 
 (* A name in a pattern is a constant constructor if one is in scope, and
    otherwise binds a variable, as in SML. *)
@@ -299,7 +570,7 @@ and infer_pat_as cx env scope span alias pat =
    datatype constructor, and false of [ref], which allocates a cell. *)
 let builds_value (con : Constructor.t) =
   match con.tycon with
-  | Builtin (Bool | List) -> true
+  | Builtin (Bool | List) | Datatype _ -> true
   | Builtin Ref -> false
   | Builtin (Int | Char | String) ->
       Internal_error.unlocated "a constructor of a type that has none"
@@ -307,18 +578,25 @@ let builds_value (con : Constructor.t) =
 let is_value_constructor (exp : Typed_tree.exp) =
   match exp.desc with
   | Con con -> builds_value con
-  | Literal _ | Var _ | Operation _ | Basis_function _ | Tuple _ | Sequence _
-  | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _
-  | Fn _ ->
+  | Literal _ | Var _ | Operation _ | Basis_function _ | Tuple _ | Select _
+  | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _
+  | If _ | While _ | Case _ | Fn _ ->
       false
 
 (* SML '97's non-expansive expressions (Definition, section 4.7), those
    whose evaluation allocates no cell and runs no code: a binding is
-   generalized only if its definition is one. *)
+   generalized only if its definition is one.  An annotation left no node,
+   so an annotated expression is non-expansive when what it annotates
+   is.  [#lab e] is SML's application of a [fn], so it is expansive. *)
 let rec nonexpansive (exp : Typed_tree.exp) =
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Fn _ -> true
+  | Select _ -> false
   | Tuple exps | List exps -> List.for_all nonexpansive exps
+  | Record fields ->
+      List.for_all
+        (fun ({ value; _ } : Typed_tree.exp Ast.field) -> nonexpansive value)
+        fields
   | Apply { func; arg } -> is_value_constructor func && nonexpansive arg
   | Sequence _ | Let _ | Andalso _ | Orelse _ | If _ | While _ | Case _ -> false
 
@@ -328,23 +606,15 @@ let close cx span ~generalizable types =
 (* Recursive groups and [and]: the syntactic checks *)
 
 let check_distinct_names span (bindings : Env.binding list) =
-  ignore
-    (List.fold_left
-       (fun seen (binding : Env.binding) ->
-         if Name_set.mem binding.name seen then fail span Duplicate_binder;
-         Name_set.add binding.name seen)
-       Name_set.empty
+  check_distinct Duplicate_binder
+    (List.map
+       (function
+         | Env.Value_name { name; _ } | Type_name { name; _ } -> (name, span))
        bindings)
 
 let check_distinct_functions functions =
-  ignore
-    (List.fold_left
-       (fun seen f ->
-         if Name_set.mem f.function_name seen then
-           fail f.function_span Duplicate_binder;
-         Name_set.add f.function_name seen)
-       Name_set.empty
-       functions)
+  check_distinct Duplicate_binder
+    (List.map (fun f -> (f.function_name, f.function_span)) functions)
 
 (* One function of a [fun]: every clause names it and takes as many
    parameters as the first. *)
@@ -359,12 +629,11 @@ let fun_function span (clauses : Ast.clause Ast.node list) =
           fail clause.span Clause_name_differs;
         if List.compare_length_with clause.desc.params arity <> 0 then
           fail clause.span Clause_arity_differs;
-        if Option.is_some clause.desc.result_ty then
-          unsupported clause.span Type_annotations;
         {
           Ast.desc =
             {
               source_params = clause.desc.params;
+              source_result_ty = clause.desc.result_ty;
               source_body = clause.desc.clause_body;
             };
           span = clause.span;
@@ -398,7 +667,12 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
   in
   let source_clause ({ pat; body } : Ast.rule) =
     {
-      Ast.desc = { source_params = [ pat ]; source_body = body };
+      Ast.desc =
+        {
+          source_params = [ pat ];
+          source_result_ty = None;
+          source_body = body;
+        };
       span = { Span.start = pat.span.start; stop = body.span.stop };
     }
   in
@@ -418,9 +692,12 @@ let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
       exp_node (Literal literal) (literal_type span literal) span
   | Name long_name -> infer_name cx env span long_name
   | Operator operator -> infer_operator cx span operator
-  | Selector _ -> unsupported span Record_selectors
-  | Record _ -> unsupported span Records
-  | Constraint _ -> unsupported span Type_annotations
+  | Selector _ -> fail span Selector_unapplied
+  | Record fields -> infer_record cx env span fields
+  | Constraint { exp; ty } ->
+      let exp = infer_exp cx env exp in
+      annotate cx env exp.span ty exp.ty;
+      exp
   | Tuple exps ->
       let exps = List.map (infer_exp cx env) exps in
       exp_node
@@ -432,6 +709,8 @@ let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
       exp_node (Sequence exps) (last_type span exps) span
   | List exps -> infer_list cx env span exps
   | Let { decs; body } -> infer_let cx env span decs body
+  | Apply { func = { desc = Selector label; span = selector_span }; arg } ->
+      infer_selection cx env span ~selector_span label arg
   | Apply { func; arg } ->
       let func = infer_exp cx env func in
       let arg = infer_exp cx env arg in
@@ -471,8 +750,37 @@ and infer_list cx env span exps =
     exps;
   exp_node (List exps) (Initial.list element) span
 
+and infer_record cx env span fields =
+  check_distinct_labels fields;
+  let fields =
+    List.map
+      (fun ({ label; value } : Ast.exp Ast.field) ->
+        { Ast.label; value = infer_exp cx env value })
+      fields
+  in
+  let record_ty =
+    Types.record
+      (List.map
+         (fun ({ label; value } : Typed_tree.exp Ast.field) ->
+           (label, value.ty))
+         fields)
+  in
+  exp_node (Record fields) record_ty span
+
+(* [#lab e]: the type of [e], once [e] is typed, must already be a record
+   or tuple type with the field [lab]. *)
+and infer_selection cx env span ~selector_span label record =
+  let record = infer_exp cx env record in
+  let field_ty =
+    match within selector_span (Types.select cx.types record.ty label) with
+    | Field field_ty -> field_ty
+    | Not_known -> fail selector_span Selector_type_unknown
+    | No_field -> fail selector_span (Selector_no_field record.ty)
+  in
+  exp_node (Select { label; record }) field_ty span
+
 and infer_let cx env span decs body =
-  let decs, bindings = infer_decs cx env decs in
+  let decs, bindings = infer_decs cx env ~nesting:In_expression decs in
   let body = infer_exp cx (Env.extend env bindings) body in
   exp_node (Let { decs; body }) body.ty span
 
@@ -550,13 +858,13 @@ and infer_rules cx env ~param ~result rules =
 
 (* Declarations in order, each seeing those before it; the answer's
    bindings are all they add, in order. *)
-and infer_decs cx env decs =
+and infer_decs cx env ~nesting decs =
   let env = ref env in
   let added = ref [] in
   let typed =
     List.map
       (fun dec ->
-        let typed, bindings = infer_dec cx !env dec in
+        let typed, bindings = infer_dec cx !env ~nesting dec in
         env := Env.extend !env bindings;
         added := List.rev_append bindings !added;
         typed)
@@ -564,7 +872,8 @@ and infer_decs cx env decs =
   in
   (typed, List.rev !added)
 
-and infer_dec cx env (dec : Ast.dec) : Typed_tree.dec * Env.binding list =
+and infer_dec cx env ~nesting (dec : Ast.dec) :
+    Typed_tree.dec * Env.binding list =
   let span = dec.span in
   match dec.desc with
   | Val { tyvars = _ :: _; _ } | Fun { tyvars = _ :: _; _ } ->
@@ -581,12 +890,18 @@ and infer_dec cx env (dec : Ast.dec) : Typed_tree.dec * Env.binding list =
           functions
       in
       infer_group cx env span ~annotations functions
-  | Type _ -> unsupported span Type_declarations
-  | Datatype _ -> unsupported span Datatype_declarations
+  | Type bindings ->
+      check_distinct Duplicate_type_name (type_names bindings);
+      ( { desc = Abbreviation; span },
+        List.map (abbreviation cx env) bindings )
+  | Datatype { datatypes; withtypes } -> (
+      match nesting with
+      | In_expression -> unsupported span Datatypes_in_expressions
+      | Top_level -> infer_datatype cx env span datatypes withtypes)
   | Local { hidden; visible } ->
-      let hidden, hidden_bindings = infer_decs cx env hidden in
+      let hidden, hidden_bindings = infer_decs cx env ~nesting hidden in
       let visible, visible_bindings =
-        infer_decs cx (Env.extend env hidden_bindings) visible
+        infer_decs cx (Env.extend env hidden_bindings) ~nesting visible
       in
       ({ desc = Local { hidden; visible }; span }, visible_bindings)
 
@@ -702,6 +1017,9 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
   in
   let body_env = Env.extend env (monomorphic_bindings scope) in
   let body = infer_exp cx body_env clause.desc.source_body in
+  Option.iter
+    (fun result_ty -> annotate cx env body.span result_ty body.ty)
+    clause.desc.source_result_ty;
   unify cx body.span Clause_result ~expected:member.result_ty ~found:body.ty;
   { Ast.desc = { Typed_tree.params; clause_body = body }; span = clause.span }
 
@@ -724,6 +1042,10 @@ let rec pattern_binders (pat : Typed_tree.pat) =
   | Pat_bind _ -> [ (pat.span, pat.ty) ]
   | Pat_con { arg = Some arg; _ } -> pattern_binders arg
   | Pat_tuple pats | Pat_list pats -> List.concat_map pattern_binders pats
+  | Pat_record fields ->
+      List.concat_map
+        (fun ({ value; _ } : Typed_tree.pat Ast.field) -> pattern_binders value)
+        fields
   | Pat_as { pat = inner; _ } -> (pat.span, pat.ty) :: pattern_binders inner
 
 let function_span (dec : Typed_tree.dec) (f : Typed_tree.function_binding) =
@@ -747,6 +1069,7 @@ let rec check_binders cx (dec : Typed_tree.dec) =
         (fun (f : Typed_tree.function_binding) ->
           check_determined cx (function_span dec f) f.function_ty)
         functions
+  | Datatype _ | Abbreviation -> ()
   | Local { hidden; visible } ->
       List.iter (check_binders cx) hidden;
       List.iter (check_binders cx) visible
@@ -755,7 +1078,7 @@ let rec check_binders cx (dec : Typed_tree.dec) =
    its end. *)
 let infer_top_dec cx env dec =
   cx.equalities <- [];
-  let typed, bindings = infer_dec cx env dec in
+  let typed, bindings = infer_dec cx env ~nesting:Top_level dec in
   List.iter check_equality (List.rev cx.equalities);
   check_binders cx typed;
   (typed, bindings)

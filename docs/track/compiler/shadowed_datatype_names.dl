@@ -1,0 +1,9 @@
+item(id: :shadowed_datatype_names, title: "Two datatypes of one name print alike in diagnostics", severity: :low) {
+  body(text: """
+    Each `datatype` declaration makes a new type (compiler/lib/typing/types.ml stamps), but
+    `Types.describe` prints only its name, so after `datatype t = A val a = A datatype t = B`
+    the program `val l = [a, B]` is refused with "expected t, found t". SML compilers show the
+    same text. A diagnostic could mark a shadowed datatype, as `?.t` or with its declaration's
+    line.
+    """).
+}

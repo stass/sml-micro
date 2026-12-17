@@ -1,0 +1,11 @@
+item(id: :annotation_type_variables, title: "Type variables in annotations and after `val` or `fun` are refused", severity: :medium) {
+  body(text: """
+    compiler/lib/typing/infer.ml refuses a type variable in an annotation (`fun f (x : 'a) = x`)
+    and explicit type variables after `val` or `fun`, each as unsupported. SML '97 scopes such a
+    variable at the smallest enclosing `val` or `fun` that the variable is free in (Definition,
+    section 4.6), where it is rigid and generalized: `fun f (x : 'a) = x + 1` is a type error,
+    not `int -> int`. Typing them as ordinary unification variables would accept that program
+    and break the familiar meaning, so they wait for the scoping rule: rigid variables at the
+    binding's inner level, closed by `close`.
+    """).
+}

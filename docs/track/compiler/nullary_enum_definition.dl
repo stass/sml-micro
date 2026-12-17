@@ -1,0 +1,14 @@
+item(id: :nullary_enum_definition, title: "Which datatypes are the nullary enums `=` applies to", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4 admits `=` on nullary enums without defining one. compiler/lib/typing/types.ml
+    (`declare_datatype`) takes design 6's scalar datatype: two or more constructors, none with an
+    argument, parameters allowed. Refused by that reading, with the diagnostic for datatypes: a
+    datatype of one constructor without argument (`datatype u = U`, one value, the question of
+    `equality_on_unit`), and a constructor whose argument has no slots (`C of unit`), which design
+    6 counts as nullary for representation. Options: (a) keep design 6's scalar datatypes only;
+    (b) also admit one-constructor nullary datatypes, decided with `equality_on_unit`; (c) define
+    by representation, admitting `C of unit`. Recommendation: (a), stated in design 4 by naming
+    design 6's rule.
+    """).
+}

@@ -38,20 +38,38 @@ let constructor_scheme (con : Constructor.t) =
         Types.generic_scheme ~arity:1
           (one_variable (fun a -> arrow (pair a (list a)) (list a)))
       else Types.generic_scheme ~arity:1 (one_variable list)
-  | Builtin (Int | Char | String | Ref) ->
+  | Builtin (Int | Char | String | Ref) | Datatype _ ->
       Internal_error.unlocated "no initial constructor of this type"
+
+(* A type name of the initial environment: its type constructor applied
+   to its parameters. *)
+let builtin_type name builtin =
+  let tycon = Types.Builtin builtin in
+  let definition =
+    Types.generic_scheme ~arity:(Types.arity tycon) (Types.constructed tycon)
+  in
+  Env.Type_name { name; definition }
 
 let environment =
   let constructor (con : Constructor.t) =
-    {
-      Env.name = con.name;
-      entry = Constructor { con; scheme = constructor_scheme con };
-    }
+    Env.Value_name
+      {
+        name = con.name;
+        entry = Constructor { con; scheme = constructor_scheme con };
+      }
   in
   Env.extend
     Env.empty
     (List.map constructor
-       [ Constructor.bool_false; Constructor.bool_true; Constructor.nil ])
+       [ Constructor.bool_false; Constructor.bool_true; Constructor.nil ]
+    @ [ builtin_type "int" Int;
+        builtin_type "bool" Bool;
+        builtin_type "char" Char;
+        builtin_type "string" String;
+        builtin_type "list" List;
+        builtin_type "ref" Ref;
+        Env.Type_name
+          { name = "unit"; definition = Types.monomorphic unit } ])
 
 (* The types the Basis declares for the functions operators name
    (design 4, "What each operator means"). *)

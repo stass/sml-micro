@@ -35,6 +35,7 @@ let rec binder_types (dec : Typed_tree.dec) =
       List.map
         (fun (f : Typed_tree.function_binding) -> describe_one f.function_ty)
         functions
+  | Datatype _ | Abbreviation -> []
   | Local { hidden; visible } ->
       List.concat_map binder_types hidden @ List.concat_map binder_types visible
 
@@ -91,7 +92,53 @@ let type_cases =
     ("val b = #\"a\" = #\"b\" andalso true <> false", [ "bool" ]);
     ("fun eq (x, y) = x = y + 0", [ "int * int -> bool" ]);
     (* A later part of the declaration fixes the operand type. *)
-    ("fun f (x, y) = (x = y) andalso (x + 1 = 2)", [ "int * int -> bool" ]) ]
+    ("fun f (x, y) = (x = y) andalso (x + 1 = 2)", [ "int * int -> bool" ]);
+    (* Datatypes: parameterized, recursive, mutually recursive, withtype. *)
+    ("datatype color = Red | Green | Blue val c = Green", [ "color" ]);
+    ( "datatype 'a tree = Leaf | Node of 'a tree * 'a * 'a tree fun size Leaf \
+       = 0 | size (Node (l, _, r)) = size l + 1 + size r",
+      [ "'a tree -> int" ] );
+    ( "datatype ('a, 'b) either = L of 'a | R of 'b val xs = [L 1, R true]",
+      [ "(int, bool) either list" ] );
+    ( "datatype tree = Node of forest and forest = Nil | Cons of tree * forest \
+       fun count (Node f) = countf f and countf Nil = 0 | countf (Cons (t, \
+       f)) = count t + countf f",
+      [ "tree -> int"; "forest -> int" ] );
+    ( "datatype 'a seq = End | More of 'a link withtype 'a link = 'a * 'a seq \
+       val s = More (1, End)",
+      [ "int seq" ] );
+    (* A constructor builds a value: the value restriction lets [b]
+       generalize. *)
+    ("datatype 'a box = Box of 'a val b = Box []", [ "'a list box" ]);
+    ( "datatype 'a box = Box of 'a val unbox = fn Box x => x",
+      [ "'a box -> 'a" ] );
+    (* Abbreviations expand where they are used; a [type] sees only the
+       names bound before it, and types and values are apart. *)
+    ("type 'a pair = 'a * 'a val p : int pair = (1, 2)", [ "int * int" ]);
+    ("type t = int type t = t list val l : t = [1]", [ "int list" ]);
+    ("type x = int val x : x = 1", [ "int" ]);
+    ("val u : unit = ()", [ "unit" ]);
+    (* Records: closed, in label order; labels 1 to n are a tuple. *)
+    ( "type point = {y : int, x : int} val origin : point = {x = 0, y = 0}",
+      [ "{x : int, y : int}" ] );
+    ("val t = {2 = true, 1 = 1}", [ "int * bool" ]);
+    ("val r = {1 = 1}", [ "{1 : int}" ]);
+    ("val e = {}", [ "unit" ]);
+    ("fun swap {a = x, b = y} = (y, x)", [ "{a : 'a, b : 'b} -> 'b * 'a" ]);
+    ( "fun getx (p : {x : int, y : bool}) = #x p",
+      [ "{x : int, y : bool} -> int" ] );
+    ("val second = #2 (1, true)", [ "bool" ]);
+    (* A top-level [local] may hold a datatype; its type outlives its
+       name, as in SML. *)
+    ("local datatype t = A in val x = A end", [ "t" ]);
+    (* Annotations. *)
+    ("fun f (x : int) = x", [ "int -> int" ]);
+    ("fun g x : bool = x", [ "bool -> bool" ]);
+    ("val e = ([] : int list)", [ "int list" ]);
+    (* `=` applies to a declared nullary enum. *)
+    ( "datatype color = Red | Green fun same (a, b) = a = Red andalso b <> \
+       Green",
+      [ "color * color -> bool" ] ) ]
 
 let type_test (text, expected) =
   Alcotest.test_case text `Quick (fun () ->
@@ -107,6 +154,23 @@ let error_of text =
 let not_fixed_equality =
   "the operand type of this `=` or `<>` is not fixed by its declaration; an \
    annotation is needed"
+
+let duplicate_constructor =
+  "this constructor name is bound twice in one declaration"
+
+let duplicate_type_name = "this type name is bound twice in one declaration"
+
+let unbound_type = "this type name is not bound"
+
+let initial_rebound =
+  "a datatype cannot declare a constructor of the initial environment again"
+
+let annotation_mismatch =
+  "type mismatch in a type annotation: expected bool, found int"
+
+let equality_on_datatype =
+  "`=` applies to a datatype only when it has two or more constructors and \
+   none takes an argument; compare these with a function that matches both"
 
 (* Each source and the exact diagnostic of its first type error. *)
 let error_cases =
@@ -229,15 +293,100 @@ let error_cases =
     ("val x = 1.0", "line 1, column 9: typing does not support float literals");
     ( "val x = 1 / 2",
       "line 1, column 9: typing does not support `/`, which divides floats" );
-    ("val x = {a = 1}", "line 1, column 9: typing does not support records");
-    ( "val x = #a",
-      "line 1, column 9: typing does not support record field selectors" );
-    ( "val x = (1 : int)",
-      "line 1, column 10: typing does not support type annotations" );
-    ( "datatype t = A",
-      "line 1, column 1: typing does not support `datatype` declarations" );
-    ( "type t = int",
-      "line 1, column 1: typing does not support `type` declarations" );
+    (* Datatypes and constructors. *)
+    ( "datatype t = A of int fun f A = 1",
+      "line 1, column 29: this constructor needs an argument" );
+    ( "datatype t = B fun f (B x) = x",
+      "line 1, column 23: this constructor takes no argument" );
+    ( "fun f (C x) = x",
+      "line 1, column 8: this pattern applies a name that is not a \
+       constructor" );
+    ( "datatype t = A | A",
+      "line 1, column 18: " ^ duplicate_constructor );
+    ( "datatype t = A and u = A",
+      "line 1, column 24: " ^ duplicate_constructor );
+    ("datatype t = true | false", "line 1, column 14: " ^ initial_rebound);
+    ("datatype t = A | nil", "line 1, column 18: " ^ initial_rebound);
+    ( "type 'a t = 'b list",
+      "line 1, column 13: this type variable is not a parameter of its \
+       declaration" );
+    ( "type ('a, 'a) t = int",
+      "line 1, column 6: this declaration names a type parameter twice" );
+    ( "fun f {a = x, a = y} = x",
+      "line 1, column 19: this label appears twice in one record" );
+    ( "val x : {a : int, a : int} = 1",
+      "line 1, column 23: this label appears twice in one record" );
+    (* A constructor applied to an expansive argument is expansive: [b]
+       stays monomorphic, and its two uses clash. *)
+    ( "datatype 'a box = Box of 'a val v = let val b = Box ((fn x => x) (fn \
+       y => y)) in ((case b of Box f => f 1), (case b of Box f => f true)) end",
+      "line 1, column 131: type mismatch in the argument of an application: \
+       expected int, found bool" );
+    ( "datatype t = A of 'a",
+      "line 1, column 19: this type variable is not a parameter of its \
+       declaration" );
+    ( "datatype ('a, 'a) t = A",
+      "line 1, column 10: this declaration names a type parameter twice" );
+    ( "datatype t = A withtype t = int",
+      "line 1, column 24: " ^ duplicate_type_name );
+    ("type t = int and t = bool", "line 1, column 17: " ^ duplicate_type_name);
+    (* Each declaration makes a new datatype. *)
+    ( "datatype a = A datatype b = B val x = [A, B]",
+      "line 1, column 43: type mismatch in the elements of a list: expected \
+       a, found b" );
+    ( "val x = let datatype t = A in 1 end",
+      "line 1, column 13: typing does not support `datatype` declarations \
+       inside `let`; declare the datatype at the top level" );
+    (* No abbreviation can name itself: it would be unbound. *)
+    ("type t = t", "line 1, column 10: " ^ unbound_type);
+    ("type 'a t = 'a t list", "line 1, column 13: " ^ unbound_type);
+    ( "datatype d = D of u withtype u = u list",
+      "line 1, column 34: " ^ unbound_type );
+    ("val x : foo = 1", "line 1, column 9: " ^ unbound_type);
+    ( "val x : (int, int) list = []",
+      "line 1, column 9: this type takes 1 argument, not 2" );
+    ( "val x : list = []",
+      "line 1, column 9: this type takes 1 argument, not 0" );
+    (* Records and selectors. *)
+    ( "val r = {a = 1, a = 2}",
+      "line 1, column 21: this label appears twice in one record" );
+    ( "val (r : {a : int, b : int}) = {a = 1}",
+      "line 1, column 6: type mismatch in a `val` pattern and its definition: \
+       expected {a : int, b : int}, found {a : int}" );
+    ( "fun f (r : {a : int}) = r val x = f {a = 1, b = 2}",
+      "line 1, column 37: type mismatch in the argument of an application: \
+       expected {a : int}, found {a : int, b : int}" );
+    ( "fun f (r : {a : int}) = r val x = f {b = 1}",
+      "line 1, column 37: type mismatch in the argument of an application: \
+       expected {a : int}, found {b : int}" );
+    ( "fun f r = #a r",
+      "line 1, column 11: the record type this field selector applies to is \
+       not known here; an annotation is needed" );
+    ( "val g = #a",
+      "line 1, column 9: a field selector needs a record type known where it \
+       stands: apply it to a record, or write a `fn` whose parameter is \
+       annotated" );
+    ( "val x = #b {a = 1}",
+      "line 1, column 9: this field selector names no field of the type {a : \
+       int}" );
+    ( "val x = #3 (1, 2)",
+      "line 1, column 9: this field selector names no field of the type int \
+       * int" );
+    ( "fun f {a, ...} = a",
+      "line 1, column 7: typing does not support record patterns with `...`" );
+    (* Annotations. *)
+    ("val x = (1 : bool)", "line 1, column 10: " ^ annotation_mismatch);
+    ("fun f x : bool = x + 1", "line 1, column 18: " ^ annotation_mismatch);
+    ( "fun f (x : 'a) = x",
+      "line 1, column 12: typing does not support type variables in \
+       annotations" );
+    (* `=` on datatypes and records. *)
+    ( "datatype t = A of int | B val b = A 1 = B",
+      "line 1, column 35: " ^ equality_on_datatype );
+    ( "datatype u = U val b = U = U",
+      "line 1, column 24: " ^ equality_on_datatype );
+    ( "val b = {a = 1} = {a = 1}",
+      "line 1, column 9: `=` does not apply to records; compare their fields" );
     ( "val x = List.map",
       "line 1, column 9: typing does not support qualified names, which need \
        structures" );
@@ -293,12 +442,60 @@ let too_much_work () =
     true
     (String.ends_with ~suffix:"a type grows too large" diagnostic)
 
+(* Each abbreviation pairs the one before with itself: the last stands for
+   a tree of 2^60 leaves, held in shared parts; binding a variable to it
+   walks all of them. *)
+let doubling_abbreviations () =
+  let buffer = Buffer.create 2048 in
+  Buffer.add_string buffer "type t0 = int\n";
+  for index = 1 to 60 do
+    Printf.bprintf buffer "type t%d = t%d * t%d\n" index (index - 1) (index - 1)
+  done;
+  Buffer.add_string buffer "fun f (x : t60) = x\n";
+  let diagnostic = error_of (Buffer.contents buffer) in
+  Alcotest.(check bool)
+    diagnostic
+    true
+    (String.ends_with ~suffix:"a type grows too large" diagnostic)
+
+(* The same with a parameter at every leaf, so each expansion copies the
+   tree it reaches: the budget stops it. *)
+let doubling_parameterized_abbreviations () =
+  let buffer = Buffer.create 2048 in
+  Buffer.add_string buffer "type 'a t0 = 'a * 'a\n";
+  for index = 1 to 40 do
+    Printf.bprintf buffer "type 'a t%d = 'a t%d t%d\n" index (index - 1)
+      (index - 1)
+  done;
+  Buffer.add_string buffer "val x : int t40 = 1\n";
+  let diagnostic = error_of (Buffer.contents buffer) in
+  Alcotest.(check bool)
+    diagnostic
+    true
+    (String.ends_with ~suffix:"a type grows too large" diagnostic)
+
+(* A datatype of many parameters and many constructors: its constructors
+   share the parameters, so typing takes time in proportion to the
+   source, not to their product. *)
+let wide_datatype () =
+  let count = 5000 in
+  let names prefix =
+    List.init count (fun index -> Printf.sprintf "%s%d" prefix index)
+  in
+  let text =
+    Printf.sprintf "datatype (%s) t = %s\nval x = C0"
+      (String.concat ", " (names "'a"))
+      (String.concat " | " (names "C"))
+  in
+  Alcotest.(check int) "binders" 1 (List.length (types_of text))
+
 (* The typed tree *)
 
 let definition_of (dec : Typed_tree.dec) =
   match dec.desc with
   | Val [ { definition; _ } ] -> definition
-  | Val _ | Fun _ | Local _ -> Alcotest.fail "expected one val binding"
+  | Val _ | Fun _ | Datatype _ | Abbreviation | Local _ ->
+      Alcotest.fail "expected one val binding"
 
 let only_definition text =
   match typed_exn text with
@@ -313,16 +510,17 @@ let head (exp : Typed_tree.exp) =
   | Operation operation ->
       if operation = Infix.Ordering Less_than then "less than"
       else "another operation"
-  | Literal _ | Var _ | Tuple _ | Sequence _ | List _ | Let _ | Apply _
+  | Literal _ | Var _ | Select _ | Tuple _ | Record _ | Sequence _ | List _
+  | Let _ | Apply _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       "another expression"
 
 let application (exp : Typed_tree.exp) =
   match exp.desc with
   | Apply { func; arg } -> (func, arg)
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Tuple _
-  | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _ | While _
-  | Case _ | Fn _ ->
+  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Select _
+  | Tuple _ | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
+  | If _ | While _ | Case _ | Fn _ ->
       Alcotest.fail "not an application"
 
 (* An infix application is the operator's fixed meaning, at its type,
@@ -343,7 +541,8 @@ let meaning_test (text, expected_head, expected_type) =
             "operand pair"
             (describe_one domain)
             (describe_one arg.ty)
-      | Variable _ | Constructed _ | Tuple _ -> Alcotest.fail "not a function")
+      | Variable _ | Constructed _ | Tuple _ | Record _ ->
+          Alcotest.fail "not a function")
 
 (* Typing answers every generated tree, with no exception, and twice the
    same; generated names are mostly unbound, so most answers are errors,
@@ -370,7 +569,12 @@ let () =
       ( "bounds",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "deep but within" `Quick deep_but_within;
-          Alcotest.test_case "too much work" `Quick too_much_work ] );
+          Alcotest.test_case "too much work" `Quick too_much_work;
+          Alcotest.test_case "doubling abbreviations" `Quick
+            doubling_abbreviations;
+          Alcotest.test_case "doubling parameterized abbreviations" `Quick
+            doubling_parameterized_abbreviations;
+          Alcotest.test_case "wide datatype" `Quick wide_datatype ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
       ( "generated",

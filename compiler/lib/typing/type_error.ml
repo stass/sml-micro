@@ -17,13 +17,12 @@ type role =
   | Clause_parameter
   | Clause_result
   | Constructor_argument
+  | Annotation
 
 type unsupported =
-  | Records
-  | Record_selectors
-  | Type_annotations
-  | Type_declarations
-  | Datatype_declarations
+  | Flexible_record_patterns
+  | Datatypes_in_expressions
+  | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
   | Word_literals
@@ -50,6 +49,17 @@ type problem =
   | Equality_refused of Equality.refused
   | Equality_open
   | Undetermined_binding of Types.t
+  | Unbound_type_name
+  | Type_arity of { takes : int; given : int }
+  | Unbound_type_variable
+  | Duplicate_type_parameter
+  | Duplicate_type_name
+  | Duplicate_constructor
+  | Initial_constructor_rebound
+  | Duplicate_label
+  | Selector_unapplied
+  | Selector_type_unknown
+  | Selector_no_field of Types.t
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -69,13 +79,14 @@ let role_text = function
   | Clause_parameter -> "a parameter of a function's clauses"
   | Clause_result -> "the results of a function's clauses"
   | Constructor_argument -> "the argument of a constructor pattern"
+  | Annotation -> "a type annotation"
 
 let unsupported_text = function
-  | Records -> "records"
-  | Record_selectors -> "record field selectors"
-  | Type_annotations -> "type annotations"
-  | Type_declarations -> "`type` declarations"
-  | Datatype_declarations -> "`datatype` declarations"
+  | Flexible_record_patterns -> "record patterns with `...`"
+  | Datatypes_in_expressions ->
+      "`datatype` declarations inside `let`; declare the datatype at the top \
+       level"
+  | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Qualified_names -> "qualified names, which need structures"
   | Word_literals -> "word literals"
@@ -103,6 +114,14 @@ let refused_text : Equality.refused -> string = function
   | On_function -> "`=` does not apply to functions, which have no comparison"
   | On_tuple -> "`=` does not apply to tuples; compare their components"
   | On_unit -> "`=` does not apply to unit, which has one value"
+  | On_record -> "`=` does not apply to records; compare their fields"
+  | On_datatype ->
+      "`=` applies to a datatype only when it has two or more constructors \
+       and none takes an argument; compare these with a function that \
+       matches both"
+
+let arguments count =
+  Printf.sprintf "%d argument%s" count (if count = 1 then "" else "s")
 
 let two_types expected found =
   match Types.describe [ expected; found ] with
@@ -162,6 +181,33 @@ let problem_text = function
       Printf.sprintf
         "the type %s of this top-level binding is not fixed by its \
          declaration; an annotation is needed"
+        (one_type t)
+  | Unbound_type_name -> "this type name is not bound"
+  | Type_arity { takes; given } ->
+      Printf.sprintf
+        "this type takes %s, not %d"
+        (arguments takes)
+        given
+  | Unbound_type_variable ->
+      "this type variable is not a parameter of its declaration"
+  | Duplicate_type_parameter ->
+      "this declaration names a type parameter twice"
+  | Duplicate_type_name -> "this type name is bound twice in one declaration"
+  | Duplicate_constructor ->
+      "this constructor name is bound twice in one declaration"
+  | Initial_constructor_rebound ->
+      "a datatype cannot declare a constructor of the initial environment \
+       again"
+  | Duplicate_label -> "this label appears twice in one record"
+  | Selector_unapplied ->
+      "a field selector needs a record type known where it stands: apply it \
+       to a record, or write a `fn` whose parameter is annotated"
+  | Selector_type_unknown ->
+      "the record type this field selector applies to is not known here; an \
+       annotation is needed"
+  | Selector_no_field t ->
+      Printf.sprintf
+        "this field selector names no field of the type %s"
         (one_type t)
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)

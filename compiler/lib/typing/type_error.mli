@@ -1,6 +1,8 @@
 (** Type_error: why typing refused a program, and the one line that says
     so.  A diagnostic quotes no source text: it names the construct by its
-    span and the types by Types.describe. *)
+    span and the types by Types.describe, which prints the names of
+    declared datatypes and record labels: identifiers the lexer admitted,
+    each cut short. *)
 
 (** Where two types had to agree. *)
 type role =
@@ -18,15 +20,14 @@ type role =
   | Clause_parameter  (** a parameter of a [fun] clause *)
   | Clause_result
   | Constructor_argument  (** a constructor pattern's argument *)
+  | Annotation  (** an annotation's type and the type of what it annotates *)
 
 (** A construct the typing of SMLMicro has but this typing does not yet
     handle; each is refused rather than typed wrongly. *)
 type unsupported =
-  | Records
-  | Record_selectors
-  | Type_annotations
-  | Type_declarations
-  | Datatype_declarations
+  | Flexible_record_patterns  (** [{a = x, ...}] *)
+  | Datatypes_in_expressions  (** a [datatype] inside [let] *)
+  | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
   | Word_literals
@@ -59,6 +60,29 @@ type problem =
   | Undetermined_binding of Types.t
       (** a top-level binder whose type keeps a variable that the value
           restriction kept from generalization *)
+  | Unbound_type_name
+  | Type_arity of { takes : int; given : int }
+      (** a type name applied to another number of arguments than its
+          parameters *)
+  | Unbound_type_variable
+      (** a type variable that is no parameter of its declaration *)
+  | Duplicate_type_parameter
+  | Duplicate_type_name  (** a type name bound twice in one declaration *)
+  | Duplicate_constructor
+      (** a constructor name bound twice in one declaration *)
+  | Initial_constructor_rebound
+      (** a datatype that declares a constructor of the initial
+          environment again, as [true] *)
+  | Duplicate_label  (** a label twice in one record *)
+  | Selector_unapplied
+      (** a field selector not applied to a record, so no record type is
+          known for it *)
+  | Selector_type_unknown
+      (** a field selector applied to a record whose type is not yet
+          known *)
+  | Selector_no_field of Types.t
+      (** a field selector applied to a value of a type without its
+          field *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

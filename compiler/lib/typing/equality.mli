@@ -11,6 +11,10 @@ type refused =
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_unit  (** one value: the comparison is always true *)
+  | On_record  (** compare the fields *)
+  | On_datatype
+      (** a datatype other than a nullary enum: a function that matches
+          both *)
 
 type verdict =
   | Admitted

@@ -19,7 +19,8 @@ val unit : Types.t
 
 val list : Types.t -> Types.t
 
-(** Binds [false], [true] and [nil]. *)
+(** Binds the values [false], [true] and [nil], and the types [int],
+    [bool], [char], [string], [list], [ref] and [unit]. *)
 val environment : Env.t
 
 (** [constructor_scheme con] is the scheme of an initial constructor. *)

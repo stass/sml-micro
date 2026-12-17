@@ -4,6 +4,9 @@ item(id: :binder_spans, title: "Binders in the syntax tree carry no span of thei
     `fun_name`, `alias`, `constructor_name`, `type_name`, `datatype_name`, record labels and type
     variable binders are plain strings in compiler/lib/syntax/ast.mli, so a diagnostic about one
     (clause names that differ, an unbound type variable, a duplicate label) can point only at the
-    enclosing node. Decide with M3.2 whether its diagnostics need the binder's own span.
+    enclosing node. Decide with M3.2 whether its diagnostics need the binder's own span. Typing
+    (M3.2b) points a duplicate type parameter at its `type` or `datatype` binding, a duplicate
+    type name at the binding, a duplicate constructor at its constructor binding, and a duplicate
+    record label at the field's value.
     """).
 }

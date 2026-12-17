@@ -23,18 +23,40 @@
    either raises [Stopped], which each public operation turns into its
    answer; so does a failed unification.
 
-   Entry points: [view] for readers; [start], [fresh], [unify], [close],
-   [instantiate], [undetermined] for Infer; [describe] for diagnostics. *)
+   Datatypes and records.  A datatype is identified by the stamp its
+   declaration drew, so two declarations of one name make two types and a
+   recursive datatype refers to itself by stamp, never by expansion.  A
+   record type keeps its fields in label order, so two record types are
+   equal exactly when their field lists unify pairwise; labels [1] to [n]
+   make a tuple type instead ([record]), so a type has one form.
+
+   Entry points: [view] for readers; [start], [fresh], [declare_datatype],
+   [unify], [close], [instantiate], [apply], [undetermined] for Infer;
+   [describe] for diagnostics. *)
 
 type builtin = Int | Bool | Char | String | List | Ref
 
-type tycon = Builtin of builtin
+(* [stamp] is the identity: the declarations of one inference number their
+   datatypes in order, so two are the same exactly when their stamps are. *)
+type datatype = {
+  stamp : int;
+  name : string;
+  datatype_arity : int;
+  enum : bool;
+}
+
+type tycon = Builtin of builtin | Datatype of datatype
+
+type label = string
 
 type t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
   | Arrow of { domain : t; range : t }
   | Product of t list
+  | Fields of field list
+
+and field = { label : label; field_ty : t }
 
 and variable = { mutable state : state }
 
@@ -45,12 +67,17 @@ type view =
   | Constructed of { tycon : tycon; args : t list }
   | Function of { domain : t; range : t }
   | Tuple of t list
+  | Record of field list
 
 type scheme = { quantified : variable list; body : t }
 
 type generalization = variable list
 
-type cx = { mutable level : int; mutable steps_left : int }
+type cx = {
+  mutable level : int;
+  mutable steps_left : int;
+  mutable next_stamp : int;
+}
 
 type bound = Too_deep | Too_much_work
 
@@ -79,21 +106,27 @@ let builtin_rank = function
   | List -> 4
   | Ref -> 5
 
-let same_tycon (Builtin a) (Builtin b) = builtin_rank a = builtin_rank b
+let same_tycon a b =
+  match (a, b) with
+  | Builtin a, Builtin b -> builtin_rank a = builtin_rank b
+  | Datatype a, Datatype b -> a.stamp = b.stamp
+  | Builtin _, Datatype _ | Datatype _, Builtin _ -> false
 
-let arity (Builtin builtin) =
-  match builtin with
-  | Int | Bool | Char | String -> 0
-  | List | Ref -> 1
+let arity = function
+  | Builtin (Int | Bool | Char | String) -> 0
+  | Builtin (List | Ref) -> 1
+  | Datatype datatype -> datatype.datatype_arity
 
-let tycon_name (Builtin builtin) =
-  match builtin with
-  | Int -> "int"
-  | Bool -> "bool"
-  | Char -> "char"
-  | String -> "string"
-  | List -> "list"
-  | Ref -> "ref"
+let tycon_name = function
+  | Builtin Int -> "int"
+  | Builtin Bool -> "bool"
+  | Builtin Char -> "char"
+  | Builtin String -> "string"
+  | Builtin List -> "list"
+  | Builtin Ref -> "ref"
+  | Datatype datatype -> datatype.name
+
+let nullary_enum datatype = datatype.enum
 
 let constructed tycon args =
   if List.compare_length_with args (arity tycon) <> 0 then
@@ -107,6 +140,51 @@ let tuple components =
     Internal_error.unlocated "tuple type of one component";
   Product components
 
+(* A numeric label is a decimal without leading zeros (Ast.label), so
+   among numbers the shorter is the smaller. *)
+let is_numeric label =
+  String.length label > 0
+  && (not (Char.equal label.[0] '0'))
+  && String.for_all (function '0' .. '9' -> true | _ -> false) label
+
+let tuple_position label =
+  if is_numeric label then int_of_string_opt label else None
+
+(* Label order: numbers first, in numeric order, then identifiers. *)
+let compare_labels a b =
+  match (is_numeric a, is_numeric b) with
+  | true, true ->
+      let by_length = Int.compare (String.length a) (String.length b) in
+      if by_length <> 0 then by_length else String.compare a b
+  | true, false -> -1
+  | false, true -> 1
+  | false, false -> String.compare a b
+
+(* Whether sorted [fields] are labeled 1 to their count. *)
+let tuple_shaped fields =
+  List.for_all2
+    (fun field position -> String.equal field.label (Int.to_string position))
+    fields
+    (List.init (List.length fields) (fun index -> index + 1))
+
+let record labeled =
+  let fields =
+    List.sort
+      (fun a b -> compare_labels a.label b.label)
+      (List.map (fun (label, field_ty) -> { label; field_ty }) labeled)
+  in
+  let rec check_distinct = function
+    | a :: (b :: _ as rest) ->
+        if String.equal a.label b.label then
+          Internal_error.unlocated "record type with a label twice";
+        check_distinct rest
+    | [] | [ _ ] -> ()
+  in
+  check_distinct fields;
+  if List.compare_length_with fields 1 <> 0 && tuple_shaped fields then
+    Product (List.map (fun field -> field.field_ty) fields)
+  else Fields fields
+
 let monomorphic body = { quantified = []; body }
 
 let same_variable a b = a == b
@@ -116,7 +194,9 @@ let same_variable a b = a == b
 let rec final_of t =
   match t with
   | Var { state = Link target; _ } -> final_of target
-  | Var { state = Unbound _ | Generic; _ } | Con _ | Arrow _ | Product _ -> t
+  | Var { state = Unbound _ | Generic; _ }
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      t
 
 (* Points every link of the chain from [t] at [final], so the next resolve
    takes one step. *)
@@ -125,7 +205,9 @@ let rec compress t final =
   | Var ({ state = Link target; _ } as variable) ->
       variable.state <- Link final;
       compress target final
-  | Var { state = Unbound _ | Generic; _ } | Con _ | Arrow _ | Product _ -> ()
+  | Var { state = Unbound _ | Generic; _ }
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      ()
 
 let resolve t =
   let final = final_of t in
@@ -138,10 +220,11 @@ let view t =
   | Con { tycon; args } -> Constructed { tycon; args }
   | Arrow { domain; range } -> Function { domain; range }
   | Product components -> Tuple components
+  | Fields fields -> Record fields
 
 (* Inference state *)
 
-let start () = { level = 0; steps_left = max_steps }
+let start () = { level = 0; steps_left = max_steps; next_stamp = 0 }
 
 let new_variable state = { state }
 
@@ -151,6 +234,22 @@ let generic_scheme ~arity build =
   let quantified = List.init arity (fun _ -> new_variable Generic) in
   let variables = List.map (fun variable -> Var variable) quantified in
   { quantified; body = build variables }
+
+let quantified_types scheme =
+  List.map (fun variable -> Var variable) scheme.quantified
+
+let same_quantified scheme body = { quantified = scheme.quantified; body }
+
+(* Design 6's scalar datatype: two or more constructors, none with an
+   argument. *)
+let declare_datatype cx ~name ~arity ~constructor_arguments =
+  let stamp = cx.next_stamp in
+  cx.next_stamp <- stamp + 1;
+  let enum =
+    List.compare_length_with constructor_arguments 2 >= 0
+    && not (List.exists Fun.id constructor_arguments)
+  in
+  { stamp; name; datatype_arity = arity; enum }
 
 (* The inference that raised past this point is abandoned with its
    context, so the level needs no restoring on that path. *)
@@ -192,6 +291,11 @@ let rec occurs_adjust cx depth ~variable ~level t =
   | Var other -> adjust_level ~variable ~level other
   | Con { args = parts; _ } | Product parts ->
       List.iter (occurs_adjust cx (depth + 1) ~variable ~level) parts
+  | Fields fields ->
+      List.iter
+        (fun field ->
+          occurs_adjust cx (depth + 1) ~variable ~level field.field_ty)
+        fields
   | Arrow { domain; range } ->
       occurs_adjust cx (depth + 1) ~variable ~level domain;
       occurs_adjust cx (depth + 1) ~variable ~level range
@@ -212,9 +316,9 @@ let rec unify_at cx depth expected found =
 
 and unify_resolved cx depth expected found =
   match (expected, found) with
-  | Var variable, (Var _ | Con _ | Arrow _ | Product _) ->
+  | Var variable, (Var _ | Con _ | Arrow _ | Product _ | Fields _) ->
       bind cx depth variable found
-  | (Con _ | Arrow _ | Product _), Var variable ->
+  | (Con _ | Arrow _ | Product _ | Fields _), Var variable ->
       bind cx depth variable expected
   | Con e, Con f ->
       if not (same_tycon e.tycon f.tycon) then raise (Stopped Clash);
@@ -223,14 +327,27 @@ and unify_resolved cx depth expected found =
       unify_at cx depth e.domain f.domain;
       unify_at cx depth e.range f.range
   | Product e, Product f -> unify_parts cx depth e f
-  | Con _, (Arrow _ | Product _)
-  | Arrow _, (Con _ | Product _)
-  | Product _, (Con _ | Arrow _) ->
+  | Fields e, Fields f -> unify_fields cx depth e f
+  | Con _, (Arrow _ | Product _ | Fields _)
+  | Arrow _, (Con _ | Product _ | Fields _)
+  | Product _, (Con _ | Arrow _ | Fields _)
+  | Fields _, (Con _ | Arrow _ | Product _) ->
       raise (Stopped Clash)
 
 and unify_parts cx depth expected found =
   if List.compare_lengths expected found <> 0 then raise (Stopped Clash);
   List.iter2 (unify_at cx depth) expected found
+
+(* Records are closed: equal only with the same labels, each field's type
+   equal.  Both lists are in label order. *)
+and unify_fields cx depth expected found =
+  if List.compare_lengths expected found <> 0 then raise (Stopped Clash);
+  List.iter2
+    (fun e f ->
+      if not (String.equal e.label f.label) then raise (Stopped Clash);
+      unify_at cx depth e.field_ty f.field_ty)
+    expected
+    found
 
 let unify cx ~expected ~found =
   match unify_at cx 0 expected found with
@@ -248,6 +365,10 @@ let rec iter_variables cx depth on_variable t =
   | Var variable -> on_variable variable
   | Con { args = parts; _ } | Product parts ->
       List.iter (iter_variables cx (depth + 1) on_variable) parts
+  | Fields fields ->
+      List.iter
+        (fun field -> iter_variables cx (depth + 1) on_variable field.field_ty)
+        fields
   | Arrow { domain; range } ->
       iter_variables cx (depth + 1) on_variable domain;
       iter_variables cx (depth + 1) on_variable range
@@ -306,6 +427,17 @@ let rec copy cx depth fresh_of t =
       let copies = List.map (copy cx (depth + 1) fresh_of) components in
       if List.equal ( == ) copies components then resolved
       else Product copies
+  | Fields fields ->
+      let copies =
+        List.map
+          (fun field ->
+            let field_ty = copy cx (depth + 1) fresh_of field.field_ty in
+            { field with field_ty })
+          fields
+      in
+      if List.equal (fun a b -> a.field_ty == b.field_ty) copies fields then
+        resolved
+      else Fields copies
 
 (* The replacement of [variable], if the scheme quantifies it; each
    comparison is a step of the budget, as a scheme may quantify many. *)
@@ -326,6 +458,49 @@ let instantiate cx scheme =
         List.map (fun variable -> (variable, fresh cx)) scheme.quantified
       in
       bounded (fun () -> copy cx 0 fresh_of scheme.body)
+
+(* The copy shares the arguments themselves and every part of the body
+   that holds no parameter.  A body that reaches a parameter along shared
+   paths is copied as a full tree, so memory grows with the steps the
+   copy takes; the step budget bounds both. *)
+let apply cx definition args =
+  if List.compare_lengths definition.quantified args <> 0 then
+    Internal_error.unlocated "type name applied to the wrong arity";
+  match definition.quantified with
+  | [] -> Within definition.body
+  | _ :: _ ->
+      let replacement_of = List.combine definition.quantified args in
+      bounded (fun () -> copy cx 0 replacement_of definition.body)
+
+(* Field selection *)
+
+type selection = Field of t | No_field | Not_known
+
+(* The [n]th of [parts], from 1, a step per part passed. *)
+let rec nth_step cx parts n =
+  visit cx 0;
+  match parts with
+  | [] -> No_field
+  | part :: rest -> if n = 1 then Field part else nth_step cx rest (n - 1)
+
+let rec field_step cx fields label =
+  visit cx 0;
+  match fields with
+  | [] -> No_field
+  | field :: rest ->
+      if String.equal field.label label then Field field.field_ty
+      else field_step cx rest label
+
+let select cx record_ty label =
+  bounded (fun () ->
+      match resolve record_ty with
+      | Var _ -> Not_known
+      | Fields fields -> field_step cx fields label
+      | Product components -> (
+          match tuple_position label with
+          | Some position -> nth_step cx components position
+          | None -> No_field)
+      | Con _ | Arrow _ -> No_field)
 
 let undetermined cx t =
   let unbound variable =
@@ -372,6 +547,19 @@ let name_of printer variable =
       printer.names <- (variable, name) :: printer.names;
       name
 
+(* A name a program declared (a datatype, a record label): an identifier
+   the lexer admitted, ASCII letters, digits, [_] and ['] only, cut at
+   [max_printed_name] characters so a diagnostic stays short. *)
+let max_printed_name = 32
+
+let add_name printer name =
+  if String.length name <= max_printed_name then
+    Buffer.add_string printer.buffer name
+  else begin
+    Buffer.add_string printer.buffer (String.sub name 0 max_printed_name);
+    Buffer.add_string printer.buffer "..."
+  end
+
 let rec print printer depth precedence t =
   printer.nodes_left <- printer.nodes_left - 1;
   if depth > max_printed_depth || printer.nodes_left < 0 then
@@ -391,6 +579,23 @@ and print_view printer depth precedence = function
           print printer (depth + 1) tuple_precedence domain;
           Buffer.add_string printer.buffer " -> ";
           print printer (depth + 1) arrow_precedence range)
+  | Record fields ->
+      Buffer.add_char printer.buffer '{';
+      print_fields printer depth ~first:true fields;
+      Buffer.add_char printer.buffer '}'
+
+(* Fields up to the node budget, then one [...] for the rest. *)
+and print_fields printer depth ~first = function
+  | [] -> ()
+  | field :: rest ->
+      if not first then Buffer.add_string printer.buffer ", ";
+      if printer.nodes_left <= 0 then Buffer.add_string printer.buffer "..."
+      else begin
+        add_name printer field.label;
+        Buffer.add_string printer.buffer " : ";
+        print printer (depth + 1) arrow_precedence field.field_ty;
+        print_fields printer depth ~first:false rest
+      end
 
 and print_constructed printer depth tycon args =
   (match args with
@@ -402,17 +607,24 @@ and print_constructed printer depth tycon args =
       Buffer.add_char printer.buffer '(';
       print_separated_at printer depth arrow_precedence ", " args;
       Buffer.add_string printer.buffer ") ");
-  Buffer.add_string printer.buffer (tycon_name tycon)
+  add_name printer (tycon_name tycon)
 
 and print_separated printer depth separator components =
   print_separated_at printer depth constructed_precedence separator components
 
+(* Components up to the node budget, then one [...] for the rest. *)
 and print_separated_at printer depth precedence separator components =
-  List.iteri
-    (fun index component ->
-      if index > 0 then Buffer.add_string printer.buffer separator;
-      print printer (depth + 1) precedence component)
-    components
+  let rec from ~first = function
+    | [] -> ()
+    | component :: rest ->
+        if not first then Buffer.add_string printer.buffer separator;
+        if printer.nodes_left <= 0 then Buffer.add_string printer.buffer "..."
+        else begin
+          print printer (depth + 1) precedence component;
+          from ~first:false rest
+        end
+  in
+  from ~first:true components
 
 and parenthesized printer needed print_inside =
   if needed then Buffer.add_char printer.buffer '(';

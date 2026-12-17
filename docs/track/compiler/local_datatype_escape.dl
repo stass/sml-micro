@@ -1,0 +1,20 @@
+item(id: :local_datatype_escape, title: "Datatypes declared inside `let` are refused", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    SML '97 accepts `datatype` inside `let` but refuses a program where the local type escapes:
+    the type of the `let`, or a type of the context unified with it (Definition, rule 4 and the
+    freshness side condition of `datatype`). Design 4 says nothing. compiler/lib/typing/infer.ml
+    refuses a `datatype` inside `let` as unsupported (`Datatypes_in_expressions`); top-level
+    `local` keeps them, where SML lets the type outlive its name. Options: (a) keep the refusal
+    (SML programs move the declaration to the top level); (b) the full SML rule, with each
+    datatype carrying the let-level of its declaration in compiler/lib/typing/types.ml and
+    unification refusing to move it outward, as OCaml checks local types; (c) admit without a
+    check: datatypes are generative stamps, so no program is mistyped, only diagnostics name a
+    type out of scope. Recommendation: (a) for 0.1; (b) when a program needs it. Refusing is a
+    new language rejection, so it is the owner's: the diagnostic names the replacement (declare
+    the datatype at the top level). Related: a top-level `local` such as `local val r = (fn x =>
+    x) [] datatype u = C in val z = C :: r end` is accepted with `r : u list`, which SML's
+    freshness condition refuses; sound with stamps, and decided with the same rule.
+    """).
+  asks(question: "Refuse `datatype` inside `let` for 0.1 (a), implement SML's escape rule (b), or admit without a check (c)?").
+}
