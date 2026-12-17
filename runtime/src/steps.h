@@ -29,8 +29,12 @@
  * what depends on data: admission has established that the PC is an
  * instruction start, that every operand slot lies in the frame, that every
  * branch lands on an instruction start of the function (at the target of
- * load.h's one calculation, which the branch steps take) and that no path
- * leaves its code.
+ * load.h's one calculation, which the branch steps take), that every
+ * function ID names a function and that no path leaves its code.  The
+ * frame invariant holds at every step boundary: the running frame lies in
+ * the stack (the start and every CALL and TAILCALL check it), and below a
+ * frame that is not the entry frame lies the record its CALL wrote, which
+ * no step of a frame above can name.
  *
  * Block fuel charging (design section 9, "Block fuel charging") pays for a
  * run of steps at once.  Code admitted with advances is run from check
@@ -83,7 +87,8 @@
 /*
  * A process.  What it started with: its code, a copy of the caller's
  * admitted code in code_storage; its stack; its test byte object (owner 0
- * when it has none).  Its saved state: the PC, the status, the payload of
+ * when it has none).  Its saved state: the PC, the frame base (slot 0 of
+ * the running frame is the stack word at the base), the status, the payload of
  * its end (the value of a HALT, the count of a RET that ended it, the fault
  * of a step that could not commit)
  * and the region state, which is the current bump offset and ceiling and
@@ -100,6 +105,7 @@ struct smlm_process {
 	smlm_words_t		 stack_words;
 	uint32_t		 depth;
 	smlm_code_units_t	 pc;
+	smlm_words_t		 base;
 	smlm_isa_status_t	 status;
 	uint32_t		 value;		/* halted: slot A; returned: B */
 	smlm_isa_fault_t	 fault;		/* when faulted */
@@ -140,7 +146,8 @@ typedef enum smlm_payment {
 /*
  * The hot state of a call, which a dispatch keeps in locals and the steps
  * update: the process, its code bytes and advances (NULL when block
- * charging is off), the slot base, the PC, the fuel left, the fuel the
+ * charging is off), the slot base (the stack word at the frame base, which
+ * CALL and RET move), the PC, the fuel left, the fuel the
  * pending step needs when it does not fit, and, in the build that counts
  * it (interp.c), the fuel work of the call (count_run(), count_check()).
  *
@@ -183,11 +190,15 @@ static inline bool charge(smlm_payment_t payment, smlm_hot_t *r,
     smlm_isa_opcode_t op, const smlm_operands_t *o);
 static inline void count_check(smlm_hot_t *r);
 static inline void count_run(smlm_hot_t *r);
+static inline smlm_function_t callee(const smlm_hot_t *r,
+    const smlm_operands_t *o);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
 static inline uint32_t length(smlm_isa_opcode_t op);
+static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
 static const uint8_t *readable(const smlm_process_t *process, uint32_t owner,
     uint32_t *count);
+static inline uint32_t room(const smlm_hot_t *r);
 static inline uint32_t trailing(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static bool	view_byte(const smlm_process_t *process, const uint32_t *view,
@@ -383,26 +394,85 @@ meaning_yield(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED, uint32_t end)
 }
 
 /*
+ * The frame record that a CALL writes (design section 9, "Call and
+ * return"): the continuation PC in its low SMLM_ISA_RECORD_PC_BITS bits and
+ * the record slot A above them.  A PC is below the format's limit of code
+ * units and A below 256, so both fit and the packing is exact.
+ */
+static_assert(SMLM_IMAGE_MAX_CODE_UNITS <=
+    (UINT32_C(1) << SMLM_ISA_RECORD_PC_BITS) &&
+    (UINT32_MAX >> SMLM_ISA_RECORD_PC_BITS) >= UINT8_MAX,
+    "a continuation PC or a record slot does not fit the frame record");
+
+/*
+ * CALL A,k: the frame of function k begins at slot A + 1 and must end
+ * inside the stack, or the step faults with StackLimit and writes
+ * nothing.  Otherwise it writes the frame record into slot A, moves the
+ * slot base to slot A + 1 and continues at the entry of k.  A + 2 +
+ * last_slot is at most 512, so the comparison does not wrap.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_call(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_function_t f;
+
+	f = callee(r, o);
+	if (o->a + 2 + f.last_slot.raw > room(r))
+		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
+	r->slots[o->a] = ((uint32_t)o->a << SMLM_ISA_RECORD_PC_BITS) | end;
+	r->slots += o->a + 1;
+	r->pc = f.entry.raw;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * TAILCALL A,B,k: the frame of function k, at the same base, must end
+ * inside the stack, or the step faults with StackLimit and writes
+ * nothing.  Otherwise the B words from slot A move to slot 0 upward and
+ * the step continues at the entry of k.  The record below the frame is
+ * neither read nor written, so k returns to the caller of the function
+ * that made the tail call.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_tailcall(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	smlm_function_t f;
+
+	f = callee(r, o);
+	if (f.last_slot.raw + 1 > room(r))
+		return (fault(r, SMLM_ISA_FAULT_STACK_LIMIT));
+	move_down(r->slots, o->a, o->b);
+	r->pc = f.entry.raw;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * RET A,B (design section 9, "Call and return"): the B words from slot A
- * move to slot 0 upward, in ascending order, which reads every source
- * before it writes it because the destination lies below the source.  A
- * function whose result is already in slot 0 moves nothing.  No instruction
- * of the table makes a frame, so every RET is in the entry frame and ends
- * the process with the result returned: its words are the first B words of
- * the stack, and the PC stays at the RET.  Admission keeps the B slots from
- * A in the frame and B at most MAXSTEP less RET's cost.
+ * move to slot 0 upward.  In the entry frame, whose base is the start of
+ * the stack, the process ends with the result returned: its words are
+ * the first B words of the stack, and the PC stays at the RET.  Below
+ * it, the record in the word under the frame, which only the CALL that
+ * made the frame wrote, gives the continuation PC, a start in the
+ * caller's code after its CALL, and the caller's base: this frame's base
+ * less 1 less the record slot A that the record holds.  Admission keeps the B slots from A in the frame
+ * and B at most MAXSTEP less RET's cost.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	uint32_t i;
+	uint32_t record;
 
-	if (o->a != 0)
-		for (i = 0; i < o->b; i++)
-			r->slots[i] = r->slots[o->a + i];
-	r->process->status = SMLM_ISA_STATUS_RETURNED;
-	r->process->value = o->b;
-	return (SMLM_STEP_ENDED);
+	move_down(r->slots, o->a, o->b);
+	if (r->slots == r->process->stack) {
+		r->process->status = SMLM_ISA_STATUS_RETURNED;
+		r->process->value = o->b;
+		return (SMLM_STEP_ENDED);
+	}
+	record = r->slots[-1];
+	r->pc = record & ((UINT32_C(1) << SMLM_ISA_RECORD_PC_BITS) - 1);
+	r->slots -= 1 + (record >> SMLM_ISA_RECORD_PC_BITS);
+	return (SMLM_STEP_GO_ON);
 }
 
 /*
@@ -1195,6 +1265,49 @@ count_check(smlm_hot_t *r)
 #else
 	(void)r;
 #endif
+}
+
+/*
+ * The B words from slot a to slot 0 upward, in ascending order, which
+ * reads every source before it writes it because the destination lies
+ * below the source.  Words already in place (a of 0) move nowhere.
+ */
+static inline void
+move_down(uint32_t *slots, uint32_t a, uint32_t b)
+{
+	uint32_t i;
+
+	if (a != 0)
+		for (i = 0; i < b; i++)
+			slots[i] = slots[a + i];
+}
+
+/*
+ * The words of the stack from the frame base to its end.  The frame
+ * invariant keeps the running frame inside the stack, so this is at
+ * least the frame and the subtraction does not wrap.
+ */
+static inline uint32_t
+room(const smlm_hot_t *r)
+{
+	return (r->process->stack_words.raw -
+	    (uint32_t)(r->slots - r->process->stack));
+}
+
+/*
+ * The function that the trailing unit of a CALL or TAILCALL names, which
+ * admission keeps below the count of functions (function_id_out_of_range),
+ * so the lookup finds it; only a broken loan of the code reaches the trap.
+ */
+static inline smlm_function_t
+callee(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	smlm_function_t f;
+
+	if (!smlm_code_function(r->process->code,
+	    smlm_function_id(trailing(r, o)), &f))
+		__builtin_trap();
+	return (f);
 }
 
 /* The trailing unit k of the step: the unit after its instruction word. */

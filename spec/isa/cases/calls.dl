@@ -1,0 +1,71 @@
+# 9 "Call and return" below the entry frame: CALL, a RET that resumes its
+# caller, TAILCALL, and the StackLimit fault of each. A call's arguments
+# lie above its record slot A, and its callee's frame begins at A + 1.
+# Function 0 calls function 1 (ADD r0,r1; RET r0,1) with 5 and 6 in its
+# slots 3 and 4, and returns the sum it finds in slot 3 (fuel 14). Function
+# 2 calls itself with record slot 1 until a frame of two slots no longer
+# fits a stack of 8 words: the fourth CALL faults (fuel 12). Function 3
+# tail-calls function 1 with 7 and 8 in its slots 2 and 3, which returns 15
+# from the entry frame (fuel 12). Function 4 runs two LIs and a TAILCALL
+# of thirteen words (price 16, MAXSTEP) to function 5, whose 32 slots do
+# not fit a stack of 16: G3's vector, out of fuel needing 16 at a quantum
+# of 17 and StackLimit at 18. Function 6 calls function 3, whose tail call
+# leaves the record alone, so function 1 returns to function 6 (fuel 21).
+# Function 7 calls function 0 with record slot 1, so function 1 returns to
+# a frame whose base is 2, then calls function 8 (ADD r1,r0; RET r1,1),
+# whose RET moves its word from slot 1, with 11 and 4, and returns 15
+# (fuel 31, a stack of 10 words).
+program(id: :calls, role: :test) {
+  function(id: 0, last_slot: 7) {
+    code(at: 0, value: 0x0130). code(at: 1, value: 5).        # LI r3,5
+    code(at: 2, value: 0x0140). code(at: 3, value: 6).        # LI r4,6
+    code(at: 4, value: 0x2020). code(at: 5, value: 1).        # CALL r2,1
+    code(at: 6, value: 0x2231).                               # RET r3,1
+  }
+  function(id: 1, last_slot: 1) {
+    code(at: 0, value: 0x0301).                               # ADD r0,r1
+    code(at: 1, value: 0x2201).                               # RET r0,1
+  }
+  function(id: 2, last_slot: 1) {
+    code(at: 0, value: 0x2010). code(at: 1, value: 2).        # CALL r1,2
+    code(at: 2, value: 0x2200).                               # RET 0,0
+  }
+  function(id: 3, last_slot: 3) {
+    code(at: 0, value: 0x0120). code(at: 1, value: 7).        # LI r2,7
+    code(at: 2, value: 0x0130). code(at: 3, value: 8).        # LI r3,8
+    code(at: 4, value: 0x2122). code(at: 5, value: 1).        # TAILCALL r2,2,1
+  }
+  function(id: 4, last_slot: 15) {
+    code(at: 0, value: 0x0120). code(at: 1, value: 9).        # LI r2,9
+    code(at: 2, value: 0x01E0). code(at: 3, value: 10).       # LI r14,10
+    code(at: 4, value: 0x212D). code(at: 5, value: 5).        # TAILCALL r2,13,5
+  }
+  function(id: 5, last_slot: 31) {
+    code(at: 0, value: 0x2200).                               # RET 0,0
+  }
+  function(id: 6, last_slot: 7) {
+    code(at: 0, value: 0x0130). code(at: 1, value: 3).        # LI r3,3
+    code(at: 2, value: 0x0140). code(at: 3, value: 4).        # LI r4,4
+    code(at: 4, value: 0x2020). code(at: 5, value: 3).        # CALL r2,3
+    code(at: 6, value: 0x2231).                               # RET r3,1
+  }
+  function(id: 7, last_slot: 7) {
+    code(at: 0, value: 0x2010). code(at: 1, value: 0).        # CALL r1,0
+    code(at: 2, value: 0x0242).                               # MOV r4,r2
+    code(at: 3, value: 0x0150). code(at: 4, value: 4).        # LI r5,4
+    code(at: 5, value: 0x2030). code(at: 6, value: 8).        # CALL r3,8
+    code(at: 7, value: 0x2241).                               # RET r4,1
+  }
+  function(id: 8, last_slot: 1) {
+    code(at: 0, value: 0x0310).                               # ADD r1,r0
+    code(at: 1, value: 0x2211).                               # RET r1,1
+  }
+}
+process(id: :call_sum, prog: :calls, entry: 0, scratch: 0).
+process(id: :call_deep, prog: :calls, entry: 2, scratch: 0).
+stack(proc: :call_deep, words: 8).
+process(id: :tail_sum, prog: :calls, entry: 3, scratch: 0).
+process(id: :tail_limit, prog: :calls, entry: 4, scratch: 0).
+process(id: :nested_tail, prog: :calls, entry: 6, scratch: 0).
+process(id: :two_levels, prog: :calls, entry: 7, scratch: 0).
+stack(proc: :two_levels, words: 10).

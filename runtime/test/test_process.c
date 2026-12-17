@@ -175,6 +175,7 @@ state_is(const lent_t *l, const smlm_vector_point_t *want)
 	size_t i;
 
 	if (smlm_process_pc(l->process).raw != want->pc ||
+	    smlm_process_base(l->process).raw != want->base ||
 	    smlm_process_status(l->process) != want->status ||
 	    smlm_process_depth(l->process) != want->depth)
 		return (false);
@@ -188,7 +189,7 @@ state_is(const lent_t *l, const smlm_vector_point_t *want)
 	if (smlm_process_mark(l->process, want->depth + 1, &saved))
 		return (false);
 	for (i = 0; i < l->stack_words; i++)
-		if (l->stack[i] != (i < want->slot_count ? want->slots[i] : 0))
+		if (l->stack[i] != (i < want->word_count ? want->words[i] : 0))
 			return (false);
 	return (true);
 }
@@ -214,7 +215,7 @@ test_vectors(smlm_unit_t *unit)
 			.owner = p->owner,
 		};
 		for (spare = 0; spare <= 3; spare += 3) {
-			words = (uint32_t)p->points[0].slot_count + spare;
+			words = p->stack_words + spare;
 			lend(p->program, words, &l);
 			if (start(&l, p->entry, p->scratch, &object) !=
 			    SMLM_STARTED || !state_is(&l, &p->points[0])) {
@@ -406,7 +407,7 @@ run_matches(const smlm_process_vector_t *p, const smlm_vector_run_t *r,
 	};
 	schedule = r->schedule;
 	*calls = 0;
-	lend(p->program, (uint32_t)p->points[0].slot_count, &l);
+	lend(p->program, p->stack_words, &l);
 	if (start(&l, p->entry, p->scratch, &object) != SMLM_STARTED) {
 		release(&l);
 		return (false);

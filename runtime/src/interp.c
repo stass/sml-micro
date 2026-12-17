@@ -14,9 +14,10 @@
  *
  * The start judges the request before it writes anything: the entry must
  * be a function of the code, and that function's frame must fit the
- * stack.  Admission has kept every operand of every instruction of that
- * function inside its frame, so a process that starts can name no word
- * outside its stack.  The start then clears the stack and writes the
+ * stack.  Admission has kept every operand of every instruction inside its
+ * function's frame, and every CALL and TAILCALL checks that the frame it
+ * makes fits the stack, so a process that starts can name no word outside
+ * its stack.  The start then clears the stack and writes the
  * saved state, with the admitted code copied in, so the process holds no
  * reference to a descriptor its caller could reuse.  The request is read
  * once, so what is checked is what is used.
@@ -523,7 +524,7 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 		.process = process,
 		.code = smlm_code_bytes(process->code),
 		.advances = smlm_code_advances(process->code),
-		.slots = process->stack,
+		.slots = process->stack + process->base.raw,
 		.pc = process->pc.raw,
 		.left = quantum.raw,
 		.need = 0,
@@ -535,6 +536,7 @@ interpret(smlm_strategy_t *strategy, smlm_process_t *process,
 	 * instruction after it; at an end, the instruction that ended it.
 	 */
 	process->pc = smlm_code_units(r->pc);
+	process->base = smlm_words((uint32_t)(r->slots - process->stack));
 	if (next == SMLM_STEP_OUT_OF_FUEL)
 		call = (smlm_call_t){
 			.result = SMLM_ISA_RESULT_OUT_OF_FUEL,
@@ -561,6 +563,12 @@ smlm_code_units_t
 smlm_process_pc(const smlm_process_t *process)
 {
 	return (process->pc);
+}
+
+smlm_words_t
+smlm_process_base(const smlm_process_t *process)
+{
+	return (process->base);
 }
 
 smlm_region_state_t

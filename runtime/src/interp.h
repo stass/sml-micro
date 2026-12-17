@@ -53,7 +53,7 @@ typedef struct smlm_process smlm_process_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[104 +
+	_Alignas(uint64_t) unsigned char	interpreter_only[112 +
 	    8 * SMLM_ISA_REGION_MARKS];
 };
 
@@ -162,7 +162,8 @@ smlm_start_outcome_t smlm_process_start(const smlm_start_t *start,
  * runs only if the cost fits the fuel left.  The call returns when the
  * pending step does not fit (out of fuel; the process is as the last
  * committed step left it), after a YIELD (yielded; the PC past it), at a
- * HALT (halted; the process ends with the PC at the HALT) or at a step that
+ * HALT (halted; the process ends with the PC at the HALT), at a RET in the
+ * entry frame (returned; the PC at the RET) or at a step that
  * cannot commit (faulted; the step is paid for, the process ends with the
  * PC at the step and its slots and region state as before it).  A call on
  * a process that has ended returns that end again and spends nothing.
@@ -221,6 +222,12 @@ smlm_isa_status_t smlm_process_status(const smlm_process_t *process);
  * instruction that ended an ended one.
  */
 smlm_code_units_t smlm_process_pc(const smlm_process_t *process);
+/*
+ * The frame base: the word of the stack that slot 0 of the running frame
+ * is, 0 in the entry frame (design section 9, "Call and return").  A CALL
+ * raises it and a RET below the entry frame lowers it.
+ */
+smlm_words_t	smlm_process_base(const smlm_process_t *process);
 smlm_region_state_t smlm_process_region(const smlm_process_t *process);
 /* The count of region marks in use, from 0 to SMLM_ISA_REGION_MARKS. */
 uint32_t	smlm_process_depth(const smlm_process_t *process);

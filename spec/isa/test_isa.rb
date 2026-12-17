@@ -114,13 +114,13 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x1F, 0x22, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
-                   region_marks: 16, wide_prefix: 0xFF, call_words: 13 },
+                   region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
-    assert_equal ["RET"], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic)
+    assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [*0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
@@ -144,13 +144,13 @@ class TestIsa < Minitest::Test
                    view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], moved: [0, 0, 0, 1] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    assert_equal({ none: 0, k: 1, s: 1, fn: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 DIV DIV64 DIVU DIVU64 ENTER FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
-                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64],
+    assert_equal %w[ADDO ADDO64 CALL DIV DIV64 DIVU DIVU64 ENTER FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64 TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -159,12 +159,15 @@ class TestIsa < Minitest::Test
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
                    "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "SHL64" => [0, 63],
                    "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63],
-                   "RET" => [0, 13] },
+                   "RET" => [0, 13], "TAILCALL" => [0, 13] },
                  m.rows(:range).select { immediates.include?(_1.mnemonic) }
                   .to_h { [_1.mnemonic, [_1.low, _1.high]] })
     ret = m.fetch(:opcode, mnemonic: "RET")
     assert_equal [:none, :moved, :immediate, 3, :table_plus_count, 0],
                  [ret.trailing, ret.a, ret.b, ret.cost, ret.pricing, ret.high]
+    # CALL names its record slot and a function; TAILCALL moves a count.
+    assert_equal [[:fn, :write, :none, 3, :table], [:fn, :moved, :immediate, 3, :table_plus_count]],
+                 %w[CALL TAILCALL].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.trailing, _1.a, _1.b, _1.cost, _1.pricing] }
     # A fit reads A and writes nothing.
     assert_equal [[:read, :immediate]] * 2, %w[FITS FITU].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.a, _1.b] }
     # The second forms: pairs, a count in one slot, a comparison writing the
@@ -176,12 +179,13 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
   end
 
-  # Only JMP, HALT and RET cannot fall through; only HALT and YIELD end a
-  # call whatever the frame.
+  # Only JMP, HALT, RET and TAILCALL cannot fall through; only HALT and
+  # YIELD end a call whatever the frame. CALL falls through: its
+  # continuation is the next instruction.
   def test_flows
     m = model
     flow = ->(op) { m.fetch(:flow, name: op.flow) }
-    assert_equal %w[HALT JMP RET], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
+    assert_equal %w[HALT JMP RET TAILCALL], m.rows(:opcode).reject { flow.(_1).falls_through == 1 }.map(&:mnemonic).sort
     assert_equal %w[HALT YIELD], m.rows(:opcode).reject { flow.(_1).continues == 1 }.map(&:mnemonic).sort
   end
 
@@ -204,9 +208,10 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
-                  [:test_only_in_app, 1], [:branch_target_not_start, 2], [:runs_off_end, 2]],
+                  [:function_id_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
+                  [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
-    assert_equal %i[bounds divide_by_zero overflow region_limit], m.rows(:fault).map(&:name).sort
+    assert_equal %i[bounds divide_by_zero overflow region_limit stack_limit], m.rows(:fault).map(&:name).sort
     assert_equal({ out_of_fuel: 1, yielded: 1, halted: 0, faulted: 0, returned: 0 },
                  m.rows(:result).to_h { [_1.name, _1.ready] })
     assert_equal({ ready: 1, halted: 0, faulted: 0, returned: 0 }, m.rows(:status).to_h { [_1.name, _1.ready] })
@@ -236,11 +241,11 @@ class TestIsa < Minitest::Test
   end
 
   def test_cost_17
-    assert_equal [[:violation, :cost_above_maxstep, { n: 0x21, c: 17, m: 16 }]], findings(db("cost_17"))
+    assert_equal [[:violation, :cost_above_maxstep, { n: 0x2E, c: 17, m: 16 }]], findings(db("cost_17"))
   end
 
   def test_cost_0
-    assert_equal [[:violation, :cost_below_one, { n: 0x20, c: 0 }]], findings(db("cost_0"))
+    assert_equal [[:violation, :cost_below_one, { n: 0x2F, c: 0 }]], findings(db("cost_0"))
   end
 
   def test_opcode_outside_ranges
@@ -521,7 +526,7 @@ class TestIsa < Minitest::Test
   # judges a span from a count above its top: the refusal of RET r15,14 also
   # names slot_out_of_frame.
   def test_ret_variants
-    rules = patched("cost: 3, pricing: :table_plus_count" => "cost: 4, pricing: :table_plus_count")
+    rules = patched("flow: :return, faults: 0, cost: 3," => "flow: :return, faults: 0, cost: 4,")
     assert_equal [[:violation, :moves_below_call_words, { n: 0x22, c: 4, m: 16, w: 13 }]],
                  findings(db(rules:))
     rules = patched("cost: c + b) if" => "cost: c) if")
@@ -529,6 +534,139 @@ class TestIsa < Minitest::Test
     rules = patched("  head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),\n  n >= lo, n <= hi,\n  n > 0," => "  n > 0,")
     m = IsaSamples.sample(:ret_count_14, rules:).first.check!
     assert_equal [[2, 1, 10, :immediate_out_of_range], [2, 1, 10, :slot_out_of_frame]], refusals(m, :ret)
+  end
+
+  # ---- design 9 "Call and return" below the entry frame ---------------------
+
+  def stack_at(m, proc, spent) = m.rows(:stack_word, proc: proc, spent: spent).sort_by(&:index).map(&:value)
+  def base_at(m, proc, spent) = m.fetch(:base, proc: proc, spent: spent).base
+  def bases(m, proc) = points(m, proc).map { base_at(m, proc, _1[0]) }
+
+  # CALL r2,1 writes its record, record slot 2 above the continuation PC 6,
+  # and moves the base to 3, where function 1 finds its arguments 5 and 6;
+  # its RET below the entry frame restores the base and the PC from the
+  # record, and the caller finds the sum in slot 3. The functions of calls
+  # start at PCs 0, 7, 9, 12, 18, 24 and 25.
+  def test_call_and_return
+    m = model("calls")
+    assert_equal [[0, 0, :ready], [1, 2, :ready], [2, 4, :ready], [5, 7, :ready], [6, 8, :ready],
+                  [10, 6, :ready], [14, 6, :returned]], points(m, :call_sum)
+    assert_equal [0, 0, 0, 3, 3, 0, 0], bases(m, :call_sum)
+    assert_equal [0, 0, 0x0200_0006, 5, 6, 0, 0, 0], stack_at(m, :call_sum, 5)
+    assert_equal [5, 6], slots(m, :call_sum, 5)
+    assert_equal [11, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :call_sum, 14)
+    assert_equal [[:returned, 50, 0, 14]], calls(m, :call_sum, "whole")
+    # The CALL costs 3, and it ends the call of the interpreter only when
+    # the next step does not fit.
+    assert_equal [[:out_of_fuel, 1, 3, 2], [:out_of_fuel, 0, 1, 5]], calls(m, :call_sum, "u3")[0, 2]
+  end
+
+  # A CALL whose callee's frame would end past the stack faults with
+  # StackLimit, paid, and writes nothing: function 2 calls itself with its
+  # record in slot 1, at bases 2, 4 and 6 of a stack of 8 words, and the
+  # fourth CALL, whose frame would end at word 10, faults.
+  def test_call_stack_limit
+    m = model("calls")
+    assert_equal [[0, 9, :ready], [3, 9, :ready], [6, 9, :ready], [9, 9, :ready], [12, 9, :faulted]],
+                 points(m, :call_deep)
+    assert_equal [0, 2, 4, 6, 6], bases(m, :call_deep)
+    record = 0x0100_000B
+    assert_equal [0, record, 0, record, 0, record, 0, 0], stack_at(m, :call_deep, 12)
+    assert_equal stack_at(m, :call_deep, 9), stack_at(m, :call_deep, 12)
+    assert_equal :stack_limit, m.fetch(:fault_name, proc: :call_deep).fault
+    assert_equal [[:faulted, 52, 0, 12]], calls(m, :call_deep, "whole")
+  end
+
+  # TAILCALL r2,2,1 moves its two words to slots 0 and 1 and continues in
+  # function 1 at the same base, which returns from the entry frame. Called
+  # from function 6, function 3's tail call leaves the record below its
+  # frame alone, so function 1 returns to function 6.
+  def test_tail_call
+    m = model("calls")
+    assert_equal [[0, 12, :ready], [1, 14, :ready], [2, 16, :ready], [7, 7, :ready], [8, 8, :ready],
+                  [12, 8, :returned]], points(m, :tail_sum)
+    assert_equal [0] * 6, bases(m, :tail_sum)
+    assert_equal [15, 8, 7, 8], stack_at(m, :tail_sum, 12)
+    assert_equal [[0, 25], [1, 27], [2, 29], [5, 12], [6, 14], [7, 16], [12, 7], [13, 8], [17, 31], [21, 31]],
+                 points(m, :nested_tail).map { _1[0, 2] }
+    assert_equal [0, 0, 0, 3, 3, 3, 3, 3, 0, 0], bases(m, :nested_tail)
+    assert_equal [15, 0, 0x0200_001F, 15, 8, 7, 8, 0], stack_at(m, :nested_tail, 21)
+    assert_equal({ tail_sum: 1, nested_tail: 1, call_sum: 1, two_levels: 1 },
+                 m.rows(:returned_count).to_h { [_1.proc, _1.count] })
+  end
+
+  # Two levels: function 1 returns to function 0 at base 2, function 0 to
+  # function 7 at base 0; function 8's RET moves its word from slot 1 to
+  # slot 0, where function 7 finds it in slot 4.
+  def test_return_to_a_called_frame
+    m = model("calls")
+    assert_equal [[0, 32], [3, 0], [4, 2], [5, 4], [8, 7], [9, 8], [13, 6], [17, 34], [18, 35], [19, 37],
+                  [22, 40], [23, 41], [27, 39], [31, 39]], points(m, :two_levels).map { _1[0, 2] }
+    assert_equal [0, 2, 2, 2, 5, 5, 2, 0, 0, 0, 4, 4, 0, 0], bases(m, :two_levels)
+    assert_equal [0, 0x0100_0022, 0, 0, 0x0200_0006, 11, 6, 0, 0, 0], stack_at(m, :two_levels, 13)
+    assert_equal [15, 0x0100_0022, 11, 0x0300_0027, 15, 15, 6, 0, 0, 0], stack_at(m, :two_levels, 31)
+    assert_equal [[:returned, 33, 0, 31]], calls(m, :two_levels, "whole")
+  end
+
+  # G3's vector (design 9 "Operands and prices"): two LIs, then a TAILCALL of
+  # thirteen words to a function whose 32 slots do not fit a stack of 16.
+  # At a quantum of 2 + 15 the LIs commit and the call needs 16; at 2 + 16
+  # the TAILCALL faults with StackLimit, leaving no fuel and the stack as
+  # the LIs left it.
+  def test_tail_call_stack_limit
+    m = model("calls")
+    assert_equal [[:out_of_fuel, 15, 16, 2]], calls(m, :tail_limit, "seventeen")
+    assert_equal [[:faulted, 0, 0, 18]], calls(m, :tail_limit, "eighteen")
+    assert_equal [18, 22, :faulted], ending(m, :tail_limit)
+    assert_equal :stack_limit, m.fetch(:fault_name, proc: :tail_limit).fault
+    assert_equal [0, 0, 9] + [0] * 11 + [10, 0], stack_at(m, :tail_limit, 18)
+    assert_equal stack_at(m, :tail_limit, 2), stack_at(m, :tail_limit, 18)
+  end
+
+  # Admission of the call family: a function ID past the functions, of a
+  # CALL and of a TAILCALL; a record slot past the frame beside an ID past
+  # the functions (slot_out_of_frame ranks first); a CALL that ends its
+  # function; a TAILCALL's count above 13 and its A with no count.
+  def test_call_refusals
+    assert_refused(sample(:calls_call_id_9), :calls, [[0, 1, 4, :function_id_out_of_range]],
+                   [0, 4, :function_id_out_of_range])
+    assert_refused(sample(:calls_tail_id_ffff), :calls, [[3, 1, 16, :function_id_out_of_range]],
+                   [3, 16, :function_id_out_of_range])
+    assert_refused(sample(:calls_slot_and_id), :calls,
+                   [[0, 1, 4, :slot_out_of_frame], [0, 1, 4, :function_id_out_of_range]], [0, 4, :slot_out_of_frame])
+    assert_refused(sample(:calls_call_last), :calls, [[0, 2, 4, :runs_off_end]], [0, 4, :runs_off_end])
+    assert_refused(sample(:calls_tail_count_14), :calls, [[3, 1, 16, :immediate_out_of_range]],
+                   [3, 16, :immediate_out_of_range])
+    assert_refused(sample(:calls_tail_a_without_count), :calls, [[3, 1, 16, :unused_field_nonzero]],
+                   [3, 16, :unused_field_nonzero])
+  end
+
+  # Seeded failures. A CALL that commits without its StackLimit check, and
+  # a TAILCALL that checks a frame of one slot: the frame they make has
+  # slots with no word of the stack under them (Missing slot, the coverage
+  # that states the frame invariant), and the CALL writes past the stack. A
+  # record holding the PC of the CALL itself: return_not_to_its_call. A RET
+  # that restores the base without the record slot: the caller's frame,
+  # two words too high, runs past the stack. A RET that resets the base to
+  # the start of the stack: function 0 resumes in function 7's frame.
+  def test_call_variants
+    call = "  opcode(mnemonic: name, flow: :call), constant(name: :record_pc_bits, value: r),\n" \
+           "  callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi <= w.\n"
+    limit = "fault_of(proc: x, spent: sp, fault: :stack_limit) if\n" \
+            "  callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi > w.\n"
+    rules = patched(call => "  opcode(mnemonic: name, flow: :call), constant(name: :record_pc_bits, value: r).\n",
+                    limit => "")
+    assert_equal [%i[dangling stack_word], %i[missing outcome], %i[missing slot]], kinds(db("calls", rules:))
+    rules = patched("callee_frame(proc: x, spent: sp, lo: b, hi: b + l + 1) if" =>
+                    "callee_frame(proc: x, spent: sp, lo: b, hi: b + 1 + 0 * l) if")
+    assert_equal [%i[missing slot]], kinds(db("calls", rules:))
+    rules = patched("value: shl(a, r) + pc + n) if" => "value: shl(a, r) + pc + 0 * n) if")
+    assert_equal [%i[violation return_not_to_its_call]], kinds(db("calls", rules:))
+    rules = patched("base: b - 1 - shr(r, w)) if" => "base: b - 1 - 0 * shr(r, w)) if")
+    assert_equal [%i[dangling stack_word], %i[missing slot], %i[missing stack_word], %i[missing step]],
+                 kinds(db("calls", rules:))
+    rules = patched("base: b - 1 - shr(r, w)) if" => "base: 0 * (b - 1 - shr(r, w))) if")
+    assert_equal [%i[violation return_not_to_its_call]], kinds(db("calls", rules:))
   end
 
   # ---- design 9 "Integers": vectors ----------------------------------------
@@ -786,7 +924,7 @@ class TestIsa < Minitest::Test
     rules = patched("operand(name: r, reads: rd, writes: wr), n = max(rd, wr), n > 0," =>
                     "operand(name: r, writes: wr), n = wr, n > 0,")
     database, = IsaSamples.sample(:pair_frame_compare_255, rules:)
-    assert_equal [%i[missing outcome], %i[missing slot]], kinds(database)
+    assert_equal [%i[missing outcome], %i[missing slot], %i[missing stack_word]], kinds(database)
     rules = patched("high: sa + sb + (al + bl) / m, low: (al + bl) mod m, checked: 0) if" =>
                     "high: sa + sb, low: (al + bl) mod m, checked: 0) if")
     assert_equal [0, 0], last_slots(db("pairs", rules:).check!, :pair_carry)[10, 2]
@@ -1103,7 +1241,8 @@ class TestIsa < Minitest::Test
   # The unread destination of G1R finding M3: no slot 0 after the MOV.
   def test_variant_lost_destination
     rules = without_rule("ex_write(proc: x, spent: sp, slot: a, value: v) if\n  ex(proc: x, spent: sp, mnemonic: \"MOV\"")
-    assert_equal [[:missing, :slot, { proc: :x, spent: 2, slot: 0 }], [:missing, :slot, { proc: :x, spent: 3, slot: 0 }]],
+    assert_equal [[:missing, :stack_word, { proc: :x, spent: 2, index: 0 }], [:missing, :stack_word, { proc: :x, spent: 3, index: 0 }],
+                  [:missing, :slot, { proc: :x, spent: 2, slot: 0 }], [:missing, :slot, { proc: :x, spent: 3, slot: 0 }]],
                  findings(rules.database(text: one(:mov, 1, %w[0x0110 0x0007 0x0201 0x0710])))
   end
 
@@ -1228,10 +1367,11 @@ class TestIsa < Minitest::Test
     assert_equal [[:missing, :fault_name, { proc: :x }]], findings(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
   end
 
-  # The slots of the point after a paid fault are not carried.
+  # The words of the point after a paid fault are not carried.
   def test_variant_slots_after_fault_lost
-    rules = without_rule("# A faulting step writes no slot.\nslot(")
-    assert_equal [[:missing, :slot, { proc: :x, spent: 2, slot: 0 }]], findings(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
+    rules = without_rule("# A faulting step writes no word.\nstack_word(")
+    assert_equal [[:missing, :stack_word, { proc: :x, spent: 2, index: 0 }], [:missing, :slot, { proc: :x, spent: 2, slot: 0 }]],
+                 findings(rules.database(text: one(:p, 0, LEAVE_UNOPENED)))
   end
 
   def test_variant_final_of_the_empty_schedule_lost

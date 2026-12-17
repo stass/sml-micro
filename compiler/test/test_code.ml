@@ -113,7 +113,17 @@ let wide_programs () =
   check_program
     ~name:"returns"
     ~text:"RET r1,3\nRET r16,13\nRET r0,0\n"
-    ~units:[ 0x2213; 0xFF10; 0x220D; 0x2200 ]
+    ~units:[ 0x2213; 0xFF10; 0x220D; 0x2200 ];
+  (* Calls: a record slot and a function ID; a tail call of two words, of
+     thirteen from slot 16 under a prefix, and of none to the last ID. *)
+  check_program
+    ~name:"calls"
+    ~text:
+      "CALL r2,1\nTAILCALL r2,2,0\nTAILCALL r16,13,7\nTAILCALL r0,0,65535\n\
+       RET r0,0\n"
+    ~units:
+      [ 0x2020; 0x0001; 0x2122; 0x0000; 0xFF10; 0x210D; 0x0007; 0x2100; 0xFFFF;
+        0x2200 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =
@@ -123,6 +133,7 @@ let sample_values (operand : Instruction.operand) =
   | Immediate -> [ 0; 15; 16; 31; 32; 255 ]
   | Constant -> [ 0; 1; 31; 32; 65535 ]
   | Delta -> [ -32768; -1; 0; 1; 32767 ]
+  | Function -> [ 0; 1; 65535 ]
 
 (* Every assignment of [values o] to each operand o of an opcode that
    [Instruction.make] accepts: a counted A is 0 when its count is. *)
@@ -195,7 +206,7 @@ let leading_units_table () =
   let add opcode a b =
     let assignment =
       [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-        (Delta, 0) ]
+        (Delta, 0); (Function, 0) ]
     in
     match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
     | Error _ -> ()
@@ -255,7 +266,7 @@ let decoder_refusals () =
     ~units:[ 0x0310; 0x0700 ];
   refused ~units:[ 0xFF11 ] ~reason:Truncated_instruction ~pc:0;
   refused ~units:[ 0xFF11; 0xFF11; 0x0700 ] ~reason:Undefined_opcode ~pc:0;
-  refused ~units:[ 0x2000 ] ~reason:Undefined_opcode ~pc:0;
+  refused ~units:[ 0x2F00 ] ~reason:Undefined_opcode ~pc:0;
   refused ~units:[ 0x0100 ] ~reason:Truncated_instruction ~pc:0;
   refused ~units:[ 0x0000; 0x0100 ] ~reason:Truncated_instruction ~pc:1;
   (* Two rules at one PC: the lower rank is reported. *)
@@ -351,7 +362,7 @@ let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
   | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
-  | Constant | Delta -> [ low; high ]
+  | Constant | Delta | Function -> [ low; high ]
 
 let check_line_fits ~per_unit_limit t =
   let line_bytes = String.length (Dis.line t) + 1 in

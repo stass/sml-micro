@@ -85,6 +85,7 @@ struct smlm_saved {
 	smlm_region_state_t	marks[SMLM_ISA_REGION_MARKS];
 	smlm_region_state_t	region;
 	uint32_t		pc;
+	uint32_t		base;
 	uint32_t		depth;
 	smlm_isa_status_t	status;
 };
@@ -98,8 +99,8 @@ struct smlm_saved {
 bool	smlm_read_saved(const smlm_process_t *process, smlm_saved_t *saved);
 
 /*
- * Whether two saved states are the same: the status, the PC, the region
- * state and every mark in use.
+ * Whether two saved states are the same: the status, the PC, the frame
+ * base, the region state and every mark in use.
  */
 bool	smlm_same_saved(const smlm_saved_t *a, const smlm_saved_t *b);
 

@@ -17,7 +17,7 @@ module IsaSamples
   # The case files that state programs. The other cases add rows to the
   # opcode table.
   PROGRAM_CASES = %w[
-    alu checked division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
+    alu calls checked division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
     immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
@@ -41,9 +41,9 @@ module IsaSamples
     golden_last_slot_1: ["golden", :golden, [[:reslot, 1]]],
     # The two bytes of unit 0 swapped: 0100 read as 0001, a NOP whose B is 1.
     golden_unit_0_swapped: ["golden", :golden, [[:recode, 0, 0x0001]]],
-    # 0x20 is in the range of the calls but not in the table (in place of
+    # 0x2F is in the range of the calls but not in the table (in place of
     # NOP).
-    alu_undefined: ["alu", :alu, [[:recode, 11, 0x2000]]],
+    alu_undefined: ["alu", :alu, [[:recode, 11, 0x2F00]]],
     # NOP uses neither field: B = 1, then A = 1.
     alu_nop_b: ["alu", :alu, [[:recode, 11, 0x0001]]],
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
@@ -85,6 +85,18 @@ module IsaSamples
     ret_count_16_wide: ["ret", :ret, [[:recode, 3, 0xFF11, 3], [:recode, 4, 0x2200, 3]]],
     ret_span_past_frame: ["ret", :ret, [[:recode, 2, 0x224D, 2]]],
     ret_a_without_count: ["ret", :ret, [[:recode, 0, 0x2210, 1]]],
+    # Design 9 "Call and return": a CALL and a TAILCALL whose function ID
+    # names no function (9 and 0xFFFF; calls has nine); a CALL whose record
+    # slot is past the frame and whose ID is past the functions, refused by
+    # slot_out_of_frame first; function 0 cut after its CALL, which then
+    # falls off the end; TAILCALL r2,14 (its count above 13) and TAILCALL
+    # r2,0 (A names no slot).
+    calls_call_id_9: ["calls", :calls, [[:recode, 5, 9]]],
+    calls_tail_id_ffff: ["calls", :calls, [[:recode, 5, 0xFFFF, 3]]],
+    calls_slot_and_id: ["calls", :calls, [[:recode, 4, 0x2080], [:recode, 5, 9]]],
+    calls_call_last: ["calls", :calls, [[:cut, 6]]],
+    calls_tail_count_14: ["calls", :calls, [[:recode, 4, 0x212E, 3]]],
+    calls_tail_a_without_count: ["calls", :calls, [[:recode, 4, 0x2120, 3]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.

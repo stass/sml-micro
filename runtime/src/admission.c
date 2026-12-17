@@ -124,7 +124,7 @@ static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
 static smlm_isa_reason_t operand_breach(const smlm_decoded_t *decoded,
-    uint32_t last_slot, smlm_isa_role_t role);
+    uint32_t last_slot, uint32_t functions, smlm_isa_role_t role);
 static void	refuse_form(smlm_refusal_t *refusal,
     smlm_image_form_rule_t rule, bool names_function,
     smlm_function_id_t function);
@@ -362,7 +362,7 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
 		least = operand_breach(&decoded, function->last_slot.raw,
-		    code->role);
+		    code->functions, code->role);
 		if (least != NO_BREACH) {
 			*rule = least;
 			return (false);
@@ -552,6 +552,7 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		decoded->imm = 0;
 		break;
 	case SMLM_ISA_TRAILING_K:
+	case SMLM_ISA_TRAILING_FN:
 		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
 		break;
@@ -571,12 +572,13 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 /*
  * The rules of the first pass that judge a decoded instruction:
  * redundant_prefix, the three rules on each operand field
- * (field_breach), and test_only_in_app: the one of least rank that it
- * breaks, or NO_BREACH.
+ * (field_breach), function_id_out_of_range and test_only_in_app: the one
+ * of least rank that it breaks, or NO_BREACH.  The code has functions
+ * functions.
  */
 static smlm_isa_reason_t
 operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
-    smlm_isa_role_t role)
+    uint32_t functions, smlm_isa_role_t role)
 {
 	smlm_isa_reason_t least;
 
@@ -597,6 +599,11 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
 	    decoded->b, last_slot);
 	field_breach(&least, &decoded->opcode, decoded->opcode.b, decoded->b,
 	    decoded->b, last_slot);
+
+	/* A function ID names a function of the code. */
+	if (decoded->opcode.trailing == SMLM_ISA_TRAILING_FN &&
+	    (uint32_t)decoded->imm >= functions)
+		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
 	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);

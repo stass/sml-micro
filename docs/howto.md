@@ -460,7 +460,19 @@ M0 in progress (repo + skeletons). Today:
   part of a new instruction = one meaning (rest: CLAUDE.md "New
   instruction family"); trap: a new pricing kind fails the
   `static_assert` beside `smlm_price()`, which (+ `smlm_plain()`) must
-  learn it; a count's range top is derived (MAXSTEP - cost; row states
+  learn it; the call family (`meaning_call`, `meaning_tailcall`,
+  `meaning_ret`): the frame base is process state (`base`, written back
+  with the PC; `smlm_process_base()`), the hot `slots` pointer is
+  `stack + base`, a CALL checks `room()` (stack words from the base)
+  before it writes the record (`A << SMLM_ISA_RECORD_PC_BITS | end`), a
+  RET with `slots == stack` ends the process, else reads the record at
+  `slots[-1]` (the one word outside the frame a step reads);
+  `callee()` finds k through `smlm_code_function()` (out of line); test
+  harness: vector points carry stack words + base (`word_count`,
+  `base`), a process vector its `stack_words`; `test_schedules.c`
+  gives other processes the frame + `SPARE_WORDS` and keeps tail calls
+  out of straight-line random programs (self tail calls loop);
+  a count's range top is derived (MAXSTEP - cost; row states
   0): admission's `immediate_high()`, test oracles `instr.c`,
   `test_schedules.c` `draw_field()` + `pending_cost()`, `fuzz_admission.c`;
   `smlm_payment_t` constant per instantiation (`SMLM_PER_STEP` = the

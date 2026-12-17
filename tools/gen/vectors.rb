@@ -38,14 +38,14 @@ module Gen
     # first is its start), the payload of its end (the halt value, the
     # count of words returned, or the
     # fault as a C name; nil when it does not end that way) and its runs.
-    Process = Data.define(:name, :program, :entry, :scratch, :owner, :bytes, :points,
-                          :value, :fault, :runs)
+    Process = Data.define(:name, :program, :entry, :scratch, :stack_words, :owner, :bytes,
+                          :points, :value, :fault, :runs)
 
     # The state of a process at a point, the fuel it has spent: the PC, the
-    # status (a C name), the value of every slot of its frame by index, the
-    # depth, the ceiling and the ceiling each live mark saved, the outermost
-    # first.
-    Point = Data.define(:spent, :pc, :status, :slots, :depth, :ceiling, :marks)
+    # status (a C name), the frame base, the value of every word of its stack
+    # by index, the depth, the ceiling and the ceiling each live mark saved,
+    # the outermost first.
+    Point = Data.define(:spent, :pc, :status, :base, :words, :depth, :ceiling, :marks)
 
     # A process under a schedule: the schedule's name, each call in order
     # (result as a C name, fuel left, fuel needed, fuel spent after it), and
@@ -73,7 +73,8 @@ module Gen
                 model.rows(:returned_count, proc:).first&.count
       fault = model.rows(:fault_name, proc:).first
       Process.new(name: "isa/#{file}/#{proc}", program: "isa/#{file}/#{row.prog}",
-                  entry: row.entry, scratch: row.scratch, owner: object ? object.owner : 0,
+                  entry: row.entry, scratch: row.scratch,
+                  stack_words: model.fetch(:stack_words, proc:).words, owner: object ? object.owner : 0,
                   bytes:, points:, value: payload,
                   fault: fault && c_name("smlm_isa_fault", fault.fault),
                   runs: runs(model, proc))
@@ -82,9 +83,10 @@ module Gen
     def point(model, proc, spent)
       at = model.fetch(:point, proc:, spent:)
       region = model.fetch(:region, proc:, spent:)
-      slots = model.rows(:slot, proc:, spent:).sort_by(&:slot).map(&:value)
+      words = model.rows(:stack_word, proc:, spent:).sort_by(&:index).map(&:value)
       marks = model.rows(:mark, proc:, spent:).sort_by(&:level).map(&:ceiling)
-      Point.new(spent:, pc: at.pc, status: c_name("smlm_isa_status", at.status), slots:,
+      Point.new(spent:, pc: at.pc, status: c_name("smlm_isa_status", at.status),
+                base: model.fetch(:base, proc:, spent:).base, words:,
                 depth: region.depth, ceiling: region.ceiling, marks:)
     end
 
@@ -296,20 +298,21 @@ module Gen
 
         /*
          * The state of a process at a point, the fuel it has spent: the
-         * value of every slot of the frame of its entry function, the
-         * ceiling each live region mark saved (depth of them, the outermost
-         * first; the bump offset each saved is zero), the PC, the count of
-         * region marks in use, the ceiling and the status. The bump offset
-         * is zero at every point of the slice.
+         * value of every word of its stack, the ceiling each live region
+         * mark saved (depth of them, the outermost first; the bump offset
+         * each saved is zero), the PC, the frame base, the count of region
+         * marks in use, the ceiling and the status. The bump offset is zero
+         * at every point of the slice.
          */
         typedef struct smlm_vector_point smlm_vector_point_t;
 
         struct smlm_vector_point {
-        \tconst uint32_t\t\t*slots;
+        \tconst uint32_t\t\t*words;
         \tconst uint32_t\t\t*marks;
-        \tsize_t\t\t\t slot_count;
+        \tsize_t\t\t\t word_count;
         \tuint32_t\t\t spent;
         \tuint32_t\t\t pc;
+        \tuint32_t\t\t base;
         \tuint32_t\t\t depth;
         \tuint32_t\t\t ceiling;
         \tsmlm_isa_status_t\t status;
@@ -356,7 +359,8 @@ module Gen
          * A process of spec/isa: its program, its test byte object (owner 0
          * and no bytes when it has none), every point of its run in order of
          * fuel spent (the first is its start), its runs under every
-         * schedule, its entry function and its scratch size, and the payload
+         * schedule, its entry function, its scratch size and the count of
+         * words of its stack, and the payload
          * of its end: the value of its HALT or the count of words its RET
          * returned, or its fault (0 when it does not end that way).
          */
@@ -374,6 +378,7 @@ module Gen
         \tuint32_t\t\t\t owner;
         \tuint32_t\t\t\t entry;
         \tuint32_t\t\t\t scratch;
+        \tuint32_t\t\t\t stack_words;
         \tuint32_t\t\t\t value;
         \tsmlm_isa_fault_t\t\t fault;
         };
@@ -390,18 +395,18 @@ module Gen
       C
     end
 
-    # A process's arrays: its bytes, the slots and marks of every point, the
+    # A process's arrays: its bytes, the words and marks of every point, the
     # points, the calls of every run, and the runs.
     def process_arrays(process, index, schedule)
       name = "smlm_process_#{index}"
       out = []
       out << bytes_array("bytes", "process_#{index}", process.bytes) unless process.bytes.empty?
       points = process.points.each_with_index.map do |point, j|
-        out << words_array("#{name}_point_#{j}_slots", point.slots)
+        out << words_array("#{name}_point_#{j}_words", point.words)
         out << words_array("#{name}_point_#{j}_marks", point.marks) unless point.marks.empty?
         marks = point.marks.empty? ? "NULL" : "#{name}_point_#{j}_marks"
-        "\t{ #{name}_point_#{j}_slots, #{marks}, #{point.slots.size}, #{point.spent}, " \
-          "#{point.pc}, #{point.depth}, #{point.ceiling}, #{point.status} },\n"
+        "\t{ #{name}_point_#{j}_words, #{marks}, #{point.words.size}, #{point.spent}, " \
+          "#{point.pc}, #{point.base}, #{point.depth}, #{point.ceiling}, #{point.status} },\n"
       end
       out << "static const smlm_vector_point_t #{name}_points[] = {\n#{points.join}};\n"
       runs = process.runs.each_with_index.map do |run, j|
@@ -427,6 +432,7 @@ module Gen
         "\t\t.runs = #{name}_runs, .run_count = #{process.runs.size},\n" \
         "\t\t.owner = #{process.owner},\n" \
         "\t\t.entry = #{process.entry}, .scratch = #{process.scratch},\n" \
+        "\t\t.stack_words = #{process.stack_words},\n" \
         "\t\t.value = #{process.value || 0}, .fault = #{process.fault || 0},\n\t},\n"
     end
 

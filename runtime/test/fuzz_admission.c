@@ -298,6 +298,9 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 		last = function->last_slot.raw;
 		if (!smlm_test_operands_fit(&instr, last))
 			return (false);
+		if (instr.opcode.trailing == SMLM_ISA_TRAILING_FN &&
+		    (uint32_t)instr.imm >= smlm_code_function_count(code))
+			return (false);
 		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)
 			return (false);

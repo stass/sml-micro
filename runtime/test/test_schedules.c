@@ -101,6 +101,13 @@
 #define	MAX_FRAME	256
 
 /*
+ * The words a process of this file has beyond its entry frame unless its
+ * stack is given, room for calls, and the largest stack.
+ */
+#define	SPARE_WORDS	64
+#define	MAX_STACK	(MAX_FRAME + SPARE_WORDS)
+
+/*
  * The test object of a random program, its owner word and its count of
  * bytes, and the scratch size of its process.
  */
@@ -383,8 +390,8 @@ close_process(process_t *p)
  */
 static bool
 open_process(smlm_mode_t mode, smlm_isa_role_t role,
-    const smlm_sections_t *sections, uint32_t entry, uint32_t scratch,
-    const smlm_test_object_t *object, process_t *p)
+    const smlm_sections_t *sections, uint32_t entry, uint32_t stack_words,
+    uint32_t scratch, const smlm_test_object_t *object, process_t *p)
 {
 	smlm_function_t function;
 	smlm_refusal_t refusal;
@@ -407,13 +414,15 @@ open_process(smlm_mode_t mode, smlm_isa_role_t role,
 	free(map);
 	p->stack = NULL;
 	p->process = NULL;
-	/* A snapshot_t holds a frame of at most MAX_FRAME words. */
+	/* A snapshot_t holds a stack of at most MAX_STACK words. */
 	if (!admitted || !smlm_code_function(p->code, smlm_function_id(entry),
-	    &function) || function.last_slot.raw >= MAX_FRAME) {
+	    &function) || function.last_slot.raw >= MAX_FRAME ||
+	    stack_words > MAX_STACK) {
 		close_process(p);
 		return (false);
 	}
-	p->words = function.last_slot.raw + 1;
+	p->words = stack_words != 0 ? stack_words :
+	    function.last_slot.raw + 1 + SPARE_WORDS;
 	p->stack = smlm_unit_alloc(p->words * sizeof(uint32_t));
 	if (smlm_process_start(&(smlm_start_t){
 		.code = p->code,
@@ -458,7 +467,7 @@ open_vector(const smlm_process_vector_t *v, const smlm_vector_t *program,
 	};
 	sections = vector_sections(program);
 	if (!open_process(smlm_mode(), program->role, &sections, v->entry,
-	    v->scratch, object, p))
+	    v->stack_words, v->scratch, object, p))
 		return (false);
 	p->watch.what = v->name;
 	return (true);
@@ -620,7 +629,7 @@ typedef struct snapshot snapshot_t;
 
 struct snapshot {
 	smlm_process_storage_t	storage;
-	uint32_t		stack[MAX_FRAME];
+	uint32_t		stack[MAX_STACK];
 };
 
 static void
@@ -781,13 +790,14 @@ at_point(const process_t *p, const smlm_vector_point_t *want)
 	if (!smlm_read_saved(p->process, &s) || s.pc != want->pc ||
 	    s.status != want->status ||
 	    s.depth != want->depth || s.region.bump != 0 ||
-	    s.region.ceiling != want->ceiling || p->words != want->slot_count)
+	    s.region.ceiling != want->ceiling || s.base != want->base ||
+	    p->words != want->word_count)
 		return (false);
 	for (i = 0; i < want->depth; i++)
 		if (s.marks[i].bump != 0 || s.marks[i].ceiling != want->marks[i])
 			return (false);
 	for (i = 0; i < p->words; i++)
-		if (p->stack[i] != want->slots[i])
+		if (p->stack[i] != want->words[i])
 			return (false);
 	return (true);
 }
@@ -1145,6 +1155,13 @@ branches(uint32_t op)
 	return (opcode_of(op).trailing == SMLM_ISA_TRAILING_S);
 }
 
+/* Whether op continues in its callee in the same frame, a tail call. */
+static bool
+tail_calls(uint32_t op)
+{
+	return (opcode_of(op).flow == SMLM_ISA_FLOW_TAIL);
+}
+
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
  * it faults in most states a random program is in, GET8 on a view of
@@ -1164,8 +1181,9 @@ mostly_ends(uint32_t op)
 
 /*
  * An opcode of the table: among those a straight-line program may hold,
- * which are no branch, or with loops among every one; with last, one that
- * does not fall through.
+ * which are no branch and no tail call (a random program has one function,
+ * so its tail calls loop), or with loops among every one; with last, one
+ * that does not fall through.
  */
 static uint32_t
 draw_opcode(rng_t *r, bool loops, bool last)
@@ -1178,7 +1196,8 @@ draw_opcode(rng_t *r, bool loops, bool last)
 		if (n == SMLM_ISA_WIDE_PREFIX ||
 		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
-		if ((!loops && branches(n)) || (last && falls_through(n)) ||
+		if ((!loops && (branches(n) || tail_calls(n))) ||
+		    (last && falls_through(n)) ||
 		    (mostly_ends(n) && draw(r, 4) != 0))
 			continue;
 		return (n);
@@ -1231,6 +1250,9 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 	d.a = draw_field(r, &opcode, opcode.a, d.b, last_slot);
 	d.k = draw(r, 2) == 0 ? pick(r, trailing,
 	    sizeof(trailing) / sizeof(trailing[0])) : draw(r, 1u << 16);
+	/* A random program has one function, which a call names. */
+	if (opcode.trailing == SMLM_ISA_TRAILING_FN)
+		d.k = 0;
 	return (d);
 }
 
@@ -1499,7 +1521,7 @@ breach(const lineup_t *l, const process_t *p, const char *promise)
  */
 static bool
 open_lineup(lineup_t *l, interp_t *in, const char *what, uint64_t seed,
-    const smlm_sections_t *sections, uint32_t scratch,
+    const smlm_sections_t *sections, uint32_t stack_words, uint32_t scratch,
     const smlm_test_object_t *object)
 {
 	size_t opened;
@@ -1507,13 +1529,14 @@ open_lineup(lineup_t *l, interp_t *in, const char *what, uint64_t seed,
 	*l = (lineup_t){ .in = in, .honest = { .run = honest } };
 	l->costs = table_costs();
 	if (!open_process(smlm_reference_mode, SMLM_ISA_ROLE_TEST, sections, 0,
-	    scratch, object, &l->reference))
+	    stack_words, scratch, object, &l->reference))
 		return (false);
 	l->reference.watch.what = what;
 	l->reference.watch.seed = seed;
 	for (opened = 0; opened < SMLM_MODES; opened++) {
 		if (!open_process(smlm_mode_number(opened), SMLM_ISA_ROLE_TEST,
-		    sections, 0, scratch, object, &l->under_test[opened]))
+		    sections, 0, stack_words, scratch, object,
+		    &l->under_test[opened]))
 			break;
 		l->under_test[opened].watch.what = what;
 		l->under_test[opened].watch.seed = seed;
@@ -1673,7 +1696,7 @@ run_against_reference(interp_t *in, const char *what, uint64_t seed,
 	smlm_call_t got;
 	verdict_t v = { .calls = 0 };
 
-	if (!open_lineup(&l, in, what, seed, sections, scratch, object)) {
+	if (!open_lineup(&l, in, what, seed, sections, 0, scratch, object)) {
 		v.breach = breach(NULL, NULL,
 		    "the program was not admitted and started");
 		return (v);
@@ -1987,7 +2010,8 @@ run_case(const case_run_t *c, const smlm_test_object_t *object, size_t *at)
 		.owner = v->owner,
 	};
 	sections = vector_sections(&program);
-	if (!open_lineup(&l, &in, c->what, 0, &sections, v->scratch,
+	if (!open_lineup(&l, &in, c->what, 0, &sections, v->stack_words,
+	    v->scratch,
 	    object != NULL ? object : &own))
 		return (breach(NULL, NULL,
 		    "the process was not admitted and started"));
@@ -2279,7 +2303,7 @@ get8_as_expected(const char *what, uint64_t seed, const view_t *view,
 	emit(&program, SMLM_ISA_OPCODE_HALT, 0, 0, 0);
 	sections = sections_of(&program);
 	quantum = 2 * SMLM_ISA_MAXSTEP * (uint32_t)program.units;
-	if (!open_lineup(&l, &in, what, seed, &sections, 0, object))
+	if (!open_lineup(&l, &in, what, seed, &sections, 0, 0, object))
 		return (breach(NULL, NULL,
 		    "the program was not admitted and started"));
 	/* The processes under test agree; the first speaks for all. */
@@ -2405,6 +2429,33 @@ test_fuel_work(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 4 : 0);
 	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 13);
 	close_process(&p);
+
+	/*
+	 * Design 9 "Operands and prices", Tests: a function whose last run
+	 * ends in a RET of one word (LI r0,4; RET r0,1, price 1 + 4) is paid
+	 * by one charge, the price plus a count being fixed.
+	 */
+	v = smlm_process_vector_named("isa/ret/ret_in_place");
+	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	got = call(&in, &p, 5);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
+	SMLM_CHECK_EQ(unit, got.left.raw, 0);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 1 : 0);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 2);
+	close_process(&p);
+
+	/*
+	 * A CALL and a RET below the entry frame each end their run: LI, LI
+	 * and CALL (5), ADD and RET in the callee (5), RET in the caller (4).
+	 */
+	v = smlm_process_vector_named("isa/calls/call_sum");
+	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	got = call(&in, &p, 14);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_RETURNED);
+	SMLM_CHECK_EQ(unit, got.left.raw, 0);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.run_charges, charging ? 3 : 0);
+	SMLM_CHECK_EQ(unit, (intmax_t)p.work.step_checks, charging ? 0 : 6);
+	close_process(&p);
 }
 
 /*
@@ -2417,7 +2468,7 @@ open_program(const program_t *program, process_t *p)
 	smlm_sections_t sections;
 
 	sections = sections_of(program);
-	return (open_process(smlm_mode(), SMLM_ISA_ROLE_TEST, &sections, 0, 0,
+	return (open_process(smlm_mode(), SMLM_ISA_ROLE_TEST, &sections, 0, 0, 0,
 	    NULL, p));
 }
 
@@ -2438,6 +2489,48 @@ one_call(const program_t *program, uint32_t q, smlm_call_t *got,
 	*work = p.work;
 	close_process(&p);
 	return (true);
+}
+
+/*
+ * G3's vector (design section 9, "Operands and prices", Tests): two LIs,
+ * then a TAILCALL of thirteen words, price 16, to a function whose frame
+ * does not fit the stack.  A quantum of the LIs' prices plus 15 commits the
+ * LIs and runs out of fuel needing 16; plus 16, the TAILCALL faults with
+ * StackLimit, leaving no fuel and the stack as the LIs left it.  With
+ * block charging on, the second is a paid run of 18 whose last step
+ * faults and gives nothing back: a give-back of the row's cost alone
+ * leaves 13.
+ */
+static void
+test_tail_call_fault(smlm_unit_t *unit)
+{
+	const smlm_process_vector_t *v;
+	const smlm_vector_point_t *lis;
+	smlm_test_object_t object;
+	interp_t in = { .run = honest };
+	smlm_call_t got;
+	process_t p;
+	uint32_t i;
+
+	v = smlm_process_vector_named("isa/calls/tail_limit");
+	lis = &v->points[2];
+	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	got = call(&in, &p, 17);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_OUT_OF_FUEL);
+	SMLM_CHECK_EQ(unit, got.needed.raw, 16);
+	SMLM_CHECK_EQ(unit, got.left.raw, 15);
+	SMLM_CHECK(unit, at_point(&p, lis));
+	close_process(&p);
+
+	SMLM_CHECK(unit, open_vector(v, v->program, &object, &p));
+	got = call(&in, &p, 18);
+	SMLM_CHECK_EQ(unit, got.result, SMLM_ISA_RESULT_FAULTED);
+	SMLM_CHECK_EQ(unit, got.fault, SMLM_ISA_FAULT_STACK_LIMIT);
+	SMLM_CHECK_EQ(unit, got.left.raw, 0);
+	SMLM_CHECK_EQ(unit, smlm_process_pc(p.process).raw, lis->pc);
+	for (i = 0; i < p.words; i++)
+		SMLM_CHECK_EQ(unit, p.stack[i], lis->words[i]);
+	close_process(&p);
 }
 
 /*
@@ -2642,6 +2735,7 @@ static const smlm_unit_case_t each_mode[] = {
 	SMLM_UNIT_CASE(test_golden_every_quantum),
 	SMLM_UNIT_CASE(test_step_changes_nothing),
 	SMLM_UNIT_CASE(test_fuel_work),
+	SMLM_UNIT_CASE(test_tail_call_fault),
 	SMLM_UNIT_CASE(test_run_that_does_not_fit),
 	SMLM_UNIT_CASE(test_advance_beyond_entry),
 	SMLM_UNIT_CASE(test_per_step_to_the_end),

@@ -15,11 +15,11 @@ item(id: :interp_interface_followups, title: "Interpreter loop: an exhaustive en
     With the call family (M4.2, design 9 "Call and return", "Operands and prices"), from the
     simplicity reviews (records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06,
     finding 6; records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06, Keep):
-    (5) the frame base is process state: every call of the interpreter starts at process->stack
-    today, so the base is written back with the PC and read at the start of a call;
+    (5) the frame base is process state: done with CALL (M4.2), process->base is written
+    back with the PC and read at the start of a call (smlm_process_base());
     (6) the returned result: done with RET, ended() reports it;
     (7) one price function: done with RET, smlm_price() in admission.h serves charge(),
     derive_advances() and the give-back in after(), and its static assertion names both kinds.
-    What remains: (2), (3), and (5) with CALL.
+    What remains: (2) and (3).
     """).
 }

@@ -1,8 +1,8 @@
 (** An instruction in its one normal form, and its encoding as code units. *)
 
 (** An instruction: its opcode, the operands [a] and [b], and the
-    immediate [imm] of its trailing unit, zero-extended for k and signed for
-    s.  Every operand is within its range and every field that the opcode does
+    immediate [imm] of its trailing unit, zero-extended for k and a
+    function ID and signed for s.  Every operand is within its range and every field that the opcode does
     not use is 0.  Only [make] and [decode] build one, so [encode]
     is total. *)
 type t = private { opcode : Isa.opcode; a : int; b : int; imm : int }
@@ -10,13 +10,15 @@ type t = private { opcode : Isa.opcode; a : int; b : int; imm : int }
 (** The operands an instruction's opcode names: slot A, slot B, an
     immediate in B (a number, its range judged by admission), a trailing
     constant k (zero-extended), a trailing branch delta s (signed, in code
-    units from the end of the instruction). *)
+    units from the end of the instruction), a trailing function ID
+    (zero-extended; admission judges it against the function table). *)
 type operand =
   | Slot_a
   | Slot_b
   | Immediate
   | Constant
   | Delta
+  | Function
 
 (** [operands opcode] is the operands of the opcode, in the order an
     instruction is written: A, B, then the trailing unit. *)

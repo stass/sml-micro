@@ -1,0 +1,10 @@
+item(id: :call_function_word_out_of_line, title: "CALL and TAILCALL find their callee through an out-of-line lookup", severity: :low) {
+  idea(name: :inline_function_word, claim: "Reading the callee's function word (entry and last slot) inline in the step, through load.h's one load function, makes CALL and TAILCALL leaf steps and saves a call and the computation of the callee's end; bench/'s call benchmark on the E8, before and after, settles it", verdict: :untested, evidence: "").
+  body(text: """
+    The steps of CALL and TAILCALL (runtime/src/steps.h, callee()) call smlm_code_function()
+    in admission.c, which also derives the end of the function from the next word, a value no
+    step reads. Design 9 has one load function for a function word; giving the interpreter
+    the table bytes the way it has the code bytes (smlm_code_bytes) touches
+    interp_interface_followups (3), so the two are settled together. Found in M4.2's CALL.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :fuzz_stack_room_for_calls, title: "The admission fuzzer lends only the entry frame, so calls rarely run", severity: :low) {
+  body(text: """
+    runtime/test/fuzz_admission.c lends a stack of exactly the entry function's frame, so a
+    CALL runs only when its callee fits the room above its record slot, and deep CALL and RET
+    chains and returns to a base above 0 are seldom reached under ASan. Lend spare words, as
+    test_schedules.c does (SPARE_WORDS), keeping the allocation exact so that a write past the
+    top is still a sanitizer report. Deep review of M4.2 part 2, finding L6.
+    """).
+}

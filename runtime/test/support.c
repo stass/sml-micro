@@ -132,6 +132,7 @@ smlm_read_saved(const smlm_process_t *process, smlm_saved_t *saved)
 	memset(saved, 0, sizeof(*saved));
 	saved->status = smlm_process_status(process);
 	saved->pc = smlm_process_pc(process).raw;
+	saved->base = smlm_process_base(process).raw;
 	saved->region = smlm_process_region(process);
 	saved->depth = smlm_process_depth(process);
 	if (saved->depth > SMLM_ISA_REGION_MARKS)
@@ -149,7 +150,8 @@ smlm_same_saved(const smlm_saved_t *a, const smlm_saved_t *b)
 {
 	uint32_t i;
 
-	if (a->status != b->status || a->pc != b->pc || a->depth != b->depth ||
+	if (a->status != b->status || a->pc != b->pc || a->base != b->base ||
+	    a->depth != b->depth ||
 	    a->depth > SMLM_ISA_REGION_MARKS ||
 	    a->region.bump != b->region.bump ||
 	    a->region.ceiling != b->region.ceiling)

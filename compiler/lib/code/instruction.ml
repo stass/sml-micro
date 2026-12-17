@@ -18,8 +18,9 @@
    decide, in rank order: undefined_opcode, truncated_instruction,
    redundant_prefix, unused_field_nonzero.  So decode (encode t) is t, and
    every run of units that decodes is the encoding of what it decodes to.
-   The other rules belong to admission: slot_out_of_frame, test_only_in_app
-   and the second pass need a frame, a role or the whole function, and
+   The other rules belong to admission: slot_out_of_frame,
+   function_id_out_of_range, test_only_in_app and the second pass need a
+   frame, the function table, a role or the whole function, and
    immediate_out_of_range refuses an instruction that has an encoding, so
    a test can write SHR r0,40 to be refused.
 
@@ -33,6 +34,7 @@ type operand =
   | Immediate
   | Constant
   | Delta
+  | Function
 
 type range = { low : int; high : int }
 
@@ -79,6 +81,7 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_none -> []
   | Trailing_k -> [ Constant ]
   | Trailing_s -> [ Delta ]
+  | Trailing_fn -> [ Function ]
 
 (* Design 9 places an immediate in B only; spec/isa states no row with one
    in A, and one would be refused here rather than encoded wrongly. *)
@@ -100,7 +103,7 @@ let slot_range field = { low = 0; high = (1 lsl (2 * width field)) - 1 }
 let range = function
   | Slot_a -> slot_range A
   | Slot_b | Immediate -> slot_range B
-  | Constant -> { low = 0; high = (1 lsl unit_bits) - 1 }
+  | Constant | Function -> { low = 0; high = (1 lsl unit_bits) - 1 }
   | Delta ->
     let half = 1 lsl (unit_bits - 1) in
     { low = -half; high = half - 1 }
@@ -113,7 +116,7 @@ let with_operand t (operand, value) =
   match operand with
   | Slot_a -> { t with a = value }
   | Slot_b | Immediate -> { t with b = value }
-  | Constant | Delta -> { t with imm = value }
+  | Constant | Delta | Function -> { t with imm = value }
 
 (* Each operand's value is asked once, so the value checked is the value
    kept. *)
@@ -136,7 +139,7 @@ let needs_prefix t =
 let trailing_units (trailing : Isa.trailing) imm =
   match trailing with
   | Trailing_none -> []
-  | Trailing_k -> [ imm ]
+  | Trailing_k | Trailing_fn -> [ imm ]
   | Trailing_s -> [ imm land ((1 lsl unit_bits) - 1) ]
 
 let encode t =
@@ -165,7 +168,7 @@ let signed unit =
 let read_imm units (trailing : Isa.trailing) ~at =
   match trailing with
   | Trailing_none -> 0
-  | Trailing_k -> Code_units.get units at
+  | Trailing_k | Trailing_fn -> Code_units.get units at
   | Trailing_s -> signed (Code_units.get units at)
 
 let opcode_of_word word =

@@ -22,6 +22,7 @@ constant(name: :slot_bits, value: 32).      # 9: a slot is a 32-bit word
 constant(name: :region_marks, value: 16).   # 9: the region marks of a process
 constant(name: :wide_prefix, value: 0xFF).  # 9: the opcode byte of the prefix
 constant(name: :call_words, value: 13).     # 9: the words a call's move must reach
+constant(name: :record_pc_bits, value: 24). # 9: the continuation PC of a frame record
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
 # fuel than `fuel`, and no schedule has more quanta than `calls`.
@@ -68,9 +69,10 @@ forbid word_fields_overlap if
 # call moves to slot 0; with a count of 0 it names none, and its field is
 # unused. A field whose role reads, writes, counts and carries nothing is
 # unused and must be zero. The trailing unit is :none, :k
-# (zero-extended u16) or :s (the same unit read signed, a branch delta in
-# code units from the end of the instruction); `unit` is 1 when it is a unit
-# after the instruction word. `operand` and `trailing` are stated here
+# (zero-extended u16), :s (the same unit read signed, a branch delta in
+# code units from the end of the instruction) or :fn (a function ID,
+# zero-extended, which must name a function of the program); `unit` is 1
+# when it is a unit after the instruction word. `operand` and `trailing` are stated here
 # only, so both are closed domains: a rule naming another does not build.
 # ---------------------------------------------------------------------------
 
@@ -89,6 +91,7 @@ operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # 
 
 relation trailing(name: symbol, unit: 0..1) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
+trailing(name: :fn, unit: 1).
 
 # ---------------------------------------------------------------------------
 # What each instruction does to control (design 9 "Execution contract").
@@ -98,7 +101,12 @@ trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, 
 # JMP, :end ends the process (HALT), :pause advances and ends the call
 # (YIELD), :return resumes the caller after its call, or ends the process in
 # the entry frame (RET, 9 "Call and return"), so the call of the interpreter
-# goes on unless the step ended the process.
+# goes on unless the step ended the process. :call (CALL) continues at the
+# entry of its callee; its continuation, the next instruction, must be an
+# instruction of the same function, as the successor of a step that falls
+# through must. :tail (TAILCALL) continues at the entry of its callee in the
+# same frame and does not fall through. Neither is :seq, so each ends its
+# run of block charging.
 # ---------------------------------------------------------------------------
 
 relation flow(name: symbol, falls_through: 0..1, continues: 0..1) lone per name.
@@ -108,6 +116,8 @@ flow(name: :jump,  falls_through: 0, continues: 1).
 flow(name: :end,   falls_through: 0, continues: 0).
 flow(name: :pause, falls_through: 1, continues: 0).
 flow(name: :return, falls_through: 0, continues: 1).
+flow(name: :call,  falls_through: 1, continues: 1).
+flow(name: :tail,  falls_through: 0, continues: 1).
 
 # ---------------------------------------------------------------------------
 # How the price of a step is set (design 9 "Operands and prices"). :table:
@@ -186,10 +196,17 @@ opcode(number: 0x1C, mnemonic: "SAR",   trailing: :none, a: :update, b: :immedia
 opcode(number: 0x1D, mnemonic: "SHLV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x1E, mnemonic: "SHRV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
-# 9 "Call and return": RET A,B moves B words from slot A to slot 0, then
-# resumes the caller, or ends the process in the entry frame. Its price is
-# its cost plus B, and the top of B's range is derived from that price
-# (count_range below), so the row states 0 for it.
+# 9 "Call and return": CALL A,k writes the frame record into slot A and
+# continues at the entry of function k, whose frame begins at slot A + 1.
+# TAILCALL A,B,k moves B words from slot A to slot 0 and continues at the
+# entry of function k in the same frame. Each faults with StackLimit when
+# the frame of function k would not fit the stack. RET A,B moves B words
+# from slot A to slot 0, then resumes the caller, or ends the process in the
+# entry frame. The price of TAILCALL and RET is their cost plus B, and the
+# top of B's range is derived from that price (`range` below), so the row
+# states 0 for it.
+opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC0, mnemonic: "LT",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC1, mnemonic: "LTU",   trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
@@ -336,25 +353,28 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# 9 "Admission": the nine instruction rules, each with its pass and its
+# 9 "Admission": the ten instruction rules, each with its pass and its
 # place in the order at one PC (`rank`). A refusal is reported for the least
-# by function, then pass, then PC, then rank. The call family adds two rules
-# at their places, in the change that makes its instructions executable.
-relation reason(name: symbol, pass: 1..2, rank: 1..9) lone per name, lone per rank.
+# by function, then pass, then PC, then rank. The call family adds
+# function_id_out_of_range directly after slot_out_of_frame.
+relation reason(name: symbol, pass: 1..2, rank: 1..10) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :redundant_prefix,          pass: 1, rank: 3).
 reason(name: :unused_field_nonzero,      pass: 1, rank: 4).
 reason(name: :immediate_out_of_range,    pass: 1, rank: 5).
 reason(name: :slot_out_of_frame,         pass: 1, rank: 6).
-reason(name: :test_only_in_app,          pass: 1, rank: 7).
-reason(name: :branch_target_not_start,   pass: 2, rank: 8).
-reason(name: :runs_off_end,              pass: 2, rank: 9).
+reason(name: :function_id_out_of_range,  pass: 1, rank: 7).
+reason(name: :test_only_in_app,          pass: 1, rank: 8).
+reason(name: :branch_target_not_start,   pass: 2, rank: 9).
+reason(name: :runs_off_end,              pass: 2, rank: 10).
 
-# 9 "Execution contract", "Integers": the faults of the instructions.
+# 9 "Execution contract", "Integers", "Call and return": the faults of the
+# instructions.
 relation fault(name: symbol).
 fault(name: :bounds). fault(name: :region_limit).
 fault(name: :overflow). fault(name: :divide_by_zero).
+fault(name: :stack_limit).
 
 # 9 "Execution contract": the four results of a call, each with whether the
 # process is ready afterwards.
@@ -471,8 +491,8 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   unit_field(prog: p, pc: at, field: :b, value: b, width: nb),
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
-# A decoded instruction; imm is 0 without a trailing unit, k for :k and the
-# two's complement reading of the unit for :s.
+# A decoded instruction; imm is 0 without a trailing unit, k for :k and :fn,
+# and the two's complement reading of the unit for :s.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
                units: integer).
@@ -485,6 +505,10 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: 0, units:
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
        units: n, trailing: :k),
+  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :fn),
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
@@ -565,6 +589,10 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   head(prog: p, fn: f, pc: pc, mnemonic: name), range(mnemonic: name, low: lo, high: hi),
   n >= lo, n <= hi,
   n > 0, function(prog: p, id: f, last_slot: l), v + n - 1 > l.
+# 9 "Call and return": a function ID names no function of the program.
+breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
+  instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :fn),
+  not function(prog: p, id: k).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -606,6 +634,16 @@ admitted(prog: p) if program(id: p), not refusal(prog: p).
 relation process(id: symbol, prog: program, entry: 0..65535, scratch: 0..4294967295)
   lone per id, in function(prog, entry).
 
+# The count of words of a process's stack (9 "A slot machine"): as a case
+# states it, or else exactly the frame of the entry function, which a
+# process that makes no call needs and no more.
+relation stack(proc: process, words: 1..65536) lone per proc.
+relation stack_words(proc: process, words: integer) one per proc, in process(proc).
+stack_words(proc: x, words: w) if stack(proc: x, words: w).
+stack_words(proc: x, words: l + 1) if
+  process(id: x, prog: p, entry: f), function(prog: p, id: f, last_slot: l),
+  not stack(proc: x).
+
 relation object(proc: process, owner: 1..4294967295) lone per proc.
 relation object_byte(proc: process, index: 0..4294967295, value: 0..255)
   lone per (proc, index), in object(proc).
@@ -640,6 +678,11 @@ sched(name: "zero_twos_one") {
   quantum(index: 3, size: 2). quantum(index: 4, size: 1).
 }
 sched(name: "one_two") { quantum(index: 1, size: 1). quantum(index: 2, size: 2). }
+# The vector of a run of two plain steps that ends in a call of price 16
+# (9 "Operands and prices", Tests): the plain steps' prices plus 15 and
+# plus 16.
+sched(name: "seventeen") { quantum(index: 1, size: 17). }
+sched(name: "eighteen") { quantum(index: 1, size: 18). }
 sched(name: "four_then_one") {
   quantum(index: 1, size: 4). quantum(index: 2, size: 4).
   quantum(index: 3, size: 4). quantum(index: 4, size: 1).
@@ -703,7 +746,22 @@ relation fault_of(proc: process, spent: integer, fault: fault).
 relation ex_next(proc: process, spent: integer, pc: integer).
 relation ex_write(proc: process, spent: integer, slot: integer, value: integer).
 
-# Every slot of the entry function's frame, at every point.
+# 9 "Call and return": the frame stack is an array of words, and the
+# running frame a window on it. At every point: the frame base, every word
+# of the stack, the function whose code holds the PC, and every slot of its
+# frame, slot i being the word at the base plus i. The function and the
+# base are all that describe the running frame. The frame invariant, that
+# the running frame ends inside the stack, is the coverage of `slot`: a
+# slot of the frame with no word of the stack under it is Missing.
+relation base(proc: process, spent: integer, base: integer)
+  one per (proc, spent), in point(proc, spent).
+relation word_index(i: integer).
+word_index(i: 0).
+word_index(i: i + 1) if word_index(i: i), stack_words(words: w), i + 1 < w.
+relation stack_cell(proc: process, spent: integer, index: integer).
+relation stack_word(proc: process, spent: integer, index: integer, value: 0..4294967295)
+  one per (proc, spent, index), in stack_cell(proc, spent, index).
+relation running(proc: process, spent: integer, fn: integer).
 relation slot_index(i: integer).
 slot_index(i: 0).
 slot_index(i: i + 1) if slot_index(i: i), function(last_slot: l), i < l.
@@ -725,6 +783,10 @@ relation mark(proc: process, spent: integer, level: integer, ceiling: integer)
 
 point(proc: x, spent: 0, pc: lo, status: :ready) if
   started(proc: x), process(id: x, prog: p, entry: f), span(prog: p, fn: f, lo: lo).
+base(proc: x, spent: 0, base: 0) if point(proc: x, spent: 0).
+running(proc: x, spent: sp, fn: f) if
+  point(proc: x, spent: sp, pc: pc), process(id: x, prog: p),
+  span(prog: p, fn: f, lo: lo, hi: hi), pc >= lo, pc < hi.
 
 # 9 "Prices": the price of a step is its row's cost, plus the count in B
 # for the pricing kind that includes it.
@@ -812,6 +874,27 @@ ex_next(proc: x, spent: sp, pc: pc + n) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
   opcode(mnemonic: name, flow: :cond),
   slot(proc: x, spent: sp, slot: a, value: v), v = 0.
+# 9 "Call and return": a call and a tail call continue at the entry of
+# function k; a RET below the entry frame resumes at the continuation PC
+# of the record below its frame, the word under the base.
+ex_next(proc: x, spent: sp, pc: lo) if
+  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: fl),
+  callee_flow(flow: fl), process(id: x, prog: p), span(prog: p, fn: k, lo: lo).
+ex_next(proc: x, spent: sp, pc: band(r, shl(1, w) - 1)) if
+  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :return),
+  record(proc: x, spent: sp, value: r), constant(name: :record_pc_bits, value: w).
+
+# The flows that continue at the entry of a callee.
+relation callee_flow(flow: flow).
+callee_flow(flow: :call). callee_flow(flow: :tail).
+
+# The frame record below a frame that is not the entry frame: the word at
+# the base less 1. A step reads it only there, and no other word outside its
+# frame.
+relation record(proc: process, spent: integer, value: integer).
+record(proc: x, spent: sp, value: r) if
+  point(proc: x, spent: sp), base(proc: x, spent: sp, base: b), b > 0,
+  i = b - 1, stack_word(proc: x, spent: sp, index: i, value: r).
 
 # The point after a paid step. A step that commits and does not end the
 # process moves to its next PC.
@@ -822,13 +905,13 @@ point(proc: x, spent: sp + k, pc: npc, status: :ready) if
 point(proc: x, spent: sp + k, pc: pc, status: :halted) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
   outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :end).
-# 9 "Call and return": a RET in the entry frame ends the process with the
-# result returned, its B words moved to the first words of the stack; the
-# PC stays at the RET. The run has one frame, that of the entry function,
-# which no instruction of the table leaves, so every RET is in it.
+# 9 "Call and return": a RET in the entry frame, whose base is 0, ends the
+# process with the result returned, its B words moved to the first words of
+# the stack; the PC stays at the RET.
 point(proc: x, spent: sp + k, pc: pc, status: :returned) if
   ex(proc: x, spent: sp, pc: pc, mnemonic: name, cost: k),
-  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return).
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return),
+  base(proc: x, spent: sp, base: 0).
 # A fault is paid for and ends the process at the instruction.
 point(proc: x, spent: sp + k, pc: pc, status: :faulted) if
   ex(proc: x, spent: sp, pc: pc, cost: k), outcome(proc: x, spent: sp, effect: :fault).
@@ -849,17 +932,24 @@ returns(proc: x) if point(proc: x, status: :returned).
 relation returned_count(proc: process, count: integer) one per proc, in returns(proc).
 returned_count(proc: x, count: b) if
   ex(proc: x, spent: sp, mnemonic: name, b: b),
-  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return).
+  outcome(proc: x, spent: sp, effect: :commit), opcode(mnemonic: name, flow: :return),
+  base(proc: x, spent: sp, base: 0).
 relation fault_name(proc: process, fault: fault) one per proc, in faults(proc).
 fault_name(proc: x, fault: f) if
   outcome(proc: x, spent: sp, effect: :fault), fault_of(proc: x, spent: sp, fault: f).
 
-# Slots: all zero at the start (9 "Execution contract").
-cell(proc: x, spent: sp, slot: i) if
-  point(proc: x, spent: sp), process(id: x, prog: p, entry: f),
-  function(prog: p, id: f, last_slot: l), slot_index(i: i), i <= l.
+# The stack: all zero at the start (9 "Execution contract"). The slots of
+# the running frame are words of it.
+stack_cell(proc: x, spent: sp, index: i) if
+  point(proc: x, spent: sp), stack_words(proc: x, words: w), word_index(i: i), i < w.
+stack_word(proc: x, spent: 0, index: i, value: 0) if stack_cell(proc: x, spent: 0, index: i).
 
-slot(proc: x, spent: 0, slot: i, value: 0) if cell(proc: x, spent: 0, slot: i).
+cell(proc: x, spent: sp, slot: i) if
+  running(proc: x, spent: sp, fn: f), process(id: x, prog: p),
+  function(prog: p, id: f, last_slot: l), slot_index(i: i), i <= l.
+slot(proc: x, spent: sp, slot: i, value: v) if
+  cell(proc: x, spent: sp, slot: i), base(proc: x, spent: sp, base: b),
+  j = b + i, stack_word(proc: x, spent: sp, index: j, value: v).
 
 # Destination writes (9 "Bring-up instruction slice"). Every source is read
 # from the point before the step. A slot is slot_bits wide, so ADD and SUB
@@ -907,6 +997,32 @@ ex_write(proc: x, spent: sp, slot: i, value: v) if
   ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), opcode(mnemonic: name, a: r),
   operand(name: r, counted: 1), slot_index(i: i), i < b,
   j = a + i, slot(proc: x, spent: sp, slot: j, value: v).
+# 9 "Call and return": the frame that a call or a tail call makes, from its
+# first word `lo` to just before `hi`: a call's begins at slot A + 1, a tail
+# call's at the base, and each holds the frame of function k. The step
+# commits only if that frame ends inside the stack, and otherwise faults
+# with StackLimit and writes nothing. A call writes the frame record into
+# slot A: the continuation PC, the PC after the call, in the low
+# record_pc_bits bits, and A above them.
+relation callee_frame(proc: process, spent: integer, lo: integer, hi: integer)
+  lone per (proc, spent).
+callee_frame(proc: x, spent: sp, lo: b + a + 1, hi: b + a + 2 + l) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, imm: k), opcode(mnemonic: name, flow: :call),
+  base(proc: x, spent: sp, base: b), process(id: x, prog: p),
+  function(prog: p, id: k, last_slot: l).
+callee_frame(proc: x, spent: sp, lo: b, hi: b + l + 1) if
+  ex(proc: x, spent: sp, mnemonic: name, imm: k), opcode(mnemonic: name, flow: :tail),
+  base(proc: x, spent: sp, base: b), process(id: x, prog: p),
+  function(prog: p, id: k, last_slot: l).
+fault_of(proc: x, spent: sp, fault: :stack_limit) if
+  callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi > w.
+ex_write(proc: x, spent: sp, slot: a, value: shl(a, r) + pc + n) if
+  ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, units: n),
+  opcode(mnemonic: name, flow: :call), constant(name: :record_pc_bits, value: r),
+  callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi <= w.
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, flow: :tail),
+  callee_frame(proc: x, spent: sp, hi: hi), stack_words(proc: x, words: w), hi <= w.
 # GET8: slot A becomes byte k of the view, zero-extended.
 ex_write(proc: x, spent: sp, slot: a, value: v) if
   ex(proc: x, spent: sp, mnemonic: "GET8", a: a),
@@ -1292,9 +1408,11 @@ fit(proc: x, spent: sp, mnemonic: "FITU64", value: u, lo: 0, hi: shl(1, n) - 1) 
   ex(proc: x, spent: sp, mnemonic: "FITU64", a: a, b: n),
   pair(proc: x, spent: sp, slot: a, value: u).
 
-slot(proc: x, spent: sp + k, slot: i, value: w) if
+# A committed step writes the words of its destination, slots of the frame
+# it ran in.
+stack_word(proc: x, spent: sp + k, index: b + i, value: w) if
   ex(proc: x, spent: sp, cost: k),
-  outcome(proc: x, spent: sp, effect: :commit),
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b),
   ex_write(proc: x, spent: sp, slot: i, value: w).
 # The slots a paid step writes when it commits, `n` of them from `lo`: those
 # from A that A's role writes (none for a role that writes nothing), or for a
@@ -1307,22 +1425,59 @@ dest(proc: x, spent: sp, lo: a, n: w) if
 dest(proc: x, spent: sp, lo: 0, n: b) if
   ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, a: r),
   operand(name: r, counted: 1).
-# A committed step keeps every slot outside its destination. Only A names a
-# destination in this table; a row whose B wrote would give its slots two
-# values, a Duplicate finding.
-slot(proc: x, spent: sp + k, slot: i, value: v) if
+# A committed step keeps every word of the stack outside its destination.
+# Only A names a destination in this table; a row whose B wrote would give
+# its slots two values, a Duplicate finding.
+stack_word(proc: x, spent: sp + k, index: j, value: v) if
   ex(proc: x, spent: sp, cost: k), dest(proc: x, spent: sp, lo: lo),
-  outcome(proc: x, spent: sp, effect: :commit),
-  slot(proc: x, spent: sp, slot: i, value: v), i < lo.
-slot(proc: x, spent: sp + k, slot: i, value: v) if
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b),
+  stack_word(proc: x, spent: sp, index: j, value: v), j < b + lo.
+stack_word(proc: x, spent: sp + k, index: j, value: v) if
   ex(proc: x, spent: sp, cost: k), dest(proc: x, spent: sp, lo: lo, n: n),
-  outcome(proc: x, spent: sp, effect: :commit),
-  slot(proc: x, spent: sp, slot: i, value: v), i >= lo + n.
-# A faulting step writes no slot.
-slot(proc: x, spent: sp + k, slot: i, value: v) if
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b),
+  stack_word(proc: x, spent: sp, index: j, value: v), j >= b + lo + n.
+# A faulting step writes no word.
+stack_word(proc: x, spent: sp + k, index: j, value: v) if
   ex(proc: x, spent: sp, cost: k),
   outcome(proc: x, spent: sp, effect: :fault),
-  slot(proc: x, spent: sp, slot: i, value: v).
+  stack_word(proc: x, spent: sp, index: j, value: v).
+
+# The frame base after a paid step (9 "Call and return"): a call or a tail
+# call that commits moves it to the frame it made; a RET below the entry
+# frame restores the caller's, the base less 1 and less the record slot A
+# that the record holds above its PC; every other step, a RET that ends the
+# process and a step that faults leave it as it was.
+base(proc: x, spent: sp + k, base: lo) if
+  ex(proc: x, spent: sp, cost: k), outcome(proc: x, spent: sp, effect: :commit),
+  callee_frame(proc: x, spent: sp, lo: lo).
+base(proc: x, spent: sp + k, base: b - 1 - shr(r, w)) if
+  ex(proc: x, spent: sp, mnemonic: name, cost: k), opcode(mnemonic: name, flow: :return),
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b),
+  record(proc: x, spent: sp, value: r), constant(name: :record_pc_bits, value: w).
+base(proc: x, spent: sp + k, base: 0) if
+  ex(proc: x, spent: sp, mnemonic: name, cost: k), opcode(mnemonic: name, flow: :return),
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: 0).
+base(proc: x, spent: sp + k, base: b) if
+  ex(proc: x, spent: sp, mnemonic: name, cost: k), opcode(mnemonic: name, flow: fl),
+  outcome(proc: x, spent: sp, effect: :commit), fl != :return, not callee_flow(flow: fl),
+  base(proc: x, spent: sp, base: b).
+base(proc: x, spent: sp + k, base: b) if
+  ex(proc: x, spent: sp, cost: k), outcome(proc: x, spent: sp, effect: :fault),
+  base(proc: x, spent: sp, base: b).
+
+# 9 "Call and return": a RET below the entry frame resumes its caller just
+# after the CALL that made its frame, in the frame that CALL ran in: the
+# continuation is the end of a CALL whose record slot A lies between the
+# caller's base and the callee's. A record packed or read in other ways, or
+# holding another PC, breaks it.
+relation call_site(prog: program, end: integer, a: integer).
+call_site(prog: p, end: pc + n, a: a) if
+  instr(prog: p, pc: pc, op: op, a: a, units: n), opcode(number: op, flow: :call).
+forbid return_not_to_its_call if
+  ex(proc: x, spent: sp, mnemonic: name, cost: k), opcode(mnemonic: name, flow: :return),
+  outcome(proc: x, spent: sp, effect: :commit), base(proc: x, spent: sp, base: b), b > 0,
+  q = sp + k, point(proc: x, spent: q, pc: npc), base(proc: x, spent: q, base: nb),
+  process(id: x, prog: p), d = b - nb - 1, not call_site(prog: p, end: npc, a: d).
 
 # Region state (9 "Regions and views"): no region open and a ceiling equal
 # to the scratch size at the start. ENTER k saves the ceiling in a new mark

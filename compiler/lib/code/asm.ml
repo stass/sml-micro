@@ -166,7 +166,7 @@ let spelled_value (operand : Instruction.operand) text =
   | Slot_a | Slot_b when String.starts_with ~prefix:"r" text ->
     decimal (after_first text)
   | Slot_a | Slot_b -> Malformed
-  | Immediate | Constant -> decimal text
+  | Immediate | Constant | Function -> decimal text
   | Delta -> signed text
 
 let operand_value operand token =
@@ -183,13 +183,13 @@ let with_written found (operand : Instruction.operand) written =
   match operand with
   | Slot_a -> { found with a = written }
   | Slot_b | Immediate -> { found with b = written }
-  | Constant | Delta -> { found with imm = written }
+  | Constant | Delta | Function -> { found with imm = written }
 
 let written_of found (operand : Instruction.operand) =
   match operand with
   | Slot_a -> found.a
   | Slot_b | Immediate -> found.b
-  | Constant | Delta -> found.imm
+  | Constant | Delta | Function -> found.imm
 
 (* Before every operand but the first: a comma. *)
 let after_separator operand tokens ~end_of_line =
@@ -309,6 +309,7 @@ let operand_description operand =
   | Immediate -> "a number, " ^ span
   | Constant -> "a constant, " ^ span
   | Delta -> "a delta with its sign, " ^ span
+  | Function -> "a function ID, " ^ span
 
 let problem_text = function
   | Unexpected_character -> "a character that instruction text does not use"

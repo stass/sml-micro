@@ -38,5 +38,15 @@ item(id: :isa_call_family_spec, title: "spec/isa gains the call family with M4.2
     counting test: a function whose last run ends in a RET of one word is paid by one charge,
     seeded with :table_plus_count taken as not fixed (the generic work model reads the
     runtime's own advances and cannot catch it; review of part 1, finding L8).
+      Landed with CALL and TAILCALL (M4.2, part 2): the rows 0x20 and 0x21, the trailing kind
+    :fn, the flows :call and :tail, function_id_out_of_range (rank 7) with its samples,
+    :stack_limit, record_pc_bits, the stack of a process (`stack`, else its entry frame), the
+    frame base and the stack words in the run and in the vectors, the record a RET reads
+    below the entry frame, return_not_to_its_call and the broken variants of the frame and
+    the record, case calls with G3's faulting thirteen-word tail call at 17 and 18, the
+    runtime's steps, the frame base in process state, and the named counting test. What
+    remains: the three class entry rules in the specification (the runtime's start has the
+    first two; the run starts only processes whose rows exist), G3's two class-order vectors,
+    and CALLC and TAILCALLC with closures (M5).
     """).
 }
