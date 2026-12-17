@@ -42,6 +42,11 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     a source with its own order (SourceOrder); several marks per process; due scopes in deadline
     order.
     Review of part 2 (deep-reviewer, internal), not fixed in it:
+    Design 11's stop row says a stop is consumed once and that a flag only STOP clears breaks
+    it, but no property catches a return other than STOP that keeps the flag: the next run
+    returns STOP at its first poll and StopWithinPoll holds; add a property (a STOP return
+    answers a request made since the previous return) with a broken configuration, or reword
+    the row (medium).
     Conjuncts with no seeded fault: StopWithinPoll's during-run bound (ack_at_entry now fails
     the at-entry conjunct first; seed a poll that ignores the flag after the first), NeedExact's
     worker and cost conjuncts, WakeAhead's "zero exactly when runnable" (expire_lazy on a

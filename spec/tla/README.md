@@ -169,16 +169,18 @@ environment's independent choices between and inside runs (a stop request,
 `smlm_stop`, a host call changing a pending unit, a publication, the clock)
 each multiply the space, and the ghost variables and a bound on the depth
 remove too little. The gate rows split the scenarios instead:
-`Sched_turns`, `Sched_turns_step` and `Sched_scopes_small` keep the two apps
-and drop the stop requests, the host calls, the source and run deadlines;
+`Sched_turns` and `Sched_turns_step` keep the two apps and drop the stop
+requests, the host calls, the source and run deadlines; `Sched_scopes_small`
+keeps the two apps and drops the stop requests, `smlm_stop` and run
+deadlines;
 `Sched_host` has the stop requests, `smlm_stop`, the host calls and run
 deadlines with one app and no source. What only the deep rows check is
 these together with two apps or with a source, and stops and `smlm_stop`
 beside scopes and halts. The broken configurations all stay in the gate on
 their large scenarios, where they stop at the first violation. Every property is listed by at least one
 gate configuration and fails in at least one gate broken configuration.
-`Sched_progress` checks `AppProgress` and `SourceProgress` together beside a
-scope holder; the gate checks each in `Sched_slots`, `Sched_sources` and the
+`Sched_progress` checks `AppProgress` and `SourceProgress` together, a busy capped
+app beside a process the source wakes; the gate checks each in `Sched_slots`, `Sched_sources` and the
 grants configurations.
 
 | Config | Contains |

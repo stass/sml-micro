@@ -52,12 +52,12 @@ class TestOwnership < Minitest::Test
   def test_pair_has_no_findings = assert_clean("pair.dl")
 
   def test_full_has_no_findings
-    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"]
+    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"].to_s != ""
     assert_clean("full.dl")
   end
 
   def test_deep_has_no_findings
-    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"]
+    skip "set SPEC_DEEP=1 to run" unless ENV["SPEC_DEEP"].to_s != ""
     assert_clean("deep.dl")
   end
 

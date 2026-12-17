@@ -1,19 +1,40 @@
-item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's large safety configurations", severity: :medium) {
+item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's slow configurations", severity: :medium) {
   tag(name: :tooling).
   body(text: """
-    `make gate` runs `make spec`, which runs every row of spec/tla/run.sh. The scheduler model's
-    three safety configurations (Sched, Sched_step, Sched_scopes, 15 to 25 million distinct
-    states each) took 238 to 405 s each in the gate on the Mac while other gates ran beside it,
-    and Sched_progress 240 s; with them the gate takes several times longer than before. CLAUDE.md
-    asks that long tests run sparingly and that `make spec-deep` hold the cases too slow for
-    every change.
-    Constants tried on the Sched and Sched_scopes scenarios do not shrink them enough: PERIOD 1,
-    Grants {4}, Changeable {2} or {}, no source, Durs {1}, Stoppable {} (singly and in
-    combination) all leave more than 6 million distinct states; the best, Sched_scopes with
-    PERIOD 1, Grants {4}, Durs {1}, has 6.3 million. What multiplies the space is not settled;
-    measure which variables (the ghosts, stopAt and lastPoll, the time distances) carry it
-    before choosing gate constants. Sched_alarm (108 s) and Sched_progress (255 s) are
-    liveness checks and slow for that reason.
+    `make gate` runs `make spec`, which runs every row of spec/tla/run.sh that is not marked
+    deep. The scheduler model's three large safety configurations (Sched, Sched_step,
+    Sched_scopes) and Sched_progress are deep rows; the gate runs Sched_turns,
+    Sched_turns_step, Sched_scopes_small and Sched_host in their place (spec/tla/README.md,
+    "Gate and deep"). What multiplies the large scenarios is the product of the environment's
+    independent choices (stop requests, smlm_stop, host calls, publications, the clock), not a
+    ghost or a constant.
+    The gate's slowest scheduler rows are the liveness configurations Sched_alarm
+    and Sched_sources and the liveness broken configurations Sched_broken_scur_stuck and
+    Sched_broken_expire_lazy, and Sched_broken_period_return, whose breadth-first search
+    reaches its violation only after about three million states of the Main scenario.
+    Candidates: period_return on the Sched_turns constants (it needs the cap, not the stops or
+    host calls); the alarm case's safety in the gate and its liveness in deep; the
+    two-source liveness case in deep if Sched_broken_scur_stuck and the grants
+    configurations cover SourceProgress enough.
+    Review of the split (deep-reviewer, internal), not fixed in it: no passing gate row has a
+    waiting process woken (a host call on a waiting process, or a source with SrcWakes); give
+    Sched_host a process that can wait and a source that wakes it (medium). Checked only in
+    deep rows: single-step mode with stops, host calls, deadlines, a source or scopes; two apps
+    with stops, host calls, deadlines, a source or grants below MAXSTEP; scopes with grants of 4,
+    durations of 2 or a period of 2; AppProgress with two apps; the README lists only part of
+    this (medium). The deep-skip count in run.sh counts deep rows outside the filter; run.sh,
+    the Makefile and the howto playbook for adding a model still say every model or omit the
+    when column; the README says broken configurations stop early though period_return
+    explores three million states (low).
     """).
-  idea(name: :small_constants_in_gate, claim: "Gate configurations with smaller constants keep every property and broken configuration in the gate, while the current constants move to make spec-deep; it holds if each broken configuration still fails under the small constants and the gate's TLC time drops below two minutes", verdict: :untested, evidence: "").
+  idea(name: :small_constants_in_gate, claim: "Gate configurations with smaller constants keep every property and broken configuration in the gate, while the current constants move to make spec-deep; it holds if each broken configuration still fails under the small constants and the gate's TLC time drops below two minutes",
+       verdict: :refuted, evidence: "Smaller constants on the same scenarios stay above 6 million distinct states (earlier measurements in this item's history); a depth bound of 25 still leaves Sched 5.2 million. Dropping environment features does shrink it: Sched without source, stops, host calls and run deadlines has 395 thousand; adding stop requests 1.7 million, and smlm_stop 3.8 million.").
+  idea(name: :split_scenarios_in_gate, claim: "Gate configurations that split the large scenarios by environment feature keep every property checked by a passing gate row and every broken configuration failing in the gate, at about 400 thousand states each",
+       verdict: :implemented, evidence: "Sched_turns 395k, Sched_turns_step 456k, Sched_scopes_small 391k, Sched_host 20k distinct states; spec/tla/run.sh Sched rows pass. Remaining slow rows are listed in the body.").
+  idea(name: :ghosts_not_the_multiplier, claim: "The ghost variables multiply the large configurations' state space",
+       verdict: :refuted, evidence: "A VIEW without the ghost and entry variables still has 25.9 million distinct states for Sched_scopes and 26.4 million for Sched; the ghosts add about 40 percent.").
+  idea(name: :canonical_dead_ghosts, claim: "A VIEW that maps ghosts no later step reads (quiet while running or with no need and no wake time, needW while running without needArm, needArm once committed, wakeArm and oppEntry after the first poll) to one value is sound and shortens the deep rows; settled by full runs of Sched_scopes and Sched with SafetyView and with that view",
+       verdict: :inconclusive, evidence: "Stopped at 37.5 million (Sched_scopes) and 31.8 million (Sched) distinct states before finishing, with no full SafetyView baseline on the same tree to compare.").
+  idea(name: :ticks_at_call_start, claim: "Inside a call only the alarm reads the clock, so ticks and publications taken only before a call's first unit (and at settling) remove interleavings, not behaviors, and shrink every configuration; settled by state counts and the broken configurations still failing",
+       verdict: :untested, evidence: "").
 }
