@@ -3,7 +3,7 @@
 Abbrevs: SM SMLMicro; FE front end (lexer, parser, typing); BE back end
 (core IR, SSA, emit); eval reference evaluator; RT portable runtime C
 (interp, verifier, loader, GC, scheduler, mailboxes, built-ins); port
-`runtime/ports/<p>`; sim POSIX simulator (`smlm-sim`); img image; DL
+`runtime/ports/<p>`; sim POSIX host runner `smlm` (runs an img on a dev host, logical time optional); img image; DL
 Datalog; spec Strata specification; G<n> design gate; M<n> milestone;
 Astra GPT 6.3 Astra; Opus-max Opus agent @ effort `max`; CR code review;
 impl implementation; lib library; dep dependency; w/ with; w/o without; q
@@ -25,7 +25,7 @@ Tree: `docs/` (design, plan, `gates/`, `track/`, style
 guides, howto); `spec/` (DL specs, `tla/` models); `compiler/` (OCaml,
 dune); `runtime/` (C23, CMake + Ninja; `include/smlmicro.h`; ports
 `posix`, `an547`, `e8`, `zephyr`); `basis/` (lib in SM); `examples/`;
-`bench/`; `tools/` (`smlm-sim`, `smlm-verify`, `smlm-inspect`, generators,
+`bench/`; `tools/` (`smlm`, `smlm-verify`, `smlm-inspect`, generators,
 `track`, imported `strata/` + `strata-track/`).
 
 Nothing built yet. Rule naming a `make` target/dir/check binds from the
