@@ -149,6 +149,8 @@ let float_types =
 let expected_types =
   [ "General.compose : ('a -> 'b) * ('c -> 'a) -> 'c -> 'b";
     "General.first : 'a * unit -> 'a";
+    "Bool.not : bool -> bool";
+    "top.not : bool -> bool";
     "Option.getOpt : 'a option * 'a -> 'a";
     "Option.isSome : 'a option -> bool";
     "Option.filter : ('a -> bool) -> 'a -> 'a option";
@@ -285,6 +287,11 @@ let two_files () =
 
 let general =
   [ ("val a = 1 before ()", [ "a = 1" ]) ]
+
+let bool =
+  [ ( "val a = Bool.not true val b = Bool.not false val c = not true val d = \
+       not false",
+      [ "a = false"; "b = true"; "c = false"; "d = true" ] ) ]
 
 let option =
   [ ( "val a = Option.getOpt (SOME 1, 2) val b = Option.getOpt (NONE, 2)",
@@ -812,6 +819,7 @@ let () =
     "basis"
     [ ("types", [ Alcotest.test_case "every binder" `Quick basis_types ]);
       ("General", List.map case general);
+      ("Bool", List.map case bool);
       ("Option", List.map case option);
       ("Result", List.map case result);
       ("List", List.map case list);

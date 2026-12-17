@@ -5,4 +5,5 @@ item(id: :basis_top_level_not, title: "SML's top-level `not` is not bound", seve
     `if == (x, y) then false else true` for `!=`. Found while writing M4.11c. Fix: a
     `bool.sml` with `Bool.not` and the top-level `not`, with a Basis types test.
     """).
+  closed(as: :done, note: "basis/bool.sml binds Bool.not and the top-level not; real.sml's != uses it; Basis types test and value test added. Bool.toString and Bool.fromString are left out: the Basis has no String yet.").
 }

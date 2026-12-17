@@ -42,7 +42,7 @@ structure Real = struct
   val minPos = fromBits 0wx1
   val minNormalPos = fromBits 0wx10000000000000
   val == = Primitive.equalF64
-  fun != (x, y) = if == (x, y) then false else true
+  fun != (x, y) = not (== (x, y))
   fun isNan x = != (x, x)
   fun isFinite (x : real) = abs x < posInf
   fun signBit x = toBits x >= (0wx8000000000000000 : u64)
@@ -81,7 +81,7 @@ structure F32 = struct
   val minPos = fromBits 0wx1
   val minNormalPos = fromBits 0wx800000
   val == = Primitive.equalF32
-  fun != (x, y) = if == (x, y) then false else true
+  fun != (x, y) = not (== (x, y))
   fun isNan x = != (x, x)
   fun isFinite (x : f32) = abs x < posInf
   fun signBit x = toBits x >= 0wx80000000

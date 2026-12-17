@@ -21,6 +21,7 @@
  (deps
   (:files
    %{workspace_root}/basis/general.sml
+   %{workspace_root}/basis/bool.sml
    %{workspace_root}/basis/option.sml
    %{workspace_root}/basis/result.sml
    %{workspace_root}/basis/list.sml
