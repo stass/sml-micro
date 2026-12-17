@@ -3,7 +3,7 @@
 Abbrevs: SM SMLMicro; FE front end (lexer, parser, typing); BE back end
 (core IR, SSA, emit); eval reference evaluator; RT portable runtime C
 (interp, verifier, loader, GC, scheduler, mailboxes, built-ins); port
-`runtime/ports/<p>`; sim POSIX host runner `smlm` (runs an img on a dev host, logical time optional); img image; DL
+`runtime/ports/<p>`; sim POSIX host target: `smlm` runs an img on macOS/Linux/FreeBSD (real time; logical time a test mode); img image; DL
 Datalog; spec Strata specification; G<n> design gate; M<n> milestone;
 Astra GPT 6.3 Astra; Opus-max Opus agent @ effort `max`; CR code review;
 impl implementation; lib library; dep dependency; w/ with; w/o without; q
@@ -15,7 +15,7 @@ SM = statically typed SML-flavored language + runtime for MCUs. `smlmc`
 eval = oracle. `smlm-verify` checks every img at build. C23 RT on Arm
 Cortex-M55 first (ESP32-S3 Xtensa + ESP32-P4 RISC-V later): many apps, Erlang-style isolated processes (private heaps,
 copied msgs), regions w/ locality rules, bit syntax, fuel scheduling across
-apps, loaned driver buffers. Hosts: sim; QEMU `mps3-an547` (bare metal,
+apps, loaned driver buffers. Targets: POSIX hosts (macOS, Linux, FreeBSD; 64-bit; shipped, not a dev aid: console, args, time, files; RT embeddable via `smlmicro.h`); QEMU `mps3-an547` (bare metal,
 no timing claims); Alif E8 on E8-AK board (bare metal + Zephyr; USB UART) = reference board.
 License BSD-2-Clause. Design [docs/design/](docs/design/README.md) (normative;
 one file per section `NN-name.md`); roadmap [docs/implementation-plan.md](docs/implementation-plan.md)
@@ -449,7 +449,7 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   a target's design section (15 = M55); port qs -> tracker tag
   `portability`. Alif E8 (E8-AK board) = device numbers + release targets; QEMU `mps3-an547` = architectural checks only. Identical
   on 32-bit target + 64-bit hosts (32-bit host build in gate on Linux; on
-  macOS via QEMU suite + Linux container). Dev hosts macOS + Linux.
+  macOS via QEMU suite + Linux container). Dev hosts macOS + Linux; FreeBSD = gate host. Release hosts macOS (arm64, x86-64), Linux (x86-64, arm64), FreeBSD amd64; 32-bit Linux = test build only.
 * **Port neutrality.** Outside `runtime/ports/`, no code/test/name/doc
   assumes a board, core architecture, OS or vendor, except the
   target-test build and a target's own design section. Port C sees
@@ -535,8 +535,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   close w/ recorded number.
 * **Host builds of RT** (interp, GC, scheduler policy, loader, verifier):
   unit tests, fuzz, sanitizers run there; CBMC only for pure arithmetic
-  (checked wrappers, fuel, ring indices), never interleavings or heap code. Sim = fast
-  iteration; QEMU suite + `make board` authoritative for target.
+  (checked wrappers, fuel, ring indices), never interleavings or heap code. Host target (`smlm`) = fast
+  iteration + its own release target; QEMU suite + `make board` authoritative for the M55.
 * **Sanitizers** in gate: host tests under ASan (strict `ASAN_OPTIONS`;
   leaks, use-after-return, init order fail; LSan Linux-only) + UBSan
   (recovery off, generated C incl.). Allocations may fail -> handling
