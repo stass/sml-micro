@@ -14,5 +14,16 @@ item(id: :reconsider_type_c, title: "Reconsider writing the runtime in Type-C at
     Reconsider at M1's exit, once the interpreter loop shows how much variant-shaped state the
     runtime has, if the Type-C blockers are fixed. Adoption needs the owner's OK on CLAUDE.md
     (languages, firmware users needing typec, warning set, emitted C as intermediate).
+    Re-evaluated at M1 exit (2026-12-16, Type-C ff2f0470, SMLMicro 47bfc36; findings appended to
+    /Volumes/Optaine/typec-eval/smlmicro-findings.md, port and builds in
+    /Volumes/Optaine/typec-eval/m1/). The three blockers are fixed (musttail before return; try and
+    -Wdeclaration-after-statement; typec as a CMake compiler launcher, host and M55 cross, all
+    three dispatch strategies). New blocker: typec refuses -std=c23 (C11/C17 only), and needs
+    clang 21 where the runtime floor is 20. Also: diagnostics quote emitted C; variants cannot take
+    their tags from generated C enums (spec/isa sets restated by hand); mangled result names and a
+    sentinel enumerator for C callers. A port of admission and the call result compiled clean;
+    M55 sizes within about 1%; it makes a few pairings unrepresentable. Verdict: not yet.
+    Reconsider at M2 exit if typec accepts C23 and clang 20, quotes .tc text in diagnostics, and
+    binds variants to generated enums.
     """).
 }
