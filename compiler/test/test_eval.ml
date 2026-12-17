@@ -14,7 +14,7 @@ let parse_exn text =
 (* A program as the elaboration stage leaves it: typed and match-checked. *)
 let checked_exn text =
   let typed =
-    match Infer.program (parse_exn text) with
+    match Basis_fixture.infer (parse_exn text) with
     | Ok typed -> typed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
@@ -22,14 +22,15 @@ let checked_exn text =
   | Ok () -> typed
   | Error error -> Alcotest.fail (Match_check.describe error)
 
-(* Each binder as "name = value", then the stop, if any. *)
+(* Each binder of the program as "name = value", then the stop, if
+   any. *)
 let run text =
   let outcome = Eval.program (checked_exn text) in
   let bound =
     List.map
       (fun (binding : Eval.binding) ->
         Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
-      outcome.bindings
+      (Basis_fixture.program_bindings outcome.bindings)
   in
   match outcome.stopped with
   | None -> bound
@@ -220,13 +221,15 @@ let order =
          line 1, column 13" ] ) ]
 
 let unsupported =
-  [ ( "val l = [1] @ [2]",
+  [ (* `o` applies `General.compose` to the pair of its operands, two
+       functions, which the evaluator refuses at the first of them. *)
+    ( "val h = (fn x => x + 1) o (fn x => x * 2)",
       [ at
           ~line:1
-          ~column:9
+          ~column:10
           ~declaration:1
-          "unsupported: the Basis function List.append, which does not \
-           exist yet" ] );
+          "unsupported: a function value inside a tuple, record, list or \
+           constructor, which the evaluator does not run yet" ] );
     (* The operands are evaluated before the Basis function is reached. *)
     ( "val l = [1 div 0] @ [2]",
       [ at ~line:1 ~column:10 ~declaration:1 divide_by_zero ] );
@@ -243,6 +246,14 @@ let unsupported =
          column 38, in the declaration at line 1, column 30" ] );
     (* A branch not taken refuses nothing. *)
     ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
+
+(* `@` runs the Basis's own `List.append`, whatever `List` means where it
+   is written (design 4, "What each operator means"). *)
+let fixed_names =
+  [ ("val l = [1] @ [2, 3]", [ "l = [1, 2, 3]" ]);
+    ( "structure List = struct fun append (x, _) = x end val l = [1] @ [2]",
+      [ "append = fn"; "l = [1, 2]" ] );
+    ("val x = 1 before ()", [ "x = 1" ]) ]
 
 let too_deep () =
   let text =
@@ -285,13 +296,14 @@ let wide_components () =
     (List.map
        (fun (binding : Eval.binding) ->
          Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
-       outcome.bindings)
+       (Basis_fixture.program_bindings outcome.bindings))
 
 let () =
   Alcotest.run
     "eval"
     [ ("constructs", List.map case constructs);
       ("widths", List.map case widths);
+      ("fixed names", List.map case fixed_names);
       ("division", List.map case division);
       ("order", List.map case order);
       ("unsupported", List.map case unsupported);

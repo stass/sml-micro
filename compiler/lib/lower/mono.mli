@@ -25,7 +25,6 @@ type unsupported =
   | Object_type  (** a [string] or a [ref] *)
   | Polymorphic_value
       (** a [val] inside a function whose type a variable generalizes *)
-  | Basis_function  (** a call of a Basis function an operator names *)
 
 (** One step of an instantiation path: an instance, named as listings
     name it, and the use that reached it; a root has no use. *)

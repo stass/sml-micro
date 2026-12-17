@@ -113,6 +113,10 @@ type cx = {
          structures a [local] declared, whose items close with it; a
          structure that is an item itself is added after its own items
          closed and dropped when the next declaration begins *)
+  mutable fixed : Env.t;
+      (* where an operator's Basis function is looked up (design 4): the
+         environment the Basis leaves, and inside the Basis the one its
+         declarations before the current item leave *)
 }
 
 module Name_set = Set.Make (String)
@@ -484,10 +488,19 @@ let operation_type cx span operator (operation : Infix.operation) =
   | Equality _ | Ordering _ -> Types.arrow ~domain ~range:Initial.bool
   | Arithmetic _ -> Types.arrow ~domain ~range:operand
 
-let basis_function_type cx span ~structure ~name =
-  match Initial.basis_function_scheme ~structure ~name with
-  | Some scheme -> instantiate cx span scheme
-  | None -> Internal_error.at span "an operator names an unknown Basis function"
+(* The Basis's own binder of the function an operator names, never what
+   the name means where the operator is written. *)
+let basis_function cx span operator ~structure ~name =
+  let declared =
+    match Env.find_structure cx.fixed [ structure ] with
+    | Some members -> Env.find members name
+    | None -> None
+  in
+  match declared with
+  | Some (Value { var; scheme }) ->
+      exp_node (Var var) (instantiate cx span scheme) span
+  | Some (Constructor _) | None ->
+      fail span (Undeclared_basis_function { operator; structure; name })
 
 (* The operator as a value, with its fixed meaning. *)
 let infer_operator cx span operator : Typed_tree.exp =
@@ -501,10 +514,7 @@ let infer_operator cx span operator : Typed_tree.exp =
         (operation_type cx span operator operation)
         span
   | Basis_function { structure; name } ->
-      exp_node
-        (Basis_function { structure; name })
-        (basis_function_type cx span ~structure ~name)
-        span
+      basis_function cx span operator ~structure ~name
 
 (* Patterns *)
 
@@ -643,7 +653,7 @@ let builds_value (con : Constructor.t) =
 let is_value_constructor (exp : Typed_tree.exp) =
   match exp.desc with
   | Con con -> builds_value con
-  | Literal _ | Var _ | Operation _ | Basis_function _ | Tuple _ | Select _
+  | Literal _ | Var _ | Operation _ | Tuple _ | Select _
   | Record _ | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _
   | If _ | While _ | Case _ | Fn _ ->
       false
@@ -655,7 +665,7 @@ let is_value_constructor (exp : Typed_tree.exp) =
    is.  [#lab e] is SML's application of a [fn], so it is expansive. *)
 let rec nonexpansive (exp : Typed_tree.exp) =
   match exp.desc with
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Fn _ -> true
+  | Literal _ | Var _ | Con _ | Operation _ | Fn _ -> true
   | Select _ -> false
   | Tuple exps | List exps -> List.for_all nonexpansive exps
   | Record fields ->
@@ -1285,7 +1295,9 @@ let rec infer_item cx env (dec : Ast.dec) =
 let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
 
 (* The Basis's items, then the program's in the environment the Basis
-   leaves: one sequence, the order of build-time evaluation. *)
+   leaves: one sequence, the order of build-time evaluation.  An operator
+   inside the Basis looks its function up among the Basis items before
+   it, and in the program among all of them. *)
 let infer_program ~basis program =
   let types = Types.start () in
   let cx =
@@ -1295,15 +1307,22 @@ let infer_program ~basis program =
       literals = [];
       kept = [];
       declared = [];
+      fixed = Initial.environment;
     }
   in
-  let basis, basis_bindings = infer_items cx Initial.environment basis in
-  let program, _ =
-    infer_items cx (Env.extend Initial.environment basis_bindings) program
+  let basis, basis_bindings =
+    sequence
+      (fun env item ->
+        cx.fixed <- env;
+        infer_item cx env item)
+      Initial.environment basis
   in
-  basis @ program
+  let after_basis = Env.extend Initial.environment basis_bindings in
+  cx.fixed <- after_basis;
+  let program, _ = infer_items cx after_basis program in
+  List.concat basis @ program
 
-let program ?(basis = []) program =
+let program ~basis program =
   match infer_program ~basis program with
   | typed -> Ok typed
   | exception Failed error -> Error error

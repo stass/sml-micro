@@ -56,6 +56,14 @@ type problem =
           variable contains itself *)
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Undeclared_basis_function of {
+      operator : Infix.t;
+      structure : string;
+      name : string;
+    }
+      (** an operator whose Basis function the Basis does not declare where
+          the operator is looked up: [^], as the Basis has no
+          [String.append] *)
   | Not_a_constructor  (** a constructor pattern names no constructor *)
   | Constructor_needs_argument
   | Constructor_takes_no_argument

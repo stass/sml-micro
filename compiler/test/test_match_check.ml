@@ -11,7 +11,7 @@ let parse_exn text =
   | Error error -> Alcotest.fail (Parse.describe error)
 
 let typed_exn program =
-  match Infer.program program with
+  match Basis_fixture.infer program with
   | Ok typed -> typed
   | Error error -> Alcotest.fail (Type_error.describe error)
 
@@ -299,7 +299,7 @@ let without_declaration () =
 (* The check answers every generated program that types, with no
    exception, and twice the same. *)
 let answer program =
-  match Infer.program program with
+  match Basis_fixture.infer program with
   | Error _ -> "untyped"
   | Ok typed -> (
       match Match_check.program typed with

@@ -77,14 +77,15 @@ let round_trips (generated : Program_gen.t) =
   | Error error -> QCheck2.Test.fail_report (Parse.describe error)
 
 let typed_exn (generated : Program_gen.t) =
-  match Infer.program generated.program with
+  match Basis_fixture.infer generated.program with
   | Ok typed -> typed
   | Error error -> QCheck2.Test.fail_report (Type_error.describe error)
 
 let has_intended_types (generated : Program_gen.t) =
   let found =
     List.map shape_of_type
-      (List.concat_map binder_types (typed_exn generated))
+      (List.concat_map binder_types
+         (Basis_fixture.program_part (typed_exn generated)))
   in
   List.map (fun binder -> shape_of_binder binder.Program_gen.binder_ty)
     generated.binders
@@ -108,7 +109,7 @@ let answer typed =
     List.map
       (fun (binding : Eval.binding) ->
         Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
-      outcome.bindings
+      (Basis_fixture.program_bindings outcome.bindings)
   in
   match outcome.stopped with
   | None -> bound
@@ -120,7 +121,9 @@ let answer typed =
 let evaluates (generated : Program_gen.t) =
   let outcome = Eval.program (checked_exn generated) in
   match outcome.stopped with
-  | None -> List.length outcome.bindings = List.length generated.binders
+  | None ->
+      List.length (Basis_fixture.program_bindings outcome.bindings)
+      = List.length generated.binders
   | Some { stop = Fault _; _ } -> true
   | Some ({ stop = Unsupported _ | Too_deep; _ } as stopped) ->
       QCheck2.Test.fail_report (Eval.describe_stop stopped)

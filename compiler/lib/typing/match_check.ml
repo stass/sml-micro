@@ -603,7 +603,7 @@ let check_redundancy cx problem rows =
 
 let rec check_exp state (exp : Typed_tree.exp) =
   match exp.desc with
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ -> ()
+  | Literal _ | Var _ | Con _ | Operation _ -> ()
   | Tuple exps | Sequence exps | List exps -> List.iter (check_exp state) exps
   | Select { record; _ } -> check_exp state record
   | Record fields -> List.iter (check_field state) fields

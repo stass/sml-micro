@@ -24,7 +24,6 @@ type unsupported =
   | Float_type
   | Object_type
   | Polymorphic_value
-  | Basis_function
 
 type step = { instance : string; reached_at : Span.t option }
 
@@ -197,7 +196,6 @@ let unsupported_text = function
   | Polymorphic_value ->
       "a polymorphic value bound by a val inside a function is not \
        compiled yet"
-  | Basis_function -> "a call of a Basis function is not compiled yet"
 
 let step_text step =
   match step.reached_at with
@@ -289,7 +287,7 @@ and register_clauses registry (binding : Typed_tree.function_binding) =
 and register_exp nested_in registry (exp : Typed_tree.exp) =
   let exps = register_exps nested_in in
   match exp.desc with
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ -> registry
+  | Literal _ | Var _ | Con _ | Operation _ -> registry
   | Tuple parts | Sequence parts | List parts -> exps registry parts
   | Select { record; _ } -> exps registry [ record ]
   | Record fields ->
@@ -702,7 +700,7 @@ let spread_node cx span ty =
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
   (match exp.desc with
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Fn _ -> ()
+  | Literal _ | Var _ | Con _ | Operation _ | Fn _ -> ()
   | Tuple parts | Sequence parts | List parts -> walk parts
   | Select { record; _ } -> walk [ record ]
   | Record fields ->
@@ -730,8 +728,6 @@ and walk_head cx (head : Typed_tree.exp) =
       walk_head cx func;
       walk_exp cx arg
   | Con _ | Operation _ -> ()
-  | Basis_function _ ->
-      refuse (maker cx) (Unsupported Basis_function) head.span
   | Literal _ | Tuple _ | Select _ | Record _ | Sequence _ | List _ | Let _
   | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       walk_exp cx head

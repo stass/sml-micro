@@ -35,15 +35,37 @@
 (cram
  (deps ../bin/smlmc.exe))
 
+; A test program with the Basis around it (Basis_fixture).
+
+(library
+ (name basis_testing)
+ (wrapped false)
+ (modules basis_fixture)
+ (libraries syntax typing eval basis))
+
 (test
  (name test_typing)
  (modules test_typing)
- (libraries syntax typing syntax_testing alcotest qcheck-core qcheck-alcotest))
+ (libraries
+  syntax
+  typing
+  syntax_testing
+  basis_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
 
 (test
  (name test_match_check)
  (modules test_match_check)
- (libraries syntax typing syntax_testing alcotest qcheck-core qcheck-alcotest))
+ (libraries
+  syntax
+  typing
+  syntax_testing
+  basis_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
 
 (test
  (name test_core)
@@ -53,7 +75,12 @@
 (test
  (name test_eval)
  (modules test_eval)
- (libraries syntax typing scalar eval alcotest))
+ (libraries syntax typing scalar eval basis_testing alcotest))
+
+(test
+ (name test_basis)
+ (modules test_basis)
+ (libraries syntax typing eval basis_testing alcotest))
 
 ; Well-typed programs (Program_gen), for the front end's tests here and
 ; the differential tests of the evaluator and the VM.
@@ -72,6 +99,7 @@
   typing
   syntax_testing
   program_testing
+  basis_testing
   eval
   alcotest
   qcheck-core

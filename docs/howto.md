@@ -12,8 +12,9 @@ M0 in progress (repo + skeletons). Today:
   `check-<component>` target + its suites in `GATE`.
 * `docs/brief-template.md`: brief form for every item handed over.
 * `dune-project` + `dune` at repo root (`--root .`): one dune project so
-  rules read `spec/` + `tools/`; `(dirs compiler spec tools)` (allow-list:
-  keeps `runtime/` + in-tree build dirs out), `spec/` data only; root
+  rules read `spec/` + `tools/` + `basis/`; `(dirs basis compiler spec
+  tools)` (allow-list: keeps `runtime/` + in-tree build dirs out),
+  `basis/` + `spec/` data only; root
   `dune` = the one flag set (env stanza).
 * `compiler/`: all OCaml. `lib/tables/` = generated `Isa`, `Image` (+
   `*_types.mli`), lib `tables`, unwrapped: rule runs `gen.rb ocaml` into
@@ -113,8 +114,8 @@ M0 in progress (repo + skeletons). Today:
   every top-level dec in build-time evaluation order, Basis first; a
   structure leaves no node, its body's decs stand in its place (alias:
   none); `Open` carries nothing; infix =
-  operator applied to pair; `Operation of Infix.operation`,
-  `Basis_function`; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
+  operator applied to pair; `Operation of Infix.operation`; `@ ^ o
+  before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
   `fn r => #lab r`); `Pat_record` of a `...` pattern lists some fields; an
   annotation leaves no node; decs keep `generalized` vars, the only vars
   left in the tree; `Datatype` keeps constructors + schemes for M3.4),
@@ -123,17 +124,19 @@ M0 in progress (repo + skeletons). Today:
   `open` adds, merged map by map; `size` = its cost), `Initial` (what the compiler declares: integer + float types
   incl. aliases word byte i32 f64, char string unit ref, datatypes bool
   list option result as `Builtin` w/ false true nil :: NONE SOME Ok Err,
-  types of the Basis functions operators name; no `~`, `abs` yet:
+  nothing of the Basis (its types live in `basis/`); no `~`, `abs` yet:
   `negation_abs_domain`; a datatype may redeclare option/result
   constructors, not bool/list's), `Equality`
   (names why `=` refuses a type; Types decides), `Type_error` (problems +
-  text; never source text), `Infer` (entry `program ?basis`: Basis decs
-  elaborated first, program in the env they leave
-  (`basis_source_feeding`); `infer_item` = an item of a program's or
-  structure's dec sequence, each closed alone by `close_top_dec`; a
-  structure-level `local` = one item, may declare structures, walked
-  unclosed by `walk_item`; `structure` inside `let` (or a `local` there)
-  refused;
+  text; never source text), `Infer` (entry `program ~basis` (required;
+  `Basis.declarations ()`): Basis decs elaborated first, program in the
+  env they leave; `cx.fixed` = where an operator's Basis function is
+  looked up (env the Basis leaves; inside the Basis, the env before the
+  current top-level item), absent -> `Undeclared_basis_function`;
+  `infer_item` = an item of a program's or structure's dec sequence, each
+  closed alone by `close_top_dec`; a structure-level `local` = one item,
+  may declare structures, walked unclosed by `walk_item`; `structure`
+  inside `let` (or a `local` there) refused;
   qualified names via `qualifying`; `open_structure` charges the
   structure's size to the work bound (`Types.charge`); one exception;
   `new_binder` = the one way a value name gets a binder, refuses
@@ -179,13 +182,13 @@ M0 in progress (repo + skeletons). Today:
   tuple = record w/ labels 1..n, unit = `Record []`, fields in Types'
   label order; bool/list = constructors; functions = `Closure`,
   `Recursive` (fun group re-bound at each call, curried args
-  collected), constructor/operation/Basis function values), `Binder_map`
+  collected), constructor/operation values), `Binder_map`
   (scopes by `Value_var`), `Value_text` (SML notation, explicit work
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
   in order -> visible bindings + first stop w/ span + declaration span;
   one exception `Stop_at` caught per top-level dec; stops: `Fault`,
-  `Unsupported` (`Float`, `Basis_function` when applied, after its
-  operands, `Function_in_data` via `in_data`: tracker
+  `Unsupported` (`Float`, `Function_in_data` via `in_data`, so `f o g`
+  stops at the pair: tracker
   `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
   evaluations (tail positions open none: tracker `eval_nesting_bound`);
   impossible states -> typing's `Internal_error`, never a value). No CLI
@@ -193,7 +196,23 @@ M0 in progress (repo + skeletons). Today:
   handler keeps its host frame, and the depth count no longer bounds
   the host stack. Tests: `test/test_eval.ml`
   (value per binder, faults at width edges w/ spans, evaluation order
-  via which fault stops first, refusals, depth).
+  via which fault stops first, refusals, depth, `@` under a user
+  `List`).
+  `basis/` (M3.7) = the Basis in SM: `general.sml` (`order`, `General`
+  compose + first), `option.sml`, `result.sml`, `list.sml`,
+  `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign ...).
+  `lib/basis/` (lib `basis`) embeds it: `Embed` (build exe) writes
+  `Basis_text` from the files the dune rule lists, in that order (= the
+  elaboration order; new file -> list it there); `Basis.declarations ()`
+  parses once. Waiting for a native-primitive binding
+  (`basis_primitive_binding`): conversions, quot/rem, bit ops, `Char`,
+  `^`, `:=`, everything that faults (hd tl nth valOf ...). Tests with the
+  Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
+  `program_bindings` drop the Basis's decs/bindings, counted from the
+  Basis alone); `test/test_basis.ml` (type of every Basis binder, value
+  of every function). Trap: a test bound that counts typing work over
+  the whole program shifts with every Basis edit; such a test passes
+  `~basis:[]` (`open_bound`).
   `lib/core/` (lib `core`, unwrapped, pure; M4.3a) = core IR (design 8
   "Core IR", design 5's core program): `Core_type` (leaf types: integer,
   bool, char, datatype instance = abstract identity w/ span; no tuple,

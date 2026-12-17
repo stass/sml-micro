@@ -14,10 +14,12 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
-(* A program as the elaboration stage leaves it: typed and match-checked. *)
+(* A program as the elaboration stage leaves it: typed and match-checked,
+   here without the Basis, so a listing shows the program's own code
+   (tracker basis_review_leftovers). *)
 let checked_exn text =
   let typed =
-    match Infer.program (parse_exn text) with
+    match Infer.program ~basis:[] (parse_exn text) with
     | Ok typed -> typed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
@@ -271,9 +273,7 @@ let unsupported () =
   check_refusal
     "fun main (x : int) = let val e = [] in (x :: e, true :: e) end\n"
     ~line:1 ~column:26
-    "a polymorphic value bound by a val inside a function is not compiled yet";
-  check_refusal "fun main (a : int list) = a @ a\n" ~line:1 ~column:27
-    "a call of a Basis function is not compiled yet"
+    "a polymorphic value bound by a val inside a function is not compiled yet"
 
 (* Lowering's questions *)
 
@@ -299,7 +299,7 @@ let lookups () =
     | Apply { func = { desc = Var var; ty; span }; _ } ->
         Core_name.func_text (Mono.func (Mono.callee t main span var ty))
     | Apply _ | Tuple _ | Literal _ | Var _ | Con _ | Operation _
-    | Basis_function _ | Select _
+    | Select _
     | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
     | While _ | Case _ | Fn _ ->
         Alcotest.fail "a call"
@@ -309,7 +309,7 @@ let lookups () =
       Alcotest.(check (list string))
         "callees" [ "id.1"; "id.2" ] [ call first; call second ]
   | Tuple _ | Apply _ | Literal _ | Var _ | Con _ | Operation _
-  | Basis_function _ | Select _
+  | Select _
   | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _ | If _
   | While _ | Case _ | Fn _ ->
       Alcotest.fail "a pair");

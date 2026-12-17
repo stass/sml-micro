@@ -11,9 +11,10 @@ let parse_exn text =
   | Ok program -> program
   | Error error -> Alcotest.fail (Parse.describe error)
 
+(* The program's own declarations, typed after the Basis. *)
 let typed_exn text =
-  match Infer.program (parse_exn text) with
-  | Ok typed -> typed
+  match Basis_fixture.infer (parse_exn text) with
+  | Ok typed -> Basis_fixture.program_part typed
   | Error error -> Alcotest.fail (Type_error.describe error)
 
 let describe_one ty =
@@ -41,7 +42,7 @@ let rec binder_types (dec : Typed_tree.dec) =
 
 let types_of text = List.concat_map binder_types (typed_exn text)
 
-(* [map] and [foldl] of lists, which the Basis gives later. *)
+(* [map] and [foldl] of lists, written out as the Basis writes them. *)
 let map_text = "fun map f [] = [] | map f (x :: xs) = f x :: map f xs"
 
 let map_type = "('a -> 'b) -> 'a list -> 'b list"
@@ -70,11 +71,9 @@ let type_cases =
       [ "'a list -> int" ] );
     ("val compose = op o", [ "('a -> 'b) * ('c -> 'a) -> 'c -> 'b" ]);
     ("val first = op before", [ "'a * unit -> 'a" ]);
-    ("val assign = op :=", [ "'a ref * 'a -> unit" ]);
     ("val add = op +", [ "int * int -> int" ]);
     ("val less = op <", [ "int * int -> bool" ]);
     ("val a = [1] @ [2]", [ "int list" ]);
-    ("val s = \"a\" ^ \"b\"", [ "string" ]);
     (* Let polymorphism: [id] is generalized inside the [let]. *)
     ("val pair = let fun id x = x in (id 1, id true) end", [ "int * bool" ]);
     ("fun f x = let val y = x in y end", [ "'a -> 'a" ]);
@@ -244,7 +243,7 @@ let type_test (text, expected) =
 (* Errors *)
 
 let error_of text =
-  match Infer.program (parse_exn text) with
+  match Basis_fixture.infer (parse_exn text) with
   | Ok _ -> Alcotest.fail "typed, expected an error"
   | Error error -> Type_error.describe error
 
@@ -591,8 +590,16 @@ let error_cases =
       "line 1, column 35: " ^ equality_on_datatype );
     ( "val b = {a = 1} = {a = 1}",
       "line 1, column 9: `=` does not apply to records; compare their fields" );
-    ( "val x = List.map",
+    ( "val x = Lists.map",
       "line 1, column 9: this structure name is not bound" );
+    (* `^` and `:=` name Basis functions that wait for native primitives
+       (tracker basis_primitive_binding). *)
+    ( "val s = \"a\" ^ \"b\"",
+      "line 1, column 9: `^` names the Basis function `String.append`, \
+       which the Basis does not provide" );
+    ( "val assign = op :=",
+      "line 1, column 14: `:=` names the Basis function `General.assign`, \
+       which the Basis does not provide" );
     ( "fun 'a f x = x",
       "line 1, column 1: typing does not support explicit type variables \
        after `val` or `fun`" ) ]
@@ -708,28 +715,27 @@ let only_definition text =
 (* What an applied expression is, in words, for the checks below. *)
 let head (exp : Typed_tree.exp) =
   match exp.desc with
-  | Basis_function { structure; name } -> structure ^ "." ^ name
+  | Var var -> "binder " ^ Value_var.name var
   | Con con -> "constructor " ^ con.name
   | Operation operation ->
       if operation = Infix.Ordering Less_than then "less than"
       else "another operation"
-  | Literal _ | Var _ | Select _ | Tuple _ | Record _ | Sequence _ | List _
-  | Let _ | Apply _
-  | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
+  | Literal _ | Select _ | Tuple _ | Record _ | Sequence _ | List _ | Let _
+  | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
       "another expression"
 
 let application (exp : Typed_tree.exp) =
   match exp.desc with
   | Apply { func; arg } -> (func, arg)
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ | Select _
-  | Tuple _ | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
+  | Literal _ | Var _ | Con _ | Operation _ | Select _ | Tuple _
+  | Record _ | Sequence _ | List _ | Let _ | Andalso _ | Orelse _
   | If _ | While _ | Case _ | Fn _ ->
       Alcotest.fail "not an application"
 
 (* An infix application is the operator's fixed meaning, at its type,
    applied to the pair of operands. *)
 let meaning_cases =
-  [ ("val x = [1] @ [2]", "List.append", "int list * int list -> int list");
+  [ ("val x = [1] @ [2]", "binder append", "int list * int list -> int list");
     ("val x = 1 :: [2]", "constructor ::", "int * int list -> int list");
     ("val x = 1 < 2", "less than", "int * int -> bool");
     ("val x = 0w1 < 2", "less than", "u32 * u32 -> bool") ]
@@ -754,7 +760,7 @@ let rec exp_types (exp : Typed_tree.exp) =
   exp.ty :: exp_part_types exp.desc
 
 and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
-  | Literal _ | Var _ | Con _ | Operation _ | Basis_function _ -> []
+  | Literal _ | Var _ | Con _ | Operation _ -> []
   | Tuple exps | Sequence exps | List exps -> List.concat_map exp_types exps
   | Select { record; _ } -> exp_types record
   | Record fields ->
@@ -824,8 +830,10 @@ let closed_test (text, _) =
    same; generated names are mostly unbound, so most answers are errors,
    reached through every construct the generator writes. *)
 let answer program =
-  match Infer.program program with
-  | Ok typed -> String.concat "; " (List.concat_map binder_types typed)
+  match Basis_fixture.infer program with
+  | Ok typed ->
+      String.concat "; "
+        (List.concat_map binder_types (Basis_fixture.program_part typed))
   | Error error -> Type_error.describe error
 
 let generated_answers =
@@ -968,18 +976,33 @@ let structure_error_cases =
    written (design 4, "What each operator means"). *)
 let append_ignores_user_list () =
   let typed =
-    typed_exn
-      "structure List = struct fun append (x, y) = x end val z = [1] @ [2]"
+    match
+      Basis_fixture.infer
+        (parse_exn
+           "structure List = struct fun append (x, y) = x end val z = [1] @ \
+            [2]")
+    with
+    | Ok typed -> typed
+    | Error error -> Alcotest.fail (Type_error.describe error)
   in
-  match List.rev typed with
-  | last :: _ ->
+  match (List.rev typed, Basis_fixture.basis_binder typed "append") with
+  | last :: _, Some basis_append -> (
       let func, _ = application (definition_of last) in
-      Alcotest.(check string) "meaning" "List.append" (head func);
       Alcotest.(check string)
         "type"
         "int list * int list -> int list"
-        (describe_one func.ty)
-  | [] -> Alcotest.fail "no declarations"
+        (describe_one func.ty);
+      match func.desc with
+      | Var var ->
+          Alcotest.(check bool)
+            "the Basis's binder"
+            true
+            (Value_var.equal var basis_append)
+      | Literal _ | Con _ | Operation _ | Select _ | Tuple _ | Record _
+      | Sequence _ | List _ | Let _ | Apply _ | Andalso _ | Orelse _ | If _
+      | While _ | Case _ | Fn _ ->
+          Alcotest.fail "not a binder")
+  | [], _ | _, None -> Alcotest.fail "no declarations, or no Basis append"
 
 (* The names the declarations of a typed program bind, in its order. *)
 let rec value_names (dec : Typed_tree.dec) =
@@ -1028,11 +1051,16 @@ let open_bound () =
   in
   let opens = String.concat " " (List.init 10_001 (fun _ -> "open A")) in
   let text = "structure A = struct " ^ names ^ " end " ^ opens in
+  let refusal =
+    match Infer.program ~basis:[] (parse_exn text) with
+    | Ok _ -> "typed"
+    | Error error -> Type_error.describe error
+  in
   Alcotest.(check string)
     "refused"
     "line 1, column 96886: the types of this program take more than \
      20000000 steps to check: a type grows too large"
-    (error_of text)
+    refusal
 
 (* The check of a [local]'s visible bindings visits each structure the
    [local] declares once, however many aliases reach it: here 200 ^ 4
@@ -1057,7 +1085,7 @@ let alias_paths () =
     "local structure A0 = struct val x = 1 end " ^ levels
     ^ " in structure B = A4 end"
   in
-  match Infer.program (parse_exn text) with
+  match Basis_fixture.infer (parse_exn text) with
   | Ok _ -> ()
   | Error error -> Alcotest.fail (Type_error.describe error)
 

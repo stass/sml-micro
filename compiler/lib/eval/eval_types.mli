@@ -3,8 +3,6 @@
 (** What the evaluator does not run yet. *)
 type unsupported =
   | Float  (** a float literal or operation (plan M4.11) *)
-  | Basis_function of { structure : string; name : string }
-      (** applying a function of the Basis, which does not exist yet *)
   | Function_in_data
       (** a function value placed in a tuple, record, list or constructor *)
 

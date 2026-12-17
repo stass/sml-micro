@@ -35,7 +35,6 @@ and func =
   | Operation_function of { operation : Infix.operation; operand : Types.t }
       (** an operation at one type, a function of the pair of two
           [operand]s *)
-  | Basis_function of { structure : string; name : string }
 
 (** The values bound in a scope, by binder. *)
 and env = t Binder_map.t

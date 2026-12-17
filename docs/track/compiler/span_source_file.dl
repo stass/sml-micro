@@ -1,10 +1,15 @@
-item(id: :span_source_file, title: "A span names no source file", severity: :low) {
+item(id: :span_source_file, title: "A span names no source file, so a fault inside Basis code is reported at a Basis position as if in the program", severity: :high) {
   body(text: """
-    Found by M3.7 (`basis_source_feeding` point 2). `Span.t` holds lines and columns only, so a
-    diagnostic in a program of several files, or a type error inside the Basis's own source,
-    cannot say which file. Today a program is one text and a Basis type error is a compiler
-    defect every test meets; `Basis.declarations` names a Basis file that does not parse. Fix
-    when a build reads several source files: the parser takes the file's name and every span
-    carries it (`Span.of_lexing` already sees `pos_fname`); `Span.describe` names it.
+    Found by M3.7 (`basis_source_feeding` point 2; review of M3.7). `Span.t` holds lines and
+    columns only. Since the Basis is SMLMicro code that every program runs, a build-time fault,
+    stop or refusal inside Basis code is reported at the Basis's line and column with no file:
+    `val s = foldl op + 0 [2147483647, 1]` faults with `Overflow at line 61, column 40`, the
+    position of `f (x, acc)` in `basis/list.sml`; the depth bound reached inside `append`,
+    `map`, `foldr` or `concat`, and a float refusal inside `foldl`, read the same way. A program
+    of several files has the same gap. Not shipped: `smlmc` runs no front end yet. Fix before
+    the front end reaches `smlmc` (M4.10 reports build-time faults): the parser takes the
+    file's name, every span carries it (`Span.of_lexing` already sees `pos_fname`;
+    `Basis.parse` knows each path), and `Span.describe` names it; constructions of spans in the
+    test generators gain the field.
     """).
 }

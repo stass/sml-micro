@@ -9,6 +9,7 @@
     type error in their order.  The Basis is elaborated first, in the
     environment the compiler declares (Initial), and the program in the
     environment the Basis leaves; the typed tree holds the Basis's
-    declarations, then the program's.  [basis] defaults to none. *)
+    declarations, then the program's.  [basis] is Basis.declarations for
+    every program a user writes. *)
 val program :
-  ?basis:Ast.program -> Ast.program -> (Typed_tree.program, Type_error.t) result
+  basis:Ast.program -> Ast.program -> (Typed_tree.program, Type_error.t) result

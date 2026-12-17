@@ -428,8 +428,6 @@ let rec evaluate depth env (exp : Typed_tree.exp) : Value.t =
         Function
           (Operation_function
              { operation; operand = operand_type exp.span exp.ty })
-    | Basis_function { structure; name } ->
-        Function (Basis_function { structure; name })
     | Tuple exps -> Record (evaluated_fields depth env (positional exps))
     | Select { label; record } ->
         let fields = record_fields exp.span (evaluate (depth + 1) env record) in
@@ -522,8 +520,6 @@ and apply_function depth span (func : Value.func) arg =
       Constructed { con; arg = Some (in_data span arg) }
   | Operation_function { operation; operand } ->
       operation_result span operation operand arg
-  | Basis_function { structure; name } ->
-      stop_at span (Unsupported (Basis_function { structure; name }))
 
 (* A curried function collects its arguments; with the last, its clauses
    are matched against all of them. *)
@@ -620,11 +616,6 @@ let program typed = top_level Binder_map.empty typed []
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
   | Float -> "a float, which the evaluator does not run yet"
-  | Basis_function { structure; name } ->
-      Printf.sprintf
-        "the Basis function %s.%s, which does not exist yet"
-        structure
-        name
   | Function_in_data ->
       "a function value inside a tuple, record, list or constructor, which \
        the evaluator does not run yet"

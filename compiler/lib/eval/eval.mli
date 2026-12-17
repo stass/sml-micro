@@ -7,10 +7,9 @@
     (Integer_arithmetic).  It has no resource limits (design 5).
 
     What it does not run yet it refuses by name ([Unsupported]) when
-    evaluation reaches it, and never answers instead: a float, a Basis
-    function, and a function value inside a tuple, record, list or
-    constructor (the plan's first-order code; tracker
-    [eval_first_order_reading]).  A branch not taken refuses nothing.
+    evaluation reaches it, and never answers instead: a float and a
+    function value inside a tuple, record, list or constructor (the plan's
+    first-order code; tracker [eval_first_order_reading]).  A branch not taken refuses nothing.
 
     Its own nesting is bounded: [max_depth] evaluations may be open at
     once, so a deep recursion in the program stops with [Too_deep] instead
@@ -35,7 +34,8 @@ type outcome = Eval_types.outcome
 
 (** [program typed] evaluates the top-level declarations of [typed] in
     source order, each seeing the values of those before it, and stops at
-    the first stop. *)
+    the first stop.  The Basis is code of the program like any other: its
+    declarations come first, and the bindings answered include its. *)
 val program : Typed_tree.program -> outcome
 
 (** [describe_stop stopped] is one line that says why and where evaluation

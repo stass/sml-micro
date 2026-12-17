@@ -41,6 +41,11 @@ type problem =
   | Cyclic of { role : role; expected : Types.t; found : Types.t }
   | Beyond_bound of Types.bound
   | Unbound_name
+  | Undeclared_basis_function of {
+      operator : Infix.t;
+      structure : string;
+      name : string;
+    }
   | Not_a_constructor
   | Constructor_needs_argument
   | Constructor_takes_no_argument
@@ -283,6 +288,13 @@ let problem_text ~here = function
         found
   | Beyond_bound bound -> bound_text bound
   | Unbound_name -> "this name is not bound"
+  | Undeclared_basis_function { operator; structure; name } ->
+      Printf.sprintf
+        "`%s` names the Basis function `%s.%s`, which the Basis does not \
+         provide"
+        (Infix.spelling operator)
+        structure
+        name
   | Not_a_constructor -> "this pattern applies a name that is not a constructor"
   | Constructor_needs_argument -> "this constructor needs an argument"
   | Constructor_takes_no_argument -> "this constructor takes no argument"

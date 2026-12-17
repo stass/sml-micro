@@ -8,9 +8,11 @@
     its constructor.  Every operator has its fixed meaning: [::] is the
     constructor [Constructor.cons], [=] and the other operations are
     [Operation] at the type the node carries, and [@], [^], [o], [before]
-    and [:=] name their Basis function.  An infix application [a op b] is
-    the application of the operator to the pair [(a, b)], as in SML.  An
-    annotation leaves no node: the type it gave is the type of the node it
+    and [:=] are a [Var] of the Basis's own binder of their function,
+    whatever its name means where the operator stands.  An infix
+    application [a op b] is the application of the operator to the pair
+    [(a, b)], as in SML.  An annotation leaves no node: the type it gave is
+    the type of the node it
     annotated.  No type holds an abbreviation (Types).
 
     Types.  After typing, every type variable in the tree is generic,
@@ -53,9 +55,6 @@ and exp_desc =
   | Operation of Infix.operation
       (** as a function of a pair, at the node's type: [int * int -> bool]
           for [<] at [int] *)
-  | Basis_function of { structure : string; name : string }
-      (** the Basis's own declaration of this name, whatever the name
-          means where the operator stands *)
   | Tuple of exp list  (** none, or two or more *)
   | Select of { label : Ast.label; record : exp }
       (** [#lab record], at the type of the field; [record]'s type is a

@@ -7,9 +7,9 @@
     ['a option] and [('ok, 'err) result], with their constructors [false],
     [true], [nil], [::], [NONE], [SOME], [Ok] and [Err], which typing rules
     and primitives name, so the compiler declares them as SML's initial
-    basis declares [bool] and [list]; and the types of the Basis functions
-    that [@], [^], [o], [before] and [:=] name.  Everything else of the
-    Basis, its structures included, is Basis source. *)
+    basis declares [bool] and [list].  Everything else of the Basis, its
+    structures and the functions that [@], [^], [o], [before] and [:=]
+    name included, is Basis source (Basis). *)
 
 val int : Types.t
 
@@ -30,7 +30,3 @@ val environment : Env.t
 (** [constructor_scheme con] is the scheme of an initial constructor. *)
 val constructor_scheme : Constructor.t -> Types.scheme
 
-(** [basis_function_scheme ~structure ~name] is the scheme of the Basis
-    function an operator names (Infix.meaning), if it is one of them. *)
-val basis_function_scheme :
-  structure:string -> name:string -> Types.scheme option

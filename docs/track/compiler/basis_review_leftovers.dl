@@ -1,0 +1,19 @@
+item(id: :basis_review_leftovers, title: "Review findings of M3.7's Basis left for later", severity: :low) {
+  body(text: """
+    From the deep review of M3.7. (1) `List.collate` is left out: written plainly its inferred
+    type is `('a * 'b -> order) -> 'a list * 'b list -> order`, more general than SML's, so
+    `val f = List.collate (fn (x : int, _) => EQUAL)` is refused where SML gives `int list * int
+    list -> order`; an annotation with a type variable (refused today,
+    `Type_variables_in_annotations`) states SML's type. (2) Operator lookup trusts the Basis
+    never to rebind `List` or `General` after declaring them; a test that each operator's binder
+    is the one the final Basis environment names would pin it. (3) `Basis_fixture.basis_binder`
+    finds `append` by bare name; it fails loudly once another Basis `append` (`String.append`)
+    follows `list.sml`: resolve `List.append` through the environment instead. (4) The fixture
+    drops the first N declarations and bindings; a check that their names equal the Basis's
+    alone would catch a Basis `val` that stops. (5) The dune rule lists the Basis files by
+    hand, so a new file of `basis/` is ignored until listed; Embed could take the glob and the
+    order list and refuse a file in one but not the other. (6) `test_mono` runs without the
+    Basis (its listings show the program's own code), so no test monomorphizes Basis code, as
+    `@` calling `List.append` at `int`; M4.3c's lowering tests should run with the Basis.
+    """).
+}
