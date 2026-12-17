@@ -10,7 +10,7 @@
  * a run of its function 0:
  *
  *   byte 0, bit 0   the role: set for a test, clear for an app
- *   byte 1          the byte count of the function table, capped at 64
+ *   byte 1          the byte count of the function table, capped at 252
  *   byte 2          the byte count of the schedule
  *   then            the function table: that many bytes, cut to those present
  *   then            the schedule: that many bytes, cut to those present
@@ -44,7 +44,7 @@
 /* The header's bytes: bytes 0 to 2 above. */
 #define	SMLM_FUZZ_HEADER	3
 #define	SMLM_FUZZ_MAX_INPUT	4096
-#define	SMLM_FUZZ_MAX_TABLE	64
+#define	SMLM_FUZZ_MAX_TABLE	252
 #define	SMLM_FUZZ_MAX_CALLS	256
 #define	SMLM_FUZZ_MAX_QUANTUM	64
 #define	SMLM_FUZZ_OWNER		1

@@ -803,6 +803,333 @@ meaning_lih(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
+ * The second forms (design section 9, "Integers"): a 64-bit value is the
+ * two slots from the one an operand names, low word first, which admission
+ * keeps inside the frame.  Each meaning reads every source, pairs and the
+ * count of a shift, into locals before it writes A, so operands that
+ * overlap in part give the result of reading every source first.  A 32-bit
+ * core computes a 64-bit product or quotient with the compiler's run-time
+ * library; the result is the same on every build.
+ */
+
+/* The 64-bit value in slots i and i + 1, low word first. */
+[[gnu::always_inline]] static inline uint64_t
+pair_at(const uint32_t *slots, uint32_t i)
+{
+	return (((uint64_t)slots[i + 1] << 32) | slots[i]);
+}
+
+/* Slots i and i + 1 become the words of v, low word first. */
+[[gnu::always_inline]] static inline void
+set_pair(uint32_t *slots, uint32_t i, uint64_t v)
+{
+	slots[i] = (uint32_t)v;
+	slots[i + 1] = (uint32_t)(v >> 32);
+}
+
+/*
+ * The pair v read as a two's complement integer, with no conversion that C
+ * leaves to the implementation.
+ */
+[[gnu::always_inline]] static inline int64_t
+signed_pair(uint64_t v)
+{
+	return (v <= INT64_MAX ? (int64_t)v :
+	    (int64_t)(v - (uint64_t)INT64_MAX - 1u) + INT64_MIN);
+}
+
+/*
+ * v shifted right arithmetically by n, 0 to 63: the bits shifted in are
+ * copies of bit 63.  A negative v is complemented, shifted in zeros and
+ * complemented back, so its zeros come back as ones.
+ */
+[[gnu::always_inline]] static inline uint64_t
+shift_arithmetic_pair(uint64_t v, uint32_t n)
+{
+	uint64_t sign;
+
+	sign = 0u - (v >> 63);
+	return (((v ^ sign) >> n) ^ sign);
+}
+
+/* ADD64, SUB64, MUL64 A,B: A becomes A op B, modulo 2^64. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_add64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, pair_at(r->slots, o->a) + pair_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sub64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, pair_at(r->slots, o->a) - pair_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mul64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, pair_at(r->slots, o->a) * pair_at(r->slots, o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * ADDO64, SUBO64, MULO64 A,B: the exact result of A and B read signed;
+ * Overflow when it lies outside the signed range of 64 bits.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_addo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t result;
+
+	if (ckd_add(&result, signed_pair(pair_at(r->slots, o->a)),
+	    signed_pair(pair_at(r->slots, o->b))))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, (uint64_t)result);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_subo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t result;
+
+	if (ckd_sub(&result, signed_pair(pair_at(r->slots, o->a)),
+	    signed_pair(pair_at(r->slots, o->b))))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, (uint64_t)result);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mulo64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t result;
+
+	if (ckd_mul(&result, signed_pair(pair_at(r->slots, o->a)),
+	    signed_pair(pair_at(r->slots, o->b))))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, (uint64_t)result);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * QUOT64, REM64, DIV64, MOD64 A,B: as QUOT, REM, DIV and MOD on words, on
+ * A and B read signed.  DivideByZero when B is 0; QUOT64 and DIV64 of the
+ * minimum by -1 are Overflow, REM64 and MOD64 of it 0, which C leaves
+ * undefined, so it is not computed.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_quot64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t s, t;
+
+	s = signed_pair(pair_at(r->slots, o->a));
+	t = signed_pair(pair_at(r->slots, o->b));
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	if (s == INT64_MIN && t == -1)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, (uint64_t)(s / t));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_rem64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t s, t;
+
+	s = signed_pair(pair_at(r->slots, o->a));
+	t = signed_pair(pair_at(r->slots, o->b));
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	set_pair(r->slots, o->a, (t == -1) ? 0 : (uint64_t)(s % t));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_div64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t s, t, q;
+
+	s = signed_pair(pair_at(r->slots, o->a));
+	t = signed_pair(pair_at(r->slots, o->b));
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	if (s == INT64_MIN && t == -1)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	q = s / t;
+	if (s % t != 0 && (s % t < 0) != (t < 0))
+		q--;
+	set_pair(r->slots, o->a, (uint64_t)q);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_mod64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	int64_t s, t, m;
+
+	s = signed_pair(pair_at(r->slots, o->a));
+	t = signed_pair(pair_at(r->slots, o->b));
+	if (t == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	m = (t == -1) ? 0 : s % t;
+	if (m != 0 && (m < 0) != (t < 0))
+		m += t;
+	set_pair(r->slots, o->a, (uint64_t)m);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * DIVU64, REMU64 A,B: the quotient and the remainder of A and B read
+ * unsigned; DivideByZero when B is 0.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_divu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t u, y;
+
+	u = pair_at(r->slots, o->a);
+	y = pair_at(r->slots, o->b);
+	if (y == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	set_pair(r->slots, o->a, u / y);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_remu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t u, y;
+
+	u = pair_at(r->slots, o->a);
+	y = pair_at(r->slots, o->b);
+	if (y == 0)
+		return (fault(r, SMLM_ISA_FAULT_DIVIDE_BY_ZERO));
+	set_pair(r->slots, o->a, u % y);
+	return (SMLM_STEP_GO_ON);
+}
+
+/* SHL64, SHR64, SAR64 A,n: admission keeps the immediate n from 0 to 63. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shl64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, pair_at(r->slots, o->a) << o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shr64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a, pair_at(r->slots, o->a) >> o->b);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sar64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	set_pair(r->slots, o->a,
+	    shift_arithmetic_pair(pair_at(r->slots, o->a), o->b));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * SHLV64, SHRV64, SARV64 A,B: the pair A shifted by the u32 count in slot
+ * B, which may be a slot of A's pair.  A count of 64 or more shifts every
+ * bit out: 0, or for SARV64 copies of the sign bit, which is the arithmetic
+ * shift by 63.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shlv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t v;
+	uint32_t n;
+
+	v = pair_at(r->slots, o->a);
+	n = r->slots[o->b];
+	set_pair(r->slots, o->a, n < 64 ? v << n : 0);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_shrv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t v;
+	uint32_t n;
+
+	v = pair_at(r->slots, o->a);
+	n = r->slots[o->b];
+	set_pair(r->slots, o->a, n < 64 ? v >> n : 0);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_sarv64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t v;
+	uint32_t n;
+
+	v = pair_at(r->slots, o->a);
+	n = r->slots[o->b];
+	set_pair(r->slots, o->a, shift_arithmetic_pair(v, n < 64 ? n : 63));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * EQ64, LT64, LTU64 A,B: the first slot of A becomes 1 if the pair A equals
+ * or is below the pair B, read signed or unsigned, otherwise 0; the second
+ * slot of A stays.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_eq64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] =
+	    pair_at(r->slots, o->a) == pair_at(r->slots, o->b) ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_lt64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] = signed_pair(pair_at(r->slots, o->a)) <
+	    signed_pair(pair_at(r->slots, o->b)) ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ltu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	r->slots[o->a] =
+	    pair_at(r->slots, o->a) < pair_at(r->slots, o->b) ? 1 : 0;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * FITS64, FITU64 A,n: as FITS and FITU on the pair A; admission keeps n
+ * from 0 to 63.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fits64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	uint64_t half;
+
+	half = (UINT64_C(1) << o->b) >> 1;
+	if (pair_at(r->slots, o->a) + half >= UINT64_C(1) << o->b)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	if (pair_at(r->slots, o->a) >= UINT64_C(1) << o->b)
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * Charges the cost of op, a constant where op is one, and returns true if
  * it fits the fuel left; otherwise returns false with the cost as the fuel
  * needed and charges nothing.  A step of a paid run is charged nothing

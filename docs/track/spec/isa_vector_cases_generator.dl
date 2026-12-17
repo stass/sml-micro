@@ -1,0 +1,18 @@
+item(id: :isa_vector_cases_generator, title: "The integer vector cases of spec/isa are hand-assembled hex with no generator in the tree", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :tooling).
+  body(text: """
+    spec/isa/cases edges.dl, pair_edges.dl and pairs.dl (about 94 KB of code facts) were
+    assembled for M4.1b by a scratch script from integer_vectors.rb's FUNCTIONS and the opcode
+    table, as M4.1a's cases were by hand. FUNCTIONS and the case files must change together and
+    only test_integer_edges ties them: adding an operand pair (the minimum by -1 to DIVIDE, for
+    one) needs the cases reassembled with no tool to do it, and the opcode numbers in the hex
+    restate spec/isa. Options: (1) a generator in spec/isa (Ruby) that writes the vector
+    programs from FUNCTIONS and the opcode rows into the database at test time, so that the
+    cases are not committed and vectors.rb reads them through IsaSamples; (2) the generator
+    committed with a regeneration command and a test that the committed cases equal its
+    output; (3) an assembler text form for spec cases (smlmc's Asm syntax) that a case file
+    states and the test assembles. Recommended: (1), which also serves the call and memory
+    families' vectors. Found in the review of M4.1b.
+    """).
+}

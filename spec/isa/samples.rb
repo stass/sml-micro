@@ -17,8 +17,9 @@ module IsaSamples
   # The case files that state programs. The other cases add rows to the
   # opcode table.
   PROGRAM_CASES = %w[
-    alu checked division division_edges enter_first get8 golden jump_forward_after_jmp leave_unopened
-    immediates refusals region_marks_full regions shifts two wide_frame wide_ok widths yield zero_view
+    alu checked division division_edges edges enter_first get8 golden jump_forward_after_jmp leave_unopened
+    immediates pair_edges pair_frame pairs refusals region_marks_full regions shifts two wide_frame wide_ok
+    widths yield zero_view
   ].freeze
 
   # A refused program by name: [case file, program, steps]. A step gives a
@@ -48,17 +49,33 @@ module IsaSamples
     alu_nop_a: ["alu", :alu, [[:recode, 11, 0x0010]]],
     # SHR r1,32 in place of SHR r1,31: the prefix's B nibble 2.
     immediates_shr_32: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E10]]],
-# Design 9 "Operands and prices": each immediate one above the top of its
-# range (31 becomes 32: the prefix nibble 2 and the field 0), and SEXT and
-# ZEXT from 0 bits, below the bottom of theirs.
-shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
-shifts_sar_32: ["shifts", :shifts, [[:recode, 13, 0xFF02], [:recode, 14, 0x1C40]]],
-widths_sext_32: ["widths", :widths, [[:recode, 10, 0xFF02], [:recode, 11, 0xC220]]],
-widths_zext_32: ["widths", :widths, [[:recode, 33, 0xFF02], [:recode, 34, 0xC370]]],
-widths_fits_32: ["widths", :widths, [[:recode, 17, 0xFF02, 1], [:recode, 18, 0xC440, 1]]],
-widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
-widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
-widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
+    # Design 9 "Operands and prices": each immediate one above the top of its
+    # range (31 becomes 32: the prefix nibble 2 and the field 0), and SEXT and
+    # ZEXT from 0 bits, below the bottom of theirs.
+    shifts_shl_32: ["shifts", :shifts, [[:recode, 7, 0xFF02], [:recode, 8, 0x1B20]]],
+    shifts_sar_32: ["shifts", :shifts, [[:recode, 13, 0xFF02], [:recode, 14, 0x1C40]]],
+    widths_sext_32: ["widths", :widths, [[:recode, 10, 0xFF02], [:recode, 11, 0xC220]]],
+    widths_zext_32: ["widths", :widths, [[:recode, 33, 0xFF02], [:recode, 34, 0xC370]]],
+    widths_fits_32: ["widths", :widths, [[:recode, 17, 0xFF02, 1], [:recode, 18, 0xC440, 1]]],
+    widths_fitu_32: ["widths", :widths, [[:recode, 29, 0xFF02, 1], [:recode, 30, 0xC560, 1]]],
+    widths_sext_0: ["widths", :widths, [[:recode, 2, 0xC200]]],
+    widths_zext_0: ["widths", :widths, [[:recode, 28, 0xC360]]],
+    # The 64-bit immediates one above the top of their range, 63: SHL64 r10,64
+    # in pair_shift_cross and FITU64 r12,64 in pair_fits.
+    pairs_shl64_64: ["pairs", :pairs, [[:recode, 21, 0xFF04, 2], [:recode, 22, 0xD3A0, 2]]],
+    pairs_fitu64_64: ["pairs", :pairs, [[:recode, 40, 0xFF04, 6], [:recode, 41, 0xDDC0, 6]]],
+    # Design 9 "Operands and prices": a pair leaves the frame. In pair_frame,
+    # whose last slot is 255, ADD64 r255,r252 (a pair that starts at 255),
+    # LTU64 r255,r254 (a comparison whose A is the last slot: it writes one
+    # slot and reads two), LTU64 r252,r255 (B's pair) and FITU64 r255,33 (a
+    # fit's pair). In pairs, ADDO64 r0,r2 in a frame whose last slot is 2,
+    # and FITS64 r0,32 in one whose last slot is 0.
+    pair_frame_add_255: ["pair_frame", :pair_frame, [[:recode, 10, 0xC7FC]]],
+    pair_frame_compare_255: ["pair_frame", :pair_frame, [[:recode, 12, 0xDBFE]]],
+    pair_frame_b_255: ["pair_frame", :pair_frame, [[:recode, 12, 0xDBCF]]],
+    pair_frame_fit_255: ["pair_frame", :pair_frame, [[:recode, 14, 0xDDF1]]],
+    pairs_b_in_last_slot: ["pairs", :pairs, [[:reslot, 2, 8]]],
+    pairs_fit_in_last_slot: ["pairs", :pairs, [[:reslot, 0, 28]]],
     # SHR r2,32 in a frame whose last slot is 1.
     immediates_shr_32_slot_2: ["immediates", :immediates, [[:recode, 4, 0xFF02], [:recode, 5, 0x0E20]]],
     # The prefixed ADD names slot 36 and the frame ends at 35.

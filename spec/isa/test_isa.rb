@@ -4,6 +4,7 @@
 #   ruby -I tools/strata/lib spec/isa/test_isa.rb
 require "minitest/autorun"
 require "strata"
+require_relative "integer_vectors"
 require_relative "samples"
 
 class TestIsa < Minitest::Test
@@ -113,7 +114,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x1F, *0xC0..0xC6], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x1F, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
@@ -121,10 +122,11 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal [:table], m.rows(:opcode).map(&:pricing).uniq
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [*0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 8, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
-    assert_equal [*0x10..0x1F, *0xC0..0xC6], m.rows(:family_of, family: :integers).map(&:number).sort
+    assert_equal [*0x10..0x1F, *0xC0..0xDD], m.rows(:family_of, family: :integers).map(&:number).sort
     assert_equal [[0x10, 0x1F], [0xC0, 0xDF]],
                  m.rows(:family_range, family: :integers).map { [_1.lo, _1.hi] }.sort
   end
@@ -139,22 +141,30 @@ class TestIsa < Minitest::Test
   def test_operands
     m = model
     assert_equal({ none: [0, 0, 0], read: [1, 0, 0], write: [0, 1, 0], update: [1, 1, 0],
-                   view: [3, 0, 0], immediate: [0, 0, 1] },
+                   view: [3, 0, 0], immediate: [0, 0, 1], read_pair: [2, 0, 0], update_pair: [2, 2, 0],
+                   compare_pair: [2, 1, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate]] })
     assert_equal({ none: 0, k: 1, s: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO DIV DIVU ENTER FITS FITU GET8 LEAVE MOD MULO QUOT REM REMU SUBO],
+    assert_equal %w[ADDO ADDO64 DIV DIV64 DIVU DIVU64 ENTER FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
-    # Every immediate and its range: shift counts below the width, extensions
-    # from 1 to 31 bits, fits to 0 to 31 bits.
+    # Every immediate and its range: shift counts below the width of A,
+    # extensions from 1 to 31 bits, fits to 0 bits and up to below the width.
     assert_equal({ "SHR" => [0, 31], "SHL" => [0, 31], "SAR" => [0, 31], "SEXT" => [1, 31],
-                   "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31] },
+                   "ZEXT" => [1, 31], "FITS" => [0, 31], "FITU" => [0, 31], "SHL64" => [0, 63],
+                   "SHR64" => [0, 63], "SAR64" => [0, 63], "FITS64" => [0, 63], "FITU64" => [0, 63] },
                  m.rows(:opcode, b: :immediate).to_h { [_1.mnemonic, [_1.low, _1.high]] })
     # A fit reads A and writes nothing.
     assert_equal [[:read, :immediate]] * 2, %w[FITS FITU].map { m.fetch(:opcode, mnemonic: _1) }.map { [_1.a, _1.b] }
+    # The second forms: pairs, a count in one slot, a comparison writing the
+    # first slot of A, a fit reading a pair.
+    assert_equal({ update_pair: 18, compare_pair: 3, read_pair: 2 },
+                 m.rows(:opcode).select { _1.number >= 0xC7 }.map(&:a).tally)
+    assert_equal %w[SARV64 SHLV64 SHRV64], m.rows(:opcode, a: :update_pair, b: :read).map(&:mnemonic).sort
     lih = m.fetch(:opcode, mnemonic: "LIH")
     assert_equal [:k, :update, :none], [lih.trailing, lih.a, lih.b]
   end
@@ -239,7 +249,14 @@ class TestIsa < Minitest::Test
   def test_immediate_reaches_width
     rules = patched("\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31" =>
                     "\"FITU\",  trailing: :none, a: :read, b: :immediate, low: 0, high: 32")
-    assert_equal [[:violation, :immediate_reaches_width, { n: 0xC5, r: :immediate, hi: 32, w: 32 }]],
+    assert_equal [[:violation, :immediate_reaches_width,
+                   { n: 0xC5, ra: :read, r: :immediate, hi: 32, x: 1, y: 0, w: 32 }]],
+                 findings(db(rules: rules))
+    # The width is that of A: 64 for a pair.
+    rules = patched("\"FITU64\", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63" =>
+                    "\"FITU64\", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 64")
+    assert_equal [[:violation, :immediate_reaches_width,
+                   { n: 0xDD, ra: :read_pair, r: :immediate, hi: 64, x: 2, y: 0, w: 32 }]],
                  findings(db(rules: rules))
   end
 
@@ -265,7 +282,7 @@ class TestIsa < Minitest::Test
   end
 
   def test_test_only_outside_70_7f
-    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0xC7, m: "XC7" }]],
+    assert_equal [[:violation, :test_only_outside_70_7f, { n: 0xDF, m: "XDF" }]],
                  findings(db("test_only_misplaced"))
   end
 
@@ -551,6 +568,150 @@ class TestIsa < Minitest::Test
     assert_equal words(-3, -3), slots(m = db("division", rules:).check!, :div, ending(m, :div)[0])[5, 2]
     rules = patched("  v >= -h, v < h.\n" => "  v >= -h.\n")
     assert_equal [[:duplicate, :outcome], [:duplicate, :point]], kinds(db("division_edges", rules:))
+  end
+
+  # ---- design 9 "Integers": 0, 1, -1, the minimum and the maximum ---------
+
+  # Every function of integer_vectors.rb halts with its five values and the
+  # result that section 4's definitions give for each operation on them, at
+  # 32 bits (edges) and on 64-bit pairs (pair_edges).
+  def test_integer_edges
+    models = { 32 => model("edges"), 64 => model("pair_edges") }
+    IntegerVectors::FUNCTIONS.each do |proc, width, ops|
+      m = models.fetch(width)
+      assert_equal :halted, ending(m, proc)[2], proc
+      assert_equal IntegerVectors.slots(width, ops), last_slots(m, proc), proc
+    end
+  end
+
+  # ---- design 9 "Integers": 64-bit values ----------------------------------
+  # A 64-bit value is a pair of slots, low word first.
+
+  def pair(*values) = values.flat_map { IntegerVectors.words(_1, 64) }
+
+  MIN64 = -(1 << 63)
+  MAX64 = (1 << 63) - 1
+
+  # Carries and borrows across the words, products that need both words, a
+  # checked product at the minimum, quotients by a divisor whose low word is
+  # 0 (no DivideByZero), and comparisons that the high words decide, each
+  # keeping A's high word: 0xFFFFFFFF = -1 compares their low words only;
+  # 2^32 <u 0xFFFFFFFF is false; 0xFFFFFFFF < 2^32; 2^32 < -1 is false.
+  def test_pair_carries
+    m = model("pairs")
+    loads = [0xFFFF_FFFF, 1, 1 << 32, -1, -(1 << 31)]
+    assert_equal pair(*loads, 1 << 32, 0xFFFF_FFFF, 1 << 32, 0xFFFF_FFFF, 0xFFFF_FFFE_0000_0001, MIN64),
+                 last_slots(m, :pair_carry)
+    assert_equal pair(*loads, 0xFFFF_FFFF, 0xFFFF_FFFF, 1, -1) + [0, 0, 0, 1, 1, 0, 0, 1],
+                 last_slots(m, :pair_carry_divide)
+  end
+
+  # 0x8000000180000001 shifted by an immediate 0, 1, 31, 32 and 63, and by a
+  # count in a slot of 0, 1, 31, 32, 63, 64 and 2^32 - 1, which give 0 or the
+  # sign fill at and past 64. Bits cross from one word to the other: by 1
+  # to the left, 0x0000000300000002; to the right, 0x40000000C0000000.
+  def test_pair_shifts
+    m = model("pairs")
+    v = 0x8000_0001_8000_0001 - (1 << 64)
+    shifted = %w[SHL64 SHR64 SAR64].flat_map { |op| [0, 1, 31, 32, 63].map { IntegerVectors.result(op, v, _1, 64) } }
+    assert_equal pair(v, *shifted), last_slots(m, :pair_shift_cross)
+    assert_equal pair(0x0000_0003_0000_0002, 0x4000_0000_C000_0000), [*last_slots(m, :pair_shift_cross)[4, 2],
+                                                                      *last_slots(m, :pair_shift_cross)[14, 2]]
+    counts = [1, 31, 32, 63, 64, 0xFFFF_FFFF]
+    %w[SHLV64 SHRV64 SARV64].each do |op|
+      proc = :"pair_#{op.delete_suffix('64').downcase}_counts"
+      results = [0, *counts].map { IntegerVectors.result(op, v, _1, 64) }
+      assert_equal pair(v) + counts + [0] + pair(*results), last_slots(m, proc), proc
+    end
+  end
+
+  # Fits at both edges of 32 and 63 bits and to 0 bits: those that pass
+  # write nothing; each that fails is Overflow. The i64 -1 to u64 and the
+  # u64 2^63 to i64 are the unsigned fit to 63 bits, which both fail, and a
+  # fit to 0 bits of 2^32 fails on its high word.
+  def test_pair_fits
+    m = model("pairs")
+    assert_equal pair((1 << 31) - 1, -(1 << 31), (1 << 62) - 1, -(1 << 62), 0, 0xFFFF_FFFF, MAX64),
+                 last_slots(m, :pair_fits)
+    { fits64_32_top: 1 << 31, fits64_32_bottom: -(1 << 31) - 1, fits64_63_max: MAX64, fits64_0_minus_1: -1,
+      fitu64_32_top: 1 << 32, fitu64_63_minus_1: -1, fitu64_63_min: MIN64, fitu64_0_high: 1 << 32 }.each do |proc, value|
+      assert_faults(m, proc, :overflow, pair(value))
+    end
+  end
+
+  # Checked sums, differences and products just outside the signed range of
+  # 64 bits (the minimum plus itself, -2^64, included), the minimum quot and
+  # div -1, and a product whose top digit is far from 0 or -1 (MAX64 squared,
+  # MIN64 squared) or -1 with a middle digit below half (MIN64 times 2, which
+  # is -2^64): each is Overflow. A zero divisor is DivideByZero for each
+  # division, the minimum dividend included.
+  def test_pair_faults
+    m = model("pairs")
+    { addo64_max: [MAX64, 1], addo64_min: [MIN64, -1], addo64_min_min: [MIN64, MIN64], subo64_min: [MIN64, 1],
+      subo64_max: [MAX64, -1], subo64_negate_min: [0, MIN64], mulo64_min: [MIN64, -1],
+      mulo64_2_63: [1 << 32, 1 << 31], mulo64_low_words: [0xFFFF_FFFF, 0xFFFF_FFFF], mulo64_max: [MAX64, MAX64],
+      mulo64_min_2: [MIN64, 2], mulo64_min_min: [MIN64, MIN64], quot64_min: [MIN64, -1],
+      div64_min: [MIN64, -1] }.each do |proc, before|
+      assert_faults(m, proc, :overflow, pair(*before))
+    end
+    %i[quot64 rem64 div64 mod64 divu64 remu64].each { assert_faults(m, :"#{_1}_zero", :divide_by_zero, pair(MIN64, 0)) }
+    # Where the minimum by -1 does not fault: REM64 and MOD64 give 0, DIVU64
+    # of 2^63 by 2^64 - 1 gives 0 and REMU64 2^63.
+    assert_equal pair(MIN64, -1, 0, 0, 0, MIN64), last_slots(m, :pair_min_by_minus_one)
+  end
+
+  # Operands that overlap read every source first. ADD64 r0,r0 doubles
+  # 0x180000000; ADD64 r2,r3 (B = A + 1) adds 0x200000001 to 0x180000000 and
+  # keeps r4; ADD64 r6,r5 (A = B + 1, A's low word is B's high word) adds
+  # 0x8000000000000001 to 0x280000000. LT64 r9,r8 (0 < 5) and LT64 r11,r12
+  # (0 < 2^32) write 1 and keep A's high word; EQ64 r14,r14 is 1. SHLV64
+  # r16,r16 shifts 4 by its own low word, SHLV64 r18,r19 shifts
+  # 0x2100000001 by its own high word, 33, and SHLV64 r21,r20 shifts
+  # 0x80000000 by the slot below it, 1.
+  def test_pair_overlap
+    assert_equal [0, 3, 0x8000_0001, 3, 2, 1, 0x8000_0001, 0x8000_0002, 5, 1, 0, 1, 0, 1, 1, 0, 0x40, 0, 0, 2, 1, 0, 1],
+                 last_slots(model("pairs"), :pair_overlap)
+  end
+
+  # Design 9 "Operands and prices": pairs that start at 254 in a frame of
+  # 256 slots are admitted and run (0xFFFFFFFF + 1, 1 <u 2^32, the fit of
+  # 2^32 to 33 bits, 2^32 shifted by 1); a pair that starts at 255, a
+  # comparison whose A is the last slot, B's pair or a fit's pair past the
+  # frame, and a pair in the last slot of a smaller frame, are each refused
+  # by slot_out_of_frame alone. A 64-bit immediate of 64 is refused by
+  # immediate_out_of_range.
+  def test_pair_frame
+    m = model("pair_frame")
+    assert_equal [1, 0, 0, 2], last_slots(m, :pair_frame)[252, 4]
+    assert_equal 2, m.fetch(:halt_value, proc: :pair_frame).value
+    { pair_frame_add_255: 9, pair_frame_compare_255: 11, pair_frame_b_255: 11, pair_frame_fit_255: 13 }.each do |name, pc|
+      assert_refused(sample(name), :pair_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
+    end
+    start = ->(fn) { model("pairs").fetch(:span, prog: :pairs, fn: fn).lo }
+    { pairs_b_in_last_slot: [8, 10, :slot_out_of_frame], pairs_fit_in_last_slot: [28, 2, :slot_out_of_frame],
+      pairs_shl64_64: [2, 21, :immediate_out_of_range],
+      pairs_fitu64_64: [6, 40, :immediate_out_of_range] }.each do |name, (fn, at, reason)|
+      pc = start.(fn) + at
+      assert_refused(sample(name), :pairs, [[fn, 1, pc, reason]], [fn, pc, reason])
+    end
+  end
+
+  # Seeded failures. A span taken as the slots a step writes: the comparison
+  # whose A is the last slot is admitted, and its run reads past the frame
+  # (no outcome for the step). A sum that drops the carry from
+  # the low words: 0xFFFFFFFF + 1 gives 0. A checked product that tests its
+  # middle digit and not its top: MAX64 squared commits with 1.
+  def test_pair_variants
+    rules = patched("operand(name: r, reads: rd, writes: wr), n = max(rd, wr), n > 0," =>
+                    "operand(name: r, writes: wr), n = wr, n > 0,")
+    database, = IsaSamples.sample(:pair_frame_compare_255, rules:)
+    assert_equal [%i[missing outcome], %i[missing slot]], kinds(database)
+    rules = patched("high: sa + sb + (al + bl) / m, low: (al + bl) mod m, checked: 0) if" =>
+                    "high: sa + sb, low: (al + bl) mod m, checked: 0) if")
+    assert_equal [0, 0], last_slots(db("pairs", rules:).check!, :pair_carry)[10, 2]
+    rules = patched("high: max(min(k, 1), -2) * m + e, low: l, checked: 1) if" => "high: 0 * k * m + e, low: l, checked: 1) if")
+    m = db("pairs", rules:).check!
+    assert_equal [:halted, [1, 0]], [ending(m, :mulo64_max)[2], last_slots(m, :mulo64_max)[0, 2]]
   end
 
   # The prefixed ADD names slot 36 and the frame ends at 35.

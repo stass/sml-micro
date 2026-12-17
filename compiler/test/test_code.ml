@@ -96,7 +96,18 @@ let wide_programs () =
        SHL r2,31\nDIV r3,r4\nSARV r5,r6\nFITS r7,0\nHALT r0\n"
     ~units:
       [ 0x0100; 0x0080; 0xC208; 0x1C01; 0xC308; 0x0110; 0xFF80; 0xC610;
-        0xFFFF; 0xFF01; 0x1B2F; 0x1634; 0x1F56; 0xC470; 0x0700 ]
+        0xFFFF; 0xFF01; 0x1B2F; 0x1634; 0x1F56; 0xC470; 0x0700 ];
+  (* The second forms: pairs in both fields (one at 254 with a prefix), a
+     comparison, a shift by 63 with a prefix, a shift by a count in one
+     slot, a fit of a pair. *)
+  check_program
+    ~name:"64-bit integers"
+    ~text:
+      "ADD64 r0,r2\nMULO64 r254,r252\nLT64 r1,r0\nSHL64 r2,63\n\
+       SHLV64 r4,r5\nFITU64 r6,0\nHALT r0\n"
+    ~units:
+      [ 0xC702; 0xFFFF; 0xCCEC; 0xDA10; 0xFF03; 0xD32F; 0xD645; 0xDD60;
+        0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

@@ -77,6 +77,9 @@ operand(name: :write,     reads: 0, writes: 1, immediate: 0).  # a word written
 operand(name: :update,    reads: 1, writes: 1, immediate: 0).  # read, then written
 operand(name: :view,      reads: 3, writes: 0, immediate: 0).  # a view (GET8's B)
 operand(name: :immediate, reads: 0, writes: 0, immediate: 1).  # a number in the field
+operand(name: :read_pair,    reads: 2, writes: 0, immediate: 0).  # a 64-bit value read
+operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0).  # read, then written
+operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0).  # read; its first slot written
 
 relation trailing(name: symbol, unit: 0..1) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -177,6 +180,35 @@ opcode(number: 0xC3, mnemonic: "ZEXT",  trailing: :none, a: :update, b: :immedia
 opcode(number: 0xC4, mnemonic: "FITS",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC5, mnemonic: "FITU",  trailing: :none, a: :read, b: :immediate, low: 0, high: 31, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xC6, mnemonic: "LIH",   trailing: :k, a: :update, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# The second forms (9 "Integers"), on 64-bit values in two slots, low word
+# first: a 64-bit operand is a pair, the count of a shift by a slot is one
+# slot and a comparison writes its result in the first slot of A. The
+# prices of the multiplications and divisions, which a 32-bit core computes
+# with routines, are provisional as the others are (tracker
+# int64_step_fits_maxstep).
+opcode(number: 0xC7, mnemonic: "ADD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC8, mnemonic: "SUB64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xC9, mnemonic: "MUL64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCA, mnemonic: "ADDO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCB, mnemonic: "SUBO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCC, mnemonic: "MULO64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCD, mnemonic: "QUOT64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCE, mnemonic: "REM64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xCF, mnemonic: "DIV64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD0, mnemonic: "MOD64",  trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD1, mnemonic: "DIVU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD2, mnemonic: "REMU64", trailing: :none, a: :update_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD3, mnemonic: "SHL64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD4, mnemonic: "SHR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD5, mnemonic: "SAR64",  trailing: :none, a: :update_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD6, mnemonic: "SHLV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD7, mnemonic: "SHRV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD8, mnemonic: "SARV64", trailing: :none, a: :update_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xD9, mnemonic: "EQ64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xDA, mnemonic: "LT64",   trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xDB, mnemonic: "LTU64",  trailing: :none, a: :compare_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xDC, mnemonic: "FITS64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xDD, mnemonic: "FITU64", trailing: :none, a: :read_pair, b: :immediate, low: 0, high: 63, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
@@ -185,11 +217,13 @@ forbid immediate_in_a if opcode(number: n, a: r), operand(name: r, immediate: 1)
 forbid b_written if opcode(number: n, b: r), operand(name: r, writes: w), w > 0.
 
 # 9 "Integers": an immediate is a shift count or a width in bits, below the
-# width of a word, so no step shifts a word by its width (which C leaves
-# undefined).
+# width of the value in A, a word or a pair (A's span in slots), so no step
+# shifts a value by its width (which C leaves undefined). A row whose A
+# names no slot keeps the bound of a word.
 forbid immediate_reaches_width if
-  opcode(number: n, b: r, high: hi), operand(name: r, immediate: 1),
-  constant(name: :slot_bits, value: w), hi >= w.
+  opcode(number: n, a: ra, b: r, high: hi), operand(name: r, immediate: 1),
+  operand(name: ra, reads: x, writes: y),
+  constant(name: :slot_bits, value: w), hi >= w * max(max(x, y), 1).
 
 # 11: a step costs between 1 and MAXSTEP fuel.
 forbid cost_above_maxstep if
@@ -672,9 +706,15 @@ fault_of(proc: x, spent: sp, fault: :bounds) if
 outcome(proc: x, spent: sp, effect: :fault) if
   fault_of(proc: x, spent: sp).
 # 9 "Writes and commits": a step of an opcode that cannot fault commits;
-# an opcode that can states its own condition below.
+# an opcode that can states its own condition. An opcode whose A writes
+# commits exactly when its step has a value to write (GET8, the integer
+# operations that fault, ex_write below); ENTER, LEAVE and the fits, which
+# write no slot, state theirs here and under "Integers".
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: name), opcode(mnemonic: name, faults: 0).
+outcome(proc: x, spent: sp, effect: :commit) if
+  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: name),
+  opcode(mnemonic: name, faults: 1, a: r), operand(name: r, writes: w), w > 0.
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: "ENTER"),
   region(proc: x, spent: sp, depth: d),
@@ -682,8 +722,6 @@ outcome(proc: x, spent: sp, effect: :commit) if
 outcome(proc: x, spent: sp, effect: :commit) if
   ex(proc: x, spent: sp, mnemonic: "LEAVE"),
   region(proc: x, spent: sp, depth: d), d > 0.
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "GET8").
 
 # The next PC of a committed step that leaves the process ready.
 ex_next(proc: x, spent: sp, pc: pc + n) if
@@ -801,12 +839,12 @@ word_bits(bits: w, modulus: shl(1, w), half: shl(1, w - 1)) if
   constant(name: :slot_bits, value: w).
 
 relation read_slot(proc: process, spent: integer, slot: integer).
-read_slot(proc: x, spent: sp, slot: a) if
+read_slot(proc: x, spent: sp, slot: a + i) if
   ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: r),
-  operand(name: r, reads: n), n > 0.
-read_slot(proc: x, spent: sp, slot: b) if
+  operand(name: r, reads: n), slot_index(i: i), i < n.
+read_slot(proc: x, spent: sp, slot: b + i) if
   ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, b: r),
-  operand(name: r, reads: n), n > 0.
+  operand(name: r, reads: n), slot_index(i: i), i < n.
 relation signed(proc: process, spent: integer, slot: integer, value: integer).
 signed(proc: x, spent: sp, slot: i, value: v) if
   read_slot(proc: x, spent: sp, slot: i), slot(proc: x, spent: sp, slot: i, value: v),
@@ -891,25 +929,6 @@ fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
   word_operands(proc: x, spent: sp, mnemonic: "DIVU", b_word: 0).
 fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
   word_operands(proc: x, spent: sp, mnemonic: "REMU", b_word: 0).
-# Each of these commits exactly when it has a result to write.
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "ADDO").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "SUBO").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "MULO").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "QUOT").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "REM").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "DIV").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "MOD").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "DIVU").
-outcome(proc: x, spent: sp, effect: :commit) if
-  ex_write(proc: x, spent: sp), ex(proc: x, spent: sp, mnemonic: "REMU").
 
 # Bitwise exclusive or; signed and unsigned less-than, 1 if it holds and
 # otherwise 0.
@@ -988,6 +1007,200 @@ fault_of(proc: x, spent: sp, fault: :overflow) if
 ex_write(proc: x, spent: sp, slot: a, value: shl(k, n) + band(u, shl(1, n) - 1)) if
   ex(proc: x, spent: sp, mnemonic: "LIH", a: a, imm: k),
   slot(proc: x, spent: sp, slot: a, value: u), unit_bits(bits: n).
+
+# 64-bit values (9 "Integers"): a pair of slots, low word first. Strata
+# holds an integer of magnitude below 2^64, so a 64-bit value read unsigned
+# (value, below 2^64) or signed (signed, -2^63 to 2^63 - 1) fits, but a sum
+# of two of them, 2^64 itself and a product do not. So no rule computes a
+# value of 2^64 or more: each result is stated as a low word and a high
+# digit (pair_result), the result being high * 2^32 + low with low a word,
+# and high taken modulo 2^32 for a modular result (checked: 0) or tested
+# against the signed range of a word for an exact one (checked: 1), which
+# is the test of the result against the signed range of 64 bits. A sum
+# carries from the low words into the high digit; a product is taken in
+# digits of 2^32 (product below); a quotient, a remainder and a shift give
+# a value below 2^64 in magnitude, split by pair_value.
+relation pair_bits(bits: integer, max: integer).
+pair_bits(bits: 2 * w, max: (m - 1) * m + (m - 1)) if word_bits(bits: w, modulus: m).
+
+# The pair at a slot that a step reads as one: its words low and high, the
+# high word read signed (top), and the value read unsigned and signed.
+relation pair_read(proc: process, spent: integer, slot: integer).
+pair_read(proc: x, spent: sp, slot: a) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a), opcode(mnemonic: name, a: r),
+  operand(name: r, reads: 2).
+pair_read(proc: x, spent: sp, slot: b) if
+  ex(proc: x, spent: sp, mnemonic: name, b: b), opcode(mnemonic: name, b: r),
+  operand(name: r, reads: 2).
+relation pair(proc: process, spent: integer, slot: integer, low: integer, high: integer,
+              top: integer, value: integer, signed: integer).
+pair(proc: x, spent: sp, slot: i, low: l, high: h, top: t, value: h * m + l, signed: t * m + l) if
+  pair_read(proc: x, spent: sp, slot: i), slot(proc: x, spent: sp, slot: i, value: l),
+  j = i + 1, slot(proc: x, spent: sp, slot: j, value: h),
+  signed(proc: x, spent: sp, slot: j, value: t), word_bits(modulus: m).
+
+# A step whose A and B are both pairs: low words (al, bl), signed high words
+# (sa, sb), values unsigned (u, y) and signed (s, t).
+relation pair_operands(proc: process, spent: integer, mnemonic: opcode, a: integer,
+                       a_low: integer, b_low: integer, a_top: integer, b_top: integer,
+                       a_value: integer, b_value: integer, a_signed: integer, b_signed: integer).
+pair_operands(proc: x, spent: sp, mnemonic: name, a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb,
+              a_value: u, b_value: y, a_signed: s, b_signed: t) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b), opcode(mnemonic: name, b: :read_pair),
+  pair(proc: x, spent: sp, slot: a, low: al, top: sa, value: u, signed: s),
+  pair(proc: x, spent: sp, slot: b, low: bl, top: sb, value: y, signed: t).
+
+relation pair_result(proc: process, spent: integer, a: integer, high: integer, low: integer,
+                     checked: 0..1).
+# A value v of magnitude below 2^64, and at least -2^63, as its low word
+# and high digit.
+relation pair_value(proc: process, spent: integer, a: integer, value: integer, checked: 0..1).
+pair_result(proc: x, spent: sp, a: a, high: (v - l) / m, low: l, checked: c) if
+  pair_value(proc: x, spent: sp, a: a, value: v, checked: c), word_bits(modulus: m),
+  l = (v mod m + m) mod m.
+
+ex_write(proc: x, spent: sp, slot: a, value: l) if
+  pair_result(proc: x, spent: sp, a: a, low: l, checked: 0).
+ex_write(proc: x, spent: sp, slot: a + 1, value: (h mod m + m) mod m) if
+  pair_result(proc: x, spent: sp, a: a, high: h, checked: 0), word_bits(modulus: m).
+ex_write(proc: x, spent: sp, slot: a, value: l) if
+  pair_result(proc: x, spent: sp, a: a, high: h, low: l, checked: 1), word_bits(half: g),
+  h >= -g, h < g.
+ex_write(proc: x, spent: sp, slot: a + 1, value: (h + m) mod m) if
+  pair_result(proc: x, spent: sp, a: a, high: h, checked: 1), word_bits(modulus: m, half: g),
+  h >= -g, h < g.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  pair_result(proc: x, spent: sp, high: h, checked: 1), word_bits(half: g), h < -g.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  pair_result(proc: x, spent: sp, high: h, checked: 1), word_bits(half: g), h >= g.
+
+# Sums and differences: the low words carry (or borrow) into the sum of the
+# high words. The high words read signed give the exact result's high
+# digit, and modulo 2^32 the modular one.
+pair_result(proc: x, spent: sp, a: a, high: sa + sb + (al + bl) / m, low: (al + bl) mod m, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "ADD64", a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb),
+  word_bits(modulus: m).
+pair_result(proc: x, spent: sp, a: a, high: sa + sb + (al + bl) / m, low: (al + bl) mod m, checked: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "ADDO64", a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb),
+  word_bits(modulus: m).
+pair_result(proc: x, spent: sp, a: a, high: sa - sb + (d - l) / m, low: l, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "SUB64", a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb),
+  word_bits(modulus: m), d = al - bl, l = (d + m) mod m.
+pair_result(proc: x, spent: sp, a: a, high: sa - sb + (d - l) / m, low: l, checked: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "SUBO64", a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb),
+  word_bits(modulus: m), d = al - bl, l = (d + m) mod m.
+
+# Products in digits of 2^32: with s = sa * 2^32 + al and t = sb * 2^32 + bl,
+# s * t = sa * sb * 2^64 + (sa * bl + al * sb) * 2^32 + al * bl. The low
+# word is that of al * bl; the middle digit adds its carry to the cross
+# terms (below 2^64 in magnitude) and keeps their low word (middle), and the
+# upper digit is sa * sb plus their carry. The product is upper * 2^64 +
+# middle * 2^32 + low: modulo 2^64 its high word is middle. It lies in the
+# signed range of 64 bits exactly when upper * 2^32 + middle does in that of
+# 32 bits, which needs upper to be 0 or -1; an upper clamped to -2 to 1 keeps
+# that answer and keeps the high digit far below 2^64.
+relation product(proc: process, spent: integer, mnemonic: opcode, a: integer,
+                 low: integer, middle: integer, upper: integer).
+product(proc: x, spent: sp, mnemonic: name, a: a, low: c mod m, middle: e, upper: sa * sb + (d - e) / m) if
+  pair_operands(proc: x, spent: sp, mnemonic: name, a: a, a_low: al, b_low: bl, a_top: sa, b_top: sb),
+  multiplies(mnemonic: name),
+  word_bits(modulus: m), c = al * bl, d = sa * bl + al * sb + c / m, e = (d mod m + m) mod m.
+relation multiplies(mnemonic: opcode).
+multiplies(mnemonic: "MUL64"). multiplies(mnemonic: "MULO64").
+pair_result(proc: x, spent: sp, a: a, high: e, low: l, checked: 0) if
+  product(proc: x, spent: sp, mnemonic: "MUL64", a: a, low: l, middle: e).
+pair_result(proc: x, spent: sp, a: a, high: max(min(k, 1), -2) * m + e, low: l, checked: 1) if
+  product(proc: x, spent: sp, mnemonic: "MULO64", a: a, low: l, middle: e, upper: k),
+  word_bits(modulus: m).
+
+# Divisions, as on words: quot and div exact and checked (the minimum by -1
+# is 2^63, whose high digit is 2^31: Overflow), rem, mod, DIVU64 and
+# REMU64 below the divisor in magnitude. A remainder r has the sign of the
+# divisor t when r times the sign of t (g, 1 or -1) is not negative.
+pair_value(proc: x, spent: sp, a: a, value: s / t, checked: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "QUOT64", a: a, a_signed: s, b_signed: t), t != 0.
+pair_value(proc: x, spent: sp, a: a, value: s mod t, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "REM64", a: a, a_signed: s, b_signed: t), t != 0.
+pair_value(proc: x, spent: sp, a: a, value: s / t, checked: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "DIV64", a: a, a_signed: s, b_signed: t), t != 0,
+  g = t / max(t, 0 - t), (s mod t) * g >= 0.
+pair_value(proc: x, spent: sp, a: a, value: s / t - 1, checked: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "DIV64", a: a, a_signed: s, b_signed: t), t != 0,
+  g = t / max(t, 0 - t), (s mod t) * g < 0.
+pair_value(proc: x, spent: sp, a: a, value: s mod t, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "MOD64", a: a, a_signed: s, b_signed: t), t != 0,
+  g = t / max(t, 0 - t), (s mod t) * g >= 0.
+pair_value(proc: x, spent: sp, a: a, value: s mod t + t, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "MOD64", a: a, a_signed: s, b_signed: t), t != 0,
+  g = t / max(t, 0 - t), (s mod t) * g < 0.
+pair_value(proc: x, spent: sp, a: a, value: u / y, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "DIVU64", a: a, a_value: u, b_value: y), y != 0.
+pair_value(proc: x, spent: sp, a: a, value: u mod y, checked: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "REMU64", a: a, a_value: u, b_value: y), y != 0.
+# A zero divisor, both words 0, is DivideByZero whatever the dividend.
+relation divides(mnemonic: opcode).
+divides(mnemonic: "QUOT64"). divides(mnemonic: "REM64"). divides(mnemonic: "DIV64").
+divides(mnemonic: "MOD64"). divides(mnemonic: "DIVU64"). divides(mnemonic: "REMU64").
+fault_of(proc: x, spent: sp, fault: :divide_by_zero) if
+  pair_operands(proc: x, spent: sp, mnemonic: name, b_value: 0), divides(mnemonic: name).
+
+# Shifts of a pair by n: the immediate B, below 64, or the u32 word B, of
+# which a count at or above 64 shifts as 64 does (0) and, for an
+# arithmetic shift, as 63 does (copies of the sign bit). A left shift keeps
+# the bits that stay below bit 64 (max shifted right by n is their mask),
+# so no value reaches 2^64; an arithmetic right shift is the signed value
+# divided by 2^n, rounded toward negative infinity.
+relation pair_shift(proc: process, spent: integer, mnemonic: opcode, a: integer,
+                    value: integer, signed: integer, count: integer).
+pair_shift(proc: x, spent: sp, mnemonic: name, a: a, value: u, signed: s, count: n) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: n),
+  opcode(mnemonic: name, a: :update_pair, b: :immediate),
+  pair(proc: x, spent: sp, slot: a, value: u, signed: s).
+pair_shift(proc: x, spent: sp, mnemonic: name, a: a, value: u, signed: s, count: n) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b),
+  opcode(mnemonic: name, a: :update_pair, b: :read),
+  pair(proc: x, spent: sp, slot: a, value: u, signed: s), slot(proc: x, spent: sp, slot: b, value: n).
+relation shifts_left(mnemonic: opcode).
+shifts_left(mnemonic: "SHL64"). shifts_left(mnemonic: "SHLV64").
+relation shifts_right(mnemonic: opcode).
+shifts_right(mnemonic: "SHR64"). shifts_right(mnemonic: "SHRV64").
+relation shifts_arithmetic(mnemonic: opcode).
+shifts_arithmetic(mnemonic: "SAR64"). shifts_arithmetic(mnemonic: "SARV64").
+pair_value(proc: x, spent: sp, a: a, value: shl(band(u, shr(z, k)), k), checked: 0) if
+  pair_shift(proc: x, spent: sp, mnemonic: name, a: a, value: u, count: n), shifts_left(mnemonic: name),
+  pair_bits(bits: w, max: z), k = min(n, w).
+pair_value(proc: x, spent: sp, a: a, value: shr(u, min(n, w)), checked: 0) if
+  pair_shift(proc: x, spent: sp, mnemonic: name, a: a, value: u, count: n), shifts_right(mnemonic: name),
+  pair_bits(bits: w).
+pair_value(proc: x, spent: sp, a: a, value: s / d, checked: 0) if
+  pair_shift(proc: x, spent: sp, mnemonic: name, a: a, signed: s, count: n), shifts_arithmetic(mnemonic: name),
+  pair_bits(bits: w), d = shl(1, min(n, w - 1)), s mod d >= 0.
+pair_value(proc: x, spent: sp, a: a, value: s / d - 1, checked: 0) if
+  pair_shift(proc: x, spent: sp, mnemonic: name, a: a, signed: s, count: n), shifts_arithmetic(mnemonic: name),
+  pair_bits(bits: w), d = shl(1, min(n, w - 1)), s mod d < 0.
+
+# Comparisons of two pairs: 1 in the first slot of A if it holds, otherwise
+# 0; A's second slot stays.
+ex_write(proc: x, spent: sp, slot: a, value: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "EQ64", a: a, a_value: u, b_value: y), u = y.
+ex_write(proc: x, spent: sp, slot: a, value: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "EQ64", a: a, a_value: u, b_value: y), u != y.
+ex_write(proc: x, spent: sp, slot: a, value: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "LT64", a: a, a_signed: s, b_signed: t), s < t.
+ex_write(proc: x, spent: sp, slot: a, value: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "LT64", a: a, a_signed: s, b_signed: t), s >= t.
+ex_write(proc: x, spent: sp, slot: a, value: 1) if
+  pair_operands(proc: x, spent: sp, mnemonic: "LTU64", a: a, a_value: u, b_value: y), u < y.
+ex_write(proc: x, spent: sp, slot: a, value: 0) if
+  pair_operands(proc: x, spent: sp, mnemonic: "LTU64", a: a, a_value: u, b_value: y), u >= y.
+
+# FITS64 and FITU64 to n bits: FITS and FITU on the pair's value.
+fit(proc: x, spent: sp, mnemonic: "FITS64", value: s, lo: 0 - c, hi: max(c - 1, 0)) if
+  ex(proc: x, spent: sp, mnemonic: "FITS64", a: a, b: n),
+  pair(proc: x, spent: sp, slot: a, signed: s), c = shl(1, n) / 2.
+fit(proc: x, spent: sp, mnemonic: "FITU64", value: u, lo: 0, hi: shl(1, n) - 1) if
+  ex(proc: x, spent: sp, mnemonic: "FITU64", a: a, b: n),
+  pair(proc: x, spent: sp, slot: a, value: u).
 
 slot(proc: x, spent: sp + k, slot: i, value: w) if
   ex(proc: x, spent: sp, cost: k),

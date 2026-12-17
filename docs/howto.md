@@ -520,12 +520,17 @@ M0 in progress (repo + skeletons). Today:
   opcode; new instruction = row + meaning, no admission case; admission by
   function w/ refusals as rows, run of a process derived once, calls under
   finite schedules; G1; integers: `signed` reads a slot signed, results
-  via `wraps` (mod 2^32) or `checked` (signed range, else Overflow); a
+  via `wraps` (mod 2^32) or `checked` (signed range, else Overflow); 64-bit
+  forms on pairs: Strata ints stop below 2^64, so results are `pair_result`
+  (low word + high digit; products by digits of 2^32 in `product`), never
+  a value >= 2^64; 0/1/-1/min/max vectors: table `spec/isa/integer_vectors.rb`
+  (reference results from section 4), cases `edges`, `pair_edges`; a
   family's ranges in `family_range`; vector cases = one process per
-  function, a faulting function still ends in HALT (`runs_off_end`); a
+  function, a faulting function still ends in HALT (`runs_off_end`); run
+  of a process stops at fuel 64 (`bound`): a vector function fits in it; a
   program case joins `samples.rb` `PROGRAM_CASES` -> runtime admission +
   process vectors + fuzz seeds (fuzz input's function table cap
-  `SMLM_FUZZ_MAX_TABLE` = 16 functions)),
+  `SMLM_FUZZ_MAX_TABLE` = 63 functions)),
   `image` (container), `layout` (datatype representation), `locality`
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
   `ownership` (requests, transfers, loans; state exploration), `sched`

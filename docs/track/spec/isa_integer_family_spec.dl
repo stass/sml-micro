@@ -15,14 +15,18 @@ item(id: :isa_integer_family_spec, title: "spec/isa gains the operand model and 
     and test_code.ml's integers program), and the decoders' and fuzz seeds' checks through the
     generated vectors. The prices (1, and 2 for the six divisions) are provisional until a
     board measurement sets them (cost_profile_in_specs).
-    Remaining for M4.1b: the twenty-three 64-bit forms on pairs and the roles of two slots,
-    landing as M4.1a's did; a 64-bit operand in the last slot, a pair at 255 in a frame of 256
-    slots, a 64-bit comparison whose A is the last slot; overlapping pairs (A = B, B = A + 1,
-    A = B + 1) read before written; the integer vectors on the 32-bit host and on QEMU; the
-    rest of design 9 test row 0, 1, -1, minimum and maximum for each 32-bit operation, which
-    M4.1a covers only at the edges each operation turns on (division by 1 and of the
-    maximum, DIV and MOD of the minimum by other divisors, SHL by 1 and 30, SHR by 0, ADDO
-    and MULO with 0 are missing).
+    M4.1b is in spec/isa and the runtime: the twenty-three second forms in C7-DD (ADD64 to
+    FITU64), the roles read_pair, update_pair and compare_pair, their run on pairs (low word
+    and high digit, spec/isa/README finding 22), steps, the vectors on 0, 1, -1, minimum and
+    maximum at both widths (integer_vectors.rb, cases edges and pair_edges), carries,
+    crossings, overlaps, faults and pairs at 254 and 255 (cases pairs and pair_frame), and the
+    byte fixture in test_code.ml. Prices: 1, 2 for MUL64 and MULO64, 4 for the six 64-bit
+    divisions, provisional as the others (int64_step_fits_maxstep).
+    Remaining: the integer vectors on the 32-bit host (the Linux gate's 32-bit build) and on
+    QEMU, which has no make target on the Mac yet, with a check that the 32-bit links name no
+    run-time routine that libgcc lacks (interp.c for the M55 at -O2 calls only
+    __aeabi_ldivmod and __aeabi_uldivmod; MULO64 is inline); the narrow-type, conversion and constant
+    rows of design 9's tests, which need the compiler (M4 lowering).
     Counted operands and the table-plus-count price land with the call family
     (isa_call_family_spec).
     Open from the operand model's review: the range columns are unchecked for rows without an
