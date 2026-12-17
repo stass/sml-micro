@@ -31,7 +31,11 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
     despite -fno-math-errno: such a build needs the runtime's own real square root. The
     conversions into a float (M4.12b) call no helper on the hard-float M55 build, those from
     64-bit integers being the runtime's integer routine; with +nofp.dp, F2D calls
-    __aeabi_f2d, D2F __aeabi_d2f and I2D __aeabi_i2d. External review of the floating-point
+    __aeabi_f2d, D2F __aeabi_d2f and I2D __aeabi_i2d. The conversions to integers (M4.12c)
+    call no helper on the hard-float M55 build, those to an i64 being the runtime's integer
+    routine; with +nofp.dp the f32 ones stay on the FPU and D2IM, D2IP, D2IZ and D2IN call
+    __aeabi_dcmpge, __aeabi_dcmpgt, __aeabi_dcmple, __aeabi_dcmplt, __aeabi_d2iz and, but for
+    D2IZ, __aeabi_i2d, D2IN also __aeabi_dsub. External review of the floating-point
     design, finding H2 (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     Settled for bare metal by M4.12 and M2.6's first Arm build, for Zephyr's final link (GCC
     12.2's libgcc) by Z1.1; a core without the FPU is qualified when a supported build has one. For the Zephyr port the runtime library is linked by Zephyr's GCC 12.2 from

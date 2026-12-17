@@ -34,8 +34,10 @@ item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point famil
     7ff8000000000000), the frame samples, and the vectors. The conversions
     into a float (90-97, M4.12b) have their rows with mixed spans (conversion_words), results
     computed by one rounding rule, and frame samples; Float_arithmetic.canonical_nan reads the
-    generated table. Still to add: the conversions to integers with their Overflow (M4.12c),
-    rounding to an integral value (M4.12d), and the overlap cases for conversions that change
+    generated table. The conversions to integers (98-A7, M4.12c) have their rows
+    (integer_conversion, typed by float_format, integer_type and rounding), results and
+    Overflow computed in the rules, and frame samples. Still to add: rounding to an integral
+    value (M4.12d), and the overlap cases for conversions that change
     width (F2D r1,r0 writes the slot after the one it reads; D2F r0,r1 reads the pair it
     writes into), which the C steps (B read into a local) and the run hold by construction. Also missing, found in the review of M4.12a: a case pinning that a pair step reads
     before it writes when A and B overlap in part (FADD64 r1,r0; FSQRT64 r1,r0; FLT64 r1,r0),
@@ -43,6 +45,6 @@ item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point famil
     construction but no case shows. Found in the review of M4.12b: float_conversion's from
     column is an open symbol (a misspelled source is caught only because it gets no
     conversion_words, so float_row_unlike_its_operation fires); a closed relation of the
-    sources (the float formats and integer_source) should type it.
+    sources (the float formats and integer_type) should type it.
     """).
 }

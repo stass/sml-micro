@@ -1592,6 +1592,336 @@ meaning_ul2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
+ * Conversions to an integer.  A NaN, an infinity or a value whose rounding
+ * lies outside the integer type is Overflow, and A is not written.  The
+ * range is tested before any C conversion, since C leaves the conversion of
+ * a float outside the range undefined, and a NaN fails every range test,
+ * as every comparison with it is false.  To an i32 the step truncates with
+ * C's conversion, inside the range, and then steps the truncated t by one
+ * where the rounding asks it: the fraction x - t is exact in x's format (t
+ * is x itself once x has no fraction), so no rounding mode enters.  To an
+ * i64 the result is the runtime's own integer routine, i64_of_float, never
+ * a C conversion, for the reasons the conversions from a 64-bit integer
+ * give above.
+ */
+typedef enum smlm_rounding {
+	SMLM_ROUND_FLOOR = 1,
+	SMLM_ROUND_CEILING,
+	SMLM_ROUND_TRUNCATE,
+	SMLM_ROUND_NEAREST,
+} smlm_rounding_t;
+
+/*
+ * x rounded, from t, x truncated toward zero, and the fraction x - t
+ * (below 1 in magnitude) as its sign (-1, 0 or 1) and the comparison of its
+ * magnitude with one half (-1 below, 0 at, 1 above).  Floor steps a
+ * negative fraction down and ceiling a positive one up; to nearest steps
+ * past one half, and at one half when t is odd, so a tie goes to the even
+ * neighbor.  The caller's range test keeps the result inside i32.
+ */
+[[gnu::always_inline]] static inline int32_t
+rounded_i32(smlm_rounding_t rounding, int32_t t, int sign, int against_half)
+{
+	switch (rounding) {
+	case SMLM_ROUND_FLOOR:
+		return (sign < 0 ? t - 1 : t);
+	case SMLM_ROUND_CEILING:
+		return (sign > 0 ? t + 1 : t);
+	case SMLM_ROUND_TRUNCATE:
+		return (t);
+	case SMLM_ROUND_NEAREST:
+		break;
+	}
+	if (against_half > 0 || (against_half == 0 && (t & 1) != 0))
+		return (t + sign);
+	return (t);
+}
+
+/*
+ * The magnitude of a fraction compared with one half: -1 below, 0 at, 1
+ * above.  The comparisons are exact in the fraction's own format.
+ */
+[[gnu::always_inline]] static inline int
+f32_against_half(float fraction)
+{
+	return ((fraction > 0.5f || fraction < -0.5f) -
+	    (fraction < 0.5f && fraction > -0.5f));
+}
+
+[[gnu::always_inline]] static inline int
+f64_against_half(double fraction)
+{
+	return ((fraction > 0.5 || fraction < -0.5) -
+	    (fraction < 0.5 && fraction > -0.5));
+}
+
+/*
+ * An f32 to an i32.  An f32 of magnitude 2^23 or more has no fraction, and
+ * no f32 lies between 2^31 - 128 and 2^31 or between -2^31 - 256 and -2^31,
+ * so under every rounding the result fits exactly when -2^31 <= x < 2^31.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+i32_of_f32(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	float x, fraction;
+	int32_t t;
+
+	x = f32_at(r->slots, o->b);
+	if (!(x >= -0x1p31f && x < 0x1p31f))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	t = (int32_t)x;
+	fraction = x - (float)t;
+	r->slots[o->a] = (uint32_t)rounded_i32(rounding, t,
+	    (fraction > 0.0f) - (fraction < 0.0f), f32_against_half(fraction));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * Whether the real x rounds to a value inside i32: x itself bounded by the
+ * reals that round to the range's ends, each exact in binary64.
+ */
+[[gnu::always_inline]] static inline bool
+f64_fits_i32(double x, smlm_rounding_t rounding)
+{
+	switch (rounding) {
+	case SMLM_ROUND_FLOOR:
+		return (x >= -0x1p31 && x < 0x1p31);
+	case SMLM_ROUND_CEILING:
+		return (x > -0x1p31 - 1.0 && x <= 0x1p31 - 1.0);
+	case SMLM_ROUND_TRUNCATE:
+		return (x > -0x1p31 - 1.0 && x < 0x1p31);
+	case SMLM_ROUND_NEAREST:
+		break;
+	}
+	return (x >= -0x1p31 - 0.5 && x < 0x1p31 - 0.5);
+}
+
+/* A real to an i32: every range keeps x's truncation inside i32. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+i32_of_f64(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	double x, fraction;
+	int32_t t;
+
+	x = f64_at(r->slots, o->b);
+	if (!f64_fits_i32(x, rounding))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	t = (int32_t)x;
+	fraction = x - (double)t;
+	r->slots[o->a] = (uint32_t)rounded_i32(rounding, t,
+	    (fraction > 0.0) - (fraction < 0.0), f64_against_half(fraction));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * Whether rounding takes a number of sign negative past its truncated
+ * magnitude t, given the dropped fraction rest and the weight half of one
+ * half in the same units: floor for a negative number with a fraction,
+ * ceiling for a positive one; to nearest past one half, and at one half
+ * when odd says t is odd.
+ */
+[[gnu::always_inline]] static inline bool
+magnitude_up(smlm_rounding_t rounding, bool negative, uint64_t rest,
+    uint64_t half, bool odd)
+{
+	switch (rounding) {
+	case SMLM_ROUND_FLOOR:
+		return (negative && rest != 0);
+	case SMLM_ROUND_CEILING:
+		return (!negative && rest != 0);
+	case SMLM_ROUND_TRUNCATE:
+		return (false);
+	case SMLM_ROUND_NEAREST:
+		break;
+	}
+	return (rest > half || (rest == half && odd));
+}
+
+/*
+ * The float of pattern bits, in the binary format whose significand has p
+ * bits (implicit bit included), whose exponent bias is bias and whose
+ * pattern has width bits, rounded to an integer: true with the i64's
+ * pattern in *out when it fits i64, false for a NaN, an infinity or a value
+ * outside i64.  The number is m * 2^e, m the significand as an integer;
+ * with e >= 0 it has no fraction, and its magnitude is 2^64 or more, outside
+ * i64, once e + p passes 64.  With e < 0 the fraction is the low -e bits of
+ * m; past 63 bits every m (below 2^p) is all fraction and below one half,
+ * as it is at 63, so the shift stops there: a shift by 64 or more is
+ * undefined in C, and p < 63 keeps m below one half of 2^63.  The magnitude
+ * t then steps up
+ * by one where the rounding asks it, and must not pass 2^63 - 1, or 2^63
+ * for a negative number.
+ */
+static_assert(FLT_MANT_DIG < 63 && DBL_MANT_DIG < 63,
+    "i64_of_float: a fraction shifted out by 63 bits is below one half");
+
+[[gnu::always_inline]] static inline bool
+i64_of_float(uint64_t bits, unsigned p, unsigned bias, unsigned width,
+    smlm_rounding_t rounding, uint64_t *out)
+{
+	unsigned top, field, shift;
+	bool negative;
+	uint64_t m, t, rest, half;
+	int e;
+
+	top = (1u << (width - p)) - 1u;
+	negative = (bits >> (width - 1u)) != 0;
+	field = (unsigned)(bits >> (p - 1u)) & top;
+	m = bits & ((UINT64_C(1) << (p - 1u)) - 1u);
+	if (field == top)
+		return (false);
+	if (field == 0)
+		e = 1 - (int)bias - (int)(p - 1u);
+	else {
+		m |= UINT64_C(1) << (p - 1u);
+		e = (int)field - (int)bias - (int)(p - 1u);
+	}
+	if (e >= 0) {
+		if ((unsigned)e + p > 64u)
+			return (false);
+		t = m << e;
+		rest = 0;
+		half = 1;
+	} else {
+		shift = (unsigned)-e < 63u ? (unsigned)-e : 63u;
+		t = m >> shift;
+		rest = m & ((UINT64_C(1) << shift) - 1u);
+		half = UINT64_C(1) << (shift - 1u);
+	}
+	t += magnitude_up(rounding, negative, rest, half, (t & 1u) != 0);
+	if (t > (negative ? UINT64_C(1) << 63 : (uint64_t)INT64_MAX))
+		return (false);
+	*out = negative ? 0u - t : t;
+	return (true);
+}
+
+/* An f32 and a real to an i64, by i64_of_float. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+i64_of_f32(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	uint64_t v;
+
+	if (!i64_of_float(r->slots[o->b], FLT_MANT_DIG, FLT_MAX_EXP - 1, 32,
+	    rounding, &v))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, v);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+i64_of_f64(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	uint64_t v;
+
+	if (!i64_of_float(pair_at(r->slots, o->b), DBL_MANT_DIG,
+	    DBL_MAX_EXP - 1, 64, rounding, &v))
+		return (fault(r, SMLM_ISA_FAULT_OVERFLOW));
+	set_pair(r->slots, o->a, v);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * F2IM, F2IP, F2IZ, F2IN; D2I*; F2L*; D2L* A,B: A becomes the f32 or real B
+ * rounded to an i32 or an i64, toward minus infinity (M), toward plus
+ * infinity (P), toward zero (Z) or to nearest with ties to even (N).
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2im(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f32(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2ip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f32(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2iz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f32(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f32(r, o, SMLM_ROUND_NEAREST));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2im(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f64(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2ip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f64(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2iz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f64(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i32_of_f64(r, o, SMLM_ROUND_NEAREST));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2lm(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f32(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2lp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f32(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2lz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f32(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_f2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f32(r, o, SMLM_ROUND_NEAREST));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2lm(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f64(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2lp(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f64(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2lz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f64(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_d2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (i64_of_f64(r, o, SMLM_ROUND_NEAREST));
+}
+
+/*
  * Charges the price of the step of op whose operands are *o (smlm_price()),
  * and returns true if it fits the fuel left; otherwise returns false with
  * the price as the fuel needed and charges nothing.  A step of a paid run

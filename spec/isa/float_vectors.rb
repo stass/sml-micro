@@ -10,7 +10,10 @@
 # the first of two slots whose second keeps the high word of A. A binary
 # step's A is first a copy of its first operand; a step of one operand (a
 # square root, a conversion) reads B alone. Each operand takes the slots of
-# its role's span, so a conversion reads B at its source's width. The case
+# its role's span, so a conversion reads B at its source's width. A vector
+# that faults (a conversion to an integer whose result is "overflow") is
+# the last step of a function of its own, whose process ends in the fault
+# with A's slots as they started, zero. The case
 # also states the result of each arithmetic vector as a float_result fact,
 # by which spec/isa runs the step (isa.dl says why); a comparison or a
 # conversion is computed by the rules and gets none. The functions are
@@ -25,9 +28,11 @@ module FloatVectors
 
   # mnemonic, A's pattern (nil for a step of one operand), B's, the result;
   # the slots A and B span; whether the result is a 0 or 1 (compares) and
-  # whether spec/isa takes it from a float_result fact (stated).
+  # whether spec/isa takes it from a float_result fact (stated). A vector
+  # that faults has no result.
   Vector = Data.define(:mnemonic, :a, :b, :result, :a_words, :b_words, :compares, :stated) do
     def unary? = a.nil?
+    def faults? = result.nil?
   end
 
   # An operand a function loads: its pattern and the slots it takes (1 for
@@ -54,7 +59,8 @@ module FloatVectors
     File.readlines(FILE, chomp: true).reject { _1.strip.empty? || _1.start_with?("#") }.map do |line|
       name, a, b, result = line.split
       row = rows.fetch(name)
-      Vector.new(name, a == "-" ? nil : Integer(a, 16), Integer(b, 16), Integer(result, 16),
+      Vector.new(name, a == "-" ? nil : Integer(a, 16), Integer(b, 16),
+                 result == "overflow" ? nil : Integer(result, 16),
                  role.fetch(row.a), role.fetch(row.b), ops[name] == true, ops[name] == false)
     end
   end
@@ -71,6 +77,7 @@ module FloatVectors
     end
 
     def slot_of(operand) = operands.take_while { _1 != operand }.sum(&:words)
+    def faults? = vectors.last.faults?
     def first_result = operands.sum(&:words)
   end
 
@@ -79,7 +86,7 @@ module FloatVectors
   def functions(model)
     cost = model.rows(:opcode).to_h { [_1.mnemonic, _1.cost] }
     vectors(model).each_with_object([]) do |v, fs|
-      grown = add(fs.last, v) if fs.last
+      grown = add(fs.last, v) if fs.last && !fs.last.faults? && !v.faults?
       if grown && grown.fuel(cost) <= FUEL
         fs[-1] = grown
       else
@@ -99,6 +106,7 @@ module FloatVectors
   def slots(f)
     loaded = f.operands.flat_map { words(_1.pattern, _1.words) }
     loaded + f.vectors.flat_map do |v|
+      next words(0, v.a_words) if v.faults?
       next words(v.result, v.a_words) unless v.compares && v.a_words == 2
 
       [v.result, words(v.a, 2)[1]]

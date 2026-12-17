@@ -1,0 +1,15 @@
+item(id: :float_integer_rounding_by_construction, title: "The C conversions to an integer state each rounding's range and decision once", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    In runtime/src/steps.h the steps 98-A7 (F2I*, D2I*, F2L*, D2L*) hold two hand-derived
+    parts that could follow from one rule. The range of D2I* is a pair of bounds per rounding
+    (f64_fits_i32, with a spacing argument for why each bound is exact); instead, test once that
+    x lies in (-2^31 - 1, 2^31), form the rounded value t + step as an int64_t, and range-test it
+    against the i32 bounds, as spec/isa's integer_rounded does. The rounding decision is written
+    twice, in rounded_i32 (from a sign and a comparison with one half) and in magnitude_up (from
+    the dropped bits and the weight of one half); one decision both callers reach would leave one
+    place to read the four roundings. Behavior unchanged; settled by the float vectors and the
+    instruction counts of the new steps (M55 and x86-64) before and after. Found in the review of
+    M4.12c.
+    """).
+}

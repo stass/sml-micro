@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, 0x70, *0x80..0x97, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, 0x70, *0x80..0xA7, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -125,7 +125,7 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -153,7 +153,8 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 CALL DIV DIV64 DIVU DIVU64 ENTER FAULT FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
+    assert_equal %w[ADDO ADDO64 CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
                     MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64 TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
@@ -936,11 +937,15 @@ class TestIsa < Minitest::Test
 
   # Design 9 "Floating point": the float vectors (float_vectors.txt), run by
   # spec/isa's rules from the case that float_vectors.rb lays out, end with
-  # each expected pattern.
+  # each expected pattern; a process whose last vector faults ends in
+  # Overflow, every other one halts.
   def test_float_vectors
     m = model("float_vectors")
     FloatVectors.functions(model).each_with_index do |f, i|
-      assert_equal FloatVectors.slots(f), last_slots(m, :"float_vectors_#{i}"), "float_vectors_#{i}"
+      proc = :"float_vectors_#{i}"
+      assert_equal FloatVectors.slots(f), last_slots(m, proc), proc
+      assert_equal f.faults? ? :faulted : :halted, ending(m, proc)[2], proc
+      assert_equal :overflow, m.fetch(:fault_name, proc: proc).fault, proc if f.faults?
     end
   end
 
@@ -968,6 +973,25 @@ class TestIsa < Minitest::Test
     end
   end
 
+  # Seeded failures of the conversions to an integer, each caught by the
+  # vectors: a range one too wide at the top (2^31 to i32 commits with
+  # 80000000), a tie to nearest rounded away from zero (1.5 and 2.5 alike
+  # give 2 and 3); and a NaN that does not fault, which leaves its step with
+  # no outcome. "0 * t" leaves t in the rule.
+  def test_float_to_integer_seeded
+    ends = ->(m) { FloatVectors.functions(model).each_index.map { ending(m, :"float_vectors_#{_1}")[2] } }
+    expected = ends.(model("float_vectors"))
+    [{ "lo: 0 - h, hi: h - 1) if" => "lo: 0 - h, hi: h) if" },
+     { "integer_up(proc: x, spent: sp, up: band(t, 1)) if" => "integer_up(proc: x, spent: sp, up: 1 + 0 * t) if" }].each do |seed|
+      m = db("float_vectors", rules: patched(seed)).check!
+      got = FloatVectors.functions(model).each_index.map { last_slots(m, :"float_vectors_#{_1}") }
+      refute_equal [FloatVectors.functions(model).map { FloatVectors.slots(_1) }, expected], [got, ends.(m)],
+                   seed.keys.first
+    end
+    rules = patched("  c != :finite.\nfault_of" => "  c = :infinite.\nfault_of")
+    assert_equal [%i[missing outcome]], kinds(db("float_vectors", rules:))
+  end
+
   # The float rules, each fired by one broken fact: a canonical NaN with a
   # payload, a real square root whose A is read as well as written, a
   # conversion from a real that reads one word of it, and a vector whose
@@ -988,13 +1012,15 @@ class TestIsa < Minitest::Test
 
   # Design 9 "Floating point": real operands at 252 and 254 in a frame of
   # 256 slots are admitted and run; a pair moved to 255, as A of a sum, a
-  # comparison, a square root or a conversion to a real, or as B of a sum or
-  # of a conversion from an i64, is refused by slot_out_of_frame alone.
+  # comparison, a square root, a conversion to a real or one to an i64, or
+  # as B of a sum, of a conversion from an i64 or of one from a real to an
+  # i32, is refused by slot_out_of_frame alone.
   def test_float_frame
     m = model("float_frame")
     assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
     { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 2,
-      float_frame_sqrt_255: 4, float_frame_widen_255: 8, float_frame_narrow_255: 10 }.each do |name, pc|
+      float_frame_sqrt_255: 4, float_frame_widen_255: 8, float_frame_narrow_255: 10,
+      float_frame_to_pair_255: 12, float_frame_from_pair_255: 14 }.each do |name, pc|
       assert_refused(sample(name), :float_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
     end
   end

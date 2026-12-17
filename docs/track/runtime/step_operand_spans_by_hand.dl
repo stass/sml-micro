@@ -6,9 +6,13 @@ item(id: :step_operand_spans_by_hand, title: "A C step's slot accessors match it
     set_pair, set_f64) by hand. A meaning that reads a pair on an operand whose role spans one
     slot reads the slot past the admitted span, past the frame when that operand is the last
     slot: an out-of-bounds read the verifier cannot see. Every meaning matches its row today
-    (checked for the conversions in the review of M4.12b). Option: the generator emits
+    (checked for the conversions in the reviews of M4.12b and M4.12c). Option: the generator emits
     role-typed operand accessors per opcode (a word operand has no pair accessor), so a
     mismatch does not compile; or a test that runs each step with its operands at the frame's
-    last slots under ASan. Found in the review of M4.12b.
+    last slots under ASan. Found in the review of M4.12b. The evaluator's vector test has the
+    same shape: isa_to_integer in compiler/test/test_float_arithmetic.ml re-derives each
+    conversion's format, integer type and rounding (spec/isa's integer_conversion) from the
+    mnemonic's letters rather than reading the generated OCaml table; a generated per-opcode
+    description would serve both. Found in the review of M4.12c.
     """).
 }

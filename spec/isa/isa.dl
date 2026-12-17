@@ -302,6 +302,28 @@ opcode(number: 0x94, mnemonic: "L2F",     trailing: :none, a: :write, b: :read_p
 opcode(number: 0x95, mnemonic: "L2D",     trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x96, mnemonic: "UL2F",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x97, mnemonic: "UL2D",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# The conversions to an integer, A <- B, named as those into a float, with
+# the rounding last: M toward minus infinity (floor), P toward plus
+# infinity (ceiling), Z toward zero (truncation), N to nearest with ties to
+# even. A is written at its integer's width and B read at its format's
+# (integer_conversion below). A NaN, an infinity or a rounded value outside
+# A's type faults with Overflow, which writes nothing.
+opcode(number: 0x98, mnemonic: "F2IM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x99, mnemonic: "F2IP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9A, mnemonic: "F2IZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9B, mnemonic: "F2IN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9C, mnemonic: "D2IM",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9D, mnemonic: "D2IP",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9E, mnemonic: "D2IZ",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x9F, mnemonic: "D2IN",    trailing: :none, a: :write, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA0, mnemonic: "F2LM",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA1, mnemonic: "F2LP",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA2, mnemonic: "F2LZ",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA3, mnemonic: "F2LN",    trailing: :none, a: :write_pair, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA4, mnemonic: "D2LM",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA5, mnemonic: "D2LP",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA6, mnemonic: "D2LZ",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA7, mnemonic: "D2LN",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
@@ -1747,10 +1769,12 @@ ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
 # NaN becomes the canonical NaN of A's format and an infinity stays one;
 # nothing faults. These results are computed here: every operand and every
 # pattern fits Strata's integers, and one rounding serves them all.
-relation integer_source(name: symbol, words: 1..2, signed: 0..1) lone per name.
-integer_source(name: :i32, words: 1, signed: 1).
-integer_source(name: :i64, words: 2, signed: 1).
-integer_source(name: :u64, words: 2, signed: 0).
+# The integer types a conversion reads or writes: their words and
+# signedness.
+relation integer_type(name: symbol, words: 1..2, signed: 0..1) lone per name.
+integer_type(name: :i32, words: 1, signed: 1).
+integer_type(name: :i64, words: 2, signed: 1).
+integer_type(name: :u64, words: 2, signed: 0).
 relation float_conversion(mnemonic: opcode, from: symbol, into: float_format) lone per mnemonic.
 float_conversion(mnemonic: "F2D",  from: :f32, into: :f64).
 float_conversion(mnemonic: "D2F",  from: :f64, into: :f32).
@@ -1770,7 +1794,7 @@ conversion_words(mnemonic: m, from: i, into: j) if
   float_conversion(mnemonic: m, from: s, into: f), float_format(name: s, bits: v),
   float_format(name: f, bits: w), constant(name: :slot_bits, value: k), i = v / k, j = w / k.
 conversion_words(mnemonic: m, from: i, into: j) if
-  float_conversion(mnemonic: m, from: s, into: f), integer_source(name: s, words: i),
+  float_conversion(mnemonic: m, from: s, into: f), integer_type(name: s, words: i),
   float_format(name: f, bits: w), constant(name: :slot_bits, value: k), j = w / k.
 float_row(mnemonic: m) if
   conversion_words(mnemonic: m, from: i, into: j), opcode(mnemonic: m, a: ra, b: rb),
@@ -1795,13 +1819,13 @@ conversion_number(proc: x, spent: sp, sign: s, n: n, e: e) if
   conversion_from(proc: x, spent: sp, from: f, pattern: v),
   float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: n, e: e).
 conversion_number(proc: x, spent: sp, sign: 0, n: v, e: 0) if
-  conversion_from(proc: x, spent: sp, from: s, pattern: v), integer_source(name: s, signed: 0).
+  conversion_from(proc: x, spent: sp, from: s, pattern: v), integer_type(name: s, signed: 0).
 relation signed_source(proc: process, spent: integer, value: integer) lone per (proc, spent).
 signed_source(proc: x, spent: sp, value: t) if
-  conversion_from(proc: x, spent: sp, b: b, from: s), integer_source(name: s, words: 1, signed: 1),
+  conversion_from(proc: x, spent: sp, b: b, from: s), integer_type(name: s, words: 1, signed: 1),
   signed(proc: x, spent: sp, slot: b, value: t).
 signed_source(proc: x, spent: sp, value: t) if
-  conversion_from(proc: x, spent: sp, b: b, from: s), integer_source(name: s, words: 2, signed: 1),
+  conversion_from(proc: x, spent: sp, b: b, from: s), integer_type(name: s, words: 2, signed: 1),
   pair(proc: x, spent: sp, slot: b, signed: t).
 conversion_number(proc: x, spent: sp, sign: 0, n: t, e: 0) if
   signed_source(proc: x, spent: sp, value: t), t >= 0.
@@ -1873,6 +1897,130 @@ ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
   conversion_out(proc: p, spent: sp, a: a, into: :f64, value: v), word_bits(modulus: m).
 ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   conversion_out(proc: p, spent: sp, a: a, into: :f64, value: v), word_bits(modulus: m).
+
+# Conversions to an integer (design 9 "Floating point"; section 4
+# "Conversions are explicit"): A <- B, B a float, A the signed integer that
+# B rounds to under the opcode's rounding. A NaN, an infinity or a rounded
+# value outside A's type faults with Overflow and writes nothing; a value
+# inside it commits. These results are computed here, as the conversions
+# into a float are.
+relation rounding(name: symbol).
+rounding(name: :floor). rounding(name: :ceiling). rounding(name: :truncate). rounding(name: :nearest).
+relation integer_conversion(mnemonic: opcode, from: float_format, into: integer_type,
+                            rounding: rounding) lone per mnemonic.
+integer_conversion(mnemonic: "F2IM", from: :f32, into: :i32, rounding: :floor).
+integer_conversion(mnemonic: "F2IP", from: :f32, into: :i32, rounding: :ceiling).
+integer_conversion(mnemonic: "F2IZ", from: :f32, into: :i32, rounding: :truncate).
+integer_conversion(mnemonic: "F2IN", from: :f32, into: :i32, rounding: :nearest).
+integer_conversion(mnemonic: "D2IM", from: :f64, into: :i32, rounding: :floor).
+integer_conversion(mnemonic: "D2IP", from: :f64, into: :i32, rounding: :ceiling).
+integer_conversion(mnemonic: "D2IZ", from: :f64, into: :i32, rounding: :truncate).
+integer_conversion(mnemonic: "D2IN", from: :f64, into: :i32, rounding: :nearest).
+integer_conversion(mnemonic: "F2LM", from: :f32, into: :i64, rounding: :floor).
+integer_conversion(mnemonic: "F2LP", from: :f32, into: :i64, rounding: :ceiling).
+integer_conversion(mnemonic: "F2LZ", from: :f32, into: :i64, rounding: :truncate).
+integer_conversion(mnemonic: "F2LN", from: :f32, into: :i64, rounding: :nearest).
+integer_conversion(mnemonic: "D2LM", from: :f64, into: :i64, rounding: :floor).
+integer_conversion(mnemonic: "D2LP", from: :f64, into: :i64, rounding: :ceiling).
+integer_conversion(mnemonic: "D2LZ", from: :f64, into: :i64, rounding: :truncate).
+integer_conversion(mnemonic: "D2LN", from: :f64, into: :i64, rounding: :nearest).
+
+# The words of each side, as for a conversion into a float: B's from its
+# format's width, A's stated by its integer type.
+conversion_words(mnemonic: m, from: i, into: j) if
+  integer_conversion(mnemonic: m, from: f, into: t), float_format(name: f, bits: w),
+  integer_type(name: t, words: j), constant(name: :slot_bits, value: k), i = w / k.
+
+# The pattern of B, read at its format's width.
+relation integer_from(proc: process, spent: integer, a: integer, from: float_format,
+                      into: integer_type, rounding: rounding, pattern: integer) lone per (proc, spent).
+integer_from(proc: x, spent: sp, a: a, from: f, into: t, rounding: r, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b),
+  integer_conversion(mnemonic: name, from: f, into: t, rounding: r),
+  conversion_words(mnemonic: name, from: 1), read_slot(proc: x, spent: sp, slot: b),
+  slot(proc: x, spent: sp, slot: b, value: v).
+integer_from(proc: x, spent: sp, a: a, from: f, into: t, rounding: r, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b),
+  integer_conversion(mnemonic: name, from: f, into: t, rounding: r),
+  conversion_words(mnemonic: name, from: 2), pair(proc: x, spent: sp, slot: b, value: v).
+float_operand(format: f, pattern: v) if integer_from(from: f, pattern: v).
+
+# A finite B, (-1)^s * m * 2^e, split at the units place: t the magnitude
+# of its integer part, rest 1 when a nonzero fraction is dropped, and half
+# the dropped fraction against one half (-1 below, 0 at, 1 above). With
+# e >= 0 nothing is dropped, and t = m * 2^e is below 2^64 while e + p <=
+# 64; with a larger e the magnitude is 2^64 or more, outside every type
+# (integer_too_large). With e < 0 the fraction is the low -e bits of m;
+# once -e passes p, m (below 2^p) is all fraction and below one half, so
+# no shift reaches 2^64.
+relation integer_part(proc: process, spent: integer, sign: 0..1, t: integer, rest: 0..1,
+                      half: -1..1) lone per (proc, spent).
+integer_part(proc: x, spent: sp, sign: s, t: shl(m, e), rest: 0, half: -1) if
+  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
+  float_format(name: f, precision: p), e >= 0, e + p <= 64.
+integer_part(proc: x, spent: sp, sign: s, t: t, rest: min(g, 1), half: max(min(g - shl(1, d - 1), 1), -1)) if
+  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
+  float_format(name: f, precision: p), e < 0, d = 0 - e, d <= p, t = shr(m, d), g = m - shl(t, d).
+integer_part(proc: x, spent: sp, sign: s, t: 0, rest: min(m, 1), half: -1) if
+  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
+  float_format(name: f, precision: p), e < 0 - p.
+relation integer_too_large(proc: process, spent: integer).
+integer_too_large(proc: x, spent: sp) if
+  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  float_decoded(format: f, pattern: v, kind: :finite, e: e), float_format(name: f, precision: p),
+  e + p > 64.
+
+# The rounding: up 1 when the magnitude grows past t. Floor grows a
+# negative number's, ceiling a positive one's, each when a fraction is
+# dropped; truncation never; to nearest above one half, and at one half
+# when t is odd, so a tie goes to the even neighbor.
+relation integer_up(proc: process, spent: integer, up: 0..1) lone per (proc, spent).
+integer_up(proc: x, spent: sp, up: s * g) if
+  integer_from(proc: x, spent: sp, rounding: :floor), integer_part(proc: x, spent: sp, sign: s, rest: g).
+integer_up(proc: x, spent: sp, up: (1 - s) * g) if
+  integer_from(proc: x, spent: sp, rounding: :ceiling), integer_part(proc: x, spent: sp, sign: s, rest: g).
+integer_up(proc: x, spent: sp, up: 0) if
+  integer_from(proc: x, spent: sp, rounding: :truncate), integer_part(proc: x, spent: sp).
+integer_up(proc: x, spent: sp, up: 1) if
+  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: 1).
+integer_up(proc: x, spent: sp, up: band(t, 1)) if
+  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, t: t, half: 0).
+integer_up(proc: x, spent: sp, up: 0) if
+  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: -1).
+
+# The rounded value n and the range of A's type, from -2^(b-1) to
+# 2^(b-1) - 1 for b bits.
+relation integer_rounded(proc: process, spent: integer, a: integer, words: 1..2, value: integer,
+                         lo: integer, hi: integer) lone per (proc, spent).
+integer_rounded(proc: x, spent: sp, a: a, words: j, value: (1 - 2 * s) * (t + u), lo: 0 - h, hi: h - 1) if
+  integer_from(proc: x, spent: sp, a: a, into: y), integer_type(name: y, words: j, signed: 1),
+  integer_part(proc: x, spent: sp, sign: s, t: t), integer_up(proc: x, spent: sp, up: u),
+  constant(name: :slot_bits, value: k), h = shl(1, j * k - 1).
+
+# A NaN, an infinity, a magnitude of 2^64 or more and a value outside the
+# range fault; a value inside it is written as its two's complement
+# pattern of b bits, 2^b + n for a negative n (computed as 2^(b-1) +
+# (2^(b-1) + n), each sum below 2^64), into A's word or pair.
+fault_of(proc: x, spent: sp, fault: :overflow) if
+  integer_from(proc: x, spent: sp, from: f, pattern: v), float_decoded(format: f, pattern: v, kind: c),
+  c != :finite.
+fault_of(proc: x, spent: sp, fault: :overflow) if integer_too_large(proc: x, spent: sp).
+fault_of(proc: x, spent: sp, fault: :overflow) if integer_rounded(proc: x, spent: sp, value: n, lo: lo), n < lo.
+fault_of(proc: x, spent: sp, fault: :overflow) if integer_rounded(proc: x, spent: sp, value: n, hi: hi), n > hi.
+relation integer_out(proc: process, spent: integer, a: integer, words: 1..2, value: integer)
+  lone per (proc, spent).
+integer_out(proc: x, spent: sp, a: a, words: j, value: n) if
+  integer_rounded(proc: x, spent: sp, a: a, words: j, value: n, hi: hi), n >= 0, n <= hi.
+integer_out(proc: x, spent: sp, a: a, words: j, value: h + (h + n)) if
+  integer_rounded(proc: x, spent: sp, a: a, words: j, value: n, lo: lo), n < 0, n >= lo, h = 0 - lo.
+ex_write(proc: p, spent: sp, slot: a, value: v) if integer_out(proc: p, spent: sp, a: a, words: 1, value: v).
+ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
+  integer_out(proc: p, spent: sp, a: a, words: 2, value: v), word_bits(modulus: m).
+ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
+  integer_out(proc: p, spent: sp, a: a, words: 2, value: v), word_bits(modulus: m).
 
 # A committed step writes the words of its destination, slots of the frame
 # it ran in.

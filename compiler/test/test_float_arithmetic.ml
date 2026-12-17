@@ -432,6 +432,56 @@ let isa_conversion : string -> (Int64.t -> Float_pattern.t) option =
       Some (fun b -> Float_rounding.of_integer F64 (Exact.of_unsigned_int64 b))
   | _ -> None
 
+(* The conversions to an integer, each by the evaluator's operation for it
+   (Eval's Float_to_integer): the rounded value, or ["overflow"] where it
+   is a NaN, an infinity or outside the type, which is where the evaluator
+   faults; a value as its two's complement bits at the type's width. *)
+let isa_to_integer : string -> (Int64.t -> string) option =
+ fun mnemonic ->
+  let rounding : Float_rounding.rounding option =
+    match String.sub mnemonic 3 (String.length mnemonic - 3) with
+    | "M" -> Some Floor
+    | "P" -> Some Ceiling
+    | "Z" -> Some Truncate
+    | "N" -> Some Nearest
+    | _ -> None
+    | exception Invalid_argument _ -> None
+  in
+  let side =
+    match String.sub mnemonic 0 3 with
+    | "F2I" -> Some (Float_pattern.F32, Types.I32)
+    | "D2I" -> Some (Float_pattern.F64, Types.I32)
+    | "F2L" -> Some (Float_pattern.F32, Types.I64)
+    | "D2L" -> Some (Float_pattern.F64, Types.I64)
+    | _ -> None
+    | exception Invalid_argument _ -> None
+  in
+  match (rounding, side) with
+  | Some rounding, Some (format, into) ->
+      Some
+        (fun b ->
+          match Float_rounding.to_integer rounding (pattern format b) with
+          | Some n when Integer_arithmetic.fits into n ->
+              let bits = Exact.low_bits n in
+              if into = Types.I32 then
+                Printf.sprintf "%08LX" (Int64.logand bits 0xFFFFFFFFL)
+              else Printf.sprintf "%016LX" bits
+          | Some _ | None -> "overflow")
+  | _ -> None
+
+let isa_to_integer_case line =
+  match String.split_on_char ' ' line with
+  | [ mnemonic; "-"; b; expected ] ->
+      Option.map
+        (fun convert ->
+          Alcotest.test_case line `Quick (fun () ->
+              Alcotest.(check string)
+                line
+                (String.uppercase_ascii expected)
+                (String.uppercase_ascii (convert (Int64.of_string ("0x" ^ b))))))
+        (isa_to_integer mnemonic)
+  | _ -> None
+
 let isa_conversion_case line =
   match String.split_on_char ' ' line with
   | [ mnemonic; "-"; b; expected ] ->
@@ -458,7 +508,10 @@ let isa_vectors () =
   |> List.filter_map (fun line ->
          match isa_conversion_case line with
          | Some case -> Some case
-         | None -> isa_vector_case line)
+         | None -> (
+             match isa_to_integer_case line with
+             | Some case -> Some case
+             | None -> isa_vector_case line))
 
 let () =
   Alcotest.run

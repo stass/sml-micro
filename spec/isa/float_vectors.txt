@@ -2,7 +2,8 @@
 # arithmetic, comparisons and conversions at their hard cases, one vector per line:
 # mnemonic, the pattern of A, the pattern of B, the expected result, in
 # hex. A square root or a conversion reads B alone and writes A, so its A is "-". A
-# comparison's result is 0 or 1. Each expected pattern is worked by hand
+# comparison's result is 0 or 1. A conversion to an integer that faults has
+# the result "overflow": the step faults with Overflow and writes nothing. Each expected pattern is worked by hand
 # from IEEE 754's definition (rounding to nearest, ties to even, subnormals
 # kept, every NaN result the canonical NaN 7fc00000 or 7ff8000000000000),
 # never computed by the evaluator, the runtime or spec/isa. spec/isa's
@@ -326,3 +327,177 @@ UL2D - 8000000000000c00 43e0000000000002
 UL2D - 8000000000000401 43e0000000000001
 UL2D - fffffffffffff800 43efffffffffffff
 UL2D - fffffffffffffc00 43f0000000000000
+
+# Conversions to an integer (design 9 "Floating point"; section 4
+# "Conversions are explicit"): B the float at its format's width, the
+# result A's i32 or i64 in two's complement, or "overflow" where the step
+# faults with Overflow and writes nothing. The roundings M (floor), P
+# (ceiling), Z (truncation), N (to nearest, ties to even).
+#
+# f32 to i32: 1.5 and -2.5 in each rounding (ties to even 2 and -2), 2.5,
+# 0.5 and -1.5 to nearest (2, 0, -2), -0.75 and the least subnormals of
+# both signs (floor -1, ceiling 0 and 1), -0 (0), 2^23 (the first exponent
+# with no fraction); each side of each edge of i32, the f32 neighbors of
+# 2^31 and -2^31 (2^31 - 128 fits, 2^31 faults, -2^31 fits, -2^31 - 256
+# faults); NaNs (quiet, signaling, a negative payload) and infinities.
+F2IM - 3fc00000 00000001
+F2IP - 3fc00000 00000002
+F2IZ - 3fc00000 00000001
+F2IN - 3fc00000 00000002
+F2IM - c0200000 fffffffd
+F2IP - c0200000 fffffffe
+F2IZ - c0200000 fffffffe
+F2IN - c0200000 fffffffe
+F2IN - 40200000 00000002
+F2IN - 3f000000 00000000
+F2IN - bfc00000 fffffffe
+F2IM - bf400000 ffffffff
+F2IP - bf400000 00000000
+F2IZ - bf400000 00000000
+F2IN - bf400000 ffffffff
+F2IM - 80000001 ffffffff
+F2IP - 80000001 00000000
+F2IP - 00000001 00000001
+F2IN - 00000001 00000000
+F2IZ - 80000000 00000000
+F2IZ - 4b000000 00800000
+F2IM - 4effffff 7fffff80
+F2IP - 4effffff 7fffff80
+F2IN - 4effffff 7fffff80
+F2IZ - 4f000000 overflow
+F2IN - 4f000000 overflow
+F2IM - cf000000 80000000
+F2IN - cf000000 80000000
+F2IM - cf000001 overflow
+F2IP - cf000001 overflow
+F2IZ - 7fc00000 overflow
+F2IN - ffc00042 overflow
+F2IM - 7f800001 overflow
+F2IP - 7f800000 overflow
+F2IZ - ff800000 overflow
+
+# real to i32: the ties 2.5 and 0.5 and -0.75, the least negative
+# subnormal, -0 (0); at the top of i32, 2^31 - 1 (fits), 2^31 - 0.5 (floor and
+# truncation 2^31 - 1, ceiling over, to nearest a tie to even 2^31, over),
+# the real below it (to nearest 2^31 - 1), the real below 2^31 (only
+# ceiling and nearest over), 2^31 (over); at the bottom, -2^31 (fits),
+# -2^31 - 0.5 (floor over, the others -2^31, to nearest a tie to even),
+# -2^31 - 1 + 2^-21 (ceiling and truncation -2^31, floor and nearest
+# over), -2^31 - 1 (over); NaNs (quiet, a payload in the low word alone, a
+# negative one), infinities, the largest real (2^64 and more: over).
+D2IN - 4004000000000000 00000002
+D2IN - 3fe0000000000000 00000000
+D2IM - bfe8000000000000 ffffffff
+D2IZ - bfe8000000000000 00000000
+D2IM - 8000000000000001 ffffffff
+D2IP - 8000000000000001 00000000
+D2IZ - 8000000000000000 00000000
+D2IM - 41dfffffffc00000 7fffffff
+D2IP - 41dfffffffc00000 7fffffff
+D2IM - 41dfffffffe00000 7fffffff
+D2IP - 41dfffffffe00000 overflow
+D2IZ - 41dfffffffe00000 7fffffff
+D2IN - 41dfffffffe00000 overflow
+D2IN - 41dfffffffdfffff 7fffffff
+D2IZ - 41dfffffffffffff 7fffffff
+D2IP - 41dfffffffffffff overflow
+D2IN - 41dfffffffffffff overflow
+D2IM - 41e0000000000000 overflow
+D2IZ - 41e0000000000000 overflow
+D2IM - c1e0000000000000 80000000
+D2IP - c1e0000000000000 80000000
+D2IM - c1e0000000100000 overflow
+D2IP - c1e0000000100000 80000000
+D2IZ - c1e0000000100000 80000000
+D2IN - c1e0000000100000 80000000
+D2IM - c1e00000001fffff overflow
+D2IP - c1e00000001fffff 80000000
+D2IZ - c1e00000001fffff 80000000
+D2IN - c1e00000001fffff overflow
+D2IP - c1e0000000200000 overflow
+D2IZ - c1e0000000200000 overflow
+D2IN - 7ff8000000000000 overflow
+D2IZ - 7ff0000000000001 overflow
+D2IM - fff8000000000000 overflow
+D2IP - 7ff0000000000000 overflow
+D2IN - fff0000000000000 overflow
+D2IZ - 7fefffffffffffff overflow
+
+# f32 to i64: 2.5 and -2.5 and -0.75; the least subnormals of both signs
+# (floor -1, ceiling 0 and 1, nearest 0) and -0 (0); 2^-41 and -2^-41
+# (ceiling 1, floor -1), whose significand as an integer is scaled by
+# 2^-64 (a routine shifting the fraction out by the exponent must not shift
+# by 64); 2^31 (past i32, fits i64); each side of each edge of i64, the
+# f32 neighbors of 2^63 and -2^63 (2^63 - 2^39 fits, 2^63 faults, -2^63
+# fits, -2^63 - 2^40 faults); 2^100 (over in every rounding); a NaN and an
+# infinity.
+F2LN - 40200000 0000000000000002
+F2LM - c0200000 fffffffffffffffd
+F2LP - c0200000 fffffffffffffffe
+F2LM - bf400000 ffffffffffffffff
+F2LZ - bf400000 0000000000000000
+F2LM - 80000001 ffffffffffffffff
+F2LP - 80000001 0000000000000000
+F2LP - 00000001 0000000000000001
+F2LN - 00000001 0000000000000000
+F2LZ - 80000000 0000000000000000
+F2LP - 2b000000 0000000000000001
+F2LM - ab000000 ffffffffffffffff
+F2LZ - 4f000000 0000000080000000
+F2LM - 5effffff 7fffff8000000000
+F2LN - 5effffff 7fffff8000000000
+F2LZ - 5f000000 overflow
+F2LP - 5f000000 overflow
+F2LM - df000000 8000000000000000
+F2LN - df000000 8000000000000000
+F2LM - df000001 overflow
+F2LZ - df000001 overflow
+F2LN - 71800000 overflow
+F2LM - 7fc00000 overflow
+F2LP - ff800000 overflow
+
+# real to i64: ties to nearest at 2.5 and 3.5 (2 and 4), -0.5 (0; floor
+# -1); the least subnormals of both signs (floor -1, ceiling 0 and 1,
+# nearest 0) and -0 (0); 2^-12 and -2^-12 (ceiling 1, floor -1), whose
+# significand as an integer is scaled by 2^-64; the half point and its
+# neighbors, 0.5 - 2^-54 (all fraction, the shift past the precision:
+# ceiling 1, nearest 0) and 0.5 + 2^-53 (nearest 1); 2^51 + 0.5 and 2^51 + 1.5
+# (the last binade with a fraction: ties to even 2^51 and 2^51 + 2), -2^51 -
+# 0.5 in each direction; 2^52 (the first with none); 2^31; each side of
+# each edge of i64: 2^63 - 1024 fits, 2^63 faults, -2^63 fits, -2^63 - 2048
+# faults; NaNs, an infinity, the largest real.
+D2LN - 4004000000000000 0000000000000002
+D2LN - 400c000000000000 0000000000000004
+D2LN - bfe0000000000000 0000000000000000
+D2LM - bfe0000000000000 ffffffffffffffff
+D2LM - 8000000000000001 ffffffffffffffff
+D2LP - 8000000000000001 0000000000000000
+D2LP - 0000000000000001 0000000000000001
+D2LN - 0000000000000001 0000000000000000
+D2LZ - 8000000000000000 0000000000000000
+D2LP - 3f30000000000000 0000000000000001
+D2LM - bf30000000000000 ffffffffffffffff
+D2LP - 3fdfffffffffffff 0000000000000001
+D2LN - 3fdfffffffffffff 0000000000000000
+D2LN - 3fe0000000000001 0000000000000001
+D2LM - 4320000000000001 0008000000000000
+D2LP - 4320000000000001 0008000000000001
+D2LN - 4320000000000001 0008000000000000
+D2LN - 4320000000000003 0008000000000002
+D2LM - c320000000000001 fff7ffffffffffff
+D2LP - c320000000000001 fff8000000000000
+D2LN - c320000000000001 fff8000000000000
+D2LZ - 4330000000000000 0010000000000000
+D2LZ - 41e0000000000000 0000000080000000
+D2LM - 43dfffffffffffff 7ffffffffffffc00
+D2LP - 43dfffffffffffff 7ffffffffffffc00
+D2LN - 43e0000000000000 overflow
+D2LZ - 43e0000000000000 overflow
+D2LM - c3e0000000000000 8000000000000000
+D2LZ - c3e0000000000000 8000000000000000
+D2LM - c3e0000000000001 overflow
+D2LP - c3e0000000000001 overflow
+D2LN - 7ff8000000000000 overflow
+D2LZ - 7ff0000000000001 overflow
+D2LM - fff0000000000000 overflow
+D2LP - 7fefffffffffffff overflow

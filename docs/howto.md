@@ -884,18 +884,23 @@ M0 in progress (repo + skeletons). Today:
   (`write_pair` = a real square root's A); conversions into a float
   (`float_conversion`; mnemonics F2D D2F I2F I2D L2F L2D UL2F UL2D, Arm ABI
   style) have spans from `conversion_words` (A at its format's width, B at
-  its source's); comparisons and conversions computed in DL (conversions
-  by the one rounding `float_rounded`: n * 2^e, n < 2^64, into either
-  format), arithmetic results = `float_result` facts (Strata ints < 2^64), the
+  its source's); conversions to integers (`integer_conversion`; F2I D2I
+  F2L D2L + rounding letter M P Z N) through `conversion_words` too;
+  comparisons and conversions computed in DL (into a float by the one
+  rounding `float_rounded`: n * 2^e, n < 2^64, into either format; to an
+  integer by `integer_part` + `integer_up`, Overflow a computed fault),
+  arithmetic results = `float_result` facts (Strata ints < 2^64), the
   hand vectors of `spec/isa/float_vectors.txt` (one source: test_isa.rb
   via `float_vectors.rb`, evaluator test reads the file, runtime via
   process vectors); case `float_vectors` has no file: `IsaSamples.database`
   gives it `FloatVectors.case_text` (numbers, prices, prefix from the
   rules; spans from the operand roles; programs of 16 functions, each a
-  fuzz seed under `fuzz_admission.h`'s bounds); a float step on operands no
+  fuzz seed under `fuzz_admission.h`'s bounds; a vector whose result is
+  `overflow` = last step of a function of its own, its process faults); a float step on operands no
   fact covers has no outcome (add the vector); C steps: union pun, NaN
   canonical by one integer test (`set_f32`, `set_f64`), conversions from
-  i64/u64 = RT's own `float_of_integer` (never a C cast), flags
+  i64/u64 = RT's own `float_of_integer`, to i64 = `i64_of_float` (never a
+  C cast), to i32 = range test (NaN fails it) before C's cast, flags
   `-ffp-contract=off -fno-math-errno` in `SMLM_FREESTANDING`; language faults = `fault` (design 4
   list, keyed by `number`: C enum value = FAULT's immediate; OCaml
   `Isa.fault`, design-4 spelling via `Core_print.fault_name`); `FAULT n`

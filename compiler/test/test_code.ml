@@ -129,6 +129,20 @@ let wide_programs () =
     ~units:
       [ 0x9002; 0x9140; 0x9256; 0x9365; 0x948A; 0xFF1F; 0x970E; 0x96CE;
         0x95EC; 0x0700 ];
+  (* The conversions to an integer, each rounding of each pair of types:
+     A at its integer's width, B at its format's, an i64 into a pair at 16
+     and at 20 under a prefix, the second from a real pair at 254. *)
+  check_program
+    ~name:"float conversions to integers"
+    ~text:
+      "F2IM r0,r1\nF2IP r1,r0\nF2IZ r2,r3\nF2IN r3,r2\nD2IM r4,r6\n\
+       D2IP r5,r6\nD2IZ r7,r8\nD2IN r9,r10\nF2LM r10,r12\nF2LP r12,r13\n\
+       F2LZ r14,r15\nF2LN r16,r1\nD2LM r2,r4\nD2LP r4,r6\nD2LZ r6,r8\n\
+       D2LN r20,r254\nHALT r0\n"
+    ~units:
+      [ 0x9801; 0x9910; 0x9A23; 0x9B32; 0x9C46; 0x9D56; 0x9E78; 0x9F9A;
+        0xA0AC; 0xA1CD; 0xA2EF; 0xFF10; 0xA301; 0xA424; 0xA546; 0xA668;
+        0xFF1F; 0xA74E; 0x0700 ];
   (* Returns: three words from slot 1, thirteen from slot 16 under a
      prefix, and none, whose A is then 0. *)
   check_program
