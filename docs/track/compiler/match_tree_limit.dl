@@ -1,7 +1,15 @@
 item(id: :match_tree_limit, title: "Match compilation refuses a match whose tree takes more than 65,536 cells to build", severity: :low) {
   tag(name: :question).
-  asks(question: "A decision tree (design 8, 'Match compilation') can grow exponentially with the number of columns a match tests, so the pass counts the cells of every row it builds and the arguments of every jump, and refuses a match whose count passes 65,536 with a diagnostic at the match. It refuses a program the match check accepted, and with the column heuristic off (the off switch) a match near the limit can be refused that compiles with it on. (a) Keep the refusal and the figure (implemented: the reading that refuses more); (b) fall back for such a match to a backtracking form, linear in the rules but testing a leaf again after a rule fails, which needs a second decision form in the core IR (join points whose block holds another decision); (c) raise the figure after measuring the largest count of the corpus and the examples. Which?").
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-match-captures-truncate.md): (a) keep the
+    refusal and 65,536, applied to the count design 8 states (cells of every row built plus jump
+    arguments). First make the work the two extra charges pay for linear in that count (rows as
+    arrays; compile returns the variables its tree uses, removing the per-field search) and
+    delete both charges. Opus measured the implemented count refusing `[x1,...,x7]`, `b1 :: ...
+    :: b7 :: rest` and a two-rule match over 36 booleans with the heuristic on (121, 101 and
+    1,962 cells under the design's count). No backtracking form.
+
     Found by M4.4 and its design review (Astra, high: the work of building a tree, not only
     its nodes, must be bounded for an untrusted source). The bound keeps compile time and
     code size of an untrusted source bounded (CLAUDE.md, untrusted input).

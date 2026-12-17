@@ -1,6 +1,15 @@
 item(id: :integer_truncate_reading, title: "What `truncate`, `toLarge` and `fromLarge` of the integer structures take and give", severity: :low) {
   tag(name: :design).
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-match-captures-truncate.md): `truncate`
+    takes the widest type of its own signedness (`I8.truncate : i64 -> i8`, `U8.truncate : u64
+    -> u8`); `toLarge` widens to i64/u64 (total); `fromLarge` is offered in the signed
+    structures and faults with Overflow as `fromInt` does; `U*.fromLarge` is refused with a
+    diagnostic naming `truncate`, because SML's word fromLarge wraps (Familiar only where true).
+    `Convert` gains a third misfit kind (keep low bits). Design 4 states the divergence. Integer
+    toBits/fromBits stay an idea until a program needs them.
+
     Design 4's naming rule says `truncate` keeps the low bits and is the only way to drop high
     bits, but not from which type: from `int` (`U8.truncate : int -> u8`), from the widest of
     its family (`i64`, `u64`), or a family `truncateI64` per source type. SML's `toLarge` and
