@@ -7,6 +7,13 @@ item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's larg
     and Sched_progress 240 s; with them the gate takes several times longer than before. CLAUDE.md
     asks that long tests run sparingly and that `make spec-deep` hold the cases too slow for
     every change.
+    Constants tried on the Sched and Sched_scopes scenarios do not shrink them enough: PERIOD 1,
+    Grants {4}, Changeable {2} or {}, no source, Durs {1}, Stoppable {} (singly and in
+    combination) all leave more than 6 million distinct states; the best, Sched_scopes with
+    PERIOD 1, Grants {4}, Durs {1}, has 6.3 million. What multiplies the space is not settled;
+    measure which variables (the ghosts, stopAt and lastPoll, the time distances) carry it
+    before choosing gate constants. Sched_alarm (108 s) and Sched_progress (255 s) are
+    liveness checks and slow for that reason.
     """).
   idea(name: :small_constants_in_gate, claim: "Gate configurations with smaller constants keep every property and broken configuration in the gate, while the current constants move to make spec-deep; it holds if each broken configuration still fails under the small constants and the gate's TLC time drops below two minutes", verdict: :untested, evidence: "").
 }

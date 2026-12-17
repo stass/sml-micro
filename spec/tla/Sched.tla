@@ -82,7 +82,10 @@ StepEffects == {"more", "yield", "wait", "end", "halt", "open", "close",
 
 Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "hidden_cutoff", "halt_lazy", "alarm_at_handout", "ack_at_entry",
-           "observe_every_end", "credit_only", "period_return"}
+           "observe_every_end", "credit_only", "period_return",
+           "need_shortfall", "wake_no_period", "mand_credit", "keep_queue",
+           "quantum_short", "no_poll_cap", "keep_nofit", "pcur_stuck",
+           "scur_stuck", "remove_lazy", "expire_lazy"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -142,8 +145,9 @@ VARIABLES
     stop,                  \* the stop flag
     \* Host side.
     wrel,                  \* the last return's wake time: 0, NEVER or a
-                           \* distance (its reason is in `act`, the fuel
-                           \* needed is Pending.c)
+                           \* distance (its reason is in `act`)
+    need,                  \* the fuel needed the last GRANT return reported;
+                           \* 0 after any other return
     owed,                  \* the host owes a call (section 11)
     \* Ghosts, for the properties only.
     sinceUnit,             \* a unit has committed since the last observation
@@ -153,6 +157,14 @@ VARIABLES
     clockPast,             \* holder's deadline reached at an entry or
                            \* observation (ExpiredHolderNeverRuns)
     lastApp, lastProc, lastSrc, roundSince,   \* last committers (cursors)
+    quiet,                 \* no host call, smlm_stop or publication since
+                           \* the last return (NeedExact, WakeAhead)
+    needW,                 \* the worker of the unit a GRANT return priced
+    needArm,               \* this run was entered with exactly the fuel
+                           \* needed and nothing new (NeedExact)
+    wakeArm,               \* this run was entered before the wake time with
+                           \* nothing new (WakeAhead)
+    stopPre,               \* a stop request was pending at entry
     act,                   \* the name of the last action
     bad                    \* action properties a step has violated
 
@@ -160,10 +172,12 @@ runV   == <<running, pc, grant, left, spent, callW, qleft, callSt>>
 bookV  == <<turn, def, alw, salw, ring, rstart, pcur, scur, lastKind>>
 procV  == <<st, pend, marks, inset, srel, mq, halted, hvisit, sadm, spub>>
 timeV  == <<lag, prel, rrel, arel, alive, stop>>
-hostV  == <<wrel, owed>>
+hostV  == <<wrel, need, owed>>
 ghostV == <<sinceUnit, lastPoll, stopAt, committed, oppEntry, oppPend,
             pspent, carry, clockPast, lastApp, lastProc, lastSrc, roundSince>>
-vars   == <<runV, bookV, procV, timeV, hostV, ghostV, act, bad>>
+\* Ghosts that only a return, an entry and the host's calls change.
+entryV == <<quiet, needW, needArm, wakeArm, stopPre>>
+vars   == <<runV, bookV, procV, timeV, hostV, ghostV, entryV, act, bad>>
 
 NoUnit == [c |-> 0, e |-> "none"]
 NoTurn == [kind |-> "none", own |-> 0, w |-> NoW, credit |-> 0, lent |-> 0,
@@ -202,12 +216,15 @@ SvcOffer    == Min(Q, IF SvcCap > 0 THEN salw ELSE Q)
 
 \* Mandatory work (section 11, "Service work").  MandWorkTrue is what the
 \* design calls "the mandatory queue has work"; MandWork is what the engine
-\* acts on, which differs only under the fault halt_lazy.
+\* acts on, which differs only under the faults halt_lazy, expire_lazy and
+\* remove_lazy.
 Due(p)       == inset[p] /\ srel[p] <= 0
 HaltWorkTrue == \E a \in Apps : hvisit[a] # {}
 HaltWork     == IF Fault = "halt_lazy" THEN FALSE ELSE HaltWorkTrue
 MandWorkTrue == (\E p \in Procs : Due(p)) \/ HaltWorkTrue \/ mq # <<>>
-MandWork     == (\E p \in Procs : Due(p)) \/ HaltWork \/ mq # <<>>
+MandWork     == \/ Fault # "expire_lazy" /\ \E p \in Procs : Due(p)
+                \/ HaltWork
+                \/ Fault # "remove_lazy" /\ mq # <<>>
 MandNext ==
     IF \E p \in Procs : Due(p)
     THEN [k |-> "Expire", a |-> 0, p |-> MinS({p \in Procs : Due(p)}),
@@ -266,7 +283,8 @@ NextHolder ==
     ELSE CycFirst(OwnerReady, scur, NP + 1, NP + NS)
 Verdict ==
     IF Ready(turn.w)
-    THEN IF pend[turn.w].c <= turn.credit THEN "keep" ELSE "nofit"
+    THEN IF pend[turn.w].c <= turn.credit \/ Fault = "keep_nofit"
+         THEN "keep" ELSE "nofit"
     ELSE IF OwnerReady = {} THEN "noready"
     ELSE IF pend[NextHolder].c <= turn.credit THEN "pass" ELSE "nofit"
 
@@ -283,12 +301,18 @@ ArmT(ins, sr, rr) ==
 CapWait == \/ \E a \in Apps : HasReady(a) /\ Cap[a] > 0 /\ alw[a] < MAXSTEP
            \/ ReadySrcs # {} /\ SvcCap > 0 /\ salw < MAXSTEP
 WakeTime == MinD({srel[p] : p \in {q \in Procs : inset[q]}}
-                 \cup (IF CapWait THEN {prel} ELSE {}))
+                 \cup (IF CapWait /\ Fault # "wake_no_period"
+                       THEN {prel} ELSE {}))
 
 \* The observation (section 11, "Observation").
 Crossed == lag >= prel
 Shift(x) == IF x = NEVER THEN NEVER ELSE Max(0, x - lag)
 Past == [p \in Procs |-> clockPast[p] \/ (inset[p] /\ lag >= srel[p])]
+
+\* An entry observation that "takes nothing new" (section 11, "Progress"):
+\* no period boundary and no scope deadline reached since the last return.
+\* Records published since then are tracked by `quiet`.
+NothingNew == ~Crossed /\ \A p \in Procs : (inset[p] /\ srel[p] > 0) => lag < srel[p]
 
 (***************************************************************************)
 (* 4. The engine                                                           *)
@@ -349,10 +373,16 @@ TurnEnd(nm) ==
 
 \* A return of smlm_run: disarms the alarm, exchanges the stop flag, reports
 \* the reason (in the action's name), the fuel spent and needed and the wake
-\* time.  The host reads the fuel needed as the cost of Pending (NeedExact).
-\* What only the run used is reset, so that states between runs do not
-\* differ in dead values.
+\* time.  The fuel needed is the cost of the rule's unit (NeedExact checks
+\* that a grant of it commits that unit).  What only the run used is reset,
+\* so that states between runs do not differ in dead values.
 Return(r) ==
+    /\ need' = IF r # "GRANT" THEN 0
+               ELSE IF Fault = "need_shortfall" THEN Pending.c - left
+               ELSE Pending.c
+    /\ needW' = IF r = "GRANT" THEN Pending.w ELSE NoW
+    /\ quiet' = \A s \in Srcs : spub[s] = 0
+    /\ needArm' = FALSE /\ wakeArm' = FALSE /\ stopPre' = FALSE
     /\ running' = FALSE
     /\ pc' = "settle"
     /\ grant' = 0 /\ spent' = 0
@@ -376,17 +406,19 @@ Settle ==
     /\ IF turn.kind = "none" \/ MandWork
        THEN /\ act' = "NoSettle"
             /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt, running,
-                           bookV, procV, timeV, hostV, ghostV>>
+                           bookV, procV, timeV, hostV, ghostV, entryV>>
        ELSE CASE Verdict = "keep" ->
                    /\ act' = "Settle"
                    /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
-                                  running, bookV, procV, timeV, hostV, ghostV>>
+                                  running, bookV, procV, timeV, hostV, ghostV,
+                                  entryV>>
               [] Verdict = "pass" ->
                    /\ turn' = [turn EXCEPT !.w = NextHolder]
                    /\ act' = "Pass"
                    /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
                                   running, def, alw, salw, ring, rstart, pcur,
-                                  scur, lastKind, procV, timeV, hostV, ghostV>>
+                                  scur, lastKind, procV, timeV, hostV, ghostV,
+                                  entryV>>
               [] OTHER ->
                    /\ TurnEnd("TurnEnd")
                    /\ UNCHANGED <<grant, left, spent, callW, qleft, callSt,
@@ -394,7 +426,7 @@ Settle ==
                                   st, marks, inset, mq, halted, hvisit,
                                   alive, stop, hostV, lastPoll, stopAt,
                                   committed, oppEntry, oppPend, lastApp,
-                                  lastProc, lastSrc, roundSince>>
+                                  lastProc, lastSrc, roundSince, entryV>>
 
 \* Poll: one load of the stop flag before every hand-out.
 Poll ==
@@ -412,9 +444,9 @@ Poll ==
                     /\ oppPend' = (Pending.w # NoW)
                ELSE UNCHANGED <<owed, oppPend>>
             /\ UNCHANGED <<running, grant, left, spent, callW, qleft, callSt,
-                           bookV, procV, timeV, wrel, sinceUnit, stopAt,
+                           bookV, procV, timeV, wrel, need, sinceUnit, stopAt,
                            committed, oppEntry, pspent, carry, clockPast,
-                           lastApp, lastProc, lastSrc, roundSince>>
+                           lastApp, lastProc, lastSrc, roundSince, entryV>>
 
 \* A hand-out: dispatch when no turn is in flight and no mandatory work is
 \* pending, arm the alarm, and call the worker with a quantum of at most the
@@ -446,16 +478,18 @@ HandOut(P) ==
     /\ arel'  = tgt
     /\ alive' = IF tgt # arel THEN tgt # NEVER ELSE alive
     /\ callW' = P.w
-    /\ qleft' = IF StepMode \/ (Fault = "overdraw" /\ P.w = MW /\ P.c > left)
-                THEN P.c
-                ELSE IF P.w = MW THEN Min(POLL, left)
-                ELSE Min(Min(cr, POLL), left)
+    /\ LET poll == IF Fault = "no_poll_cap" THEN left ELSE POLL
+           q    == IF StepMode \/ (Fault = "overdraw" /\ P.w = MW /\ P.c > left)
+                   THEN P.c
+                   ELSE IF P.w = MW THEN Min(poll, left)
+                   ELSE Min(Min(cr, poll), left)
+       IN  qleft' = IF Fault = "quantum_short" THEN q - 1 ELSE q
     /\ callSt' = "go"
     /\ pc' = "call"
     /\ UNCHANGED <<running, grant, left, spent, pcur, scur, lastKind, procV,
                    lag, prel, rrel, stop, hostV, sinceUnit, lastPoll, stopAt,
                    committed, oppEntry, oppPend, pspent, carry, clockPast,
-                   lastApp, lastProc, lastSrc>>
+                   lastApp, lastProc, lastSrc, entryV>>
 
 \* Select: the deadline test, then the rule, then GRANT or a hand-out.
 Select ==
@@ -508,7 +542,8 @@ ArmAfter(ins, sr) ==
 \* cursor").
 SlotUnitBooks(p) ==
     LET a == Owner[p] IN
-    /\ pcur' = [pcur EXCEPT ![a] = Succ(p, 1, NP)]
+    /\ pcur' = IF Fault = "pcur_stuck" THEN pcur
+               ELSE [pcur EXCEPT ![a] = Succ(p, 1, NP)]
     /\ ring' = Succ(a, 1, NA)
     /\ lastKind' = "app"
     /\ lastApp' = a
@@ -627,7 +662,7 @@ SrcUnit ==
     IN
     /\ running /\ pc = "call" /\ callW \in Srcs /\ GoOn
     /\ Pay(u.c) /\ TurnPay(u.c)
-    /\ scur' = Succ(s, NP + 1, NP + NS)
+    /\ scur' = IF Fault = "scur_stuck" THEN scur ELSE Succ(s, NP + 1, NP + NS)
     /\ lastKind' = "svc"
     /\ lastSrc' = s
     /\ IF u.e = "tmore"
@@ -684,9 +719,12 @@ MandUnit ==
               /\ inset' = [inset EXCEPT ![p] = FALSE]
               /\ srel'  = [srel EXCEPT ![p] = 0]
               /\ clockPast' = [clockPast EXCEPT ![p] = FALSE]
-              /\ mq' = Tail(mq)
+              /\ mq' = IF Fault = "keep_queue" THEN mq ELSE Tail(mq)
               /\ UNCHANGED <<st, pend, hvisit>>
-    /\ UNCHANGED <<running, pc, grant, callW, bookV, halted, sadm, spub,
+    /\ turn' = IF Fault = "mand_credit" /\ turn.kind # "none"
+               THEN [turn EXCEPT !.credit = @ - m.c] ELSE turn
+    /\ UNCHANGED <<running, pc, grant, callW, def, alw, salw, ring, rstart,
+                   pcur, scur, lastKind, halted, sadm, spub,
                    timeV, hostV, lastPoll, stopAt, oppEntry, oppPend, pspent,
                    carry, lastApp, lastProc, lastSrc, roundSince>>
 
@@ -708,8 +746,10 @@ EndCall ==
             /\ UNCHANGED <<running, grant, left, spent, bookV, procV, timeV,
                            hostV, ghostV>>
 
-Engine == Settle \/ Poll \/ Select \/ StepUnit \/ CleanUnit \/ SrcUnit
-          \/ MandUnit \/ EndCall
+\* The units and the end of a call change none of the entry ghosts.
+Engine == \/ Settle \/ Poll \/ Select
+          \/ /\ StepUnit \/ CleanUnit \/ SrcUnit \/ MandUnit \/ EndCall
+             /\ UNCHANGED entryV
 
 (***************************************************************************)
 (* 5. The environment                                                      *)
@@ -739,11 +779,15 @@ Enter(g, d) ==
     /\ stopAt' = IF stopAt # -1 \/ stop THEN 0 ELSE -1
     /\ lastPoll' = -1 /\ committed' = FALSE /\ oppPend' = FALSE
     /\ oppEntry' = (g >= MAXSTEP /\ (d = NEVER \/ d > 0))
+    /\ stopPre' = stop
+    /\ needArm' = (quiet /\ need > 0 /\ g = need /\ NothingNew
+                   /\ (d = NEVER \/ d > 0))
+    /\ wakeArm' = (quiet /\ wrel # 0 /\ (wrel = NEVER \/ lag < wrel))
     /\ act' = "Enter"
     /\ wrel' = NEVER   \* the last wake time is spent; the return sets the next
     /\ UNCHANGED <<def, ring, rstart, pcur, scur, lastKind, st, marks, inset,
-                   mq, halted, hvisit, owed, lastApp, lastProc, lastSrc,
-                   roundSince>>
+                   mq, halted, hvisit, need, owed, lastApp, lastProc, lastSrc,
+                   roundSince, quiet, needW>>
 
 EnvKeep == <<pcur, scur, lastKind, def, ring, rstart, turn, alw, salw>>
 
@@ -755,7 +799,7 @@ RequestStop ==
     /\ act' = "RequestStop"
     /\ UNCHANGED <<runV, bookV, procV, lag, prel, rrel, arel, alive, hostV,
                    sinceUnit, lastPoll, committed, oppEntry, oppPend, pspent,
-                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince>>
+                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince, entryV>>
 
 \* The port's alarm: once the true clock reaches the armed time it requests
 \* a stop, once.
@@ -767,7 +811,7 @@ AlarmFire ==
     /\ act' = "AlarmFire"
     /\ UNCHANGED <<runV, bookV, procV, lag, prel, rrel, arel, hostV,
                    sinceUnit, lastPoll, committed, oppEntry, oppPend, pspent,
-                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince>>
+                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince, entryV>>
 
 \* The true clock advances.  Reaching the last wake time makes a call owed.
 Tick ==
@@ -775,7 +819,7 @@ Tick ==
     /\ owed' = (owed \/ (~running /\ wrel # NEVER /\ lag' >= wrel))
     /\ act' = "Tick"
     /\ UNCHANGED <<runV, bookV, procV, prel, rrel, arel, alive, stop,
-                   wrel, ghostV>>
+                   wrel, need, ghostV, entryV>>
 
 \* smlm_post_isr: a producer publishes a record; the doorbell makes a call
 \* owed.
@@ -784,8 +828,10 @@ Publish(s) ==
     /\ spub' = [spub EXCEPT ![s] = @ + 1]
     /\ owed' = TRUE
     /\ act' = "Publish"
+    /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, st, pend, marks, inset, srel, mq, halted,
-                   hvisit, sadm, timeV, wrel, ghostV>>
+                   hvisit, sadm, timeV, wrel, need, ghostV, needW, needArm,
+                   wakeArm, stopPre>>
 
 \* smlm_stop: one bounded change between runs; ends no turn, reads no clock.
 StopApp(a) ==
@@ -794,8 +840,10 @@ StopApp(a) ==
     /\ hvisit' = [hvisit EXCEPT ![a] = AppProcs(a)]
     /\ owed' = TRUE
     /\ act' = "StopApp"
+    /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, st, pend, marks, inset, srel, mq, sadm, spub,
-                   timeV, wrel, ghostV>>
+                   timeV, wrel, need, ghostV, needW, needArm, wakeArm,
+                   stopPre>>
 
 \* A host call between runs (a post or a take) that changes what a process
 \* has pending, or makes a waiting process ready.  It never makes a ready
@@ -808,8 +856,10 @@ Change(p) ==
     /\ st' = [st EXCEPT ![p] = "live"]
     /\ owed' = TRUE
     /\ act' = "Change"
+    /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, marks, inset, srel, mq, halted, hvisit, sadm,
-                   spub, timeV, wrel, ghostV>>
+                   spub, timeV, wrel, need, ghostV, needW, needArm, wakeArm,
+                   stopPre>>
 
 \* Inside a run, the clock and the producers are read only at observations,
 \* and the zero-fuel phases between settling and the hand-out make none.  A
@@ -822,7 +872,9 @@ Change(p) ==
 EnvAt   == ~running \/ pc \in {"settle", "call"}
 StopAt  == ~running \/ pc \in {"settle", "select", "call"}
 
-Env == \/ \E g \in Grants, d \in RunDls : Enter(g, d)
+\* The host may grant exactly the fuel the last GRANT return reported.
+Env == \/ \E g \in Grants \cup (IF need > 0 THEN {need} ELSE {}),
+             d \in RunDls : Enter(g, d)
        \/ StopAt /\ (RequestStop \/ AlarmFire)
        \/ EnvAt /\ Tick
        \/ EnvAt /\ \E s \in Srcs : Publish(s)
@@ -926,14 +978,16 @@ StepOK(n) ==
  [] n = "FragmentBound" ->
       act' = "ReturnGRANT"
           => (Pending.w # NoW /\ left < Pending.c /\ Pending.c <= MAXSTEP)
-    \* "The fuel needed is always the cost of the unit that would run next"
-    \* (it is read from the rule, so what is checked is that the rule has a
-    \* unit at a GRANT return); the wake time is zero exactly when something
-    \* is runnable.
+    \* "A grant of exactly the fuel needed commits the unit it was reported
+    \* for when no host call came between and the entry observation takes
+    \* nothing new": in a run so entered, the first unit is that worker's
+    \* at that cost, and only a stop request returns before it.
  [] n = "NeedExact" ->
-      act' \in ReturnActs =>
-        /\ act' = "ReturnGRANT" => Pending.w # NoW
-        /\ (wrel' = 0) = (Pending.w # NoW)
+      (needArm /\ ~committed) =>
+        /\ act' \in UnitActs =>
+             /\ (IF act' \in MandActs THEN MW ELSE callW) = needW
+             /\ left - left' = need
+        /\ act' \in ReturnActs => act' = "ReturnSTOP"
     \* "Progress": an opportunity commits a unit when anything is runnable
     \* at its first poll.
  [] n = "OpportunityCommits" ->
@@ -941,9 +995,15 @@ StepOK(n) ==
     \* "An observation follows units, not bookkeeping."
  [] n = "ObserveAfterUnit" ->
       act' \in {"TurnEndObs", "YieldEndObs"} => sinceUnit
-    \* Design 14, "Sleep": a wake time other than zero is later than now.
+    \* Design 14, "Sleep": a wake time other than zero is "the earliest time
+    \* at which something can become runnable": a run entered before it, with
+    \* no host call or publication since the return, finds nothing runnable
+    \* at its first poll.  Section 11, "Results": the wake time is zero
+    \* exactly when something is runnable.
  [] n = "WakeAhead" ->
-      (act' \in ReturnActs /\ wrel' # 0) => (wrel' = NEVER \/ wrel' > 0)
+      /\ (wakeArm /\ lastPoll = -1 /\ act' \in {"Poll", "ReturnSTOP"})
+            => ~Runnable
+      /\ act' \in ReturnActs => ((wrel' = 0) = Runnable)
     \* "After settling, a turn in flight holds a ready worker whose unit
     \* fits its credit"; the books of every app that holds no turn are
     \* settled at every poll and return; a round finds every carried
@@ -999,7 +1059,9 @@ HandOutStraight ==
 \* "A request made during a run makes it return after at most POLL more
 \* fuel; one made between runs makes the next run return at its first poll
 \* with nothing spent."
-StopWithinPoll == (running /\ stopAt # -1) => spent - stopAt <= POLL
+StopWithinPoll ==
+    /\ (running /\ stopAt # -1) => spent - stopAt <= POLL
+    /\ (running /\ stopPre) => spent = 0
 
 \* "The engine spends at most POLL fuel between two polls on every path."
 PollDistance == (running /\ lastPoll # -1) => spent - lastPoll <= POLL
@@ -1044,10 +1106,6 @@ Settled                == "Settled" \notin bad
 \* Liveness.  Each is checked under the assumptions it names; the engine's
 \* own steps are weakly fair.
 
-\* "A request made during a run makes it return": under engine fairness
-\* alone.  Measure: the fuel left in the hand-out, then the pass's phase.
-StopHonored == (running /\ stop) ~> ~running
-
 \* "Mandatory work is never skipped": a process that ended with marks
 \* eventually has none.  Measure: due scopes, slots halts have to visit,
 \* processes ahead in the queue.
@@ -1058,9 +1116,12 @@ MarksRemoved == \A p \in Procs : (st[p] = "ended" /\ marks[p] > 0) ~> (marks[p] 
 ExpiryReclaimed ==
     \A p \in Procs : (inset[p] /\ lag >= srel[p]) ~> (marks[p] = 0)
 
-\* "A worker that stays ready is not passed over": a busy process's app
-\* commits units again and again, whatever the others do.
-AppProgress == \A p \in Busy : []<>(act = "Step" /\ lastApp = Owner[p])
+\* "A worker that stays ready commits a unit within as many of its owner's
+\* turns as the owner has workers": a busy process commits steps again and
+\* again, whatever its app's other slots, the other apps and the sources do.
+AppProgress ==
+    \A p \in Busy :
+        []<>(act = "Step" /\ lastApp = Owner[p] /\ lastProc[Owner[p]] = p)
 
 \* "A source that stays ready commits a tranche within as many service turns
 \* as there are sources": an admitted record is eventually released.
@@ -1102,8 +1163,10 @@ Init ==
     /\ spub = [s \in Srcs |-> 0]
     /\ lag = 0 /\ prel = PERIOD /\ rrel = NEVER /\ arel = NEVER
     /\ alive = FALSE /\ stop = FALSE
-    /\ wrel = NEVER
+    /\ wrel = NEVER /\ need = 0
     /\ owed = TRUE
+    /\ quiet = FALSE /\ needW = NoW /\ needArm = FALSE /\ wakeArm = FALSE
+    /\ stopPre = FALSE
     /\ sinceUnit = FALSE /\ lastPoll = -1 /\ stopAt = -1
     /\ committed = FALSE /\ oppEntry = FALSE /\ oppPend = FALSE
     /\ pspent = [x \in 0..NA |-> 0] /\ carry = 0
@@ -1125,7 +1188,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Checked(Engine))
 \* that differ only in `act` have the same successors and the same verdicts,
 \* so the safety configs identify them (VIEW).  The liveness configs do not
 \* use the view.
-SafetyView == <<runV, bookV, procV, timeV, hostV, ghostV, bad>>
+SafetyView == <<runV, bookV, procV, timeV, hostV, ghostV, entryV, bad>>
 
 (***************************************************************************)
 (* Scenario constants, selected by the configs with `<-`.                  *)
@@ -1161,6 +1224,23 @@ ProgCap   == <<2, 0>>
 ProgCosts == <<{2}, {1}>>
 ProgEff   == <<{"more", "yield"}, {"more", "wait"}>>
 ProgInit  == <<"live", "live">>
+
+\* Sched_slots.cfg: one app with two busy slots (AppProgress per worker).
+SlOwner == <<1, 1>>
+SlW     == <<1>>
+SlCap   == <<0>>
+SlCosts == <<{2}, {2}>>
+SlEff   == <<{"more", "yield"}, {"more", "yield"}>>
+SlInit  == <<"live", "live">>
+
+\* Sched_sources.cfg: one busy process and two sources (SourceProgress
+\* with more than one source).
+SrOwner == <<1>>
+SrW     == <<1>>
+SrCap   == <<0>>
+SrCosts == <<{2}>>
+SrEff   == <<{"more", "yield"}>>
+SrInit  == <<"live">>
 
 \* Sched_grants.cfg, with the design's constants: one app
 \* with a cap of 16 whose step costs 16, one source whose tranche costs 1,

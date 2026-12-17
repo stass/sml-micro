@@ -128,8 +128,17 @@ recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
 `MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
 `TurnEndCause`, `PollsApart`, `FragmentBound`, `NeedExact`,
 `OpportunityCommits`, `ObserveAfterUnit`, `WakeAhead`, `Settled`. Liveness:
-`StopHonored` (engine fairness alone), `MarksRemoved`, `ExpiryReclaimed`,
-`AppProgress`, `SourceProgress` (as `Live...` under their assumptions).
+`MarksRemoved`, `ExpiryReclaimed`, `AppProgress` (per busy process, not per
+app), `SourceProgress` (as `Live...` under their assumptions). `NeedExact`
+and `WakeAhead` look across a return: the return records the fuel needed
+(`need`) and the wake time, the host may grant exactly the fuel needed, and
+a run entered with that grant, or before the wake time, with no host call,
+`smlm_stop` or publication since the return and nothing new at its entry
+observation (`quiet`, `NothingNew`), must commit the priced unit first, or
+find nothing runnable at its first poll. `StopWithinPoll` also requires a
+run entered with a stop pending to spend nothing. There is no liveness
+property for the stop flag: every run ends with its grant, so "a request
+makes the run return" cannot fail; `StopWithinPoll` states the bound.
 
 **Abstractions.** A process holds at most one mark, which is a scope with a
 deadline. Due scopes are expired in process order rather than deadline order.
@@ -158,19 +167,32 @@ return disarms atomically.
 | `Sched_deadline.cfg` | A deadline observed at the end of an exhausted grant of 16, tranches of 6 and 4: marks removed, expiry reclaimed |
 | `Sched_alarm.cfg` | One alarm shared by the run's deadline and a scope opened in the turn, later and earlier; stops from the alarm only |
 | `Sched_progress.cfg` | The liveness properties: a busy capped app beside a scope holder, one source |
-| `Sched_broken_<fault>.cfg` | Twelve faults selected by the constant `Fault` (or a duration of zero), each failing the one invariant its row names |
+| `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
+| `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
+| `Sched_broken_<fault>.cfg` | Twenty-five broken configurations: twenty-two faults selected by the constant `Fault` and a duration of zero, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll) |
 
 **Findings.** Where the design was ambiguous, incomplete or wrong for this
-model: none against design sections 11 and 14 so far. Against the retired G2
+model. Section 11, "Progress", says a grant of exactly the fuel needed
+commits the unit it was reported for "when no host call came between and
+the entry observation takes nothing new", and does not say what "new"
+covers. The model reads it as: no record published since the return, no
+period boundary crossed and no scope deadline reached (`quiet`,
+`NothingNew`), each of which can change the rule's choice. The model also
+requires what the sentence leaves implicit: a deadline later than the
+clock (else `DEADLINE` comes first) and no stop at the first poll (`STOP`
+may return before the unit); and it checks only the fuel needed a `GRANT`
+return reports, although every return reports one. Tracker
+`sched_nothing_new_undefined`. Against the retired G2
 note: its `AlarmEarliest` ("after every unit") is stronger than design 14,
 under which a mandatory tranche does not arm, so after an `Expire` inside a
 mandatory call the alarm can still hold the run's deadline while a remaining
 scope is earlier; no holder runs there and the next hand-out to a turn arms.
 The model checks `AlarmEarliest` inside the calls of a turn.
 
-**Remaining** (tracker `sched_tla_model`): broken configs for the properties
-that have none, witness rows for the liveness properties, scripted witness
-configs and exported traces, the pair module `SchedPair.tla`, G6's churn and
-cleanup cases, timers as a source, several marks per process, and the review
-findings the tracker item lists.
+**Remaining** (tracker `sched_tla_model`): witness rows for the liveness
+properties, scripted witness configs and exported traces, the pair module
+`SchedPair.tla`, G6's churn and cleanup cases, timers as a source, several
+marks per process, and the review findings the tracker item lists. The
+large safety configurations and `Sched_progress` dominate `make gate`
+(tracker `tla_gate_time`).
 

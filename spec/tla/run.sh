@@ -167,6 +167,21 @@ Sched                 Sched_broken_hidden_cutoff.cfg       VIOLATION:ExpiredHold
 Sched                 Sched_broken_halt_lazy.cfg           VIOLATION:HaltedNeverRuns                  plain
 Sched                 Sched_broken_alarm_at_handout.cfg    VIOLATION:AlarmEarliest                    plain
 Sched                 Sched_broken_zero_duration.cfg       VIOLATION:HandOutStraight                  plain
+Sched                 Sched_slots.cfg                      PASS                                       plain
+Sched                 Sched_sources.cfg                    PASS                                       plain
+Sched                 Sched_broken_need_shortfall.cfg      VIOLATION:NeedExact                        plain
+Sched                 Sched_broken_wake_no_period.cfg      VIOLATION:WakeAhead                        plain
+Sched                 Sched_broken_mand_credit.cfg         VIOLATION:EveryUnitPaid                    plain
+Sched                 Sched_broken_keep_queue.cfg          VIOLATION:MandatoryAnswers                 plain
+Sched                 Sched_broken_quantum_short.cfg       VIOLATION:PollsApart                       plain
+Sched                 Sched_broken_no_poll_cap.cfg         VIOLATION:PollDistance                     plain
+Sched                 Sched_broken_keep_nofit.cfg          VIOLATION:Settled                          plain
+Sched                 Sched_broken_pcur_stuck.cfg          VIOLATION:CursorPastLast                   plain
+Sched                 Sched_broken_settle_observes.cfg     VIOLATION:OpportunityCommits               plain
+Sched                 Sched_broken_remove_lazy.cfg         LIVENESS:LiveMarksRemoved                  plain
+Sched                 Sched_broken_expire_lazy.cfg         LIVENESS:LiveExpiryReclaimed               plain
+Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain
+Sched                 Sched_broken_scur_stuck.cfg          LIVENESS:LiveSourceProgress                plain
 EOF
 )
 
