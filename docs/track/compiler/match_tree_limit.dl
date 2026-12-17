@@ -1,9 +1,9 @@
-item(id: :match_tree_limit, title: "Match compilation refuses a match whose decision tree passes 4,096 nodes", severity: :low) {
+item(id: :match_tree_limit, title: "Match compilation refuses a match whose tree takes more than 65,536 cells to build", severity: :low) {
   tag(name: :question).
-  asks(question: "A decision tree (design 8, 'Match compilation') can grow exponentially with the number of columns a match tests, so the pass refuses a match whose tree passes 4,096 nodes (switches and jumps) with a diagnostic at the match, the same figure as the type-node bound of design 5. It refuses a program the match check accepted. (a) Keep the refusal and the figure (implemented: the reading that refuses more); (b) fall back for such a match to a backtracking form, linear in the rules but testing a leaf again after a rule fails, which needs a second decision form in the core IR (join points whose block holds another decision); (c) raise the figure after measuring the largest tree of the corpus and the examples. Which?").
+  asks(question: "A decision tree (design 8, 'Match compilation') can grow exponentially with the number of columns a match tests, so the pass counts the cells of every row it builds and the arguments of every jump, and refuses a match whose count passes 65,536 with a diagnostic at the match. It refuses a program the match check accepted, and with the column heuristic off (the off switch) a match near the limit can be refused that compiles with it on. (a) Keep the refusal and the figure (implemented: the reading that refuses more); (b) fall back for such a match to a backtracking form, linear in the rules but testing a leaf again after a rule fails, which needs a second decision form in the core IR (join points whose block holds another decision); (c) raise the figure after measuring the largest count of the corpus and the examples. Which?").
   body(text: """
-    Found by M4.4. The bound keeps compile time and code size of an untrusted source bounded
-    (CLAUDE.md, untrusted input). The refusal is `Tree_too_large` in
-    compiler/lib/core/match_compile.mli; test `tree limit` in compiler/test/test_match_compile.ml.
+    Found by M4.4 and its design review (Astra, high: the work of building a tree, not only
+    its nodes, must be bounded for an untrusted source). The bound keeps compile time and
+    code size of an untrusted source bounded (CLAUDE.md, untrusted input).
     """).
 }
