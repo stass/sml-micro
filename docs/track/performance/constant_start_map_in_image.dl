@@ -1,0 +1,14 @@
+item(id: :constant_start_map_in_image, title: "The constant section's start map could live in the image instead of RAM", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :hypothesis).
+  idea(name: :image_resident_start_map,
+       claim: "A start map carried in the image beside the constant section and checked against the object walk at admission saves 2 KiB of RAM per 64 KiB of constants and the second walk, at an added validated format component; the RAM ledger of section 16 with and without it, and the loader's flash and load time on the E8, settle whether it is worth it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Astra's simplicity review of G4 (records:reviews/2026-12-17-gpt-6.3-astra-simplicity-g4.md@730d746,
+    cut 7). Design section 6 derives the map at load and keeps it in RAM, and rejects an image
+    map compared at load because it grows the trust boundary while the device still walks the
+    section. The illustrated budget of section 16 already exceeds its envelope (budget_spec_lags_g4),
+    which is what could make the saving matter. Measure before changing the design.
+    """).
+}

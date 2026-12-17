@@ -11,7 +11,7 @@
 | Scratch | 1,024 | Including a sentinel, 1,020 usable |
 | Mailbox ring | 512 | Encoded messages, each padded to four bytes and with 12 bytes of framing. 16 bytes are set aside for the markers of the four registrations. |
 | Registrations | 384 | Four × 96: 32 bytes of state, which hold the time of the firing and a timer's deadline and period, plus an encoded message of at most 64 bytes |
-| Process control | 448 | Sixteen region marks, collector state, turn and wait state, high-water marks |
+| Process control | 448 | Sixteen region marks, the pending operation, turn and wait state, high-water marks |
 | **Process total** | **12,096** | |
 
 | Per app | Bytes | Constraint |

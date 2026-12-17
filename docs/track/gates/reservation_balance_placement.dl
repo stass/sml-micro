@@ -1,0 +1,20 @@
+item(id: :reservation_balance_placement, title: "Whether the reservation balance belongs in admission", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Design section 6, Reservations: admission computes a balance of reserved words along
+    fall-through, zero at every edge target, and refuses an allocation that exceeds it
+    (allocation_exceeds_reservation). Every allocation also tests its physical room, so memory
+    safety does not rest on the balance.
+    The two simplicity reviews of G4 (17 December 2026) disagree. Opus (not filed) proposes taking
+    the balance out of admission. Astra
+    (records:reviews/2026-12-17-gpt-6.3-astra-simplicity-g4.md@730d746, cut 4) names the alternatives,
+    a runtime HeapLimit on an inadequately reserved allocation, or every heap allocation a
+    collection point, which would remove the edge-target bitmap, the balance pass and the debit
+    rules, but would retain the balance unless G4's refusal of a loop that allocates more than its
+    reservation is withdrawn: its one-number pass is already economical, and the second
+    alternative changes the receive's reservation contract and grows images.
+    Decide before M5.1, under the consulting rule; the design keeps the balance until then.
+    """).
+}

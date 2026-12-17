@@ -1,0 +1,17 @@
+item(id: :builder_run_shape, title: "Whether a build's write phase stays a run of builder instructions or becomes one resumable instruction", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Design sections 6 and 7: a build's write phase is a run of the builder family, a reserve that
+    alone names the destination, emits and copies, and a seal or discard, which admission keeps
+    together; a writer's reserve names its run's end as an edge.
+    The two simplicity reviews of G4 (17 December 2026) disagree. Astra
+    (records:reviews/2026-12-17-gpt-6.3-astra-simplicity-g4.md@730d746, cut 2) proposes one resumable
+    build instruction whose operands are a bounded sequence of field descriptions, traversed
+    incrementally: no orphan continuations, nested reserves, edges into a run or search for its
+    end; its risk is a variable-length instruction in decoding, admission and tooling. Opus (not
+    filed) holds that builder runs earn their place. Settle before M7's builder family, with a
+    measurement of decoder and admission size for the variable-length form.
+    """).
+}

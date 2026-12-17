@@ -1,0 +1,14 @@
+item(id: :zero_slot_elements_as_word, title: "An array or vector whose elements occupy no slot could be stored as its count alone", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :simplify).
+  idea(name: :zero_slot_as_word,
+       claim: "Representing an array or vector whose element occupies no slot (a unit vector) by a scalar word holding its count, with no object, removes the count-word case of an element description and the shape of such arrays without a visible change; settled by listing what spec/layout, the collector, the codec and the Basis lose and gain, and by the unit vector cases of memory_abi_test_cases run under both representations",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Opus's simplicity review of G4 (17 December 2026, not filed, cut 5). Design section 6 stores
+    such an array as an object with a count word; every count is a non-negative int. Not applied
+    by the simplicity pass, which took only the cuts on which both reviews converged; a
+    representation that depends on whether the element has slots would reach the representation
+    algorithm, the sendable check and the Basis, which the settling test must cover.
+    """).
+}

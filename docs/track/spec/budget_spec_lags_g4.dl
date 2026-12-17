@@ -14,5 +14,8 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     which the illustrated four apps exceed the 128 KiB envelope by 2.25 KiB; the illustration is
     rebalanced, or the envelope restated, when the reference budget case is computed with these
     lines.
+    Simplicity cuts of G4: the construction record and the collector's state are one pending
+    operation in the saved state (none, a construction or a collection carrying its request), one
+    line of the process block.
     """).
 }

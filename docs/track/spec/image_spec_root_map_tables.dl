@@ -15,5 +15,16 @@ item(id: :image_spec_root_map_tables, title: "spec/image lacks the root-map tabl
     refuse a set bit at or beyond their bounds. The table rules (shapes, schemas, constant form,
     root maps) are rules of admission, run at every load in the order of section 6, "What admission
     binds", and spec/image states that order.
+    Simplicity cuts of G4 (design section 6, Collection points and root maps): one root-map table,
+    its maps keyed by PC in ascending order, a map the reference slots live on entry to the
+    instruction at its PC; one rule, map_keys_not_ascending, with its refused sample. The collector
+    reads a map only below its frame's bound (the frame size for the top frame, the record slot for
+    a suspended one), so map_key_not_collection_point, map_key_not_after_call,
+    map_slot_outside_frame and map_slot_not_below_record are dropped. spec/image also states the
+    order of admission's rules, which section 6 no longer lists: the form of sections and code; the
+    shape table (sizes within the limits by location, a closure shape naming a function of the
+    image, a vector shape naming a mutable array shape); the schemas; the form of the constant
+    section; the functions; the root-map table; the process classes. G3's key convention (two tables
+    keyed by PC and kind) is superseded.
     """).
 }

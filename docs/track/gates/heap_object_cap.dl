@@ -1,0 +1,16 @@
+item(id: :heap_object_cap, title: "Keep the 256-word cap on heap objects, or drop it", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "Heap objects are capped at 256 payload words (a heap byte string of at most 1,020 bytes), while region and image objects reach the 16-bit size field (65,535 words, 262,136 bytes). (A) Keep the cap and evacuate or create a heap object in one step: removes chunked heap evacuation and its copy-in-progress state from the collector; region objects keep chunked creation. (B) Drop the cap: one limit per kind of shape, from the format (256 payload words for a bitmap shape, the size field for an element-described one), in every location; removes the location column of the limits table and the 1,020-byte heap byte string limit, which is harsh for host programs (a file or a network read into heap bytes); chunked evacuation stays. Opus leans A for the collector and B for users; Astra (cut 6) would derive each limit from what the format, the shape and the destination can hold rather than state a location table. Recommendation: B. Which?").
+  body(text: """
+    Design section 6, Object layout (Limits by location) and Risks and open questions. Raised by
+    Opus's simplicity review of G4 (17 December 2026, not filed, cut 2): chunked evacuation
+    already bounds the work of every collector step, so the cap no longer bounds a step; it bounds
+    only the number of steps one evacuation takes, while it limits every heap object a program
+    makes. With A, a step that copies or creates 257 words is the longest object step, to be priced
+    in spec/sched and measured at B2. With B, a heap space may be smaller than the largest heap
+    object, which section 6 already allows (HeapLimit). The recommendation weighs a user-visible
+    limit against one collector state that the design already bounds and tests.
+    """).
+}

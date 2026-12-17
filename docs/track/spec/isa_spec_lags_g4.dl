@@ -32,5 +32,18 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     their PCs and fuel counts move. A case with a limit slot of 2^32 - 1 after the bump offset has
     moved keeps the old ceiling. The interpreter's ENTER and the hand-assembled bring-up images
     follow the row.
+    Simplicity cuts of G4: section 6 no longer lists the balance rules; spec/isa states what each
+    instruction does to the balance (a function start and every edge target zero; RESERVE n sets n;
+    an allocation of static size and a receive into the heap need and take their figure; a call of
+    any kind, the scoped call's instructions and a heap allocation of computed size leave zero;
+    every other passes it on). A writer's reserve names the end of its run as an edge operand,
+    checked with the function's edges (the instruction after the run's seal or discard), so a
+    refusal continues there in one step and the end is an edge target of the balance; a forbidden
+    sample with the end anywhere else. The builder family's rows mark the pending construction as
+    the progress record. Each row states every way its instruction continues other than at the
+    next instruction (branches, a match's jump to a clause, a declined scoped opening's
+    continuation after its close, a writer reserve's end), and the check of the edges marks each
+    target, so every join is an edge target of the balance by construction (Astra's check of the
+    cuts, finding on the scoped opening's join).
     """).
 }

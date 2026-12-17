@@ -1,0 +1,50 @@
+item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its representative table, for M5 and M7", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  body(text: """
+    Design section 6, Verification, keeps one representative case per mechanism. The cases
+    below are the rest; each is written as a spec sample (spec/isa, spec/image, spec/layout) or
+    as an M5 or M7 test, with the seeded failure it must catch. Run under collection at every
+    collection point and a pause at every step boundary.
+    - Evacuation of a 256-word heap object: the last chunk copies a full chunk and publishes,
+      forwards and records in the same step; seeded: publication in a step of its own, caught by
+      the step count.
+    - An element load compiled for a two-word element on an array of one-word elements whose
+      count admits the index: Bounds, nothing read; seeded: the resolver accepts any array.
+    - Admission samples: a field outside its named shape, a store naming an immutable shape, an
+      element instruction naming the bit string shape, a vector shape naming a vector or a closure
+      shape, each refused by its rule alone; seeded: the vector-shape rule removed, caught by the
+      debug walk after a freeze.
+    - Two images with the same code, RESERVE 4 then a receive, descriptors stating w 4 and 8: the
+      first admitted, the second refused; seeded: w read from a fixed table.
+    - A shape table whose closure shape names no function, on the device build of admission:
+      refused before any function; seeded: shape rules left out of admission.
+    - A short RESERVE before a receive: refused by allocation_exceeds_reservation.
+    - The root-map table rule (keys not ascending) with its refused sample.
+    - A collector that meets a listed slot holding an interior offset: the process ends with
+      Bounds; seeded: the collector's access skips the start test.
+    - A curried recursive member f x y capturing k, used as a value and applied one argument at a
+      time, its intermediate closure applied twice: results as the evaluator's, one intermediate
+      closure per first application.
+    - Vector.tabulate (0, f) at a reference element and Vector.tabulate (64, f) whose f
+      allocates: an empty vector with no call; 64 elements as the evaluator's, f once per index in
+      order; seeded: the array created without writing its elements.
+    - A build into the heap stopped between chunks: the owner lookup gives nothing; a build from a
+      loan that ends after the first chunk, over storage an earlier object filled: LoanExpired,
+      frontier and owner lookup unchanged.
+    - Region limits: a region byte string at the region and image limit created, one byte more
+      ObjectTooLarge (not RegionLimit); a nested region whose limit slot holds 2^32 - 1 entered
+      after the bump offset moved keeps the outer ceiling.
+    - The freeze of an array of another element faults with Bounds.
+    - Builder runs: another instruction or an edge inside a run, a seal at a function's entry, a
+      seal after a discard, an emit with no reserve, a reserve inside a run, a writer reserve whose
+      end operand is not the instruction after its run: each refused at admission.
+    - Two writers open in one process, an append to each stopped at every chunk: each count covers
+      exactly its own committed appends; a writer value whose number the process's open loan scope
+      holds: Bounds, nothing written.
+    - Two unit vector constants of counts 2^31 - 1 and 2^31: the first admitted and sent across an
+      app route with constant work, the second refused.
+    - Merging: two functions with the same code, last slot, layout and maps (a class entry and a
+      closure function) merged; two with different parameter words kept apart.
+    - A process started in a block that an earlier process filled reads only words it wrote.
+    """).
+}

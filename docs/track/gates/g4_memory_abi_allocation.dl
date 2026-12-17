@@ -113,5 +113,23 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     a closure call's StackLimit outcome (L1); counting tests that attribute copies to
     construction, freeze or collection, and the empty-environment exception (L2); M5.9 without
     checked heap copies (L3). Next: simplicity review, then the owner.
+    Simplicity reviews (Astra, records:reviews/2026-12-17-gpt-6.3-astra-simplicity-g4.md@730d746;
+    Opus, not filed), the converging cuts applied to sections 5, 6, 7, 9, 10, 12, 16 and 20: one
+    pending operation per process, none, a construction or a collection, a collection carrying the
+    construction to begin after it, replacing the construction record and the collector's state side
+    by side; one root-map table keyed by PC, a map the reference slots live on entry to its
+    instruction, which the collector reads only below its frame's bound (the frame size of the top
+    frame, the record slot of a suspended one), so one rule remains (keys ascend) and G3's two
+    tables keyed by PC and kind go; an append resolves its writer once at its reserve and keeps the
+    mark index in the pending construction; a writer's reserve names its run's end as an edge, so a
+    refusal is one step and the balance sees no join without an edge; writer option is a tag and two
+    scalar slots (section 5); the codec's work stated once in section 12; detail moved to specs
+    (layout_spec_lags_g4, isa_spec_lags_g4, image_spec_root_map_tables, cost_profile_in_specs,
+    message_codec_spec), the verification cases beyond one per mechanism to memory_abi_test_cases,
+    the requirement table keyed by review findings dropped (the mapping is in this item). Not
+    applied, filed: reservation_balance_placement, builder_run_shape, heap_object_cap (owner),
+    zero_slot_elements_as_word, constant_start_map_in_image. The G3 record's section What the
+    collector sees still describes two tables (docs/gates/g3-memory-abi-calls.md): updated or
+    retired when G4 is accepted. Next: the owner.
     """).
 }

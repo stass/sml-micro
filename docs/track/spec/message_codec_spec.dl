@@ -37,5 +37,12 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     129 words); a vector decodes under its vector shape. Cases: a corpus record of length 2^31
     refused by both decoders; a chain of one-constructor wrappers around a u8 with no entry of its
     own.
+    Simplicity cuts of G4: design section 12 states the codec's work once (every walk, a refused one
+    included, does a fixed amount of work per wire byte and per object; a repetition of an element
+    with no wire bytes costs its count alone) and no longer lists the entries; spec/image states the
+    entry grammar (every entry reads or writes wire bytes or opens an object, besides the end mark
+    of a datatype entry; tuples, records, unit and a one-constructor flat datatype have no entry)
+    and the visit figures per byte and per object, with the forbidden schema sample and the case of
+    64 u8 option elements counted as 129 words of w.
     """).
 }

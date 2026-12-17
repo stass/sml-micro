@@ -35,5 +35,11 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     (a seal at a function's entry, a seal after a discard, an emit with no reserve, a reserve
     inside a run); M7.5 tests a refused append followed by its emits and two writers open with an
     append to each stopped at every chunk.
+    Simplicity cuts of G4 (design sections 6 and 7): an append's reserve resolves the writer value
+    once, among the scopes the process holds open, and keeps the mark index in the pending
+    construction; the steps of the run reach the record through it, since no instruction of a run
+    opens or closes a scope and expiry ends the process. A writer's reserve names its run's end as
+    an edge, so a refusal is one step. M7.5 tests: an append of several chunks searches the marks
+    once; a stale value after a later scope took the same mark offset still faults with Bounds.
     """).
 }

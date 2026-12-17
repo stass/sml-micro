@@ -14,5 +14,13 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     16, headers counted, at most 8 roots per step that need no copying; a 257-word object takes 22
     and 17 steps, the last evacuation step also publishing, forwarding and recording. spec/sched
     states these with their costs in M5.6 and M5.7.
+    From G4 (design section 6, Collection and Steps per object), which names spec/sched for these
+    figures and no longer states them: the creation chunk of 12 words, the header counted first (a
+    257-word object in 22 steps, the last writing 5 words); the evacuation chunk of 16 words, the
+    last chunk also publishing, forwarding and recording (257 words in 17 steps, the last copying 1
+    word; 256 words in 16); a collector step that copies or scans at most 16 words; at most 8 roots
+    that need no copying per collector step; the most words
+    any one step writes, with the message step that decodes a whole message as its own bound; and
+    the price of each phase of the pending operation.
     """).
 }
