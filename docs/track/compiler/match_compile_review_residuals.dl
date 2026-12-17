@@ -1,13 +1,13 @@
-item(id: :match_compile_review_residuals, title: "Match compilation: positional rows, test corpus and checker samples left by its review", severity: :medium) {
+item(id: :match_compile_review_residuals, title: "Match compilation: test corpus, checker samples and test hygiene left by its reviews", severity: :medium) {
   tag(name: :simplify).
   body(text: """
-    Found by the code review of M4.4 (deep reviewer). Fixed in the commit: the work count now
-    charges the column heuristic and the payload-use search, so it bounds compile time; tests
+    Found by the code reviews of M4.4 and of match_tree_limit (deep reviewer). Settled: tests
     for fully enumerated u8 and char switches (the last case becomes the default); typed cases
-    before the totality check; a length guard in make_row; a .mli for the test. Left:
-    (1) rows are lists indexed by position (cell_at, split_at, before @ .. @ after in
-    compiler/lib/core/match_compile.ml); arrays or a cursor, and compile returning the
-    variables its tree uses instead of a uses search per field, would read better and cost less.
+    before the totality check; a length guard on making a row; a .mli for the test; (1) rows as
+    lists indexed by position and a uses search per field: row cells are arrays and compile
+    returns the variables its tree reads (match_tree_limit); (5) the count quadratic in a path's
+    length: kept by match_tree_limit's decision to keep design 8's count, so two rules over n
+    booleans cost 2 n + 3 n (n - 1) / 2, and 208 compile while 209 are refused. Left:
     (2) The generator's matches (compiler/test/program_gen.ml) rarely overlap in two columns
     and never write `as`; the differential sampling truncates payload products, so nested
     scalars are mostly sampled at 0: add hand-written overlapping and layered cases, draw each
@@ -16,9 +16,14 @@ item(id: :match_compile_review_residuals, title: "Match compilation: positional 
     on a datatype, a constructor case of another datatype, a join parameter used in the tree;
     field_out_of_scope uses the field in a join body, which would not catch a field leaking
     into a sibling case.
-    (4) reads_unused in compiler/test/test_match_compile.ml copies the pass's uses; the
-    decisions_made count depends on an earlier test case; test lines over 80 columns.
-    (5) The count is quadratic in a path's length, so a two-rule match over about 250
-    booleans is refused (input for match_tree_limit's figure).
+    (4) In compiler/test/test_match_compile.ml: the decisions_made count depends on an earlier
+    test case; test lines over 80 columns; compiled_exn takes an optional argument (?choice),
+    which docs/ocaml-style.md forbids: make it a label.
+    (6) choose in compiler/lib/core/match_compile.ml weighs each candidate column by building
+    its whole by_head (positions and grouped rows) to read only the heads, and switch builds
+    by_head again for the chosen column: keep the winner's, or weigh from the heads alone.
+    (7) Design 8 states that the pass's other work is bounded by the count up to logarithmic
+    factors; only the count has a counting test. A test counting the pass's steps (rows
+    merged, rows sorted, set elements joined) against the count would pin it.
     """).
 }

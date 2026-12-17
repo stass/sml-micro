@@ -1,5 +1,6 @@
 item(id: :match_tree_limit, title: "Match compilation refuses a match whose tree takes more than 65,536 cells to build", severity: :low) {
   tag(name: :question).
+  closed(as: :done, note: "Decision (a) implemented: Match_compile counts only design 8's cells and jump arguments against 65,536; row cells are arrays, a switch sorts its rows into cases once, a case of no columns takes only its first row, a row carries its join point's parameters, and compile returns the variables its tree reads, so both extra charges are gone and the other work is bounded by the count up to logarithmic factors. The three matches now cost 121, 101 and 1,962 and compile with the heuristic on and off; pairs 12 stays refused in both modes; test_match_compile checks the count of five hand-worked matches.").
   body(text: """
     Decided 17 December 2026 after consultation (Opus-max, Astra converged;
     records:reviews/2026-12-17-gpt-6.3-astra-consult-match-captures-truncate.md): (a) keep the

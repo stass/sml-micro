@@ -15,24 +15,35 @@
 
    A cell never holds a [Pat_bind]: making a row moves each binding to
    [bound], so the binding pattern's variable is bound to the column it
-   stands in and the cell keeps what the pattern tests.  Every cell and
-   jump argument made is counted against [max_work], the module's one
-   refusal, raised as [Too_large] and caught by [program].  Entry point:
-   [program], at the end. *)
+   stands in and the cell keeps what the pattern tests.
+
+   The work of one match is counted as design 8 states it: the cells of
+   every row built and the arguments of every jump, against [limit], the
+   module's one refusal, raised as [Too_large] and caught by [program].
+   The rest of the work is bounded by that count up to logarithmic
+   factors (sorts, map lookups, set unions): cells are arrays, so
+   weighing a column walks the rows of a matrix whose cells were counted
+   when it was built; a switch sorts its
+   rows by the value they name once and hands each case its rows, and a
+   case of no columns takes only its first row, the one its jump reads;
+   a row carries its join point's parameters; and [compile] returns the
+   variables its tree reads, so a case learns which payload fields to
+   read from its subtree, not by a search of it.
+   Entry point: [program], at the end. *)
 
 type column_choice = Heuristic | Leftmost
 
 let max_work = 65_536
 
-type error = { span : Span.t }
+type error = { span : Span.t; limit : int }
 
 exception Too_large of Span.t
 
-let describe_error (_ : error) =
+let describe_error error =
   Printf.sprintf
     "the match takes more than %d cells to compile to a decision tree; \
      split it into nested matches"
-    max_work
+    error.limit
 
 module Datatype_map = Map.Make (struct
   type t = Core_type.datatype
@@ -40,23 +51,31 @@ module Datatype_map = Map.Make (struct
   let compare = Core_type.compare_datatype
 end)
 
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Var_set = Set.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
 (* What the pass knows of the program: the supply of new variables, the
-   column choice and the datatype declarations. *)
+   column choice, the work limit and the constructors of each datatype,
+   in declaration order. *)
 type env = {
   names : Core_name.supply;
   choice : column_choice;
-  datatypes : Core_ir.datatype_declaration Datatype_map.t;
+  limit : int;
+  datatypes : Core_ir.constructor_declaration array Datatype_map.t;
 }
 
-(* One match being compiled: [at] locates it, [parameters] are the
-   parameters of each rule's join point in rule order, and [work] counts
-   the cells and jump arguments made so far. *)
-type cx = {
-  env : env;
-  at : Span.t;
-  parameters : Core_name.var list list;
-  mutable work : int;
-}
+(* One match being compiled: [at] locates it, and [work] counts the cells
+   and jump arguments made so far. *)
+type cx = { env : env; at : Span.t; mutable work : int }
 
 (* What a row tests at one column. *)
 type cell =
@@ -67,10 +86,14 @@ type cell =
       payload : Core_ir.pattern list;
     }
 
+(* A row: its cells, one for each column of its matrix, never changed
+   once made; its rule, the index of the rule's join point; and the
+   join point's parameters, which its jump passes. *)
 type row = {
-  cells : cell list;
-  bound : (Core_name.var * Core_ir.operand) list;
+  cells : cell array;
+  bound : Core_ir.operand Var_map.t;
   rule : int;
+  parameters : Core_name.var list;
 }
 
 (* The value a case names. *)
@@ -78,9 +101,25 @@ type head =
   | Scalar_head of Core_ir.constant
   | Constructor_head of Core_ir.constructor
 
+(* A row with its position among the rows of its matrix. *)
+type placed = { position : int; row : row }
+
+(* The rows of a matrix seen from one column: [groups], one for each
+   value the rows test there, and [untested], the rows that do not test
+   it. *)
+type group = { head : head; named : placed list }
+
+type by_head = { groups : group list; untested : placed list }
+
+(* A tree and the variables it reads: the subjects of its switches and
+   the arguments of its jumps. *)
+type built = { tree : Core_ir.tree; reads : Var_set.t }
+
+type built_case = { case : Core_ir.case; case_reads : Var_set.t }
+
 let spend cx amount =
   cx.work <- cx.work + amount;
-  if cx.work > max_work then raise (Too_large cx.at)
+  if cx.work > cx.env.limit then raise (Too_large cx.at)
 
 (* Types and declarations *)
 
@@ -92,17 +131,21 @@ let operand_leaf (operand : Core_ir.operand) : Core_type.leaf =
   | Constant (Char _) -> Char
   | Constant (Constructed { constructor; _ }) -> Datatype constructor.datatype
 
+let operand_reads (operand : Core_ir.operand) reads =
+  match operand with
+  | Var var -> Var_set.add var reads
+  | Constant _ -> reads
+
 let constructors cx datatype =
   match Datatype_map.find_opt datatype cx.env.datatypes with
-  | Some (declaration : Core_ir.datatype_declaration) ->
-      declaration.constructors
+  | Some constructors -> constructors
   | None -> Internal_error.at cx.at "a match on an undeclared datatype"
 
 let payload_types cx ({ datatype; index } : Core_ir.constructor) =
-  match List.nth_opt (constructors cx datatype) index with
-  | Some (constructor : Core_ir.constructor_declaration) ->
-      constructor.payload_types
-  | None -> Internal_error.at cx.at "a pattern of an undeclared constructor"
+  let constructors = constructors cx datatype in
+  if index < 0 || index >= Array.length constructors then
+    Internal_error.at cx.at "a pattern of an undeclared constructor";
+  constructors.(index).payload_types
 
 (* [complete cx leaf heads]: the distinct [heads] name every value of
    [leaf], a [bool] or a datatype, so the switch needs no default.  An
@@ -111,7 +154,9 @@ let complete cx (leaf : Core_type.leaf) heads =
   match leaf with
   | Bool -> List.compare_length_with heads 2 = 0
   | Datatype datatype ->
-      List.compare_lengths heads (constructors cx datatype) = 0
+      List.compare_length_with heads
+        (Array.length (constructors cx datatype))
+      = 0
   | Integer _ | Char -> false
 
 (* [every_value leaf heads]: the distinct [heads] name every value of an
@@ -134,7 +179,8 @@ let every_value (leaf : Core_type.leaf) heads =
 let rec cell_of bound column (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> (bound, Any)
-  | Pat_bind { var; pattern } -> cell_of ((var, column) :: bound) column pattern
+  | Pat_bind { var; pattern } ->
+      cell_of (Var_map.add var column bound) column pattern
   | Pat_constructor { constructor; payload } ->
       (bound, Built { constructor; payload })
   | Pat_constant (Constructed { constructor; payload }) ->
@@ -143,12 +189,12 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
   | Pat_constant ((Integer _ | Bool _ | Char _) as scalar) ->
       (bound, Scalar scalar)
 
-(* [make_row cx ~rule ~bound columns patterns] is the row of [patterns],
-   one for each column, as cells. *)
-let make_row cx ~rule ~bound columns patterns =
+(* [cells_of cx bound columns patterns] is the cells of [patterns], one
+   for each of [columns], with the variables they bind added to
+   [bound]. *)
+let cells_of cx bound columns patterns =
   if List.compare_lengths columns patterns <> 0 then
     Internal_error.at cx.at "a rule with a pattern for each leaf it lacks";
-  spend cx (List.length columns);
   let bound, cells =
     List.fold_left2
       (fun (bound, cells) column pattern ->
@@ -156,23 +202,40 @@ let make_row cx ~rule ~bound columns patterns =
         (bound, cell :: cells))
       (bound, []) columns patterns
   in
-  { cells = List.rev cells; bound; rule }
+  (bound, Array.of_list (List.rev cells))
+
+(* [make_row cx ~rule ~parameters columns patterns] is the row of
+   [rule], whose join point takes [parameters] and whose [patterns] test
+   [columns]. *)
+let make_row cx ~rule ~parameters columns patterns =
+  let bound, cells = cells_of cx Var_map.empty columns patterns in
+  spend cx (Array.length cells);
+  { cells; bound; rule; parameters }
 
 let tests = function Any -> false | Scalar _ | Built _ -> true
 
 let cell_at cx index row =
-  match List.nth_opt row.cells index with
-  | Some cell -> cell
-  | None -> Internal_error.at cx.at "a row narrower than its matrix"
+  if index < 0 || index >= Array.length row.cells then
+    Internal_error.at cx.at "a row narrower than its matrix";
+  row.cells.(index)
 
-(* [split_at cx index list] is the elements before [index], the one at
-   it, and those after. *)
-let split_at cx index list =
-  let before = List.filteri (fun i _ -> i < index) list in
-  let after = List.filteri (fun i _ -> i > index) list in
-  match List.nth_opt list index with
-  | Some at -> (before, at, after)
-  | None -> Internal_error.at cx.at "a column outside its matrix"
+let column_at cx index columns =
+  if index < 0 || index >= Array.length columns then
+    Internal_error.at cx.at "a column outside its matrix";
+  columns.(index)
+
+(* [replace cx index array inner] is [array] with its element at [index]
+   replaced by the elements of [inner], in their order. *)
+let replace cx index array inner =
+  let width = Array.length array in
+  if index < 0 || index >= width then
+    Internal_error.at cx.at "a column outside its matrix";
+  Array.concat
+    [
+      Array.sub array 0 index;
+      inner;
+      Array.sub array (index + 1) (width - index - 1);
+    ]
 
 (* Heads *)
 
@@ -196,12 +259,61 @@ let head_of = function
   | Scalar constant -> Some (Scalar_head constant)
   | Built { constructor; _ } -> Some (Constructor_head constructor)
 
-(* [heads cx index rows] is the values the rows test at column [index],
-   each once, constants in ascending order and constructors in
-   declaration order. *)
-let heads cx index rows =
-  List.filter_map (fun row -> head_of (cell_at cx index row)) rows
-  |> List.sort_uniq (compare_head cx)
+(* [by_head cx index rows] is [rows] seen from column [index]: the groups
+   in ascending order of the constant or declaration order of the
+   constructor they name, and the rows of each group, and the rows that
+   do not test the column, in row order.  One sort of the rows that test
+   the column, stable so each group keeps its rows' order. *)
+let by_head cx index rows =
+  let placed = List.mapi (fun position row -> { position; row }) rows in
+  let tested, untested =
+    List.partition_map
+      (fun placed ->
+        match head_of (cell_at cx index placed.row) with
+        | Some head -> Left (head, placed)
+        | None -> Right placed)
+      placed
+  in
+  let sorted =
+    List.stable_sort (fun (a, _) (b, _) -> compare_head cx a b) tested
+  in
+  let gather groups (head, placed) =
+    match groups with
+    | group :: rest when compare_head cx group.head head = 0 ->
+        { group with named = placed :: group.named } :: rest
+    | _ :: _ | [] -> { head; named = [ placed ] } :: groups
+  in
+  let groups =
+    List.fold_left gather [] sorted
+    |> List.rev_map (fun group -> { group with named = List.rev group.named })
+  in
+  { groups; untested }
+
+let heads groups = List.map (fun group -> group.head) groups
+
+(* [case_rows columns named untested] is the rows a case or a default
+   takes into its matrix of [columns]: those that name its value and
+   those that do not test its column, in row order.  A matrix of no
+   columns jumps to its first row and reads no other, so only that one
+   is taken; its other rows would have no cells to count. *)
+let case_rows columns named untested =
+  let width = Array.length columns in
+  let rec merge merged named untested =
+    match (named, untested) with
+    | [], rest | rest, [] -> List.rev_append merged rest
+    | a :: named', b :: untested' ->
+        if a.position < b.position then merge (a :: merged) named' untested
+        else merge (b :: merged) named untested'
+  in
+  let placed =
+    if width > 0 then merge [] named untested
+    else
+      match (named, untested) with
+      | a :: _, b :: _ -> [ (if a.position < b.position then a else b) ]
+      | first :: _, [] | [], first :: _ -> [ first ]
+      | [], [] -> []
+  in
+  List.map (fun placed -> placed.row) placed
 
 (* The column *)
 
@@ -214,100 +326,131 @@ let prefix cx index rows =
   in
   count 0 rows
 
-(* [branches cx columns rows index] is how many subtrees a switch on
-   column [index] has: its cases, and its default if it needs one. *)
-let branches cx columns rows index =
-  let heads = heads cx index rows in
-  let (_, column, _) = split_at cx index columns in
-  let default = if complete cx (operand_leaf column) heads then 0 else 1 in
-  List.length heads + default
+(* How a switch on a column weighs: the rows from the top that test it,
+   and the subtrees it has, its cases and its default if it needs one. *)
+type weight = { column : int; prefix : int; branches : int }
+
+let weigh cx columns rows index =
+  let heads = heads (by_head cx index rows).groups in
+  let leaf = operand_leaf (column_at cx index columns) in
+  let default = if complete cx leaf heads then 0 else 1 in
+  {
+    column = index;
+    prefix = prefix cx index rows;
+    branches = List.length heads + default;
+  }
 
 (* [choose cx columns rows first] is the column to switch on, one that the
    first row tests: by [cx.env.choice], the leftmost, or the one with the
-   longest prefix, then the fewest branches, then the leftmost. *)
+   longest prefix, then the fewest branches, then the leftmost.  Weighing
+   a column walks the rows once and sorts those that test it, so weighing
+   every column the first row tests costs the matrix's cells, already
+   counted, times the logarithm of its rows. *)
 let choose cx columns rows first =
   let candidates =
-    List.concat
-      (List.mapi
-         (fun index cell -> if tests cell then [ index ] else [])
-         first.cells)
+    List.filter
+      (fun index -> tests (cell_at cx index first))
+      (List.init (Array.length first.cells) Fun.id)
   in
   (* [better a b]: column [a] beats [b], which lies left of it. *)
   let better a b =
-    let prefix_a = prefix cx a rows and prefix_b = prefix cx b rows in
-    if not (Int.equal prefix_a prefix_b) then prefix_a > prefix_b
-    else branches cx columns rows a < branches cx columns rows b
+    if not (Int.equal a.prefix b.prefix) then a.prefix > b.prefix
+    else a.branches < b.branches
   in
-  (* Weighing a candidate walks every row once for its prefix and once
-     for its heads, each cell found by position. *)
-  (match cx.env.choice with
-  | Heuristic ->
-      spend cx
-        (2 * List.length candidates * List.length rows * List.length columns)
-  | Leftmost -> ());
   match (cx.env.choice, candidates) with
   | _, [] -> Internal_error.at cx.at "a switch for a row that tests nothing"
   | Leftmost, index :: _ -> index
   | Heuristic, index :: rest ->
-      List.fold_left
-        (fun best i -> if better i best then i else best)
-        index rest
+      let weigh = weigh cx columns rows in
+      let best =
+        List.fold_left
+          (fun best i ->
+            let weight = weigh i in
+            if better weight best then weight else best)
+          (weigh index) rest
+      in
+      best.column
+
+(* Specialized rows *)
+
+(* [specialize cx index ~fields ~payload row] is [row] with its cell at
+   [index] replaced by the cells of its [payload] patterns at the columns
+   [fields]. *)
+let specialize cx index ~fields ~payload row =
+  let bound, inner =
+    cells_of cx row.bound fields (payload (cell_at cx index row))
+  in
+  let cells = replace cx index row.cells inner in
+  spend cx (Array.length cells);
+  { row with cells; bound }
+
+(* [drop cx index row] is [row] without its cell at [index], which tests
+   nothing or a scalar, a value with no payload to put in its place. *)
+let drop cx index row =
+  specialize cx index ~fields:[] ~payload:(fun _ -> []) row
 
 (* The tree *)
 
-let rec uses var (tree : Core_ir.tree) =
-  let is_var (operand : Core_ir.operand) =
-    match operand with
-    | Var used -> Core_name.same_var used var
-    | Constant _ -> false
-  in
-  match tree with
-  | Jump { arguments; _ } -> List.exists is_var arguments
-  | Switch { subject; cases; default } ->
-      is_var subject
-      || List.exists (fun case -> uses var (case_tree case)) cases
-      || Option.fold ~none:false ~some:(uses var) default
-
-and case_tree (case : Core_ir.case) =
+let case_tree (case : Core_ir.case) =
   match case with Value_case { tree; _ } | Constructor_case { tree; _ } -> tree
 
 (* [compile cx columns rows] is the tree that selects the first of [rows]
-   matching the values of [columns]. *)
-let rec compile cx columns rows : Core_ir.tree =
+   matching the values of [columns], with the variables it reads. *)
+let rec compile cx columns rows : built =
   match rows with
   | [] -> Internal_error.at cx.at "a match whose rules miss a value"
-  | first :: _ when not (List.exists tests first.cells) -> jump cx first
+  | first :: _ when not (Array.exists tests first.cells) -> jump cx first
   | first :: _ -> switch cx columns rows (choose cx columns rows first)
 
 (* [jump cx row] passes the join point of [row]'s rule the operands its
    variables were bound to. *)
-and jump cx row : Core_ir.tree =
-  let parameters =
-    match List.nth_opt cx.parameters row.rule with
-    | Some parameters -> parameters
-    | None -> Internal_error.at cx.at "a row of no rule"
-  in
+and jump cx row : built =
   let argument var =
-    let named (bound, _) = Core_name.same_var bound var in
-    match List.find_opt named row.bound with
-    | Some (_, operand) -> operand
+    match Var_map.find_opt var row.bound with
+    | Some operand -> operand
     | None -> Internal_error.at cx.at "a rule's variable bound nowhere"
   in
-  spend cx (List.length parameters);
-  Jump { join = row.rule; arguments = List.map argument parameters }
+  spend cx (List.length row.parameters);
+  let arguments = List.map argument row.parameters in
+  {
+    tree = Jump { join = row.rule; arguments };
+    reads = List.fold_right operand_reads arguments Var_set.empty;
+  }
 
-and switch cx columns rows index : Core_ir.tree =
-  let before, subject, after = split_at cx index columns in
+(* [switch cx columns rows index]: each value the rows test at column
+   [index] has a case of the rows that name it or do not test the column,
+   and the rows that do not test it make the default. *)
+and switch cx columns rows index : built =
+  let subject = column_at cx index columns in
   let leaf = operand_leaf subject in
-  let heads = heads cx index rows in
-  let cases = List.map (case cx ~before ~after rows index) heads in
-  let rest = List.filter (fun row -> not (tests (cell_at cx index row))) rows in
-  let without row = { row with cells = remove cx index row.cells } in
-  if complete cx leaf heads then Switch { subject; cases; default = None }
-  else if not (List.is_empty rest) then
-    let default = compile cx (before @ after) (List.map without rest) in
-    Switch { subject; cases; default = Some default }
-  else last_case_default cx leaf heads subject cases
+  let { groups; untested } = by_head cx index rows in
+  let heads = heads groups in
+  let cases =
+    List.map
+      (fun group -> case cx columns index group.head group.named untested)
+      groups
+  in
+  let reads =
+    List.fold_left
+      (fun reads case -> Var_set.union reads case.case_reads)
+      (operand_reads subject Var_set.empty)
+      cases
+  in
+  let cases = List.map (fun case -> case.case) cases in
+  if complete cx leaf heads then
+    { tree = Switch { subject; cases; default = None }; reads }
+  else if not (List.is_empty untested) then
+    let columns = replace cx index columns [||] in
+    let rows =
+      case_rows columns [] untested
+      |> List.map (drop cx index)
+    in
+    let default = compile cx columns rows in
+    {
+      tree = Switch { subject; cases; default = Some default.tree };
+      reads = Var_set.union reads default.reads;
+    }
+  else { tree = last_case_default cx leaf heads subject cases; reads }
 
 (* No row reaches the default of an integer or character switch whose
    cases name every value: its last case becomes the default. *)
@@ -318,70 +461,50 @@ and last_case_default cx leaf heads subject cases : Core_ir.tree =
       Switch { subject; cases = List.rev others; default }
   | _ :: _ | [] -> Internal_error.at cx.at "a match whose rules miss a value"
 
-(* [case cx ~before ~after rows index head] is the case of [head] in a
-   switch on column [index]: the rows that agree with [head] or do not
-   test the column, the column replaced by the payload leaves the case
-   reads. *)
-and case cx ~before ~after rows index head : Core_ir.case =
+(* [case cx columns index head named untested] is the case of [head] in a
+   switch on column [index], whose rows are the [named] that name [head]
+   and the [untested] that do not test the column: the column replaced
+   by the payload leaves of [head], of which the case reads those its
+   subtree reads. *)
+and case cx columns index head named untested : built_case =
   match head with
   | Scalar_head value ->
-      let agrees = function
-        | Any -> true
-        | Scalar other -> compare_scalar cx value other = 0
-        | Built _ -> false
-      in
+      let columns = replace cx index columns [||] in
       let rows =
-        specialize cx index rows agrees ~fields:[] ~payload:(fun _ -> [])
+        case_rows columns named untested
+        |> List.map (drop cx index)
       in
-      Value_case { value; tree = compile cx (before @ after) rows }
+      let subtree = compile cx columns rows in
+      {
+        case = Value_case { value; tree = subtree.tree };
+        case_reads = subtree.reads;
+      }
   | Constructor_head constructor ->
       let fields =
         List.map
           (fun leaf -> Core_name.var cx.env.names "field" leaf cx.at)
           (payload_types cx constructor)
       in
-      let agrees = function
-        | Any -> true
-        | Built built -> Int.equal built.constructor.index constructor.index
-        | Scalar _ -> false
-      in
       let payload = function
-        | Built built -> built.payload
+        | Built { payload; _ } -> payload
         | Any | Scalar _ -> List.map (fun _ -> Core_ir.Pat_wildcard) fields
       in
       let field_operands = List.map (fun var -> Core_ir.Var var) fields in
+      let columns = replace cx index columns (Array.of_list field_operands) in
       let rows =
-        specialize cx index rows agrees ~fields:field_operands ~payload
+        case_rows columns named untested
+        |> List.map (specialize cx index ~fields:field_operands ~payload)
       in
-      let work = cx.work in
-      let tree = compile cx (before @ field_operands @ after) rows in
-      (* Each field's search walks the subtree, no larger than the work
-         that built it. *)
-      spend cx (List.length fields * (cx.work - work));
-      let read var = if uses var tree then Some var else None in
-      Constructor_case { constructor; fields = List.map read fields; tree }
-
-(* [specialize cx index rows agrees ~fields ~payload] is the rows whose
-   cell at [index] [agrees], that cell replaced by the cells of its
-   [payload] patterns at the columns [fields]. *)
-and specialize cx index rows agrees ~fields ~payload =
-  List.filter_map
-    (fun row ->
-      let cell = cell_at cx index row in
-      if not (agrees cell) then None
-      else
-        let before, _, after = split_at cx index row.cells in
-        spend cx (List.length before + List.length after);
-        let inner =
-          make_row cx ~rule:row.rule ~bound:row.bound fields (payload cell)
-        in
-        Some { inner with cells = before @ inner.cells @ after })
-    rows
-
-and remove cx index cells =
-  let before, _, after = split_at cx index cells in
-  spend cx (List.length before + List.length after);
-  before @ after
+      let subtree = compile cx columns rows in
+      let read var =
+        if Var_set.mem var subtree.reads then Some var else None
+      in
+      {
+        case =
+          Constructor_case
+            { constructor; fields = List.map read fields; tree = subtree.tree };
+        case_reads = List.fold_right Var_set.remove fields subtree.reads;
+      }
 
 (* The program *)
 
@@ -415,38 +538,41 @@ and join env (join : Core_ir.join) : Core_ir.join =
    matches compiled first, become join points, and the tree compiles the
    matrix of the rules' patterns. *)
 and decision env span subjects rules : Core_ir.computation =
-  let joins =
+  let joined =
     List.map
-      (fun (rule : Core_ir.rule) : Core_ir.join ->
-        {
-          join_parameters = bound_by rule.patterns;
-          join_body = block env rule.body;
-        })
+      (fun (rule : Core_ir.rule) ->
+        let join : Core_ir.join =
+          {
+            join_parameters = bound_by rule.patterns;
+            join_body = block env rule.body;
+          }
+        in
+        (rule.patterns, join))
       rules
   in
-  let parameters =
-    List.map (fun (join : Core_ir.join) -> join.join_parameters) joins
-  in
-  let cx = { env; at = span; parameters; work = 0 } in
+  let cx = { env; at = span; work = 0 } in
   let rows =
     List.mapi
-      (fun rule (r : Core_ir.rule) ->
-        make_row cx ~rule ~bound:[] subjects r.patterns)
-      rules
+      (fun rule (patterns, (join : Core_ir.join)) ->
+        make_row cx ~rule ~parameters:join.join_parameters subjects patterns)
+      joined
   in
-  Decide { joins; tree = compile cx subjects rows }
+  let joins = List.map snd joined in
+  Decide { joins; tree = (compile cx (Array.of_list subjects) rows).tree }
 
 let func env (func : Core_ir.func) = { func with body = block env func.body }
 
-let program names choice checked =
+let program names choice ~limit checked =
   let program = Core_check.program checked in
   let datatypes =
     List.fold_left
       (fun datatypes (declaration : Core_ir.datatype_declaration) ->
-        Datatype_map.add declaration.declared declaration datatypes)
+        Datatype_map.add declaration.declared
+          (Array.of_list declaration.constructors)
+          datatypes)
       Datatype_map.empty program.datatypes
   in
-  let env = { names; choice; datatypes } in
+  let env = { names; choice; limit; datatypes } in
   match List.map (func env) program.functions with
   | functions -> Ok { program with functions }
-  | exception Too_large span -> Error { span }
+  | exception Too_large span -> Error { span; limit }

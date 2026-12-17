@@ -2,7 +2,8 @@
    compilation"): the decisions of small programs, one for each kind of
    pattern, listed exactly as Core_print writes them and accepted by
    Core_check, each worked out by hand; the column heuristic and its off
-   switch; the refusal over the work limit; a forbidden sample for each
+   switch; the work count of hand-worked matches, ordinary matches far
+   below the limit and the refusal over it; a forbidden sample for each
    rule Core_check gives decisions; and, over the programs of the
    generator of M3.8, with the heuristic on and off: every program
    compiles to one Core_check accepts, the same each time, with no match
@@ -55,18 +56,22 @@ let lowered (closed : Infer.closed) =
           | Ok checked -> Ok (names, checked)
           | Error failure -> Error (refused failure program)))
 
-(* [compiled choice typed] is the lowered program and the program match
-   compilation makes of it, which Core_check accepts. *)
-let compiled choice closed =
+(* [compiled_within ~limit choice typed] is the lowered program and the
+   program match compilation makes of it under the work [limit], which
+   Core_check accepts; [compiled] is it under design 8's limit. *)
+let compiled_within ~limit choice closed =
   match lowered closed with
   | Error message -> Error message
   | Ok (names, checked) -> (
-      match Match_compile.program names choice checked with
+      match Match_compile.program names choice ~limit checked with
       | Error error -> Error (Match_compile.describe_error error)
       | Ok program -> (
           match Core_check.check program with
           | Ok _ -> Ok (Core_check.program checked, program)
           | Error failure -> Error (refused failure program)))
+
+let compiled choice closed =
+  compiled_within ~limit:Match_compile.max_work choice closed
 
 let compiled_exn ?(choice = Match_compile.Heuristic) text =
   match compiled choice (checked_exn text) with
@@ -323,10 +328,13 @@ let pairs n =
     (String.concat " | " (List.init n rule))
     n
 
-let work_limit () =
-  let call n = Printf.sprintf "f (%s)" (String.concat ", " (List.init (2 * n) (fun _ -> "true"))) in
-  ignore (compiled_exn (with_main (call 6) (pairs 6)));
-  match compiled Match_compile.Heuristic (checked_exn (with_main (call 12) (pairs 12))) with
+let work_limit choice () =
+  let call n =
+    Printf.sprintf "f (%s)"
+      (String.concat ", " (List.init (2 * n) (fun _ -> "true")))
+  in
+  ignore (compiled_exn ~choice (with_main (call 6) (pairs 6)));
+  match compiled choice (checked_exn (with_main (call 12) (pairs 12))) with
   | Error message ->
       let prefix =
         Printf.sprintf "the match takes more than %d cells"
@@ -334,6 +342,82 @@ let work_limit () =
       in
       Alcotest.(check bool) message true (String.starts_with ~prefix message)
   | Ok _ -> Alcotest.fail "a tree over the work limit was compiled"
+
+(* Matches an ordinary program writes, far below the limit by the count
+   design 8 states: a list of seven elements, a list of at least seven,
+   and two rules over 36 booleans. *)
+let numbered prefix n =
+  List.init n (fun i -> Printf.sprintf "%s%d" prefix (i + 1))
+
+let list_pattern k =
+  Printf.sprintf
+    "fun f (l : int list) = case l of [%s] => x1 | _ => 0\n\
+     fun main () = f [%s]\n"
+    (String.concat ", " (numbered "x" k))
+    (String.concat ", " (List.init k string_of_int))
+
+let cons_prefix k =
+  Printf.sprintf
+    "fun f (l : int list) = case l of %s :: rest => b1 | _ => 0\n\
+     fun main () = f [%s]\n"
+    (String.concat " :: " (numbered "b" k))
+    (String.concat ", " (List.init k string_of_int))
+
+let booleans n =
+  let xs = numbered "x" n in
+  let trues = String.concat ", " (List.map (fun _ -> "true") xs) in
+  Printf.sprintf
+    "fun f (%s) = case (%s) of (%s) => 1 | _ => 0\nfun main () = f (%s)\n"
+    (String.concat ", " (List.map (fun x -> x ^ " : bool") xs))
+    (String.concat ", " xs) trues trues
+
+let ordinary choice () =
+  List.iter
+    (fun text -> ignore (compiled_exn ~choice text))
+    [ list_pattern 7; cons_prefix 7; booleans 36 ]
+
+(* [check_work ~text work] checks that the one match of [text] takes
+   [work] by design 8's count with the heuristic on and off: it compiles
+   under a limit of [work] and is refused under one less. *)
+let check_work ~text work =
+  List.iter
+    (fun choice ->
+      let within limit =
+        Result.is_ok (compiled_within ~limit choice (checked_exn text))
+      in
+      Alcotest.(check (pair bool bool))
+        (Printf.sprintf "within %d, within %d" work (work - 1))
+        (true, false)
+        (within work, within (work - 1)))
+    [ Match_compile.Heuristic; Match_compile.Leftmost ]
+
+(* The count worked out by hand.  [case n of 0 | 1 | _]: three rows of one
+   cell, then a row of none for each case and the default, and jumps of
+   no arguments: 3.  [case l of x :: _ => x | [] => 0]: two rows of one
+   cell, the row of [x :: _] with the two fields of [::], and a jump of
+   one argument: 5.  Two rules over [n] booleans, all [true] and all
+   [_]: [2 n] cells at first, then at each of the [n] switches, with [k]
+   columns left after it, the case [true] holds two rows of [k] cells and
+   the default one, whose jump takes no argument: [2 n + 3 n (n - 1) / 2],
+   1,962 for 36.  [b1 :: ... :: b7 :: rest | _]: two rows of one cell;
+   then at the switch on the [k]th tail ([k] from 1 to 7, the matrix [k]
+   columns wide), the case [::] two rows of [k + 1] cells and the case
+   [[]] one of [k - 1]; and the jump of eight arguments: 2 + 91 + 8 =
+   101.  [[x1, ..., x7] | _] goes on to switch on the eighth tail, whose
+   case [[]] holds two rows of seven cells and default one, and jumps
+   with seven: 2 + 91 + 21 + 7 = 121. *)
+let work_count () =
+  check_work 3
+    ~text:
+      (with_main "f 0"
+         "fun f (n : int) = case n of 0 => 10 | 1 => 20 | _ => 30\n");
+  check_work 5
+    ~text:
+      (with_main "f [1]"
+         "fun f (l : int list) = case l of x :: _ => x | [] => 0\n");
+  check_work 1_962 ~text:(booleans 36);
+  check_work 121 ~text:(list_pattern 7);
+  check_work 101 ~text:(cons_prefix 7)
 
 (* Values, first-match selection and the tree's run *)
 
@@ -792,7 +876,18 @@ let () =
           Alcotest.test_case "every u8" `Quick every_u8;
           Alcotest.test_case "every char" `Quick every_char;
         ] );
-      ("refusals", [ Alcotest.test_case "work limit" `Quick work_limit ]);
+      ( "work",
+        [
+          Alcotest.test_case "ordinary matches, heuristic" `Quick
+            (ordinary Match_compile.Heuristic);
+          Alcotest.test_case "ordinary matches, leftmost" `Quick
+            (ordinary Match_compile.Leftmost);
+          Alcotest.test_case "work count" `Quick work_count;
+          Alcotest.test_case "work limit, heuristic" `Quick
+            (work_limit Match_compile.Heuristic);
+          Alcotest.test_case "work limit, leftmost" `Quick
+            (work_limit Match_compile.Leftmost);
+        ] );
       ( "checker",
         [
           Alcotest.test_case "no default" `Quick no_default;

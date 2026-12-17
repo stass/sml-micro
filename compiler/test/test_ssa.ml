@@ -317,7 +317,8 @@ let compiled self (closed : Infer.closed) =
   let* checked = Result.map_error core_refused (Core_check.check lowered) in
   let* decided =
     Result.map_error Match_compile.describe_error
-      (Match_compile.program names Heuristic checked)
+      (Match_compile.program names Heuristic ~limit:Match_compile.max_work
+         checked)
   in
   let* decided = Result.map_error core_refused (Core_check.check decided) in
   let ssa = Ssa_build.program self decided in

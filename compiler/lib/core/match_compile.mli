@@ -21,23 +21,29 @@
     value. *)
 type column_choice = Heuristic | Leftmost
 
-(** The work one match's tree may take to build: the cells of every row
-    of every matrix the pass builds and the arguments of every jump. *)
+(** The work one match's tree may take to build, design 8's limit: the
+    cells of every row of every matrix the pass builds and the arguments
+    of every jump.  The rest of the pass's work on a match is bounded by
+    that count up to logarithmic factors. *)
 val max_work : int
 
 (** A refusal: the match the binding at [span] makes takes more than
-    [max_work] to compile (tracker [match_tree_limit]). *)
-type error = { span : Span.t }
+    [limit] to compile (tracker [match_tree_limit]). *)
+type error = { span : Span.t; limit : int }
 
 (** [describe_error error] is the refusal as one line, without its span. *)
 val describe_error : error -> string
 
-(** [program names choice checked] is [checked] with each match replaced
-    by a decision, or the first match, in program order, over
-    [max_work].  [names] is the supply the program's variables come from;
-    the payload variables of the switches are new ones from it. *)
+(** [program names choice ~limit checked] is [checked] with each match
+    replaced by a decision, or the first match, in program order, whose
+    work passes [limit].  A program is built with [max_work], design 8's
+    limit; any other figure is for a test that reads a match's count
+    (compiled at its count, refused one below it).  [names] is the supply
+    the program's variables come from; the payload variables of the
+    switches are new ones from it. *)
 val program :
   Core_name.supply ->
   column_choice ->
+  limit:int ->
   Core_check.t ->
   (Core_ir.program, error) result

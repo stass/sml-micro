@@ -267,8 +267,11 @@ M0 in progress (repo + skeletons). Today:
   back), `Match_compile` (M4.4, design 8 "Match compilation": validated
   program + the program's `Core_name.supply` -> every `Match` a `Decide`;
   Maranget clause matrix; `Heuristic` / `Leftmost` = off switch; refuses
-  a match over `max_work` cells (tracker `match_tree_limit`); coverage
-  never re-decided: empty row set = `Internal_error`). Tests:
+  a match whose design-8 count (row cells built + jump arguments) passes
+  `~limit` (`max_work` in a build; tests pass another to read a match's
+  count); trap: any other per-step charge makes the count disagree w/
+  design 8 (work count test); coverage never re-decided: empty row set =
+  `Internal_error`). Tests:
   `test/test_core.ml` (one program using every form, printed exactly;
   each invariant broken once), `test/test_match_compile.ml` (listings,
   checker samples for decisions, generator property both modes: first
