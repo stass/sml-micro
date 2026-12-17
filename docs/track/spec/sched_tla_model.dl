@@ -17,5 +17,44 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     design's constants; count-down time; 29 properties, 14 passing and 33 broken configurations; a
     pair module SchedPair.tla (2 properties, 2 broken configurations) replacing GrantOnlyFences; the
     invariant HandOutStraight.
+    Part 1 (spec/tla/Sched.tla, spec/tla/README.md "The scheduler model"): the module with Pending
+    as a pure rule, a phase variable that enables one engine action at a time, count-down time
+    relative to the engine's clock value, the action vocabulary in `act`, three environment
+    assumptions apart from the properties (EnvOpportunity, EnvTime, EnvBusy), 21 safety
+    properties (8 state invariants, 13 action properties recorded in a ghost) and 5 liveness
+    properties; 8 passing configurations (Sched, Sched_step, Sched_scopes, the three round-3
+    review cases in the design's constants, Sched_grants_svccap, Sched_progress) and 12 broken
+    configurations, one per fault, each failing its named invariant.
+    Remains for part 2: a broken configuration for each property not yet covered (EveryUnitPaid,
+    MandatoryAnswers, PollsApart, PollDistance, NeedExact, OpportunityCommits, WakeAhead,
+    Settled, CursorPastLast, and every liveness property); a witness row per liveness property;
+    the scripted witness configurations and exported traces (check whether TLC 2.19 writes
+    machine-readable counterexamples, e.g. -dumpTrace json); the pair module SchedPair.tla
+    (SameSequence, SameAtSameSpend); G6's cases Sched_churn and Sched_cleanup (spawn and
+    multi-step cleanup and clearing at a cap); timers as a source with its own order
+    (SourceOrder); several marks per process; due scopes in deadline order.
+    Review of part 1 (deep-reviewer, internal), not fixed in it:
+    NeedExact and WakeAhead cannot fail: record the fuel needed at a return and check that the
+    next entry with exactly that grant and no host call between commits that unit, and that an
+    entry before the wake time finds nothing runnable; seed one fault each (medium).
+    StopHonored cannot fail, since every run ends whatever the polls do; replace it with a
+    property an ignored stop flag violates, or delete it (medium).
+    The observation of a host endpoint's post is not modeled, and Observe leaves the allowance
+    restore and turn.dper to its callers (Enter, TurnEnd): move them into Observe and add the
+    post observation to Change (medium).
+    AppProgress is per app, not per worker as section 11's rotation rule states; no liveness
+    config has two slots in one app or two sources; state it per worker (lastProc) and add such
+    a config with witness rows (medium).
+    SourceProgress starts from an admitted record; start it from publication (low).
+    Several action properties restate their action (parts of EveryUnitPaid, MandatoryAnswers,
+    TurnEndCause, ObserveAfterUnit); observe_every_end should also be shown failing
+    OpportunityCommits, the consequence the design names (low).
+    StopWithinPoll allows POLL fuel after a request made between runs; the design says nothing
+    is spent: add the stricter check (low).
+    A yield ends the turn in EndCall, a second place besides Settle; record the yield on the
+    turn and let the verdict end it (low).
+    A duration of zero is admitted by Durs in good configs; make zero_duration a Fault value
+    (low). The ASSUME Q >= 2 * MAXSTEP and Q % MAXSTEP = 0 is spec/sched's scaling choice, not
+    section 11's; cite or drop it (low).
     """).
 }

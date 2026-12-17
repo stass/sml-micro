@@ -147,6 +147,26 @@ RunnerSmoke           RunnerSmoke.cfg                      PASS                 
 RunnerSmoke           RunnerSmoke_broken_bound.cfg         VIOLATION:Bounded                          plain
 RunnerSmoke           RunnerSmoke_broken_fairness.cfg      LIVENESS:ReachesMax                        plain
 RunnerSmokePcal       RunnerSmokePcal.cfg                  PASS                                       pcal
+Sched                 Sched.cfg                            PASS                                       plain
+Sched                 Sched_step.cfg                       PASS                                       plain
+Sched                 Sched_scopes.cfg                     PASS                                       plain
+Sched                 Sched_grants.cfg                     PASS                                       plain
+Sched                 Sched_grants_svccap.cfg              PASS                                       plain
+Sched                 Sched_deadline.cfg                   PASS                                       plain
+Sched                 Sched_alarm.cfg                      PASS                                       plain
+Sched                 Sched_progress.cfg                   PASS                                       plain
+Sched                 Sched_broken_keep_fragment.cfg       VIOLATION:Conservation                     plain
+Sched                 Sched_broken_grant_fits.cfg          VIOLATION:FragmentBound                    plain
+Sched                 Sched_broken_observe_every_end.cfg   VIOLATION:ObserveAfterUnit                 plain
+Sched                 Sched_broken_credit_only.cfg         VIOLATION:TurnEndCause                     plain
+Sched                 Sched_broken_period_return.cfg       VIOLATION:PeriodCap                        plain
+Sched                 Sched_broken_ack_at_entry.cfg        VIOLATION:StopWithinPoll                   plain
+Sched                 Sched_broken_overdraw.cfg            VIOLATION:NoOverdraw                       plain
+Sched                 Sched_broken_turn_first.cfg          VIOLATION:MandatoryFirst                   plain
+Sched                 Sched_broken_hidden_cutoff.cfg       VIOLATION:ExpiredHolderNeverRuns           plain
+Sched                 Sched_broken_halt_lazy.cfg           VIOLATION:HaltedNeverRuns                  plain
+Sched                 Sched_broken_alarm_at_handout.cfg    VIOLATION:AlarmEarliest                    plain
+Sched                 Sched_broken_zero_duration.cfg       VIOLATION:HandOutStraight                  plain
 EOF
 )
 

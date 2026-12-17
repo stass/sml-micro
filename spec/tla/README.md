@@ -2,8 +2,9 @@
 
 This directory holds the TLA+ and PlusCal models of SMLMicro and `run.sh`, the
 runner that checks them with TLC. The runner was adapted from the owner's
-OpenBDB project. The scheduler/service model and the driver-ownership model
-will be added here.
+OpenBDB project. `Sched.tla` is the scheduler model (see "The scheduler
+model" below); the ring model and the driver-ownership model will be added
+here.
 
 ## Running
 
@@ -85,3 +86,91 @@ After `Error: Temporal properties were violated` the trace is an infinite
 behavior. It ends in `Stuttering` (the system may stop there for ever, which
 usually means a missing fairness condition) or in `Back to state N` (it may
 repeat the loop from state N for ever).
+
+## The scheduler model
+
+`Sched.tla` states the engine loop of design section 11 (with the clock,
+alarm and host contract of section 14) as a transition system, checked by the
+`Sched*.cfg` rows of the table. It is the first part of tracker item
+`sched_tla_model`; what is left is listed at the end of this section.
+
+**Shape.** The engine's actions are `Settle`, `Poll`, `Select` (the deadline
+test, the rule, `GRANT` or a hand-out with its dispatch, round and arming),
+the units `Step`, `Cleanup`, `Tranche`/`Release`, `Expire`, `EndHalted`,
+`RemoveMark`, and `EndCall`; a turn ends by `TurnEnd` or `YieldEnd` (suffix
+`Obs` when it observes) and a run by `Return<reason>`. A phase variable `pc`
+enables exactly one of them in a running engine, so the engine is
+deterministic up to the environment's choices inside an action (the next
+pending unit of a worker). `Pending` is the rule of section 11, a pure
+function of the saved state. The environment's actions are `Enter(grant,
+deadline)`, `RequestStop`, `AlarmFire`, `Tick`, `Publish(s)`, `StopApp(a)`
+and `Change(p)`. The last action's name is the variable `act`, so a trace
+reads as a list of actions.
+
+**Time counts down.** `lag` is the true clock minus the engine's clock value
+and saturates; every deadline, the alarm and the next period boundary are
+distances from the engine's value. `Tick` moves only `lag`, and an
+observation subtracts it from every distance, so a host that stays away adds
+no states.
+
+**Environment assumptions** are apart from the properties: `EnvOpportunity`
+(whenever the host owes a call an opportunity follows; `owed` is set exactly
+when section 11's "What the host owes" says), `EnvTime` (the clock keeps
+advancing), `EnvBusy` (an `ASSUME` over the constants: a busy process never
+waits or ends and its app is never halted). The engine's own steps are weakly
+fair. Each liveness property is stated as `assumptions => property`.
+
+**Properties.** Each names the design rule it checks in a comment beside it.
+State invariants: `Conservation`, `NoOverdraw`, `HandOutStraight`,
+`StopWithinPoll`, `PollDistance`, `AlarmEarliest`, `CursorPastLast`,
+`PeriodCap`. Action properties, evaluated on every step by `StepOK` and
+recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
+`MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
+`TurnEndCause`, `PollsApart`, `FragmentBound`, `NeedExact`,
+`OpportunityCommits`, `ObserveAfterUnit`, `WakeAhead`, `Settled`. Liveness:
+`StopHonored` (engine fairness alone), `MarksRemoved`, `ExpiryReclaimed`,
+`AppProgress`, `SourceProgress` (as `Live...` under their assumptions).
+
+**Abstractions.** A process holds at most one mark, which is a scope with a
+deadline. Due scopes are expired in process order rather than deadline order.
+A halt tranche visits one slot. Costs are drawn from small sets per
+configuration. The environment's asynchronous actions (tick, stop, alarm,
+publication) are taken between runs, before a settling and during a call,
+and a stop also after the poll: between a settling and the hand-out the
+engine makes no observation, so a tick or publication there is
+indistinguishable from one at the start of the call. Safety configs use
+`VIEW SafetyView`, which leaves out `act`: no action reads it. The
+observation a host endpoint's `post` makes is not modeled (`Change` reads no
+clock), and a stale alarm left from an earlier run cannot fire, since the
+return disarms atomically.
+
+**Configurations.** The exhaustive ones use small constants (`MAXSTEP` 2,
+`POLL` 3, Q 4); the three cases gate G2 lists use the design's constants (16,
+32, 128).
+
+| Config | Contains |
+|---|---|
+| `Sched.cfg` | Two apps, one capped, one source: turns, books, rounds, alternation, grants below and above `MAXSTEP`, run deadlines, stops, host changes of a pending unit, period boundaries |
+| `Sched_step.cfg` | The same in single-step mode |
+| `Sched_scopes.cfg` | Scopes, expiry, the mandatory queue, the alarm, a halting fault and `smlm_stop`, cleanup in the app's turns |
+| `Sched_grants.cfg` | A cap of 16 supplied by grants of 16 while ordinary service takes one fuel of each: the app and the source still progress |
+| `Sched_grants_svccap.cfg` | The same with a service cap of 16 |
+| `Sched_deadline.cfg` | A deadline observed at the end of an exhausted grant of 16, tranches of 6 and 4: marks removed, expiry reclaimed |
+| `Sched_alarm.cfg` | One alarm shared by the run's deadline and a scope opened in the turn, later and earlier; stops from the alarm only |
+| `Sched_progress.cfg` | The liveness properties: a busy capped app beside a scope holder, one source |
+| `Sched_broken_<fault>.cfg` | Twelve faults selected by the constant `Fault` (or a duration of zero), each failing the one invariant its row names |
+
+**Findings.** Where the design was ambiguous, incomplete or wrong for this
+model: none against design sections 11 and 14 so far. Against the retired G2
+note: its `AlarmEarliest` ("after every unit") is stronger than design 14,
+under which a mandatory tranche does not arm, so after an `Expire` inside a
+mandatory call the alarm can still hold the run's deadline while a remaining
+scope is earlier; no holder runs there and the next hand-out to a turn arms.
+The model checks `AlarmEarliest` inside the calls of a turn.
+
+**Remaining** (tracker `sched_tla_model`): broken configs for the properties
+that have none, witness rows for the liveness properties, scripted witness
+configs and exported traces, the pair module `SchedPair.tla`, G6's churn and
+cleanup cases, timers as a source, several marks per process, and the review
+findings the tracker item lists.
+
