@@ -32,3 +32,12 @@ val character : char -> character
 (** [escaped_character c] is [c] as the body of a character literal that
     reads back as [c], escaped as [escaped] escapes a byte. *)
 val escaped_character : character -> string
+
+(** [compare a b] orders texts by their bytes: the view of a text that
+    tells two string literals apart, as the match check (Match_check)
+    does, without reading the text. *)
+val compare : t -> t -> int
+
+(** [compare_character a b] orders characters by ordinal, the view the
+    match check uses to tell character literals apart. *)
+val compare_character : character -> character -> int

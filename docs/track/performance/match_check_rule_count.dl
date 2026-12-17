@@ -1,0 +1,10 @@
+item(id: :match_check_rule_count, title: "The redundancy check is quadratic in the rules of one match", severity: :low) {
+  body(text: """
+    compiler/lib/typing/match_check.ml checks each rule against all the rules before it, and
+    each check reads every earlier row about twice, so a `case` of n literal rules costs about n^2 row
+    steps: some 4,500 rules reach the budget of 20,000,000 steps and the program is refused.
+    Generated lookup tables may be that large. Grouping a literal column's rows by value (a map
+    from literal to rows) would make specialization by a literal cost the rows it keeps.
+    """).
+  idea(name: :literal_rows_by_value, claim: "Specializing a literal column through a map from value to rows checks a case of 10,000 integer rules within the budget; a test with such a case settles it", verdict: :untested, evidence: "").
+}

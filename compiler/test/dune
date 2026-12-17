@@ -39,3 +39,8 @@
  (name test_typing)
  (modules test_typing)
  (libraries syntax typing syntax_testing alcotest qcheck-core qcheck-alcotest))
+
+(test
+ (name test_match_check)
+ (modules test_match_check)
+ (libraries syntax typing syntax_testing alcotest qcheck-core qcheck-alcotest))

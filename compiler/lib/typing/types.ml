@@ -112,6 +112,8 @@ let same_tycon a b =
   | Datatype a, Datatype b -> a.stamp = b.stamp
   | Builtin _, Datatype _ | Datatype _, Builtin _ -> false
 
+let compare_datatype a b = Int.compare a.stamp b.stamp
+
 let arity = function
   | Builtin (Int | Bool | Char | String) -> 0
   | Builtin (List | Ref) -> 1
@@ -547,18 +549,17 @@ let name_of printer variable =
       printer.names <- (variable, name) :: printer.names;
       name
 
-(* A name a program declared (a datatype, a record label): an identifier
-   the lexer admitted, ASCII letters, digits, [_] and ['] only, cut at
-   [max_printed_name] characters so a diagnostic stays short. *)
+(* A name a program declared (a datatype, a constructor, a record label):
+   an identifier the lexer admitted, printable ASCII only (letters, digits,
+   [_] and ['], or symbol characters), cut at [max_printed_name] characters
+   so a diagnostic stays short. *)
 let max_printed_name = 32
 
-let add_name printer name =
-  if String.length name <= max_printed_name then
-    Buffer.add_string printer.buffer name
-  else begin
-    Buffer.add_string printer.buffer (String.sub name 0 max_printed_name);
-    Buffer.add_string printer.buffer "..."
-  end
+let printed_name name =
+  if String.length name <= max_printed_name then name
+  else String.sub name 0 max_printed_name ^ "..."
+
+let add_name printer name = Buffer.add_string printer.buffer (printed_name name)
 
 let rec print printer depth precedence t =
   printer.nodes_left <- printer.nodes_left - 1;

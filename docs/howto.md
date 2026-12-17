@@ -105,10 +105,22 @@ M0 in progress (repo + skeletons). Today:
   refused; selector typed only applied, on a type known there; top-level
   dec closed by the `=` checks + undetermined-binder check; M3.3 slot =
   `operation_type`, arithmetic/ordering at int; unsupported constructs
-  refused by name), `Internal_error` (the lib's stop funnel). Tests:
+  refused by name), `Internal_error` (the lib's stop funnel),
+  `Match_check` (M3.4; entry `program` over Infer's typed tree, a
+  separate pass the elaboration stage runs after Infer: exhaustiveness +
+  redundancy of every `case`, `fn`, `fun` clause set, `val rec`, `val`
+  pattern; Maranget usefulness over simplified patterns, example value in
+  the diagnostic; literal domains: char 256 values, int 2^32, string
+  unbounded;
+  redundant rule + refutable `val` = errors (tracker
+  `match_refusal_readings`; open review items `match_check_followups`:
+  no caller yet, constructors found by walk order); bounds `max_depth` 100k + `max_steps` 20M per
+  program; answer types in `match_check_types.mli`; datatype constructors
+  read from `Datatype` decs, keyed by `Types.compare_datatype`). Tests:
   `test/test_typing.ml` (types per binder, exact diagnostics, bounds
   incl. doubling abbreviations, operator meanings, QCheck over
-  `Ast_gen`).
+  `Ast_gen`), `test/test_match_check.ml` (accepted matches, exact
+  diagnostics w/ examples, char domain, bounds, QCheck).
 * `runtime/` C RT, CMake: `include/smlmicro.h` = design 14 interface
   (gate-owned types incomplete, comment names gate); `src/` RT
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT

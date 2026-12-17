@@ -1,0 +1,21 @@
+item(id: :match_refusal_readings, title: "Whether a redundant rule and a refutable `val` pattern are errors", severity: :low) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    Design 4 says "A non-exhaustive match is a build error" and "Redundant clauses are
+    reported", without saying whether reported means an error or a warning, or whether a `val`
+    binding is a match. SML '97 raises `Bind` for a `val` whose pattern a value does not match
+    and only warns at compile time; SML compilers warn about redundant rules. The compiler has no
+    warnings: every diagnostic stops the build. compiler/lib/typing/match_check.ml implements the
+    stricter readings: a redundant rule or clause is an error, and so is a `val` pattern that
+    does not match every value (`val SOME x = e`), whose diagnostic names a value it misses.
+    Options: (a) both errors, as implemented: no `Match` or `Bind` exception exists for the
+    evaluator or lowering to raise, and a redundant rule is almost always a mistake (a misspelled
+    constructor read as a variable); (b) redundancy a warning, which needs a warning channel the
+    compiler does not have; (c) refutable `val` accepted with a `Bind` fault at run time, which
+    adds a fault kind design 4's fault table lacks. Recommendation: (a), stated in design 4
+    beside the sentence on non-exhaustive matches. Making these errors is a language rejection,
+    so it is the owner's.
+    """).
+  asks(question: "Are a redundant rule or clause and a refutable `val` pattern build errors (a, as implemented), or is redundancy a warning (b) or a refutable `val` a run-time `Bind` fault (c)?").
+}

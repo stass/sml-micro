@@ -1,0 +1,26 @@
+item(id: :match_check_followups, title: "Match check: one elaboration entry, constructors on the datatype, an oracle", severity: :medium) {
+  body(text: """
+    Findings of the review of the M3.4 match check (compiler/lib/typing/match_check.ml) left
+    for later:
+    (1) Nothing runs the check but its tests. Design 8 step 2 makes it part of elaboration, so
+    the evaluator (M3.6) and lowering must never receive a typed tree the check has not passed.
+    Fix by construction: one elaboration entry that runs Infer then Match_check and answers an
+    abstract checked tree, the only input the evaluator and lowering accept; or Infer.program
+    runs the check and its error type takes the check's refusals.
+    (2) The check finds a datatype's constructors only in a `Datatype` declaration met earlier
+    in its walk of the same tree. That holds while every datatype is declared at the top level
+    of the program checked; a datatype of the initial basis (M3.5's `option`), of a separately
+    typed unit, or inside `let` would stop with an internal error. Fix: the datatype carries its
+    constructors (Types.declare_datatype records them), which deletes the check's map and
+    the ordering assumption. Needed before M3.5.
+    (3) The tests check verdicts and examples worked out by hand, and a property that the
+    check answers without exception. An independent oracle would catch a wrong verdict on
+    programs no one wrote: enumerate every value of small finite types (bool, unit, tuples, a
+    small datatype, bool lists up to a length) and check, for generated rule sets, that a match
+    is exhaustive exactly when each value matches a rule, that each example matches no rule,
+    and that a rule is redundant exactly when each value it matches an earlier rule matches.
+    (4) The example of a non-exhaustive match is kept as printed text in the diagnostic value;
+    keeping the pattern and printing it in describe would make the diagnostic a value in full.
+    """).
+  idea(name: :enumerating_oracle, claim: "A brute-force matcher over enumerated values of small finite types agrees with Match_check on 2,000 generated rule sets; running that property settles it", verdict: :untested, evidence: "").
+}

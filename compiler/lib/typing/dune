@@ -2,11 +2,12 @@
 ; representation (Types), value binders (Value_var), constructors
 ; (Constructor), the typed tree (Typed_tree), the value environment (Env)
 ; and its initial contents (Initial), the rule for `=` (Equality), type
-; errors (Type_error), the inference walk and its entry point (Infer), and
-; the library's internal-error funnel (Internal_error).  Pure: no I/O.
+; errors (Type_error), the inference walk and its entry point (Infer), the
+; exhaustiveness and redundancy of matches (Match_check), and the
+; library's internal-error funnel (Internal_error).  Pure: no I/O.
 
 (library
  (name typing)
  (wrapped false)
  (libraries syntax)
- (modules_without_implementation typed_tree))
+ (modules_without_implementation typed_tree match_check_types))

@@ -22,3 +22,7 @@ type character = char
 let character byte = byte
 
 let escaped_character byte = escaped (String.make 1 byte)
+
+let compare = String.compare
+
+let compare_character = Char.compare

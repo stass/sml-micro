@@ -53,6 +53,10 @@ val same_variable : variable -> variable -> bool
 
 val same_tycon : tycon -> tycon -> bool
 
+(** [compare_datatype a b] orders datatypes by declaration, for maps keyed
+    by a datatype. *)
+val compare_datatype : datatype -> datatype -> int
+
 (** [arity tycon] is the number of arguments [tycon] takes. *)
 val arity : tycon -> int
 
@@ -193,6 +197,11 @@ val select : cx -> t -> label -> selection bounded
 (** [undetermined cx t] says whether [t] holds a variable that no
     generalization quantified: a type its declaration does not fix. *)
 val undetermined : cx -> t -> bool bounded
+
+(** [printed_name name] is a name a program declared (a datatype, a
+    constructor, a record label), an identifier the lexer admitted, as a
+    diagnostic prints it: cut short with [...] when long. *)
+val printed_name : string -> string
 
 (** [describe types] writes each type in SML syntax, naming variables
     ['a], ['b], ... in order of first appearance across all of [types], so
