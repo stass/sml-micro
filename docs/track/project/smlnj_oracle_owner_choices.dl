@@ -1,0 +1,15 @@
+item(id: :smlnj_oracle_owner_choices, title: "The SML/NJ oracle needs Standard ML test files and SML/NJ in the checkout build", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design 18 "An independent implementation of SML" compares the Basis (level 1, every
+    make gate) and generated programs (level 2, make soak and milestone gates) with SML/NJ,
+    run as a subprocess (plan items M4.14, M4.15). Two consequences are the owner's under
+    CLAUDE.md. (1) The shim, the reference and the prelude that SML/NJ loads are Standard ML,
+    not SMLMicro: they need exception, raise and handle, which SMLMicro refuses; CLAUDE.md's
+    list of languages does not name SML. (2) Level 1 in every make gate makes SML/NJ a tool of
+    the checkout build; CLAUDE.md's checkout-build tool list is the owner's. SML/NJ: Homebrew
+    formula smlnj 2026.3 on macOS (installed, probed), FreeBSD port lang/smlnj 110.99.6.1
+    (amd64, i386; not probed); BSD-3-Clause. Linux packages for the CI hosts are unverified.
+    """).
+  asks(question: "Two choices for the SML/NJ oracle of design 18. (a) Admit Standard ML (SML 97 as SML/NJ reads it) only for its shim, reference and prelude, run only by SML/NJ under test, never built into a product or run on a target? Recommended: yes; without exception, raise and handle the oracle cannot map SML exceptions to faults. (b) Add SML/NJ 110.99.6 or later to the checkout-build tools, so make gate fails with a diagnostic naming it when it is missing rather than skipping level 1? Recommended: yes, as the TLA+ tools are; a skip lets a gate pass without the Basis check.").
+}
