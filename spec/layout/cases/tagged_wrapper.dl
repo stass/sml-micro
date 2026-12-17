@@ -1,0 +1,20 @@
+# datatype 'a tagged = Tagged of 'a option * u32
+# datatype item = Item of u32 * item tagged
+# tagged names option, a datatype other than its type parameter, so it is
+# not exempt (step 1). The cycle is item, item tagged, item option, item:
+# item and item tagged reach themselves and are both boxed, although boxing
+# item alone would break the cycle. The exempt item option is not boxed.
+
+datatype(id: :item) {
+  constructor(id: :Item, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :item_tagged). }
+}
+
+datatype(id: :item_tagged) {
+  constructor(id: :Tagged, ord: 0) { arg(ord: 0, type: :item_option). arg(ord: 1, type: :u32). }
+}
+
+datatype(id: :item_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :item). }
+}

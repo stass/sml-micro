@@ -1,0 +1,10 @@
+# datatype tree = Leaf | Node of tree * u32 * tree
+# Design section 6, table row "Leaf or Node". Boxed by step 1; Leaf is the
+# null constructor, so each link is a nullable reference.
+
+datatype(id: :tree) {
+  constructor(id: :Leaf, ord: 0).
+  constructor(id: :Node, ord: 1) {
+    arg(ord: 0, type: :tree). arg(ord: 1, type: :u32). arg(ord: 2, type: :tree).
+  }
+}

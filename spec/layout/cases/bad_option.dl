@@ -1,8 +1,0 @@
-# Malformed: `option` marks a datatype that is not NONE | SOME of one component.
-
-datatype(id: :triple) {
-  option().
-  constructor(id: :NONE, ord: 0).
-  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32). }
-  constructor(id: :MORE, ord: 2).
-}

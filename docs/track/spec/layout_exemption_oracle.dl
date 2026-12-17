@@ -1,0 +1,20 @@
+item(id: :layout_exemption_oracle, title: "Step 1's exemption has no oracle: spec/layout takes it as an input mark", severity: :medium) {
+  tag(name: :spec).
+  needs(on: :nullable_one_nullary_datatypes).
+  body(text: """
+    Design 6 step 1 exempts a declaration whose payloads, read through tuples, records,
+    abbreviations and abstract types, reach a datatype only through its own type parameters;
+    exemption is read before specialization. spec/layout's facts are monomorphic, so the mark
+    `exempt` is an input (spec/layout/README.md, Open 8) and nothing checks the compiler's
+    reading of the criterion: a wrong mark is caught only when it closes a cycle through exempt
+    datatypes alone (forbid infinite_type). Marking 'a tagged = Tagged of 'a option * u32 exempt
+    would lay out item tagged flat inside item, and no vector would fail. Options: (a) model it
+    in spec/layout with an input per instance naming which payload components came from a type
+    parameter, `exempt` derived from it, with cases for option, result, 'a w, 'a maybe (exempt)
+    and 'a tagged, 'a list, nat (not), an abbreviation and an abstract type; (b) a compiler test
+    of the exemption flag over design 6's examples, with the counting test of design 6
+    Verification (SOME (x, n) of t's option allocates one object, zero if w is denied the
+    exemption) as its end-to-end check. Settle with the compiler part of
+    nullable_one_nullary_datatypes.
+    """).
+}

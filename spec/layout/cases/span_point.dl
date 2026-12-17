@@ -1,7 +1,8 @@
 # datatype extent = Span of u64 * u64 | Point of u32
-# Design section 6, table row 10: "Boxed: four payload slots, although
-# every field is a scalar". Neither object holds a reference, but an extent
-# is one reference and is not scalar-only.
+# Design section 6, table row "Span of u64 * u64 or Point of u32":
+# "Boxed: four payload slots, although every field is a scalar". Neither
+# object holds a reference, but an extent is one reference and is not
+# scalar-only.
 
 datatype(id: :extent) {
   constructor(id: :Span, ord: 0) { arg(ord: 0, type: :u64). arg(ord: 1, type: :u64). }

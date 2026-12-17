@@ -1,0 +1,15 @@
+# datatype s = A | B of s option
+# s is not exempt and reaches itself through s option: boxed (step 1), with
+# A its null constructor. s option is exempt and not boxed; its payload is
+# a nullable reference, so it is flat, a tag and a reference (step 5).
+
+datatype(id: :s) {
+  constructor(id: :A, ord: 0).
+  constructor(id: :B, ord: 1) { arg(ord: 0, type: :s_option). }
+}
+
+datatype(id: :s_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :s). }
+}

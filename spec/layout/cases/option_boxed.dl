@@ -1,18 +1,18 @@
-# datatype entry = Empty | Pair of bytes * u32   (boxed, table row 5;
-# empty_pair.dl declares it)
-# entry option: a boxed value is one non-nullable reference, so the option
-# is a nullable reference (step 5).
-# entry option option: the payload is a nullable reference, so step 5 does
-# not apply again: tag, reference.
+# datatype outcome = Value of bytes | Error of u32   (boxed, no nullary
+# constructor; value_error.dl declares it)
+# outcome option: a boxed datatype without a nullary constructor is one
+# non-nullable reference, so the option is a nullable reference (step 5).
+# outcome option option: the payload is a nullable reference, so step 5
+# does not apply again: tag, reference.
 
-datatype(id: :entry_option) {
-  option().
+datatype(id: :outcome_option) {
+  exempt().
   constructor(id: :NONE, ord: 0).
-  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :entry). }
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :outcome). }
 }
 
-datatype(id: :entry_option_option) {
-  option().
+datatype(id: :outcome_option_option) {
+  exempt().
   constructor(id: :NONE2, ord: 0).
-  constructor(id: :SOME2, ord: 1) { arg(ord: 0, type: :entry_option). }
+  constructor(id: :SOME2, ord: 1) { arg(ord: 0, type: :outcome_option). }
 }

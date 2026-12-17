@@ -1,0 +1,37 @@
+# `Absent | Present of node` in three declarations. Step 1: "The exemption
+# follows the declaration's structure, not its name".
+
+# datatype presence = Absent | Present of node, declared after
+#   datatype node = Node of u32 * node option   (recursive_option.dl)
+# presence names node, so it is not exempt, but it does not reach itself:
+# step 5 makes it what `node option` is, a nullable reference.
+datatype(id: :presence) {
+  constructor(id: :Absent, ord: 0).
+  constructor(id: :Present, ord: 1) { arg(ord: 0, type: :node). }
+}
+
+# datatype 'a maybe = MAbsent | MPresent of 'a
+# datatype mnode = MNode of u32 * mnode maybe
+# maybe is exempt, as option is: mnode maybe is a nullable reference.
+datatype(id: :mnode_maybe) {
+  exempt().
+  constructor(id: :MAbsent, ord: 0).
+  constructor(id: :MPresent, ord: 1) { arg(ord: 0, type: :mnode). }
+}
+
+datatype(id: :mnode) {
+  constructor(id: :MNode, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :mnode_maybe). }
+}
+
+# datatype tnode = TNode of u32 * tpresence
+# and      tpresence = TAbsent | TPresent of tnode
+# Declared together with tnode, tpresence names tnode and reaches itself:
+# both are boxed (step 1), and TAbsent is tpresence's null constructor.
+datatype(id: :tnode) {
+  constructor(id: :TNode, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :tpresence). }
+}
+
+datatype(id: :tpresence) {
+  constructor(id: :TAbsent, ord: 0).
+  constructor(id: :TPresent, ord: 1) { arg(ord: 0, type: :tnode). }
+}

@@ -1,0 +1,7 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It lets every product occupy a slot, `unit` included, so a constructor
+# whose payload is `unit` is no longer nullary although its expansion has
+# no slot. The constraint nullary_disagrees must then fire.
+
+occupies(type: t) if type(id: t, form: :product).

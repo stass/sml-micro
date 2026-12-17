@@ -1,14 +1,15 @@
 # datatype node = Node of u32 * node option
-# Design section 6, table row 8. The cycle is node, node option, node.
-# Step 1 boxes node and never an instance of `option`, so `node option` is
-# option of one non-nullable reference: a nullable reference (step 5).
+# Design section 6, table row "Node of u32 * node option". The cycle is
+# node, node option, node. Step 1 boxes node and not the exempt `node
+# option`. node has no nullary constructor, so it is one non-nullable
+# reference, and `node option` a nullable reference (step 5).
 
 datatype(id: :node) {
   constructor(id: :Node, ord: 0) { arg(ord: 0, type: :u32). arg(ord: 1, type: :node_option). }
 }
 
 datatype(id: :node_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :node). }
 }

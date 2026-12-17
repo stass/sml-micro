@@ -15,9 +15,11 @@
 # makes every reference slot nullable, and it is the form step 3 compares,
 # because r and n are one kind (reference).
 #
-# The rules below the input section are written without negation of
-# anything they derive, because the representation of a datatype depends on
-# the representation of the datatypes inside it. "Every constructor agrees"
+# The representation of a datatype depends on the representation of the
+# datatypes inside it, so the recursion of `expand`, `seq` and `merge`
+# negates nothing it derives: the only relations negated inside it,
+# `recursive` and `has_nullary`, are decided from the declarations alone
+# (README, "Why the rules walk the constructors"). "Every constructor agrees"
 # is therefore stated as a walk over the constructors in order (`merge`),
 # and "some constructors disagree" independently as a pair of constructors
 # (`mixed`). The constraints at the end tie the two together.
@@ -77,7 +79,7 @@ letter(id: "n", kind: :reference, nullable: 1).
 relation shape(id: symbol).
 
 shape(id: :scalar).     # step 5: two or more constructors, all nullary; the value is the tag
-shape(id: :nullable).   # step 5: option of one non-nullable reference
+shape(id: :nullable).   # step 5: one nullary constructor and one non-nullable reference
 shape(id: :flat).       # steps 3 and 4; with one constructor, exactly its payload
 shape(id: :boxed).      # steps 1 and 6
 
@@ -131,9 +133,15 @@ relation constructor(id: symbol, datatype: datatype, ord: integer)
   lone per id, lone per (datatype, ord), some per datatype, in datatype(datatype).
 relation arg(ctor: constructor, ord: integer, type: type) lone per (ctor, ord).
 
-# Marks a datatype as an instance of the Basis `option`: constructor 0 is
-# NONE, constructor 1 is SOME of one component.
-relation option(id: datatype).
+# Marks a datatype whose declaration is exempt from step 1: "its
+# constructor payloads, read through tuples, records, type abbreviations
+# and abstract types as their implementations, reach a datatype only
+# through one of the declaration's own type parameters, as `option`,
+# `result` and `datatype 'a w = W of 'a * u32 * u32` do". Exemption "is
+# read from the declaration before specialization, so all instances of a
+# declaration share it". The facts are monomorphic and hold no type
+# parameter, so the mark is an input, as the compiler reads it.
+relation exempt(id: datatype).
 
 # ---------------------------------------------------------------- types
 
@@ -145,13 +153,12 @@ type(id: t, form: :reference) if reference(id: t).
 type(id: t, form: :product) if product(id: t).
 type(id: t, form: :datatype) if datatype(id: t).
 
-# Marks a type whose values hold their components in line when nothing
-# boxes it: a product, and an instance of `option`, which step 1 never
-# boxes.
+# Marks a type that step 1 never boxes: a product, and a datatype whose
+# declaration is exempt.
 relation transparent(id: symbol).
 
 transparent(id: p) if product(id: p).
-transparent(id: d) if option(id: d).
+transparent(id: d) if exempt(id: d).
 
 # A product and a constructor are both an ordered sequence of components.
 relation owner(id: symbol).
@@ -173,9 +180,10 @@ relation ctor_count(datatype: datatype, n: integer).
 ctor_count(datatype: d, n: n) if datatype(id: d), n = count { constructor(datatype: d) }.
 
 # The layout dependency graph: a type depends on the types of its
-# components. Step 1: "A cycle runs through constructor payloads, tuples and
-# records. An occurrence under `ref`, an array or a function type is already
-# a reference and makes no cycle." A reference type has no component here.
+# components. Step 1: "A datatype reaches another through its constructor
+# payloads, tuples and records; an occurrence under `ref`, an array, a
+# vector or a function type is already a reference and leads nowhere." A
+# reference type has no component here.
 relation inside(outer: symbol, inner: symbol).
 
 inside(outer: p, inner: t) if field(product: p, type: t).
@@ -194,20 +202,15 @@ forbid constructor_order if
   constructor(id: c, datatype: d, ord: k),
   m = count { constructor(datatype: d, ord: j), j < k }, m != k.
 
-relation option_shaped(datatype: datatype).
-
-option_shaped(datatype: d) if
-  ctor_count(datatype: d, n: 2),
-  constructor(id: a, datatype: d, ord: 0), arity(owner: a, n: 0),
-  constructor(id: b, datatype: d, ord: 1), arity(owner: b, n: 1).
-
-forbid malformed_option if option(id: d), not option_shaped(datatype: d).
-
-# A cycle that passes through tuples, records and instances of `option`
-# alone. Step 1 boxes none of these, so the type would have no finite size.
-# No declaration produces such a cycle: a type expression is finite, and
-# only a declared datatype can name itself. Every cycle of a well-formed
-# program therefore passes through a declared datatype, which step 1 boxes.
+# A cycle that passes through tuples, records and exempt datatypes alone.
+# Step 1 boxes none of these, so the type would have no finite size. No
+# program produces such a cycle. Step 1: "a step out of an instance of an
+# exempt declaration leads to a datatype inside one of its type arguments,
+# a proper part of its own type, so a path through exempt instances alone
+# shrinks the type at each step and never returns to where it began". A
+# tuple or record is a finite type expression, so it cannot close a cycle
+# either. Every cycle of a program therefore holds a datatype that is not
+# exempt, which reaches itself along the cycle and is boxed.
 relation nests(outer: symbol, inner: symbol).
 
 nests(outer: a, inner: b) if
@@ -219,12 +222,14 @@ forbid infinite_type if nests(outer: p, inner: p).
 
 # ---------------------------------------------------------------- step 1
 #
-# "A datatype that takes part in a recursive cycle is boxed." The cycle is a
-# cycle of `inside`, so it may pass through an instance of `option`, but
-# "An instance of `option` is never boxed by this step. It is represented
-# by the later steps": in `datatype node = Node of u32 * node option` the
-# cycle is node, node option, node; `node` is boxed and `node option` is
-# left to step 5.
+# "A datatype is boxed when it reaches itself, unless its declaration is
+# exempt." Every datatype that reaches itself and is not exempt is boxed,
+# not one chosen member of each cycle, so no representation depends on the
+# order or grouping of declarations. In `datatype node = Node of u32 * node
+# option` the cycle is node, node option, node; `node` is boxed and the
+# exempt `node option` is left to step 5. `datatype 'a tagged = Tagged of
+# 'a option * u32` names `option`, so it is not exempt and is boxed on any
+# cycle, although no cycle runs through it alone.
 
 relation reaches(from: symbol, to: symbol).
 
@@ -233,7 +238,7 @@ reaches(from: a, to: c) if reaches(from: a, to: b), inside(outer: b, inner: c).
 
 relation recursive(datatype: datatype).
 
-recursive(datatype: d) if datatype(id: d), reaches(from: d, to: d), not option(id: d).
+recursive(datatype: d) if datatype(id: d), reaches(from: d, to: d), not exempt(id: d).
 
 # ---------------------------------------------------------------- step 2
 #
@@ -263,10 +268,35 @@ weak(ctor: c, slots: replace(s, "r", "n")) if constructor(id: c), seq(owner: c, 
 
 # "A constructor whose payload has no slots counts as nullary": one declared
 # without a payload, and one whose payload is `unit` or another type
-# without a slot.
+# without a slot. Whether a payload has a slot is decided here without
+# expanding it, because the expansion of a boxed datatype depends on
+# whether it has a nullary constructor (step 6), and a payload may hold
+# that very datatype: in `datatype expr = Num of u32 | Neg of expr` the
+# expansion of Neg needs that of expr (case wrapped_pair: T's payload holds
+# t through `t w` and the option). A type occupies a slot when it is a
+# scalar, a 64-bit integer, a reference or a view; a datatype of two or
+# more constructors (a tag, a scalar, a reference or an object); a datatype
+# step 1 boxes; or a product or a datatype of one constructor with a
+# component that occupies one. The constraint nullary_disagrees checks the
+# result against the expansion.
+relation occupies(type: type).
+relation carries(ctor: constructor).
+
+occupies(type: t) if type(id: t, form: f), basic(form: f, slots: s), s != "".
+occupies(type: p) if field(product: p, type: t), occupies(type: t).
+occupies(type: d) if ctor_count(datatype: d, n: n), n >= 2.
+occupies(type: d) if recursive(datatype: d).
+occupies(type: d) if constructor(id: c, datatype: d), carries(ctor: c).
+
+carries(ctor: c) if arg(ctor: c, type: t), occupies(type: t).
+
 relation nullary(ctor: constructor).
 
-nullary(ctor: c) if constructor(id: c), seq(owner: c, slots: "").
+nullary(ctor: c) if constructor(id: c), not carries(ctor: c).
+
+relation has_nullary(datatype: datatype).
+
+has_nullary(datatype: d) if constructor(id: c, datatype: d), nullary(ctor: c).
 
 # ---------------------------------------------------------------- step 3
 #
@@ -322,23 +352,34 @@ boxed(datatype: d, why: :recursive) if recursive(datatype: d).
 boxed(datatype: d, why: :wide) if wide(ctor: c), constructor(id: c, datatype: d).
 boxed(datatype: d, why: :mixed) if mixed(datatype: d).
 
-# A boxed value is one reference. It is never null: step 6 gives the
-# nullary constructors image singletons, and step 1 calls `node option` a
-# nullable reference, which step 5 allows only when `node` is a
-# non-nullable one.
-expand(type: d, slots: "r") if boxed(datatype: d).
+# A boxed value is one reference. Step 6: "Its first nullary constructor,
+# if it has one, is null [...] A boxed datatype with a nullary constructor
+# is therefore a nullable reference, and one without is not."
+expand(type: d, slots: "n") if boxed(datatype: d), has_nullary(datatype: d).
+expand(type: d, slots: "r") if boxed(datatype: d), not has_nullary(datatype: d).
 
 # ---------------------------------------------------------------- steps 4 and 5
 
-# Step 5: "`option` of a type represented as one non-nullable reference is
-# a nullable reference. Only `option` is treated this way: a user datatype
-# of the same form is a tag and a reference, and so is `option` of a
-# nullable reference."
+# The payloads of a datatype of two constructors, one after the other.
+relation pair_payloads(datatype: datatype, slots: string).
+
+pair_payloads(datatype: d, slots: cat(a, b)) if
+  ctor_count(datatype: d, n: 2),
+  constructor(id: x, datatype: d, ord: 0), seq(owner: x, slots: a),
+  constructor(id: y, datatype: d, ord: 1), seq(owner: y, slots: b).
+
+# Step 5: "A datatype of exactly two constructors, one nullary and one
+# whose payload is one non-nullable reference, is that reference, nullable,
+# with null for the nullary constructor." The two payloads together are
+# one non-nullable reference exactly when one constructor is nullary and
+# the other's payload is that reference, in either order. The shape
+# decides, not the name: `option` of a boxed datatype and a user datatype
+# `Absent | Present of node` alike. "The same datatype with a nullable
+# payload, such as `option` of a list, has no word left for its nullary
+# constructor and is flat, a tag and a reference."
 relation niche(datatype: datatype).
 
-niche(datatype: d) if
-  option(id: d), unboxed(datatype: d),
-  constructor(id: c, datatype: d, ord: 1), seq(owner: c, slots: "r").
+niche(datatype: d) if unboxed(datatype: d), pair_payloads(datatype: d, slots: "r").
 
 # Step 4: "A flat datatype is a tag slot followed by as many payload slots
 # as its widest constructor. [...] A datatype with one constructor has no
@@ -346,11 +387,8 @@ niche(datatype: d) if
 # and occupies no slot when that constructor is nullary."
 relation tagged(datatype: datatype).
 
-tagged(datatype: d) if
-  unboxed(datatype: d), ctor_count(datatype: d, n: n), n >= 2, not option(id: d).
-tagged(datatype: d) if
-  unboxed(datatype: d), option(id: d),
-  constructor(id: c, datatype: d, ord: 1), seq(owner: c, slots: s), s != "r".
+tagged(datatype: d) if unboxed(datatype: d), ctor_count(datatype: d, n: n), n >= 3.
+tagged(datatype: d) if unboxed(datatype: d), pair_payloads(datatype: d, slots: s), s != "r".
 
 relation untagged(datatype: datatype).
 
@@ -408,11 +446,35 @@ inactive(ctor: c, pos: p, fill: f) if
   slot(datatype: d, pos: p, kind: k), kind(id: k, fill: f),
   constructor(id: c, datatype: d), expansion(ctor: c, slots: t), p > length(t).
 
+# Steps 5 and 6, and the paragraph after the steps: "wherever a datatype
+# with a nullary constructor is represented by one reference, null is its
+# first nullary constructor, the datatype's null constructor". Further
+# nullary constructors of a boxed datatype are image singletons. "A
+# datatype of one constructor has no null constructor of its own": where
+# its payload is a nullable reference, its null is the payload's.
+relation null_constructor(ctor: constructor, datatype: datatype) lone per datatype.
+
+# A nullary constructor declared after another nullary constructor of its
+# datatype.
+relation later_nullary(ctor: constructor).
+
+later_nullary(ctor: c) if
+  constructor(id: c, datatype: d, ord: k), nullary(ctor: c),
+  constructor(id: b, datatype: d, ord: j), j < k, nullary(ctor: b).
+
+null_constructor(ctor: c, datatype: d) if
+  repr(datatype: d, shape: :nullable), constructor(id: c, datatype: d), nullary(ctor: c).
+null_constructor(ctor: c, datatype: d) if
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c),
+  not later_nullary(ctor: c).
+
 # Step 7: "Constructors are numbered from zero in declaration order. That
 # number is the tag of a flat datatype, the value of a scalar one and the
 # tag in the shape of a boxed one." `role` says which of the three. A
 # datatype without a tag slot (one constructor, or the nullable reference
-# of step 5) stores no number and has no row.
+# of step 5) stores no number and has no row. "Null carries no number: the
+# type says which constructor it is", so the null constructor of a boxed
+# datatype has no row either, and the numbers of the others do not move.
 relation role(id: symbol).
 
 role(id: :tag).      # slot 0 of a flat datatype
@@ -427,12 +489,13 @@ tag(ctor: c, datatype: d, value: k, role: :tag) if
 tag(ctor: c, datatype: d, value: k, role: :value) if
   repr(datatype: d, shape: :scalar), constructor(id: c, datatype: d, ord: k).
 tag(ctor: c, datatype: d, value: k, role: :shape) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d, ord: k).
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d, ord: k),
+  not null_constructor(ctor: c).
 
 # Step 6 and Object layout: the object of each constructor of a boxed
 # datatype. The tag is in the shape table entry, not in the payload, so the
-# payload words are the constructor's expanded slots. A nullary constructor
-# is an image singleton.
+# payload words are the constructor's expanded slots. The first nullary
+# constructor is null; each further one is an image singleton.
 relation box(ctor: constructor, words: integer, bytes: integer).
 
 box(ctor: c, words: n, bytes: (h + n) * z) if
@@ -443,7 +506,7 @@ box(ctor: c, words: n, bytes: (h + n) * z) if
 relation singleton(ctor: constructor).
 
 singleton(ctor: c) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c).
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), later_nullary(ctor: c).
 
 # Object layout: "The bitmap has one bit per payload word, bit i mod 32 of
 # bitmap word i div 32, set where that word holds a reference." Payload
@@ -507,8 +570,18 @@ forbid position_of_two_kinds if
 forbid flat_too_wide if
   layout(datatype: d, width: w), bound(id: :flat_payload_slots, n: b), w > b.
 
-# Step 4: only a datatype with one constructor, or the option of step 5,
-# has no tag.
+# Step 2: "A constructor whose payload has no slots counts as nullary".
+# `nullary` is decided by occupancy, before any payload is expanded; it
+# must agree with the expansion: nullary exactly when the payload has no
+# slot. `n` is 1 when the constructor is nullary and `min(length(s), 1)` is
+# 1 when its payload has a slot, so exactly one of the two holds when their
+# sum is 1.
+forbid nullary_disagrees if
+  constructor(id: c), seq(owner: c, slots: s), n = count { nullary(ctor: c) },
+  n + min(length(s), 1) != 1.
+
+# Step 4: only a datatype with one constructor, or the nullable reference
+# of step 5, has no tag.
 forbid tag_missing if
   layout(datatype: d, tag: 0), ctor_count(datatype: d, n: n), n >= 2,
   not repr(datatype: d, shape: :nullable).

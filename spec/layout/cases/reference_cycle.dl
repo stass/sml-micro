@@ -1,7 +1,8 @@
 # datatype tree = Leaf | Node of tree array
 # The array is a managed reference: one slot whatever its elements are.
-# Step 1: "An occurrence under `ref`, an array or a function type is
-# already a reference and makes no cycle", so tree is not recursive.
+# Step 1: "an occurrence under `ref`, an array, a vector or a function type
+# is already a reference and leads nowhere", so tree does not reach itself.
+# It has the form of step 5: a nullable reference with Leaf null.
 
 reference(id: :tree_array).
 

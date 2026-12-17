@@ -10,7 +10,7 @@ datatype(id: :token) {
 # token option: the payload of SOME has no slot, so SOME counts as nullary
 # (step 2) and the datatype is a scalar (step 5): NONE is 0 and SOME is 1.
 datatype(id: :token_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :token). }
 }

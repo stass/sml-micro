@@ -3,7 +3,7 @@
 # one of the slots it contributes to SOME of the outer option.
 
 datatype(id: :u32_option_option) {
-  option().
+  exempt().
   constructor(id: :NONE2, ord: 0).
   constructor(id: :SOME2, ord: 1) { arg(ord: 0, type: :u32_option). }
 }

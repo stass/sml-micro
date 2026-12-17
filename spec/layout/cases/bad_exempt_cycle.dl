@@ -1,0 +1,13 @@
+# Malformed: an exempt instance of `option` that contains itself through a
+# tuple, without a datatype that is not exempt in between. No program
+# produces it: it would be t = (u32 * t) option, and a type expression is
+# finite. Step 1 boxes neither the tuple nor the exempt option, so the type
+# has no finite size and no representation.
+
+product(id: :loop_pair) { field(ord: 0, type: :u32). field(ord: 1, type: :loop). }
+
+datatype(id: :loop) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :loop_pair). }
+}

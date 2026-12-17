@@ -3,17 +3,17 @@
 # either option: SOME carries the three slots of either: flat, four slots.
 
 datatype(id: :either_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :either). }
 }
 
 # datatype packet = Data of bytes | Retry of bytes   (tag, reference, scalar,
 # scalar; data_retry.dl declares it)
-# packet option: SOME carries four slots: boxed.
+# packet option: SOME carries four slots: boxed, NONE null.
 
 datatype(id: :packet_option) {
-  option().
+  exempt().
   constructor(id: :NONE_p, ord: 0).
   constructor(id: :SOME_p, ord: 1) { arg(ord: 0, type: :packet). }
 }

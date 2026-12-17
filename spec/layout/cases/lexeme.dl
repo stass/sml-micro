@@ -1,0 +1,11 @@
+# datatype lexeme = Eof | Comma | Word of bytes * u32
+# Design section 6, table row "Eof, Comma or Word". Word has four slots, so
+# the datatype is boxed (step 6). Eof, the first nullary constructor, is
+# null; Comma, the second, is an image singleton. The numbers do not move:
+# Comma is 1 and Word 2 (step 7).
+
+datatype(id: :lexeme) {
+  constructor(id: :Eof, ord: 0).
+  constructor(id: :Comma, ord: 1).
+  constructor(id: :Word, ord: 2) { arg(ord: 0, type: :bytes). arg(ord: 1, type: :u32). }
+}

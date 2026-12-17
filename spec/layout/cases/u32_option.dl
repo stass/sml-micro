@@ -1,8 +1,8 @@
 # u32 option
-# Design section 6, table of "Representation of datatypes", row 1.
+# Design section 6, table row "u32 option".
 
 datatype(id: :u32_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32). }
 }

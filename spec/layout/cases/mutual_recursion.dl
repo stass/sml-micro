@@ -1,6 +1,8 @@
 # datatype a = Stop | Go of u32 * b
 # and      b = Back of a
-# Both take part in one cycle, so both are boxed (step 1).
+# Both take part in one cycle, so both are boxed (step 1). Stop is a's
+# null constructor, so Back's payload is a nullable reference; b has no
+# nullary constructor, so Go's is not.
 
 datatype(id: :a) {
   constructor(id: :Stop, ord: 0).

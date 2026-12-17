@@ -1,5 +1,6 @@
 # datatype c = End | Next of c
-# Design section 6, table row 7.
+# Design section 6, table row "End or Next": boxed, End null. It has the
+# form of step 1's `datatype nat = Zero | Succ of nat`.
 
 datatype(id: :c) {
   constructor(id: :End, ord: 0).

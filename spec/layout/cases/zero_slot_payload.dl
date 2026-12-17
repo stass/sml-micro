@@ -1,0 +1,23 @@
+# datatype z = Z
+# datatype held = Empty of z | Present of u32 vector
+# datatype held_r = PresentR of u32 vector | EmptyR of z
+# Design section 6, table row "Empty of z or Present of u32 vector". z has
+# no slot, so Empty's payload has none and Empty counts as nullary (step
+# 2): step 5 makes held a nullable reference with Empty null, in either
+# order of the two constructors.
+
+reference(id: :u32_vector).
+
+datatype(id: :z) {
+  constructor(id: :Z, ord: 0).
+}
+
+datatype(id: :held) {
+  constructor(id: :Empty, ord: 0) { arg(ord: 0, type: :z). }
+  constructor(id: :Present, ord: 1) { arg(ord: 0, type: :u32_vector). }
+}
+
+datatype(id: :held_r) {
+  constructor(id: :PresentR, ord: 0) { arg(ord: 0, type: :u32_vector). }
+  constructor(id: :EmptyR, ord: 1) { arg(ord: 0, type: :z). }
+}

@@ -2,7 +2,7 @@
 # A view is three slots, so the option is not the one-slot case of step 5.
 
 datatype(id: :bytes_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :bytes). }
 }

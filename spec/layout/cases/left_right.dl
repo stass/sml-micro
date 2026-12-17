@@ -1,5 +1,5 @@
 # datatype either = Left of u32 | Right of u32 * u32
-# Design section 6, table row 3.
+# Design section 6, table row "Left of u32 or Right of u32 * u32".
 
 datatype(id: :either) {
   constructor(id: :Left, ord: 0) { arg(ord: 0, type: :u32). }

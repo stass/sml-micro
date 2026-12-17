@@ -1,0 +1,19 @@
+# datatype 'a list = nil | :: of 'a * 'a list, its instance u32 list
+# Design section 6, table row "u32 list". The declaration names its own
+# datatype, so it is not exempt; u32 list reaches itself and is boxed
+# (step 1). nil is the null constructor (step 6), and `::` (here :cons) an
+# object of 12 bytes (Object layout: "A list cell with one scalar and one
+# link occupies 12 bytes").
+
+datatype(id: :u32_list) {
+  constructor(id: :nil, ord: 0).
+  constructor(id: :cons, ord: 1) { arg(ord: 0, type: :u32). arg(ord: 1, type: :u32_list). }
+}
+
+# u32 list option: the payload is a nullable reference, because nil already
+# takes null, so step 5 does not apply: flat, a tag and a reference.
+datatype(id: :u32_list_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32_list). }
+}

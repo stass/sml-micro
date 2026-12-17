@@ -1,0 +1,25 @@
+# datatype 'a w = W of 'a * u32 * u32
+# datatype t = T of (t w * u32) option
+# Design section 6, table row "T of (t w * u32) option". w is exempt, so
+# step 1 boxes t alone. t w is flat with one constructor: reference,
+# scalar, scalar. The option's payload, (t w * u32), is four slots, so step
+# 6 boxes the option: SOME (x, n) allocates an object of four words.
+
+datatype(id: :t) {
+  constructor(id: :T, ord: 0) { arg(ord: 0, type: :tw_option). }
+}
+
+datatype(id: :t_w) {
+  exempt().
+  constructor(id: :W, ord: 0) {
+    arg(ord: 0, type: :t). arg(ord: 1, type: :u32). arg(ord: 2, type: :u32).
+  }
+}
+
+product(id: :tw_pair) { field(ord: 0, type: :t_w). field(ord: 1, type: :u32). }
+
+datatype(id: :tw_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :tw_pair). }
+}

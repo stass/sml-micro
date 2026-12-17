@@ -1,0 +1,8 @@
+# A deliberately wrong addition to layout.dl, loaded only by the test.
+#
+# It makes every nullary constructor of a boxed datatype null, not only
+# the first. The key of `null_constructor`, one for each datatype, must
+# then fire.
+
+null_constructor(ctor: c, datatype: d) if
+  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c).

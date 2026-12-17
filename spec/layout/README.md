@@ -1,6 +1,6 @@
 # spec/layout: the representation of datatypes
 
-`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design/README.md), "Representation of datatypes" (steps 1 to 7 below). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the object of each constructor of a boxed datatype, the number of each constructor, and which types are scalar-only. The cases are the layout vectors.
+`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design/README.md), "Representation of datatypes" (steps 1 to 7 below). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the object of each constructor of a boxed datatype, the null constructor of each datatype represented by one reference, the number of each constructor, and which types are scalar-only. The cases are the layout vectors.
 
 ```sh
 ruby -I tools/strata/lib spec/layout/test_layout.rb
@@ -9,13 +9,13 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 | File | Content |
 |---|---|
 | `layout.dl` | The specification. |
-| `cases/*.dl` | 24 well-formed cases (the vectors) and 10 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
-| `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints fire. |
-| `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype and each constructor. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, and the ten rows of the design's table. |
+| `cases/*.dl` | 31 well-formed cases (the vectors) and 9 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
+| `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. |
+| `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype and each constructor. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, and the rows of the design's table. |
 
 ## What is modeled
 
-- Steps 1 to 7 of "Representation of datatypes" and the ten rows of its table.
+- Steps 1 to 7 of "Representation of datatypes", the paragraph after them (the null constructor), and every row of its table but `real option` (tracker `layout_spec_float_types`).
 - From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, references, views and `unit`, and which reference slots may be null.
 - From "Object layout": one header word, four-byte words, and the payload words and reference bitmap words of each constructor of a boxed datatype, with the limits of 256 payload words and eight bitmap words.
 - From section 12, "Costs": the property scalar-only (a message whose representation holds no reference), which decides whether a message is received without allocation.
@@ -23,7 +23,8 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 ## What is abstracted away
 
 - Types are monomorphic and named. Polymorphism, abbreviations and abstract types are resolved before the facts are written ("an abstract type is represented as its implementation is").
-- A managed reference type (`ref`, array, string, function type) is an opaque one-slot type. What it refers to is not an input, so an occurrence under one makes no cycle (step 1).
+- Step 1's exemption is read from a declaration before specialization, and the facts hold no type parameter, so it is an input: the mark `exempt` on each instance of an exempt declaration. The specification cannot check that a mark matches its declaration; it checks only the consequence step 1 relies on, that no cycle runs through exempt datatypes, tuples and records alone (`forbid infinite_type`); see Open 8. The cases mark the instances of exempt declarations with a type parameter (`option`, `result`, `'a maybe`, `'a w`). A declaration whose payloads name no datatype at all is exempt too, but it reaches nothing, so its mark would change no result and the cases leave it out.
+- A managed reference type (`ref`, array, vector, string, function type) is an opaque one-slot type. What it refers to is not an input, so an occurrence under one leads nowhere (step 1).
 - The components of a product are an input, in layout order: position order for a tuple and sorted label order for a record ("Slots"). The facts supply them in that order. Labels are not an input, so the specification cannot check that a record's fields are sorted.
 - Shape IDs, mutability, array element descriptions and packed objects are not modeled.
 - The built-in types are `u8 u16 u32 i8 i16 i32` (scalar), `u64 i64`, `bytes` and `unit`. This list was not checked against section 4; a case declares any other one-slot type with `scalar`.
@@ -34,11 +35,11 @@ A slot sequence is a string with one letter for each slot: `s` is a scalar, `r` 
 
 ## Fact schema
 
-A case states these relations. `ord` counts from 0 without gaps. A datatype is a block that holds its `option` mark and its constructors, and a constructor is a block that holds its components, so `constructor` takes `datatype` from the block, and `arg` takes `ctor`:
+A case states these relations. `ord` counts from 0 without gaps. A datatype is a block that holds its `exempt` mark and its constructors, and a constructor is a block that holds its components, so `constructor` takes `datatype` from the block, and `arg` takes `ctor`:
 
 ```
 datatype(id: :u32_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32). }
 }
@@ -53,13 +54,13 @@ datatype(id: :u32_option) {
 | `datatype(id)` | A datatype. |
 | `constructor(id, datatype, ord)` | Constructor `ord` of a datatype, in declaration order. `ord` is the constructor's number of step 7. A constructor has the name the program gives it (`:SOME`, `:TooLarge`). Constructor names are unique in a case and differ from type names, so the second instance of `option` in a case has `:NONE2` and `:SOME2`, or a letter for its type (`:NONE_p`). |
 | `arg(ctor, ord, type)` | Payload component `ord` of a constructor. A constructor declared without a payload has none. `type` names a declared or built-in type. |
-| `option(id)` | The datatype is an instance of the Basis `option`: constructor 0 is `NONE`, constructor 1 is `SOME` of one component. |
+| `exempt(id)` | The datatype's declaration is exempt from step 1: its payloads reach a datatype only through its own type parameters. |
 
 Results:
 
 | Relation | Meaning |
 |---|---|
-| `repr(datatype, shape)` | `:scalar` (only a tag), `:nullable` (a nullable reference), `:flat` or `:boxed`. Exactly one row for each datatype. A datatype with one constructor that is not boxed is `:flat` without a tag, whatever its payload. |
+| `repr(datatype, shape)` | `:scalar` (only a tag), `:nullable` (step 5's nullable reference), `:flat` or `:boxed`. Exactly one row for each datatype. A datatype with one constructor that is not boxed is `:flat` without a tag, whatever its payload: over a nullable reference it is one `n` slot. |
 | `expansion(ctor, slots)` | Step 2: the expanded payload of a constructor. |
 | `layout(datatype, tag, width, kinds)` | For a datatype that is not boxed: whether slot 0 is a tag, the number of payload slots, and their kinds. |
 | `slot(datatype, pos, kind, nullable)` | The same layout, one row for each payload slot. `kind` is `:scalar` or `:reference`. |
@@ -70,8 +71,9 @@ Results:
 | `box(ctor, words, bytes)` | The object of a constructor of a boxed datatype: payload words, and bytes with the header. |
 | `box_ref(ctor, word)` | The payload words, from 0, that hold a reference. |
 | `bitmap(ctor, index, bits)` | Bitmap word `index` of the constructor's shape as an integer: bit `i mod 32` of word `i div 32` is set when payload word i holds a reference. One row for each 32 payload words or part of them. |
-| `tag(ctor, datatype, value, role)` | Step 7: the constructor's number and what it is: `:tag` (slot 0 of a flat datatype), `:value` (a scalar datatype) or `:shape` (the tag in the shape of a boxed one). No row for a datatype without a tag slot. |
-| `singleton(ctor)` | A nullary constructor of a boxed datatype: an image singleton. |
+| `tag(ctor, datatype, value, role)` | Step 7: the constructor's number and what it is: `:tag` (slot 0 of a flat datatype), `:value` (a scalar datatype) or `:shape` (the tag in the shape of a boxed one). No row for a datatype without a tag slot, nor for a null constructor ("Null carries no number"). |
+| `null_constructor(ctor, datatype)` | The datatype's null constructor: the nullary constructor of a `:nullable` datatype, and the first nullary constructor of a boxed one. At most one for each datatype; none for a datatype of one constructor. |
+| `singleton(ctor)` | A nullary constructor of a boxed datatype after its null constructor: an image singleton. |
 | `scalar_only(type)` | The representation of the type has no reference slot. |
 | `expand(type, slots)` | The slots of a value of any type as a component. |
 | `weak(ctor, slots)` | The expanded payload of a constructor with `r` replaced by `n`: the form step 3 compares and step 4 stores. |
@@ -84,32 +86,35 @@ Results:
 | Slots: tuple components in position order, record fields in sorted label order | `field.ord` (an input) |
 | References and views: a view is owner reference, bit offset, bit length | `basic(form: :view)` = `rss` |
 | References and views: "Null appears only in slots declared nullable" | letter `n`, `slot.nullable`, `forbid null_in_nonnullable` |
-| Step 1: a datatype in a recursive cycle is boxed; the cycle runs through payloads, tuples and records, not through a reference | `inside`, `reaches`, `recursive`, `boxed(why: :recursive)` |
-| Step 1: an instance of `option` is never boxed by this step | `not option` in `recursive`; `transparent`, `nests`, `forbid infinite_type` |
+| Step 1: a datatype that reaches itself is boxed, every such datatype and not one for each cycle; it reaches through payloads, tuples and records, not through a reference | `inside`, `reaches`, `recursive`, `boxed(why: :recursive)` |
+| Step 1: unless its declaration is exempt; every cycle holds a datatype that is not exempt | `exempt` (an input), `not exempt` in `recursive`; `transparent`, `nests`, `forbid infinite_type` |
 | Step 2: expansion into slots, in order, a nested tag slot included | `expand`, `prefix`, `seq`, `expansion`, `weak` |
-| Step 2: a constructor whose payload has no slots counts as nullary | `nullary` |
+| Step 2: a constructor whose payload has no slots counts as nullary | `occupies`, `carries`, `nullary`, `has_nullary`; `forbid nullary_disagrees` |
 | Step 3: at most three payload slots, one kind for each position, no reordering | `merge`, `agreed`, `unboxed`; the failures `wide` and `mixed`; `forbid position_of_two_kinds`, `forbid flat_too_wide` |
 | Step 4: tag in slot 0, payload from slot 1, as wide as the widest constructor | `tagged`, `layout`, `slot`, `pos`; `forbid tag_missing` |
 | Step 4: one constructor: no tag, exactly its payload, nullability included | `untagged`, `layout(tag: 0)`, the `untagged` rule of `expand` |
 | Step 4: unused slots are zero or null; reference slots are nullable | `inactive`, `kind.fill`; `weak`, and through `agreed` the `expand` of a tagged datatype |
 | Step 5: two or more constructors, all nullary: a scalar | `repr(shape: :scalar)` |
-| Step 5: `option` of one non-nullable reference, and nothing else, is a nullable reference | `niche`, `repr(shape: :nullable)`; `forbid malformed_option` |
-| Step 6: everything else is boxed, nullary constructors are singletons | `boxed`, `box`, `singleton` |
+| Step 5: exactly two constructors, one nullary and one whose payload is one non-nullable reference, in either order: that reference, nullable | `pair_payloads`, `niche`, `repr(shape: :nullable)`; the second `tagged` rule |
+| Step 6: everything else is boxed; the first nullary constructor is null, further ones are singletons; a boxed datatype with a nullary constructor is a nullable reference | `boxed`, `box`, the `boxed` rules of `expand`, `later_nullary`, `singleton` |
+| The paragraph after the steps: null is the first nullary constructor wherever a datatype with one is one reference; a datatype of one constructor has none of its own | `null_constructor` and its key, one for each datatype |
 | Steps 1 to 6 give one representation | `forbid no_representation`, `forbid two_representations` |
-| Step 7: constructors numbered from zero in declaration order; the number is the tag, the value or the shape tag | `constructor.ord`, `tag` and its keys; `forbid constructor_order` |
+| Step 7: constructors numbered from zero in declaration order; the number is the tag, the value or the shape tag; null carries no number | `constructor.ord`, `tag` and its keys; `not null_constructor` in `tag`; `forbid constructor_order` |
 | Object layout: header, payload words, 256 words | `box`, `bound(:object_payload_words)`, `forbid object_too_large` |
 | Object layout: one bitmap bit for each payload word, 32 to a bitmap word, at most eight words | `box_ref`, `bitmap_length`, `bitmap`, `bound(:bitmap_word_bits)`, `bound(:bitmap_words)`, `forbid bitmap_too_long` |
 | Section 12, Costs: no reference in the representation, no allocation | `scalar_only` |
 
-Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order`, `malformed_option` and `infinite_type`, by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
+Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order` and `infinite_type`, by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
 
 ### Why the rules walk the constructors
 
-The representation of a datatype depends on the representation of the datatypes inside it: a boxed component is one slot and a flat one several. A stratified Datalog cannot negate a relation inside its own recursion, so "flat" cannot be written as "not boxed". The specification states both sides positively. `merge` walks the constructors in order and holds while each agrees with those before it; two payloads agree exactly when one is a prefix of the other, because a constructor uses positions 1 to its width. `wide` and `mixed` are the failures of step 3, stated without the walk. The constraints `no_representation` and `two_representations` check that the two sides cover every datatype and never overlap. The only relations negated inside the walk are `recursive` and `option`, and both follow from the declarations alone: step 1 is decided for the whole program before any payload is expanded.
+The representation of a datatype depends on the representation of the datatypes inside it: a boxed component is one slot and a flat one several. A stratified Datalog cannot negate a relation inside its own recursion, so "flat" cannot be written as "not boxed". The specification states both sides positively. `merge` walks the constructors in order and holds while each agrees with those before it; two payloads agree exactly when one is a prefix of the other, because a constructor uses positions 1 to its width. `wide` and `mixed` are the failures of step 3, stated without the walk. The constraints `no_representation` and `two_representations` check that the two sides cover every datatype and never overlap. Step 5 is stated positively too: the two payloads of a datatype of two constructors, written one after the other, are `r` exactly for step 5's case, so `niche` asks for `r` and the second `tagged` rule for anything else.
+
+The only relations negated inside the walk are `recursive` and `has_nullary`, and both follow from the declarations alone: step 1 is decided for the whole program before any payload is expanded, and so is whether a constructor is nullary. The second needs its own derivation. Step 6 makes a boxed datatype `n` when it has a nullary constructor and `r` when it has none, and "nullary" means "no payload slot", so read off the expansion it would depend on itself: in `datatype expr = Num of u32 | Neg of expr` the expansion of `Neg` needs that of `expr`, which needs to know that `Neg` is not nullary. `occupies` decides whether a type has at least one slot without expanding it (a basic slot, a tag, a datatype step 1 boxes, or a component that occupies one), and `forbid nullary_disagrees` checks the result against the expansion of every constructor.
 
 ## Layout vectors
 
-`tag` is the tag slot. Payload letters are as above. "References" lists the payload words of an object, from 0, that hold a reference. Constructors are numbered from zero in declaration order in every case (step 7). The test holds the exact rows, the numbers included.
+`tag` is the tag slot. Payload letters are as above. "References" lists the payload words of an object, from 0, that hold a reference. Constructors are numbered from zero in declaration order in every case (step 7). "Null" names the datatype's null constructor, which has no number stored anywhere. The test holds the exact rows, the numbers included.
 
 | Case | Datatype | Representation | Inactive slots | Scalar-only |
 |---|---|---|---|---|
@@ -118,59 +123,77 @@ The representation of a datatype depends on the representation of the datatypes 
 | | `(unit, sendError) result` | Flat: tag, s. `Ok of unit` counts as nullary | `Ok`: 1 zero | yes |
 | `left_right` | `Left of u32` or `Right of u32 * u32` | Flat: tag, s, s | `Left`: 2 zero | yes |
 | `data_retry` | `Data of bytes` or `Retry of bytes` | Flat: tag, n, s, s | | no |
-| `empty_pair` | `Empty` or `Pair of bytes * u32` | Boxed, wide: `Pair` has 4 slots. `Pair`: 4 words, 20 bytes, references {0}. `Empty`: singleton | | no |
+| `empty_pair` | `Empty` or `Pair of bytes * u32` | Boxed, wide: `Pair` has 4 slots. `Pair`: 4 words, 20 bytes, references {0}. `Empty`: null | | no |
+| `lexeme` | `Eof`, `Comma` or `Word of bytes * u32` | Boxed, wide. `Word`: 4 words, 20 bytes, references {0}, shape tag 2. `Eof`: null. `Comma`: singleton, shape tag 1 | | no |
 | `value_error` | `Value of bytes` or `Error of u32` | Boxed, mixed at position 1. `Value`: 3 words, 16 bytes, references {0}. `Error`: 1 word, 8 bytes, no reference | | no |
-| `end_next` | `c` = `End` or `Next of c` | Boxed, recursive. `Next`: 1 word, 8 bytes, references {0}. `End`: singleton | | no |
-| `recursive_option` | `Node of u32 * node option` | Boxed, recursive. `Node`: 2 words, 12 bytes, references {1} | | no |
-| | `node option` | Nullable reference: n | `NONE`: 1 null | no |
+| `end_next` | `c` = `End` or `Next of c` (the form of `nat`) | Boxed, recursive. `Next`: n; 1 word, 8 bytes, references {0}. `End`: null | | no |
+| `u32_list` | `u32 list` = `nil` or `::` (`cons`) `of u32 * u32 list` | Boxed, recursive. `cons`: s, n; 2 words, 12 bytes, references {1}. `nil`: null | | no |
+| | `u32 list option` | Flat: tag, n (`nil` already takes null) | `NONE`: 1 null | no |
+| `tree` | `Leaf` or `Node of tree * u32 * tree` | Boxed, recursive. `Node`: n, s, n; 3 words, 16 bytes, references {0, 2}. `Leaf`: null | | no |
+| `recursive_option` | `Node of u32 * node option` | Boxed, recursive, no nullary constructor: a non-nullable reference. `Node`: 2 words, 12 bytes, references {1} | | no |
+| | `node option` | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
+| `presence` | `Absent` or `Present of node`, declared after `node` | Nullable reference: n. `Absent`: null | `Absent`: 1 null | no |
+| | `mnode maybe`, `'a maybe` = `MAbsent` or `MPresent of 'a` (exempt) | Nullable reference: n. `MAbsent`: null | `MAbsent`: 1 null | no |
+| | `MNode of u32 * mnode maybe` | Boxed, recursive. `MNode`: 2 words, 12 bytes, references {1} | | no |
+| | `TNode of u32 * tpresence` and `tpresence` = `TAbsent` or `TPresent of tnode`, declared together | Both boxed, recursive. `TNode`: s, n; 2 words, references {1}. `TPresent`: r; 1 word, references {0}. `TAbsent`: null | | no |
+| `option_of_self` | `s` = `A` or `B of s option` | Boxed, recursive. `B`: s, n; 2 words, 12 bytes, references {1}. `A`: null | | no |
+| | `s option` | Flat: tag, n | `NONE`: 1 null | no |
+| `tagged_wrapper` | `Item of u32 * item tagged`, `'a tagged` = `Tagged of 'a option * u32` (not exempt) | Boxed, recursive. `Item`: 2 words, 12 bytes, references {1} | | no |
+| | `item tagged` | Boxed, recursive (the conservative box of step 1). `Tagged`: n, s; 2 words, 12 bytes, references {0} | | no |
+| | `item option` | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
+| `wrapped_pair` | `T of (t w * u32) option`, `'a w` = `W of 'a * u32 * u32` (exempt) | Boxed, recursive. `T`: n; 1 word, 8 bytes, references {0} | | no |
+| | `t w` | Flat: no tag, r, s, s | | no |
+| | `(t w * u32) option` | Boxed, wide: `SOME` has 4 slots and allocates. `SOME`: 4 words, 20 bytes, references {0}. `NONE`: null | | no |
+| `zero_slot_payload` | `z` = `Z` | Flat: no tag, no slot | | yes |
+| | `Empty of z` or `Present of u32 vector` | Nullable reference: n. `Empty`: null | `Empty`: 1 null | no |
+| | `PresentR of u32 vector` or `EmptyR of z` | Nullable reference: n. `EmptyR`: null | `EmptyR`: 1 null | no |
 | `nested_option` | `u32 option option` | Flat: tag, s, s (the inner tag, then the value) | `NONE`: 1 and 2 zero | yes |
 | `span_point` | `Span of u64 * u64` or `Point of u32` | Boxed, wide: `Span` has 4 slots. `Span`: 4 words, 20 bytes. `Point`: 1 word, 8 bytes. No reference | | no |
 | `bytes_option` | `bytes option` | Flat: tag, n, s, s | `NONE`: 1 null, 2 and 3 zero | no |
 | `summary_record` | `Summary of {flags : u8, t : i16, peak : u32}` | Flat: no tag, s, s, s (`flags`, `peak`, `t`) | | yes |
 | `enum` | `Low`, `Mid` or `High` | Scalar: 0, 1, 2 | | yes |
-| `mutual_recursion` | `a` = `Stop` or `Go of u32 * b` | Boxed, recursive. `Go`: 2 words, 12 bytes, references {1}. `Stop`: singleton | | no |
-| | `b` = `Back of a` | Boxed, recursive. `Back`: 1 word, 8 bytes, references {0} | | no |
+| `mutual_recursion` | `a` = `Stop` or `Go of u32 * b` | Boxed, recursive. `Go`: s, r; 2 words, 12 bytes, references {1}. `Stop`: null | | no |
+| | `b` = `Back of a` | Boxed, recursive. `Back`: n; 1 word, 8 bytes, references {0} | | no |
 | `u64_payload` | `Never` or `At of u64` | Flat: tag, s, s | `Never`: 1 and 2 zero | yes |
 | | `Span of u64 * u64` | Boxed, wide: 4 slots. `Span`: 4 words, 20 bytes, no reference | | no |
 | | `u64 * u64` (a tuple) | Four slots: s, s, s, s | | yes |
 | `nested_tag` | `Idle` or `Reading of u8 * u32 option` | Flat: tag, s, s, s | `Idle`: 1, 2 and 3 zero | yes |
 | | `Both of u32 option * u32 option` | Boxed, wide: 4 slots. `Both`: 4 words, 20 bytes, no reference | | no |
-| `option_boxed` | `entry option`, `entry` boxed | Nullable reference: n | `NONE`: 1 null | no |
-| | `entry option option` | Flat: tag, n | `NONE`: 1 null | no |
+| `option_boxed` | `outcome option`, `outcome` boxed without a nullary constructor | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
+| | `outcome option option` | Flat: tag, n | `NONE`: 1 null | no |
 | `option_flat` | `either option`, `either` = tag, s, s | Flat: tag, s, s, s | `NONE`: 1, 2 and 3 zero | yes |
-| | `packet option`, `packet` = tag, n, s, s | Boxed, wide: `SOME` has 4 slots. `SOME`: 4 words, 20 bytes, references {1}. `NONE`: singleton | | no |
-| `list_cell` | `Nil` or `Cons of u32 * list` | Boxed, recursive. `Cons`: 2 words, 12 bytes, references {1}. `Nil`: singleton | | no |
+| | `packet option`, `packet` = tag, n, s, s | Boxed, wide: `SOME` has 4 slots. `SOME`: 4 words, 20 bytes, references {1}. `NONE`: null | | no |
 | `option_in_cycle` | `Queue of u32 * (queue * u32) option` | Boxed, recursive. `Queue`: 4 words, 20 bytes, references {2} | | no |
 | | `(queue * u32) option` | Flat: tag, n, s | `NONE`: 1 null, 2 zero | no |
-| | `Chunk of (chunk * bytes) option` | Boxed, recursive. `Chunk`: 1 word, 8 bytes, references {0} | | no |
-| | `(chunk * bytes) option` | Boxed, wide (step 6, not step 1): `SOME` has 4 slots. `SOME`: 4 words, 20 bytes, references {0, 1}. `NONE`: singleton | | no |
+| | `Chunk of (chunk * bytes) option` | Boxed, recursive. `Chunk`: n; 1 word, 8 bytes, references {0} | | no |
+| | `(chunk * bytes) option` | Boxed, wide (step 6, not step 1): `SOME` has 4 slots. `SOME`: 4 words, 20 bytes, references {0, 1}. `NONE`: null | | no |
 | `single_nullary` | `Token` | Flat: no tag, no slot | | yes |
 | | `token option` | Scalar: `NONE` 0, `SOME` 1 | | yes |
-| `reference_wrappers` | `u32 ref option` | Nullable reference: n | `NONE`: 1 null | no |
+| `reference_wrappers` | `u32 ref option` | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
 | | `Handle of u32 ref` | Flat: no tag, r | | no |
-| | `handle option` | Nullable reference: n | `NONE`: 1 null | no |
-| | `Nil` or `Box of u32 ref` | Flat: tag, n | `Nil`: 1 null | no |
+| | `handle option` | Nullable reference: n. `NONE`: null | `NONE`: 1 null | no |
+| | `Nil` or `Box of u32 ref` | Nullable reference: n (step 5 by shape). `Nil`: null | `Nil`: 1 null | no |
 | | `Start`, `At of u32 ref * u32` or `Shared of u32 ref` | Flat: tag, n, s | `Start`: 1 null, 2 zero. `Shared`: 2 zero | no |
-| | `Shelf of u32 ref option` | Flat: no tag, n | | no |
+| | `Shelf of u32 ref option` | Flat: no tag, n. No null constructor of its own: `Shelf NONE` is the payload's null | | no |
 | | `shelf option` | Flat: tag, n | `NONE`: 1 null | no |
-| `reference_cycle` | `Leaf` or `Node of tree array` | Flat: tag, n | `Leaf`: 1 null | no |
+| `reference_cycle` | `Leaf` or `Node of tree array` | Nullable reference: n. `Leaf`: null | `Leaf`: 1 null | no |
 | | `Stream of unit -> stream` | Flat: no tag, r | | no |
 | `bitmap_words` | `Big of u32 ref * w32 * u32 ref * u32 * u32 ref`, `w32` a tuple of 32 scalar slots | Boxed, wide: 36 slots. `Big`: 36 words, 148 bytes, references {0, 33, 35}; bitmap word 0 is 1, bitmap word 1 is 10 | | no |
 
 ## Findings
 
-The specification was first written against an earlier text of section 6 and found twelve points the text left open or decided badly. Draft 0.4 of the design decides all twelve. They are listed first, with the sentence of the design that now states each decision. "Open" lists what the present text still leaves to a reading, and the reading the specification takes. Subsections of section 6 are named without the section number.
+The specification was first written against an earlier text of section 6 and found twelve points the text left open or decided badly. Draft 0.4 of the design decides all twelve. They are listed first, each with the decision of the present text and the sentence of the design that states it. "Open" lists what the present text still leaves to a reading, and the reading the specification takes. Subsections of section 6 are named without the section number.
 
 ### Second review
 
 1. **X19, constructor order of `sendError`.** The case listed `Full | TooLarge | Closed`; the design declares `Full | Closed | TooLarge`. The case now follows the design, so the tags are Full 0, Closed 1, TooLarge 2 (case `result_unit_send_error`, README table row and test updated).
 
-### Resolved in design draft 0.4
+### Resolved by the design
 
 1. **`option` inside a recursive datatype was boxed.** The earlier text put `node option` in the cycle of `datatype node = Node of u32 * node option` and boxed it, so the nullable reference was lost where linked structures need it.
-   - Decision: step 1 never boxes an instance of `option`.
-   - Design, step 1: "An instance of `option` is never boxed by this step. It is represented by the later steps, so in `datatype node = Node of u32 * node option` the type `node` is boxed and `node option` is a nullable reference."
-   - Specification: `recursive` excludes instances of `option`. Cases `recursive_option` (changed) and `option_in_cycle` (new). This is the only decision that changed a derived layout.
+   - Decision: step 1 exempts a declaration by its structure, not by name: one whose payloads reach a datatype only through its own type parameters, as `option`'s do. A user datatype of option's form is therefore not boxed where `option` is not, and no representation depends on the order or grouping of declarations.
+   - Design, step 1: "A datatype is **boxed** when it reaches itself, unless its declaration is **exempt**: its constructor payloads [...] reach a datatype only through one of the declaration's own type parameters". "Every cycle holds a datatype that is not exempt [...] so every cycle is broken."
+   - Specification: `exempt` marks an instance of an exempt declaration, and `recursive` excludes it; every other datatype that reaches itself is boxed. Cases `recursive_option` and `option_in_cycle` (the options stay unboxed), `presence` (`Absent | Present of node` declared after `node`, as `'a maybe`, and together with `node`), `tagged_wrapper` (a wrapper that names `option` is boxed on a cycle) and `wrapped_pair` (the exempt `t w` is flat and the option around it boxed by step 6).
 2. **Steps 4 and 5 disagreed on a datatype with one nullary constructor.**
    - Decision: it has no slot; a scalar needs two or more constructors.
    - Design, step 4: "A datatype with one constructor has no tag slot: it is represented exactly as its payload, nullability included, and occupies no slot when that constructor is nullary." Step 5: "A datatype with two or more constructors, all nullary, is a scalar."
@@ -180,13 +203,13 @@ The specification was first written against an earlier text of section 6 and fou
    - Design, step 2: "`unit` none", and "A constructor whose payload has no slots counts as nullary." Slots: "`unit` occupies no slot."
    - Specification: unchanged; the relation `nullary` now states the second sentence (cases `result_unit_send_error`, `single_nullary`).
 4. **Step 5 named `option` only.**
-   - Decision: that is intended.
-   - Design, step 5: "Only `option` is treated this way: a user datatype of the same form is a tag and a reference, and so is `option` of a nullable reference."
-   - Specification: unchanged (case `reference_wrappers`, `link`).
+   - Decision: `option` is not special; step 5 decides by shape.
+   - Design, step 5: "A datatype of exactly two constructors, one nullary and one whose payload is one non-nullable reference, is that reference, nullable, with null for the nullary constructor. `option` of such a type is the common case."
+   - Specification: `niche` reads the two payloads, in either order, and no relation names `option`. Cases `reference_wrappers` (the user datatype `link` = `Nil | Box of u32 ref` is a nullable reference), `reference_cycle` (`Leaf | Node of tree array` too) and `zero_slot_payload` (both orders, and a nullary constructor whose payload has a type without a slot).
 5. **Which types are "one non-nullable reference".**
-   - Decision: a datatype with one constructor keeps the nullability of its payload; only a tag makes reference slots nullable.
-   - Design, step 4: "it is represented exactly as its payload, nullability included". That a boxed datatype is a non-nullable reference follows from step 1 calling `node option` a nullable reference, which step 5 allows only for "a type represented as one non-nullable reference".
-   - Specification: unchanged; `shelf` and `shelf option` added to case `reference_wrappers`.
+   - Decision: a datatype with one constructor keeps the nullability of its payload; a tag makes reference slots nullable; and a boxed datatype is nullable exactly when it has a nullary constructor, whose first one is null.
+   - Design, step 4: "it is represented exactly as its payload, nullability included". Step 6: "A boxed datatype with a nullary constructor is therefore a nullable reference, and one without is not." The paragraph after the steps: "A datatype of one constructor has no null constructor of its own".
+   - Specification: `expand` gives a boxed datatype `n` or `r` by `has_nullary`; `null_constructor` names the null constructor and `singleton` only the nullary constructors after it; `tag` has no row for null. Cases with a nullable boxed datatype: `empty_pair`, `end_next`, `mutual_recursion`, `tree`, `u32_list` (and `u32 list option`, a tag and a reference), `lexeme` (a second nullary constructor is a singleton), `option_of_self` (`A | B of s option`, the option flat), the `packet option` of `option_flat` and the `(chunk * bytes) option` of `option_in_cycle`. `option_boxed` wraps `outcome`, which has no nullary constructor: the option of a non-nullable reference.
 6. **Nesting: does a nested tag count against the three slots.**
    - Decision: it does.
    - Design, step 2: "a tuple, record or flat datatype contributes its own slots in order, a nested tag slot included". Table: "`u32 option option` | Flat: tag, tag, scalar".
@@ -220,11 +243,14 @@ The specification was first written against an earlier text of section 6 and fou
 
 No decision is impossible to model, and none makes the algorithm ill-defined for a well-formed program. The points below are readings the text does not state.
 
-1. **Step 1: a cycle made only of instances of `option`, tuples and records.** Step 1 now boxes no instance of `option`, so a cycle with no declared datatype on it would have no finite representation: steps 2 to 6 for the instance would need its own slots. No program contains such a cycle. A type expression is finite and only a declared datatype can name itself, so every cycle passes through a declared datatype; step 1 boxes it, it contributes one reference, and the instances of `option` on the cycle then depend only on types that are already represented. The design does not give this argument, and "applied ... in dependency order" does not say that step 1 is decided for all declarations before step 2 runs for any. Choice: step 1 is computed from the declarations alone. Facts that state a cycle without a declared datatype are malformed input, reported by `forbid infinite_type` (it replaces `product_cycle`; cases `bad_product_cycle`, `bad_option_cycle`), and the instance then also has no representation.
+1. **Step 1: a cycle made only of exempt datatypes, tuples and records.** Step 1 boxes no exempt datatype, so such a cycle would have no finite representation: steps 2 to 6 for the datatype would need its own slots. No program contains one, and the design now gives the argument: "a step out of an instance of an exempt declaration leads to a datatype inside one of its type arguments, a proper part of its own type, so a path through exempt instances alone shrinks the type at each step and never returns to where it began", and a tuple or record is a finite type expression. Every cycle therefore holds a datatype that is not exempt, which reaches itself and is boxed. What the text still leaves to a reading: "applied ... in dependency order" does not say that step 1 is decided for all declarations before step 2 runs for any, although "Exemption is read from the declaration before specialization" and the boxing of every datatype that reaches itself make it so. Choice: step 1 is computed from the declarations alone. Facts that state a cycle through exempt datatypes and products alone are malformed input, reported by `forbid infinite_type` (cases `bad_product_cycle`, `bad_exempt_cycle`), and the datatype then also has no representation.
 2. **Steps 3 and 4: a datatype with one constructor and more than three payload slots.** Step 4 says such a datatype "is represented exactly as its payload", and read alone that would spread `Span of u64 * u64` over four slots as the tuple is. The sentence stands in the step that describes a flat datatype, and step 3 has already boxed this one. The table's new row has two constructors and does not settle it. Choice: step 3 decides, so the datatype is boxed (case `u64_payload`, `span`).
 3. **Slots: "sorted label order" has no stated comparison.** The text does not say how labels compare: by character code or otherwise, and whether numeric labels such as `2` and `10` sort as numbers, which is what "position order" for a tuple implies, or as strings. Only section 6 was read for this. Choice: none is needed here; the order of components is an input and labels are not, so the specification cannot check a record's order either.
 4. **Object layout: the index i of the bitmap and the number of bitmap words.** The text does not say that payload words count from zero. They must, for 256 payload words to fit in eight bitmap words, while step 4 counts payload slots from 1. It also does not say how many bitmap words a smaller shape has. Choice: payload word i is the slot at position i + 1, and a shape has one bitmap word for each 32 payload words or part of them, so one to eight.
-5. **Step 7 and a datatype without a tag.** A nullable `option` and a flat datatype with one constructor store no constructor number. Step 5 does not say that `NONE` is the null reference, although nothing else is possible. Choice: `tag` has no row for the constructors of these datatypes, and `inactive` gives `NONE` the null slot.
+5. **Step 7 and a datatype without a tag.** Closed by the design: step 5 now says "with null for the nullary constructor", and step 7 "Null carries no number: the type says which constructor it is". `tag` has no row for the constructors of a nullable datatype or of a flat one with one constructor, nor for the null constructor of a boxed datatype; `null_constructor` names it, and `inactive` gives it the null slot where it has one.
+6. **Step 2 and step 6: whether a constructor of a boxed datatype on a cycle is nullary.** Step 6 makes a boxed datatype a nullable reference when it has a nullary constructor, and step 2 calls a constructor nullary when its payload has no slots. Read through the expansion, the two depend on each other on a cycle: in `datatype expr = Num of u32 | Neg of expr` the expansion of `Neg` needs that of `expr`, which needs to know whether `Neg` is nullary. The answer never depends on the letter, since a boxed datatype is one slot either way, but the text does not say that "has no slots" is decided before the payloads are expanded. Choice: `occupies` decides it from the declarations and step 1 alone, and `forbid nullary_disagrees` checks it against the expansion of every constructor (`broken_nullary`). Case `wrapped_pair` needs it: `t` has no nullary constructor, and its expansion is needed by `t w`, the option and `T` itself.
+7. **The paragraph after the steps calls `Shelf of u32 vector option` a nullable reference.** In this specification `:nullable` is step 5's shape, and a datatype of one constructor over a nullable reference is `:flat` without a tag, its one slot `n`. Both say the same slot; only the name differs. Choice: `repr` keeps step 4's shape for every datatype of one constructor, and `null_constructor` has no row for it, as the design's "has no null constructor of its own" says.
+8. **Step 1: the exemption has no oracle.** The design calls this specification the normative form of the algorithm, but which declarations are exempt is read from polymorphic declarations, which the facts do not hold, so `exempt` is an input. A wrong mark goes unseen unless it puts a cycle through exempt datatypes alone (`forbid infinite_type`): marking `'a tagged` exempt, for one, would leave `item tagged` flat inside `item`, and the `tagged_wrapper` vector would still pass with the wrong mark in its facts. Choice: the mark stays an input; tracker `layout_exemption_oracle` asks for an oracle of the criterion (design 6's examples: `option`, `result`, `'a w`, `'a maybe` exempt; `'a tagged`, `'a list`, `nat` not; reading through abbreviations and abstract types; nothing under a reference).
 
 ## Strata features used
 

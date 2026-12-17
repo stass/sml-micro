@@ -1,5 +1,5 @@
 # datatype entry = Empty | Pair of bytes * u32
-# Design section 6, table row 5.
+# Design section 6, table row "Empty or Pair": boxed, Empty null.
 
 datatype(id: :entry) {
   constructor(id: :Empty, ord: 0).

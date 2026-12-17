@@ -4,7 +4,7 @@ reference(id: :u32_ref).
 
 # u32 ref option: a nullable reference (step 5).
 datatype(id: :ref_option) {
-  option().
+  exempt().
   constructor(id: :NONE, ord: 0).
   constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :u32_ref). }
 }
@@ -19,14 +19,15 @@ datatype(id: :handle) {
 # handle option: handle is represented as one non-nullable reference, so
 # this is a nullable reference too (step 5).
 datatype(id: :handle_option) {
-  option().
+  exempt().
   constructor(id: :NONE_h, ord: 0).
   constructor(id: :SOME_h, ord: 1) { arg(ord: 0, type: :handle). }
 }
 
 # datatype link = Nil | Box of u32 ref
-# The same form as an option, but not `option`. Step 5: "a user datatype of
-# the same form is a tag and a reference".
+# The form of an option: one nullary constructor and one non-nullable
+# reference. Step 5 decides by shape, not by name, so it is a nullable
+# reference with Nil null, as `u32 ref option` is.
 datatype(id: :link) {
   constructor(id: :Nil, ord: 0).
   constructor(id: :Box, ord: 1) { arg(ord: 0, type: :u32_ref). }
@@ -43,7 +44,10 @@ datatype(id: :cursor) {
 
 # datatype shelf = Shelf of u32 ref option
 # One constructor: exactly its payload, nullability included, so one
-# reference slot that may be null.
+# reference slot that may be null. Shelf has no null constructor of its
+# own: `Shelf NONE` is null, the payload's null (design section 6, table
+# row "Shelf of u32 vector option"; a vector and a ref are both one
+# reference here).
 datatype(id: :shelf) {
   constructor(id: :Shelf, ord: 0) { arg(ord: 0, type: :ref_option). }
 }
@@ -51,7 +55,7 @@ datatype(id: :shelf) {
 # shelf option: option of a nullable reference is a tag and a reference
 # (step 5).
 datatype(id: :shelf_option) {
-  option().
+  exempt().
   constructor(id: :NONE_s, ord: 0).
   constructor(id: :SOME_s, ord: 1) { arg(ord: 0, type: :shelf). }
 }

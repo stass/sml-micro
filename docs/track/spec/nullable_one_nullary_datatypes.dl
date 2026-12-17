@@ -37,24 +37,18 @@ item(id: :nullable_one_nullary_datatypes, title: "Layout: null is the first null
     the Core IR option marker is gone; a list or tree match decides with one comparison and no
     resolution, any other with at most one. MLton's several immediates rejected: a third class
     of reference word for every reader, where null is a class all already treat.
+    Done: (1) spec/layout states the revision: the input mark `exempt` (replacing `option`)
+    and `not exempt` in `recursive`; step 5 by shape (`pair_payloads`, `niche`); step 6 and the
+    null-constructor paragraph (`null_constructor`, `singleton` after it, a boxed datatype `n`
+    exactly when it has a nullary constructor, decided by occupancy so a cycle does not make
+    it depend on itself; `forbid nullary_disagrees`); step 7 without a number for null. New
+    cases u32_list (with u32 list option), tree, lexeme, presence (after node, as 'a maybe,
+    together with node), tagged_wrapper, wrapped_pair, zero_slot_payload (both orders),
+    option_of_self; end_next is nat's form; reference_wrappers' shelf is the Shelf row; the
+    changed vectors and README findings 1, 4, 5 and Open 1, 5, 6, 7 record the rest.
     Remaining work, before M5.3:
-    (1) spec/layout revision: step 1 by the exemption (an exempt fact per declaration; `not
-    option` in `recursive` replaced by `not exempt`, with every non-exempt datatype that reaches
-    itself boxed, not one chosen member per strongly connected component; Open finding 1, :223,
-    restated: no cycle is all exempt), step 5 by shape, step 6 with a null constructor and
-    singletons only after it; cases showing the difference (u32 list, a Leaf | Node tree, Eof |
-    Comma | Word, Absent | Present of node declared after node, as 'a maybe and declared together
-    with it, nat, u32 list option, t = A | B of t option with the option flat, 'a tagged boxed on
-    a cycle, the t w counterexample with its option boxed, Shelf of u32 vector option nullable
-    with Shelf NONE null); option_in_cycle (:143-144,
-    Queue of u32 * (queue * u32) option) keeps its flat option; the zero-slot payload, datatype
-    z = Z with Empty of z | Present of u32 vector and the reversed order Present of u32 vector |
-    Empty of z, Empty null in both; finding 4 rewritten (option was not intended to be special;
-    closed by this design change) and finding 5 (a boxed datatype with a nullary constructor is
-    nullable); README rows for steps 1, 5, 6 (spec/layout/README.md:87-88, :95-97) and cases
-    empty_pair, end_next, mutual_recursion, packet option, list_cell, (chunk * bytes) option
-    (:121-146).
-    (2) compiler: delete the existing option marker (core_ir.mli:191-195 `option : bool`,
+    (2) compiler: compiler/test/test_layout.ml restates spec/layout vectors by hand and
+    follows the new ones (nil null, link and Leaf | Node of tree array nullable); delete the existing option marker (core_ir.mli:191-195 `option : bool`,
     mono.ml:833, layout.ml:157-165 and :244) and give each instance its declaration's exempt
     flag, computed before specialization (design 8 "Datatype instances are declared in the
     program"); layout.ml's step-1 filter by the exemption, its
