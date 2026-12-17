@@ -17,7 +17,7 @@
 | Async style | `await` and futures mentioned | Completion messages | Follows from the process model |
 | References | Two base bits: heap, scratch, image | One base bit: process memory or image | One base per process; a reference cannot denote another process's memory |
 | Sum types | "Mixed sums as references" | Flat sums defined precisely | `result` values on a no-heap path must not allocate |
-| Heap objects | Unbounded, resumable copy | At most 256 payload words | Copying one object becomes a bounded step |
+| Heap objects | Unbounded, resumable copy | Bounded by the limit of its shape, the same in every location (section 6); created and copied in chunks | Every step of creating or copying an object is bounded, with no limit that only the heap has |
 | Host roots | Registered root slots updated by the collector | The host holds no managed references | Buffers live in pools; removes an interface and a class of bugs |
 | Stop and deadline | Checked before every step | Stop flag every 32 fuel, clock between turns | Per-instruction clock reads are too expensive |
 | Verifier | Independent decoder; device-side structural check always | One C verifier, run at build time, optional on device | Independent of the OCaml compiler by construction; saves flash for trusted images |
@@ -46,7 +46,7 @@ Draft 0.4 answers the external review of draft 0.3 (`records:reviews/2026-12-15-
 | G1, G7 | Collection starts only at `RESERVE`. Memory is well formed at every step boundary. |
 | G2, G3 | The collector is an explicit state machine. Calls and returns are atomic, with maps keyed by continuation PC. |
 | G5 | One representation algorithm, with vectors, in `spec/layout`. |
-| G6 | `ObjectTooLarge`, with the cap stated in payload words. |
+| G6 | `ObjectTooLarge`, with the limit of each kind of shape stated in payload words. |
 | P1 | Only scalar-only messages are received without allocation. |
 | P3, P4, P5 | Sequence numbers give arrival order. Registrations have two states and exact count transfer. `origin` identifies the source of a message. |
 | P6, P7, P8 | Spawn arguments are sendable and spawned classes do not restart. Services name endpoints across restarts. Monitors are in 0.1. |
@@ -98,7 +98,7 @@ Draft 0.5 answers the second external review (`records:reviews/2026-12-15-gpt-6.
 | N05 | The tail-call error is described as the syntactic rule it is. |
 | N06 | Root maps are keyed by function, PC and kind. The environment's authoritative place is the hidden frame slot. |
 | N07, X03 | Objects above 12 words are under construction, beyond the visible offset, until their last chunk. |
-| N08, N09, N10, X26 | Recursive datatypes must be regular. Arrays of zero-slot elements carry a count. Where the 256-word cap applies is stated. A reservation ends at the next call, wait, scoped call or reservation. A heap may be smaller than the largest object. |
+| N08, N09, N10, X26 | Recursive datatypes must be regular. Arrays of zero-slot elements carry a count. The limit of each kind of shape is stated. A reservation ends at the next call, wait, scoped call or reservation. A heap may be smaller than the largest object. |
 | N11, X07 | The poll bound is stated for bytecode only. The clock is read at entry, between turns and at a signaled stop. |
 | N12, N13, X11 | The share guarantee names its conditions. Service work has three classes, and mandatory work is never deferred. |
 | N14, N15 | Observation points are defined and the claim about dividing fuel is narrowed. A lossless replay trace is separate from the diagnostic recorder. |

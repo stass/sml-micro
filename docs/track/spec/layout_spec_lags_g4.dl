@@ -8,9 +8,9 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     count word of a packed object and of an array whose elements occupy no slot; a closure shape
     that names its function and the bitmap of its captures; the four built-in shapes (byte string,
     bit string, loan descriptor of a header and three words, writer record) outside every image's
-    table; the limits by location as named bounds (256 payload words for any bitmap shape and for
-    every heap object; 65,535 for an element-described region or image object, so 262,136 bytes
-    and 2,097,088 bits); at most 2^15 shapes per image, built-ins included. The vector
+    table; the limit of each kind of shape as named bounds (256 payload words for a bitmap shape;
+    65,535 for an element-described object in every location, so 262,136 bytes and 2,097,088
+    bits); at most 2^15 shapes per image, built-ins included. The vector
     shape that names its array shape is vector_specs_lag_design's. M5.3's compiler dump must
     equal these facts. Aligned once, at the end of G4, before M5.1. Once the spec states the
     header packing, the bitmap bit numbering and the structural count word, section 6 names the
@@ -19,14 +19,18 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     region object has the size field's limit, as an image object does. A case: a region byte
     string of 262,136 bytes accepted, 262,137 ObjectTooLarge.
     Second external review of G4 (H1): the range of every count, a non-negative int whatever its
-    element occupies, as a named bound beside the limits by location.
+    element occupies, as a named bound beside the limits by kind of shape.
     Simplicity cuts of G4: section 6 no longer states the header encoding (bit 31 clear, a 15-bit
     shape ID in bits 30..16, the payload size in bits 15..0), the forwarding header (bit 31 set, the
     new offset in bits 30..0), the bitmap indexing (payload word i at bit i mod 32 of bitmap word i
     div 32, at most eight bitmap words), the order of record labels (numeric labels by value before
     the others by byte comparison), the loan descriptor's size (a header and three words, 16 bytes)
-    or the limits in bytes and bits (a heap byte string of 1,020 bytes; region and image objects of
-    65,535 payload words, 262,136 bytes, 2,097,088 bits); spec/layout states them as facts and named
-    bounds. heap_object_cap may change the heap column.
+    or the limits in bytes and bits (element-described objects of 65,535 payload words, 262,136
+    bytes, 2,097,088 bits); spec/layout states them as facts and named bounds.
+    heap_object_cap (owner: no cap on heap objects): the limits have no location, so
+    bound(:object_payload_words) and forbid object_too_large apply to bitmap shapes only, the
+    comment at layout.dl that calls 256 words the limit of a heap object and README lines 20 and
+    100 name the bitmap shape instead, and a case accepts a heap byte string of 262,136 bytes and
+    refuses 262,137 with ObjectTooLarge, as the region case does.
     """).
 }

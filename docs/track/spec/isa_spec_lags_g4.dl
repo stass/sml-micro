@@ -45,5 +45,10 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     continuation after its close, a writer reserve's end), and the check of the edges marks each
     target, so every join is an edge target of the balance by construction (Astra's check of the
     cuts, finding on the scoped opening's join).
+    heap_object_cap (owner: no cap on heap objects): a heap allocation of static size reaches
+    65,536 words with its header, so the rows state what RESERVE's operand and the balance figure
+    can hold; a group of static allocations is split where its sum would exceed it, and a single
+    static size beyond it is emitted as an allocation of computed size (design 6, Reservations),
+    with a case at each boundary.
     """).
 }

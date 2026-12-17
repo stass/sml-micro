@@ -2,12 +2,12 @@ item(id: :heap_object_cap, title: "Keep the 256-word cap on heap objects, or dro
   needs(on: :g4_memory_abi_allocation).
   tag(name: :question).
   tag(name: :design).
+  closed(as: :done, note: "Decided by the owner on 17 December 2026: B, drop the cap. Design section 6, Object layout, states one limit per kind of shape, from the format, in every location (256 payload words for a bitmap shape, the header's size field for an element-described one); the decision and its reason are in section 20, Decisions recorded. The specs follow under layout_spec_lags_g4, budget_spec_lags_g4 and isa_spec_lags_g4; the cost of large heap objects under a copying collector is large_heap_object_copy_cost.").
   body(text: """
     Decided by the owner (17 December 2026): B, drop the cap. One limit per kind of shape from
     the format (256 payload words for a bitmap shape, the size field for an element-described
     one) in every location; the location column of the limits table and the 1,020-byte heap byte
-    string limit go; chunked heap evacuation stays. Remains: the design revision (sections 6, 7,
-    16, 20 as they state the cap) and the layout and budget specs.
+    string limit go; chunked heap evacuation stays.
 
     Design section 6, Object layout (Limits by location) and Risks and open questions. Raised by
     Opus's simplicity review of G4 (17 December 2026, not filed, cut 2): chunked evacuation

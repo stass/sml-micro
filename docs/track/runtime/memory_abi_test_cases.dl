@@ -5,7 +5,7 @@ item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its repres
     below are the rest; each is written as a spec sample (spec/isa, spec/image, spec/layout) or
     as an M5 or M7 test, with the seeded failure it must catch. Run under collection at every
     collection point and a pause at every step boundary.
-    - Evacuation of a 256-word heap object: the last chunk copies a full chunk and publishes,
+    - Evacuation of a heap object of a whole number of chunks: the last chunk copies a full chunk and publishes,
       forwards and records in the same step; seeded: publication in a step of its own, caught by
       the step count.
     - An element load compiled for a two-word element on an array of one-word elements whose
@@ -31,7 +31,7 @@ item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its repres
     - A build into the heap stopped between chunks: the owner lookup gives nothing; a build from a
       loan that ends after the first chunk, over storage an earlier object filled: LoanExpired,
       frontier and owner lookup unchanged.
-    - Region limits: a region byte string at the region and image limit created, one byte more
+    - Region limits: a region byte string at the byte string limit created, one byte more
       ObjectTooLarge (not RegionLimit); a nested region whose limit slot holds 2^32 - 1 entered
       after the bump offset moved keeps the outer ceiling.
     - The freeze of an array of another element faults with Bounds.

@@ -131,5 +131,9 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     zero_slot_elements_as_word, constant_start_map_in_image. The G3 record's section What the
     collector sees still describes two tables (docs/gates/g3-memory-abi-calls.md): updated or
     retired when G4 is accepted. Next: the owner.
+    heap_object_cap, decided by the owner (drop the cap): section 6 states one limit per kind of
+    shape, from the format, in every location; sections 4, 5, 7, 8, 16, 18, 20 and appendix A name
+    it; chunked creation and evacuation are unchanged. Spec lag: layout_spec_lags_g4,
+    budget_spec_lags_g4, isa_spec_lags_g4. Filed: large_heap_object_copy_cost.
     """).
 }

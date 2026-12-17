@@ -15,9 +15,7 @@ item(id: :bench_set_ports, title: "Port the benchmark set to SMLMicro and C", se
     completion in turn, doing the same copies and handoffs as the SMLMicro program.
     Gaps of the 0.1 language the set shows, as notes for readers of results, not language work:
     no exceptions (Boyer, Knuth-Bendix, Json return option or result); no reference identity or
-    polymorphic equality (DeltaBlue, Havlak, Life use ids or written-out equality); heap objects of
-    at most 256 payload words (Havlak, Sieve, NavierStokes, inflate place large arrays in
-    regions); floating point (CD, Mandelbrot, NBody, Splay, twenty-four, Crypto, RayTrace,
+    polymorphic equality (DeltaBlue, Havlak, Life use ids or written-out equality); floating point (CD, Mandelbrot, NBody, Splay, twenty-four, Crypto, RayTrace,
     NavierStokes) lands with plan M4.11 to M4.13, and the library functions some members call
     (pow, log, sin, cos) with M5.10 if the owner's answer to fp_library_scope includes them.
     twenty-four divides reals and relies on a zero divisor giving infinity (SML/NJ

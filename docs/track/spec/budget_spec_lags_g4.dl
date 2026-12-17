@@ -17,5 +17,10 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     Simplicity cuts of G4: the construction record and the collector's state are one pending
     operation in the saved state (none, a construction or a collection carrying its request), one
     line of the process block.
+    heap_object_cap (owner: no cap on heap objects): design_constant max_object_words (256) and
+    the size max_object (1,024) no longer describe the largest heap object; heap_object_ledger
+    reports the space less heap_reserve, at most the largest element-described object with its
+    header (65,535 payload words), and README rows max_object, heap_object_ledger and finding X26
+    follow.
     """).
 }

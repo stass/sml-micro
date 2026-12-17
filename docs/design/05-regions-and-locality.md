@@ -30,7 +30,7 @@ There are two ways to place an allocation outside the heap.
 
 **A region is not a value.** A name of type `region` has no runtime representation. It is used only after `at` and as an argument of a call, and it is in scope only in the function body that binds it: not in a `fn` written in that body and not in a `fun` declared in it. So it cannot be stored, returned or captured by any closure. This is a rule of the type checker, which reports such a use with the advice to pass the region at the call that allocates. A closure that needs to allocate takes a region parameter. A partial application is a closure like any other, so for `fun copy r x = …` the use `copy r` stands for `fn x => copy r x` and is rejected, while `copy r input` and `(copy r) input` are one call and are accepted. A type variable is never instantiated with `region`.
 
-An allocation that would pass the ceiling faults with `RegionLimit`; the `tryNewIn` variants return `NONE` instead (the set of them is named with the Basis, tracker `checked_region_forms_unnamed`), and fault with `ObjectTooLarge` as the plain forms do for an object no region can hold (section 6). A failed allocation leaves the bump offset unchanged, and there is no silent fallback to the heap.
+An allocation that would pass the ceiling faults with `RegionLimit`; the `tryNewIn` variants return `NONE` instead (the set of them is named with the Basis, tracker `checked_region_forms_unnamed`), and fault with `ObjectTooLarge` as the plain forms do for an object above the limit of its shape (section 6). A failed allocation leaves the bump offset unchanged, and there is no silent fallback to the heap.
 
 ### What a value may borrow from
 

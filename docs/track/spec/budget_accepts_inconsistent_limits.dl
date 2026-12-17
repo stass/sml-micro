@@ -11,5 +11,8 @@ item(id: :budget_accepts_inconsistent_limits, title: "spec/budget accepts three 
     which is why a contradictory max_object passes; host_reachable is used by no rule. The
     broken cases are now rows of the BROKEN table in test_budget.rb, derived from three base
     cases, not files.
+    heap_object_cap (owner: no cap on heap objects): the design no longer fixes 256 payload words
+    for a heap object, so the first configuration is inconsistent only if max_object stays a
+    stated size; budget_spec_lags_g4 decides whether it stays.
     """).
 }

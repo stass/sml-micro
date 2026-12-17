@@ -1,0 +1,19 @@
+item(id: :design_passages_lag_g4, title: "Passages of section 8 and appendix A lag section 6's collection points and reservations", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :design).
+  body(text: """
+    Found by Astra's review of the heap object limit revision (17 December 2026); each passage
+    predates that revision.
+    - Section 8: "A constructor of a boxed datatype is a collection point (section 6)".
+      Section 6 (Reservations) has two kinds of collection point, RESERVE and a heap allocation of
+      computed size; a boxed construction of static size takes from the reservation before it. The
+      compiler's root maps and the collect-at-every-collection-point stress mode read this.
+    - Appendix A, the review-findings rows: "Collection starts only at RESERVE" and "A reservation
+      ends at the next call, wait, scoped call or reservation". A computed-size heap allocation
+      also starts one, and a waiting receive keeps its reservation.
+    - Section 8, Top-level values ("costs no start-up step, fuel, allocation or RAM") and
+      appendix A, the top-level values row ("costs no RAM or start-up work"): true per process;
+      the constant section's start map and its admission walk are costs of the image (section 6,
+      Costs; section 16), 1/32 of the section's bytes.
+    """).
+}

@@ -1,0 +1,14 @@
+item(id: :large_heap_object_copy_cost, title: "A large heap object is copied at every collection of its process", severity: :medium) {
+  serves(criterion: "release targets hold").
+  tag(name: :hypothesis).
+  idea(name: :large_object_copies_are_minor, claim: "On the benchmark members that keep large arrays on the heap (Havlak, Sieve, NavierStokes, inflate) the collector's copies of objects above 256 payload words cost under a tenth of the run's fuel; the collector's counters per object size on the host runs of bench/, repeated on the E8, settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6 (Object layout, Risks and open questions): a heap object has the limit of its
+    shape, up to the header's size field, and the copying collector copies every live heap object
+    at each collection, in chunks, and needs room for it in both spaces. A region object or a
+    constant is never copied. Unmeasured. If the copies matter, the remedies are those section 6
+    names under Collection (a pointer-free range, a nonmoving allocator), not a limit on heap
+    objects.
+    """).
+}
