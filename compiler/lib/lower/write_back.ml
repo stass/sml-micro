@@ -111,8 +111,8 @@ let program checked =
     Match_check.closed_program checked
   in
   match Eval.program typed with
-  | { stopped = Some stopped; bindings = _ } -> Error stopped
-  | { stopped = None; bindings } ->
+  | { stopped = Some stopped; bindings = _; steps = _ } -> Error stopped
+  | { stopped = None; bindings; steps = _ } ->
       Ok
         {
           typed = List.map (dec (primitives bindings)) typed;

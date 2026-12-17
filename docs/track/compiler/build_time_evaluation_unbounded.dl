@@ -9,6 +9,7 @@ item(id: :build_time_evaluation_unbounded, title: "Build-time evaluation of a to
     (and an allocation budget) in the evaluator that stops with a diagnostic naming the
     declaration, stated in design 8 "Top-level values"; test with the loop above.
     """).
+  closed(as: :done, note: "Eval.step_bound, 10,000,000 steps for all top-level values of the program together (design 8), each step of bounded work and allocation: on the Mac about 1.5 s to reach it, at most 400 bytes allocated a step (test_eval steps), 610 MB resident at worst measured (a chain of closures), 125 MB for an endless list. The endless loop and the endless list are refused end to end within a 60 s deadline (compiler/test/end_to_end/refused); with the check seeded out, both fail by the deadline. Figures measured ad hoc on the dev Mac (OCaml 5.5.2, dune default profile), not recorded. Lowering's constants are bounded by one program-wide budget (lowering_value_constants_stopgap). A float literal is still rounded at every evaluation (float_literal_converted_per_use).").
   tag(name: :security).
   tag(name: :residual).
 }

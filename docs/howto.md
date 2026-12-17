@@ -272,11 +272,20 @@ M0 in progress (repo + skeletons). Today:
   `in_data`, so `f o g`
   stops at the pair: tracker
   `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
-  evaluations (tail positions open none: tracker `eval_nesting_bound`);
+  evaluations (tail positions open none: tracker `eval_nesting_bound`),
+  `Step_bound` past `step_bound` 10M steps, one budget for the whole
+  program, Basis included (design 8); `charge run span n` takes steps,
+  outcome `steps` = taken; `program ?step_bound` for tests;
   impossible states -> `Internal_error`, never a value). No CLI
-  subcommand. Trap: a tail position evaluated inside an exception
+  subcommand. Traps: a tail position evaluated inside an exception
   handler keeps its host frame, and the depth count no longer bounds
-  the host stack. Tests: `test/test_eval.ml`
+  the host stack; a new construct or operation whose work grows with a
+  size in the program (fields, labels, group, arguments, bytes) must
+  `charge` per element, else steps no longer bound time + memory
+  (counting test: test_eval "steps", <= 400 B allocated/step); a test
+  over 10M steps passes `~step_bound`. End to end:
+  `compiler/test/end_to_end/refused/*.sml` (first line `(* refused:
+  TEXT *)`) refused within run.rb's 60 s deadline. Tests: `test/test_eval.ml`
   (value per binder, faults at width edges w/ spans, evaluation order
   via which fault stops first, refusals, depth, `@` under a user
   `List`).

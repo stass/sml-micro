@@ -4,8 +4,9 @@
    construct; [apply_function] applies a function value to its argument;
    [declaration] evaluates a declaration into a scope; [matches] is the
    pattern match, a quiet query.  Every stop (a language fault, a refusal,
-   the depth bound) raises [Stop_at] at its expression, and [program]
-   catches it once per top-level declaration, which it adds.  A state a
+   the depth bound, the step bound) raises [Stop_at] at its expression,
+   and [program] catches it once per top-level declaration, which it
+   adds.  A state a
    checked program never reaches (an unbound variable, a match no rule
    covers, an operand of the wrong shape) stops at the typing library's
    internal-error funnel, never with a value.
@@ -46,6 +47,29 @@ type outcome = Eval_types.outcome
 exception Stop_at of { stop : Eval_types.stop; at : Span.t }
 
 let stop_at at stop = raise (Stop_at { stop; at })
+
+(* The build-time step bound (design 8): the steps the evaluation of all
+   the program's top-level values may take together, the Basis's
+   included.  Each step does at most a fixed amount of work and
+   allocation, up to the logarithm of the scope's size, so the figure
+   bounds the build's time and the memory the evaluator holds; test_eval's
+   "steps" cases hold the allocation of a step at 400 bytes.  One
+   exception: a float literal is rounded from its text at every
+   evaluation (tracker float_literal_converted_per_use). *)
+let step_bound = 10_000_000
+
+(* One evaluation's state: its bound and the steps it may still take. *)
+type run = { bound : int; mutable steps_left : int }
+
+let start bound = { bound; steps_left = bound }
+
+let steps run = run.bound - run.steps_left
+
+(* [charge run span count] takes [count] steps, or stops at [span] when
+   fewer are left. *)
+let charge run span count =
+  if count > run.steps_left then stop_at span (Step_bound run.bound)
+  else run.steps_left <- run.steps_left - count
 
 let not_a span what =
   Internal_error.at span ("Eval: a value that is not " ^ what)
@@ -115,6 +139,15 @@ let label_map span (value : Value.t) =
       Label_map.add field.label field.value map)
     Label_map.empty
     (record_fields span value)
+
+(* The steps of finding fields by label, which a selection, a record
+   pattern and a record expression take: one for each field and for each
+   byte of its label, which a comparison may read. *)
+let label_work (fields : 'a Ast.field list) =
+  List.fold_left
+    (fun work (field : 'a Ast.field) -> work + 1 + String.length field.label)
+    0
+    fields
 
 let field_in span map label =
   match Label_map.find_opt label map with
@@ -485,59 +518,74 @@ let same_literal span (denoted : Value.t) value =
 let literal_matches (pat : Typed_tree.pat) literal value =
   same_literal pat.span (literal_value pat.span pat.ty literal) value
 
-let rec matches (pat : Typed_tree.pat) (value : Value.t) scope =
+(* A literal pattern counts its own step and, for a string, one more for
+   each byte the comparison may read. *)
+let literal_work (literal : Ast.literal) =
+  match literal with
+  | String s -> Source_text.length s
+  | Int _ | Word _ | Char _ | Real _ -> 0
+
+(* Each pattern node matched counts a step; a tuple or record pattern
+   also the label work of the value's fields, which [label_map] reads. *)
+let rec matches run (pat : Typed_tree.pat) (value : Value.t) scope =
+  charge run pat.span 1;
   match pat.desc with
   | Pat_wildcard -> Some scope
   | Pat_bind var -> Some (Binder_map.add var value scope)
   | Pat_as { var; pat = inner } ->
-      matches inner value (Binder_map.add var value scope)
+      matches run inner value (Binder_map.add var value scope)
   | Pat_literal literal ->
+      charge run pat.span (literal_work literal);
       if literal_matches pat literal value then Some scope else None
-  | Pat_con { con; arg } -> constructor_matches pat con arg value scope
+  | Pat_con { con; arg } -> constructor_matches run pat con arg value scope
   | Pat_tuple pats ->
-      fields_match pat.span (positional pats) (label_map pat.span value) scope
+      fields_match run pat.span (positional pats) (fields_of run pat value) scope
   | Pat_record fields ->
-      fields_match pat.span fields (label_map pat.span value) scope
-  | Pat_list pats -> list_matches pat.span pats value scope
+      fields_match run pat.span fields (fields_of run pat value) scope
+  | Pat_list pats -> list_matches run pat.span pats value scope
 
-and constructor_matches pat con arg value scope =
+and fields_of run (pat : Typed_tree.pat) value =
+  charge run pat.span (label_work (record_fields pat.span value));
+  label_map pat.span value
+
+and constructor_matches run pat con arg value scope =
   match (value : Value.t) with
   | Constructed { con = found; arg = found_arg } ->
       if Constructor.equal con found then
-        argument_matches pat arg found_arg scope
+        argument_matches run pat arg found_arg scope
       else None
   | Integer _ | Float _ | Char _ | String _ | Record _ | Function _ ->
       not_a pat.span "constructed"
 
-and argument_matches pat arg found scope =
+and argument_matches run pat arg found scope =
   match (arg, found) with
   | None, None -> Some scope
-  | Some arg_pat, Some value -> matches arg_pat value scope
+  | Some arg_pat, Some value -> matches run arg_pat value scope
   | None, Some _ | Some _, None ->
       Internal_error.at pat.span "Eval: a constructor with another argument"
 
-and fields_match span (pats : Typed_tree.pat Ast.field list) map scope =
+and fields_match run span (pats : Typed_tree.pat Ast.field list) map scope =
   match pats with
   | [] -> Some scope
   | pat :: rest ->
       Option.bind
-        (matches pat.value (field_in span map pat.label) scope)
-        (fields_match span rest map)
+        (matches run pat.value (field_in span map pat.label) scope)
+        (fields_match run span rest map)
 
-and list_matches span pats value scope =
+and list_matches run span pats value scope =
   match (pats, list_cell span value) with
   | [], Nil_cell -> Some scope
   | pat :: rest, Cons_cell { head; tail } ->
-      Option.bind (matches pat head scope) (fun scope ->
-          list_matches span rest tail scope)
+      Option.bind (matches run pat head scope) (fun scope ->
+          list_matches run span rest tail scope)
   | [], Cons_cell _ | _ :: _, Nil_cell -> None
 
-let rec params_match span (params : Typed_tree.pat list) arguments scope =
+let rec params_match run span (params : Typed_tree.pat list) arguments scope =
   match (params, arguments) with
   | [], [] -> Some scope
   | pat :: params_rest, argument :: arguments_rest ->
-      Option.bind (matches pat argument scope) (fun scope ->
-          params_match span params_rest arguments_rest scope)
+      Option.bind (matches run pat argument scope) (fun scope ->
+          params_match run span params_rest arguments_rest scope)
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span "Eval: a clause with another number of parameters"
 
@@ -577,8 +625,10 @@ let arity span (binding : Typed_tree.function_binding) =
   | [] -> Internal_error.at span "Eval: a function without a clause"
 
 (* A [fun] group's functions bound in the scope around it; each, when
-   applied, binds the group again, which makes them recursive. *)
-let group_scope (group : Typed_tree.function_binding list) env =
+   applied, binds the group again, which makes them recursive.  It counts
+   one step for each function it binds. *)
+let group_scope run span (group : Typed_tree.function_binding list) env =
+  charge run span (List.length group);
   List.fold_left
     (fun scope (f : Typed_tree.function_binding) ->
       Binder_map.add
@@ -588,160 +638,175 @@ let group_scope (group : Typed_tree.function_binding list) env =
     env
     group
 
-(* The walk: SML's dynamic semantics, one function per construct. *)
+(* The walk: SML's dynamic semantics, one function per construct.  Each
+   expression evaluated counts one step. *)
 
-let rec evaluate depth env (exp : Typed_tree.exp) : Value.t =
-  if depth > max_depth then stop_at exp.span Too_deep
-  else
-    match exp.desc with
-    | Literal literal -> literal_value exp.span exp.ty literal
-    | Var var -> lookup exp.span var env
-    | Con con -> constructor_value con
-    | Operation primitive ->
-        Function (Primitive_function { primitive; ty = exp.ty })
-    | Tuple exps -> Record (evaluated_fields depth env (positional exps))
-    | Select { label; record } ->
-        let fields = record_fields exp.span (evaluate (depth + 1) env record) in
-        field_value exp.span fields label
-    | Record fields -> record_value depth env exp fields
-    | Sequence exps -> sequence depth env exps
-    | List exps -> list_value (evaluated_fields depth env (positional exps))
-    | Let { decs; body } -> evaluate depth (declarations depth env decs) body
-    | Apply { func; arg } -> application depth env exp.span func arg
-    | Andalso { left; right } -> conjunction depth env left right
-    | Orelse { left; right } -> disjunction depth env left right
-    | If { condition; consequent; alternative } ->
-        conditional depth env condition consequent alternative
-    | While { condition; body } -> loop depth env condition body
-    | Case { subject; rules } ->
-        let value = evaluate (depth + 1) env subject in
-        choose_rule depth env exp.span rules value
-    | Fn rules -> Function (Closure { rules; env })
+let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
+  if depth > max_depth then stop_at exp.span Too_deep;
+  charge run exp.span 1;
+  match exp.desc with
+  | Literal literal -> literal_value exp.span exp.ty literal
+  | Var var -> lookup exp.span var env
+  | Con con -> constructor_value con
+  | Operation primitive ->
+      Function (Primitive_function { primitive; ty = exp.ty })
+  | Tuple exps -> Record (evaluated_fields run depth env (positional exps))
+  | Select { label; record } ->
+      let fields =
+        record_fields exp.span (evaluate run (depth + 1) env record)
+      in
+      charge run exp.span (label_work fields);
+      field_value exp.span fields label
+  | Record fields -> record_value run depth env exp fields
+  | Sequence exps -> sequence run depth env exps
+  | List exps -> list_value (evaluated_fields run depth env (positional exps))
+  | Let { decs; body } ->
+      evaluate run depth (declarations run depth env decs) body
+  | Apply { func; arg } -> application run depth env exp.span func arg
+  | Andalso { left; right } -> conjunction run depth env left right
+  | Orelse { left; right } -> disjunction run depth env left right
+  | If { condition; consequent; alternative } ->
+      conditional run depth env condition consequent alternative
+  | While { condition; body } -> loop run depth env condition body
+  | Case { subject; rules } ->
+      let value = evaluate run (depth + 1) env subject in
+      choose_rule run depth env exp.span rules value
+  | Fn rules -> Function (Closure { rules; env })
 
 and constructor_value (con : Constructor.t) : Value.t =
   if con.has_argument then Function (Constructor_function con)
   else Constructed { con; arg = None }
 
 (* Each field, left to right, by a loop; none may be a function. *)
-and evaluated_fields depth env (fields : Typed_tree.exp Ast.field list) =
+and evaluated_fields run depth env (fields : Typed_tree.exp Ast.field list) =
   let rec gather (fields : Typed_tree.exp Ast.field list) evaluated =
     match fields with
     | [] -> List.rev evaluated
     | field :: rest ->
         let exp = field.value in
-        let value = in_data exp.span (evaluate (depth + 1) env exp) in
+        let value = in_data exp.span (evaluate run (depth + 1) env exp) in
         gather rest ({ field with value } :: evaluated)
   in
   gather fields []
 
 (* The fields in source order, which is the order of evaluation, then
    placed in the type's label order. *)
-and record_value depth env exp fields =
-  let evaluated = Value.Record (evaluated_fields depth env fields) in
-  let map = label_map exp.span evaluated in
+and record_value run depth env exp fields =
+  let in_source_order = evaluated_fields run depth env fields in
+  charge run exp.span (label_work in_source_order);
+  let map = label_map exp.span (Value.Record in_source_order) in
   Record
     (List.map
        (fun label -> { Ast.label; value = field_in exp.span map label })
        (type_labels exp.span exp.ty))
 
-and sequence depth env exps =
+and sequence run depth env exps =
   match exps with
   | [] -> Internal_error.unlocated "Eval: an empty sequence"
-  | [ last ] -> evaluate depth env last
+  | [ last ] -> evaluate run depth env last
   | exp :: rest ->
-      let _ : Value.t = evaluate (depth + 1) env exp in
-      sequence depth env rest
+      let _ : Value.t = evaluate run (depth + 1) env exp in
+      sequence run depth env rest
 
 (* SML evaluates the function before its argument. *)
-and application depth env span func arg =
-  let func_value = evaluate (depth + 1) env func in
-  let arg_value = evaluate (depth + 1) env arg in
+and application run depth env span func arg =
+  let func_value = evaluate run (depth + 1) env func in
+  let arg_value = evaluate run (depth + 1) env arg in
   match func_value with
-  | Function func -> apply_function depth span func arg_value
+  | Function func -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->
       not_a span "a function"
 
-and conjunction depth env left right =
-  if truth left.span (evaluate (depth + 1) env left) then
-    evaluate depth env right
+and conjunction run depth env left right =
+  if truth left.span (evaluate run (depth + 1) env left) then
+    evaluate run depth env right
   else bool false
 
-and disjunction depth env left right =
-  if truth left.span (evaluate (depth + 1) env left) then bool true
-  else evaluate depth env right
+and disjunction run depth env left right =
+  if truth left.span (evaluate run (depth + 1) env left) then bool true
+  else evaluate run depth env right
 
-and conditional depth env condition consequent alternative =
-  if truth condition.span (evaluate (depth + 1) env condition) then
-    evaluate depth env consequent
-  else evaluate depth env alternative
+and conditional run depth env condition consequent alternative =
+  if truth condition.span (evaluate run (depth + 1) env condition) then
+    evaluate run depth env consequent
+  else evaluate run depth env alternative
 
-and loop depth env condition body =
-  if truth condition.span (evaluate (depth + 1) env condition) then begin
-    let _ : Value.t = evaluate (depth + 1) env body in
-    loop depth env condition body
+and loop run depth env condition body =
+  if truth condition.span (evaluate run (depth + 1) env condition) then begin
+    let _ : Value.t = evaluate run (depth + 1) env body in
+    loop run depth env condition body
   end
   else unit
 
-and apply_function depth span (func : Value.func) arg =
+and apply_function run depth span (func : Value.func) arg =
   match func with
-  | Closure { rules; env } -> choose_rule depth env span rules arg
+  | Closure { rules; env } -> choose_rule run depth env span rules arg
   | Recursive { group; env; name; supplied } ->
-      apply_recursive depth span ~group ~env ~name ~supplied arg
+      apply_recursive run depth span ~group ~env ~name ~supplied arg
   | Constructor_function con ->
       Constructed { con; arg = Some (in_data span arg) }
   | Primitive_function { primitive; ty } ->
       primitive_result span primitive ty arg
 
-(* A curried function collects its arguments; with the last, its clauses
-   are matched against all of them. *)
-and apply_recursive depth span ~group ~env ~name ~supplied arg =
+(* A curried function collects its arguments, one step for each held and
+   for each function of its group it looks through; with the last, its
+   clauses are matched against all of them, in its group bound again. *)
+and apply_recursive run depth span ~group ~env ~name ~supplied arg =
+  charge run span (List.length supplied + List.length group);
   let binding = find_function span name group in
+  let arity = arity span binding in
+  charge run span arity;
   let arguments = supplied @ [ arg ] in
-  if List.length arguments < arity span binding then
+  if List.length arguments < arity then
     Function (Recursive { group; env; name; supplied = arguments })
   else
     choose_clause
+      run
       depth
-      (group_scope group env)
+      (group_scope run span group env)
       span
       binding.clauses
       arguments
 
 (* The first rule whose pattern matches wins. *)
-and choose_rule depth env span (rules : Typed_tree.rule list) value =
+and choose_rule run depth env span (rules : Typed_tree.rule list) value =
   match rules with
   | [] -> Internal_error.at span "Eval: a value no rule matches"
   | rule :: rest -> (
-      match matches rule.pat value env with
-      | Some scope -> evaluate depth scope rule.body
-      | None -> choose_rule depth env span rest value)
+      match matches run rule.pat value env with
+      | Some scope -> evaluate run depth scope rule.body
+      | None -> choose_rule run depth env span rest value)
 
-and choose_clause depth env span clauses arguments =
+and choose_clause run depth env span clauses arguments =
   match clauses with
   | [] -> Internal_error.at span "Eval: arguments no clause matches"
   | (clause : Typed_tree.clause Ast.node) :: rest -> (
-      match params_match clause.span clause.desc.params arguments env with
-      | Some scope -> evaluate depth scope clause.desc.clause_body
-      | None -> choose_clause depth env span rest arguments)
+      match params_match run clause.span clause.desc.params arguments env with
+      | Some scope -> evaluate run depth scope clause.desc.clause_body
+      | None -> choose_clause run depth env span rest arguments)
 
-and declarations depth env decs = List.fold_left (declaration depth) env decs
+and declarations run depth env decs =
+  List.fold_left (declaration run depth) env decs
 
-and declaration depth env (dec : Typed_tree.dec) =
+(* Each declaration counts one step, and a [fun] group one for each of
+   its functions. *)
+and declaration run depth env (dec : Typed_tree.dec) =
+  charge run dec.span 1;
   match dec.desc with
-  | Val bindings -> value_bindings depth env bindings
-  | Fun { functions; _ } -> group_scope functions env
+  | Val bindings -> value_bindings run depth env bindings
+  | Fun { functions; _ } -> group_scope run dec.span functions env
   | Datatype _ | Abbreviation | Open -> env
   | Local { hidden; visible } ->
-      declarations depth (declarations depth env hidden) visible
+      declarations run depth (declarations run depth env hidden) visible
 
 (* [val p1 = e1 and p2 = e2]: each definition in the scope before the
    declaration, left to right, its pattern bound in the scope after. *)
-and value_bindings depth env bindings =
-  List.fold_left (bind_value depth env) env bindings
+and value_bindings run depth env bindings =
+  List.fold_left (bind_value run depth env) env bindings
 
-and bind_value depth env scope (binding : Typed_tree.val_binding) =
-  let value = evaluate (depth + 1) env binding.definition in
-  match matches binding.pattern value scope with
+and bind_value run depth env scope (binding : Typed_tree.val_binding) =
+  let value = evaluate run (depth + 1) env binding.definition in
+  match matches run binding.pattern value scope with
   | Some bound -> bound
   | None ->
       Internal_error.at binding.pattern.span "Eval: a val pattern that fails"
@@ -766,21 +831,24 @@ let visible_bindings scope dec =
     (fun var : binding -> { var; value = lookup dec.Ast.span var scope })
     (visible_binders dec)
 
-let rec top_level env decs (earlier : binding list) : outcome =
+let rec top_level run env decs (earlier : binding list) : outcome =
   match decs with
-  | [] -> { bindings = List.rev earlier; stopped = None }
+  | [] -> { bindings = List.rev earlier; stopped = None; steps = steps run }
   | (dec : Typed_tree.dec) :: rest -> (
-      match declaration 0 env dec with
+      match declaration run 0 env dec with
       | exception Stop_at { stop; at } ->
           { bindings = List.rev earlier;
-            stopped = Some { stop; at; declaration = dec.span } }
+            stopped = Some { stop; at; declaration = dec.span };
+            steps = steps run }
       | scope ->
           top_level
+            run
             scope
             rest
             (List.rev_append (visible_bindings scope dec) earlier))
 
-let program typed = top_level Binder_map.empty typed []
+let program ?(step_bound = step_bound) typed =
+  top_level (start step_bound) Binder_map.empty typed []
 
 (* Text. *)
 
@@ -804,6 +872,12 @@ let describe_stop ({ stop; at; declaration } : stopped) =
         "unsupported: " ^ describe_unsupported unsupported
     | Too_deep ->
         Printf.sprintf "more than %d evaluations open at once" max_depth
+    | Step_bound bound ->
+        Printf.sprintf
+          "more than %d steps, the build-time step bound of all top-level \
+           values together (do less work at build time, or compute the \
+           value in the process)"
+          bound
   in
   Printf.sprintf
     "%s at %s, in the declaration at %s"

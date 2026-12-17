@@ -328,7 +328,8 @@ let too_deep () =
    of a tuple: a recursion through the last component of a tuple 2000
    wide, 1000 deep, runs within a host stack of 32 MiB, far less than
    OCaml's default.  It fails when the components of a tuple are
-   evaluated by a recursion that keeps a host frame per component. *)
+   evaluated by a recursion that keeps a host frame per component.  Its
+   12 million steps pass the step bound, which this test lifts. *)
 let wide_components () =
   let zeros = String.concat ", " (List.init 1999 (fun _ -> "0")) in
   let text =
@@ -342,7 +343,7 @@ let wide_components () =
   let outcome =
     Fun.protect
       ~finally:(fun () -> Gc.set default)
-      (fun () -> Eval.program program)
+      (fun () -> Eval.program ~step_bound:max_int program)
   in
   Alcotest.(check (list string))
     "values"
@@ -351,6 +352,69 @@ let wide_components () =
        (fun (binding : Eval.binding) ->
          Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
        (Basis_fixture.program_bindings outcome.bindings))
+
+(* The build-time step bound (design 8), over all declarations together,
+   reached here with a smaller bound so that nothing runs long; the
+   endless loop at the real bound is the end-to-end test's, which a
+   deadline guards. *)
+
+let steps_of program = (Eval.program program).steps
+
+let program_values (outcome : Eval.outcome) =
+  List.map
+    (fun (binding : Eval.binding) ->
+      Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
+    (Basis_fixture.program_bindings outcome.bindings)
+  @ Option.to_list (Option.map Eval.describe_stop outcome.stopped)
+
+let step_bound_met_and_exceeded () =
+  let one = checked_exn "val x = 1" and two = checked_exn "val x = 1 val y = 2" in
+  (* The declaration, the literal and the pattern. *)
+  Alcotest.(check int) "steps of val y = 2" 3 (steps_of two - steps_of one);
+  let needed = steps_of two in
+  Alcotest.(check (list string))
+    "the bound met"
+    [ "x = 1"; "y = 2" ]
+    (program_values (Eval.program ~step_bound:needed two));
+  (* The second declaration's pattern is its last step. *)
+  Alcotest.(check (list string))
+    "one step past"
+    [ "x = 1";
+      at ~line:1 ~column:15 ~declaration:11
+        (Printf.sprintf
+           "more than %d steps, the build-time step bound of all top-level \
+            values together (do less work at build time, or compute the \
+            value in the process)"
+           (needed - 1)) ]
+    (program_values (Eval.program ~step_bound:(needed - 1) two))
+
+(* What one step may allocate, the figure behind the bound's limit on
+   memory: a list that grows without end and a chain of closures, each
+   run to a bound of 1,000,000 steps, allocate at most 400 bytes a step on
+   the host, garbage included. *)
+let allocation_per_step text () =
+  let program = checked_exn text in
+  let bound = 1_000_000 in
+  let before = Gc.allocated_bytes () in
+  let outcome = Eval.program ~step_bound:bound program in
+  let per_step = (Gc.allocated_bytes () -. before) /. float_of_int bound in
+  Alcotest.(check (option int))
+    "the step bound met"
+    (Some bound)
+    (Option.bind outcome.stopped (fun (stopped : Eval.stopped) ->
+         match stopped.stop with
+         | Step_bound b -> Some b
+         | Fault _ | Unsupported _ | Too_deep -> None));
+  if per_step > 400. then
+    Alcotest.failf "%.1f bytes allocated a step, above 400" per_step
+
+let endless_list =
+  "val x = let fun grow (n : int, acc : int list) : int list = grow (n + 1, \
+   n :: acc) in grow (0, []) end"
+
+let closure_chain =
+  "val x = let fun chain (g : int -> int) (n : int) : int = chain (fn y => g \
+   (y + n)) (n + 1) in chain (fn y => y) 0 end"
 
 let () =
   Alcotest.run
@@ -364,4 +428,11 @@ let () =
       ("floats", List.map case floats);
       ( "depth",
         [ Alcotest.test_case "too deep" `Quick too_deep;
-          Alcotest.test_case "wide components" `Quick wide_components ] ) ]
+          Alcotest.test_case "wide components" `Quick wide_components ] );
+      ( "steps",
+        [ Alcotest.test_case "bound met and exceeded" `Quick
+            step_bound_met_and_exceeded;
+          Alcotest.test_case "a growing list" `Quick
+            (allocation_per_step endless_list);
+          Alcotest.test_case "a chain of closures" `Quick
+            (allocation_per_step closure_chain) ] ) ]

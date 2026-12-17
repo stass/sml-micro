@@ -16,6 +16,9 @@ type stop =
   | Fault of fault  (** a language fault (design 4) *)
   | Unsupported of unsupported
   | Too_deep  (** more evaluations open at once than Eval.max_depth *)
+  | Step_bound of int
+      (** more steps than the build-time step bound, the figure given
+          (design 8, "The build-time step bound") *)
 
 type stopped = {
   stop : stop;
@@ -32,4 +35,5 @@ type outcome = {
           the stop make visible; the hidden part of a [local] is evaluated
           and not listed *)
   stopped : stopped option;  (** the first stop, if any *)
+  steps : int;  (** the steps the evaluation took, up to the stop *)
 }

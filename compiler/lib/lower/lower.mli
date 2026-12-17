@@ -23,7 +23,8 @@ val max_argument_words : int
 (** The result words a call returns at most (design 9). *)
 val max_result_words : int
 
-(** The constants one use of a top-level value may unfold into. *)
+(** The constants all uses of top-level values in a program may unfold
+    into, together. *)
 val max_constant_nodes : int
 
 type reason =
@@ -47,8 +48,9 @@ type reason =
           [local], which the evaluator does not list (tracker
           [eval_hidden_local_values]) *)
   | Constant_too_large
-      (** a use of a top-level value whose constants, its shared parts
-          unfolded, number more than [max_constant_nodes] (tracker
+      (** a use of a top-level value after which the constants of all
+          such uses, their shared parts unfolded, number more than
+          [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
 
 (** A refusal at the construct [span] covers: the declaration of the

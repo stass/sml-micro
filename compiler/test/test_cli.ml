@@ -83,6 +83,34 @@ let build_writes_the_image () =
   | Ok _ -> ()
   | Error refusal -> Alcotest.fail (Dis.describe refusal)
 
+(* A top-level value is computed at build time (design 8, "Top-level
+   values"): the code of main loads the sum 5050 and calls nothing, so the
+   loop that computed it is not in the image. *)
+let build_computes_top_level_values () =
+  let text =
+    "val total =\n\
+    \  let fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
+    \  in sum (100, 0) end\n\
+     fun main () = total\n"
+  in
+  let _, code = sections (build_text text) in
+  match Dis.disassemble code with
+  | Error refusal -> Alcotest.fail (Dis.describe refusal)
+  | Ok listing ->
+      let lines = String.split_on_char '\n' listing in
+      let calls line =
+        String.starts_with ~prefix:"CALL" line
+        || String.starts_with ~prefix:"TAILCALL" line
+      in
+      Alcotest.(check bool) "no call" false (List.exists calls lines);
+      Alcotest.(check bool)
+        "the sum loaded" true
+        (List.exists
+           (fun line ->
+             String.starts_with ~prefix:"LI " line
+             && String.ends_with ~suffix:",5050" line)
+           lines)
+
 let build_refuses text diagnostic () =
   let outcome = build_text text in
   check_outcome ~status:1 ~stdout:"" ~stderr:("smlmc build: " ^ diagnostic ^ "\n")
@@ -117,6 +145,10 @@ let refusals =
      "p.sml:1:26: this match is not exhaustive: no rule matches NONE");
     ("evaluator", "val x = 1 div 0\nfun main () = x\n",
      "fault DivideByZero at p.sml:1:9, in the declaration at p.sml:1:1");
+    ("free type variable", "val f = (fn x => x) (fn y => y)\nfun main () = 0\n",
+     "p.sml:1:5: the type 'a -> 'a of this top-level binding is not fixed by its \
+      declaration; an annotation is needed, or a function written `fun f x = ...`, \
+      which generalizes");
     ("entry", "fun f () = 1\n", "the entry main names no value");
     ("not compiled yet",
      "datatype l = N | C of int * l\n\
@@ -275,6 +307,10 @@ let () =
     [ ( "cli",
         [ Alcotest.test_case "stub names its item" `Quick stub_names_its_item;
           Alcotest.test_case "build writes the image" `Quick build_writes_the_image;
+          Alcotest.test_case
+            "build computes top-level values"
+            `Quick
+            build_computes_top_level_values;
           Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
           Alcotest.test_case "the verifier's answers" `Quick verifier_answers;
           Alcotest.test_case "asm writes the code" `Quick asm_writes_the_code;

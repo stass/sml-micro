@@ -131,7 +131,7 @@ let evaluates (generated : Program_gen.t) =
       List.length (Basis_fixture.program_bindings outcome.bindings)
       = List.length generated.binders
   | Some { stop = Fault _; _ } -> true
-  | Some ({ stop = Unsupported _ | Too_deep; _ } as stopped) ->
+  | Some ({ stop = Unsupported _ | Too_deep | Step_bound _; _ } as stopped) ->
       QCheck2.Test.fail_report (Eval.describe_stop stopped)
 
 let evaluates_the_same generated =

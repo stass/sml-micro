@@ -87,9 +87,9 @@ let describe_error error =
       "a value of the hidden part of a top-level local is not compiled yet"
   | Constant_too_large ->
       Printf.sprintf
-        "this top-level value unfolds into more than %d constants where it \
-         is used; a value that large, or one that shares its parts, is not \
-         compiled yet"
+        "the uses of top-level values up to this one unfold into more than \
+         %d constants; values that large, or ones that share their parts, \
+         are not compiled yet"
         max_constant_nodes
 
 module Var_map = Map.Make (Value_var)
@@ -265,6 +265,9 @@ type state = {
   mono : Mono.t;
   scope : scope;
   values : Value.t Var_map.t;
+  constant_nodes : int ref;
+      (* the constant nodes the uses of top-level values may still make,
+         all uses of the program together *)
   declarations : Core_ir.datatype_declaration Datatype_map.t;
   mutable loops : Core_ir.func list;
       (* the loop functions of the instance being lowered, last first *)
@@ -415,9 +418,11 @@ let rec atoms (value : Value.t) =
   | Integer _ | Float _ | Char _ | String _ | Constructed _
   | Function _ -> [ value ]
 
-(* [nodes]: the constant nodes this use may still make, so a value whose
-   sharing would unfold into a tree past [max_constant_nodes] is refused
-   before it is built. *)
+(* [nodes]: the constant nodes the program's uses of top-level values may
+   still make, so values whose sharing would unfold, over all their uses
+   together, past [max_constant_nodes] are refused before they are
+   built, and a short source cannot multiply one large value by its
+   uses. *)
 let rec value_constant state span nodes (leaf : Core_type.leaf)
     (value : Value.t) : Core_ir.constant =
   decr nodes;
@@ -807,7 +812,7 @@ and lower_var cx (exp : Typed_tree.exp) var =
               List.map
                 (fun constant -> Core_ir.Constant constant)
                 (value_constants cx.state exp.span
-                   (ref max_constant_nodes)
+                   cx.state.constant_nodes
                    (leaves cx exp.span exp.ty)
                    (atoms value))
           | None -> refuse Hidden_value exp.span))
@@ -1258,6 +1263,7 @@ let program mono =
           (fun declarations (declaration : Core_ir.datatype_declaration) ->
             Datatype_map.add declaration.declared declaration declarations)
           Datatype_map.empty (Mono.datatypes mono);
+      constant_nodes = ref max_constant_nodes;
       loops = [];
     }
   in

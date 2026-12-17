@@ -9,7 +9,8 @@ item(id: :lowering_value_constants_stopgap, title: "Lowering reads the evaluator
     the order of fields (Types' label order) and constructor indices, and which unfolds a
     shared value into a tree at every use: `val t1 = N (t0, t0) ... val tn = N (tn-1, tn-1)`
     costs n evaluation steps and 2^(n+1) - 1 constants where it is used. Lowering bounds
-    one use at Lower.max_constant_nodes (65,536) and refuses past it with
+    all uses of the program together at Lower.max_constant_nodes (65,536; one budget, since a
+    per-use bound let a few KB of uses reach gigabytes) and refuses past it with
     `Constant_too_large` (test `constant too large` in compiler/test/test_lower.ml: a chain
     of 65,535 constants accepted, the next, 131,071, refused; a chain's size is odd, so the
     exact bound is not pinned), so a short source cannot exhaust the compiler's memory. A

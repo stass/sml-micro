@@ -17,6 +17,11 @@ item(id: :float_literal_converted_per_use, title: "A float literal's decimal is 
     3.141592653589793 about 6 us, 1E~323 or 9E307 about 150 us, a 1,000-digit literal near
     1e-324 about 3 ms per conversion. The work is linear and bounded, so a hostile 1 MiB source
     of short subnormal literals costs an estimated tens of seconds, paid twice; no crash or
-    hang.
+    hang. Under the build-time step bound (Eval.step_bound) the rounding at every evaluation is
+    the one cost a step does not bound: a loop that evaluates 1E~323 about once per ten steps
+    rounds some 10^6 times before the bound, an estimated two to three minutes (unmeasured).
+    Opus and Astra, consulted on the step bound, both preferred carrying the pattern in the
+    typed tree to a cache of rounded literals in the evaluator.
     """).
+  tag(name: :security).
 }

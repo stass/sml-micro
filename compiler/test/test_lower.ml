@@ -478,12 +478,25 @@ let shared_chain n =
            Printf.sprintf "val t%d = N (t%d, t%d)\n" (i + 1) i i))
   ^ Printf.sprintf "fun f (x : int) = (t%d, x)\n" n
 
+let refused_text =
+  "the uses of top-level values up to this one unfold into more than 65536 \
+   constants; values that large, or ones that share their parts, are not \
+   compiled yet"
+
 let constant_too_large () =
   accepted ~call:"f 1" (shared_chain 15);
   check_refusal ~call:"f 1" (shared_chain 16) ~line:19 ~column:20
-    "this top-level value unfolds into more than 65536 constants where it \
-     is used; a value that large, or one that shares its parts, is not \
-     compiled yet"
+    refused_text;
+  (* The bound covers all uses together: the 65,535 constants of [t15]
+     fit once, not twice, so a short source cannot multiply them. *)
+  let twice =
+    String.concat ""
+      ("datatype t = L | N of t * t\nval t0 = L\n"
+      :: List.init 15 (fun i ->
+             Printf.sprintf "val t%d = N (t%d, t%d)\n" (i + 1) i i))
+    ^ "fun f (x : int) = (t15, t15, x)\n"
+  in
+  check_refusal ~call:"f 1" twice ~line:18 ~column:25 refused_text
 
 (* Constructs the generator does not write, each accepted by Core_check;
    their results are checked only once M4.8 runs them (tracker

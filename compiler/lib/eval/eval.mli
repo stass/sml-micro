@@ -4,7 +4,16 @@
     4's dynamic rules: call by value, operands and fields left to right, a
     match subject evaluated once and its first matching rule taken, and
     integers exact with the width of their type applied to every result
-    (Integer_arithmetic).  It has no resource limits (design 5).
+    (Integer_arithmetic).
+
+    Its work is bounded by steps (design 8, "The build-time step bound"):
+    each expression evaluated, each pattern node matched and each
+    declaration counts one, and an operation whose work grows with a size
+    in the program counts one for each element it processes (each charge
+    in eval.ml names what it counts).  A step does at
+    most a fixed amount of work and allocation, up to the logarithm of
+    the scope's size, so the bound limits the build's time and memory.
+    The count is a function of the program alone.
 
     What it does not run yet it refuses by name ([Unsupported]) when
     evaluation reaches it, and never answers instead: a float operation
@@ -22,6 +31,10 @@
 (** How many evaluations may be open at once. *)
 val max_depth : int
 
+(** The steps the evaluation of a program's top-level values may take,
+    all of them together, the Basis's included. *)
+val step_bound : int
+
 type unsupported = Eval_types.unsupported
 
 type stop = Eval_types.stop
@@ -35,8 +48,10 @@ type outcome = Eval_types.outcome
 (** [program typed] evaluates the top-level declarations of [typed] in
     source order, each seeing the values of those before it, and stops at
     the first stop.  The Basis is code of the program like any other: its
-    declarations come first, and the bindings answered include its. *)
-val program : Typed_tree.program -> outcome
+    declarations come first, and the bindings answered include its.  The
+    steps of all declarations together may not exceed [step_bound]; a
+    test gives a smaller bound to reach it in few steps. *)
+val program : ?step_bound:int -> Typed_tree.program -> outcome
 
 (** [describe_stop stopped] is one line that says why and where evaluation
     stopped: printable ASCII, without a newline. *)

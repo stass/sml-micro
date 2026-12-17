@@ -39,6 +39,10 @@ val escaped_character : character -> string
     does, without reading the text. *)
 val compare : t -> t -> int
 
+(** [length text] is the number of bytes of [text]: the work that
+    comparing it takes, which build-time evaluation counts (Eval). *)
+val length : t -> int
+
 (** [compare_character a b] orders characters by ordinal, the view the
     match check uses to tell character literals apart. *)
 val compare_character : character -> character -> int
