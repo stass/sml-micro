@@ -1,0 +1,22 @@
+item(id: :lowering_value_constants_stopgap, title: "Lowering reads the evaluator's values as constants, unfolding their sharing at every use", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    Found by M4.3c and its review. Design 8, "Top-level values", writes each value the
+    evaluator computes back into the typed tree as a constant, so lowering has one path for
+    constants and sharing is kept (an object reached by several paths written once). That
+    write-back is M4.10. Until then compiler/lib/lower/lower.ml (`atoms`, `value_constant`)
+    is a second serializer from Value.t to Core_ir constants, which must agree with Mono on
+    the order of fields (Types' label order) and constructor indices, and which unfolds a
+    shared value into a tree at every use: `val t1 = N (t0, t0) ... val tn = N (tn-1, tn-1)`
+    costs n evaluation steps and 2^(n+1) - 1 constants where it is used. Lowering bounds
+    one use at Lower.max_constant_nodes (65,536) and refuses past it with
+    `Constant_too_large` (test `constant too large` in compiler/test/test_lower.ml: a chain
+    of 65,535 constants accepted, the next, 131,071, refused; a chain's size is odd, so the
+    exact bound is not pinned), so a short source cannot exhaust the compiler's memory. A
+    large value that shares nothing (a long computed list) is refused the same way. Core_ir's
+    constants are trees, so the real fix needs constant declarations the IR names (a DAG,
+    one per object of the value) when M4.10 writes values back; then remove this path, the
+    bound and the refusal. The use of a hidden `local` value is the other refusal of this
+    path (eval_hidden_local_values).
+    """).
+}

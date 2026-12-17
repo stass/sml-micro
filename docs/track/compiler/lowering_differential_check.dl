@@ -1,0 +1,15 @@
+item(id: :lowering_differential_check, title: "Lowered programs are checked for form, not yet for results against the evaluator", severity: :medium) {
+  body(text: """
+    Found by M4.3c. compiler/test/test_lower.ml checks that every program of the generator of
+    M3.8 lowers to a program Core_check accepts, with exactly the constructions its source
+    writes, and that hand-written programs lower to listings worked out by hand. Nothing yet
+    runs a lowered program and compares its results, faults and output with the evaluator's
+    (CLAUDE.md, "eval = oracle for compiler"): design 8 names no evaluator of the core IR, and
+    none is built for this. The comparison arrives with M4.8's differential harness, which
+    runs the compiled image on smlm against the evaluator, and covers lowering with every
+    later stage. Until then a lowering that is well formed and wrong (operands swapped, a rule
+    order changed, a capture passed in another order of the same types) passes these tests
+    unless a golden listing shows it. Close when M4.8 runs the generator's programs both ways.
+    """).
+  needs(on: :generated_program_runtime_entry).
+}

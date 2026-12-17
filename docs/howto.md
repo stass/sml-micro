@@ -257,6 +257,28 @@ M0 in progress (repo + skeletons). Today:
   past, cap via nested datatype, lookups make nothing). Trap: a typed
   tree's annotation can't name a type variable yet, so polymorphic test
   programs rely on inference.
+  `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program names
+  mono eval_bindings` (same `names` supply Mono got) -> unchecked
+  `Core_ir.program`; caller runs `Core_check` (failure = compiler bug).
+  Pass 1 `scope_of`: tally each instantiated binding's text (uses, calls,
+  binds, nested funs) -> `binder_types` (every value bound inside a
+  function = local; else top-level -> evaluator's value as constants) +
+  `captures` fixpoint (own uses + callees' captures - own binds). Pass 2
+  per instance: env = source var -> operand list (simple patterns bind
+  w/o a match: no copies); `builder` collects bindings of the current
+  block; params = own leaves then captures in binder order; `while` ->
+  extra func `while.N` after its instance. Refusals (`Refused` -> Error):
+  `Too_many_argument_words` (datatype leaf = 4 words until layout:
+  tracker `capture_words_before_layout`), `Hidden_value` (tracker
+  `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
+  shared top-level value past 65,536 constants: tracker
+  `lowering_value_constants_stopgap`); anything Mono refused =
+  `Internal_error`. Diagnostic names via `Types.printed_name`.
+  Tests: `test/test_lower.ml` (goldens per construct, refusals at/past
+  bound, counting: Construct count = constructions written, generator
+  property 2000 programs: lowers + checks + same twice + counting).
+  Trap: Alcotest writes `_build/_tests` into the cwd: run test exes from
+  the log dir, not the tree.
   Well-typed programs: `test/program_gen.ml` (lib `program_testing`,
   M3.8) = type-directed QCheck generator of first-order integer programs
   (all widths, bool, tuples, enums + non-recursive datatypes, `if`,

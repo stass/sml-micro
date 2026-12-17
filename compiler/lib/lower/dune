@@ -1,8 +1,10 @@
-; Monomorphization (design 8, "Monomorphization"), the first part of
-; design 8 step 3: the instances of a typed program (Mono), which
-; lowering asks for.  Pure: no I/O.
+; Monomorphization and lowering (design 8, "Monomorphization",
+; "Lowering"), design 8 step 3: the instances of a typed program (Mono),
+; which lowering asks for, and the core program lowered from them
+; (Lower), with the evaluator's values of top-level binders as constants.
+; Pure: no I/O.
 
 (library
  (name lower)
  (wrapped false)
- (libraries syntax typing core))
+ (libraries syntax typing scalar core eval))

@@ -1,0 +1,13 @@
+item(id: :eval_hidden_local_values, title: "A function cannot use a value of the hidden part of a top-level local", severity: :medium) {
+  body(text: """
+    Found by M4.3c. Eval.program lists the top-level bindings a program makes visible and
+    evaluates, but does not list, the hidden part of a top-level `local` (Eval_types.outcome).
+    Lowering enters every top-level value a function uses as the constants of the evaluator's
+    value, so `local val h = 5 in fun f (x : int) = x + h end` has no value for `h`:
+    compiler/lib/lower/lower.ml refuses the use with `Hidden_value` (test `hidden value` in
+    compiler/test/test_lower.ml) rather than miscompile it. Fix: the evaluator answers the
+    value of every top-level binder, hidden ones included (they are needed by the code that
+    uses them, not by the program's interface), or M4.10's write-back of values into the
+    typed tree covers them; then remove the refusal and its test.
+    """).
+}

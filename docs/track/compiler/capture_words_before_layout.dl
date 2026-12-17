@@ -1,0 +1,12 @@
+item(id: :capture_words_before_layout, title: "Lowering counts captured words before layout decides a datatype's slots", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Design 5 refuses a nested fun whose captured variables and own arguments pass more than the 12 argument words of a call, and lowering (M4.3c) applies the same rule to the loop function of a while. Layout, which decides a datatype's slots, is step 4, after lowering, so compiler/lib/lower/lower.ml counts a datatype leaf as 4 words (the most a flat datatype takes) and an enumeration as 1, which refuses some programs layout would accept (three captured lists and one int argument: 13 counted, 4 real). (a) Lay out the datatype instances before lowering, as layout depends only on the declarations Mono settles, and count exact words (recommended; layout is generated from spec/layout once, used by lowering and step 4); (b) move the refusal to slot assignment (M4.5), which checks every call's 12 words anyway, lowering marking the captured parameters so the diagnostic still names them at the declaration; (c) keep the upper bound. Also: should a while loop over many variables be refused at all (its loop function is the only call), or should its state stay in the frame of the function it stands in, which needs a loop form in the core IR? Which?").
+  body(text: """
+    Found by M4.3c. Implemented reading: the one that refuses more, (c), for nested functions
+    and while loops alike (`check_words` in compiler/lib/lower/lower.ml; tests `captured words`
+    and `while words` in compiler/test/test_lower.ml, each just past the bound and at it).
+    Design 8, "Lowering", states the bound and names this item. No program of the generator
+    of M3.8 is refused by it (2000 programs, fixed seed). The count is also a second
+    statement of part of design 6's representation rules, which (a) would remove.
+    """).
+}

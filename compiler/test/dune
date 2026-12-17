@@ -109,3 +109,18 @@
  (name test_mono)
  (modules test_mono)
  (libraries syntax typing core lower alcotest))
+
+(test
+ (name test_lower)
+ (modules test_lower)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  core
+  eval
+  lower
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))

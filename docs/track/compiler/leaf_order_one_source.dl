@@ -1,0 +1,14 @@
+item(id: :leaf_order_one_source, title: "The leaf order of a record or tuple type is followed in several places of lowering", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the review of M4.3c. The order of a type's leaves comes from Mono.leaves, and
+    lowering follows the same order again where it cuts operands or patterns by field:
+    `fields_of` with `split` in `bind_simple`, `pattern_vars`, `lower_pat`, `Select` and
+    `Record` (compiler/lib/lower/lower.ml), and `atoms` reads the evaluator's field order. Four
+    walks over pattern shapes (`simple`, `bind_simple`, `pattern_vars`, `lower_pat`) also
+    repeat one case analysis. All rest on Types.view today, but two fields of one type swapped
+    in one place would pass Core_check. Idea: Mono answers a record or tuple type's fields with
+    their runs of leaves, the one statement of the order, and lowering cuts by it.
+    """).
+  idea(name: :fields_with_leaf_runs, claim: "One Mono function giving each field its leaf run removes fields_of and split from lowering with no change to any listing of compiler/test/test_lower.ml", verdict: :untested, evidence: "").
+}
