@@ -1,7 +1,7 @@
 item(id: :host_services_scope, title: "Calendar time and the file operations of 0.1 on POSIX hosts", severity: :medium) {
   serves(criterion: "inputs for H1").
   tag(name: :question).
-  asks(question: "Does 'time' in 0.1 include calendar time, as one synchronous import that reads the system's real-time clock, and are files in 0.1 limited to open, sequential read and write, append, create and close, with seeking, directory listing, rename, delete and attributes after 0.1 (both recommended)?").
+  closed(as: :done, note: "Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c, Q3): calendar time is one granted synchronous import, UTC as signed 64-bit seconds since 1970 plus nanoseconds, no time zone, no setting the clock, shaped so a board with a real-time clock can offer it; files open in four modes (read; write = create or truncate; append; create-new), sequential read and write, close; seeking, listing, rename, delete and attributes after 0.1. The Basis Time offers no `now`, which in SML reads the wall clock. Design 21 and 20. The atomic replace mode after 0.1: host_file_atomic_replace.").
   body(text: """
     The owner's choice for host I/O was "Console, args, time, files": files opened, read and
     written by path through design 13's handles. Design section 21 reads "time" as the engine's
@@ -11,7 +11,6 @@ item(id: :host_services_scope, title: "Calendar time and the file operations of 
     with at most one request in flight per direction, which keeps outcomes independent of
     completion order and lets standard input and files share one driver. Seeking (positioned
     reads and writes), listing, renaming, deleting and attributes would each add an operation,
-    an error case and refusals to the host manifest. Both readings are marked as awaiting the
-    owner in section 21. Blocks the calendar-time import of M9a.2 and the scope of H1.1.
+    an error case and refusals to the host manifest.
     """).
 }

@@ -1,18 +1,24 @@
-item(id: :host_ci_platforms, title: "Where continuous integration runs each release host platform", severity: :high) {
+item(id: :host_ci_platforms, title: "Which continuous integration service runs the release host platforms", severity: :high) {
   serves(criterion: "inputs for M2").
   tag(name: :question).
   tag(name: :tooling).
-  asks(question: "Where should continuous integration run the five release platforms: hosted machines of a CI service for macOS (arm64, x86-64) and Linux (x86-64, arm64), and FreeBSD amd64 in a virtual machine on a hosted Linux machine for every landing, with the project's FreeBSD build host running the full gate per landing batch and building the FreeBSD release (recommended)? Or the FreeBSD build host as a CI runner, or another arrangement?").
+  asks(question: "Which continuous integration service should provide the disposable hosted machines of M2.10 (macOS arm64 and, while offered, macOS x86-64; Linux x86-64 and arm64; FreeBSD amd64 in a virtual machine on a hosted Linux machine)? It needs an account of the owner's and pushes to it. Astra names GitHub Actions as a candidate whose published runner list has all four macOS and Linux machine types.").
   body(text: """
-    The owner decided that the release platforms are macOS on arm64 and x86-64, Linux on x86-64
-    and arm64 and FreeBSD on amd64, with prebuilt smlm, smlmc and runtime library tested in CI
-    (design section 21). smlmc is native OCaml, so each platform's binary is built and tested on
-    that platform; the runtime and port need their tests on each. Unverified: which CI service
-    and which of its machine types exist for each platform, macOS on x86-64 in particular, and
-    whether a FreeBSD virtual machine on a hosted Linux machine runs the host suites in
-    reasonable time. A self-hosted runner on the shared FreeBSD build host would run code from
-    every landing on a machine shared with other projects, which is the owner's call. Choosing a
-    CI service and pushing to it are the owner's (no push without the owner). Blocks M2.10 and
-    the CI part of M2's gate.
+    Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q5), written in design section 21 and plan M2.10: hosted disposable runners for macOS arm64,
+    Linux x86-64 (also the 32-bit Linux build, the QEMU suite and the platform-independent specs)
+    and Linux arm64; FreeBSD amd64 in a virtual machine of its oldest supported release on a
+    hosted Linux machine. CI checks each pushed batch of landings; the local make gate stays the
+    gate of each landing. macOS x86-64 runs on a hosted Intel machine while one is offered, and
+    the project's Intel Mac runs make gate for every landing (end date: macos_x86_64_end_date).
+    The shared FreeBSD build host runs no CI job and no self-hosted runner; it keeps the
+    second-system gate per batch, MemorySanitizer, soak, spec-deep and profiling.
+    Left to the owner: the service, because it involves an external account (no push without
+    the owner). Unverified until the service is chosen: whether its Linux arm64 machines are
+    available to this project's account, and how long the host suites take in a FreeBSD virtual
+    machine on a hosted Linux machine (Astra: benchmark the full suite before committing to it;
+    the alternative if too slow is a dedicated disposable FreeBSD runner isolated from other
+    projects). Blocks M2.10 and the CI part of M2's gate.
     """).
 }

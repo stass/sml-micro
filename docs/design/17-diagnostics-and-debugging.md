@@ -6,13 +6,15 @@ Every build emits a readable listing with stable IDs, function slots, image byte
 
 ## Three runtime profiles
 
-Diagnostics change timing, so they are separated into builds, and timing data always comes from the first.
+Diagnostics change timing, so they are separated into builds, and the timing data of a board always comes from the first. A POSIX host's speed figures come from the profile that `smlm` ships in, the trace profile, because that is the speed its users get (sections 16 and 21).
 
 | Profile | Contains |
 |---|---|
 | Production | Counters only: high-water marks, fault records, restart counts, losses, the health report, the crash record |
 | Trace | Production plus the diagnostic recorder, the replay trace, binary logging and import timing |
 | Debug | Trace plus per-opcode counts, poisoned region storage, owner labels, root-map checks against a shadow interpreter, and the stress mode that collects at every reservation |
+
+The trace profile adds no work per instruction: no step of the interpreter has code of that profile, which a build check of the step definitions enforces. Its work is one write to the recorder's ring for each intake and each decision, and the two clock readings that time each synchronous import; with a trace sink attached it also copies each trace record once more (section 11, "Costs"), and with none it writes no trace record. A counting test runs one workload in the trace profile and fails when the recorder's writes exceed one per intake and decision or the clock readings two per synchronous import; the build check fails when a step definition gains code of the profile.
 
 Pausing at every step boundary is not a property of a build. It is the single-step option of the engine's configuration (section 11), and every profile has it.
 

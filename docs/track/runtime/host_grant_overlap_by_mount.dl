@@ -1,13 +1,18 @@
-item(id: :host_grant_overlap_by_mount, title: "A file system mounted twice can show the host's own files inside a program's grant", severity: :low) {
+item(id: :host_grant_overlap_by_mount, title: "A second mount of one file system under one device can escape the no-crossing rule", severity: :low) {
   tag(name: :residual).
   body(text: """
-    Design section 21: the host program refuses a policy in which a program's grant reaches the
-    store's directory or the trace file, comparing directories by identity, not by path, so
-    another path to the same directory does not evade the check. A file system mounted a second
-    time beneath a granted directory (a bind or null mount, which needs the administrator) shows
-    the same files under another identity, and the check cannot see it. Left open on purpose:
-    the mount is the system's configuration, made with privileges the program and smlm do not
-    have. Closing it would need the operating system's sandbox (host_os_sandbox) or a store kept
-    outside every file system a user can grant.
+    Design section 21: a path a program writes never descends onto another mount beneath its
+    grant, and the trace file is refused by its identity on every held descriptor, which a bind
+    mount does not change. On Linux the resolution itself refuses a mount crossing, bind mounts
+    included, so nothing is left there (unverified until read from the kernel's documentation,
+    host_os_facts_unverified). Where a platform tells mounts apart only by comparing device
+    numbers, a second mount of the same file system beneath a grant (a null mount, which needs
+    the administrator) may show the same device and pass the comparison, so a path could reach
+    directories outside the grant, among them the store's directory. Unverified whether FreeBSD's
+    and macOS's null mounts report the lower file system's device, and whether either offers a
+    resolution that refuses a crossing. Left open on purpose: the mount is the system's
+    configuration, made with privileges the program and smlm do not have. Closing it would need
+    such a resolution on the platform, the operating system's sandbox (host_os_sandbox), or a
+    store kept outside every file system a user can grant.
     """).
 }

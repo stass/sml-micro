@@ -1,0 +1,13 @@
+item(id: :host_file_atomic_replace, title: "An atomic replace mode for opening a file on a POSIX host, after 0.1", severity: :low) {
+  idea(name: :replace_open_mode, claim: "A fifth open mode, replace, writes to a new hidden file in the grant's directory and on a successful close puts it in place of the named file in one step, so a program can publish a new configuration or report without a moment when the file is half written and without granting rename; a test that ends the process between write and close and finds the old content whole settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 21 offers four open modes in 0.1 (read; write, which creates or truncates;
+    append; create-new) and no rename. The consultation of 2026-12-17 noted that truncate and
+    rewrite is unsuitable for data that must survive a failure, and that rename is the first
+    operation to reconsider
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q3). A replace mode gives the safe case without naming a second file or adding rename.
+    After 0.1 (plan section 7), when a use case of 0.1 needs it.
+    """).
+}

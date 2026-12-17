@@ -1,0 +1,16 @@
+item(id: :host_file_space_shared, title: "One app's file writes can fill the file system another app's store needs", severity: :medium) {
+  tag(name: :residual).
+  idea(name: :file_bytes_quota, claim: "A per-app quota of bytes written to files, declared in the app manifest and counted by the port, keeps one app from exhausting the space of another's store; a test where one app writes to its quota while another app's store write still commits settles it, and its cost is one counter per handle",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 21, Security: no quota bounds the bytes an app writes to its files on a POSIX
+    host, so one app can fill the file system that another app's files, the store's directory
+    or the trace file live on, and their writes then fail with no space. Each such write fails
+    with a completion that says so (no data is reported written that was not), and the store
+    commits a record only once it is durable, so nothing is lost silently; the cost is a denial
+    of service between apps that share a file system, which the isolation rule of CLAUDE.md
+    ("what one app can make another spend ... bounded and declared") asks to bound. Recorded by
+    the consultation of 2026-12-17
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c).
+    """).
+}

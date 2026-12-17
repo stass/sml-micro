@@ -11,5 +11,10 @@ item(id: :host_release_packaging, title: "Prebuilt host binaries: macOS signing 
     version (built on an old baseline, or linked statically); checksums published with each
     archive. The runtime and POSIX port libraries are static libraries; a shared library is not
     offered in 0.1, since nothing promises compatibility before the release.
+    Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q5): the FreeBSD archives are built on the oldest supported FreeBSD release, in a virtual
+    machine or jail, never on a host running a development branch, and install-tested on each
+    supported release (design section 21, plan M10.4).
     """).
 }

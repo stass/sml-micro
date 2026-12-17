@@ -1,19 +1,20 @@
-item(id: :host_terminal_output, title: "Whether a program's output reaches a terminal unchanged on a POSIX host", severity: :medium) {
+item(id: :host_terminal_output, title: "Scope the working agreement's untrusted-text rule to what our tools display", severity: :medium) {
   tag(name: :question).
-  asks(question: "Should a program's standard output and error reach a terminal unchanged, as a native program's do (recommended), or pass through the escaping funnel for untrusted text whenever the stream is a terminal?").
+  asks(question: "May CLAUDE.md's rule on text from untrusted sources be scoped so that it binds what our tools display (smlm's diagnostics, refusals, trace and image rendering, attributed logs, serial output) and not a program's own bytes on a stream its grant names, which reach a terminal unchanged as a native program's do (design section 21, decided)? Proposed wording after the rule's first sentence: 'A program's own output on a stream policy granted it is the program's, not a tool's display: it reaches the stream unchanged.'").
+  idea(name: :basis_safe_display, claim: "A Basis function that escapes external text for display (C0 and C1 controls, bidi overrides, invalid UTF-8) lets a program that copies untrusted data to a terminal do so safely at a cost of one pass over the bytes; a test that writes an escape sequence through it and finds it escaped in the output settles it",
+       verdict: :untested, evidence: "").
   body(text: """
-    CLAUDE.md requires that text from untrusted sources reach a terminal only through its sink's
-    escaping funnel. Design section 21 reads that rule as covering what our tools print about
-    images and targets (smlm's own diagnostics, refusals, trace reports), and not a program's own
-    output on its own streams: smlm runs the program as a shell runs a native one, and a program
-    that copies untrusted data to its terminal does what the same program in C would do. The
-    external review of section 21 (finding 8) reads the rule as covering it, since a compiled
-    program can copy file or device data to a terminal. Options: (a) unchanged bytes everywhere,
-    recommended: one behavior whatever the destination, binary output and terminal control by
-    the program both work; (b) escaping when the stream is a terminal: the same program writes
-    different bytes to a terminal and a pipe, colors and cursor control stop working, and the
-    escaping funnel moves into the console driver. Reading (a) weakens nothing the funnel guards
-    today only if the rule is about tools; the owner decides which reading binds. Blocks the
-    console's output path in M9b.7.
+    Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q6), option (a): a program's standard output and error reach their streams unchanged, also
+    on a terminal; granting a terminal trusts the program with it, and a host that cannot extend
+    that trust withholds the grant or binds a filtering stream. smlm's own diagnostics carry its
+    prefix and pass text from an image, a trace or a program through the escaping funnel; a
+    replay or schedule writes no program's bytes to a stream; two apps granted one terminal
+    share it as policy chose. Design section 21, "Host services", states it.
+    Left open: the working agreement (CLAUDE.md) reads broadly enough to cover a program's
+    output, and editing it is the owner's. Astra notes that unchanged output is a real risk for
+    a careless program (CWE-150) and that the owner should approve the distinction explicitly.
+    Blocks the console's output path in M9b.7.
     """).
 }

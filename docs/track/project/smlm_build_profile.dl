@@ -1,16 +1,18 @@
-item(id: :smlm_build_profile, title: "Which build profile smlm ships in", severity: :medium) {
-  tag(name: :question).
-  asks(question: "Should the released smlm be (a) one binary built in the trace profile, which runs programs, records traces and replays them (recommended unless the measurement in this item shows a large cost), or (b) a production-profile smlm beside a trace-profile build used for recording, replay and schedules?").
-  idea(name: :trace_profile_cheap_on_hosts, claim: "The trace profile with no trace sink attached costs host programs under 5% against the production profile on the bench/ workloads on each release platform; a run of both builds on the benchmark set settles it",
+item(id: :smlm_build_profile, title: "The cost of the trace profile in the released smlm", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :trace_profile_cheap_on_hosts, claim: "smlm in the trace profile, with no trace sink attached, costs host programs under 5% elapsed time against the production profile on each release platform, per workload and not only in aggregate, on intake-heavy workloads (a console filter of many small reads and writes, a message ping-pong, an app of many timers) beside the bench/ compute kernels; a run of both builds with elapsed time, memory, binary size and start-up cost settles it. The 5% is a proposed threshold, not a result",
        verdict: :untested, evidence: "").
   body(text: """
-    Design section 17 separates builds into production, trace and debug profiles because
-    diagnostics change timing; recording and replaying a trace need the trace profile. The owner
-    decided that logical time is a mode of smlm, not a separate tool, and replay runs in logical
-    time, so (a) keeps one command for every job. Its cost is the dormant diagnostics (the
-    recorder ring, import timing) on every host run, against the host speed goal of design
-    section 16. (b) keeps programs at production speed at the price of a second binary. Either
-    way the release carries the runtime library in both profiles for embedding programs.
-    Design section 21 writes (a) and marks it as awaiting the owner. Decided by M10.4.
+    Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing
+    (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
+    Q4): the released smlm is one binary built in the trace profile, so the command a user has
+    installed runs, records and replays (design section 21, "Build profile and traces"). The
+    production and trace runtime libraries both ship for embedding programs. Design section 17
+    states that the trace profile adds no work per instruction, only a ring write per intake and
+    decision and two clock readings per synchronous import, with a counting test; host speed
+    figures of design section 16 are taken on smlm as shipped.
+    Open: the measurement above, before M10.4. If the cost proves large, the fallback is one smlm
+    command that runs a trace-profile build only to record or replay, never two user-facing
+    binaries; that would change design section 21 first.
     """).
 }

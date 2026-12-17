@@ -1,4 +1,5 @@
 item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX port relies on are unverified", severity: :medium) {
+  serves(criterion: "inputs for H1").
   tag(name: :design).
   body(text: """
     Design section 21 states obligations of the POSIX port and leaves to each platform how it
@@ -19,7 +20,20 @@ item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX por
       have effects; truncation only after the check, on the held descriptor), and comparing the
       object opened with the one checked;
     - comparing directories by identity (device and file number), for the check that no grant
-      reaches the store's directory or the trace file;
+      lies at or beneath the store's directory, or as a directory grant above it, and finding a directory's ancestors from
+      its open descriptor;
+    - reading a held file's identity and link count from its descriptor, for the trace-file and
+      one-link checks; and whether a bind or null mount keeps a file's identity;
+    - opening the last component without following a link, without waiting (a named pipe with
+      no writer), without acquiring a controlling terminal and without truncating, then
+      truncating the held descriptor; an exclusive create that fails on an existing link;
+    - refusing to descend onto another mount during resolution: on Linux whether the
+      resolution call refuses every crossing, bind mounts included; elsewhere whether comparing
+      device numbers sees a null mount (host_grant_overlap_by_mount);
+    - which system paths are links on each platform (macOS /tmp, /var, /etc), which host
+      policy paths resolve through as the system does;
+    - the calendar clock's epoch and whether it counts leap seconds, for the UTC import;
+    - checking that a directory is accessible to its owner alone, for the store's directory;
     - setting close-on-exec atomically at open, so no window leaks a descriptor to a child that
       another thread starts;
     - creating a thread with every signal already blocked, so no signal lands on it at start-up
@@ -32,6 +46,6 @@ item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX por
     - the default floating-point environment of a new thread, which the engine threads need at
       IEEE defaults (design section 14).
     A platform that lacks one gets a port-level answer recorded in section 21, never a weaker
-    contract.
+    contract. The file facts are read and cited for every release platform before H1.1 starts.
     """).
 }
