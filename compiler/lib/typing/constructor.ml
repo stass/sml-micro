@@ -1,6 +1,7 @@
 (* Constructor: datatype constructors, identified by datatype and position.
-   Entry points: the initial constructors, [of_datatype], [sibling], [equal].  Callers:
-   Initial, Infer, and the stages that read the typed tree. *)
+   Entry points: the initial constructors, [of_datatype], [sibling],
+   [equal].  Callers: Initial, Infer, and the stages that read the typed
+   tree. *)
 
 type t = {
   tycon : Types.tycon;

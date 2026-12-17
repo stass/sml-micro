@@ -185,12 +185,6 @@ let record_labels cx ty =
   | Variable _ | Constructed _ | Function _ ->
       Internal_error.at cx.span "a record pattern of a type without fields"
 
-let field_pattern cx by_label label =
-  match Label_map.find_opt label by_label with
-  | Some pat -> pat
-  | None ->
-      Internal_error.at cx.span "a record pattern without a field of its type"
-
 let add_field map (field : Typed_tree.pat Ast.field) =
   Label_map.add field.label field.value map
 
@@ -212,16 +206,26 @@ and constructor_args cx = function
   | None -> []
   | Some arg -> [ simplify cx arg ]
 
-and product cx shape pats =
-  let args = List.map (simplify cx) pats in
+and product cx shape pats = product_node shape (List.map (simplify cx) pats)
+
+and product_node shape args =
   Node { head = Head_product { shape; arity = List.length args }; args }
 
 (* A record pattern's fields in its type's label order, which every row of
-   a column shares. *)
+   a column shares; a field a pattern with [...] leaves out matches any
+   value. *)
 and record cx ty fields =
   let by_label = List.fold_left add_field Label_map.empty fields in
   let shape, labels = record_labels cx ty in
-  product cx shape (List.map (field_pattern cx by_label) labels)
+  (* A pattern with [...] may stand for a much wider type: each field is
+     a step, so its width is paid for. *)
+  step cx (List.length labels);
+  let field_pattern label =
+    match Label_map.find_opt label by_label with
+    | Some pat -> simplify cx pat
+    | None -> Any
+  in
+  product_node shape (List.map field_pattern labels)
 
 (* Signatures *)
 

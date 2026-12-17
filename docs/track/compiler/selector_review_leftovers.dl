@@ -1,0 +1,28 @@
+item(id: :selector_review_leftovers, title: "Pending record types: review findings left for later", severity: :medium) {
+  body(text: """
+    Findings of the review of the pending record types for selectors and `...` patterns
+    (compiler/lib/typing/types.ml, match_check.ml) not fixed in that change:
+    (1) No test pins the step charge for the fields a `...` pattern leaves out
+    (Match_check.record): a row `{a = _, ...}` at a type of N fields, in N rows, took 3 GB at
+    N = 8k before the charge. A test with a small budget, or a counting test, would catch its
+    removal.
+    (2) An `=`-only overload meeting a pending record type gives "type mismatch in the record a
+    field selector applies to: expected {a : 'a, ...}, found 'b" for
+    `fun f (r, s) = (r = s; #a r)`, never naming `=`. Types.join_uses raises a plain Clash;
+    raising the refusal of the `=` needs Equality.refusal to read a pending record type.
+    (3) Correctness rests on each walk of a type knowing the fields of a pending record
+    (occurs_adjust, iter_variables, hold_pending, print_view); `copy` skips them, right only
+    because hold_pending keeps quantified variables out. One child-types function that every
+    walk uses, or an open-row representation, would make a new walk safe by construction.
+    (4) The comments and names around the note on a link still speak of `=` only
+    (chain_equality, expected_equality): rename to fixer.
+    (5) note_solved changes `=` diagnostics with no test: `fun f (a, c) = (a = (1 : int); [a,
+    c]; c andalso true)` now carries the `=` note; add one case in both orders.
+    (6) Types.pending_record does not check that its labels are distinct and repeats
+    Types.record's sort: share one sort-and-check helper.
+    (7) Typed_tree.Pat_record carries no flexible flag, so Match_check reads any field a
+    pattern leaves out as a wildcard and a closed pattern missing a field is no longer an
+    internal error.
+    """).
+  tag(name: :simplify).
+}

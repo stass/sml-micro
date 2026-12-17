@@ -14,7 +14,16 @@
     and is never generalized.  Unification refuses to solve it with a type
     a use does not admit, or to join it with a variable whose uses no one
     type admits; when the top-level declaration closes, a variable still
-    unsolved takes its default ([default_overloads]).
+    unsolved takes its default ([settle_pending]).
+
+    Selections (design 4, the static rule on field selectors).  A field
+    selector or a record pattern with [...] gives the record type it
+    applies to a variable known only to have the fields named so far
+    ([pending_record]): unification with a record or tuple type requires
+    each of them there and unifies its type, and two such variables become
+    one with the fields of both.  Neither it nor the variables in its
+    fields is generalized; still pending when the top-level declaration
+    closes, it is refused ([settle_pending]).
 
     A type abbreviation is no type of its own: elaboration replaces it by
     its definition ([apply]), so every type here is already expanded. *)
@@ -130,6 +139,18 @@ type site =
 
 type use = { site : site; span : Span.t }
 
+(** What asks for a record type by some of its fields. *)
+type selector =
+  | Field_selector of label  (** [#lab] *)
+  | Flexible_pattern  (** a record pattern with [...] *)
+
+type selection = { selector : selector; selection_span : Span.t }
+
+(** What fixed a type within its top-level declaration, so that a later
+    clash on it names that: an [=], or a selection whose pending record
+    type it solved. *)
+type fixer = Use of use | Selection of selection
+
 (** A type scheme: [body] with each of [quantified] standing for any
     type.  A monomorphic scheme quantifies nothing. *)
 type scheme = private { quantified : variable list; body : t }
@@ -152,6 +173,11 @@ val fresh : cx -> t
 (** [overloaded cx use] is a new variable at the current level that stands
     for one type [use] admits. *)
 val overloaded : cx -> use -> t
+
+(** [pending_record cx selection fields] is a new variable at the current
+    level that stands for a record or tuple type with at least [fields],
+    whose labels are distinct: the record type [selection] applies to. *)
+val pending_record : cx -> selection -> (label * t) list -> t
 
 (** [generic_scheme ~arity build] is the scheme that quantifies [arity]
     new variables over [build] applied to them: the scheme of a
@@ -198,10 +224,12 @@ type 'a bounded = Within of 'a | Beyond of bound
 
 type unification =
   | Unified
-  | Mismatch of { fixed_by : use option }
-      (** two different constructors, or arities that differ; where one of
+  | Mismatch of { fixed_by : fixer option }
+      (** two different constructors, or arities that differ, or a record
+          or tuple type without a field a selection needs; where one of
           them is the type an overload of this declaration fixed (an [=]
-          before another operator), that overload *)
+          before another operator) or a selection's pending record type
+          became, that overload or selection *)
   | Cyclic  (** a variable would have to contain itself (occurs check) *)
   | Not_admitted of { use : use; ty : t; equality : use option }
       (** an overloaded variable met [ty], which [use] does not admit;
@@ -246,17 +274,6 @@ val instantiate : cx -> scheme -> t bounded
     argument. *)
 val apply : cx -> scheme -> t list -> t bounded
 
-(** What a field selector finds in a type. *)
-type selection =
-  | Field of t
-  | No_field  (** a type known not to have the field *)
-  | Not_known  (** a variable: the type is not known yet *)
-
-(** [select cx record_ty label] is the field [label] of [record_ty], a
-    record type, or a tuple type for a numeric [label].  Each field
-    passed is a step of the budget. *)
-val select : cx -> t -> label -> selection bounded
-
 (** [undetermined cx t] says whether [t] holds a variable that no
     generalization quantified: a type its declaration does not fix. *)
 val undetermined : cx -> t -> bool bounded
@@ -267,17 +284,20 @@ val undetermined : cx -> t -> bool bounded
 val printed_name : string -> string
 (** {1 Closing a top-level declaration} *)
 
-type defaulting =
-  | Defaulted
+type settling =
+  | Settled
   | No_default of use
       (** an overloaded variable whose only uses are [=], which brings no
           default: the [=] *)
+  | Record_unknown of selection
+      (** a pending record type: a selection it names *)
 
-(** [default_overloads cx] solves each overloaded variable made since the
+(** [settle_pending cx] solves each overloaded variable made since the
     last [close_declaration] that is still unsolved with its default:
     [u32] where a word literal uses it, [real] where [/] does, [int]
-    otherwise; or answers the first whose uses are all [=]. *)
-val default_overloads : cx -> defaulting
+    otherwise; or answers the first, in the order they were made, whose
+    uses are all [=] or that is a pending record type. *)
+val settle_pending : cx -> settling
 
 (** [close_declaration cx] ends a top-level declaration, after its
     refusals: each variable made since the last call that no scheme

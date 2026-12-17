@@ -18,9 +18,9 @@ type role =
   | Clause_result
   | Constructor_argument
   | Annotation
+  | Selected_record
 
 type unsupported =
-  | Flexible_record_patterns
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
@@ -31,7 +31,7 @@ type problem =
       role : role;
       expected : Types.t;
       found : Types.t;
-      fixed_by : Types.use option;
+      fixed_by : Types.fixer option;
     }
   | Not_admitted of {
       use : Types.use;
@@ -64,9 +64,7 @@ type problem =
   | Duplicate_constructor
   | Initial_constructor_rebound
   | Duplicate_label
-  | Selector_unapplied
-  | Selector_type_unknown
-  | Selector_no_field of Types.t
+  | Record_unknown of Types.selector
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -87,9 +85,9 @@ let role_text = function
   | Clause_result -> "the results of a function's clauses"
   | Constructor_argument -> "the argument of a constructor pattern"
   | Annotation -> "a type annotation"
+  | Selected_record -> "the record a field selector applies to"
 
 let unsupported_text = function
-  | Flexible_record_patterns -> "record patterns with `...`"
   | Type_variables_in_annotations -> "type variables in annotations"
   | Explicit_type_variables -> "explicit type variables after `val` or `fun`"
   | Qualified_names -> "qualified names, which need structures"
@@ -166,18 +164,35 @@ let operator_note ~here (use : Types.use) operator =
         "; %s is used at one type in its whole top-level declaration"
         (use_text ~here use)
 
-(* Design 4: an overload, and the operand type of [=], is one type in its
-   top-level declaration; the operator that fixed the clashing type is
-   named, unless it is applied right where the diagnostic stands, whose
-   own operands disagree. *)
+(* A field selector or a pattern with [...], after [here_text] ("this" or
+   "the"). *)
+let selector_text ~here_text : Types.selector -> string = function
+  | Field_selector label ->
+      Printf.sprintf "the field selector `#%s`" (Types.printed_name label)
+  | Flexible_pattern -> here_text ^ " record pattern with `...`"
+
+let selection_note ~here ({ selector; selection_span } : Types.selection) =
+  if same_span selection_span here then ""
+  else
+    Printf.sprintf
+      "; the record type of %s at %s is one type in its whole top-level \
+       declaration: write one helper for each record type, or annotate it"
+      (selector_text ~here_text:"the" selector)
+      (Span.describe selection_span)
+
+(* Design 4: an overload, the operand type of [=] and the record type of a
+   selection are each one type in their top-level declaration; the
+   operator or selection that fixed the clashing type is named, unless it
+   stands right where the diagnostic does, whose own operands disagree. *)
 let fixed_note ~here = function
   | None -> ""
-  | Some (use : Types.use) -> (
+  | Some (Types.Use use) -> (
       match use.site with
       | Operator operator ->
           if same_span use.span here then ""
           else operator_note ~here use operator
       | Integer_literal | Word_literal -> "")
+  | Some (Selection selection) -> selection_note ~here selection
 
 (* What kind of number a type is, for the division hints. *)
 type number = Integer_number | Float_number | Not_a_number
@@ -250,7 +265,8 @@ let problem_text ~here = function
         found
         (fixed_note ~here fixed_by)
   | Not_admitted { use; ty; equality } ->
-      not_admitted_text ~here use ty ^ fixed_note ~here equality
+      not_admitted_text ~here use ty
+      ^ fixed_note ~here (Option.map (fun use -> Types.Use use) equality)
   | No_common_type { first; second } ->
       Printf.sprintf
         "no type admits both %s and %s"
@@ -319,16 +335,11 @@ let problem_text ~here = function
       "a datatype cannot declare a constructor of the initial environment \
        again"
   | Duplicate_label -> "this label appears twice in one record"
-  | Selector_unapplied ->
-      "a field selector needs a record type known where it stands: apply it \
-       to a record, or write a `fn` whose parameter is annotated"
-  | Selector_type_unknown ->
-      "the record type this field selector applies to is not known here; an \
-       annotation is needed"
-  | Selector_no_field t ->
+  | Record_unknown selector ->
       Printf.sprintf
-        "this field selector names no field of the type %s"
-        (one_type t)
+        "the record type of %s is not fixed by its declaration; an \
+         annotation is needed"
+        (selector_text ~here_text:"this" selector)
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

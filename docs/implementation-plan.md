@@ -189,7 +189,7 @@ Runs in parallel with M1, M2 and B1.
 |---|---|---|
 | M3.1 | Lexer and Menhir grammar for core expressions, declarations, patterns and types, with source spans. Pretty-printer and a parse/print round-trip test (design §4). | M |
 | M3.2a | Type inference core: Hindley–Milner with unification and the occurs check, let polymorphism, the value restriction, monomorphic recursion inside a recursive group; functions, tuples, `fn`, `case`, `let`, `local` and their patterns; operators resolved to their fixed meanings (design §4 "What each operator means"), with arithmetic and ordering left to M3.3. The typed tree with spans, and type errors as diagnostics with spans (design §4, §8). | M |
-| M3.2b | Datatypes, parameterized and mutually recursive, `withtype` and type abbreviations, constructors in expressions and patterns, closed records with field selectors on a statically known record type, and type annotations. | M |
+| M3.2b | Datatypes, parameterized and mutually recursive, `withtype` and type abbreviations, constructors in expressions and patterns, closed records with field selectors and `...` patterns whose record type their top-level declaration fixes, and type annotations. | M |
 | M3.2c | The typed tree keeps what G5 will need: marks on arrows and component positions, carried by inference and not yet checked (design §5). | S |
 | M3.3 | Integer types and `char`, literal typing (character literals included), operator overloading with defaulting to `int`, and the conversion naming rule. | S |
 | M3.4 | Exhaustiveness and redundancy checking. | S |

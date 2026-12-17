@@ -17,4 +17,5 @@ item(id: :selector_record_type_known, title: "Settle a selector's record type wh
     still pending; then delete `Selector_unapplied` and `Flexible_record_patterns`, and update
     the selector line of docs/howto.md. Tests: those design 4 lists with the rule.
     """).
+  closed(as: :done, note: "Types gives a selection's record type a pending record variable (Types.pending_record): unification requires its fields of a record or tuple type and merges two, it and its field variables are never generalized, and Types.settle_pending refuses one still pending at declaration close with Record_unknown naming the selector or pattern. Solving it notes the selection on the link, so a helper used at two record types names it. Selector_unapplied (an unapplied #lab is fn r => #lab r), Selector_type_unknown, Selector_no_field and Flexible_record_patterns are deleted. Tests: design 4's list in compiler/test/test_typing.ml, each seeded fault run (point-of-use rule, no field-by-field unify, close refusal removed, pending type generalized, known record type held), and record patterns with ... in test_match_check.ml.").
 }

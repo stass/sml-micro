@@ -25,7 +25,8 @@
 
    Closing a top-level declaration ([infer_top_dec]), in order: each
    overload still open takes its default, and an [=] whose operand type
-   nothing fixed is refused (Types.default_overloads); each integer
+   nothing fixed, or a selection whose record type nothing fixed, is
+   refused (Types.settle_pending); each integer
    literal must fit the type it got ([check_literal]); each binding the
    declaration makes visible must have a type its scheme quantifies
    wholly ([check_visible]), so a variable the value restriction left
@@ -51,12 +52,15 @@
    a type variable in one is refused until explicit type variables are
    scoped.
 
-   Records are closed: a record expression or pattern has exactly the
-   fields it lists, and a pattern with [...] is refused.  A field selector
-   [#lab] is typed only applied, and only when the type of its argument is
-   a record or tuple type at that point of the walk ([infer_selection]):
-   design 4 asks for a statically known record type, read here as known
-   where the selector stands.
+   Records are closed: a record expression or pattern without [...] has
+   exactly the fields it lists.  A field selector [#lab] and a record
+   pattern with [...] give the record type they apply to a pending record
+   variable with the fields they name (Types.pending_record), which the
+   rest of the declaration must fix (design 4, the static rule on field
+   selectors); a selector not applied is the function [fn r => #lab r]
+   ([infer_selector]).  So every selection reaches the typed tree at a
+   record or tuple type, and a pattern with [...] lists only some of its
+   type's fields.
 
    Bounds: the walk recurses on the syntax tree, whose depth Parse bounds;
    every walk of a type is bounded by Types, whose bounds become
@@ -512,17 +516,16 @@ let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
         (Types.tuple (List.map (fun (p : Typed_tree.pat) -> p.ty) pats))
         span
   | Pat_list pats -> infer_pat_list cx env scope span pats
-  | Pat_record { flexible = true; _ } ->
-      unsupported span Flexible_record_patterns
-  | Pat_record { fields; flexible = false } ->
-      infer_pat_record cx env scope span fields
+  | Pat_record { fields; flexible } ->
+      infer_pat_record cx env scope span ~flexible fields
   | Pat_constraint { pat; ty } ->
       let pat = infer_pat cx env scope pat in
       annotate cx env pat.span ty pat.ty;
       pat
   | Pat_as { alias; pat } -> infer_pat_as cx env scope span alias pat
 
-and infer_pat_record cx env scope span fields =
+(* With [...], the record type has at least the fields listed. *)
+and infer_pat_record cx env scope span ~flexible fields =
   check_distinct_labels fields;
   let fields =
     List.map
@@ -530,12 +533,17 @@ and infer_pat_record cx env scope span fields =
         { Ast.label; value = infer_pat cx env scope value })
       fields
   in
+  let labeled =
+    List.map
+      (fun ({ label; value } : Typed_tree.pat Ast.field) -> (label, value.ty))
+      fields
+  in
   let record_ty =
-    Types.record
-      (List.map
-         (fun ({ label; value } : Typed_tree.pat Ast.field) ->
-           (label, value.ty))
-         fields)
+    if flexible then
+      Types.pending_record cx.types
+        { selector = Flexible_pattern; selection_span = span }
+        labeled
+    else Types.record labeled
   in
   pat_node (Pat_record fields) record_ty span
 
@@ -709,7 +717,7 @@ let rec infer_exp cx env (exp : Ast.exp) : Typed_tree.exp =
       exp_node (Literal literal) (literal_type cx span literal) span
   | Name long_name -> infer_name cx env span long_name
   | Operator operator -> infer_operator cx span operator
-  | Selector _ -> fail span Selector_unapplied
+  | Selector label -> infer_selector cx span label
   | Record fields -> infer_record cx env span fields
   | Constraint { exp; ty } ->
       let exp = infer_exp cx env exp in
@@ -784,17 +792,37 @@ and infer_record cx env span fields =
   in
   exp_node (Record fields) record_ty span
 
-(* [#lab e]: the type of [e], once [e] is typed, must already be a record
-   or tuple type with the field [lab]. *)
+(* [#lab e]: the type of [e] is a record or tuple type with the field
+   [lab], pending until the declaration fixes it. *)
 and infer_selection cx env span ~selector_span label record =
   let record = infer_exp cx env record in
-  let field_ty =
-    match within selector_span (Types.select cx.types record.ty label) with
-    | Field field_ty -> field_ty
-    | Not_known -> fail selector_span Selector_type_unknown
-    | No_field -> fail selector_span (Selector_no_field record.ty)
+  let field_ty = fresh cx in
+  let selected =
+    Types.pending_record cx.types
+      { selector = Field_selector label; selection_span = selector_span }
+      [ (label, field_ty) ]
   in
+  unify cx record.span Selected_record ~expected:selected ~found:record.ty;
   exp_node (Select { label; record }) field_ty span
+
+(* [#lab] not applied: [fn record => #lab record], as SML defines it; the
+   binder [record] is one no source name refers to. *)
+and infer_selector cx span label =
+  let field_ty = fresh cx in
+  let record_ty =
+    Types.pending_record cx.types
+      { selector = Field_selector label; selection_span = span }
+      [ (label, field_ty) ]
+  in
+  let var = Value_var.fresh cx.vars "record" span in
+  let record = exp_node (Var var) record_ty span in
+  let rule : Typed_tree.rule =
+    {
+      pat = pat_node (Pat_bind var) record_ty span;
+      body = exp_node (Select { label; record }) field_ty span;
+    }
+  in
+  exp_node (Fn [ rule ]) (Types.arrow ~domain:record_ty ~range:field_ty) span
 
 and infer_let cx env span decs body =
   let decs, bindings = infer_decs cx env decs in
@@ -1046,10 +1074,12 @@ and infer_clause cx env member (clause : source_clause Ast.node) =
 
 (* Top-level declarations *)
 
-let default_overloads cx =
-  match Types.default_overloads cx.types with
-  | Defaulted -> ()
+let settle_pending cx =
+  match Types.settle_pending cx.types with
+  | Settled -> ()
   | No_default equality -> fail equality.span Equality_open
+  | Record_unknown { selector; selection_span } ->
+      fail selection_span (Record_unknown selector)
 
 let integer_of span ty =
   match Types.view ty with
@@ -1091,7 +1121,7 @@ let infer_top_dec cx env dec =
   cx.literals <- [];
   cx.kept <- [];
   let typed, bindings = infer_dec cx env dec in
-  default_overloads cx;
+  settle_pending cx;
   List.iter check_literal (List.rev cx.literals);
   List.iter (check_visible cx) bindings;
   Types.close_declaration cx.types;

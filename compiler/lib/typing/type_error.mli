@@ -21,11 +21,11 @@ type role =
   | Clause_result
   | Constructor_argument  (** a constructor pattern's argument *)
   | Annotation  (** an annotation's type and the type of what it annotates *)
+  | Selected_record  (** a field selector's argument and its record type *)
 
 (** A construct the typing of SMLMicro has but this typing does not yet
     handle; each is refused rather than typed wrongly. *)
 type unsupported =
-  | Flexible_record_patterns  (** [{a = x, ...}] *)
   | Type_variables_in_annotations
   | Explicit_type_variables
   | Qualified_names
@@ -36,9 +36,10 @@ type problem =
       role : role;
       expected : Types.t;
       found : Types.t;
-      fixed_by : Types.use option;
-          (** the [=] whose operand type one of the two is, if its own
-              declaration fixed it *)
+      fixed_by : Types.fixer option;
+          (** the [=] whose operand type one of the two is, or the
+              selection whose record type it is, if its own declaration
+              fixed it *)
     }
   | Not_admitted of {
       use : Types.use;
@@ -91,15 +92,9 @@ type problem =
       (** a datatype that declares a constructor of the initial
           environment again, as [true] *)
   | Duplicate_label  (** a label twice in one record *)
-  | Selector_unapplied
-      (** a field selector not applied to a record, so no record type is
-          known for it *)
-  | Selector_type_unknown
-      (** a field selector applied to a record whose type is not yet
-          known *)
-  | Selector_no_field of Types.t
-      (** a field selector applied to a value of a type without its
-          field *)
+  | Record_unknown of Types.selector
+      (** a field selector or record pattern with [...] whose record type
+          nothing in its top-level declaration fixes *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }

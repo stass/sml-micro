@@ -41,6 +41,16 @@ let rec binder_types (dec : Typed_tree.dec) =
 
 let types_of text = List.concat_map binder_types (typed_exn text)
 
+(* [map] and [foldl] of lists, which the Basis gives later. *)
+let map_text = "fun map f [] = [] | map f (x :: xs) = f x :: map f xs"
+
+let map_type = "('a -> 'b) -> 'a list -> 'b list"
+
+let foldl_text =
+  "fun foldl f acc [] = acc | foldl f acc (x :: xs) = foldl f (f (x, acc)) xs"
+
+let foldl_type = "('a * 'b -> 'b) -> 'b -> 'a list -> 'b"
+
 (* Each source and the types of its top-level binders. *)
 let type_cases =
   [ ("val x = 1", [ "int" ]);
@@ -128,6 +138,27 @@ let type_cases =
     ( "fun getx (p : {x : int, y : bool}) = #x p",
       [ "{x : int, y : bool} -> int" ] );
     ("val second = #2 (1, true)", [ "bool" ]);
+    ("val g = (#a : {a : int} -> int)", [ "{a : int} -> int" ]);
+    (* Design 4, the static rule on field selectors: a selection's record
+       type is settled within its top-level declaration, wherever the
+       declaration fixes it. *)
+    ( map_text
+      ^ " val people : {name : string, age : int} list = [] val names = map \
+         #name people",
+      [ map_type; "{age : int, name : string} list"; "string list" ] );
+    ( foldl_text
+      ^ " val rs : {price : int} list = [] val total = foldl (fn (r, s) => \
+         #price r + s) 0 rs",
+      [ foldl_type; "{price : int} list"; "int" ] );
+    ( map_text
+      ^ " val points : {x : int, y : int} list = [] val xs = map (fn {x, ...} \
+         => x) points",
+      [ map_type; "{x : int, y : int} list"; "int list" ] );
+    ("val n = let fun get r = #a (#b r) in get {b = {a = 1}} end", [ "int" ]);
+    ( "val p = let fun get (r as {a = _}) = #a r in (get {a = 1}, get {a = \
+       true}) end",
+      [ "int * bool" ] );
+    ("val t = (fn {2 = y, ...} => y) (1, true, \"c\")", [ "bool" ]);
     (* A top-level [local] may hold a datatype; its type outlives its
        name, as in SML. *)
     ("local datatype t = A in val x = A end", [ "t" ]);
@@ -521,20 +552,34 @@ let error_cases =
       "line 1, column 37: type mismatch in the argument of an application: \
        expected {a : int}, found {b : int}" );
     ( "fun f r = #a r",
-      "line 1, column 11: the record type this field selector applies to is \
-       not known here; an annotation is needed" );
+      "line 1, column 11: the record type of the field selector `#a` is not \
+       fixed by its declaration; an annotation is needed" );
+    ( "fun f {x, ...} = x",
+      "line 1, column 7: the record type of this record pattern with `...` is \
+       not fixed by its declaration; an annotation is needed" );
     ( "val g = #a",
-      "line 1, column 9: a field selector needs a record type known where it \
-       stands: apply it to a record, or write a `fn` whose parameter is \
-       annotated" );
+      "line 1, column 9: the record type of the field selector `#a` is not \
+       fixed by its declaration; an annotation is needed" );
+    ( "val p = let fun get r = #a r in (get {a = 1}, get {a = 1, b = 2}) end",
+      "line 1, column 51: type mismatch in the argument of an application: \
+       expected {a : int}, found {a : int, b : int}; the record type of the \
+       field selector `#a` at line 1, column 25 is one type in its whole \
+       top-level declaration: write one helper for each record type, or \
+       annotate it" );
     ( "val x = #b {a = 1}",
-      "line 1, column 9: this field selector names no field of the type {a : \
-       int}" );
+      "line 1, column 12: type mismatch in the record a field selector \
+       applies to: expected {b : 'a, ...}, found {a : int}" );
     ( "val x = #3 (1, 2)",
-      "line 1, column 9: this field selector names no field of the type int \
-       * int" );
-    ( "fun f {a, ...} = a",
-      "line 1, column 7: typing does not support record patterns with `...`" );
+      "line 1, column 12: type mismatch in the record a field selector \
+       applies to: expected {3 : 'a, ...}, found int * int" );
+    (* No overload admits a record type. *)
+    ( "fun f r = (#a r; r + 1)",
+      "line 1, column 18: type mismatch in the argument of an application: \
+       expected int * int, found {a : 'a, ...} * int" );
+    (* [r] would be its own field. *)
+    ( "fun f r = #a r + r",
+      "line 1, column 11: cyclic type in the argument of an application: int \
+       * int would have to equal int * {a : int, ...}, which contains it" );
     (* Annotations. *)
     ("val x = (1 : bool)", "line 1, column 10: " ^ annotation_mismatch);
     ("fun f x : bool = x + 1", "line 1, column 18: " ^ annotation_mismatch);

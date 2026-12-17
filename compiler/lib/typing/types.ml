@@ -39,21 +39,31 @@
    ([join_uses]).  [generalize] does not quantify an overloaded
    variable but moves it to the current level, as it escapes.  Every
    variable [fresh] or [overloaded] makes is logged in [cx.made] until
-   the top-level declaration closes, where [default_overloads] solves the
+   the top-level declaration closes, where [settle_pending] solves the
    overloaded ones still open and [close_declaration] fixes the rest to
    [unit].
 
-   Naming the [=].  A variable whose uses include an [=], once bound to a
-   type that is no variable, keeps that [=] on its link
-   ([fixed_by]), and [compress] keeps it on every link of the
-   chain; so when a later unification clashes on that type, the mismatch
-   names the [=] (design 4: a helper used at two types).
-   [close_declaration] forgets these, as each declaration's [=] is
-   settled.
+   Selections.  A field selector or a record pattern with [...] gives its
+   record type a pending record variable ([pending_record]), known to have
+   the fields named so far.  Binding it to a record or tuple type requires
+   each field there and unifies the field types ([require]); two pending
+   variables become one with the fields of both ([bind_pending]).  The
+   variables in its fields are part of the occurs check and the level
+   adjustment, and [generalize] quantifies neither it nor them
+   ([hold_pending]).  [settle_pending] refuses one still pending when the
+   top-level declaration closes.
+
+   Naming what fixed a type.  A variable whose uses include an [=], or a
+   pending record variable, once bound to a type that is no variable,
+   keeps that [=] or selection on its link ([fixed_by]), and [compress]
+   keeps it on every link of the chain; so when a later unification
+   clashes on that type, the mismatch names it (design 4: a helper used
+   at two types).  [close_declaration] forgets these, as each
+   declaration's [=] and selections are settled.
 
    Entry points: [view] for readers; [start], [fresh], [overloaded],
-   [declare_datatype], [unify], [close], [instantiate], [apply],
-   [undetermined], [default_overloads], [close_declaration] for Infer;
+   [pending_record], [declare_datatype], [unify], [close], [instantiate],
+   [apply], [undetermined], [settle_pending], [close_declaration] for Infer;
    [describe] for diagnostics. *)
 
 type integer = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
@@ -89,6 +99,12 @@ type site = Operator of Infix.t | Integer_literal | Word_literal
 
 type use = { site : site; span : Span.t }
 
+type selector = Field_selector of label | Flexible_pattern
+
+type selection = { selector : selector; selection_span : Span.t }
+
+type fixer = Use of use | Selection of selection
+
 type t =
   | Var of variable
   | Con of { tycon : tycon; args : t list }
@@ -101,10 +117,18 @@ and field = { label : label; field_ty : t }
 and variable = { mutable state : state }
 
 (* [uses]: the overloads an unbound variable stands for, none for an
-   ordinary one. *)
+   ordinary one.  [Pending_record]: a record or tuple type known only to
+   have [fields] (in label order), named by [selection] (one of the
+   selectors or patterns that asked for those fields); its level bounds
+   those of the variables in [fields]. *)
 and state =
   | Unbound of { level : int; uses : use list }
-  | Link of { target : t; fixed_by : use option }
+  | Pending_record of {
+      level : int;
+      fields : field list;
+      selection : selection;
+    }
+  | Link of { target : t; fixed_by : fixer option }
   | Generic
 
 type view =
@@ -133,7 +157,7 @@ type 'a bounded = Within of 'a | Beyond of bound
 
 type unification =
   | Unified
-  | Mismatch of { fixed_by : use option }
+  | Mismatch of { fixed_by : fixer option }
   | Cyclic
   | Not_admitted of { use : use; ty : t; equality : use option }
   | No_common_type of { first : use; second : use }
@@ -142,7 +166,7 @@ type stop =
   | Bound of bound
   | Clash
   | Cycle
-  | Fixed_clash of use  (* a clash on a type an [=] fixed *)
+  | Fixed_clash of fixer  (* a clash on a type a use or selection fixed *)
   | Refused of { use : use; ty : t; equality : use option }
   | Disjoint of { first : use; second : use }
 
@@ -307,7 +331,7 @@ let same_variable a b = a == b
 let rec final_of t =
   match t with
   | Var { state = Link { target; _ }; _ } -> final_of target
-  | Var { state = Unbound _ | Generic; _ }
+  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       t
 
@@ -320,7 +344,7 @@ let rec chain_equality t =
     ->
       chain_equality target
   | Var { state = Link { fixed_by; _ }; _ } -> fixed_by
-  | Var { state = Unbound _ | Generic; _ }
+  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       None
 
@@ -331,7 +355,7 @@ let rec compress t final fixed_by =
   | Var ({ state = Link { target; _ }; _ } as variable) ->
       variable.state <- Link { target = final; fixed_by };
       compress target final fixed_by
-  | Var { state = Unbound _ | Generic; _ }
+  | Var { state = Unbound _ | Pending_record _ | Generic; _ }
   | Con _ | Arrow _ | Product _ | Fields _ ->
       ()
 
@@ -367,6 +391,17 @@ let logged cx uses =
 let fresh cx = logged cx []
 
 let overloaded cx use = logged cx [ use ]
+
+let pending_record cx selection labeled =
+  let fields =
+    List.map (fun (label, field_ty) -> { label; field_ty }) labeled
+    |> List.stable_sort (fun a b -> compare_labels a.label b.label)
+  in
+  let variable =
+    new_variable (Pending_record { level = cx.level; fields; selection })
+  in
+  cx.made <- variable :: cx.made;
+  Var variable
 
 let generic_scheme ~arity build =
   let quantified = List.init arity (fun _ -> new_variable Generic) in
@@ -555,14 +590,28 @@ let adjust_level ~variable ~level other =
   match other.state with
   | Unbound { level = other_level; uses } ->
       if other_level > level then other.state <- Unbound { level; uses }
+  | Pending_record pending ->
+      if pending.level > level then
+        other.state <- Pending_record { pending with level }
   | Generic -> Internal_error.unlocated "unifying with a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
 
-(* The occurs check, with the level adjustment of the model above. *)
+let pending_fields variable =
+  match variable.state with
+  | Pending_record { fields; _ } -> fields
+  | Unbound _ | Link _ | Generic -> []
+
+(* The occurs check, with the level adjustment of the model above; the
+   fields of a pending record type are part of it. *)
 let rec occurs_adjust cx depth ~variable ~level t =
   visit cx depth;
   match resolve t with
-  | Var other -> adjust_level ~variable ~level other
+  | Var other ->
+      adjust_level ~variable ~level other;
+      List.iter
+        (fun field ->
+          occurs_adjust cx (depth + 1) ~variable ~level field.field_ty)
+        (pending_fields other)
   | Con { args = parts; _ } | Product parts ->
       List.iter (occurs_adjust cx (depth + 1) ~variable ~level) parts
   | Fields fields ->
@@ -582,6 +631,9 @@ let join_uses other uses =
       if not (List.exists (admit_all (own @ uses)) all_families) then
         raise (Stopped (disjoint_pair own uses));
       other.state <- Unbound { level; uses = merge_uses own uses }
+  | Pending_record _ ->
+      (* No overload admits a record type. *)
+      if not (List.is_empty uses) then raise (Stopped Clash)
   | Generic -> Internal_error.unlocated "joining uses with a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
 
@@ -594,7 +646,7 @@ let either first second =
 let literal_clash uses =
   let operator = List.find_opt (fun use -> not (is_literal use)) uses in
   match either (List.find_opt is_equality uses) operator with
-  | Some use -> Fixed_clash use
+  | Some use -> Fixed_clash (Use use)
   | None -> Clash
 
 (* Why unification stops where [refused], some of [uses], do not admit
@@ -626,38 +678,140 @@ let bind_to_variable variable uses other t =
 
 let bind_to_type variable uses t =
   check_admitted uses t;
+  let equality = List.find_opt is_equality uses in
   variable.state <-
-    Link { target = t; fixed_by = List.find_opt is_equality uses }
+    Link { target = t; fixed_by = Option.map (fun use -> Use use) equality }
+
+(* The type of the field [label] of [t], a resolved type that is no
+   variable, if it has one: a record's field, or a tuple's component for a
+   numeric label.  Each field passed is a step of the budget. *)
+let field_of cx t label =
+  let rec nth parts n =
+    visit cx 0;
+    match parts with
+    | [] -> None
+    | part :: rest -> if n = 1 then Some part else nth rest (n - 1)
+  in
+  let rec named = function
+    | [] -> None
+    | field :: rest ->
+        visit cx 0;
+        if String.equal field.label label then Some field.field_ty
+        else named rest
+  in
+  match t with
+  | Fields fields -> named fields
+  | Product components -> Option.bind (tuple_position label) (nth components)
+  | Con _ | Arrow _ -> None
+  | Var _ -> Internal_error.unlocated "the field of a variable"
+
+(* Each field passed is a step of the budget, in both helpers. *)
+let field_named cx label fields =
+  List.find_opt
+    (fun field ->
+      visit cx 0;
+      String.equal field.label label)
+    fields
+
+let rec insert_field cx field = function
+  | [] -> [ field ]
+  | first :: rest as fields ->
+      visit cx 0;
+      if compare_labels field.label first.label < 0 then field :: fields
+      else first :: insert_field cx field rest
 
 (* [t] is resolved. *)
-let bind cx depth variable t =
+let rec bind cx depth variable t =
   match variable.state with
   | Unbound { level; uses } -> (
       occurs_adjust cx depth ~variable ~level t;
       match t with
       | Var other -> bind_to_variable variable uses other t
       | Con _ | Arrow _ | Product _ | Fields _ -> bind_to_type variable uses t)
+  | Pending_record { level; fields; selection } ->
+      bind_pending cx depth variable ~level ~fields ~selection t
   | Generic -> Internal_error.unlocated "unifying a generic variable"
   | Link _ -> Internal_error.unlocated "unresolved link"
+
+(* A pending record type met [t]: an unbound variable takes it on; two
+   pending ones become one, the other, with the fields of both (the
+   occurs check lowers the other's level to this one's if it is deeper);
+   a record or tuple type
+   solves it, if it has every field named so far, checked before it is
+   solved so that a clash shows the pending type (two pending ones are
+   merged first).  The solution notes the selection, so a later clash on
+   it names that selector. *)
+and bind_pending cx depth variable ~level ~fields ~selection t =
+  match t with
+  | Var ({ state = Unbound _; _ } as other) ->
+      bind cx depth other (Var variable)
+  | Var { state = Pending_record _; _ } ->
+      occurs_adjust cx depth ~variable ~level t;
+      variable.state <- Link { target = t; fixed_by = None };
+      List.iter (require cx depth t) fields
+  | Var { state = Link _ | Generic; _ } ->
+      Internal_error.unlocated "binding to an unresolved or generic variable"
+  | Fields _ | Product _ ->
+      occurs_adjust cx depth ~variable ~level t;
+      List.iter (require cx depth t) fields;
+      variable.state <-
+        Link { target = t; fixed_by = Some (Selection selection) }
+  | Con _ | Arrow _ -> raise (Stopped Clash)
+
+(* [record_ty] must have [field]: its type is unified with the field's, or
+   a pending record type gains it. *)
+and require cx depth record_ty field =
+  visit cx depth;
+  match resolve record_ty with
+  | Var ({ state = Pending_record pending; _ } as variable) -> (
+      match field_named cx field.label pending.fields with
+      | Some own -> unify_at cx depth own.field_ty field.field_ty
+      | None ->
+          occurs_adjust cx depth ~variable ~level:pending.level field.field_ty;
+          variable.state <-
+            Pending_record
+              { pending with fields = insert_field cx field pending.fields })
+  | Var { state = Unbound _ | Link _ | Generic; _ } ->
+      Internal_error.unlocated "a field required of a variable"
+  | (Con _ | Arrow _ | Product _ | Fields _) as resolved -> (
+      match field_of cx resolved field.label with
+      | Some ty -> unify_at cx depth ty field.field_ty
+      | None -> raise (Stopped Clash))
 
 
 (* Where either side passed a link an [=] noted, a clash right here is on
    the type that [=] fixed. *)
-let rec unify_at cx depth expected found =
+and unify_at cx depth expected found =
   visit cx depth;
   let expected, expected_equality = resolve_noted expected in
   let found, found_equality = resolve_noted found in
   if expected != found then
     match either expected_equality found_equality with
     | None -> unify_resolved cx (depth + 1) expected found
-    | Some equality -> unify_noted cx (depth + 1) equality expected found
+    | Some fixer -> unify_noted cx (depth + 1) fixer expected found
 
-and unify_noted cx depth equality expected found =
+and note_solved fixer t =
+  match t with
+  | Var ({ state = Link { target; fixed_by = None }; _ } as variable) ->
+      variable.state <- Link { target; fixed_by = Some fixer }
+  | Var { state = Link { fixed_by = Some _; _ } | Unbound _; _ }
+  | Var { state = Pending_record _ | Generic; _ }
+  | Con _ | Arrow _ | Product _ | Fields _ ->
+      ()
+
+(* A variable on either side that this unification solved now stands for
+   the type the [fixer] fixed, so it keeps the note too. *)
+and unify_noted cx depth fixer expected found =
   match unify_resolved cx depth expected found with
-  | () -> ()
-  | exception Stopped Clash -> raise (Stopped (Fixed_clash equality))
-  | exception Stopped (Refused { use; ty; equality = None }) ->
-      raise (Stopped (Refused { use; ty; equality = Some equality }))
+  | () ->
+      note_solved fixer expected;
+      note_solved fixer found
+  | exception Stopped Clash -> raise (Stopped (Fixed_clash fixer))
+  | exception Stopped (Refused { use; ty; equality = None }) -> (
+      let equality =
+        match fixer with Use equality -> Some equality | Selection _ -> None
+      in
+      raise (Stopped (Refused { use; ty; equality })))
 
 and unify_resolved cx depth expected found =
   match (expected, found) with
@@ -698,8 +852,8 @@ let unify cx ~expected ~found =
   match unify_at cx 0 expected found with
   | () -> Within Unified
   | exception Stopped Clash -> Within (Mismatch { fixed_by = None })
-  | exception Stopped (Fixed_clash equality) ->
-      Within (Mismatch { fixed_by = Some equality })
+  | exception Stopped (Fixed_clash fixer) ->
+      Within (Mismatch { fixed_by = Some fixer })
   | exception Stopped Cycle -> Within Cyclic
   | exception Stopped (Refused { use; ty; equality }) ->
       Within (Not_admitted { use; ty; equality })
@@ -709,11 +863,17 @@ let unify cx ~expected ~found =
 
 (* Generalization *)
 
-(* Applies [on_variable] to each variable of [t], once per occurrence. *)
+(* Applies [on_variable] to each variable of [t], once per occurrence,
+   those in the fields of a pending record type after the variable that
+   holds them. *)
 let rec iter_variables cx depth on_variable t =
   visit cx depth;
   match resolve t with
-  | Var variable -> on_variable variable
+  | Var variable ->
+      on_variable variable;
+      List.iter
+        (fun field -> iter_variables cx (depth + 1) on_variable field.field_ty)
+        (pending_fields variable)
   | Con { args = parts; _ } | Product parts ->
       List.iter (iter_variables cx (depth + 1) on_variable) parts
   | Fields fields ->
@@ -724,12 +884,39 @@ let rec iter_variables cx depth on_variable t =
       iter_variables cx (depth + 1) on_variable domain;
       iter_variables cx (depth + 1) on_variable range
 
+(* Moves a variable of the inner level to the current one. *)
+let lower cx variable =
+  match variable.state with
+  | Unbound { level; uses } ->
+      if level > cx.level then
+        variable.state <- Unbound { level = cx.level; uses }
+  | Pending_record pending ->
+      if pending.level > cx.level then
+        variable.state <- Pending_record { pending with level = cx.level }
+  | Generic | Link _ -> ()
+
+(* A pending record type is never generalized, nor any variable in its
+   fields (design 4), so these join the current level first, before any
+   of them can be quantified where it also occurs outside the fields. *)
+let hold_pending cx types =
+  let hold variable =
+    match variable.state with
+    | Pending_record { fields; _ } ->
+        lower cx variable;
+        List.iter
+          (fun field -> iter_variables cx 1 (lower cx) field.field_ty)
+          fields
+    | Unbound _ | Generic | Link _ -> ()
+  in
+  List.iter (iter_variables cx 0 hold) types
+
 (* Each variable of the inner level becomes generic, except an overloaded
    one (design 4: never generalized), which joins the current level as a
    variable the value restriction keeps does: it escapes the binding, so
    no later generalization at this level may quantify it, nor a variable
    that a later solution of it holds. *)
 let generalize cx types =
+  hold_pending cx types;
   let generalized = ref [] in
   let quantify variable =
     match variable.state with
@@ -741,20 +928,13 @@ let generalize cx types =
     | Unbound { level; uses = _ :: _ as uses } ->
         if level > cx.level then
           variable.state <- Unbound { level = cx.level; uses }
-    | Generic | Link _ -> ()
+    | Pending_record _ | Generic | Link _ -> ()
   in
   List.iter (iter_variables cx 0 quantify) types;
   List.rev !generalized
 
 let keep_monomorphic cx types =
-  let lower variable =
-    match variable.state with
-    | Unbound { level; uses } ->
-        if level > cx.level then
-          variable.state <- Unbound { level = cx.level; uses }
-    | Generic | Link _ -> ()
-  in
-  List.iter (iter_variables cx 0 lower) types;
+  List.iter (iter_variables cx 0 (lower cx)) types;
   []
 
 let generalized generalization = generalization
@@ -832,40 +1012,10 @@ let apply cx definition args =
       let replacement_of = List.combine definition.quantified args in
       bounded (fun () -> copy cx 0 replacement_of definition.body)
 
-(* Field selection *)
-
-type selection = Field of t | No_field | Not_known
-
-(* The [n]th of [parts], from 1, a step per part passed. *)
-let rec nth_step cx parts n =
-  visit cx 0;
-  match parts with
-  | [] -> No_field
-  | part :: rest -> if n = 1 then Field part else nth_step cx rest (n - 1)
-
-let rec field_step cx fields label =
-  visit cx 0;
-  match fields with
-  | [] -> No_field
-  | field :: rest ->
-      if String.equal field.label label then Field field.field_ty
-      else field_step cx rest label
-
-let select cx record_ty label =
-  bounded (fun () ->
-      match resolve record_ty with
-      | Var _ -> Not_known
-      | Fields fields -> field_step cx fields label
-      | Product components -> (
-          match tuple_position label with
-          | Some position -> nth_step cx components position
-          | None -> No_field)
-      | Con _ | Arrow _ -> No_field)
-
 let undetermined cx t =
   let unbound variable =
     match variable.state with
-    | Unbound _ -> true
+    | Unbound _ | Pending_record _ -> true
     | Generic | Link _ -> false
   in
   bounded (fun () ->
@@ -876,7 +1026,7 @@ let undetermined cx t =
 
 (* Closing a top-level declaration *)
 
-type defaulting = Defaulted | No_default of use
+type settling = Settled | No_default of use | Record_unknown of selection
 
 let unit_type = Product []
 
@@ -895,24 +1045,25 @@ let default_variable variable uses =
   if not admitted then Internal_error.unlocated "a default its uses refuse";
   variable.state <- Link { target = default; fixed_by = None }
 
-(* [=] brings no default of its own. *)
+(* [=] brings no default of its own, nor does a selection. *)
 let settle_variable variable =
   match variable.state with
   | Unbound { uses = first :: _ as uses; _ } ->
       if List.for_all is_equality uses then No_default first
       else begin
         default_variable variable uses;
-        Defaulted
+        Settled
       end
-  | Unbound { uses = []; _ } | Link _ | Generic -> Defaulted
+  | Pending_record { selection; _ } -> Record_unknown selection
+  | Unbound { uses = []; _ } | Link _ | Generic -> Settled
 
-let default_overloads cx =
+let settle_pending cx =
   let rec settle = function
-    | [] -> Defaulted
+    | [] -> Settled
     | variable :: rest -> (
         match settle_variable variable with
-        | Defaulted -> settle rest
-        | No_default use -> No_default use)
+        | Settled -> settle rest
+        | (No_default _ | Record_unknown _) as refusal -> refusal)
   in
   settle (List.rev cx.made)
 
@@ -922,6 +1073,8 @@ let close_variable variable =
       variable.state <- Link { target = unit_type; fixed_by = None }
   | Unbound { uses = _ :: _; _ } ->
       Internal_error.unlocated "an overload open when its declaration closes"
+  | Pending_record _ ->
+      Internal_error.unlocated "a record type open when its declaration closes"
   | Link { target; fixed_by = Some _ } ->
       variable.state <- Link { target; fixed_by = None }
   | Link { fixed_by = None; _ } | Generic -> ()
@@ -972,7 +1125,8 @@ let print_variable printer variable =
     | Unbound { uses = _ :: _ as uses; _ } ->
         if List.for_all is_equality uses then name_of printer variable
         else tycon_name (Builtin (default_builtin uses))
-    | Unbound { uses = []; _ } | Link _ | Generic -> name_of printer variable
+    | Unbound { uses = []; _ } | Pending_record _ | Link _ | Generic ->
+        name_of printer variable
   in
   Buffer.add_string printer.buffer name
 
@@ -995,7 +1149,15 @@ let rec print printer depth precedence t =
   else print_view printer depth precedence (view t)
 
 and print_view printer depth precedence = function
-  | Variable variable -> print_variable printer variable
+  | Variable variable -> (
+      (* A pending record type reads as the fields known so far. *)
+      match variable.state with
+      | Pending_record { fields; _ } ->
+          Buffer.add_char printer.buffer '{';
+          print_fields printer depth ~first:true fields;
+          Buffer.add_string printer.buffer
+            (if List.is_empty fields then "...}" else ", ...}")
+      | Unbound _ | Link _ | Generic -> print_variable printer variable)
   | Constructed { tycon; args } -> print_constructed printer depth tycon args
   | Tuple [] -> Buffer.add_string printer.buffer "unit"
   | Tuple components ->

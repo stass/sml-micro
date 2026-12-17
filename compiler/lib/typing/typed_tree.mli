@@ -36,8 +36,10 @@ and pat_desc =
       (** [x :: xs] is [::] applied to the pair pattern [(x, xs)]. *)
   | Pat_tuple of pat list  (** none, or two or more *)
   | Pat_record of pat Ast.field list
-      (** every field of the record type, in source order; the node's type
-          is a tuple type where the labels are [1] to [n] *)
+      (** in source order: every field of the record type, or, for a
+          pattern with [...], some of them, and the others match any
+          value; the node's type is a record type, or a tuple type when
+          the type's labels are [1] to [n] *)
   | Pat_list of pat list
   | Pat_as of { var : Value_var.t; pat : pat }
 
@@ -56,7 +58,9 @@ and exp_desc =
           means where the operator stands *)
   | Tuple of exp list  (** none, or two or more *)
   | Select of { label : Ast.label; record : exp }
-      (** [#lab record], at the type of the field *)
+      (** [#lab record], at the type of the field; [record]'s type is a
+          record or tuple type with the field.  A selector not applied is
+          the [Fn] that selects from its parameter. *)
   | Record of exp Ast.field list
       (** in source order, the order of evaluation; the node's type is a
           tuple type where the labels are [1] to [n] *)

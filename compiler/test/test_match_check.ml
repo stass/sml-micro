@@ -27,6 +27,9 @@ let accepted_cases =
     "val (a, b) = (1, true)";
     "val {x = a, y = b} = {y = 2, x = 1}";
     "val _ = 1";
+    (* a record pattern with [...] leaves its other fields to any value *)
+    "fun f (r : {x : int, y : bool}) = case r of {y = true, ...} => 0 | {y = \
+     false, ...} => 1";
     (* a word literal pattern, on an integer type other than int *)
     "fun f (n : u32) = case n of 0w0 => 0 | _ => 1";
     "fun f l = case l of [] => 0 | x :: _ => x";
@@ -146,6 +149,8 @@ let refused_cases =
     ( option
       ^ "fun f x = case x of SOME _ => 0 | NONE => 1 | SOME (SOME _) => 2",
       "line 2, column 47: " ^ redundant_rule );
+    ( "fun f (r : {x : int, y : bool}) = case r of {y = true, ...} => 0",
+      "line 1, column 35: " ^ missing "{x = _, y = false}" );
     (* a datatype declared inside [let] *)
     ( "fun f x = let datatype t = A | B in case A of A => 0 end",
       "line 1, column 37: " ^ missing "B" );

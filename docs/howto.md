@@ -92,9 +92,13 @@ M0 in progress (repo + skeletons). Today:
   `admitted` = the one table demand -> families; unify refuses a type a
   use does not admit (`Not_admitted`) or two vars no type admits both
   (`No_common_type`); a var w/ an `=` use keeps that `=` on its link so a
-  later clash names it; every var made is logged per top-level dec:
-  `default_overloads` (word lit -> u32, `/` -> real, else int; only-`=`
-  -> `No_default`), `close_declaration` (rest -> unit); `Record` view =
+  later clash names it; selections: `pending_record` = var for a record
+  type known to have some fields (`#lab`, `{x, ...}`), unify requires
+  them of a record/tuple + merges two, never generalized (nor its field
+  vars), solving it notes the selector on the link (`fixer`); every var
+  made is logged per top-level dec: `settle_pending` (word lit -> u32,
+  `/` -> real, else int; only-`=` -> `No_default`; pending record ->
+  `Record_unknown`), `close_declaration` (rest -> unit); `Record` view =
   closed, label order, labels 1..n become
   `Tuple` (`record`); no abbreviation type: a scheme = a type name's
   definition, `apply` expands it), `Value_var` (binder identity + span),
@@ -102,7 +106,8 @@ M0 in progress (repo + skeletons). Today:
   = a declared datatype's, which `Types.constructors` carries),
   `Typed_tree` (type-only: every node `{desc; ty; span}`; infix =
   operator applied to pair; `Operation of Infix.operation`,
-  `Basis_function`; `Select` = `#lab e` (a selector is never a value); an
+  `Basis_function`; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of
+  `fn r => #lab r`); `Pat_record` of a `...` pattern lists some fields; an
   annotation leaves no node; decs keep `generalized` vars, the only vars
   left in the tree; `Datatype` keeps constructors + schemes for M3.4),
   `Env` (value + type name spaces; `Value_name`/`Type_name` bindings),
@@ -116,7 +121,9 @@ M0 in progress (repo + skeletons). Today:
   constructor names; `elaborate` = type expressions (abbreviation scope
   = names bound before, so no cycle); `infer_datatype` declares a group's
   datatypes before elaborating constructors; `datatype` in `let` as at
-  top level, no escape check (identity = stamp); selector typed only applied, on a type known there;
+  top level, no escape check (identity = stamp); a selection's record
+  type settles at declaration close (`infer_selection`,
+  `infer_selector`, `infer_pat_record`);
   `operation_type` + `literal_type` make overloaded vars; `infer_top_dec`
   closes a top-level dec: defaults, literal ranges (`check_literal`),
   visible bindings (`check_visible`, hidden `local` binders unchecked),
