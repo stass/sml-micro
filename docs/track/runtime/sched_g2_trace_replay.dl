@@ -1,0 +1,35 @@
+item(id: :sched_g2_trace_replay, title: "The app scheduler does not yet replay the exported traces of the G2 model", severity: :high) {
+  body(text: """
+    Plan M2.2b asks for the exported traces of the G2 model (spec/tla/README.md, "Exported
+    traces"), each step taken the same way by the C scheduler. M2.2b replays the explorations
+    of spec/sched and leaves this part, for three reasons found while building it:
+    (1) Only Sched_broken_slot_passed_over_16 (kind loop: one app, two busy processes, the
+    fault pcur_stuck) is within the app scheduler's job. The other five use what the engine
+    adds around it: Sched_owes_short_grant and Sched_witness_grants a source and its service
+    turns (Dispatch kind=svc, Release), Sched_witness_deadline, Sched_witness_alarm and
+    Sched_broken_overdraw_deadline scopes, the mandatory queue and the alarm (Expire,
+    RemoveMark, AlarmFire). They replay once M2.3 joins service work to the loop.
+    (2) The loop trace departs at its first GRANT return, before the fault it exposes:
+    sched_dispatch_before_fuel.
+    (3) A trace does not carry the configuration the test must set up (Q, MAXSTEP, POLL, the
+    mode, PERIOD, each slot's owner, each app's weight and cap). Recording them in TraceInit's
+    arg works with TLC 1.8.0 (a recursive NumStr beside PendStr, as `q=128 poll=32 maxstep=16
+    step=0 period=1 sources=0 owner=1,1 weight=1 cap=0` on the Init line), and run.sh's filter
+    matched against the config's file name, not the module's, lets a build produce one trace
+    row (6 s for this one) instead of every Sched row.
+    The replay drives smlm_sched_run with the trace's environment actions (Enter's grant,
+    Tick, the units each Step and pend= reveal) and checks the scheduler's steps against the
+    engine's actions in order: a ROUND then DISPATCH against RoundDispatch (own, w, credit,
+    the first hand-out's quantum), HAND_OUT against HandOut, each committed unit against
+    Step, END against the TurnEnd and YieldEnd variants (back; an observation at END exactly
+    where the variant is Obs, crossing a boundary when the ticks since the last observation
+    reach its phase), and each return against Return* (spent, need); Settle, NoSettle, Poll
+    and Pass have no step of their own and ASK no action. Any other action fails as
+    unsupported, never skipped. For the loop kind the scheduler must depart from the trace
+    and commit a unit of a worker the trace never steps, within a stated number of runs; a
+    seed that keeps the cursor still (the model's pcur_stuck) must fail it.
+    """).
+  needs(on: :sched_dispatch_before_fuel).
+  idea(name: :app_only_scenario, claim: "A scenario row of the G2 model with two apps, a cap, period boundaries, a host cutoff and a process that waits and wakes, all within the app scheduler's job, gives a trace the C scheduler must follow to its end, where the loop trace checks only a prefix and a departure; settled by writing the row and replaying it",
+    verdict: :untested, evidence: "").
+}

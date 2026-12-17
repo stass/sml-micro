@@ -2,7 +2,8 @@ item(id: :sched_replay_gaps, title: "The scheduler test leaves wakeups by a unit
   body(text: """
     From the review of M2.2a. test_sched (runtime/test/test_sched.c) checks the C scheduler
     against the states spec/sched reaches, with the ready masks and the ghosts l, q and ex
-    taken from the harness's own record of its events. Left for M2.2b:
+    taken from the harness's own record of its events, over every case that runs
+    processes, with the collector, ends from outside and the ENDED answer. Left open:
     (1) A unit that makes a process ready, smlm_sched_wake called from inside a worker call
     (the send path): the model wakes processes only between turns, so the test does the same.
     (2) The ghost b (the round grant less what the app's units spent and gave up) and u are not
@@ -10,18 +11,13 @@ item(id: :sched_replay_gaps, title: "The scheduler test leaves wakeups by a unit
     lacks; rounds are checked directly only by test_busy_app_cannot_starve.
     (3) Cutoffs at one credit (cut_at) are seen in the ordinary mode only when a random grant
     happens to run out there; the single-step mode reaches them at every poll.
-    (4) The explorations with processes (explore_procs, explore_procs_cap, explore_cut,
-    explore_share, explore_basic, explore_mirror) and the collector cases are not yet among
-    tools/gen/sched_vectors.rb's CASES.
-    (5) The harness never answers SMLM_SCHED_ENDED (a process that ends and keeps the turn for
-    its cleanup), so that path of apply_answer runs in no test; the plan row of M2.2a lists ends.
-    (6) test_busy_app_cannot_starve checks only that every slot of the busy app commits a unit;
+    (4) test_busy_app_cannot_starve checks only that every slot of the busy app commits a unit;
     design 11 bounds it: a worker that stays ready commits a unit within as many of its app's
     turns as the app has workers. Count turns per slot and check that bound.
-    (7) The seeded faults are #ifdef SMLM_SCHED_SEED_* in runtime/src/sched.c, defined only by
+    (5) The seeded faults are #ifdef SMLM_SCHED_SEED_* in runtime/src/sched.c, defined only by
     runtime/test/CMakeLists.txt; nothing stops the archive build from defining one. An #error
     unless a test-build macro is also defined would make that impossible to write.
-    (8) The harness's bad_hand_out is one flag for five conditions (no poll before it, over POLL,
+    (6) The harness's bad_hand_out is one flag for five conditions (no poll before it, over POLL,
     over the credit, over the grant left, single-step not the pending cost); a failure cannot say
     which. Record the first condition broken and print it.
     """).

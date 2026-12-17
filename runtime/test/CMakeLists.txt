@@ -186,9 +186,9 @@ add_library(smlm_vectors INTERFACE ${smlm_vectors_outputs})
 target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 
 # The scheduler vectors (smlm_sched_vectors.h): the configuration of each
-# worked example of spec/sched and every state its model reaches, which
-# tools/gen/sched_vectors.rb writes into a directory it owns.  Deriving the
-# states takes about 20 seconds, so only test_sched depends on it.
+# case of spec/sched that runs processes and every state its model reaches,
+# which tools/gen/sched_vectors.rb writes into a directory it owns.  Deriving
+# the states takes about a minute, so only test_sched depends on it.
 set(smlm_sched_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/sched)
 add_custom_command(
     OUTPUT ${smlm_sched_vectors_dir}/smlm_sched_vectors.h
@@ -243,7 +243,10 @@ foreach(seed_case IN ITEMS
     "charge_after|share_128_256|${smlm_sched_miss}"
     "no_period|period_144|${smlm_sched_miss}"
     "ignore_waiting|remainder_two_procs|${smlm_sched_miss}"
-    "no_poll|share_128_256|${smlm_sched_hand_out}")
+    "no_poll|share_128_256|${smlm_sched_hand_out}"
+    "ring_from_zero|explore_both|${smlm_sched_miss}"
+    "no_carry|explore_caps|${smlm_sched_miss}"
+    "ended_waits|explore_procs|${smlm_sched_miss}")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

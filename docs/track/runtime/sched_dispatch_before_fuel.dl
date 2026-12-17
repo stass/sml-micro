@@ -1,0 +1,29 @@
+item(id: :sched_dispatch_before_fuel, title: "The app scheduler dispatches a turn, and starts a round, before the grant can pay its first unit", severity: :medium) {
+  body(text: """
+    Found replaying the G2 model's trace Sched_broken_slot_passed_over_16 against
+    runtime/src/sched.c by hand. With no turn in flight, smlm_sched_next() returns
+    ROUND and DISPATCH whatever is left of the grant: the offer is lent and the worker fixed,
+    and only then is the cost asked and GRANT returned with the turn saved. The G2 model
+    prices the unit a dispatch would select first (Select, Pending in spec/tla/Sched.tla) and
+    returns GRANT with nothing dispatched and no round started; its trace has YieldEndObs,
+    ReturnGRANT spent=16 need=16, and the dispatch of credit 96 only in the next run. Design 11
+    agrees with the model: "A run that cannot pay its next unit returns GRANT with the exact
+    cost and the agenda as it was", and the rule's next unit is "the first unit of the worker
+    a dispatch selects". The C scheduler also polls after the dispatch, where the model polls
+    before it, so a stop at that poll returns with a turn lent and no unit run.
+    What differs to an observer: a period boundary between the two runs leaves the turn
+    charged to the earlier period (old) where the model lends it from the new allowance; a
+    process woken between the runs at or after the cursor and before the chosen worker does
+    not take the turn; a round's refill lands a run early. spec/sched does not catch it: it
+    lets the host cut a turn before its first unit, an abstraction wider than the engine, so
+    every state the C scheduler passes through is one of its states.
+    Fix: price the candidate's unit (ask the worker the dispatch would select, with no credit
+    lent) when what is left or single-step mode requires it, return GRANT before any round or
+    dispatch when it does not fit, and poll before the dispatch. Regression test: the replay
+    of the G2 trace (sched_g2_trace_replay), which departs at its first GRANT.
+    Severity: each difference is bounded and of a kind the design accepts for host cutoffs (a
+    turn per period crossing charged to the old period, at most Q; the worker fixed before a
+    wakeup; a refill one run early) and spec/sched's constraints hold; what it blocks is the
+    trace replay, whose item is high.
+    """).
+}

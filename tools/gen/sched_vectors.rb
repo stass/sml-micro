@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The scheduler vectors: for each worked example of spec/sched (CASES), its
-# configuration and every state its model reaches, as a C header of test
-# data for the runtime's scheduler test.
+# The scheduler vectors: for each case of spec/sched that runs processes
+# (every case file, and the cap sweep), its configuration and every state its model
+# reaches, as a C header of test data for the runtime's scheduler test.
 #
 #   ruby tools/gen/sched_vectors.rb DIR   smlm_sched_vectors.h
 #
@@ -32,14 +32,17 @@ module Gen
     SPEC = File.join(ROOT, "spec/sched/sched.dl")
     LIMITS = Strata::Limits.new(rows: 100_000, steps: 20_000_000)
 
-    # The worked examples, and two explorations with two active apps under
-    # caps and cutoffs, whose events the scheduler test can schedule: no
-    # collector and no ends from outside.
-    CASES = %w[
-      share_128_256 share_two_procs yield_112 cutoff_78 cutoff_88 period_144
-      period_overshoot_q review_cap17 books_in_flight remainder_two_procs
-      remainder_three_procs explore_both explore_caps_both
-    ].freeze
+    CASES_DIR = File.join(ROOT, "spec/sched/cases")
+
+    # The events the test's host schedules; a case that allows another, or
+    # runs in single-step mode only, is refused rather than replayed without
+    # it (the test runs every case in both modes).
+    EVENTS = %i[cutoff period kill].freeze
+
+    # The cap sweep, as spec/sched's test states it: cap_sweep with each cap
+    # from MAXSTEP to MAXSTEP + 16 on its app :a, one case each.
+    SWEEP = "cap_sweep"
+    SWEEP_SPAN = 16
 
     PHASES = { pick: 0, run: 1, host: 2 }.freeze
     COLUMNS = %i[dx ax mx kx lx qx dy ay my ky ly qy px cr ex].freeze
@@ -47,9 +50,28 @@ module Gen
     # The test keeps one word of ready bits and per-slot arrays this long.
     MAX_SLOTS = 3
 
-    def model(program, name)
-      db = program.database(files: [File.join(ROOT, "spec/sched/cases/#{name}.dl")])
-      db.check!(limits: LIMITS)
+    def database(program, name)
+      program.database(files: [File.join(CASES_DIR, "#{name}.dl")])
+    end
+
+    # Each case's name and its model, the sweep's caps last. A case with
+    # no process (halt_20_slots) has nothing to run.
+    def models(program)
+      names = Dir.glob("*.dl", base: CASES_DIR).map { File.basename(_1, ".dl") }
+      cases = (names.sort - [SWEEP]).map do |name|
+        [name, database(program, name).check!(limits: LIMITS)]
+      end
+      cases.select { |_, m| m.rows(:app).any? { _1.procs.positive? } } + sweep(program)
+    end
+
+    def sweep(program)
+      base = database(program, SWEEP)
+      base = base.without(base.fetch(:cap, app: :a))
+      maxstep = base.fetch(:maxstep).fuel
+      (maxstep..maxstep + SWEEP_SPAN).map do |cap|
+        ["#{SWEEP}_#{cap}",
+         base.with(text: "cap(app: :a, fuel: #{cap}).").check!(limits: LIMITS)]
+      end
     end
 
     # The configuration of one case, as a C initializer.
@@ -57,10 +79,11 @@ module Gen
       boot = m.rows(:boot).first.app
       apps = m.rows(:app).sort_by { _1.id == boot ? 0 : 1 }
       raise Error, "#{name}: not two apps" unless apps.size == 2
-      raise Error, "#{name}: collects or ends from outside" if
-        m.rows(:collecting).any? || m.rows(:allow).any? { _1.event == :kill }
 
       allow = m.rows(:allow).map(&:event)
+      raise Error, "#{name}: allows #{allow - EVENTS}" unless (allow - EVENTS).empty?
+      raise Error, "#{name}: states a mode" if m.rows(:stepping).any?
+
       cut_at = m.rows(:cut_at).first&.credit || 0
       app_text = apps.map { app_config(name, m, _1) }.join(",\n")
       [apps.map(&:id),
@@ -68,7 +91,8 @@ module Gen
        "\t\t.quantum = #{one(m, :quantum)}, .maxstep = #{one(m, :maxstep)}, " \
        ".poll = #{one(m, :poll)},\n" \
        "\t\t.cutoffs = #{allow.include?(:cutoff)}, .cut_at = #{cut_at}, " \
-       ".periods = #{allow.include?(:period)},\n" \
+       ".periods = #{allow.include?(:period)}, " \
+       ".kills = #{allow.include?(:kill)},\n" \
        "\t\t.apps = {\n#{app_text}\n\t\t},\n"]
     end
 
@@ -80,9 +104,12 @@ module Gen
       raise Error, "#{name}: more than #{MAX_SLOTS} processes" if app.procs > MAX_SLOTS
 
       cap = m.rows(:cap).find { _1.app == app.id }&.fuel || 0
+      collect = m.rows(:collecting).find { _1.app == app.id }
       flag = ->(rel) { m.rows(rel).any? { _1.app == app.id } }
       "\t\t\t{ .weight = #{app.weight}, .procs = #{app.procs}, .cap = #{cap},\n" \
         "\t\t\t  .costs = { #{costs.join(', ')} }, .cost_count = #{costs.size},\n" \
+        "\t\t\t  .collect_fuel = #{collect&.fuel || 0}, " \
+        ".collect_cost = #{collect&.cost || 0},\n" \
         "\t\t\t  .blocks = #{flag.(:blocks)}, .yields = #{flag.(:yields)}, " \
         ".wakes = #{flag.(:wakes)} }"
     end
@@ -102,8 +129,7 @@ module Gen
 
     def render
       program = Strata.program(files: [SPEC])
-      cases = CASES.map do |name|
-        m = model(program, name)
+      cases = models(program).map do |name, m|
         ids, text = config(name, m)
         [name, text, states(m, ids)]
       end
@@ -128,7 +154,7 @@ module Gen
       /*
        * Generated by tools/gen/sched_vectors.rb from spec/sched.  Do not edit.
        *
-       * The worked examples of spec/sched: each case's configuration and the
+       * Each case of spec/sched that runs processes: its configuration and the
        * states its model reaches, projected on the scheduler's own state and
        * sorted by every column in order.
        */
@@ -170,19 +196,26 @@ module Gen
       \tuint32_t\tpx, cr, ex;
       } smlm_sched_state_t;
 
-      /* An app of a case: cap 0 is none. */
+      /*
+       * An app of a case: cap 0 is none.  The first collect_fuel units it
+       * spends in each round are collector steps of collect_cost each.
+       */
       typedef struct {
       \tuint32_t\tweight, procs, cap;
       \tuint32_t\tcosts[SMLM_SCHED_CASE_COSTS];
       \tuint32_t\tcost_count;
+      \tuint32_t\tcollect_fuel, collect_cost;
       \tbool\t\tblocks, yields, wakes;
       } smlm_sched_case_app_t;
 
-      /* A case: cut_at 0 lets the host cut a turn at any credit. */
+      /*
+       * A case: cut_at 0 lets the host cut a turn at any credit; kills lets
+       * it end the worker of a saved turn, which changes its pending unit.
+       */
       typedef struct {
       \tconst char\t\t\t*name;
       \tuint32_t\t\t\t quantum, maxstep, poll;
-      \tbool\t\t\t\t cutoffs, periods;
+      \tbool\t\t\t\t cutoffs, periods, kills;
       \tuint32_t\t\t\t cut_at;
       \tsmlm_sched_case_app_t\t\t apps[2];
       \tconst smlm_sched_state_t\t*states;

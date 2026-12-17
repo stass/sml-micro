@@ -703,7 +703,8 @@ M0 in progress (repo + skeletons). Today:
   returned at END; only a call that spent fuel moves cursors; not yet
   driven by `smlm_run` (`engine_runs_scheduler`); seeded faults
   `SMLM_SCHED_SEED_*` (first_in_line, charge_after, no_period,
-  ignore_waiting, no_poll) compiled only into `test_sched_seed_*`, each passing
+  ignore_waiting, no_poll, ring_from_zero, no_carry, ended_waits) compiled
+  only into `test_sched_seed_*`, each passing
   only if `test_sched` reports its failure on its named example;
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
@@ -982,9 +983,12 @@ M0 in progress (repo + skeletons). Today:
   `smlm_start_vectors`: every process of admitted code w/o argument
   words, started or its first `class_rule`; argument words -> no
   vector: RT start takes none); `sched_vectors.rb DIR` ->
-  `smlm_sched_vectors.h` (examples of `spec/sched` listed in its CASES:
-  config + every `reach` state projected on scheduler state + ghosts
-  `l`, `q`, `ex`, sorted numerically; ~20 s; only `test_sched` links it;
+  `smlm_sched_vectors.h` (every `spec/sched` case w/ processes, listed in
+  its CASES, + `cap_sweep` per cap: config + every `reach` state
+  projected on scheduler state + ghosts `l`, `q`, `ex`, sorted
+  numerically; ~1 min; only `test_sched` links it; harness keeps ghost
+  `u` for collector steps, ends a saved turn's worker on `:kill` cases
+  (next unit answers ENDED); G2 trace replay not yet: `sched_g2_trace_replay`;
   `test_sched` runs each example under seeded event schedules, both
   modes; ready masks + ghosts come from the harness's own record of its
   events, so a scheduler ignoring an event misses; checks each hand-out

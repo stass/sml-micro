@@ -30,8 +30,12 @@
  * SMLM_SCHED_SEED_CHARGE_AFTER charges the books after each call instead
  * of lending the credit at dispatch, SMLM_SCHED_SEED_NO_PERIOD ignores a
  * later period, SMLM_SCHED_SEED_IGNORE_WAITING keeps a slot that waits
- * ready and in the turn, and SMLM_SCHED_SEED_NO_POLL hands out more than
- * POLL.
+ * ready and in the turn, SMLM_SCHED_SEED_NO_POLL hands out more than
+ * POLL, SMLM_SCHED_SEED_RING_FROM_ZERO breaks the tie between eligible
+ * apps by the app's index instead of the ring cursor,
+ * SMLM_SCHED_SEED_NO_CARRY drops the deficit a round adds to, and
+ * SMLM_SCHED_SEED_ENDED_WAITS takes a worker that ended for one that
+ * waits, so its slot loses the turn kept for its cleanup.
  */
 
 #include <stdbool.h>
@@ -219,7 +223,11 @@ smlm_sched_next(const smlm_sched_t *s, uint32_t left)
 	}
 	/* Rule 2: the first eligible app at or after the ring cursor. */
 	for (uint32_t i = 0; i < s->app_count; i++) {
+#ifdef SMLM_SCHED_SEED_RING_FROM_ZERO
+		uint32_t app = i;
+#else
 		uint32_t app = s->ring + i;
+#endif
 
 		if (app >= s->app_count)
 			app -= s->app_count;
@@ -279,7 +287,11 @@ apply_round(smlm_sched_t *s)
 
 		if (a->ready_count != 0 &&
 		    allowance_of(s, a) >= s->config.maxstep)
+#ifdef SMLM_SCHED_SEED_NO_CARRY
+			a->deficit = s->config.quantum * a->weight;
+#else
 			a->deficit += s->config.quantum * a->weight;
+#endif
 	}
 	s->round_first = s->round_first + 1 == s->app_count ? 0 :
 	    s->round_first + 1;
@@ -333,6 +345,9 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 	case SMLM_SCHED_YIELDED:
 		s->phase = SMLM_SCHED_OVER;
 		break;
+#ifdef SMLM_SCHED_SEED_ENDED_WAITS
+	case SMLM_SCHED_ENDED:
+#endif
 	case SMLM_SCHED_WAITING:
 #ifndef SMLM_SCHED_SEED_IGNORE_WAITING
 		a->ready[t->worker / 32] &= ~(1u << (t->worker % 32));
@@ -341,8 +356,10 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 			s->phase = SMLM_SCHED_OVER;
 #endif
 		break;
+#ifndef SMLM_SCHED_SEED_ENDED_WAITS
 	case SMLM_SCHED_ENDED:
 		break;
+#endif
 	}
 }
 

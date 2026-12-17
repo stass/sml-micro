@@ -28,8 +28,15 @@
  *
  * A synthetic process is a script drawn from the seed: each unit costs one
  * of its app's costs, drawn when the unit is first asked and held until it
- * commits; after a unit it may wait or yield where its app's example says
- * so; a process that waits is woken between runs where it says so.
+ * commits or its turn ends, except that the first units an app spends in
+ * each round are collector steps of one cost where its example collects;
+ * after a unit it may wait or yield where its app's example says so; a
+ * process that waits is woken between runs where it says so.  A unit may
+ * also end its process, whose slot keeps the turn for its cleanup: the
+ * worker answers SMLM_SCHED_ENDED, which spec/sched does not tell apart
+ * from a unit after which the slot stays ready.  Where the example lets the
+ * host end the worker of a saved turn (:kill), the host does so between
+ * runs, which changes only its pending unit, to any of the app's costs.
  */
 
 #include <inttypes.h>
@@ -46,7 +53,15 @@
 #include "unit.h"
 #include "units.h"
 
+/*
+ * The sanitizers find nothing more in the later seeds of a schedule, and
+ * slow every one; the plain build runs them all.
+ */
+#ifdef SMLM_SANITIZED
+#define SEEDS		4
+#else
 #define SEEDS		32
+#endif
 #define RUNS_MAX	400
 #define UNITS_MAX	3000
 
@@ -61,6 +76,16 @@ typedef struct {
 	uint32_t	pending[SMLM_SCHED_CASE_SLOTS];	/* a unit's cost; 0 unasked */
 	uint32_t	units[SMLM_SCHED_CASE_SLOTS];
 	uint64_t	spent;
+	/*
+	 * What its units spent since the last round: the model's ghost u,
+	 * which decides whether a unit is a collector step.  The model sets u
+	 * to 0 for an app a round refills and to -1 for one in no round (not
+	 * refilled, or since it gave up its deficit); an app in no round has a
+	 * deficit of 0 and runs no unit before a round refills it.  So for every
+	 * unit that runs, u is what the app spent since the last round, and
+	 * every round starts it again for every app.
+	 */
+	uint32_t	round_spent;
 } harness_app_t;
 
 /* A run of one example under one seed and mode. */
@@ -222,6 +247,32 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 		h->turn_period = h->observed;
 		h->ex = 0;
 	}
+	if (step.kind == SMLM_SCHED_ROUND)
+		for (uint32_t i = 0; i < 2; i++)
+			h->seen[i].round_spent = 0;
+	/*
+	 * The model asks a new cost for each turn (nc is kept only across a
+	 * host cutoff), and a cost held into the next round would skip the
+	 * collector steps it starts with.
+	 */
+	if (step.kind == SMLM_SCHED_END)
+		memset(h->seen[s->turn.app].pending, 0,
+		    sizeof(h->seen[s->turn.app].pending));
+}
+
+/*
+ * The cost of an app's next unit: a collector step while its units have
+ * spent less than the collector's share of this round, else one of its
+ * costs.
+ */
+static uint32_t
+draw_cost(harness_t *h, uint32_t app)
+{
+	const smlm_sched_case_app_t *a = &h->example->apps[app];
+
+	if (h->seen[app].round_spent < a->collect_fuel)
+		return (a->collect_cost);
+	return (a->costs[draw(h, a->cost_count)]);
 }
 
 /*
@@ -262,7 +313,7 @@ call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
 	}
 	for (;;) {
 		if (*pending == 0)
-			*pending = a->costs[draw(h, a->cost_count)];
+			*pending = draw_cost(h, app);
 		if (*pending > left)
 			return ((smlm_sched_answer_t){
 			    .kind = SMLM_SCHED_OUT_OF_FUEL,
@@ -272,11 +323,17 @@ call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
 		spent += *pending;
 		h->left -= *pending;
 		seen->spent += *pending;
+		seen->round_spent += *pending;
 		seen->units[slot]++;
 		seen->last = slot;
 		charge_ghosts(h, app, *pending);
 		h->units++;
 		*pending = 0;
+		/* The unit ended the process; its cleanup keeps the slot. */
+		if (draw(h, 8) == 0)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_ENDED,
+			    .spent = smlm_fuel(spent) });
 		if (a->blocks && draw(h, 3) == 0) {
 			seen->ready &= ~(1u << slot);
 			return ((smlm_sched_answer_t){
@@ -373,6 +430,21 @@ setup(harness_t *h, const smlm_sched_case_t *c, bool single_step,
 }
 
 /*
+ * The host ends the worker of the saved turn (the model's :kill): its slot
+ * keeps the turn, and its pending unit becomes its cleanup's, of any cost
+ * of the app.  Nothing else changes.
+ */
+static void
+end_worker(harness_t *h)
+{
+	const smlm_sched_turn_t *t = &h->sched.turn;
+	const smlm_sched_case_app_t *a = &h->example->apps[t->app];
+	harness_app_t *seen = &h->seen[t->app];
+
+	seen->pending[t->worker] = a->costs[draw(h, a->cost_count)];
+}
+
+/*
  * Runs until the units or runs run out.  A grant runs out at any step
  * boundary; where the model has no state for that cutoff (the example
  * allows none, or cuts only at one credit) the run is resumed at once with
@@ -403,6 +475,9 @@ play(harness_t *h)
 			return;
 		if (c->periods && draw(h, 3) == 0)
 			h->period++;
+		if (c->kills && h->sched.phase == SMLM_SCHED_RUNNING &&
+		    draw(h, 3) == 0)
+			end_worker(h);
 		for (uint32_t i = 0; i < 2; i++)
 			for (uint32_t slot = 0; slot < c->apps[i].procs; slot++)
 				if (c->apps[i].wakes && draw(h, 2) == 0) {
@@ -415,7 +490,7 @@ play(harness_t *h)
 static bool
 deterministic(const smlm_sched_case_t *c)
 {
-	if (c->cutoffs || c->periods)
+	if (c->cutoffs || c->periods || c->kills)
 		return (false);
 	for (uint32_t i = 0; i < 2; i++)
 		if (c->apps[i].cost_count > 1 || c->apps[i].blocks ||
