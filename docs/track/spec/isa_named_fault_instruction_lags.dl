@@ -5,5 +5,7 @@ item(id: :isa_named_fault_instruction_lags, title: "spec/isa lacks the instructi
     fault of section 4, so that Basis code faults with `Bounds` (`List.nth`, `take`, `drop`
     by `Primitive.boundsFault`). spec/isa needs its row: opcode, operand range, price, and the
     verifier rule refusing an operand that names no language fault, with its forbidden sample.
+    Its consumer is in place: lowering turns `Primitive.boundsFault ()` into the core IR's
+    `Fault Bounds` (Core_ir.Fault), which emission (M4.6) turns into this instruction.
     """).
 }

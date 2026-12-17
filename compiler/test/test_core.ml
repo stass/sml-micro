@@ -645,6 +645,38 @@ let refusals =
              4;
          ])
       (Operation_type, 4, "the operation is not defined at bool");
+    refused "a conversion from a boolean"
+      (with_twice_bindings
+         [
+           d_binding;
+           bind [ big ]
+             (Convert
+                {
+                  from = Bool;
+                  into = Integer U32;
+                  operand = Constant (Bool true);
+                })
+             4;
+         ])
+      (Operation_type, 4, "no conversion from bool to u32");
+    (* A shift's count is a word whatever type it shifts. *)
+    refused "a shift by a count of another type"
+      (with_twice_bindings
+         [
+           d_binding;
+           bind [ big ]
+             (Integer_operation
+                {
+                  operation = Shift_left;
+                  at = U16;
+                  left = integer U16 1;
+                  right = integer U16 1;
+                })
+             4;
+         ])
+      ( Operand_type,
+        4,
+        "the operands: a leaf of type u16 where u32 is expected" );
     refused "a call with an argument missing"
       (with_circle_call (Call { callee = twice_name; arguments = [] }))
       (Exact_leaves, 9, "the arguments: 0 leaves where its place takes 1");

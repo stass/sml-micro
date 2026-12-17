@@ -120,6 +120,8 @@
   core
   eval
   lower
+  scalar
+  basis_testing
   program_testing
   alcotest
   qcheck-core

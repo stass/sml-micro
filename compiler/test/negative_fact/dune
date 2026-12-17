@@ -1,0 +1,26 @@
+; Negative compile test of lowering's fact about each primitive (design 8,
+; "Primitives"; docs/style.md, "Negative compile tests"): missing_fact.sh
+; compiles Primitive_lowering against the closed set of primitives with
+; one member more, with the build's own ocamlc and the compiler's flags,
+; and requires that it does not compile.
+
+(rule
+ (alias runtest)
+ (deps
+  missing_fact.sh
+  (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi)
+  (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
+  (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
+  (glob_files ../../lib/core/.core.objs/byte/*.cmi))
+ (action
+  (run
+   sh
+   missing_fact.sh
+   %{ocamlc}
+   %{dep:../../lib/typing/primitive.mli}
+   %{dep:../../lib/lower/primitive_lowering.mli}
+   %{dep:../../lib/lower/primitive_lowering.ml}
+   ../../lib/syntax/.syntax.objs/byte
+   ../../lib/typing/.typing.objs/byte
+   ../../lib/scalar/.scalar.objs/byte
+   ../../lib/core/.core.objs/byte)))

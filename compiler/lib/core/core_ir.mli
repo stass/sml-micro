@@ -34,6 +34,26 @@ type constant =
 
 type operand = Var of Core_name.var | Constant of constant
 
+(** The integer operations of the Basis (design 4, "Numbers"): [quot]
+    truncates toward zero and faults [DivideByZero], and [Overflow] for
+    the signed minimum by [~1]; [rem] is the remainder that goes with it;
+    the bitwise operations act on the two's-complement pattern; a shift
+    takes a [word] count and is total, a count at or past the width
+    giving 0, or the sign fill for [Shift_right_arithmetic]. *)
+type integer_operation =
+  | Quotient
+  | Remainder
+  | And
+  | Or
+  | Xor
+  | Shift_left
+  | Shift_right_logical
+  | Shift_right_arithmetic
+
+(** A language fault (design 4) that a [Fault] names; the others come
+    from the operations that raise them. *)
+type fault = Bounds
+
 type computation =
   | Operation of {
       operation : Infix.operation;
@@ -46,6 +66,27 @@ type computation =
           arithmetic and [bool] for a comparison.  Equality is at a
           scalar or at a datatype instance whose constructors carry no
           payload (a nullary enumeration). *)
+  | Integer_operation of {
+      operation : integer_operation;
+      at : Types.integer;
+      left : operand;
+      right : operand;
+    }
+      (** an integer operation of the Basis at [at]: [left] is of type
+          [at], and so is [right] but for a shift, whose count is a
+          [word]; it defines one leaf of type [at] *)
+  | Convert of {
+      from : Core_type.leaf;
+      into : Core_type.leaf;
+      operand : operand;
+    }
+      (** the same number at the type [into], from an operand of type
+          [from]: between two different integer types, faulting
+          [Overflow] when [into] does not hold it, or between [char] and
+          [u8]; it defines one leaf of type [into] *)
+  | Fault of fault
+      (** ends the process with the language fault; it never gives the
+          leaves it defines, which may be of any type *)
   | Call of { callee : Core_name.func; arguments : operand list }
       (** a direct call: the arguments are the callee's parameter leaves,
           and it defines the callee's result leaves *)

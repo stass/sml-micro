@@ -1,0 +1,14 @@
+item(id: :option_conversion_range_test, title: "An option conversion lowers to up to two comparisons, a match and a fit the test already made", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :one_range_test, claim: "Instruction selection or an SSA pass that turns the bound comparisons of an option conversion into section 9's one range test, and removes the fit under SOME as a dominated range check, saves at least two instructions on each such conversion; a bench/ count of instructions for `Int.toU8 x` before and after settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 8, "Lowering": a conversion that returns an `option` lowers to a comparison for each
+    bound of the target type the source type can pass, a match on them, and SOME of a
+    conversion whose fit cannot fail (compiler/lib/lower/lower.ml, lower_convert_option).
+    `Int.toU8 x` is two comparisons, a two-subject match and a conversion that fits by
+    construction. Section 9 has a range test that does both comparisons at once, and step 4
+    removes dominated range checks; whether either applies here is unmeasured. Found while
+    lowering the primitives.
+    """).
+}

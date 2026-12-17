@@ -406,7 +406,7 @@ and binding env (binding : Core_ir.binding) : Core_ir.binding =
   | Decide { joins; tree } ->
       let joins = List.map (join env) joins in
       { binding with computation = Decide { joins; tree } }
-  | Operation _ | Call _ | Construct _ -> binding
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ -> binding
 
 and join env (join : Core_ir.join) : Core_ir.join =
   { join with join_body = block env join.join_body }

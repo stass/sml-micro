@@ -1,0 +1,23 @@
+item(id: :primitive_lowering_cleanups, title: "Primitive lowering: one source for integer bounds, the primitive's own types checked, and smaller readability fixes", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the code review of primitive lowering (L2, L3, L4, L7, L8).
+    (1) Integer bounds are derived three times: Integer_arithmetic's `width` (private),
+    Lower.integer_bounds through `literal`, and test_lower.ml's `integer_bound`. Export one
+    `Integer_arithmetic.bounds` and use it in all three; the header of integer_arithmetic.ml
+    names only the evaluator as caller, and Lower now calls `literal` and `complement`.
+    (2) Primitive_lowering.form drops the primitive's own types (`at`, `from`) and Lower reads
+    the type from the use's leaves; typing makes them agree (Initial.primitive_scheme), but a
+    disagreement would pass unseen. Either carry them in the form and stop with an internal
+    error on a mismatch, or state that the node's type is the authority.
+    (3) Readability in compiler/lib/lower/lower.ml: `Absolute` builds its match inline where
+    `Negate` has a helper; in lower_convert_option, `converted` builds the SOME too (name it
+    so), `test` returns a list used as an option, and the NONE rule is a long inline record.
+    (4) The counting test over generated programs (test_lower.ml `constructions`) never meets
+    an option conversion's SOME, since generated programs do not use the Basis; count it when
+    they can.
+    (5) A primitive applied to more arguments than one (`Primitive.boundsFault () x` in Basis
+    code) stops lowering with an internal error, not a refusal: Mono's walk_head does not
+    spread the inner application's function type. Only Basis code can write it.
+    """).
+}

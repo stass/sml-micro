@@ -90,6 +90,19 @@ let operation_name (operation : Infix.operation) =
 let jump_text cx join arguments =
   Printf.sprintf "jump %d %s" join (operands_text cx arguments)
 
+let integer_operation_name (operation : Core_ir.integer_operation) =
+  match operation with
+  | Quotient -> "quot"
+  | Remainder -> "rem"
+  | And -> "andb"
+  | Or -> "orb"
+  | Xor -> "xorb"
+  | Shift_left -> "shl"
+  | Shift_right_logical -> "shr"
+  | Shift_right_arithmetic -> "ashr"
+
+let fault_name (fault : Core_ir.fault) = match fault with Bounds -> "Bounds"
+
 let rec pattern_text cx (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> "_"
@@ -128,6 +141,17 @@ and binding cx depth (binding : Core_ir.binding) =
       line cx depth
         (Printf.sprintf "%s%s@%s %s %s" start (operation_name operation)
            (Core_type.text at) (operand_text cx left) (operand_text cx right))
+  | Integer_operation { operation; at; left; right } ->
+      line cx depth
+        (Printf.sprintf "%s%s@%s %s %s" start
+           (integer_operation_name operation)
+           (Types.integer_name at) (operand_text cx left)
+           (operand_text cx right))
+  | Convert { from; into; operand } ->
+      line cx depth
+        (Printf.sprintf "%sconvert@%s>%s %s" start (Core_type.text from)
+           (Core_type.text into) (operand_text cx operand))
+  | Fault fault -> line cx depth (start ^ "fault " ^ fault_name fault)
   | Call { callee; arguments } ->
       line cx depth
         (Printf.sprintf "%scall %s %s" start (Core_name.func_text callee)

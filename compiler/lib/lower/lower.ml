@@ -30,7 +30,6 @@ type reason =
       captured : (string * int) list;
     }
   | Hidden_value
-  | Primitive_not_compiled of Primitive.t
   | Constant_too_large
 
 type error = { reason : reason; span : Span.t }
@@ -92,8 +91,6 @@ let describe_error error =
             uses counted)
   | Hidden_value ->
       "a value of the hidden part of a top-level local is not compiled yet"
-  | Primitive_not_compiled primitive ->
-      Printf.sprintf "`%s` is not compiled yet" (Primitive.spelling primitive)
   | Constant_too_large ->
       Printf.sprintf
         "this top-level value unfolds into more than %d constants where it \
@@ -650,6 +647,40 @@ and lower_pats cx env pats =
       (found @ patterns, env))
     ([], env) pats
 
+(* Integers *)
+
+let integer_constant integer value : Core_ir.operand =
+  Constant (Integer { integer; value })
+
+let integer_at span (leaf : Core_type.leaf) =
+  match leaf with
+  | Integer integer -> integer
+  | Bool | Char | Datatype _ ->
+      Internal_error.at span "an integer primitive at another type"
+
+(* The least and the greatest value of [integer]. *)
+let integer_bounds integer =
+  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
+  let exact ~negative magnitude =
+    match Integer_arithmetic.literal integer ~negative magnitude with
+    | Some value -> value
+    | None -> Internal_error.unlocated "an integer type's own bound"
+  in
+  (exact ~negative:true negative_limit, exact ~negative:false positive_limit)
+
+(* The value of [integer] whose every bit is set: -1, or the greatest. *)
+let every_bit integer = Integer_arithmetic.complement integer Exact.zero
+
+(* [~x] at an integer type: [0 - x], which faults where negation does. *)
+let negation integer x : Core_ir.computation =
+  Operation
+    {
+      operation = Arithmetic Subtract;
+      at = Integer integer;
+      left = integer_constant integer Exact.zero;
+      right = x;
+    }
+
 (* Expressions *)
 
 let bool_rules ~on_true ~on_false : Core_ir.rule list =
@@ -832,26 +863,141 @@ and lower_apply ~name cx builder (exp : Typed_tree.exp) =
       _ ) ->
       Internal_error.at head.span "a function value Mono refused"
 
-(* Lowering's fact about each primitive (design 8, "Primitives"): an
-   operator's operation is one operation of the core IR; every other
-   primitive is not compiled yet. *)
+(* A primitive applied: its operand, then the computations
+   Primitive_lowering states for it, at the leaf types of the operand and
+   of [result]. *)
 and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
     (primitive : Primitive.t) (arg : Typed_tree.exp) =
-  match primitive with
-  | Overloaded (Operator operation) -> (
-      let found = lower_exp cx builder arg in
-      match (leaves cx arg.span arg.ty, found) with
-      (* Equality on unit: every value is equal, after the operands ran. *)
-      | [], [] -> [ Constant (Bool (operation = Equality Equal_to)) ]
-      | [ at; _ ], [ left; right ] ->
-          define cx builder name exp.span result
-            (Operation { operation; at; left; right })
-      | _ -> Internal_error.at exp.span "an operation not on a pair of leaves")
-  | Overloaded (Negate | Absolute)
-  | Named
-      ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
-      | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault ) ->
-      refuse (Primitive_not_compiled primitive) exp.span
+  let found = lower_exp cx builder arg in
+  let compute builder computation =
+    define cx builder name exp.span result computation
+  in
+  match
+    (Primitive_lowering.form primitive, leaves cx arg.span arg.ty, found)
+  with
+  (* Equality on unit: every value is equal, after the operands ran. *)
+  | Operation operation, [], [] ->
+      [ Constant (Bool (operation = Equality Equal_to)) ]
+  | Operation operation, [ at; _ ], [ left; right ] ->
+      compute builder (Operation { operation; at; left; right })
+  | Integer_operation operation, [ at; _ ], [ left; right ] ->
+      let at = integer_at exp.span at in
+      compute builder (Integer_operation { operation; at; left; right })
+  | Negate, [ at ], [ x ] ->
+      compute builder (negation (integer_at exp.span at) x)
+  | Absolute, [ at ], [ x ] ->
+      let at = integer_at exp.span at in
+      let negative =
+        define cx builder "negative" exp.span [ Bool ]
+          (Operation
+             {
+               operation = Ordering Less_than;
+               at = Integer at;
+               left = x;
+               right = integer_constant at Exact.zero;
+             })
+      in
+      compute builder
+        (Match
+           {
+             subjects = negative;
+             rules =
+               bool_rules
+                 ~on_true:(fun builder -> compute builder (negation at x))
+                 ~on_false:(fun _ -> [ x ]);
+           })
+  | Complement, [ at ], [ x ] ->
+      let at = integer_at exp.span at in
+      compute builder
+        (Integer_operation
+           {
+             operation = Xor;
+             at;
+             left = x;
+             right = integer_constant at (every_bit at);
+           })
+  | Convert, [ from ], [ operand ] -> (
+      match result with
+      | [ into ] -> compute builder (Convert { from; into; operand })
+      | [] | _ :: _ :: _ ->
+          Internal_error.at exp.span "a conversion to other than one leaf")
+  | Convert_option into, [ from ], [ x ] ->
+      lower_convert_option ~name cx builder exp result
+        ~from:(integer_at exp.span from) ~into x
+  | Fault fault, _, _ -> compute builder (Fault fault)
+  | ( ( Operation _ | Integer_operation _ | Negate | Absolute | Complement
+      | Convert | Convert_option _ ),
+      _,
+      _ ) ->
+      Internal_error.at exp.span "a primitive's operand of another shape"
+
+(* [x] at the option of [into] (design 4's conversion naming rule): the
+   bounds of [into] that a value of [from] can pass, tested, then [SOME]
+   of the conversion, which cannot fault, when every test passes, and
+   [NONE] when one does not. *)
+and lower_convert_option ~name cx builder (exp : Typed_tree.exp) result ~from
+    ~into x =
+  let some = constructor_at cx exp.span exp.ty Constructor.some in
+  let none = constructor_at cx exp.span exp.ty Constructor.none in
+  let converted builder =
+    let value =
+      define cx builder "converted" exp.span [ Integer into ]
+        (Convert { from = Integer from; into = Integer into; operand = x })
+    in
+    define cx builder name exp.span result
+      (Construct { constructor = some; payload = value })
+  in
+  let test ordering bound =
+    define cx builder "fits" exp.span [ Bool ]
+      (Operation
+         {
+           operation = Ordering ordering;
+           at = Integer from;
+           left = x;
+           right = integer_constant from bound;
+         })
+  in
+  let lowest, highest = integer_bounds into in
+  let from_lowest, from_highest = integer_bounds from in
+  (* The lower bound's test first: the order of the bindings is the
+     order of the tests. *)
+  let low =
+    if Exact.compare from_lowest lowest < 0 then test Greater_or_equal lowest
+    else []
+  in
+  let high =
+    if Exact.compare from_highest highest > 0 then test Less_or_equal highest
+    else []
+  in
+  let tests = low @ high in
+  match tests with
+  | [] -> converted builder
+  | _ :: _ ->
+      define cx builder name exp.span result
+        (Match
+           {
+             subjects = tests;
+             rules =
+               [
+                 {
+                   patterns =
+                     List.map (fun _ -> Core_ir.Pat_constant (Bool true)) tests;
+                   body = block converted;
+                 };
+                 {
+                   patterns = List.map (fun _ -> Core_ir.Pat_wildcard) tests;
+                   body =
+                     {
+                       bindings = [];
+                       result =
+                         [
+                           Constant
+                             (Constructed { constructor = none; payload = [] });
+                         ];
+                     };
+                 };
+               ];
+           })
 
 (* A direct call of a known function: its own arguments, then the
    variables of enclosing functions it uses (design 5). *)

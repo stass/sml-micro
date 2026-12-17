@@ -271,6 +271,33 @@ let check_total cx span ~subject cases default =
       fail Total_switch span
         "the switch has no default and its cases do not name every value"
 
+(* [conversion_defined span ~from ~into]: design 4 converts between two
+   different integer types, and between [char] and [u8]. *)
+let conversion_defined span ~(from : Core_type.leaf) ~(into : Core_type.leaf) =
+  let defined =
+    match (from, into) with
+    | Integer _, Integer _ -> not (Core_type.equal from into)
+    | Char, Integer U8 | Integer U8, Char -> true
+    | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
+    | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
+    | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
+    | Integer _, (Bool | Datatype _)
+    | (Bool | Datatype _), Integer _ ->
+        false
+  in
+  if not defined then
+    fail Operation_type span
+      (Printf.sprintf "no conversion from %s to %s" (Core_type.text from)
+         (Core_type.text into))
+
+(* The type of a shift's count, a [word], and of the other operand of
+   every other integer operation, the type the operation is at. *)
+let right_operand_type (operation : Core_ir.integer_operation) at :
+    Core_type.leaf =
+  match operation with
+  | Shift_left | Shift_right_logical | Shift_right_arithmetic -> Integer U32
+  | Quotient | Remainder | And | Or | Xor -> Integer at
+
 (* The walk.  [result_types] is the types of the leaves a computation or a
    block must give. *)
 
@@ -293,6 +320,17 @@ and check_computation cx scope span ~result_types
       check_operands cx scope span ~what:"the operands" [ at; at ]
         [ left; right ];
       check_gives span ~result_types [ operation_result cx span operation at ]
+  | Integer_operation { operation; at; left; right } ->
+      check_operands cx scope span ~what:"the operands"
+        [ Integer at; right_operand_type operation at ]
+        [ left; right ];
+      check_gives span ~result_types [ Integer at ]
+  | Convert { from; into; operand } ->
+      conversion_defined span ~from ~into;
+      check_operands cx scope span ~what:"the operand" [ from ] [ operand ];
+      check_gives span ~result_types [ into ]
+  (* It never gives its leaves, so they may be of any declared type. *)
+  | Fault Bounds -> List.iter (check_leaf cx span) result_types
   | Call { callee = func; arguments } ->
       let declaration = callee cx span func in
       let parameters = List.map Core_name.var_type declaration.parameters in

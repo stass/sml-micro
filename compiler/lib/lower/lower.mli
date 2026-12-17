@@ -8,7 +8,8 @@
     It asks Mono only [leaves] and [callee], so it makes no instance and
     meets no type over design 5's bounds.  It builds nothing the program
     did not write: the only [Construct] is a constructor the source
-    applies, or a cell of a list expression it writes.  A top-level value
+    applies, a cell of a list expression it writes, or the [SOME] of a
+    conversion that returns an [option] (design 8, "Lowering").  A top-level value
     enters as the constants of the value the evaluator computed for it.
 
     Its result is not validated: Core_check is the only way to a validated
@@ -42,10 +43,6 @@ type reason =
       (** a use of a value declared in the hidden part of a top-level
           [local], which the evaluator does not list (tracker
           [eval_hidden_local_values]) *)
-  | Primitive_not_compiled of Primitive.t
-      (** an application of a primitive lowering has no instructions
-          for yet (design 8, "Primitives"; tracker
-          [primitive_lowering]) *)
   | Constant_too_large
       (** a use of a top-level value whose constants, its shared parts
           unfolded, number more than [max_constant_nodes] (tracker

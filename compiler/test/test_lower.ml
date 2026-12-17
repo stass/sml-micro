@@ -6,7 +6,8 @@
    no value the program did not write; and, over the programs of the
    generator of M3.8, that every one lowers to a program Core_check
    accepts, the same each time, with exactly the constructions its source
-   writes. *)
+   writes; and the primitives, through the Basis's names of them, each
+   lowered to the computations design 8, "Lowering", gives it. *)
 
 let parse_exn text =
   match Parse.program text with
@@ -15,9 +16,13 @@ let parse_exn text =
 
 (* A program as the elaboration stage leaves it: typed and match-checked,
    here without the Basis, so a listing shows the program's own code. *)
-let checked_exn text =
+let checked_exn ?(basis = false) text =
+  let program = parse_exn text in
   let closed =
-    match Infer.program ~basis:[] (parse_exn text) with
+    match
+      if basis then Basis_fixture.closed program
+      else Infer.program ~basis:[] program
+    with
     | Ok closed -> closed
     | Error error -> Alcotest.fail (Type_error.describe error)
   in
@@ -29,15 +34,20 @@ let checked_exn text =
    of [text] keep their numbers. *)
 let with_main call text = text ^ "fun main () = " ^ call ^ "\n"
 
+(* The evaluator's values, written back into the typed tree. *)
+let written_back (closed : Infer.closed) =
+  let outcome = Eval.program closed.typed in
+  (outcome, Write_back.program outcome.bindings closed.typed)
+
 (* The evaluator's values, the instances reached from the entry [main]
    and the lowered program of a closed program, or the first refusal. *)
 let lower (closed : Infer.closed) =
-  let outcome = Eval.program closed.typed in
+  let outcome, typed = written_back closed in
   let names = Core_name.supply () in
   match Mono.entry closed { qualifiers = []; name = "main" } with
   | Error error -> Error (Mono.describe_entry_error error)
   | Ok entry -> (
-      match Mono.program names closed.typed [ entry ] with
+      match Mono.program names typed [ entry ] with
       | Error error -> Error ("monomorphization: " ^ Mono.describe_error error)
       | Ok mono -> (
           match Lower.program names mono outcome.bindings with
@@ -54,16 +64,16 @@ let checked_listing program =
            (Core_check.invariant_name failure.invariant)
            failure.what (Core_print.program program))
 
-let listing ~call text =
-  match lower (checked_exn (with_main call text)) with
+let listing ?basis ~call text =
+  match lower (checked_exn ?basis (with_main call text)) with
   | Error message -> Alcotest.fail message
   | Ok (_, program) -> (
       match checked_listing program with
       | Ok listing -> listing
       | Error message -> Alcotest.fail message)
 
-let check_listing ~call text expected =
-  let actual = listing ~call text in
+let check_listing ?basis ~call text expected =
+  let actual = listing ?basis ~call text in
   (match Sys.getenv_opt "LISTINGS" with
   | Some path ->
       let out = open_out_gen [ Open_append; Open_creat ] 0o644 path in
@@ -74,14 +84,14 @@ let check_listing ~call text expected =
 
 let refusal ~call text =
   let closed = checked_exn (with_main call text) in
-  let outcome = Eval.program closed.typed in
+  let outcome, typed = written_back closed in
   let names = Core_name.supply () in
   let entry =
     match Mono.entry closed { qualifiers = []; name = "main" } with
     | Ok entry -> entry
     | Error error -> Alcotest.fail (Mono.describe_entry_error error)
   in
-  match Mono.program names closed.typed [ entry ] with
+  match Mono.program names typed [ entry ] with
   | Error error -> Alcotest.fail (Mono.describe_error error)
   | Ok mono -> (
       match Lower.program names mono outcome.bindings with
@@ -399,12 +409,6 @@ let hidden_value () =
     ~line:1 ~column:42
     "a value of the hidden part of a top-level local is not compiled yet"
 
-(* Lowering states its fact about each primitive: those it has no
-   instructions for yet are refused, by name. *)
-let primitive_not_compiled () =
-  check_refusal ~call:"f 1" "fun f (x : int) = ~ x\n" ~line:1 ~column:19
-    "`~` is not compiled yet"
-
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)
 let shared_chain n =
@@ -508,6 +512,336 @@ let polymorphic_values () =
       "  in (t.10, t.13, t.15)";
     ]
 
+(* Primitives: each through a name the program or the Basis gives it,
+   lowered to the computations design 8, "Lowering", states, at i8, u16,
+   i32 and u64 among the integer types. *)
+
+let negate_and_absolute () =
+  check_listing ~call:"f (1, 0w2, 3, 0w4)"
+    "fun f (a : i8, b : u16, c : int, d : u64) = (~a, ~b, abs c, ~d)\n"
+    [
+      "fun main.0 () : (i8, u16, int, u64) =";
+      "  let t.2 : i8, t.3 : u16, t.4 : int, t.5 : u64 = call f.1 (1:i8, \
+       2:u16, 3:int, 4:u64)";
+      "  in (t.2, t.3, t.4, t.5)";
+      "fun f.1 (a.6 : i8, b.7 : u16, c.8 : int, d.9 : u64) : (i8, u16, int, \
+       u64) =";
+      "  let t.10 : i8 = sub@i8 0:i8 a.6";
+      "  let t.11 : u16 = sub@u16 0:u16 b.7";
+      "  let negative.12 : bool = lt@int c.8 0:int";
+      "  let t.14 : int = match (negative.12)";
+      "    | true =>";
+      "      let t.13 : int = sub@int 0:int c.8";
+      "      in (t.13)";
+      "    | false =>";
+      "      in (c.8)";
+      "  let t.15 : u64 = sub@u64 0:u64 d.9";
+      "  in (t.10, t.11, t.14, t.15)";
+    ]
+
+let integer_operations () =
+  check_listing ~basis:true ~call:"f (1, 2, 0w3, 0w4)"
+    "fun f (a : i8, b : int, c : u16, d : u64) =\n\
+    \  (I8.quot (a, a), Int.rem (b, b), U16.andb (c, c), U16.orb (c, c),\n\
+    \   U16.xorb (c, c), U16.notb c, U64.notb d, U64.shiftLeft (d, 0w1),\n\
+    \   U64.shiftRight (d, 0w1), U64.shiftRightArithmetic (d, 0w1))\n"
+    [
+      "fun main.0 () : (i8, int, u16, u16, u16, u16, u64, u64, u64, u64) =";
+      "  let t.2 : i8, t.3 : int, t.4 : u16, t.5 : u16, t.6 : u16, t.7 : u16, \
+       t.8 : u64, t.9 : u64, t.10 : u64, t.11 : u64 = call f.1 (1:i8, \
+       2:int, 3:u16, 4:u64)";
+      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8, t.9, t.10, t.11)";
+      "fun f.1 (a.12 : i8, b.13 : int, c.14 : u16, d.15 : u64) : (i8, int, \
+       u16, u16, u16, u16, u64, u64, u64, u64) =";
+      "  let t.16 : i8 = quot@i8 a.12 a.12";
+      "  let t.17 : int = rem@int b.13 b.13";
+      "  let t.18 : u16 = andb@u16 c.14 c.14";
+      "  let t.19 : u16 = orb@u16 c.14 c.14";
+      "  let t.20 : u16 = xorb@u16 c.14 c.14";
+      "  let t.21 : u16 = xorb@u16 c.14 65535:u16";
+      "  let t.22 : u64 = xorb@u64 d.15 18446744073709551615:u64";
+      "  let t.23 : u64 = shl@u64 d.15 1:u32";
+      "  let t.24 : u64 = shr@u64 d.15 1:u32";
+      "  let t.25 : u64 = ashr@u64 d.15 1:u32";
+      "  in (t.16, t.17, t.18, t.19, t.20, t.21, t.22, t.23, t.24, t.25)";
+    ]
+
+let conversions () =
+  check_listing ~basis:true ~call:"f (0w1, 2, 3, #\"c\")"
+    "fun f (a : u8, b : int, c : i8, e : char) =\n\
+    \  (U8.toInt a, U16.fromInt b, Int.toU8 b, U8.toI8 a, I8.toI32 c,\n\
+    \   I8.toU64 c, Char.toU8 e, Char.fromU8 a)\n"
+    [
+      "datatype option.0 =";
+      "  | NONE";
+      "  | SOME of u8";
+      "datatype option.1 =";
+      "  | NONE";
+      "  | SOME of i8";
+      "datatype option.2 =";
+      "  | NONE";
+      "  | SOME of int";
+      "datatype option.3 =";
+      "  | NONE";
+      "  | SOME of u64";
+      "fun main.0 () : (int, u16, option.0, option.1, option.2, option.3, u8, \
+       char) =";
+      "  let t.2 : int, t.3 : u16, t.4 : option.0, t.5 : option.1, t.6 : \
+       option.2, t.7 : option.3, t.8 : u8, t.9 : char = call f.1 (1:u8, \
+       2:int, 3:i8, #\"c\")";
+      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8, t.9)";
+      "fun f.1 (a.10 : u8, b.11 : int, c.12 : i8, e.13 : char) : (int, u16, \
+       option.0, option.1, option.2, option.3, u8, char) =";
+      "  let t.14 : int = convert@u8>int a.10";
+      "  let t.15 : u16 = convert@int>u16 b.11";
+      "  let fits.16 : bool = ge@int b.11 0:int";
+      "  let fits.17 : bool = le@int b.11 255:int";
+      "  let t.20 : option.0 = match (fits.16, fits.17)";
+      "    | true, true =>";
+      "      let converted.18 : u8 = convert@int>u8 b.11";
+      "      let t.19 : option.0 = SOME (converted.18)";
+      "      in (t.19)";
+      "    | _, _ =>";
+      "      in (NONE)";
+      "  let fits.21 : bool = le@u8 a.10 127:u8";
+      "  let t.24 : option.1 = match (fits.21)";
+      "    | true =>";
+      "      let converted.22 : i8 = convert@u8>i8 a.10";
+      "      let t.23 : option.1 = SOME (converted.22)";
+      "      in (t.23)";
+      "    | _ =>";
+      "      in (NONE)";
+      "  let converted.25 : int = convert@i8>int c.12";
+      "  let t.26 : option.2 = SOME (converted.25)";
+      "  let fits.27 : bool = ge@i8 c.12 0:i8";
+      "  let t.30 : option.3 = match (fits.27)";
+      "    | true =>";
+      "      let converted.28 : u64 = convert@i8>u64 c.12";
+      "      let t.29 : option.3 = SOME (converted.28)";
+      "      in (t.29)";
+      "    | _ =>";
+      "      in (NONE)";
+      "  let t.31 : u8 = convert@char>u8 e.13";
+      "  let t.32 : char = convert@u8>char a.10";
+      "  in (t.14, t.15, t.20, t.24, t.26, t.30, t.31, t.32)";
+    ]
+
+(* The core function whose source name is [name], at any instance. *)
+let core_function (program : Core_ir.program) name =
+  match
+    List.find_opt
+      (fun (func : Core_ir.func) ->
+        String.starts_with ~prefix:(name ^ ".")
+          (Core_name.func_text func.name))
+      program.functions
+  with
+  | Some func -> func
+  | None -> Alcotest.failf "no function %s" name
+
+let lowered_exn ?basis ~call text =
+  match lower (checked_exn ?basis (with_main call text)) with
+  | Error message -> Alcotest.fail message
+  | Ok (_, program) -> (
+      match checked_listing program with
+      | Ok _ -> program
+      | Error message -> Alcotest.fail message)
+
+(* The computations of a block and of the blocks of its matches. *)
+let rec computations (block : Core_ir.block) =
+  List.concat_map
+    (fun (binding : Core_ir.binding) ->
+      match binding.computation with
+      | Match { rules; _ } ->
+          binding.computation
+          :: List.concat_map
+               (fun (rule : Core_ir.rule) -> computations rule.body)
+               rules
+      | Decide { joins; _ } ->
+          binding.computation
+          :: List.concat_map
+               (fun (join : Core_ir.join) -> computations join.join_body)
+               joins
+      | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _
+      | Construct _ ->
+          [ binding.computation ])
+    block.bindings
+
+let count predicate block =
+  List.length (List.filter predicate (computations block))
+
+let is_call : Core_ir.computation -> bool = function
+  | Call _ -> true
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
+  | Match _ | Decide _ ->
+      false
+
+let is_convert : Core_ir.computation -> bool = function
+  | Convert _ -> true
+  | Operation _ | Integer_operation _ | Fault _ | Call _ | Construct _
+  | Match _ | Decide _ ->
+      false
+
+let is_fault : Core_ir.computation -> bool = function
+  | Fault Bounds -> true
+  | Operation _ | Integer_operation _ | Convert _ | Call _ | Construct _
+  | Match _ | Decide _ ->
+      false
+
+(* Design 8, "Primitives": [U8.toInt x] is the primitive applied, one
+   conversion and no call, through the Basis's name or the program's own
+   binding of it.  Fails when a primitive binding is compiled as a
+   function value or a call. *)
+let primitive_binding_no_call () =
+  List.iter
+    (fun text ->
+      let program = lowered_exn ~basis:true ~call:"f 0w7" text in
+      let f = core_function program "f" in
+      Alcotest.(check int) "calls" 0 (count is_call f.body);
+      Alcotest.(check int) "conversions" 1 (count is_convert f.body);
+      Alcotest.(check int) "computations" 1 (List.length (computations f.body));
+      Alcotest.(check int) "functions" 2 (List.length program.functions))
+    [
+      "fun f (x : u8) = U8.toInt x\n";
+      "val toInt = U8.toInt\nfun f (x : u8) = toInt x\n";
+    ]
+
+(* [List.nth] faults with [Bounds] where its source applies
+   [Primitive.boundsFault]: twice. *)
+let bounds_fault () =
+  let program =
+    lowered_exn ~basis:true ~call:"f [1]"
+      "fun f (l : int list) = List.nth (l, 0)\n"
+  in
+  Alcotest.(check int)
+    "faults" 2
+    (List.fold_left
+       (fun sum (func : Core_ir.func) -> sum + count is_fault func.body)
+       0 program.functions)
+
+(* The integer types, each with the structure holding its conversions and
+   the name of the conversion into it. *)
+let integer_structures : (Types.integer * string * string) list =
+  [
+    (I8, "I8", "toI8");
+    (I16, "I16", "toI16");
+    (I32, "Int", "toI32");
+    (I64, "I64", "toI64");
+    (U8, "U8", "toU8");
+    (U16, "U16", "toU16");
+    (U32, "U32", "toU32");
+    (U64, "U64", "toU64");
+  ]
+
+let integer_bound integer ~negative =
+  let { Types.negative_limit; positive_limit } = Types.integer_range integer in
+  match
+    Integer_arithmetic.literal integer ~negative
+      (if negative then negative_limit else positive_limit)
+  with
+  | Some value -> value
+  | None -> Alcotest.fail "a type's own bound"
+
+let holds (operation : Infix.operation) order =
+  match operation with
+  | Ordering Less_than -> order < 0
+  | Ordering Greater_than -> order > 0
+  | Ordering Less_or_equal -> order <= 0
+  | Ordering Greater_or_equal -> order >= 0
+  | Equality Equal_to -> order = 0
+  | Equality Not_equal_to -> order <> 0
+  | Arithmetic _ -> Alcotest.fail "an arithmetic test"
+
+let is_some (computation : Core_ir.computation) =
+  match computation with
+  | Construct { constructor; _ } -> constructor.index = Constructor.some.index
+  | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Match _
+  | Decide _ ->
+      false
+
+(* Whether the lowered option conversion [func] of [x] gives [SOME]: its
+   tests run on [x], and its match takes the first rule, the one that
+   builds [SOME], when every test holds.  Any other shape fails. *)
+let gives_some (func : Core_ir.func) x =
+  let bound (operand : Core_ir.operand) =
+    match operand with
+    | Constant (Integer { value; _ }) -> value
+    | Constant (Bool _ | Char _ | Constructed _) | Var _ ->
+        Alcotest.fail "a bound of another shape"
+  in
+  let test (binding : Core_ir.binding) =
+    match binding.computation with
+    | Operation { operation; right; _ } ->
+        holds operation (Exact.compare x (bound right))
+    | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _
+    | Match _ | Decide _ ->
+        Alcotest.fail "a test of another shape"
+  in
+  let shape () = Alcotest.fail "an option conversion of another shape" in
+  match List.rev func.body.bindings with
+  | [] -> shape ()
+  | last :: before -> (
+      match (last.computation, before) with
+      (* No test: every value of the operand's type fits. *)
+      | Construct _, [ converted ] ->
+          (is_convert converted.computation && is_some last.computation)
+          || shape ()
+      | Match { rules = [ first; second ]; _ }, tests ->
+          let all_true =
+            List.for_all
+              (fun pattern -> pattern = Core_ir.Pat_constant (Bool true))
+              first.patterns
+          in
+          let otherwise =
+            List.for_all
+              (fun pattern -> pattern = Core_ir.Pat_wildcard)
+              second.patterns
+          in
+          if not (all_true && otherwise && List.exists is_some
+                    (computations first.body))
+          then shape ();
+          List.for_all test tests
+      | ( ( Construct _ | Match _ | Operation _ | Integer_operation _
+          | Convert _ | Fault _ | Call _ | Decide _ ),
+          _ ) ->
+          shape ())
+
+(* Every option conversion between two integer types, at the bounds of
+   both types, one past each bound of the target and at 0, against the
+   evaluator's rule (Integer_arithmetic.fits): fails when a bound test is
+   missing, off by one or turned the wrong way. *)
+let option_conversions () =
+  let one = Exact.of_int 1 in
+  List.iter
+    (fun (from, structure, _) ->
+      List.iter
+        (fun (into, _, conversion) ->
+          if from <> into then
+            let f =
+              core_function
+                (lowered_exn ~basis:true ~call:"f 0"
+                   (Printf.sprintf "fun f (x : %s) = %s.%s x\n"
+                      (Types.integer_name from) structure conversion))
+                "f"
+            in
+            let around bound =
+              [ Exact.subtract bound one; bound; Exact.add bound one ]
+            in
+            List.iter
+              (fun x ->
+                if Integer_arithmetic.fits from x then
+                  Alcotest.(check bool)
+                    (Printf.sprintf "%s.%s of %s" structure conversion
+                       (Exact.to_string x))
+                    (Integer_arithmetic.fits into x)
+                    (gives_some f x))
+              (Exact.zero
+              :: around (integer_bound from ~negative:true)
+              @ around (integer_bound from ~negative:false)
+              @ around (integer_bound into ~negative:true)
+              @ around (integer_bound into ~negative:false)))
+        integer_structures)
+    integer_structures
+
 (* Counting *)
 
 let constructions (program : Core_ir.program) =
@@ -526,7 +860,7 @@ let constructions (program : Core_ir.program) =
         List.fold_left
           (fun sum (join : Core_ir.join) -> sum + in_block join.join_body)
           0 joins
-    | Operation _ | Call _ -> 0
+    | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ -> 0
   in
   List.fold_left
     (fun sum (func : Core_ir.func) -> sum + in_block func.body)
@@ -700,6 +1034,16 @@ let () =
           Alcotest.test_case "instances" `Quick instances;
           Alcotest.test_case "polymorphic values" `Quick polymorphic_values;
         ] );
+      ( "primitives",
+        [
+          Alcotest.test_case "negate and absolute" `Quick negate_and_absolute;
+          Alcotest.test_case "integer operations" `Quick integer_operations;
+          Alcotest.test_case "conversions" `Quick conversions;
+          Alcotest.test_case "primitive binding, no call" `Quick
+            primitive_binding_no_call;
+          Alcotest.test_case "bounds fault" `Quick bounds_fault;
+          Alcotest.test_case "option conversions" `Quick option_conversions;
+        ] );
       ( "refusals",
         [
           Alcotest.test_case "captured words" `Quick capture_words;
@@ -707,8 +1051,6 @@ let () =
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
-          Alcotest.test_case "primitive not compiled" `Quick
-            primitive_not_compiled;
         ] );
       ( "counting",
         [

@@ -1,5 +1,6 @@
 item(id: :primitive_lowering, title: "Lowering of the named primitives, `~` and `abs`", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "Done: Write_back writes each use of a top-level binder computed as a primitive back as the primitive; Primitive_lowering.form states each primitive's core computations (Integer_operation, Convert, Fault added to the core IR; `~`, `abs`, `notb`, option conversions put together, design 8 \"Lowering\"); tests in compiler/test/test_lower.ml (primitives group: listings at i8, u16, i32, u64; the counting test of `U8.toInt x`; every option conversion against the evaluator's rule) and the negative compile test compiler/test/negative_fact. Instructions for each computation are M4.6's; results against the evaluator wait on lowering_differential_check.").
   body(text: """
     Lower.lower_primitive compiles an operator's operation and refuses every other primitive
     with "not compiled yet" (Primitive_not_compiled): `~`, `abs`, `quot`, `rem`, the bit

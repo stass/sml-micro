@@ -289,7 +289,8 @@ let every_value ~ty ~literal ~call () =
           (fun (binding : Core_ir.binding) ->
             match binding.computation with
             | Decide { tree; _ } -> Some tree
-            | Match _ | Operation _ | Call _ | Construct _ -> None)
+            | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ ->
+                None)
           func.body.bindings)
       program.functions
   in
@@ -602,9 +603,9 @@ let compare_programs (source : Core_ir.program) (compiled : Core_ir.program) =
     | Match { subjects; rules }, Decide { joins; tree } ->
         decision subjects rules joins tree
     | _, Match _ -> report "a match is left"
-    | Match _, (Operation _ | Call _ | Construct _) ->
+    | Match _, (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _) ->
         report "a match became another computation"
-    | (Operation _ | Call _ | Construct _ | Decide _), _ -> ()
+    | (Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ | Decide _), _ -> ()
   and decision subjects rules joins tree =
     if List.compare_lengths rules joins <> 0 then report "a rule lost or copied"
     else (
@@ -644,7 +645,7 @@ let rec count_decisions (block : Core_ir.block) =
           List.fold_left
             (fun sum (join : Core_ir.join) -> sum + count_decisions join.join_body)
             (sum + 1) joins
-      | Match _ | Operation _ | Call _ | Construct _ -> sum)
+      | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ -> sum)
     0 block.bindings
 
 let compiles_and_selects choice generated =
@@ -700,7 +701,8 @@ let map_first_decision change (program : Core_ir.program) =
         changed := true;
         let joins, tree = change joins tree in
         { binding with computation = Decide { joins; tree } }
-    | Decide _ | Match _ | Operation _ | Call _ | Construct _ -> binding
+    | Decide _ | Match _ | Operation _ | Integer_operation _ | Convert _ | Fault _ | Call _ | Construct _ ->
+        binding
   in
   let func (func : Core_ir.func) =
     {

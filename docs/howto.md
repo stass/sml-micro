@@ -137,9 +137,11 @@ M0 in progress (repo + skeletons). Today:
   `name` (`quotI32`, `i32ToU8Option`, `boundsFault`); each stage states
   its fact by a total match: type `Initial.primitive_scheme` / `Infer`,
   value + build-time flag `Eval` (`named_result`, `at_build_time`),
-  instructions `Lower.lower_primitive` (else `Primitive_not_compiled`);
-  new primitive -> add a constructor, the build names every stage that
-  must state it), `Equality`
+  core computations `Primitive_lowering.form` (lower lib; `Lower`
+  builds them; instructions = back end's, M4.6); new primitive -> add a
+  constructor, the build names every stage that must state it;
+  `test/negative_fact/missing_fact.sh` compiles `Primitive_lowering`
+  against `primitive.mli` w/ one member more, must fail), `Equality`
   (names why `=` refuses a type; Types decides), `Type_error` (problems +
   text; never source text), `Infer` (entry `program ~basis` -> `closed`
   = typed tree + env the program leaves (required;
@@ -242,7 +244,10 @@ M0 in progress (repo + skeletons). Today:
   scalars + `Constructed` (a datatype value, e.g. a top-level value),
   `Char` = `Source_text.character`; operands,
   bindings `{defined; computation; span}`, computations `Operation`
-  (`Infix.operation` at a scalar leaf) / `Call` (direct) / `Construct` /
+  (`Infix.operation` at a scalar leaf) / `Integer_operation` (quot, rem,
+  andb/orb/xorb, shifts by a u32 count) / `Convert` (integer <-> integer
+  faulting Overflow, char <-> u8) / `Fault Bounds` (defines any leaves,
+  never gives them) / `Call` (direct) / `Construct` /
   `Match` (leaf patterns, rules in order; `if`/`andalso` = match on bool)
   / `Decide` (after match compilation: `joins` = rule bodies w/ the
   pattern vars as parameters, `tree` = `Switch` on one leaf (value or
@@ -302,6 +307,12 @@ M0 in progress (repo + skeletons). Today:
   nothing). Trap: a typed tree's annotation can't name a type variable
   yet, so polymorphic test programs rely on inference; an entry whose
   result type mentions a variable is polymorphic (use `#2 (f x)` etc.).
+  `Write_back` (same lib) = design 8 "Top-level values" write-back:
+  `Write_back.program eval_bindings typed` -> tree where every use of a
+  top-level binder whose value is a primitive (`val toInt =
+  Primitive.u8ToI32`, the app's own aliases too) is `Operation p`; feed
+  that tree to `Mono.program` (else Mono refuses the alias as a function
+  value). Other values stay `Var` (constants: stopgap below).
   `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program names
   mono eval_bindings` (same `names` supply Mono got) -> unchecked
   `Core_ir.program`; caller runs `Core_check` (failure = compiler bug).
@@ -326,7 +337,11 @@ M0 in progress (repo + skeletons). Today:
   construct, refusals at/past bound, counting: Construct count =
   constructions written, a polymorphic val's times its instances,
   generator property 2000 programs from their `main`: lowers + checks +
-  same twice + counting). Regenerating goldens: `LISTINGS=FILE` makes
+  same twice + counting; primitives through Basis names: `checked_exn
+  ~basis:true` elaborates after the Basis (`Basis_fixture.closed`), only
+  reached Basis code is listed; `option_conversions` runs every integer
+  pair's option conversion at the bounds against
+  `Integer_arithmetic.fits`). Regenerating goldens: `LISTINGS=FILE` makes
   `check_listing` append each actual listing to FILE; review, then paste.
   Trap: Alcotest writes `_build/_tests` into the cwd: run test exes from
   the log dir, not the tree.

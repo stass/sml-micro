@@ -1,7 +1,9 @@
 ; Monomorphization and lowering (design 8, "Monomorphization",
 ; "Lowering"), design 8 step 3: the instances of a typed program (Mono),
 ; which lowering asks for, and the core program lowered from them
-; (Lower), with the evaluator's values of top-level binders as constants.
+; (Lower), with the evaluator's values of top-level binders as constants,
+; after the primitives among them are written back into the typed tree
+; (Write_back); lowering's fact about each primitive (Primitive_lowering).
 ; Pure: no I/O.
 
 (library

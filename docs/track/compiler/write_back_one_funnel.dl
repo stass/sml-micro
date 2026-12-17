@@ -1,0 +1,16 @@
+item(id: :write_back_one_funnel, title: "The write-back, Mono and Lower take the evaluator's answer and the tree as separate arguments a caller must pair", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Found by the code review of primitive lowering (M1). The pipeline is Eval.program, then
+    Write_back.program bindings typed, then Mono.program on the tree it returns, then
+    Lower.program with the same bindings. Nothing binds the three together: a caller that skips
+    Write_back gets every call through a Basis primitive name refused as "a function value is
+    not compiled yet" (safe, misleading); a caller that pairs bindings from another elaboration
+    with the tree could write a primitive over a binder of the same Value_var id (silent
+    miscompilation; no caller does today, only tests call these). Mono.program's documentation
+    does not say it needs the written-back tree. Fix by one funnel before the first driver
+    (M4.6's `smlmc build`): Write_back.program returns an abstract value holding the tree and
+    the bindings, Mono.program accepts only that and Lower reads the bindings from Mono.t; or
+    Mono.program takes the Eval outcome and writes back itself.
+    """).
+}
