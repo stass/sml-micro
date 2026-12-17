@@ -1,0 +1,16 @@
+item(id: :mono_types_spread_twice, title: "Every type of a function instance's body is counted and spread twice", severity: :low) {
+  body(text: """
+    Design 8, "Monomorphization", settles every instance before lowering starts: the walk of
+    each function instance counts and spreads the type of each expression and pattern in its
+    body (compiler/lib/lower/mono.ml, `walk_instance`), and lowering asks `Mono.leaves` for
+    the same types again, which counts and spreads them once more through lookups that make
+    nothing. The least is one spread per node. The cost is a constant factor on a step bounded
+    by design 5's type bounds, and it buys refusing the bounds and the cap before any code is
+    lowered. The type of an expression is walked again at each enclosing expression, so a
+    type nested d expressions deep is walked d times (each walk at most 4,096 nodes). The
+    counting test of compiler/test/test_mono.ml counts instances only; no test counts walks
+    or spreads yet, which a counter in Mono's state would allow. It matters only if compile
+    time of large apps is dominated by it.
+    """).
+  idea(name: :spread_once_per_node, claim: "Monomorphization takes under a tenth of the time of lowering on the largest program of the generator of M3.8 and on the first app of bench/; a profile of smlmc on them settles it", verdict: :untested, evidence: "").
+}

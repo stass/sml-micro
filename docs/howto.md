@@ -213,6 +213,27 @@ M0 in progress (repo + skeletons). Today:
   printed exactly; each invariant broken once). Function values,
   captures, objects, floats, regions, marks, the `option` marker +
   M4.4's switches each join w/ their feature + checker rule.
+  `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
+  "Monomorphization": `Mono.program names typed` settles every instance
+  before lowering (registry pass over all decs -> work list: pending
+  datatype instances (payloads spread) before next function instance
+  (clauses walked, every exp/pat type spread)). Roots = funs of
+  top-level groups quantifying nothing, decl order. Key = binder +
+  enclosing instance number + leaf sequence per group var (same leaves =
+  one instance; var a use's type doesn't fix = unit). One funnel `spread`
+  = `counted` (cut walk: 256 leaves per type + per datatype argument;
+  4,096 nodes, a type var = one node per leaf) then spread; mode `Make` (collect, refuses via `refuse`)
+  vs `Find` (lowering's `leaves`/`callee`: lookup only, miss = typing's
+  `Internal_error`). Cap `max_instances` 4,096 datatype + function
+  together, refusal = path root -> instance. Datatypes listed in
+  dependency order (DFS, explicit stack). Function position of `Apply`
+  never spread (call/constructor/operation); any other function-typed
+  node refused `Unsupported Function_type`; `Basis_function` head refused.
+  Roots incl. the Basis once fed: tracker `mono_roots`. `Mono.describe` = listing
+  for tests. Tests: `test/test_mono.ml` (exact listings, bounds at and
+  past, cap via nested datatype, lookups make nothing). Trap: a typed
+  tree's annotation can't name a type variable yet, so polymorphic test
+  programs rely on inference.
   Well-typed programs: `test/program_gen.ml` (lib `program_testing`,
   M3.8) = type-directed QCheck generator of first-order integer programs
   (all widths, bool, tuples, enums + non-recursive datatypes, `if`,

@@ -35,5 +35,8 @@ type leaf = Integer of Types.integer | Bool | Char | Datatype of datatype
 
 val equal : leaf -> leaf -> bool
 
+(** A total order on leaf types that agrees with [equal]. *)
+val compare : leaf -> leaf -> int
+
 (** The leaf type in listings: [u8], [bool], [char], a datatype's text. *)
 val text : leaf -> string

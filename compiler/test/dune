@@ -76,3 +76,8 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+(test
+ (name test_mono)
+ (modules test_mono)
+ (libraries syntax typing core lower alcotest))

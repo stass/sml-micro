@@ -55,7 +55,7 @@ One flag set, applied by root `env` stanza in every profile w/o
   expected type resolve.
 * Generated modules: owned by their generator
   ([generated code](style.md#generated-code)); never hand-edited.
-* **Pure libs** (`syntax`, `typing`, `eval`, `core`, `ssa`, `emit`): no
+* **Pure libs** (`syntax`, `typing`, `eval`, `core`, `lower`, `ssa`, `emit`): no
   I/O; read no clock, environment, random source. `unix`, `Sys`, channels,
   file access only in a host lib + `bin/`. Enforcement by curated prelude
   = tracker idea `ocaml_pure_prelude`.

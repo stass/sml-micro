@@ -32,6 +32,31 @@ let equal a b =
   | Datatype x, Datatype y -> same_datatype x y
   | (Integer _ | Bool | Char | Datatype _), _ -> false
 
+let integer_rank : Types.integer -> int = function
+  | I8 -> 0
+  | I16 -> 1
+  | I32 -> 2
+  | I64 -> 3
+  | U8 -> 4
+  | U16 -> 5
+  | U32 -> 6
+  | U64 -> 7
+
+(* Every pair of constructors listed, so a new leaf type cannot fall
+   into another's case. *)
+let compare a b =
+  match (a, b) with
+  | Integer x, Integer y -> Int.compare (integer_rank x) (integer_rank y)
+  | Integer _, (Bool | Char | Datatype _) -> -1
+  | Bool, Integer _ -> 1
+  | Bool, Bool -> 0
+  | Bool, (Char | Datatype _) -> -1
+  | Char, (Integer _ | Bool) -> 1
+  | Char, Char -> 0
+  | Char, Datatype _ -> -1
+  | Datatype _, (Integer _ | Bool | Char) -> 1
+  | Datatype x, Datatype y -> compare_datatype x y
+
 let text = function
   | Integer integer -> Types.integer_name integer
   | Bool -> "bool"

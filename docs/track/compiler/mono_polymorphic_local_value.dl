@@ -1,0 +1,17 @@
+item(id: :mono_polymorphic_local_value, title: "Monomorphization refuses a polymorphic value bound by a val inside a function", severity: :medium) {
+  body(text: """
+    Found by M4.3b. A `val` inside a function body whose type a variable generalizes, such as
+    `let val e = [] in (1 :: e, true :: e) end`, has one definition in the source and is used
+    at several types. The core program gives every value one definition at one leaf type, so
+    the definition has to be lowered once for each instantiation its uses make. Design 8,
+    "Monomorphization", lists it as not yet compiled, and compiler/lib/lower/mono.ml refuses it
+    at the declaration with `Unsupported Polymorphic_value` (test `unsupported` in
+    compiler/test/test_mono.ml). The value restriction makes such a definition a syntactic
+    value, so lowering it again at each instantiation runs no effect twice. Options: (a) value
+    instances: the binder at one leaf sequence for each generalized variable, made by the work
+    list as a function instance is, and lowered where the `val` stands once per instance;
+    (b) lower the definition at each use, which repeats its construction per use rather than
+    per instantiation; (c) keep the refusal and say so in design 4 (a scope fork, the owner's).
+    Recommendation: (a), the same key and work list as function instances.
+    """).
+}

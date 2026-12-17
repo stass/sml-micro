@@ -234,6 +234,13 @@ let same_tycon a b =
   | Datatype a, Datatype b -> a.stamp = b.stamp
   | Builtin _, Datatype _ | Datatype _, Builtin _ -> false
 
+let compare_tycon a b =
+  match (a, b) with
+  | Builtin a, Builtin b -> Int.compare (builtin_rank a) (builtin_rank b)
+  | Datatype a, Datatype b -> Int.compare a.stamp b.stamp
+  | Builtin _, Datatype _ -> -1
+  | Datatype _, Builtin _ -> 1
+
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
   | Builtin (List | Option | Ref) -> 1

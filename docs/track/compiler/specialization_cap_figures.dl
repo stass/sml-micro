@@ -1,0 +1,19 @@
+item(id: :specialization_cap_figures, title: "The figure of the specialization cap, and the estimated bytes its diagnostic reports", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Design 8 caps specialization per app without a figure, and says the refusal reports the instantiation paths and estimated bytes. M4.3b caps datatype and function instances together at 4,096 and reports the path of the first instance past the cap, without bytes, since monomorphization runs before any layout. (a) Keep 4,096 instances and drop the bytes from the specialization refusal, leaving bytes to the inlining cap and the size report (recommended); (b) a different instance figure; (c) a cap on estimated bytes instead, estimated from the size of each instance's source body. Which?").
+  body(text: """
+    Found by M4.3b. Design 8 (pipeline, the paragraph after step 5) says specialization and
+    inlining are capped per app and that the refusal reports the instantiation paths and
+    estimated bytes; neither design 8 nor design 5 gives the figure. Design 8,
+    "Monomorphization", now fixes the cap at 4,096 instances, datatype and function instances
+    together (a nested datatype such as `datatype 'a t = L of 'a | N of 'a t t` makes a new
+    datatype instance from each one, so datatype instances must count), and the refusal names
+    the path from a root to the first instance past the cap (compiler/lib/lower/mono.ml,
+    `max_instances`, `check_cap`; test `instance cap`). The figure is a guess, not a
+    measurement: no program of an app's size has been monomorphized yet. Bytes cannot be
+    estimated before layout (design 8 step 4) without a model of code size per typed-tree
+    node. Options as in the question. Option (c) needs that model and would refuse by an
+    estimate rather than a count. The figure should be revisited with the first measured
+    app (bench/), whichever option is chosen.
+    """).
+}

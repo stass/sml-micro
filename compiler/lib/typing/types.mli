@@ -99,6 +99,14 @@ val same_variable : variable -> variable -> bool
 
 val same_tycon : tycon -> tycon -> bool
 
+(** A total order on type constructors that agrees with [same_tycon]: the
+    built-in ones first, then datatypes in the order they were declared. *)
+val compare_tycon : tycon -> tycon -> int
+
+(** [tycon_name tycon] is the name of [tycon] in source: [int] for
+    [Integer I32], a datatype's declared name. *)
+val tycon_name : tycon -> string
+
 (** [arity tycon] is the number of arguments [tycon] takes. *)
 val arity : tycon -> int
 

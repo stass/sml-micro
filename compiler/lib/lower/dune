@@ -1,0 +1,8 @@
+; Monomorphization (design 8, "Monomorphization"), the first part of
+; design 8 step 3: the instances of a typed program (Mono), which
+; lowering asks for.  Pure: no I/O.
+
+(library
+ (name lower)
+ (wrapped false)
+ (libraries syntax typing core))
