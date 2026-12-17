@@ -8,4 +8,4 @@
  (name ssa)
  (wrapped false)
  (libraries syntax typing scalar core)
- (modules_without_implementation ssa_ir))
+ (modules_without_implementation ssa_ir slots_ir))

@@ -1,5 +1,6 @@
 item(id: :frame_over_256_slots_diagnostic, title: "A function needing more than 256 slots needs a diagnostic", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "Slots.program refuses a function that needs a slot past 256 with Slots.describe naming it (compiler/test/test_slots.ml: 256 values live at once accepted, 257 refused; the scratch words of constants are not yet counted: slots_scratch_words); Slots_check refuses such a frame as a compiler error. An entry function over 12 argument words is refused at its declaration by lowering (Lower.check_call_words, M4.5b). The command line shows the diagnostic once emission (M4.6) drives slot assignment.").
   body(text: """
     docs/gates/g3-memory-abi-calls.md limits a frame to 256 slots. The compiler (M4.5) must refuse a function that needs
     more with a diagnostic naming the function and a negative test, not miscompile it.

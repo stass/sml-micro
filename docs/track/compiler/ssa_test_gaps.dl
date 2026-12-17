@@ -6,9 +6,7 @@ item(id: :ssa_test_gaps, title: "Tests SSA construction and its checker still la
     fault and that drop the rest after a decision whose every join faults are untested, and the
     generator's count is loose (found <= expected) in a function with a fault. Add hand-built core
     programs for a fault mid-block, a non-last decision whose joins all fault, and one whose join
-    reaches the end, and count only bindings reached. (2) No negative compile test that
-    Ssa_check.t comes only from the checker, as compiler/test/negative/unchecked_core_program.ml
-    is for Core_check.t. (3) Nothing checks what the built program computes: swapped case
+    reaches the end, and count only bindings reached. (2) Nothing: compiler/test/negative/unchecked_ssa_program.ml is the negative compile test of Ssa_check.t. (3) Nothing checks what the built program computes: swapped case
     targets of one type pass the checker and the counts. A small SSA evaluator in the tests,
     differential against Eval over the generator, or the emission differential (M4.8), settles
     it. (4) generator_reaches in compiler/test/test_ssa.ml reads a counter earlier tests fill, so

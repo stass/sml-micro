@@ -13,7 +13,8 @@
   (glob_files ../../lib/syntax/.syntax.objs/byte/*.cmi)
   (glob_files ../../lib/typing/.typing.objs/byte/*.cmi)
   (glob_files ../../lib/scalar/.scalar.objs/byte/*.cmi)
-  (glob_files ../../lib/core/.core.objs/byte/*.cmi))
+  (glob_files ../../lib/core/.core.objs/byte/*.cmi)
+  (glob_files ../../lib/ssa/.ssa.objs/byte/*.cmi))
  (action
   (run
    sh
@@ -24,4 +25,5 @@
    ../../lib/syntax/.syntax.objs/byte
    ../../lib/typing/.typing.objs/byte
    ../../lib/scalar/.scalar.objs/byte
-   ../../lib/core/.core.objs/byte)))
+   ../../lib/core/.core.objs/byte
+   ../../lib/ssa/.ssa.objs/byte)))

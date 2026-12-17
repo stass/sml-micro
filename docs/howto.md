@@ -307,6 +307,30 @@ M0 in progress (repo + skeletons). Today:
   / nested / continuing / in tail, generator both modes w/ instruction
   counts; generator makes no `while`). Trap: running a test exe from the tree
   writes `_build/_tests` there; run via dune w/ `--build-dir`.
+  Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
+  SSA program by position: per func frame size, `values` = first slot of
+  each value of >= 1 word, per instruction `Compute` / `Collect {roots}`
+  (boxed `Construct` = collection point, `Slots.collection_point`) /
+  `Call {record; moves; roots}`, per terminator the moves of a jump /
+  return span / tail-call span), `Slots.program` (Layout + `Ssa_check.t`
+  -> slots or `refusal` (first slot past 256 stops it: bounded search),
+  `Slots.describe`; `Slots.written_width` = words a two-address op writes
+  (a 64-bit compare writes a pair); 12-word call
+  limits = `Internal_error`), `Slots_check` (only way to `Slots_check.t`;
+  own liveness by walking up from uses, simulates every move list on
+  symbolic slots; invariants named), `Slots_print` (listing w/ `v@slot`).
+  Algorithm: liveness dataflow; greedy lowest free run per definition in
+  reverse postorder, preferences first (two-address first operand,
+  parameter slot, call window, span word); record slot = above everything
+  live across the call; parallel moves via `sequential` (one
+  temporary). Trap: a move list handed to `placement` must keep the
+  in-place (self) moves, or the temporary can land on a word in place.
+  Tests: `test/test_slots.ml` (listings, move + frame counts, each
+  invariant broken once, generator both self-call modes, refusal at 257
+  slots). Generator programs hold no boxed datatype, so their root maps
+  are empty; the references come from the hand tests. Gap: a constant
+  operand gets no slot for its LI yet, so frames undercount (tracker
+  `slots_scratch_words`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.entry closed long_name` checks an entry
   (looked up in `Infer.closed.environment`, the env the program leaves;

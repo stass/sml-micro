@@ -1,0 +1,21 @@
+item(id: :slots_review_residuals, title: "Slot assignment: smaller findings of its code review", severity: :low) {
+  tag(name: :residual).
+  idea(name: :case_parameter_shares_subject, claim: "Letting the last payload read of a constructor case take the subject's first word when the subject is dead in the target removes the per-iteration move of a list walk (len (t, acc + h) moves t back every iteration); the move count of that loop in compiler/test/test_slots.ml with the rule settles it", verdict: :untested, evidence: "").
+  body(text: """
+    From the code review of M4.5c. (1) Slots_check takes the collection-point classification
+    from Slots.collection_point and the write footprint from Slots.written_width, so a wrong
+    classification passes both; add direct tests against Layout.representation and the operand
+    forms, and derive both from spec/isa's columns once emission generates them. (2) The
+    frame diagnostic names the function as f.1 and carries no span (Slots.describe); give it the
+    source name and Core_name.func_span. (3) Seeded samples still missing: the constructor-case
+    half of Operand_overlap, a dead parameter or unused result on a live value, a root map with
+    an extra dead slot, a jump's temporary in a preserved slot. (4) Facts of the IR (operands,
+    leaf of a constant, successors) are copied between Slots, Slots_check, Ssa_check and
+    Match_compile; only liveness needs to be independent. Some lines of compiler/lib/ssa/slots*.ml
+    and compiler/test/test_slots.ml pass 80 columns. (5) The 12-word limit is written in Slots
+    and in Lower. (6) The generator's programs hold no boxed datatype, so the root maps of the
+    generator path are empty; references come only from the hand tests. (7) The pipeline helper
+    of compiler/test/test_slots.ml repeats that of compiler/test/test_ssa.ml; one in
+    program_testing would serve both.
+    """).
+}

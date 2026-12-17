@@ -1,0 +1,734 @@
+(* Slots_check: the independent check of a slot assignment.  A validated
+   SSA program, its Layout and an assignment (Slots_ir) in; the checked
+   assignment or the first invariant it breaks out.
+
+   Liveness is recomputed here by walking up from each use to its
+   definition (block by block through the predecessors), not by the
+   dataflow over blocks that Slots runs, so a fault in either shows as a
+   disagreement.  Every placement is run as the moves it lists, one after
+   another, on symbolic slot contents, and its result compared with the
+   simultaneous assignment it must give.  Each invariant is one pass over
+   the function, in the order Slots_check.invariant declares them;
+   [check] is the entry. *)
+
+type invariant =
+  | Shape
+  | Value_slots
+  | Frame_bound
+  | Entry_parameters
+  | No_clobber
+  | Operand_overlap
+  | Call_window
+  | Simultaneous
+  | Root_maps
+
+type failure = { invariant : invariant; func : Core_name.func; what : string }
+type t = { program : Ssa_ir.program; slots : Slots_ir.program }
+
+exception Broken of failure
+
+module Var_map = Map.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Var_set = Set.Make (struct
+  type t = Core_name.var
+
+  let compare = Core_name.compare_var
+end)
+
+module Int_set = Set.Make (Int)
+module Int_map = Map.Make (Int)
+
+let invariant_name = function
+  | Shape -> "shape"
+  | Value_slots -> "value slots"
+  | Frame_bound -> "frame bound"
+  | Entry_parameters -> "entry parameters"
+  | No_clobber -> "no clobber"
+  | Operand_overlap -> "operand overlap"
+  | Call_window -> "call window"
+  | Simultaneous -> "simultaneous"
+  | Root_maps -> "root maps"
+
+(* The function being checked. *)
+type fx = {
+  layout : Layout.t;
+  names : Core_print.names;
+  name : Core_name.func;
+  frame : int;
+  blocks : Ssa_ir.block array;
+  assigned : Slots_ir.block array;
+  instructions : Slots_ir.instruction array array;
+  first : int Var_map.t;
+      (* the first slot of each value, from [value_slots]; empty while
+         Shape and Value_slots run, which read none *)
+  before : Var_set.t array array;
+      (* live before each instruction; the last entry, before the
+         terminator *)
+  out : Var_set.t array;  (* live after each terminator *)
+}
+
+let fail fx invariant what = raise (Broken { invariant; func = fx.name; what })
+let failf fx invariant format = Printf.ksprintf (fail fx invariant) format
+
+(* The core IR's leaves *)
+
+let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
+  match constant with
+  | Bool _ -> Bool
+  | Char _ -> Char
+  | Integer { integer; _ } -> Integer integer
+  | Constructed { constructor; _ } -> Datatype constructor.datatype
+
+let operand_leaf (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> Core_name.var_type var
+  | Constant constant -> constant_leaf constant
+
+let width fx var = Layout.count fx.layout [ Core_name.var_type var ]
+let operand_width fx operand = Layout.count fx.layout [ operand_leaf operand ]
+
+let total_width fx operands =
+  Layout.count fx.layout (List.map operand_leaf operands)
+
+let vars operands =
+  List.filter_map
+    (fun (operand : Core_ir.operand) ->
+      match operand with Var var -> Some var | Constant _ -> None)
+    operands
+
+let operands (computation : Core_ir.computation) =
+  match computation with
+  | Operation { left; right; _ } | Integer_operation { left; right; _ } ->
+      [ left; right ]
+  | Convert { operand; _ } -> [ operand ]
+  | Call { arguments; _ } -> arguments
+  | Construct { payload; _ } -> payload
+  | Fault _ | Match _ | Decide _ -> []
+
+let two_address (computation : Core_ir.computation) =
+  match computation with
+  | Operation _ | Integer_operation _ | Convert _ -> true
+  | Call _ | Construct _ | Fault _ | Match _ | Decide _ -> false
+
+let terminator_operands (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { arguments; _ } | Tail_call { arguments; _ } -> arguments
+  | Switch { subject; _ } -> [ subject ]
+  | Return operands -> operands
+  | Fault _ -> []
+
+let successors (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump { target; _ } -> [ target ]
+  | Switch { cases; default; _ } ->
+      List.map
+        (fun (case : Ssa_ir.case) ->
+          match case with
+          | Value_case { target; _ } | Constructor_case { target; _ } -> target)
+        cases
+      @ Option.to_list default
+  | Return _ | Tail_call _ | Fault _ -> []
+
+(* Liveness, by walking up from each use *)
+
+(* Marks [var] live before instruction [point] of block [label] (before
+   its terminator when [point] is its count of instructions), and up from
+   there to its definition: through the block, and from the block's start
+   into the end of each predecessor, unless it is the block's
+   parameter. *)
+let liveness (blocks : Ssa_ir.block array) =
+  let count = Array.length blocks in
+  let instructions =
+    Array.map (fun (block : Ssa_ir.block) -> Array.of_list block.instructions) blocks
+  in
+  let before =
+    Array.map
+      (fun instructions -> Array.make (Array.length instructions + 1) Var_set.empty)
+      instructions
+  in
+  let out = Array.make count Var_set.empty in
+  let predecessors = Array.make count [] in
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      List.iter
+        (fun target -> predecessors.(target) <- label :: predecessors.(target))
+        (List.sort_uniq Int.compare (successors block.terminator)))
+    blocks;
+  let pending = ref [] in
+  let defines label index var =
+    List.exists (Core_name.same_var var) instructions.(label).(index).defined
+  in
+  let enter_block var label =
+    if not (List.exists (Core_name.same_var var) blocks.(label).parameters) then
+      List.iter
+        (fun predecessor ->
+          if not (Var_set.mem var out.(predecessor)) then begin
+            out.(predecessor) <- Var_set.add var out.(predecessor);
+            pending :=
+              (var, predecessor, Array.length instructions.(predecessor)) :: !pending
+          end)
+        predecessors.(label)
+  in
+  let rec up var label point =
+    if not (Var_set.mem var before.(label).(point)) then begin
+      before.(label).(point) <- Var_set.add var before.(label).(point);
+      if point = 0 then enter_block var label
+      else if not (defines label (point - 1) var) then up var label (point - 1)
+    end
+  in
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      Array.iteri
+        (fun index (instruction : Ssa_ir.instruction) ->
+          List.iter
+            (fun var -> pending := (var, label, index) :: !pending)
+            (vars (operands instruction.computation)))
+        instructions.(label);
+      List.iter
+        (fun var ->
+          pending := (var, label, Array.length instructions.(label)) :: !pending)
+        (vars (terminator_operands block.terminator)))
+    blocks;
+  while !pending <> [] do
+    match !pending with
+    | [] -> ()
+    | (var, label, point) :: rest ->
+        pending := rest;
+        up var label point
+  done;
+  (before, out)
+
+(* Words and contents *)
+
+let words fx var =
+  match Var_map.find_opt var fx.first with
+  | None -> Int_set.empty
+  | Some first ->
+      Int_set.of_list (List.init (width fx var) (fun offset -> first + offset))
+
+let set_words fx vars =
+  Var_set.fold (fun var words_so_far -> Int_set.union (words fx var) words_so_far) vars
+    Int_set.empty
+
+let text_of_words words =
+  String.concat ", " (List.map string_of_int (Int_set.elements words))
+
+(* What a slot holds while a placement runs: the word it held before, or
+   a word of a constant, by its spelling. *)
+type content = Original of int | Loaded of { constant : string; word : int }
+
+let same_content a b =
+  match (a, b) with
+  | Original a, Original b -> a = b
+  | Loaded a, Loaded b -> String.equal a.constant b.constant && a.word = b.word
+  | Original _, Loaded _ | Loaded _, Original _ -> false
+
+let text_of_content = function
+  | Original slot -> Printf.sprintf "slot %d" slot
+  | Loaded { constant; word } -> Printf.sprintf "word %d of %s" word constant
+
+(* The contents an operand's words must have after a placement. *)
+let expected fx (operand : Core_ir.operand) =
+  match operand with
+  | Var var -> (
+      match Var_map.find_opt var fx.first with
+      | None -> []
+      | Some first -> List.init (width fx var) (fun offset -> Original (first + offset)))
+  | Constant constant ->
+      let spelling = Core_print.constant fx.names constant in
+      List.init (operand_width fx operand) (fun word ->
+          Loaded { constant = spelling; word })
+
+(* Runs [moves] one after another and checks that each destination of
+   [wanted] then holds its content, and that no slot of [preserve] was
+   written. *)
+let placement fx what ~preserve ~wanted (moves : Slots_ir.move list) =
+  let content state slot =
+    Option.value (Int_map.find_opt slot state) ~default:(Original slot)
+  in
+  let state =
+    List.fold_left
+      (fun state (move : Slots_ir.move) ->
+        if Int_set.mem move.destination preserve then
+          failf fx Simultaneous "%s write slot %d, live across them" what
+            move.destination;
+        let value =
+          match move.source with
+          | Slot slot -> content state slot
+          | Constant_word { constant; word } ->
+              Loaded { constant = Core_print.constant fx.names constant; word }
+        in
+        Int_map.add move.destination value state)
+      Int_map.empty moves
+  in
+  List.iter
+    (fun (slot, wanted) ->
+      let found = content state slot in
+      if not (same_content found wanted) then
+        failf fx Simultaneous "after %s, slot %d holds %s, not %s" what slot
+          (text_of_content found) (text_of_content wanted))
+    wanted
+
+(* The walks *)
+
+let iter_instructions fx visit =
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      List.iteri
+        (fun index instruction ->
+          visit label index instruction fx.instructions.(label).(index))
+        block.instructions)
+    fx.blocks
+
+let iter_terminators fx visit =
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      visit label block fx.assigned.(label).terminator)
+    fx.blocks
+
+let all_moves fx =
+  let moves = ref [] in
+  iter_instructions fx (fun _ _ _ (instruction : Slots_ir.instruction) ->
+      match instruction with
+      | Call { moves = call_moves; _ } -> moves := call_moves @ !moves
+      | Compute | Collect _ -> ());
+  iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
+      match terminator with
+      | Jump { moves = jump_moves }
+      | Return { moves = jump_moves; _ }
+      | Tail_call { moves = jump_moves; _ } ->
+          moves := jump_moves @ !moves
+      | Switch | Fault -> ());
+  !moves
+
+let call_parts (computation : Core_ir.computation) =
+  match computation with
+  | Call { arguments; _ } -> Some arguments
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
+  | Match _ | Decide _ ->
+      None
+
+(* Shape *)
+
+let instruction_kind layout (instruction : Ssa_ir.instruction) =
+  match instruction.computation with
+  | Call _ -> "a call"
+  | Operation _ | Integer_operation _ | Convert _ | Construct _ | Fault _
+  | Match _ | Decide _ ->
+      if Slots.collection_point layout instruction.computation then
+        "a collection point"
+      else "a computation"
+
+let assigned_kind (instruction : Slots_ir.instruction) =
+  match instruction with
+  | Compute -> "a computation"
+  | Collect _ -> "a collection point"
+  | Call _ -> "a call"
+
+let terminator_kind (terminator : Ssa_ir.terminator) =
+  match terminator with
+  | Jump _ -> "a jump"
+  | Switch _ -> "a switch"
+  | Return _ -> "a return"
+  | Tail_call _ -> "a tail call"
+  | Fault _ -> "a fault"
+
+let assigned_terminator_kind (terminator : Slots_ir.terminator) =
+  match terminator with
+  | Jump _ -> "a jump"
+  | Switch -> "a switch"
+  | Return _ -> "a return"
+  | Tail_call _ -> "a tail call"
+  | Fault -> "a fault"
+
+let shape_of_block fx label (block : Ssa_ir.block) =
+  let assigned = fx.assigned.(label) in
+  if List.length block.instructions <> List.length assigned.instructions then
+    failf fx Shape "block %d has %d instructions, its slots %d" label
+      (List.length block.instructions) (List.length assigned.instructions);
+  List.iteri
+    (fun index (instruction, slots) ->
+      let expected = instruction_kind fx.layout instruction in
+      let found = assigned_kind slots in
+      if not (String.equal expected found) then
+        failf fx Shape "instruction %d of block %d is %s, its slots %s" index label
+          expected found)
+    (List.combine block.instructions assigned.instructions);
+  let expected = terminator_kind block.terminator in
+  let found = assigned_terminator_kind assigned.terminator in
+  if not (String.equal expected found) then
+    failf fx Shape "block %d ends in %s, its slots in %s" label expected found
+
+(* Value slots *)
+
+let defined_vars fx =
+  Array.fold_left
+    (fun defined (block : Ssa_ir.block) ->
+      let defined = List.rev_append block.parameters defined in
+      List.fold_left
+        (fun defined (instruction : Ssa_ir.instruction) ->
+          List.rev_append instruction.defined defined)
+        defined block.instructions)
+    [] fx.blocks
+
+(* The first slot of each value, checked to be one for each value of at
+   least one word and none for any other. *)
+let value_slots fx (values : Slots_ir.value list) =
+  let defined = Var_set.of_list (defined_vars fx) in
+  let first =
+    List.fold_left
+      (fun firsts ({ var; first } : Slots_ir.value) ->
+        let name = Core_name.var_text var in
+        if not (Var_set.mem var defined) then
+          failf fx Value_slots "%s has a slot but no definition" name;
+        if width fx var = 0 then
+          failf fx Value_slots "%s has no words but a slot" name;
+        if Var_map.mem var firsts then failf fx Value_slots "%s has two slots" name;
+        Var_map.add var first firsts)
+      Var_map.empty values
+  in
+  Var_set.iter
+    (fun var ->
+      if width fx var > 0 && not (Var_map.mem var first) then
+        failf fx Value_slots "%s has no slot" (Core_name.var_text var))
+    defined;
+  first
+
+(* Frame bound *)
+
+let in_frame fx what first count =
+  if first < 0 || first + count > fx.frame then
+    failf fx Frame_bound "%s at slot %d over %d slots lies outside the frame of %d"
+      what first count fx.frame
+
+let frame_bound fx (values : Slots_ir.value list) =
+  if fx.frame < 1 || fx.frame > Slots.max_frame then
+    failf fx Frame_bound "a frame of %d slots" fx.frame;
+  List.iter
+    (fun ({ var; first } : Slots_ir.value) ->
+      in_frame fx (Core_name.var_text var) first (width fx var))
+    values;
+  List.iter
+    (fun (move : Slots_ir.move) ->
+      in_frame fx "a move's destination" move.destination 1;
+      match move.source with
+      | Slot slot -> in_frame fx "a move's source" slot 1
+      | Constant_word _ -> ())
+    (all_moves fx);
+  iter_instructions fx (fun _ _ instruction (slots : Slots_ir.instruction) ->
+      match (slots, call_parts instruction.computation) with
+      | Call { record; _ }, Some arguments ->
+          let window =
+            max (total_width fx arguments)
+              (Layout.count fx.layout (List.map Core_name.var_type instruction.defined))
+          in
+          in_frame fx "a call's record and window" record (1 + window)
+      | (Call _ | Compute | Collect _), _ -> ());
+  iter_terminators fx (fun _ _ (terminator : Slots_ir.terminator) ->
+      match terminator with
+      | Return { first; words; _ } | Tail_call { first; words; _ } ->
+          in_frame fx "a span" first words
+      | Jump _ | Switch | Fault -> ())
+
+(* Entry parameters *)
+
+let entry_parameters fx =
+  ignore
+    (List.fold_left
+       (fun expected parameter ->
+         (match Var_map.find_opt parameter fx.first with
+         | Some first when first <> expected ->
+             failf fx Entry_parameters "%s is at slot %d, not %d"
+               (Core_name.var_text parameter) first expected
+         | Some _ | None -> ());
+         expected + width fx parameter)
+       0 fx.blocks.(0).parameters)
+
+(* No clobber: each definition against what is live across it *)
+
+let disjoint_words fx invariant what defined defined_words live =
+  let shared = Int_set.inter defined_words (set_words fx live) in
+  if not (Int_set.is_empty shared) then
+    failf fx invariant "%s %s takes slots %s of a value live there" what
+      (Core_name.var_text defined) (text_of_words shared)
+
+let disjoint fx invariant what defined live =
+  disjoint_words fx invariant what defined (words fx defined) live
+
+(* The words an instruction writes for [result]: from its first slot, as
+   many as Slots.written_width says. *)
+let written fx (instruction : Ssa_ir.instruction) result =
+  match Var_map.find_opt result fx.first with
+  | None -> Int_set.empty
+  | Some first ->
+      Int_set.of_list
+        (List.init
+           (Slots.written_width fx.layout instruction.computation result)
+           (fun offset -> first + offset))
+
+(* Definitions made together (a block's parameters, an instruction's
+   results) are each live across the others. *)
+let define_together fx what ~writes defined live =
+  ignore
+    (List.fold_left
+       (fun earlier var ->
+         disjoint_words fx No_clobber what var (writes var)
+           (Var_set.union live earlier);
+         Var_set.add var earlier)
+       Var_set.empty defined)
+
+let no_clobber fx =
+  Array.iteri
+    (fun label (block : Ssa_ir.block) ->
+      let parameters = Var_set.of_list block.parameters in
+      define_together fx "the parameter" ~writes:(words fx) block.parameters
+        (Var_set.diff fx.before.(label).(0) parameters))
+    fx.blocks;
+  iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
+      let defined = Var_set.of_list instruction.defined in
+      define_together fx "the result" ~writes:(written fx instruction)
+        instruction.defined
+        (Var_set.diff fx.before.(label).(index + 1) defined))
+
+(* Operand overlap *)
+
+let operand_overlap fx =
+  iter_instructions fx (fun label index (instruction : Ssa_ir.instruction) _ ->
+      let operand_vars = Var_set.of_list (vars (operands instruction.computation)) in
+      let live_after = fx.before.(label).(index + 1) in
+      let shared_first result =
+        match operands instruction.computation with
+        | Core_ir.Var first :: _
+          when two_address instruction.computation
+               && (not (Var_set.mem first live_after))
+               && Option.equal Int.equal (Var_map.find_opt result fx.first)
+                    (Var_map.find_opt first fx.first) ->
+            Var_set.remove first operand_vars
+        | [] | Core_ir.Var _ :: _ | Core_ir.Constant _ :: _ -> operand_vars
+      in
+      match call_parts instruction.computation with
+      | Some _ -> ()
+      | None ->
+          List.iter
+            (fun result ->
+              disjoint_words fx Operand_overlap "the result" result
+                (written fx instruction result) (shared_first result))
+            instruction.defined);
+  Array.iter
+    (fun (block : Ssa_ir.block) ->
+      match block.terminator with
+      | Switch { subject = Var subject; cases; _ } ->
+          List.iter
+            (fun (case : Ssa_ir.case) ->
+              match case with
+              | Constructor_case { target; _ } ->
+                  List.iter
+                    (fun parameter ->
+                      disjoint fx Operand_overlap "the case parameter" parameter
+                        (Var_set.singleton subject))
+                    fx.blocks.(target).parameters
+              | Value_case _ -> ())
+            cases
+      | Switch { subject = Constant _; _ } | Jump _ | Return _ | Tail_call _ | Fault _
+        ->
+          ())
+    fx.blocks
+
+(* Call windows *)
+
+let call_window fx =
+  iter_instructions fx
+    (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+      match slots with
+      | Compute | Collect _ -> ()
+      | Call { record; _ } ->
+          let across =
+            Var_set.diff fx.before.(label).(index + 1)
+              (Var_set.of_list instruction.defined)
+          in
+          let above =
+            Int_set.filter (fun slot -> slot >= record) (set_words fx across)
+          in
+          if not (Int_set.is_empty above) then
+            failf fx Call_window
+              "slots %s live across the call of instruction %d of block %d are at or \
+               above its record slot %d"
+              (text_of_words above) index label record;
+          ignore
+            (List.fold_left
+               (fun expected result ->
+                 (match Var_map.find_opt result fx.first with
+                 | Some first when first <> expected ->
+                     failf fx Call_window "the call's result %s is at slot %d, not %d"
+                       (Core_name.var_text result) first expected
+                 | Some _ | None -> ());
+                 expected + width fx result)
+               (record + 1) instruction.defined))
+
+(* Simultaneous placements *)
+
+let wanted_from fx first operands =
+  List.mapi
+    (fun offset content -> (first + offset, content))
+    (List.concat_map (expected fx) operands)
+
+let jump_wanted fx target arguments =
+  let live = fx.before.(target).(0) in
+  List.concat
+    (List.map2
+       (fun parameter argument ->
+         match Var_map.find_opt parameter fx.first with
+         | Some first when Var_set.mem parameter live ->
+             wanted_from fx first [ argument ]
+         | Some _ | None -> [])
+       fx.blocks.(target).parameters arguments)
+
+let span fx label what operands first words moves =
+  let operand_words = total_width fx operands in
+  if words = 0 && first <> 0 then
+    failf fx Simultaneous "%s of block %d moves no word from slot %d, not 0" what
+      label first;
+  if words <> operand_words then
+    failf fx Simultaneous "%s of block %d spans %d words for %d" what label words
+      operand_words;
+  placement fx
+    (Printf.sprintf "the moves of %s of block %d" what label)
+    ~preserve:(set_words fx fx.out.(label))
+    ~wanted:(wanted_from fx first operands)
+    moves
+
+let simultaneous fx =
+  iter_instructions fx
+    (fun label index (instruction : Ssa_ir.instruction) (slots : Slots_ir.instruction) ->
+      match (slots, call_parts instruction.computation) with
+      | Call { record; moves; _ }, Some arguments ->
+          let across =
+            Var_set.diff fx.before.(label).(index + 1)
+              (Var_set.of_list instruction.defined)
+          in
+          placement fx
+            (Printf.sprintf "the moves of the call of instruction %d of block %d" index
+               label)
+            ~preserve:(set_words fx across)
+            ~wanted:(wanted_from fx (record + 1) arguments)
+            moves
+      | (Call _ | Compute | Collect _), _ -> ());
+  iter_terminators fx (fun label (block : Ssa_ir.block) (slots : Slots_ir.terminator) ->
+      match (block.terminator, slots) with
+      | Jump { target; arguments }, Jump { moves } ->
+          placement fx
+            (Printf.sprintf "the moves of the jump of block %d" label)
+            ~preserve:(set_words fx fx.out.(label))
+            ~wanted:(jump_wanted fx target arguments)
+            moves
+      | Return operands, Return { first; words; moves } ->
+          span fx label "the return" operands first words moves
+      | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
+          span fx label "the tail call" arguments first words moves
+      | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
+          (Jump _ | Switch | Return _ | Tail_call _ | Fault) ) ->
+          ())
+
+(* Root maps *)
+
+let reference_slots fx live =
+  Var_set.fold
+    (fun var slots ->
+      match Var_map.find_opt var fx.first with
+      | None -> slots
+      | Some first ->
+          List.concat
+            (List.mapi
+               (fun offset (word : Layout.word) ->
+                 match word with
+                 | Reference | Nullable_reference -> [ first + offset ]
+                 | Scalar -> [])
+               (Layout.words fx.layout (Core_name.var_type var)))
+          @ slots)
+    live []
+  |> List.sort_uniq Int.compare
+
+let same_map fx what expected found =
+  if not (List.equal Int.equal expected found) then
+    failf fx Root_maps "the root map of %s is [%s], not [%s]" what
+      (String.concat ", " (List.map string_of_int found))
+      (String.concat ", " (List.map string_of_int expected))
+
+let root_maps fx =
+  iter_instructions fx (fun label index _ (slots : Slots_ir.instruction) ->
+      match slots with
+      | Compute -> ()
+      | Collect { roots } ->
+          same_map fx
+            (Printf.sprintf "instruction %d of block %d" index label)
+            (reference_slots fx fx.before.(label).(index))
+            roots
+      | Call { roots; _ } ->
+          same_map fx
+            (Printf.sprintf "the continuation of instruction %d of block %d" index
+               label)
+            (reference_slots fx fx.before.(label).(index + 1))
+            roots)
+
+(* The function and the program *)
+
+let check_function layout names (func : Ssa_ir.func) (slots : Slots_ir.func) =
+  let blocks = Array.of_list func.blocks in
+  let assigned = Array.of_list slots.blocks in
+  let before, out = liveness blocks in
+  let fx =
+    {
+      layout;
+      names;
+      name = func.name;
+      frame = slots.frame;
+      blocks;
+      assigned;
+      instructions =
+        Array.map
+          (fun (block : Slots_ir.block) -> Array.of_list block.instructions)
+          assigned;
+      first = Var_map.empty;
+      before;
+      out;
+    }
+  in
+  if not (Core_name.same_func func.name slots.name) then
+    failf fx Shape "the slots of %s are for %s" (Core_name.func_text func.name)
+      (Core_name.func_text slots.name);
+  if Array.length blocks <> Array.length assigned then
+    failf fx Shape "%d blocks, the slots of %d" (Array.length blocks)
+      (Array.length assigned);
+  Array.iteri (shape_of_block fx) blocks;
+  let fx = { fx with first = value_slots fx slots.values } in
+  frame_bound fx slots.values;
+  entry_parameters fx;
+  no_clobber fx;
+  operand_overlap fx;
+  call_window fx;
+  simultaneous fx;
+  root_maps fx
+
+let check layout checked (slots : Slots_ir.program) =
+  let program = Ssa_check.program checked in
+  let names = Core_print.names program.datatypes in
+  let unmatched func what = raise (Broken { invariant = Shape; func; what }) in
+  let rec check_all (functions : Ssa_ir.func list) (assigned : Slots_ir.func list) =
+    match (functions, assigned) with
+    | [], [] -> ()
+    | func :: functions, slots :: assigned ->
+        check_function layout names func slots;
+        check_all functions assigned
+    | func :: _, [] -> unmatched func.name "the function has no slots"
+    | [], slots :: _ -> unmatched slots.name "the slots are of no function"
+  in
+  match check_all program.functions slots.functions with
+  | () -> Ok { program; slots }
+  | exception Broken failure -> Error failure
+
+let program (t : t) = t.program
+let slots (t : t) = t.slots

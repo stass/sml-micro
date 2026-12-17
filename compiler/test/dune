@@ -164,3 +164,20 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+(test
+ (name test_slots)
+ (modules test_slots)
+ (libraries
+  syntax
+  syntax_testing
+  typing
+  scalar
+  core
+  eval
+  lower
+  ssa
+  program_testing
+  alcotest
+  qcheck-core
+  qcheck-alcotest))

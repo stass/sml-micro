@@ -1,0 +1,15 @@
+item(id: :slots_scratch_words, title: "Slot assignment places no slot for constants and comparisons that emission loads", severity: :high) {
+  tag(name: :design).
+  body(text: """
+    From the code review of M4.5c. Design 9 ("Integers", "Constants") gives arithmetic, EQ and
+    the comparisons no immediate operand: every scalar constant is loaded by LI into a slot. Slots
+    gives an instruction's constant operand (sub@int n 1, x + 255) and a value switch's comparison
+    no slot, so the frame size it declares, its refusal above 256 slots and the frame figures of
+    compiler/test/test_slots.ml are too low (the 256-slot sample cannot be emitted), and any
+    scratch word emission adds lies outside Slots_check's no-clobber check. Two ways out, to
+    settle before emission (M4.6) lands: slot assignment places each such word as a value that
+    lives for one instruction (the instruction carrying its loads as moves with Constant_word
+    sources, checked by No_clobber and counted in the frame), or spec/isa gains immediate forms
+    (tracker two_address_mov_share measures the related fused forms).
+    """).
+}
