@@ -2,7 +2,6 @@ item(id: :host_ci_platforms, title: "Which continuous integration service runs t
   serves(criterion: "inputs for M2").
   tag(name: :question).
   tag(name: :tooling).
-  asks(question: "Which continuous integration service should provide the disposable hosted machines of M2.10 (macOS arm64 and, while offered, macOS x86-64; Linux x86-64 and arm64; FreeBSD amd64 in a virtual machine on a hosted Linux machine)? It needs an account of the owner's and pushes to it. Astra names GitHub Actions as a candidate whose published runner list has all four macOS and Linux machine types.").
   body(text: """
     Decided 2026-12-17 under the consulting rule, Opus-max and Astra agreeing
     (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
@@ -21,4 +20,5 @@ item(id: :host_ci_platforms, title: "Which continuous integration service runs t
     the alternative if too slow is a dedicated disposable FreeBSD runner isolated from other
     projects). Blocks M2.10 and the CI part of M2's gate.
     """).
+  closed(as: :done, note: "Owner, 17 December 2026: GitHub Actions provides the hosted machines (gh is installed on the development Mac); FreeBSD amd64 in a VM of the oldest supported release on a hosted Linux machine; the shared FreeBSD build host runs no CI. Setting up the workflows is M2.10; nothing is pushed without the owner.").
 }

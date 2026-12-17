@@ -1,6 +1,5 @@
 item(id: :host_release_packaging, title: "Prebuilt host binaries: macOS signing and the oldest supported systems", severity: :medium) {
   tag(name: :question).
-  asks(question: "Should the macOS release binaries be signed and notarized under an Apple developer identity of the owner's (needs an Apple developer account), or shipped unsigned with instructions for clearing the download quarantine?").
   body(text: """
     Plan M10.4 builds the archives of the five release platforms of design section 21. Open with
     it: macOS refuses to run a downloaded binary that is not signed and notarized until the user
@@ -17,4 +16,5 @@ item(id: :host_release_packaging, title: "Prebuilt host binaries: macOS signing 
     machine or jail, never on a host running a development branch, and install-tested on each
     supported release (design section 21, plan M10.4).
     """).
+  closed(as: :done, note: "Owner, 17 December 2026: no signing or notarization of the macOS binaries (\"we ship code\"). FreeBSD archives are built on the oldest supported release (design 21, M10.4).").
 }

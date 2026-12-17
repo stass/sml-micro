@@ -1,6 +1,5 @@
 item(id: :host_terminal_output, title: "Scope the working agreement's untrusted-text rule to what our tools display", severity: :medium) {
   tag(name: :question).
-  asks(question: "May CLAUDE.md's rule on text from untrusted sources be scoped so that it binds what our tools display (smlm's diagnostics, refusals, trace and image rendering, attributed logs, serial output) and not a program's own bytes on a stream its grant names, which reach a terminal unchanged as a native program's do (design section 21, decided)? Proposed wording after the rule's first sentence: 'A program's own output on a stream policy granted it is the program's, not a tool's display: it reaches the stream unchanged.'").
   idea(name: :basis_safe_display, claim: "A Basis function that escapes external text for display (C0 and C1 controls, bidi overrides, invalid UTF-8) lets a program that copies untrusted data to a terminal do so safely at a cost of one pass over the bytes; a test that writes an escape sequence through it and finds it escaped in the output settles it",
        verdict: :untested, evidence: "").
   body(text: """
@@ -17,4 +16,5 @@ item(id: :host_terminal_output, title: "Scope the working agreement's untrusted-
     a careless program (CWE-150) and that the owner should approve the distinction explicitly.
     Blocks the console's output path in M9b.7.
     """).
+  closed(as: :done, note: "Owner, 17 December 2026: yes. CLAUDE.md's untrusted-text rule is scoped to text our tools display or relay; a hosted program's own bytes on its granted console stream reach its terminal unchanged; smlm's own diagnostics stay escaped (design 21).").
 }

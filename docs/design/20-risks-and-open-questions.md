@@ -97,6 +97,7 @@ Made by the project owner on 15 December 2026.
   - Terminal output: a program's standard output and error reach their streams unchanged, terminals included; `smlm`'s own diagnostics carry its prefix and pass through the escaping funnel; a replay or schedule writes no program's bytes to a stream.
   Sources: `records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c` (questions Q2 to Q6).
 - Null in a constant (17 December 2026): the constant section's admission accepts null in any reference field. Every access through null faults with `Bounds` and the collector skips null, so nothing relies on refusing it, and refusing it would need a second, nullability bitmap on every shape (section 6, section 10).
+- Host releases (17 December 2026, owner): the macOS binaries are not signed or notarized ("we ship code"); continuous integration runs on GitHub Actions; macOS on x86-64 leaves the release platforms with the first release after GitHub Actions retires its last hosted Intel macOS machine or the last macOS release that runs on Intel leaves Apple's security support, whichever comes first; the working agreement's rule on untrusted text binds what our tools display or relay, and a hosted program's own output reaches its terminal unchanged (section 21).
 
 ## Open questions
 

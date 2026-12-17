@@ -235,6 +235,6 @@ A counting test checks that the port copies no byte of a block and makes two han
 
 ## Risks and open questions
 
-Four questions wait on the owner, each a tracker item: which continuous integration service provides the machines (`host_ci_platforms`); whether the macOS binaries are signed and notarized (`host_release_packaging`); when macOS on x86-64 stops being a release platform (`macos_x86_64_end_date`); and the working agreement's wording that scopes its rule on untrusted text to what our tools display, which the text above follows (`host_terminal_output`). One measurement settles a choice made here: the cost of the trace profile in `smlm` (`smlm_build_profile`).
+One measurement settles a choice made here: the cost of the trace profile in `smlm` (`smlm_build_profile`).
 
 One risk is technical: a release platform may lack a property this section assumes, such as a clock that counts through suspend, a write to a closed pipe that the port can turn into an error status without a signal reaching the process, a check of an object's kind before an open that acts on it, a resolution that refuses to cross a mount, an object's identity and link count read from its descriptor, or a flush that makes a store record durable. Each is a fact to verify per platform (`host_os_facts_unverified`), and a platform that lacks one gets a port-level answer recorded here, not a weaker contract.

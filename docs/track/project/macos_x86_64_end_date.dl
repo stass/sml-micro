@@ -1,6 +1,5 @@
 item(id: :macos_x86_64_end_date, title: "macOS on x86-64 as a release platform needs an end date", severity: :low) {
   tag(name: :question).
-  asks(question: "When should macOS on x86-64 stop being a release platform: (a) with the first release after the CI service retires its last hosted Intel macOS machine or the last macOS release that runs on Intel leaves Apple's security support, whichever comes first (recommended); (b) at a fixed date; (c) not before the project's own Intel Mac is retired?").
   body(text: """
     Design section 21 makes macOS on x86-64 a release platform. Its continuous integration runs
     on a hosted Intel machine while one is offered, and the project's Intel Mac runs make gate
@@ -11,4 +10,5 @@ item(id: :macos_x86_64_end_date, title: "macOS on x86-64 as a release platform n
     2026-12-17 (records:reviews/2026-12-17-gpt-6.3-astra-consult-local-structures-host-services.md@2fe103c,
     Q5). Removing a release platform is the owner's scope decision.
     """).
+  closed(as: :done, note: "Owner, 17 December 2026: option (a), with the first release after GitHub Actions retires its last hosted Intel macOS machine or the last Intel-capable macOS leaves Apple's security support, whichever comes first.").
 }

@@ -54,7 +54,7 @@ smlmicro/
 | Zephyr port | Alif's Zephyr SDK (v2.4.0: Zephyr 4.1 with Zephyr SDK 0.17.0, GCC 12.2; the release to pin is an input below) builds Zephyr, the port's glue and the firmware, and links the runtime as a static library that the runtime's clang builds outside Zephyr's toolchain, for the same CPU and ABI (design §14 "Building the runtime") | Z1, and `make board` for the Zephyr build |
 | Speed baselines | A C compiler with the `wasm32` target; wasm3 and WAMR, built for the E8 and for each host platform from pinned sources | Board and host measurements, from B1 |
 | Host platforms | The release platforms of design §21: macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64, each with clang 20 or later for the runtime and the POSIX port, and its own default C and C++ compilers for the embedding tests (GCC on Linux, Apple's clang on macOS, the base system's clang on FreeBSD; unverified which versions). The oldest release of each operating system the binaries support is chosen with packaging (M10.4) | M2.5, M2.10, H1, M10.4 |
-| Continuous integration | Disposable hosted machines of each release platform that run the host suites for each pushed batch of landings (design §21, M2.10); the project's shared FreeBSD build host runs no CI job. Which service provides them waits on the owner (tracker `host_ci_platforms`) | M2.10 onward |
+| Continuous integration | Disposable hosted machines of each release platform that run the host suites for each pushed batch of landings (design §21, M2.10); the project's shared FreeBSD build host runs no CI job. GitHub Actions provides them (owner, 17 December 2026) | M2.10 onward |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 
 Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs clang 20 or later for the runtime, the C toolchain of their firmware for the rest, and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
@@ -423,9 +423,6 @@ Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-C
 | The E8-AK board's revision, memory map and toolchain, read from the board and Alif's documents (tracker item `reference_board_details`) | B1.1 |
 | The release of Alif's Zephyr SDK for the E8 to pin (`alif_zephyr_sdk_version`) | B1.5 |
 | Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
-| The continuous integration service that provides the machines of M2.10 (`host_ci_platforms`) | M2.10 |
-| Whether the macOS release binaries are signed and notarized (`host_release_packaging`) | M10.4 |
-| The working agreement's wording that scopes its rule on untrusted text to what our tools display, leaving a program's own output on its granted stream unchanged (`host_terminal_output`) | M9b.7 |
 | Review of each gate's decisions in its design file | Each gate |
 
 ## 7 After 0.1

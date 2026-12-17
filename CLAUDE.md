@@ -405,7 +405,10 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   from an img, device data) -> terminal/log/report only via that sink's
   one escaping funnel (C0/C1 controls, bidi overrides, invisible format
   chars, invalid UTF-8; attributed text also tab + newline). Untrusted
-  text = distinct type only funnels accept.
+  text = distinct type only funnels accept. Scope: text our tools
+  display or relay; a hosted program's own bytes on its granted console
+  stream reach its terminal unchanged, as a native program's do; `smlm`'s
+  own diagnostics still go through the funnel.
 * **Generated files = build outputs, never committed;** build
   regenerates on spec/generator change; never hand-edited. Release
   distribution carries generated sources.
