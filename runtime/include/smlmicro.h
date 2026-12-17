@@ -5,13 +5,20 @@
  */
 
 /*
- * The C interface between an SMLMicro engine and the firmware that hosts it.
+ * The C interface between an SMLMicro engine and the firmware that hosts it
+ * (design section 14).
  *
  * The host owns the RAM of the arenas and the bytes of every image for the
  * engine's lifetime; the runtime never allocates memory of its own.  Only
  * smlm_post_isr() and smlm_request_stop() may be called from an interrupt
  * handler; every other function that operates on an engine is called from
  * the one thread that owns it.
+ *
+ * The header is plain C99 and C11 for hosts whose toolchain is older than
+ * the runtime's.  No enumeration type crosses the interface: a code is a
+ * uint32_t under a typedef, and its names are enumeration constants.  Each
+ * structure's size and member offsets are asserted below, so a host whose
+ * flags change a layout fails to compile.
  *
  * A type whose contents a design gate has not settled yet is declared
  * incomplete, and its comment names that gate.
@@ -24,48 +31,161 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The outcome of a call that can fail. */
-typedef enum smlm_err {
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The outcome of a call that can fail: SMLM_OK or an SMLM_ERR_ constant. */
+typedef uint32_t smlm_err;
+
+enum {
 	SMLM_OK = 0,
 	/* The call belongs to the interface; this build does not offer it. */
 	SMLM_ERR_UNSUPPORTED,
-} smlm_err;
+	/* smlm_init(): the configuration, or cfg or out is null. */
+	SMLM_ERR_CONFIG,
+	/* smlm_init(): the port is null or incomplete, or its tick rate. */
+	SMLM_ERR_PORT,
+	/* smlm_init(): the set of arenas' memory classes. */
+	SMLM_ERR_ARENA_CLASS,
+	/* smlm_init(): an arena's base is null or misaligned. */
+	SMLM_ERR_ARENA_ALIGN,
+	/* smlm_init(): an arena shares a byte with something else, or wraps. */
+	SMLM_ERR_ARENA_OVERLAP,
+	/* smlm_init(): an arena is smaller than smlm_required() gives. */
+	SMLM_ERR_ARENA_SIZE,
+};
 
 /*
- * The kind of RAM an arena is.  FAST holds process blocks that should sit in
- * tightly coupled memory, NORMAL the other process blocks and the engine's
- * tables, DMA the pool blocks and transfer records that devices reach.
- * Numbering starts at 1 so that a zeroed arena descriptor names no class.
+ * The kind of RAM an arena is: an SMLM_MEMORY_ constant.  FAST holds process
+ * blocks that should sit in the core's fastest data memory, NORMAL the
+ * engine's tables and the other process blocks, DMA the pool blocks and
+ * transfer records that devices reach.  Numbering starts at 1, so that a
+ * zeroed arena descriptor names no class.
  */
-typedef enum smlm_memory_class {
+typedef uint32_t smlm_memory_class;
+
+enum {
 	SMLM_MEMORY_FAST = 1,
 	SMLM_MEMORY_NORMAL,
 	SMLM_MEMORY_DMA,
-} smlm_memory_class;
+};
+
+/* Why smlm_run() returned: an SMLM_RUN_ constant, in the order tested. */
+enum {
+	/* The engine's clock value has reached 2^62 - 1; nothing runs again. */
+	SMLM_RUN_ENDED = 1,
+	/* A poll found the stop flag set. */
+	SMLM_RUN_STOP,
+	/* The engine's clock value is at or past the run's deadline. */
+	SMLM_RUN_DEADLINE,
+	/* Nothing is runnable. */
+	SMLM_RUN_IDLE,
+	/* The unit that would run next costs more than is left of the grant. */
+	SMLM_RUN_GRANT,
+};
+
+/* The bits of smlm_config_t's options. */
+enum {
+	/* Each hand-out of fuel is the cost of one unit (design section 11). */
+	SMLM_OPTION_SINGLE_STEP = 1u << 0,
+	/* Admitted code is charged per step, never per block (section 9). */
+	SMLM_OPTION_NO_BLOCK_CHARGING = 1u << 1,
+};
+
+/* No deadline, no wake time. */
+#define SMLM_NEVER		UINT64_MAX
+
+/* Every arena's base is a multiple of this; every smlm_required() too. */
+#define SMLM_ARENA_ALIGN	8
 
 typedef struct smlm_arena smlm_arena_t;
+typedef struct smlm_config smlm_config_t;
+typedef struct smlm_port smlm_port_t;
+typedef struct smlm_result smlm_result_t;
 
-/*
- * A block of RAM the host lends the engine, one per memory class.  Alignment
- * and placement are settled by gate G2.
- */
+/* A range of RAM the host lends the engine, at most one per memory class. */
 struct smlm_arena {
 	void			*base;
 	size_t			 bytes;
 	smlm_memory_class	 memory_class;
 };
 
-/* An engine; it lives in the arenas, and the host holds only a pointer. */
+/*
+ * What the host configures.  The engine copies it at smlm_init(), so it
+ * need not outlive the call.
+ */
+struct smlm_config {
+	uint64_t	period;		/* ticks in a period, below 2^62; 0: none */
+	uint32_t	fast_bytes;	/* room for what smlm_load reserves in FAST */
+	uint32_t	normal_bytes;	/* ... in NORMAL */
+	uint32_t	dma_bytes;	/* ... in DMA */
+	uint32_t	apps;		/* app slots, at least 1 */
+	uint32_t	queues;		/* producer rings; this build offers none */
+	uint32_t	queue_records;	/* records in each ring, a power of two */
+	uint32_t	service_cap;	/* fuel per period for service turns; 0: none */
+	uint32_t	options;	/* SMLM_OPTION_ bits */
+};
+
+/*
+ * How the engine reaches its host.  now() returns a tick count that never
+ * decreases; alarm(at) arranges for smlm_request_stop() once the clock
+ * reaches at, and SMLM_NEVER disarms it.  trace() and poll() serve trace
+ * builds and may be null.  The engine copies the structure at smlm_init()
+ * and keeps ctx without ever following it.
+ */
+struct smlm_port {
+	void		*ctx;
+	uint64_t	(*now)(void *ctx);
+	void		(*alarm)(void *ctx, uint64_t at);
+	bool		(*trace)(void *ctx, const void *bytes, size_t count);
+	void		(*poll)(void *ctx, uint32_t spent);
+	uint32_t	tick_hz;	/* 1,000 to 1,000,000,000 */
+};
+
+/* What smlm_run() returns. */
+struct smlm_result {
+	uint64_t	wake;		/* 0: runnable; else a tick count or SMLM_NEVER */
+	uint32_t	reason;		/* an SMLM_RUN_ constant */
+	uint32_t	spent;		/* at most the grant */
+	uint32_t	needed;		/* 0 unless the reason is SMLM_RUN_GRANT */
+	uint32_t	unused;		/* 0; no padding depends on the target */
+};
+
+/*
+ * The layouts above, for the target the header is compiled for, in a form
+ * C99 checks: a false condition gives an array of negative size.  A function
+ * pointer is assumed as wide as an object pointer, and that is asserted too.
+ */
+#define SMLM_LAYOUT_CHECK(name, cond)					\
+	typedef char smlm_layout_check_##name[(cond) ? 1 : -1]
+#define SMLM_PTR	sizeof(void *)
+
+SMLM_LAYOUT_CHECK(function_pointer, sizeof(void (*)(void)) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(size_is_pointer, sizeof(size_t) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(arena_bytes, offsetof(smlm_arena_t, bytes) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(arena_class,
+    offsetof(smlm_arena_t, memory_class) == 2 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(arena_size, sizeof(smlm_arena_t) ==
+    (2 * SMLM_PTR + 4 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+SMLM_LAYOUT_CHECK(config_fast, offsetof(smlm_config_t, fast_bytes) == 8);
+SMLM_LAYOUT_CHECK(config_options, offsetof(smlm_config_t, options) == 36);
+SMLM_LAYOUT_CHECK(config_size, sizeof(smlm_config_t) == 40);
+SMLM_LAYOUT_CHECK(port_now, offsetof(smlm_port_t, now) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(port_poll, offsetof(smlm_port_t, poll) == 4 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(port_tick_hz,
+    offsetof(smlm_port_t, tick_hz) == 5 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(port_size, sizeof(smlm_port_t) ==
+    (5 * SMLM_PTR + 4 + SMLM_PTR - 1) / SMLM_PTR * SMLM_PTR);
+SMLM_LAYOUT_CHECK(result_reason, offsetof(smlm_result_t, reason) == 8);
+SMLM_LAYOUT_CHECK(result_unused, offsetof(smlm_result_t, unused) == 20);
+SMLM_LAYOUT_CHECK(result_size, sizeof(smlm_result_t) == 24);
+
+#undef SMLM_PTR
+#undef SMLM_LAYOUT_CHECK
+
+/* An engine; it lives in the NORMAL arena, and the host holds a pointer. */
 typedef struct smlm_engine smlm_engine_t;
-
-/* What the host configures: settled by gate G2. */
-typedef struct smlm_config smlm_config_t;
-
-/* The clock, idle primitive, doorbell and drivers of a host: gate G2. */
-typedef struct smlm_port smlm_port_t;
-
-/* The queue an interrupt handler posts events to: gate G2. */
-typedef struct smlm_port_queue smlm_port_queue_t;
 
 /* A fixed-size event record posted from an interrupt handler: gate G8b. */
 typedef struct smlm_event smlm_event_t;
@@ -79,25 +199,26 @@ typedef struct smlm_policy smlm_policy_t;
 /* The identity of a loaded app: gate G8a. */
 typedef struct smlm_app_id smlm_app_id;
 
-/*
- * Why smlm_run() returned, the fuel it spent, the fuel the next step needs
- * when the grant was too small, the next mandatory wake time, whether work is
- * pending and the sleep information: gates G1 and G2.
- */
-typedef struct smlm_result smlm_result_t;
-
 /* What the engine reports to the host's watchdog policy: gates G8b and G6. */
 typedef struct smlm_health_report smlm_health_report_t;
 
 /*
- * Bytes the arena of class cls must hold for configuration cfg, or SIZE_MAX
- * when that size overflows.
+ * Bytes the arena of class cls must hold for configuration cfg, a multiple
+ * of SMLM_ARENA_ALIGN.  Without a FAST arena the NORMAL arena holds the sum
+ * of both figures.  SIZE_MAX for a null cfg, a class that is not defined, a
+ * configuration whose size or sum of sizes overflows, and for the NORMAL
+ * class of a configuration with queues, which this build does not offer.
  */
 size_t		smlm_required(const smlm_config_t *cfg, smlm_memory_class cls);
 
 /*
- * Initializes an engine in the given arenas and stores it in *out.  Nothing
- * from an earlier engine may still write to the arenas.
+ * Initializes an engine in the given arenas and stores it in *out.  Checks
+ * in the order of design section 14 "Initialization" (CONFIG, PORT,
+ * ARENA_CLASS, ARENA_ALIGN, ARENA_OVERLAP, ARENA_SIZE) and returns the
+ * first refusal, having written nothing to the arenas and left *out
+ * unchanged; a configuration with queues is SMLM_ERR_UNSUPPORTED, after the
+ * configuration checks.  The arenas must be quiet: nothing but the calling
+ * thread can read or write them.  From the return the engine owns them.
  */
 smlm_err	smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg, const smlm_port_t *port);
@@ -118,21 +239,19 @@ smlm_err	smlm_start(smlm_engine_t *e);
 
 /*
  * Runs the engine on at most fuel units of the host's grant, until the
- * deadline on the port's clock or a stop request.
+ * deadline on the port's clock, a stop request or nothing being runnable,
+ * and says why it returned.  Every return consumes a pending stop request.
  */
 smlm_result_t	smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 
-/*
- * Asks smlm_run() to return at its next stop poll.  The request stays set
- * until the host thread clears it before calling smlm_run(), so a request
- * made during a run is never lost; how it clears it is settled by gate G2.
- */
+/* Sets the stop flag: a run in progress returns at its next poll. */
 void		smlm_request_stop(smlm_engine_t *e);
 
-/* Copies one event into q; false when q is full. */
-bool		smlm_post_isr(smlm_port_queue_t *q, const smlm_event_t *event);
+/* Copies one event into the ring of queue; false when it is full. */
+bool		smlm_post_isr(smlm_engine_t *e, uint32_t queue,
+    const smlm_event_t *event);
 
-/* Starts draining an app; a separate event reports when the drain is done. */
+/* Halts an app; a separate event reports when its stop is complete. */
 smlm_err	smlm_stop(smlm_engine_t *e, smlm_app_id app);
 
 /* Fills *out with the engine's current health facts. */
@@ -143,5 +262,9 @@ void		smlm_health(const smlm_engine_t *e, smlm_health_report_t *out);
  * buffer and returns the bytes written.
  */
 size_t		smlm_snapshot(const smlm_engine_t *e, void *buffer, size_t bytes);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

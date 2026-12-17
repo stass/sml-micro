@@ -1,0 +1,21 @@
+item(id: :engine_reservation_rules, title: "Reservation in the arenas needs a rollback funnel, a clearing rule and a capacity rule before the loader uses it", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    runtime/src/engine.c smlm_engine_reserve takes bytes from the front of a class's arena and
+    is bounded only by the arena's size; it has no consumer before the loader (M2.4). The M2.1
+    review found three rules the loader's design must settle with it:
+    (1) Rollback. Design 14 says a load that fails gives back exactly what it took. A plain
+    mark and release would let a zero or stale mark give away the engine structure or another
+    app's live block; the rollback should be one funnel the load owns (reserve for one load,
+    commit or roll back), with NORMAL never released below the engine's tables.
+    (2) Clearing. Reserved bytes are not cleared, so what a rolled-back load or an earlier engine
+    wrote is handed out again; design 14 does not say who clears a block (the frame-stack
+    clearing of design 11 is one case) or whether a raw dump may show stale bytes.
+    (3) Capacity. fast_bytes, normal_bytes and dma_bytes size smlm_required, but a reservation
+    is not held to them: without a FAST arena FAST demand can take NORMAL's share, and a load
+    succeeds on an arena larger than required where it would fail on one of exactly that size.
+    With the funnel, the byte offsets it carries between modules get a type of their own
+    (docs/c-style.md "Values that must not be mixed"), as smlm_layout_t's offsets do once a
+    second module reads them.
+    """).
+}

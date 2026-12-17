@@ -634,8 +634,22 @@ M0 in progress (repo + skeletons). Today:
   (freestanding; `defs.h` private defs; `units.h` = unit types of RT
   interfaces (`smlm_code_units_t` code units: PCs + lengths, `smlm_words_t`,
   `smlm_function_id_t`, `smlm_fuel_t`; bytes plain; wrap w/ `smlm_code_units()` etc., read
-  `.raw`; c-style "Values that must not be mixed"); calls w/ `smlm_err` return
-  `SMLM_ERR_UNSUPPORTED`, the rest undefined; `admission.{h,c}` = M1.1
+  `.raw`; c-style "Values that must not be mixed"); header: codes =
+  `uint32_t` typedefs + anonymous enum constants (no enum type crosses),
+  C99-form layout asserts `SMLM_LAYOUT_CHECK` (new interface struct -> add
+  its size + offsets; no target-dependent padding, explicit `unused`
+  member instead); `engine.{h,c}` = M2.1 engine core: `smlm_required`,
+  `smlm_init` (pure checks in design 14 table order, then one write: engine
+  struct at NORMAL base + zeroed app table), `smlm_run` over no workers
+  (entry observation -> ENDED/STOP/DEADLINE/IDLE; never arms alarm),
+  `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
+  the one size computation (limit = target SIZE_MAX; tests pass
+  `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_reserve` (front
+  of class arena; FAST w/o arena -> NORMAL; rollback, clearing, capacity
+  open: `engine_reservation_rules`); `smlm_init` checks copies of cfg,
+  port, descriptors (stored = checked); queues + `smlm_start`/`load` unsupported
+  (`engine_queue_rings`); other unoffered calls return
+  `SMLM_ERR_UNSUPPORTED` or stay undefined; `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
@@ -997,6 +1011,11 @@ Run from repo root.
 
 ## Traps
 
+* RT code: no `<string.h>` (`-nostdlibinc`): `__builtin_memset` etc.;
+  casting `uint8_t *` arena bytes to a struct pointer trips
+  `-Wcast-align`: go through `void *` (alignment = `SMLM_ARENA_ALIGN`,
+  `static_assert` on the struct). Tests: `SMLM_CHECK_EQ` compares as
+  `intmax_t`: `size_t`/`uint64_t` values -> `SMLM_CHECK(a == b)`.
 * Strata's Ruby API moves between revisions (finding classes: `Dangling`
   has `columns`, not `column`). After re-importing: all spec suites +
   `tools/track`, fix test helpers, new `ORIGIN.md`.

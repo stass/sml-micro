@@ -1,0 +1,14 @@
+item(id: :engine_queue_rings, title: "The engine core places no queue rings: a configuration with queues is unsupported", severity: :low) {
+  needs(on: :event_record_stopgap).
+  tag(name: :stopgap).
+  body(text: """
+    Design section 14 places the producer rings in the NORMAL arena after the app table, each of
+    queue_records fixed-size records, but the size of a record is G8b's (event_record_stopgap),
+    and no M2.1 test can post one. runtime/src/engine.c therefore offers no queue:
+    smlm_init refuses a configuration with queues with SMLM_ERR_UNSUPPORTED after the
+    configuration checks, smlm_required gives SIZE_MAX for its NORMAL class, smlm_post_isr
+    returns false for every queue, and smlm_engine_layout leaves rings out. The item that first
+    posts a record (M2.5a or M2.6) adds the rings to the layout, the observation's read of each
+    published index, smlm_post_isr, and their tests, and lifts the refusal.
+    """).
+}
