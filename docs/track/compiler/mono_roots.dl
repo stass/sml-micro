@@ -1,8 +1,17 @@
 item(id: :mono_roots, title: "Which functions are the roots of monomorphization: the app's entry points", severity: :high) {
   tag(name: :question).
   needs(on: :basis_source_feeding).
-  asks(question: "Monomorphization (design 8) takes as roots every function of a top-level `fun` group that quantifies no variable. Once the Basis's source enters the build as the first declarations of the closed program, every monomorphic Basis function becomes a root, is walked whether the app uses it or not, and one that touches a value the compiler does not compile yet (`Int.toString : int -> string`) refuses every program. (a) The roots are the app's entry points (each process class's entry, designs 10 and 12), and everything else, Basis and app alike, is reached by use (recommended; needs those entry points named for M4); (b) the program's own monomorphic top-level functions, Basis declarations reached only by use (needs typing to mark where the Basis ends); (c) keep every monomorphic top-level function a root. Which?").
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-monomorphization.md@8a6d0b4): (a) the roots
+    are the app's entry functions, a parameter of Mono.program; everything else, Basis and
+    program alike, is reached by use. Interim entry for M4: a qualified name looked up in the
+    environment the closed program leaves (the lookup M8.3 applies to a manifest's entry),
+    naming a top-level fun of type unit -> t that quantifies no variable; the harness reads t
+    back as the entry frame's returned words; generated programs append `fun main () = f
+    (literals)` (generated_program_runtime_entry). Every Mono refusal carries the path from the
+    entry that reached it. To implement after M4.3c.
+
     Found by the review of M4.3b (HIGH). compiler/lib/lower/mono.ml, `roots_of_dec`, walks the
     whole typed program, which holds the Basis's declarations first (Typed_tree.program;
     tracker basis_source_feeding, option (a)). No Basis source is fed yet, so nothing fails

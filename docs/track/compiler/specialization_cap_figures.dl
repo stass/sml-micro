@@ -1,7 +1,15 @@
 item(id: :specialization_cap_figures, title: "The figure of the specialization cap, and the estimated bytes its diagnostic reports", severity: :medium) {
   tag(name: :question).
-  asks(question: "Design 8 caps specialization per app without a figure, and says the refusal reports the instantiation paths and estimated bytes. M4.3b caps datatype and function instances together at 4,096 and reports the path of the first instance past the cap, without bytes, since monomorphization runs before any layout. (a) Keep 4,096 instances and drop the bytes from the specialization refusal, leaving bytes to the inlining cap and the size report (recommended); (b) a different instance figure; (c) a cap on estimated bytes instead, estimated from the size of each instance's source body. Which?").
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-monomorphization.md@8a6d0b4): (a) a count
+    cap of 4,096 instances, datatype and function together; design 8 drops "estimated bytes" for
+    both the specialization and inlining caps and states what the cap prevents (runaway
+    instantiation, not a flash budget); the refusal reports exact counts and the source
+    declarations with the most instances; bytes come from the size report after emission. The
+    figure is settled by an idea: instance counts of the examples/ apps once the Basis is fed
+    and Mono's time at the cap on a doubling chain. To implement after M4.3c.
+
     Found by M4.3b. Design 8 (pipeline, the paragraph after step 5) says specialization and
     inlining are capped per app and that the refusal reports the instantiation paths and
     estimated bytes; neither design 8 nor design 5 gives the figure. Design 8,
