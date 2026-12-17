@@ -28,6 +28,16 @@
     its self tail call cannot be built in place: a compiler error, raised
     as [Internal_error.Stop] at the call.
 
+    No block parameter of the result is trivial: one whose incoming
+    operands, other than itself, are one operand, such as a loop's
+    variable the loop passes back unchanged, a join point passed the
+    operand its variable is bound to, or a continuation reached by one
+    join body.  Each is removed with the argument every jump passes it,
+    and its uses name that operand, a variable or a constant; a chain of
+    them resolves to the operand at its root, defined outside it.  The
+    entry's parameters, which are the function's, and a switch target's,
+    which are payload reads or none, stay.
+
     Its result is not validated: Ssa_check is the only way to a validated
     SSA program, and a program it refuses is a compiler error. *)
 

@@ -2,7 +2,8 @@
    programs worked out by hand (a loop, a call whose arguments are
    computed in place, a recursive datatype's root maps); counting tests of
    moves and frame sizes against least figures derived by hand (no move
-   for arguments already in place, one temporary for a swap, the frame
+   for arguments already in place, one temporary for a swap, a while and a
+   nested while keeping their caller's slots, the frame
    bound at 256 and its refusal at 257); Slots_check on assignments
    changed to break each invariant once, refused with that invariant; and
    every program of the generator of M3.8, both ways a self tail call is
@@ -209,6 +210,32 @@ let loop_in_place () =
   in
   let sum = function_named slots "sum" in
   Alcotest.(check (pair int int)) "moves and frame of sum" (0, 3) (move_count sum, sum.frame)
+
+(* A [while] that reads x, which is live after it: the loop's entry takes
+   no parameter, so x and b keep their slots, one each, and nothing moves
+   on entry, per iteration or on the return from slot 0.  The comparison
+   and the [andalso]'s join share the third slot, and its [false] is the
+   one move, on the way out of the loop. *)
+let while_keeps_slots () =
+  let _, _, slots =
+    assigned_exn
+      "fun f (x : int, b : bool) = (while b andalso x < 0 do (); x)\n\
+       fun main () = f (1, false)\n"
+  in
+  let f = function_named slots "f" in
+  Alcotest.(check (pair int int)) "moves and frame of f" (1, 3) (move_count f, f.frame)
+
+(* A [while] inside a [while]: the inner loop is entered once per outer
+   iteration; both read b, and x is live across them: each takes one slot
+   and never moves. *)
+let nested_while_keeps_slots () =
+  let _, _, slots =
+    assigned_exn
+      "fun f (x : int, b : bool) = (while b do (while b do (); ()); x)\n\
+       fun main () = f (1, false)\n"
+  in
+  let f = function_named slots "f" in
+  Alcotest.(check (pair int int)) "moves and frame of f" (0, 2) (move_count f, f.frame)
 
 (* [count] values live at once: a function of [count] slots, the last
    value taking x's slot as x dies. *)
@@ -478,6 +505,10 @@ let () =
             tail_swap_two_of_three;
           Alcotest.test_case "a jump that swaps" `Quick jump_swap;
           Alcotest.test_case "a loop in place" `Quick loop_in_place;
+          Alcotest.test_case "a while keeps its caller's slots" `Quick
+            while_keeps_slots;
+          Alcotest.test_case "a nested while keeps its caller's slots" `Quick
+            nested_while_keeps_slots;
           Alcotest.test_case "a frame of 256 slots" `Quick frame_at_bound;
           Alcotest.test_case "a frame of 257 slots is refused" `Quick frame_over_bound;
         ] );

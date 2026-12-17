@@ -302,10 +302,18 @@ M0 in progress (repo + skeletons). Today:
   only by `Lower.lower_while`) is contified: built as blocks of the
   function holding its one outside call, no SSA function of its own, no
   off switch; `Core_check` invariant `Loop_called_once` keeps that call
-  unique). Tests: `test/test_ssa.ml` (hand-built
+  unique; at the end, per function, `without_trivial` removes every
+  trivial block parameter (Braun et al.; work list, chains resolved;
+  entry + constructor-case targets never), so an unchanged loop variable
+  or a join passed one operand is no parameter; no `Ssa_check` invariant
+  for it: tracker `ssa_passes_trivial_parameters`). Tests:
+  `test/test_ssa.ml` (hand-built
   program + each invariant broken once, a loop listing, `while` in place
-  / nested / continuing / in tail, generator both modes w/ instruction
-  counts; generator makes no `while`). Trap: running a test exe from the tree
+  / nested / continuing / in tail, trivial parameters (match join,
+  constant into a loop, a hand-built chain against label order),
+  generator both modes w/ instruction counts + no trivial parameter left;
+  generator makes no `while`, but nested decisions chain against label
+  order). Trap: running a test exe from the tree
   writes `_build/_tests` there; run via dune w/ `--build-dir`.
   Slot assignment (same lib; M4.5c): `Slots_ir` (type-only, mirrors the
   SSA program by position: per func frame size, `values` = first slot of

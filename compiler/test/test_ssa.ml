@@ -9,7 +9,8 @@
    match-compiled and built is accepted by Ssa_check, the same each time,
    with exactly one instruction, tail call or self jump for each
    operation, conversion, call and constructor binding of the core
-   program (no copy, no binding dropped or doubled). *)
+   program (no copy, no binding dropped or doubled) and no trivial block
+   parameter (no value with a second name). *)
 
 let at line = { Span.start = { line; column = 1 }; stop = { line; column = 2 } }
 let names = Core_name.supply ()
@@ -481,29 +482,28 @@ let jumps (func : Ssa_ir.func) =
       | Switch _ | Return _ | Tail_call _ | Fault _ -> None)
     (terminators func)
 
-(* [passes_own parameters arguments]: [arguments] are the variables
-   [parameters], in their order. *)
-let passes_own parameters (arguments : Core_ir.operand list) =
-  List.compare_lengths parameters arguments = 0
-  && List.for_all2
-       (fun var (operand : Core_ir.operand) ->
-         match operand with
-         | Var used -> Core_name.same_var var used
-         | Constant _ -> false)
-       parameters arguments
-
-(* [loop_entries func] are the labels a loop's back edge jumps to: a jump
-   that passes a block exactly its own parameters, which therefore stay
-   where they are and need no move. *)
+(* [loop_entries func] are the labels other than the entry that a jump
+   from a block at or after them reaches: a loop's back edge, since
+   construction reserves a loop's entry before its body's blocks, but also
+   a jump to a decision's continuation, reserved when the first join body
+   reaches it; the programs given it here have no such continuation. *)
 let loop_entries (func : Ssa_ir.func) =
   List.sort_uniq Int.compare
-    (List.filter_map
-       (fun (target, arguments) ->
-         let parameters = (List.nth func.blocks target).parameters in
-         if (not (List.is_empty parameters)) && passes_own parameters arguments
-         then Some target
-         else None)
-       (jumps func))
+    (List.concat
+       (List.mapi
+          (fun label (block : Ssa_ir.block) ->
+            match block.terminator with
+            | Jump { target; _ } when target > 0 && target <= label -> [ target ]
+            | Jump _ | Switch _ | Return _ | Tail_call _ | Fault _ -> [])
+          func.blocks))
+
+(* [parameters_after_entry func] are the parameters of [func]'s blocks
+   other than its entry, block by block. *)
+let parameters_after_entry (func : Ssa_ir.func) =
+  List.concat
+    (List.mapi
+       (fun label (block : Ssa_ir.block) -> if label = 0 then [] else block.parameters)
+       func.blocks)
 
 (* [calls func] counts the call instructions and tail calls of [func]. *)
 let calls (func : Ssa_ir.func) =
@@ -535,9 +535,10 @@ let function_names (program : Ssa_ir.program) =
 
 (* The counting test of contification: a [while] over 13 words of
    variables, more than the 12 argument words of a call, is no function
-   of its own and makes no call; its entry is a block of [f] that the
-   back edge passes exactly its own 7 parameters, so an iteration moves
-   nothing, and one jump enters it.  Two builds give one listing. *)
+   of its own and makes no call; its entry is a block of [f] that takes
+   no parameter, since the loop passes its variables back unchanged and
+   so uses [f]'s own, and one jump enters it.  Two builds give one
+   listing. *)
 let while_words_text =
   "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
   \  let val h = 7 in\n\
@@ -555,13 +556,9 @@ let while_in_place () =
   Alcotest.(check int) "calls in f" 0 (calls f);
   match loop_entries f with
   | [ entry ] ->
-      let parameters = (List.nth f.blocks entry).parameters in
-      Alcotest.(check int) "loop parameters" 7 (List.length parameters);
       Alcotest.(check int)
-        "words of the loop parameters" 13
-        (Layout.count
-           (Layout.program ssa.datatypes)
-           (List.map Core_name.var_type parameters));
+        "loop parameters" 0
+        (List.length (List.nth f.blocks entry).parameters);
       Alcotest.(check int)
         "jumps into the loop" 2
         (List.length (List.filter (fun (target, _) -> target = entry) (jumps f)))
@@ -619,8 +616,74 @@ let loop_inside_itself () =
       | exception Internal_error.Stop { span = Some span; what = _ } ->
           Alcotest.(check int) "line of the call" 42 span.start.line)
 
+(* A chain against label order: a loop function whose back edge passes the
+   parameter of a join point after its entry, a join point passed only
+   the loop's own parameter.  The loop's entry (1) is checked first and is
+   passed [q] and [r], two operands; only once [r] is removed as [p] is
+   the entry passed [q] and itself, so it is removed too, and no block
+   but the caller's entry takes a parameter.  Built by hand because
+   lowering's [while] passes its own parameters back. *)
+let chain_against_label_order () =
+  let loop = Core_name.func names "while" (at 50) in
+  let caller = Core_name.func names "caller" (at 51) in
+  let var name line = Core_name.var names name (Integer U32) (at line) in
+  let p = var "p" 50 and q = var "q" 51 and r = var "r" 52 in
+  let s = var "s" 53 and t = var "t" 54 and u = var "u" 55 in
+  let binding defined computation line : Core_ir.binding =
+    { defined = [ defined ]; computation; span = at line }
+  in
+  let call argument : Core_ir.computation =
+    Call { callee = loop; arguments = [ Var argument ] }
+  in
+  let func name ~loop parameter binding result : Core_ir.func =
+    {
+      name;
+      loop;
+      parameters = [ parameter ];
+      results = [ Integer U32 ];
+      body = { bindings = [ binding ]; result = [ Var result ] };
+    }
+  in
+  let join : Core_ir.join =
+    {
+      join_parameters = [ r ];
+      join_body = { bindings = [ binding s (call r) 53 ]; result = [ Var s ] };
+    }
+  in
+  let decide : Core_ir.computation =
+    Decide { joins = [ join ]; tree = Jump { join = 0; arguments = [ Var p ] } }
+  in
+  let program : Core_ir.program =
+    {
+      datatypes = [];
+      functions =
+        [
+          func caller ~loop:false q (binding u (call q) 51) u;
+          func loop ~loop:true p (binding t decide 54) t;
+        ];
+    }
+  in
+  match Core_check.check program with
+  | Error failure -> Alcotest.fail failure.what
+  | Ok checked -> (
+      let ssa = Ssa_build.program Jump_to_entry checked in
+      match (Ssa_check.check ssa, ssa.functions) with
+      | Error failure, _ -> Alcotest.fail failure.what
+      | Ok _, [ func ] ->
+          Alcotest.(check (list int))
+            "parameters of the blocks" [ 1; 0; 0 ]
+            (List.map
+               (fun (block : Ssa_ir.block) -> List.length block.parameters)
+               func.blocks)
+      | Ok _, functions ->
+          Alcotest.failf "%d functions:\n%s" (List.length functions)
+            (Ssa_print.program ssa))
+
 (* A [while] inside a [while]: both are blocks of [f], each with its own
-   back edge. *)
+   back edge.  The inner loop's variables are passed the outer loop's,
+   which are passed [f]'s, so the chain resolves to [f]'s and neither
+   entry takes a parameter; the one parameter left is the [andalso]'s
+   join, passed a comparison or [false]. *)
 let nested_while () =
   let _, ssa =
     compiled_exn
@@ -632,11 +695,91 @@ let nested_while () =
     "functions" [ "main"; "f" ] (function_names ssa);
   let f = function_named ssa "f" in
   Alcotest.(check int) "calls in f" 0 (calls f);
-  Alcotest.(check int) "loop entries" 2 (List.length (loop_entries f))
+  let entries = loop_entries f in
+  Alcotest.(check int) "loop entries" 2 (List.length entries);
+  Alcotest.(check (list int))
+    "parameters of the loop entries" [ 0; 0 ]
+    (List.map
+       (fun entry -> List.length (List.nth f.blocks entry).parameters)
+       entries);
+  Alcotest.(check (list string))
+    "parameters after the entry" [ "bool" ]
+    (List.map
+       (fun var -> Core_type.text (Core_name.var_type var))
+       (parameters_after_entry f))
+
+(* Match compilation passes the join point of [n] the operand [n] is bound
+   to, [x], so [n] is [x] and no block but the entry takes a parameter. *)
+let match_join () =
+  let _, ssa =
+    compiled_exn
+      "fun f (x : int) = case x of 0 => 1 | n => n * x\nfun main () = f 2\n"
+  in
+  let f = function_named ssa "f" in
+  Alcotest.(check int)
+    "parameters after the entry" 0
+    (List.length (parameters_after_entry f))
+
+(* A join point passed two different values keeps its parameter: the
+   continuation of the [if] receives [n] from one branch and [m] from the
+   other. *)
+let changing_parameter () =
+  let _, ssa =
+    compiled_exn
+      "fun f (n : int, m : int) = (if n = 0 then n else m) + n\n\
+       fun main () = f (1, 2)\n"
+  in
+  let f = function_named ssa "f" in
+  Alcotest.(check int)
+    "parameters after the entry" 1
+    (List.length (parameters_after_entry f))
+
+(* A constant that reaches a loop unchanged becomes an operand of its uses
+   there: the loop's entry (1) takes no parameter for [k], and the
+   comparison reads 3 itself. *)
+let constant_into_loop () =
+  let _, ssa =
+    compiled_exn
+      "fun f (b : bool) = let val k = 3 in (while b andalso k < 0 do (); k) end\n\
+       fun main () = f false\n"
+  in
+  Alcotest.(check string)
+    "listing"
+    (String.concat "\n"
+       [
+         "fun main.0 : (int)";
+         "  block 0 ():";
+         "    tailcall f.1 (false)";
+         "fun f.1 : (int)";
+         "  block 0 (b.3 : bool):";
+         "    jump 1 ()";
+         "  block 1 ():";
+         "    switch b.3";
+         "      | false => block 3";
+         "      | true => block 2";
+         "  block 2 ():";
+         "    let t.7 : bool = lt@int 3:int 0:int";
+         "    jump 4 (t.7)";
+         "  block 3 ():";
+         "    jump 4 (false)";
+         "  block 4 (t.8 : bool):";
+         "    switch t.8";
+         "      | false => block 6";
+         "      | true => block 5";
+         "  block 5 ():";
+         "    jump 1 ()";
+         "  block 6 ():";
+         "    jump 7 ()";
+         "  block 7 ():";
+         "    return (3:int)";
+       ]
+    ^ "\n")
+    (Ssa_print.program ssa)
 
 (* A [while] that is not the last of its block leaves the loop by a jump
    to a continuation block (7), where the rest of [f] follows; the loop
-   is entered once (1) and its back edge (5) passes its own parameters. *)
+   is entered once (1), its entry takes no parameter, since the loop
+   passes x and b back unchanged, and it reads f's own. *)
 let while_continues () =
   let _, ssa =
     compiled_exn
@@ -652,13 +795,13 @@ let while_continues () =
          "    tailcall f.1 (1:int, false)";
          "fun f.1 : (int)";
          "  block 0 (x.3 : int, b.4 : bool):";
-         "    jump 1 (x.3, b.4)";
-         "  block 1 (x.5 : int, b.6 : bool):";
-         "    switch b.6";
+         "    jump 1 ()";
+         "  block 1 ():";
+         "    switch b.4";
          "      | false => block 3";
          "      | true => block 2";
          "  block 2 ():";
-         "    let t.8 : bool = lt@int x.5 0:int";
+         "    let t.8 : bool = lt@int x.3 0:int";
          "    jump 4 (t.8)";
          "  block 3 ():";
          "    jump 4 (false)";
@@ -667,7 +810,7 @@ let while_continues () =
          "      | false => block 6";
          "      | true => block 5";
          "  block 5 ():";
-         "    jump 1 (x.5, b.6)";
+         "    jump 1 ()";
          "  block 6 ():";
          "    jump 7 ()";
          "  block 7 ():";
@@ -692,13 +835,13 @@ let while_in_tail () =
          "    tailcall f.1 (1:int, false)";
          "fun f.1 : ()";
          "  block 0 (x.2 : int, b.3 : bool):";
-         "    jump 1 (x.2, b.3)";
-         "  block 1 (x.4 : int, b.5 : bool):";
-         "    switch b.5";
+         "    jump 1 ()";
+         "  block 1 ():";
+         "    switch b.3";
          "      | false => block 3";
          "      | true => block 2";
          "  block 2 ():";
-         "    let t.7 : bool = lt@int x.4 0:int";
+         "    let t.7 : bool = lt@int x.2 0:int";
          "    jump 4 (t.7)";
          "  block 3 ():";
          "    jump 4 (false)";
@@ -707,7 +850,7 @@ let while_in_tail () =
          "      | false => block 6";
          "      | true => block 5";
          "  block 5 ():";
-         "    jump 1 (x.4, b.5)";
+         "    jump 1 ()";
          "  block 6 ():";
          "    return ()";
        ]
@@ -747,6 +890,54 @@ let built (func : Ssa_ir.func) =
       | Jump _ | Switch _ | Return _ | Fault _ -> 0)
     0 func.blocks
 
+(* [case_targets func] are the labels a constructor case of [func] jumps
+   to, whose parameters are payload reads. *)
+let case_targets (func : Ssa_ir.func) =
+  List.concat_map
+    (fun (block : Ssa_ir.block) ->
+      match block.terminator with
+      | Switch { cases; _ } ->
+          List.filter_map
+            (fun (case : Ssa_ir.case) ->
+              match case with
+              | Constructor_case { target; _ } -> Some target
+              | Value_case _ -> None)
+            cases
+      | Jump _ | Return _ | Tail_call _ | Fault _ -> [])
+    func.blocks
+
+(* [trivial_parameters names func] are the parameters of [func], other
+   than the entry's and a constructor case target's, whose incoming
+   arguments other than themselves are one operand, by its printed
+   text. *)
+let trivial_parameters names (func : Ssa_ir.func) =
+  let targets = case_targets func in
+  let incoming label index =
+    List.filter_map
+      (fun (target, arguments) ->
+        if target = label then List.nth_opt arguments index else None)
+      (jumps func)
+  in
+  let trivial label index parameter =
+    let others =
+      List.filter_map
+        (fun (operand : Core_ir.operand) ->
+          match operand with
+          | Var var when Core_name.same_var var parameter -> None
+          | Var _ | Constant _ -> Some (Core_print.operand names operand))
+        (incoming label index)
+    in
+    List.length (List.sort_uniq String.compare others) = 1
+  in
+  List.concat
+    (List.mapi
+       (fun label (block : Ssa_ir.block) ->
+         if label = 0 || List.mem label targets then []
+         else
+           List.filteri (fun index parameter -> trivial label index parameter)
+             block.parameters)
+       func.blocks)
+
 let functions_built = ref 0
 
 let builds_and_counts self (generated : Program_gen.t) =
@@ -772,14 +963,22 @@ let builds_and_counts self (generated : Program_gen.t) =
                 incr functions_built;
                 let expected, fault = leaf_bindings core.body in
                 let found = built func in
-                if (fault && found <= expected) || found = expected then true
-                else
-                  QCheck2.Test.fail_reportf
-                    "%s: %d instructions, tail calls and self jumps for %d \
-                     bindings:\n\
-                     %s"
-                    (Core_name.func_text core.name)
-                    found expected (Ssa_print.program ssa))
+                let names = Core_print.names ssa.datatypes in
+                match trivial_parameters names func with
+                | _ :: _ as trivial ->
+                    QCheck2.Test.fail_reportf "%s: trivial parameters %s:\n%s"
+                      (Core_name.func_text core.name)
+                      (String.concat ", " (List.map Core_name.var_text trivial))
+                      (Ssa_print.program ssa)
+                | [] ->
+                    if (fault && found <= expected) || found = expected then true
+                    else
+                      QCheck2.Test.fail_reportf
+                        "%s: %d instructions, tail calls and self jumps for \
+                         %d bindings:\n\
+                         %s"
+                        (Core_name.func_text core.name)
+                        found expected (Ssa_print.program ssa))
               (List.filter (fun (func : Core_ir.func) -> not func.loop) core.functions)
               ssa.functions)
 
@@ -815,6 +1014,11 @@ let () =
           Alcotest.test_case "a while is blocks of its function" `Quick
             while_in_place;
           Alcotest.test_case "a while inside a while" `Quick nested_while;
+          Alcotest.test_case "a chain against label order" `Quick
+            chain_against_label_order;
+          Alcotest.test_case "a join passed one operand" `Quick match_join;
+          Alcotest.test_case "a join passed two values" `Quick changing_parameter;
+          Alcotest.test_case "a constant into a loop" `Quick constant_into_loop;
           Alcotest.test_case "the switch leaves a while alone" `Quick
             while_under_switch;
           Alcotest.test_case "a loop called inside itself" `Quick

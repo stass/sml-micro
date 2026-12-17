@@ -1,0 +1,16 @@
+item(id: :trivial_parameter_tests, title: "Tests of trivial parameter removal miss a shared switch target and the substitute chosen", severity: :low) {
+  body(text: """
+    Ssa_build.without_trivial never makes a switch's target a candidate, since a constructor case
+    passes its target the payload leaves it reads, and subtree sends a case straight to a join
+    point's block when those are exactly the join's arguments, so one block can be both a case
+    target and a jump target. No test builds such a block whose jumps all pass one operand: dropping
+    the exclusion passes every current test, and would make Ssa_check refuse a valid program (exact
+    edges). Wanted: a hand-built core program, like chain_against_label_order in test_ssa.ml, with a
+    constructor case going straight to a join point another path jumps to with one variable,
+    asserting the parameter stays and Ssa_check accepts. Separately, nothing checks which operand
+    replaces a removed parameter beyond Ssa_check (type and dominance) and the fixed listings; the
+    eval differential test over compiled programs covers it once emission exists. Found by the
+    review of the removal.
+    """).
+  tag(name: :residual).
+}
