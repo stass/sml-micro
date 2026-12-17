@@ -52,7 +52,9 @@ let conversions ty =
         else Some ("to" ^ name ^ " : " ^ ty ^ " -> " ^ other ^ " option"))
       names
 
-let signed name ty =
+(* A signed structure, [bits] the unsigned type of its width, which its
+   [toBits] and [fromBits] convert to and from. *)
+let signed name ty ~bits =
   [ "precision : int option";
     "minInt : " ^ ty ^ " option";
     "maxInt : " ^ ty ^ " option";
@@ -64,7 +66,9 @@ let signed name ty =
   @ conversions ty
   @ [ "toLarge : " ^ ty ^ " -> i64";
       "fromLarge : i64 -> " ^ ty;
-      "truncate : i64 -> " ^ ty ]
+      "truncate : i64 -> " ^ ty;
+      "toBits : " ^ ty ^ " -> " ^ bits;
+      "fromBits : " ^ bits ^ " -> " ^ ty ]
   @ [ "quot : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "rem : " ^ ty ^ " * " ^ ty ^ " -> " ^ ty;
       "abs : " ^ ty ^ " -> " ^ ty;
@@ -255,8 +259,9 @@ let expected_types =
     "ListPair.all : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
     "ListPair.exists : ('a * 'b -> bool) -> 'a list * 'b list -> bool";
     "ListPair.allEq : ('a * 'b -> bool) -> 'a list * 'b list -> bool" ]
-  @ signed "Int" "int" @ signed "I8" "i8" @ signed "I16" "i16"
-  @ signed "I64" "i64" @ unsigned "U8" "u8" @ unsigned "U16" "u16"
+  @ signed "Int" "int" ~bits:"u32" @ signed "I8" "i8" ~bits:"u8"
+  @ signed "I16" "i16" ~bits:"u16" @ signed "I64" "i64" ~bits:"u64"
+  @ unsigned "U8" "u8" @ unsigned "U16" "u16"
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
   @ float_types
@@ -627,6 +632,54 @@ let large =
     ("val a = I8.fromLarge ~129", [ "fault Overflow" ]);
     ("val a = I16.fromLarge 32768", [ "fault Overflow" ]);
     ("val a = Int.fromLarge ~2147483649", [ "fault Overflow" ]) ]
+
+(* A signed structure's [toBits] gives the two's-complement pattern as the
+   unsigned type of its width and [fromBits] reads it back with the sign,
+   at the minimum, the maximum, -1 and 0 of every width; each undoes the
+   other.  An unsigned [fromInt] faults on a negative value, and
+   [Int.toBits ~1] is the all-ones word SML's [Word.fromInt ~1] gives. *)
+let bit_patterns =
+  (* The values [a] to [d], one per expression, as a program. *)
+  let program expressions =
+    String.concat " "
+      (List.map2
+         (fun name expression -> "val " ^ name ^ " = " ^ expression)
+         [ "a"; "b"; "c"; "d" ] expressions)
+  in
+  (* One signed structure's cases: [structure] names it, [bits] is the
+     unsigned type of its width, and [minimum], [maximum] and [ones] are
+     the magnitudes of its minimum, its maximum and the all-ones
+     pattern. *)
+  let width structure ~bits ~minimum ~maximum ~ones =
+    let to_bits value = structure ^ ".toBits (" ^ value ^ ")" in
+    let from_bits pattern = structure ^ ".fromBits (" ^ pattern ^ ")" in
+    let word magnitude = "0w" ^ magnitude ^ " : " ^ bits in
+    [ ( program
+          [ to_bits ("~" ^ minimum); to_bits maximum; to_bits "~1";
+            to_bits "0" ],
+        [ "a = " ^ minimum; "b = " ^ maximum; "c = " ^ ones; "d = 0" ] );
+      ( program
+          (List.map
+             (fun magnitude -> from_bits (word magnitude))
+             [ minimum; maximum; ones; "0" ]),
+        [ "a = ~" ^ minimum; "b = " ^ maximum; "c = ~1"; "d = 0" ] );
+      ( program
+          [ from_bits (to_bits ("~" ^ minimum)); from_bits (to_bits "~1");
+            to_bits (from_bits (word ones)); to_bits (from_bits (word maximum)) ],
+        [ "a = ~" ^ minimum; "b = ~1"; "c = " ^ ones; "d = " ^ maximum ] ) ]
+  in
+  width "I8" ~bits:"u8" ~minimum:"128" ~maximum:"127" ~ones:"255"
+  @ width "I16" ~bits:"u16" ~minimum:"32768" ~maximum:"32767" ~ones:"65535"
+  @ width "Int" ~bits:"u32" ~minimum:"2147483648" ~maximum:"2147483647"
+      ~ones:"4294967295"
+  @ width "I64" ~bits:"u64" ~minimum:"9223372036854775808"
+      ~maximum:"9223372036854775807" ~ones:"18446744073709551615"
+  @ [ ("val a = U32.fromInt ~1", [ "fault Overflow" ]);
+      ("val a = U8.fromInt ~128", [ "fault Overflow" ]);
+      ( "val a = Int.toBits ~1 val b = U32.notb 0w0 val c = U8.truncate \
+         (U32.toLarge (Int.toBits ~1)) val d = U8.truncate (U32.toLarge \
+         (Int.toBits ~256))",
+        [ "a = 4294967295"; "b = 4294967295"; "c = 255"; "d = 0" ] ) ]
 
 (* Bits act on the pattern; shifts are total: at and past the width a
    shift gives 0, or the sign fill. *)
@@ -1381,6 +1434,7 @@ let () =
       ("integers", List.map case integer);
       ("conversions", List.map case conversions_and_division);
       ("truncate and large", List.map case large);
+      ("toBits and fromBits", List.map case bit_patterns);
       ("bits", List.map case bits);
       ("signs", List.map case signs);
       ("Char", List.map case char);

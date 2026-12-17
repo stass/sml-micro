@@ -92,7 +92,8 @@ type computation =
           [from]: between two different integer types, where [misfit]
           says what a value [into] does not hold gives ([Keep_low_bits]
           is defined for any such pair, though lowering makes it only
-          from [i64] or [u64]), or between
+          from [i64] or [u64], or between the signed and the unsigned
+          type of one width), or between
           [char] and [u8], where every value fits and [misfit] is
           [Fault_overflow]; it defines one leaf of type [into] *)
   | Fault of fault

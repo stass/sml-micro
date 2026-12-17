@@ -22,6 +22,13 @@
    An unsigned structure has no `fromLarge`, since SML's keeps the low
    bits (design 4, "Numbers").  In `I64` and `U64` they are the identity.
 
+   A signed structure's `toBits` gives its value's two's-complement
+   pattern as the unsigned type of its width, and `fromBits` reads such a
+   pattern back with the sign.  Each is the conversion that keeps the low
+   bits, as `truncate` is, between types of one width, so it keeps every
+   bit and never faults; an unsigned `fromInt` faults on a negative
+   value (design 4, "Numbers").
+
    Left out: `toString`, `fromString`, `fmt` and `scan`, which need
    `String`.  The structures repeat one text per type (tracker
    basis_integer_structures_repeat). *)
@@ -48,6 +55,8 @@ structure Int = struct
   val toLarge = Primitive.i32ToI64
   val fromLarge = Primitive.i64ToI32
   val truncate = Primitive.i64ToI32Truncate
+  val toBits = Primitive.i32ToU32Truncate
+  val fromBits = Primitive.u32ToI32Truncate
   val quot = Primitive.quotI32
   val rem = Primitive.remI32
   val abs : i32 -> i32 = abs
@@ -79,6 +88,8 @@ structure I8 = struct
   val toLarge = Primitive.i8ToI64
   val fromLarge = Primitive.i64ToI8
   val truncate = Primitive.i64ToI8Truncate
+  val toBits = Primitive.i8ToU8Truncate
+  val fromBits = Primitive.u8ToI8Truncate
   val quot = Primitive.quotI8
   val rem = Primitive.remI8
   val abs : i8 -> i8 = abs
@@ -108,6 +119,8 @@ structure I16 = struct
   val toLarge = Primitive.i16ToI64
   val fromLarge = Primitive.i64ToI16
   val truncate = Primitive.i64ToI16Truncate
+  val toBits = Primitive.i16ToU16Truncate
+  val fromBits = Primitive.u16ToI16Truncate
   val quot = Primitive.quotI16
   val rem = Primitive.remI16
   val abs : i16 -> i16 = abs
@@ -137,6 +150,8 @@ structure I64 = struct
   fun toLarge (x : i64) = x
   fun fromLarge (x : i64) = x
   fun truncate (x : i64) = x
+  val toBits = Primitive.i64ToU64Truncate
+  val fromBits = Primitive.u64ToI64Truncate
   val quot = Primitive.quotI64
   val rem = Primitive.remI64
   val abs : i64 -> i64 = abs

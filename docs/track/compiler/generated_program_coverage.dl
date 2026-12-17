@@ -7,7 +7,8 @@ item(id: :generated_program_coverage, title: "Program generator: constructs it d
     clauses (fun f 0 = ... | f n = ...), so the match check over clauses goes untested here;
     let with several declarations, mutual recursion (fun ... and ...), unit, a val taking
     apart a one-constructor datatype; and, once the Basis exists (M3.7), negation, abs,
-    quot/rem and the conversions between widths (fromInt faulting, truncate), so programs
+    quot/rem and the conversions between widths (fromInt faulting, truncate, and
+    toBits and fromBits, whose narrow results are re-extended by the target type), so programs
     never mix widths in one computation and the overflow of ~min or abs min is missing.
     The review also asked for a census test failing when a construct's frequency falls
     below a floor; declined (CLAUDE.md: no tests of test tooling): measured once instead,

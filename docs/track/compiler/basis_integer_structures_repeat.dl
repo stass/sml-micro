@@ -7,5 +7,8 @@ item(id: :basis_integer_structures_repeat, title: "The nine integer structures o
     type. Each grows with the conversions and bit operations of `basis_primitive_binding`.
     Options once that lands: functors (after 0.1), or keep the copies with a test that every
     structure offers the same names. Settle when the structures gain their primitives.
+    The signed structures also bind `toBits` and `fromBits`, two lines each; the Basis types
+    test (compiler/test/test_basis.ml, `signed` and `unsigned`) already lists every
+    structure's names from one text per signedness.
     """).
 }

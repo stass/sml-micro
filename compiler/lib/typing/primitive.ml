@@ -195,6 +195,14 @@ let large : Types.integer -> Types.integer = function
   | I8 | I16 | I32 | I64 -> I64
   | U8 | U16 | U32 | U64 -> U64
 
+(* The conversions between two different types that keep the low bits
+   (design 4, "Numbers"): [truncate], from the widest type of the target's
+   signedness, and a signed structure's [toBits] and [fromBits], between
+   the two types of one width, which keep every bit. *)
+let keeps_low_bits ~from ~into =
+  from = large into
+  || (Types.integer_form from).bits = (Types.integer_form into).bits
+
 let conversions =
   List.concat_map
     (fun from ->
@@ -205,7 +213,7 @@ let conversions =
             [ Convert { from; into; misfit = Fault_overflow };
               Convert { from; into; misfit = None_option } ]
             @
-            if from = large into then
+            if keeps_low_bits ~from ~into then
               [ Convert { from; into; misfit = Keep_low_bits } ]
             else [])
         integers)

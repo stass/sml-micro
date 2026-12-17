@@ -1,6 +1,6 @@
 item(id: :integer_bit_reinterpretation, title: "Integers: same-width signed and unsigned reinterpretation, and U*.fromInt on a negative", severity: :medium) {
-  tag(name: :question).
   tag(name: :design).
+  closed(as: :done, note: "Implemented as answered: each signed structure has toBits (to the unsigned type of its width) and fromBits (back, with the sign); both are Primitive's conversion that keeps the low bits, which Primitive now also offers between the two types of one width, so no instruction or primitive kind is new: one extension (SEXT or ZEXT) at 8 and 16 bits, nothing at 32 and 64. Unsigned fromInt still faults Overflow on a negative. Design 4 states the reinterpretations and the user impact at the fromInt rule; designs 8 and 9 name them among the conversions.").
   body(text: """
     Owner answer, 17 December 2026: option (a). U*.fromInt stays checked (Overflow on a
     negative); add same-width fromBits/toBits reinterpretations between each signed type and the

@@ -138,8 +138,10 @@ val operation : operator -> Infix.operation
 
 (** Every named primitive, in a fixed order: the members of the structure
     [Primitive].  A [Convert] from a type to itself is not one, and one
-    that keeps the low bits is from [i64] or [u64] only, into a narrower
-    type of the same signedness: design 4's [truncate].  The conversions
+    that keeps the low bits is either from [i64] or [u64] into a narrower
+    type of the same signedness, design 4's [truncate], or between the
+    signed and the unsigned type of one width, its [toBits] and
+    [fromBits].  The conversions
     between floats and integers are those the Basis names: from [int] and
     [i64], and to [int] by each rounding. *)
 val all : named list

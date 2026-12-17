@@ -360,8 +360,8 @@ M0 in progress (repo + skeletons). Today:
   `list_pair.sml` (`ListPair`; one loop per plain/`Eq` pair, flag
   `exact`),
   `integer.sml` (Int/I32 I8 I16 I64 U8..U64: compare min max sign,
-  conversions incl. toLarge fromLarge (signed only) truncate, quot rem
-  (signed), bit ops + named shifts (unsigned), `~` `abs`), `char.sml`
+  conversions incl. toLarge truncate, fromLarge toBits fromBits (signed
+  only), quot rem (signed), bit ops + named shifts (unsigned), `~` `abs`), `char.sml`
   (`Char`), `real.sml` (`IEEEReal` = `real_order` alone, `Real`/`F64`,
   `F32`: constants as `fromBits` patterns (`nan` = `0.0 / 0.0`), `==` primitive, `!=`
   isNan isFinite signBit compareReal min max in SM, conversions =

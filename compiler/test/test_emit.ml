@@ -328,6 +328,20 @@ let conversions () =
       "RET r2,4";
     ]
 
+(* toBits and fromBits keep every bit (design 9, "Conversions").  x in
+   slot 0, y in 1, z in 2 and 3, each already in its result's place: the
+   u16 read as i16 is one extension from 16 bits in place, and int to
+   u32 and i64 to u64 are no instruction, so the return gathers the
+   four words as they are. *)
+let bit_patterns () =
+  let emitted =
+    emitted_exn ~basis:true
+      "fun f (x : u16, y : int, z : i64) = \
+       (I16.fromBits x, Int.toBits y, I64.toBits z)\n\
+       fun main () = let val _ = f (0w1, 2, 3) in f (0w4, 5, 6) end\n"
+  in
+  check_function emitted "f" [ "last slot 3"; "SEXT r0,16"; "RET r0,4" ]
+
 (* A language fault (design 9, "A named language fault").  No source
    program reaches one: only Basis list code applies
    Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
@@ -564,6 +578,7 @@ let () =
           Alcotest.test_case "a switch on a null constructor" `Quick
             null_constructor_switch;
           Alcotest.test_case "conversions" `Quick conversions;
+          Alcotest.test_case "toBits and fromBits" `Quick bit_patterns;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
