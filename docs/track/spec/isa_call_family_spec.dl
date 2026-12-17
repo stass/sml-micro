@@ -1,16 +1,29 @@
 item(id: :isa_call_family_spec, title: "spec/isa gains the call family with M4.2: G3's rows, rules and vectors", severity: :medium) {
   needs(on: :g3_memory_abi_calls).
+  needs(on: :isa_integer_family_spec).
   tag(name: :spec).
   body(text: """
     The G1 alignment of spec/isa took what changes G1's statements and left the call family for
     the change of M4.2 that makes CALL, TAILCALL and RET executable (the retired G1 note,
-    22d9468:docs/gates/g1-execution-contract.md, What waits for M4.2): their rows and costs, the flows of a call, a return and a tail call, an operand that is
-    a count, word_count_out_of_range (limit 13) and function_id_out_of_range at their ranks with
-    forbidden samples, :stack_limit, the result returned, the class with the two rules of its
-    entry frame, the frame base and the stack as words, the frame and record constraints with
-    their broken variants. G3's vectors to reproduce: the faulting thirteen-word tail call (16
-    fuel; a quantum of 15 reports 16 needed), the two class-order vectors,
-    function_id_out_of_range for a class entry, and (M9b.2) scoped spans as a slot operand sized
-    by the import's counts.
+    22d9468:docs/gates/g1-execution-contract.md, What waits for M4.2): their rows and prices, the
+    flows of a call (its own: a continuation that must be an instruction of the function, and
+    the end of its run), a return and a tail call, the count in B as an immediate under
+    immediate_out_of_range (from isa_integer_family_spec), function_id_out_of_range directly
+    after slot_out_of_frame with its forbidden sample, :stack_limit, the result returned, the
+    class with its three entry rules (entry_function_missing, entry_frame_exceeds_stack,
+    entry_arguments_exceed_frame; the place of each is the class), the frame base and the stack
+    as words, the frame and record constraints with their broken variants.
+    Design 9 "Operands and prices" settles the price: the pricing kind :table plus the count in
+    B, with no case on A (3 + B for RET and TAILCALL, also when A is 0); the top of a count's
+    range derived as MAXSTEP less the row's cost; a rule refusing a profile under which the
+    moves fall below 13 words, with a broken variant whose call price is 4. Admission, the
+    per-step charge and the give-back price a step by one function, so a call or return that
+    ends its run gives nothing back (runtime: after() subtracts cost(op) today).
+    A sample that breaks two rules at once, TAILCALLC with B 0 and A nonzero, refused by
+    unused_field_nonzero, which ranks first (external review of the revision, finding 7).
+    G3's vectors to reproduce: the faulting thirteen-word tail call (16 fuel; a quantum of 15
+    reports 16 needed), also after a paid run of plain steps with block charging on and off
+    (exact fuel left, stack unchanged); the two class-order vectors; entry_function_missing for
+    a class entry; and (M9b.2) scoped spans as a slot operand sized by the import's counts.
     """).
 }

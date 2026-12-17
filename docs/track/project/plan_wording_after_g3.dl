@@ -8,5 +8,8 @@ item(id: :plan_wording_after_g3, title: "Plan items need rewording after G3", se
     Round-2 fixes: the note's Plan wording list adds M8 and the E7 fixture of M9b.2.
     From G1's round-2 fixes: M4.2 holds the two call-family rules with forbidden samples; M4.7 is
     integration and the command line.
+    Done for M4.2 and M4.7 with the integer and call revision of design 9: each family lands
+    with its admission rules, M4.7 is smlm-verify and its run by smlmc, and M4.1 is split into
+    M4.1a and M4.1b. The other rows above remain to check.
     """).
 }

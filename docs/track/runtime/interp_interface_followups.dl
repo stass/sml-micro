@@ -14,5 +14,16 @@ item(id: :interp_interface_followups, title: "Interpreter loop: an exhaustive en
     interp.c includes, keeps it to the interpreter.
     (4) Each step function naming its opcode by hand: done under step_opcode_once (the
     generated list supplies the opcode once to the shared step()).
+    With the call family (M4.2, design 9 "Call and return", "Operands and prices"), from the
+    simplicity reviews (records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06,
+    finding 6; records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06, Keep):
+    (5) the frame base is process state: every call of the interpreter starts at process->stack
+    today, so the base is written back with the PC and read at the start of a call;
+    (6) the returned result makes (1) urgent: ended() would report it as a fault;
+    (7) one price function of the row and operands for charge(), derive_advances() and the
+    give-back in after(), which subtracts cost(op) today and would give back B for a return or
+    tail call that faults or ends the process; smlm_plain() and derive_advances() count every
+    fixed pricing kind, not only :table, and the static assertion beside step() learns the
+    second kind.
     """).
 }

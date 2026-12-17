@@ -1,5 +1,6 @@
 item(id: :remainder_of_minimum_by_minus_one_unstated, title: "Section 4 does not say what the signed minimum mod -1 is", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "Design 4 Numbers states it for every signed width: the minimum divided by -1 is Overflow under quot and div, and its remainder under rem and mod is 0; design 9 Integers gives the instructions the same rule and its vectors.").
   body(text: """
     the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md) fixes it for sizes in section 7 (minimum mod -1 is 0; minimum div -1 overflows; mod
     floors). Section 4 Numbers should state it for every expression, so the evaluator and the

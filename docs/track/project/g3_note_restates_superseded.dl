@@ -1,0 +1,11 @@
+item(id: :g3_note_restates_superseded, title: "The G3 note restates call prices and rule names that design 9 has changed", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    docs/gates/g3-memory-abi-calls.md states RET and TAILCALL at 3 when A is 0 and 3 + B
+    otherwise, word_count_out_of_range, function_id_out_of_range for a class entry, and vectors
+    built on them. Design 9 prices both at 3 + B (the pricing kind of a price plus a count),
+    judges the count under immediate_out_of_range, and refuses a class entry by
+    entry_function_missing. The design is normative and the note gives reasons; fold the note's
+    reasons into design 9, 6 and 10 and retire it, as the G1, G2 and G5 notes were.
+    """).
+}

@@ -1,0 +1,20 @@
+item(id: :switch_jump_table, title: "A switch over a table of jumps for dense matches", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :jump_table_beats_decision_trees, claim: "On the dense enum and constructor-tag matches of the M4 and M5 corpora, a SWITCH A,n that continues at the min(A, n)-th of the n + 1 two-unit JMPs after it takes fewer steps and fuel than the decision trees of M4.4; counting the steps of each such match compiled both ways settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design 9 Instruction families leaves the switch out of 20-2F until a measurement asks for
+    it: match compilation builds decision trees of comparisons and branches (M4.4), which every
+    match that is not dense needs anyway. The candidate, from the simplicity review
+    records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06 (item 9): SWITCH A,n, with n
+    an immediate in B, continues at the end of the instruction plus 2 * min(A, n) code units,
+    and the next n + 1 unit pairs are ordinary JMPs, the last of them the default. No form of
+    variable length and no decoder state: the n + 1 targets are branch targets of the second
+    pass under branch_target_not_start, and the table is code, so it is immutable by
+    construction. One table price; two dispatches per switch. The other review
+    (records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06, finding 7)
+    recommends deferring it until a consumer is measured. A decision tree of depth d over tags
+    costs about 3d steps (a constant, a comparison, a branch at each level), so a match of 8
+    constructors costs about 9 steps where the switch costs 2.
+    """).
+}

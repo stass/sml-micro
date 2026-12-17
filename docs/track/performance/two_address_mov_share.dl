@@ -1,0 +1,10 @@
+item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that feed only a branch in compiled code", severity: :low) {
+  idea(name: :three_address_or_fused_compare_pays, claim: "The two-address forms of design 9 cost a measurable share of MOVs, and comparisons that feed only a JNZ are common enough that a three-address form or a fused compare-and-branch saves more steps than its opcodes cost; counting MOVs and compare-into-JNZ pairs in the M4 corpus settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the simplicity review records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06,
+    Keep: the two-address forms stay for M4. Design 9 adds a fused instruction only after a
+    measured comparison against the unfused form, with the same logical costs, interruption
+    states and fault locations.
+    """).
+}

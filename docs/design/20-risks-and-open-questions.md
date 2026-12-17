@@ -89,3 +89,5 @@ Made by the project owner on 15 December 2026.
 ## Open questions
 
 1. **Mutable region objects.** Rule 6 of section 5 forbids a local reference in any mutable field. Scratch tables of slices have to store offsets. A sound relaxation needs lifetimes that the rules do not track today.
+2. **Checked arithmetic at every signed width.** Section 4 makes `i8`, `i16` and `i64` arithmetic checked, as `int`'s is and as SML's `Int<N>` is [L12]. The other reading, modular arithmetic at those three widths, drops three 64-bit instructions from section 9 and changes no other part of it. Awaits the owner's confirmation (tracker `signed_arithmetic_checked_at_every_width`).
+3. **Shift counts at or above the width.** Section 4 refuses a constant count at or above the width and faults on such a count at run time. SML's words give 0, or the sign fill for an arithmetic shift, for every count of the width or more [L12]. Under SML's rule a shift is total: the integer family's variable shifts have no fault, the compiler no refusal, and a shift of a narrow value by a count in a slot one step less (section 9). Awaits the owner (tracker `shift_count_at_width`).

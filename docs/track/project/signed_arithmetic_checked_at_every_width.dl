@@ -1,0 +1,14 @@
+item(id: :signed_arithmetic_checked_at_every_width, title: "Is i8, i16 and i64 arithmetic checked like int's?", severity: :medium) {
+  tag(name: :question).
+  tag(name: :design).
+  asks(question: "Design 4 stated checked arithmetic only for int, modular arithmetic for the unsigned types, and nothing for i8, i16 and i64. Recommended, and written into design 4 Numbers pending your answer: checked at every signed width, as SML's Int<N> raises Overflow, so one rule covers every signed type; it costs three checked 64-bit instructions. Alternative: modular i8, i16 and i64, which drops those three and changes nothing else in design 9. Confirm checked, or choose modular?").
+  body(text: """
+    The integer family (design 9 "Integers") holds either reading: a narrow type takes one
+    width step after each 32-bit operation either way, a fit when checked or an extension when
+    modular. Only i64 changes the instruction set: checked addition, subtraction and
+    multiplication at 64 bits. SML's INTEGER signature: +, -, *, ~ and abs raise Overflow when
+    the result is not representable (design reference L12). Open question 2 of design section
+    20. Raised by the simplicity review
+    records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06, item 5.
+    """).
+}

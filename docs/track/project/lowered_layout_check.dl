@@ -7,5 +7,9 @@ item(id: :lowered_layout_check, title: "The compiler checks the frame layout rul
     From G3's round-2 fixes: each process class is an edge (M4.5 for the test class, M8 for manifest
     classes); the entry function has no closure parameter, with an adapter (M5.4); merge only on
     equal code, last slot, layout and root maps, with the during test under forced collection (M5.5).
+    The language's limit of 12 argument and 12 result words (13 words moved with a closure)
+    stays a compiler check with its diagnostic, distinct from the interpreter's derived count
+    of 13 (design 9 "Call and return"); the simplicity review
+    records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06, finding 6.
     """).
 }

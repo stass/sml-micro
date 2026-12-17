@@ -1,0 +1,10 @@
+item(id: :self_tail_call_as_jump, title: "Lower a self tail call to argument moves and a jump to the entry", severity: :low) {
+  idea(name: :self_tail_call_jump_cheaper, claim: "A tail call of a function to itself keeps its frame, so the compiler can lower it to the moves of its arguments and a JMP to the entry, with no stack check and a price of 1 in place of 3 + B; the fuel of M4's million-tail-call test compiled both ways settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the simplicity review records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06,
+    item 12. No change to the instruction set: tail-call selection (M4.5) chooses. Each move
+    is a step of its own where TAILCALL moves the words within its price, so the saving
+    depends on how many arguments are not already in place.
+    """).
+}

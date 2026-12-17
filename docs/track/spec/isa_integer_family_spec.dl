@@ -1,0 +1,33 @@
+item(id: :isa_integer_family_spec, title: "spec/isa gains the operand model and the integer family with M4.1a and M4.1b", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 9 "Operands and prices" and "Integers" decide the family at design level; spec/isa
+    states none of it. With M4.1a and M4.1b:
+    (1) Operand model. Each operand field's role (slot operand with a width of 1, 2, 3 or the
+    count in B, read, written or both; an immediate in B with a range; a trailing constant,
+    branch delta or function ID). The current form columns (slots_a, slots_b: 0 means unused)
+    and writes: 0..1 (writes slot A) cannot state a counted operand, a 64-bit comparison that
+    reads two slots and writes one, a fit that writes nothing, or a 64-bit shift whose count is
+    one slot. Spans derived from widths; writes named by destination, every other word kept.
+    (2) Commits stated positively for each instruction, replacing the default-success rule
+    that names ENTER, LEAVE and GET8 as exceptions (isa.dl outcome rules).
+    (3) immediate_out_of_range, one rule for every immediate, ranked directly before
+    slot_out_of_frame, replacing shift_amount_not_below_32; SHR's count moves from the trailing
+    unit into B (form changes from :ak), with WIDE above 15. Admission then names no opcode
+    (admission.c's SHR case goes, and with it the build check's exemption for admission.c).
+    (4) The rows: thirty-one operations on words (eight from the bring-up slice) and
+    twenty-three 64-bit forms, forty-six new opcodes in 10-1F and C0-DF; the family rows of
+    the families relation (the arithmetic row's text names conversions and only 10-1F today;
+    the float family's 80-BF row is isa_float_family_spec's). One table price per opcode,
+    provisional until a board measurement sets it.
+    (5) Forbidden samples and vectors: an immediate at the top of its range and above it for
+    each opcode; a 64-bit operand in the last slot, a pair at 255 in a frame of 256 slots, a
+    64-bit comparison whose A is the last slot; the minimum by -1 for every division (Overflow
+    for quot and div, 0 for rem and mod), a zero divisor under the minimum (DivideByZero), each
+    shift by 0, width - 1, width and a negative count, each fit and extension at both edges,
+    a fit to 0 bits; overlapping pairs (A = B, B = A + 1, A = B + 1) read before written.
+    Simplicity reviews records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06 (items 1-6)
+    and records:reviews/2026-12-16-gpt-6.3-astra-simplicity-m41-m42.md@cc62a06 (findings 1, 3,
+    4, 5). Aligned once, at the end of the integer and call revision.
+    """).
+}

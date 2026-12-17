@@ -74,7 +74,7 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 
 | Fault | Raised when |
 |---|---|
-| `Overflow` | Checked signed arithmetic or a faulting conversion leaves its range. Includes the signed minimum divided by −1, a shift count outside the width, and a conversion of a float to an integer type when the float is a NaN or an infinity or its rounded value lies outside the type. |
+| `Overflow` | Checked arithmetic, signed or a named checked variant of an unsigned operation, or a faulting conversion leaves its range. Includes the signed minimum divided by −1, a shift count outside the width, and a conversion of a float to an integer type when the float is a NaN or an infinity or its rounded value lies outside the type. |
 | `DivideByZero` | Zero divisor of an integer division |
 | `Bounds` | Index or slice outside an array, vector, buffer or view, or a negative length for a new array or vector. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). |
 | `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
@@ -91,16 +91,16 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 | Source type | Representation and operations |
 |---|---|
 | `int`, `i32` | The same signed 32-bit type. Addition, subtraction, multiplication and negation are checked. Overflow is a fault. |
-| `u8 u16 u32`, `i8 i16` | One canonical zero- or sign-extended slot. Packed in specialized arrays. No implicit mixed-width arithmetic. Unsigned arithmetic is modular. Checked and saturating variants are named. |
+| `u8 u16 u32`, `i8 i16` | One canonical zero- or sign-extended slot. Packed in specialized arrays. No implicit mixed-width arithmetic. Signed arithmetic is checked as for `int`, as SML's `Int<N>` raises `Overflow` [L12]. Unsigned arithmetic is modular, as SML's words are [L12]. Checked variants of the unsigned operations and saturating variants are named. |
 | `word`, `byte` | Aliases of `u32` and `u8`. Decimal literals default to `int`, `0w` literals to `word`. The expected type may narrow a literal that fits. |
-| `u64 i64` | Two consecutive slots, low word first. Required for host timestamps. Addition, subtraction, comparison and conversion are instructions. Multiplication and division are helper routines with their own charge. |
+| `u64 i64` | Two consecutive slots, low word first. Required for host timestamps. `i64` arithmetic is checked and `u64` arithmetic is modular, as at 32 bits. Arithmetic, multiplication and division included, comparison and conversion are instructions of the integer family or short sequences of them, each instruction with one price (section 9, "Integers"). |
 | `bool` | Canonical 0 or 1. Never interpreted as a reference. |
 | `char` | An 8-bit character, SML's `Char.char`, with ordinals 0 to 255 [L10]. Represented as `u8`, so it needs no instruction of its own. Not an integer type: arithmetic on it is a type error, and `Char.ord`, `Char.chr` and the conversions to and from `u8` are explicit (Basis, below). |
 | `unit` | One value and no slots (section 6). |
 | `real`, `f64` | The same IEEE 754 binary64 type. Two consecutive slots that hold its bit pattern, low word first, as for `u64`. |
 | `f32` | IEEE 754 binary32. One slot that holds its bit pattern. |
 
-`quot` and `rem` truncate toward zero. `div` and `mod` floor. Shift counts that are negative or not less than the width are rejected at compile time when constant and fault otherwise. Conversions follow one naming rule in every integer structure: `toU16` and its siblings return `option`, `fromInt` faults with `Overflow` when the value does not fit, and `truncate` keeps the low bits and is the only way to drop high bits. The C implementation performs wrapping arithmetic on unsigned types and tests before any operation that would be undefined in C.
+`quot` and `rem` truncate toward zero, so a remainder by `rem` has the sign of the dividend. `div` and `mod` floor, so a remainder by `mod` has the sign of the divisor, as in SML [L12]. A zero divisor faults with `DivideByZero` whatever the dividend. At every signed width the minimum divided by −1 faults with `Overflow` under `quot` and `div`, whose quotient does not fit, and its remainder under `rem` and `mod` is 0, which does. Shift counts that are negative or not less than the width are rejected at compile time when constant and fault otherwise. Conversions follow one naming rule in every integer structure: `toU16` and its siblings return `option`, `fromInt` faults with `Overflow` when the value does not fit, and `truncate` keeps the low bits and is the only way to drop high bits. The C implementation performs wrapping arithmetic on unsigned types and tests before any operation that would be undefined in C.
 
 **Floating point.** A float is its bit pattern, and every operation on it is defined so that its result depends on the patterns of its operands and on nothing else, on every host and target and in the reference evaluator (section 9, "Floating point").
 
@@ -200,3 +200,8 @@ The decisions below settle where the record type of a selector is found and whet
 
 - *The record type of a selector or a `...` pattern is settled within its top-level declaration.* SML '97 asks only that the context determine it; bounding that context as `=` and the overloads are bounded here lets one deferral serve all three. Rejected: requiring the type where the selector stands, which makes acceptance depend on the order in which inference visits a declaration, a rule no programmer can see, so that `foldl (fn (r, s) => #price r + s) 0 rs` is refused although `rs` is annotated, and which refuses `fn {x, ...} => x` outright; that rule with annotated selectors and patterns added, two special cases on the same order-dependent rule.
 - *A datatype inside `let` is admitted, with no escape check.* Rejected: refusing it, which moves a helper type out of the function that uses it and prevents no failure; SML's escape and freshness rules, which refuse a program in which a local datatype reaches a type outside its scope or a type inferred before it was declared, an obligation on every type of the context that prevents no failure here and refuses sound programs (above).
+
+The decisions below settle the arithmetic of the integer types with the integer family (section 9). The first awaits the owner's confirmation (section 20, open questions).
+
+- *Signed arithmetic is checked at every width, and unsigned arithmetic is modular at every width.* A ported program finds under each type what SML's `Int<N>` and words do [L12], and one rule covers `int`, `i8`, `i16` and `i64`. Rejected: modular `i8`, `i16` and `i64`, which return a wrapped value as a right one where SML faults. The chosen rule costs three checked 64-bit instructions; a narrow type takes one width step either way (section 9).
+- *The remainder of the signed minimum by −1 is 0.* It is the exact remainder, and SML's `rem` and `mod` raise only for a zero divisor [L12]. Rejected: `Overflow`, a fault on a result that fits.

@@ -1,0 +1,16 @@
+item(id: :class_refusal_after_advances, title: "Whether a refused process class can leave advances written", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 9 derives the advances once the last function has been admitted, so that a refusal
+    writes nothing but itself ("Admission derives the advances"), and admits the process
+    classes against admitted code, after every function ("A slot machine"). It does not say
+    whether class admission is part of the same call. If it is, an image whose functions all
+    pass and whose last class is refused leaves the advances written, against the promise. Settle
+    it in design 9: either class admission is a separate step on admitted code, whose refusal
+    leaves that code as admission returned it (the loader then refuses the image and releases
+    both, section 10), or the advances are derived after the last class. Test: an image with
+    valid functions and an invalid last class, with the storage of the advances filled with a
+    pattern beforehand. Lands with the class rules (M4.2, isa_call_family_spec). External review
+    of the integer and call revision of design 9, finding 5 (Medium).
+    """).
+}

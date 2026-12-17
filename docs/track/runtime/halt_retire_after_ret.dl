@@ -1,0 +1,11 @@
+item(id: :halt_retire_after_ret, title: "Retire HALT once a RET in the entry frame ends the process", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :ret_replaces_halt, claim: "Once a RET in the entry frame ends the process with the result returned (M4.2), HALT duplicates it: removing HALT removes the halted result and status and the one test-only opcode outside 70-7F, and every test that halts can return instead; rewriting the golden test with RET r1,1 and running the M1 suites settles it, the golden fuel figures changing once",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From the simplicity review records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06,
+    item 11. HALT A ends the process with slot A as its value (design 9, test only); RET A,B in
+    the entry frame ends it with B words. Two ways to end with a value, two results, and the
+    special case of spec/isa's test_only_outside_70_7f. Decide after M4.2 lands.
+    """).
+}

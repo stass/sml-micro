@@ -1,0 +1,16 @@
+item(id: :integer_call_prices_unmeasured, title: "No plan row measures the integer and call families' prices against the cost floor", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :base_three_fits_floor, claim: "On the E8, CALL at 3, RET and TAILCALL at 3 + B (B from 0 to 13, overlapping moves, the StackLimit fault, block charging on and off, every offered dispatch strategy) and every integer step at its table price meet the cost floor of design 11 at the measured R; a cycle table of those steps on the board settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    B1 measures the bring-up slice and precedes these families; B2.2 measures the float
+    family only. The prices of the integer family (design 9 "Integers") and of the call family
+    ("Call and return", "Operands and prices") are provisional until a board measurement sets
+    them under the floor. A base price above 3 for RET or TAILCALL makes the largest count
+    MAXSTEP less that price fall below the 13 words the language needs, which the spec/isa rule
+    on the move limit refuses; then MAXSTEP rises or the base is reconsidered. Add the two
+    families to a B2 measurement and apply design 11's feasibility rule before the stop bound
+    is claimed. The 64-bit multiplication and division steps are int64_step_fits_maxstep.
+    External review of the integer and call revision of design 9, finding 6 (Medium).
+    """).
+}

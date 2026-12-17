@@ -1,0 +1,14 @@
+item(id: :design9_tables_restate_isa, title: "Design 9's bring-up and call tables restate opcode numbers and prices that spec/isa holds", severity: :low) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    The rule of three homes puts opcode numbers, encodings and prices in spec/isa, and the
+    design names the spec. Design 9's bring-up table (numbers and fuel), its call table
+    (numbers 20 to 22 and the prices 3 and 3 + B) and the ranking prose of its admission table
+    restate spec/isa's facts. The integer and floating-point sections state operations,
+    semantics and pricing kinds only. Reduce the two tables to contracts and pricing kinds when
+    the G3 note is folded in (g3_note_restates_superseded), keeping the golden test, whose
+    fuel figures are its expected results. External review of the integer and call revision of
+    design 9, finding 9 (Low).
+    """).
+}
