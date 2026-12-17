@@ -31,11 +31,16 @@ type named =
 
 type reference = Overload_reference of Overload.t | Named_reference of named
 
-type number = Integer_number of Types.integer | Float_number of Types.float_format
+type number =
+  | Integer_number of Types.integer
+  | Float_number of Types.float_format
 
 type ordered = Ordered_number of number | Ordered_char
 
-type equality_type = Equal_integer of Types.integer | Equal_char | Equal_enumerated
+type equality_type =
+  | Equal_integer of Types.integer
+  | Equal_char
+  | Equal_enumerated
 
 type ring = Add | Subtract | Multiply
 
@@ -138,8 +143,8 @@ let overload_at (overload : Overload.t) ty =
           Operator (operator operation ~operand)
       | Negate, _ -> Negate (number domain)
       | Absolute, _ -> Absolute (number domain)
-      | Operator _, (Tuple _ | Variable _ | Constructed _ | Function _ | Record _)
-        ->
+      | ( Operator _,
+          (Tuple _ | Variable _ | Constructed _ | Function _ | Record _) ) ->
           refused ty)
   | Variable _ | Constructed _ | Tuple _ | Record _ -> refused ty
 

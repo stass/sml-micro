@@ -10,5 +10,10 @@ item(id: :declaration_close_single_funnel, title: "Closing a top-level declarati
     `No_default`, `Out_of_range`, `Undetermined`), with the literal's sign and magnitude carried
     in its use so the range check runs while defaulting over the one variable log, and Infer's
     `cx.literals` goes away.
+
+    Since then `cx.literals` and `check_literal` are gone: `close_top_dec` runs
+    `settle_pending`, then Decide (which refuses a literal its type does not admit while it
+    writes the decided tree), `check_visible` and `Types.close_declaration`. The order of the
+    last two is still the caller's to keep.
     """).
 }

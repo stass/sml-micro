@@ -187,9 +187,12 @@ M0 in progress (repo + skeletons). Today:
   operation, `~`, `abs` at the type typing decided, a closed type per
   overload: `Primitive.overload`; or a named primitive of the structure
   `Primitive`); generic over undecided parts (`'operation exp_of`):
-  Infer builds `Primitive.reference` trees, `Decide.dec` rewrites each
-  top-level dec once at its close (`close_top_dec`) into the decided
-  aliases (`exp`, `dec`, ...) every later stage reads; a new decision =
+  Infer builds `Primitive.reference` + `Ast.literal` trees,
+  `Decide.dec` rewrites each top-level dec once at its close
+  (`close_top_dec`, after `settle_pending`; refuses a literal out of
+  range or rounding to infinity) into the decided aliases (`exp`, `dec`,
+  ...) every later stage reads (`Literal` = `Typed_tree.literal`: integer
+  value w/ its type, float pattern); a new decision =
   a parameter + a case in `Decide`, never a consumer re-deriving it
   from `ty`; `@ ^ o
   before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of

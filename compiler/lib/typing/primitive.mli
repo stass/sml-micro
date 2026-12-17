@@ -83,7 +83,9 @@ type reference = Overload_reference of Overload.t | Named_reference of named
 (** A number type: what [+], [-], [*], [~] and [abs] are over.  [abs] is
     over the signed integer types and the floats; at an unsigned type it
     would be the identity, which typing never asks for. *)
-type number = Integer_number of Types.integer | Float_number of Types.float_format
+type number =
+  | Integer_number of Types.integer
+  | Float_number of Types.float_format
 
 (** What [<], [>], [<=] and [>=] are over: the numbers and [char]. *)
 type ordered = Ordered_number of number | Ordered_char
@@ -91,7 +93,10 @@ type ordered = Ordered_number of number | Ordered_char
 (** What [=] and [<>] are over: the integer types, [char], and the
     enumerated types ([unit], [bool] and every nullary enum), whose values
     are equal when they are the same constructor. *)
-type equality_type = Equal_integer of Types.integer | Equal_char | Equal_enumerated
+type equality_type =
+  | Equal_integer of Types.integer
+  | Equal_char
+  | Equal_enumerated
 
 type ring = Add | Subtract | Multiply
 

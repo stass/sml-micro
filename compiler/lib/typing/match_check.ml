@@ -135,12 +135,21 @@ let integer ~negative ~magnitude =
   let negative = negative && not (Int64.equal magnitude 0L) in
   Integer { negative; magnitude }
 
-let literal_value cx : Ast.literal -> literal = function
-  | Int { negative; magnitude } -> integer ~negative ~magnitude
-  | Char character -> Character character
-  | String text -> Text text
-  | Word magnitude -> integer ~negative:false ~magnitude
-  | Real _ -> Internal_error.at cx.span "a real literal pattern after typing"
+(* A decided integer within the range of its type, as a sign and a
+   magnitude of at most 64 bits. *)
+let integer_value value =
+  let negative = Exact.compare value Exact.zero < 0 in
+  let magnitude =
+    Exact.low_bits (if negative then Exact.negate value else value)
+  in
+  integer ~negative ~magnitude
+
+let literal_value cx : Typed_tree.literal -> literal = function
+  | Integer_value { value; at = _ } -> integer_value value
+  | Char_value character -> Character character
+  | String_value text -> Text text
+  | Float_value _ ->
+      Internal_error.at cx.span "a float literal pattern after typing"
 
 let literal_type cx ty =
   match Types.view ty with

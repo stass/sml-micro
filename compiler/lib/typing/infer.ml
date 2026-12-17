@@ -26,16 +26,16 @@
    Closing a top-level declaration ([close_top_dec]), in order: each
    overload still open takes its default, and an [=] whose operand type
    nothing fixed, or a selection whose record type nothing fixed, is
-   refused (Types.settle_pending); each integer
-   literal must fit the type it got, and each float literal must round
-   to a finite value in its format ([check_literal]); each binding the
+   refused (Types.settle_pending); the tree is decided (Decide): each
+   primitive takes the type of its use, each integer literal must fit the
+   type it got and each float literal must round to a finite value in its
+   format, and each literal keeps its value; each binding the
    declaration makes visible must have a type its scheme quantifies
    wholly ([check_visible]), so a variable the value restriction left
    open is refused even where a later declaration would fix it; and
    every variable left, which no binder reaches, becomes [unit]
    (Types.close_declaration).  The typed tree then holds only variables
-   some scheme quantifies, and Decide rewrites it once with each
-   primitive at the type of its use.
+   some scheme quantifies.
 
    Types written in the source.  A type expression is elaborated into a
    type ([elaborate]): each type name applies its definition in the
@@ -90,37 +90,26 @@
 
 exception Failed of Type_error.t
 
-(* What a literal's check reads besides its type: an integer or word
-   literal's value, or a float literal's text. *)
-type pending_value =
-  | Integer_value of { negative : bool; magnitude : Int64.t }
-  | Float_text of string
+(* The tree as Infer builds it, each primitive as its name refers to it
+   and each literal as written: decided when its top-level declaration
+   closes (Decide). *)
+type pending_pat = Ast.literal Typed_tree.pat_of
 
-(* The tree as Infer builds it, each primitive as its name refers to it:
-   decided when its top-level declaration closes (Decide). *)
-type pending_exp = Primitive.reference Typed_tree.exp_of
+type pending_exp = (Primitive.reference, Ast.literal) Typed_tree.exp_of
 
-type pending_rule = Primitive.reference Typed_tree.rule_of
+type pending_rule = (Primitive.reference, Ast.literal) Typed_tree.rule_of
 
-type pending_dec = Primitive.reference Typed_tree.dec_of
+type pending_dec = (Primitive.reference, Ast.literal) Typed_tree.dec_of
 
-type pending_val_binding = Primitive.reference Typed_tree.val_binding_of
+type pending_val_binding =
+  (Primitive.reference, Ast.literal) Typed_tree.val_binding_of
 
 type pending_function_binding =
-  Primitive.reference Typed_tree.function_binding_of
-
-(* A number literal, whose check waits for its type. *)
-type pending_literal = {
-  literal_span : Span.t;
-  value : pending_value;
-  literal_ty : Types.t;
-}
+  (Primitive.reference, Ast.literal) Typed_tree.function_binding_of
 
 type cx = {
   types : Types.cx;
   vars : Value_var.supply;
-  mutable literals : pending_literal list;
-      (* of the current top-level declaration, newest first *)
   mutable kept : Value_var.t list;
       (* the binders of the current top-level declaration that are a whole
          [val] binding the value restriction kept monomorphic: the
@@ -183,7 +172,7 @@ let unsupported span what = fail span (Unsupported what)
 
 let exp_node desc ty span : pending_exp = { desc; ty; span }
 
-let pat_node desc ty span : Typed_tree.pat = { desc; ty; span }
+let pat_node desc ty span : pending_pat = { desc; ty; span }
 
 let within span = function
   | Types.Within value -> value
@@ -472,29 +461,17 @@ let generalized_bindings generalization scope =
 (* A number literal stands for any type its use admits (Types): an
    integer or word literal for an integer type, whose range it is checked
    against when its declaration closes, and a float literal for a float
-   format, into which it must round to a finite value ([check_literal]). *)
-let number_literal cx span site value =
-  let literal_ty = Types.overloaded cx.types { site; span } in
-  cx.literals <- { literal_span = span; value; literal_ty } :: cx.literals;
-  literal_ty
+   format, into which it must round to a finite value (Decide). *)
+let number_literal cx span site =
+  Types.overloaded cx.types { site; span }
 
 let literal_type cx span (literal : Ast.literal) =
   match literal with
-  | Int { negative; magnitude } ->
-      number_literal
-        cx
-        span
-        Integer_literal
-        (Integer_value { negative; magnitude })
-  | Word magnitude ->
-      number_literal
-        cx
-        span
-        Word_literal
-        (Integer_value { negative = false; magnitude })
+  | Int _ -> number_literal cx span Integer_literal
+  | Word _ -> number_literal cx span Word_literal
   | Char _ -> Initial.char
   | String _ -> Initial.string
-  | Real text -> number_literal cx span Float_literal (Float_text text)
+  | Real _ -> number_literal cx span Float_literal
 
 let pattern_literal_type cx span (literal : Ast.literal) =
   match literal with
@@ -524,7 +501,8 @@ let overload_type cx span (overload : Overload.t) =
    named one's scheme (Initial.primitive_scheme). *)
 let primitive_type cx span : Primitive.reference -> Types.t = function
   | Overload_reference overload -> overload_type cx span overload
-  | Named_reference named -> instantiate cx span (Initial.primitive_scheme named)
+  | Named_reference named ->
+      instantiate cx span (Initial.primitive_scheme named)
 
 (* The Basis's own binder of the function an operator names, never what
    the name means where the operator is written. *)
@@ -547,7 +525,9 @@ let infer_operator cx span operator : pending_exp =
       let scheme = Initial.constructor_scheme Constructor.cons in
       exp_node (Con Constructor.cons) (instantiate cx span scheme) span
   | Operation operation ->
-      let primitive : Primitive.reference = Overload_reference (Operator operation) in
+      let primitive : Primitive.reference =
+        Overload_reference (Operator operation)
+      in
       exp_node (Operation primitive) (primitive_type cx span primitive) span
   | Basis_function { structure; name } ->
       basis_function cx span operator ~structure ~name
@@ -579,7 +559,7 @@ let applied_constructor span env long_name =
       (con, scheme)
   | Some (Value _ | Primitive _) | None -> fail span Not_a_constructor
 
-let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
+let rec infer_pat cx env scope (pat : Ast.pat) : pending_pat =
   let span = pat.span in
   match pat.desc with
   | Pat_wildcard -> pat_node Pat_wildcard (fresh cx) span
@@ -598,7 +578,7 @@ let rec infer_pat cx env scope (pat : Ast.pat) : Typed_tree.pat =
       let pats = List.map (infer_pat cx env scope) pats in
       pat_node
         (Pat_tuple pats)
-        (Types.tuple (List.map (fun (p : Typed_tree.pat) -> p.ty) pats))
+        (Types.tuple (List.map (fun (p : pending_pat) -> p.ty) pats))
         span
   | Pat_list pats -> infer_pat_list cx env scope span pats
   | Pat_record { fields; flexible } ->
@@ -620,7 +600,7 @@ and infer_pat_record cx env scope span ~flexible fields =
   in
   let labeled =
     List.map
-      (fun ({ label; value } : Typed_tree.pat Ast.field) -> (label, value.ty))
+      (fun ({ label; value } : pending_pat Ast.field) -> (label, value.ty))
       fields
   in
   let record_ty =
@@ -665,7 +645,7 @@ and infer_pat_list cx env scope span pats =
   let element = fresh cx in
   let pats = List.map (infer_pat cx env scope) pats in
   List.iter
-    (fun (p : Typed_tree.pat) ->
+    (fun (p : pending_pat) ->
       unify cx p.span List_elements ~expected:element ~found:p.ty)
     pats;
   pat_node (Pat_list pats) (Initial.list element) span
@@ -1217,50 +1197,6 @@ let settle_pending cx =
   | Record_unknown { selector; selection_span } ->
       fail selection_span (Record_unknown selector)
 
-let integer_of span ty =
-  match Types.view ty with
-  | Constructed { tycon = Builtin (Integer integer); _ } -> integer
-  | Constructed
-      {
-        tycon =
-          Builtin
-            (Float _ | Bool | Char | String | List | Option | Result | Ref);
-        _;
-      }
-  | Constructed { tycon = Datatype _; _ }
-  | Variable _ | Function _ | Tuple _ | Record _ ->
-      Internal_error.at span "an integer literal of a type no integer"
-
-let float_format_of span ty =
-  match Types.view ty with
-  | Constructed { tycon = Builtin (Float format); _ } -> format
-  | Constructed
-      {
-        tycon =
-          Builtin
-            (Integer _ | Bool | Char | String | List | Option | Result | Ref);
-        _;
-      }
-  | Constructed { tycon = Datatype _; _ }
-  | Variable _ | Function _ | Tuple _ | Record _ ->
-      Internal_error.at span "a float literal of a type no float"
-
-let check_literal { literal_span; value; literal_ty } =
-  match value with
-  | Integer_value { negative; magnitude } ->
-      let integer = integer_of literal_span literal_ty in
-      let { Types.negative_limit; positive_limit } =
-        Types.integer_range integer
-      in
-      let limit = if negative then negative_limit else positive_limit in
-      if Int64.unsigned_compare magnitude limit > 0 then
-        fail literal_span (Literal_out_of_range integer)
-  | Float_text text -> (
-      let format = float_format_of literal_span literal_ty in
-      match Float_literal.round format text with
-      | Some _ -> ()
-      | None -> fail literal_span (Float_literal_infinite format))
-
 (* A binding the declaration makes visible: its type may hold no variable
    its scheme leaves free (design 4, "Top-level declarations and their
    type variables").  A structure the binding names or opens makes each of
@@ -1304,16 +1240,20 @@ let rec check_visible cx declaration_span (binding : Env.binding) =
 
 (* A top-level declaration: [walk ()], then the steps that wait for its
    end, in the order the header gives. *)
+let decide (typed : pending_dec) =
+  match Decide.dec typed with
+  | Ok decided -> decided
+  | Error error -> raise (Failed error)
+
 let close_top_dec cx span walk =
-  cx.literals <- [];
   cx.kept <- [];
   cx.declared <- [];
   let typed, bindings = walk () in
   settle_pending cx;
-  List.iter check_literal (List.rev cx.literals);
+  let decided = List.map decide typed in
   List.iter (check_visible cx span) bindings;
   Types.close_declaration cx.types;
-  (List.map Decide.dec typed, bindings)
+  (decided, bindings)
 
 (* A declaration sequence, each declaration walked by [item] in the
    environment the ones before it leave. *)
@@ -1415,7 +1355,6 @@ let infer_program ~basis program =
     {
       types;
       vars = Value_var.supply ();
-      literals = [];
       kept = [];
       declared = [];
       fixed = Initial.environment;

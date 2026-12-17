@@ -371,24 +371,12 @@ let lookup cx span var =
 
 (* Constants *)
 
-let integer_leaf cx span ty =
-  match leaves cx span ty with
-  | [ Integer integer ] -> integer
-  | [] | [ (Bool | Char | Datatype _) ] | _ :: _ :: _ ->
-      Internal_error.at span "an integer literal not of an integer type"
-
-let literal_constant cx span ty (literal : Ast.literal) : Core_ir.constant =
-  let integer ~negative magnitude =
-    let integer = integer_leaf cx span ty in
-    match Integer_arithmetic.literal integer ~negative magnitude with
-    | Some value -> Core_ir.Integer { integer; value }
-    | None -> Internal_error.at span "an integer literal out of range"
-  in
+let literal_constant span (literal : Typed_tree.literal) : Core_ir.constant =
   match literal with
-  | Int { negative; magnitude } -> integer ~negative magnitude
-  | Word magnitude -> integer ~negative:false magnitude
-  | Char character -> Char character
-  | Real _ | String _ -> Internal_error.at span "a literal Mono refused"
+  | Integer_value { at; value } -> Integer { integer = at; value }
+  | Char_value character -> Char character
+  | Float_value _ | String_value _ ->
+      Internal_error.at span "a literal Mono refused"
 
 let is_bool (con : Constructor.t) =
   match con.tycon with
@@ -583,7 +571,7 @@ let rec lower_pat cx env (pat : Typed_tree.pat) : Core_ir.pattern list * _ =
       in
       (List.map snd bound, Var_map.add var (operands (List.map fst bound)) env)
   | Pat_literal literal ->
-      ( [ Pat_constant (literal_constant cx pat.span pat.ty literal) ],
+      ( [ Pat_constant (literal_constant pat.span literal) ],
         env )
   | Pat_con { con; arg = _ } when is_bool con ->
       ( [ Pat_constant (Bool (Constructor.equal con Constructor.bool_true)) ],
@@ -700,7 +688,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
     Core_ir.operand list =
   match exp.desc with
   | Literal literal ->
-      [ Constant (literal_constant cx exp.span exp.ty literal) ]
+      [ Constant (literal_constant exp.span literal) ]
   | Var var -> lower_var cx exp var
   | Con con -> [ Constant (nullary_constant cx exp.span exp.ty con) ]
   | Operation _ | Fn _ ->

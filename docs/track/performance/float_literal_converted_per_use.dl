@@ -2,7 +2,7 @@ item(id: :float_literal_converted_per_use, title: "A float literal's decimal is 
   tag(name: :hypothesis).
   idea(name: :pattern_in_typed_tree,
        claim: "Recording the rounded pattern in the typed tree when typing closes the declaration removes every later conversion and the evaluator's internal error for a literal typing refuses; timing a source of 10^5 literals such as 1E~323 through typing and build-time evaluation before and after settles the gain",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "Decide (compiler/lib/typing/decide.ml) rounds each float literal once when its top-level declaration closes and the typed tree holds the pattern (Typed_tree.Float_value); Eval and Lower read it and no longer call Float_literal. Per evaluation of a float literal: 1 step before and after (the step charge is unchanged), 1 decimal conversion before and 0 after, so a loop evaluating 1E~323 no longer pays a conversion the step bound does not count. Typing converts each literal once, where it converted once before. The evaluator's internal error for a float literal typing refuses is gone.").
   idea(name: :powers_of_ten_by_squaring,
        claim: "Computing 10^n by squaring in Float_literal cuts the cost of a literal near the subnormals (about 150 us measured for 1E~323) by most of its remaining part; the same timing settles it",
        verdict: :untested, evidence: "").
@@ -29,4 +29,5 @@ item(id: :float_literal_converted_per_use, title: "A float literal's decimal is 
     typed tree to a cache of rounded literals in the evaluator.
     """).
   tag(name: :security).
+  closed(as: :done, note: "Typing decides each literal at declaration close (Decide) and the typed tree holds the float pattern; per evaluation of a float literal 1 step before and after, 1 decimal conversion before and 0 after (idea pattern_in_typed_tree). The remaining compile-time cost and the idea powers_of_ten_by_squaring moved to float_literal_compile_cost.").
 }

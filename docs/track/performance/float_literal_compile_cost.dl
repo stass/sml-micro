@@ -1,0 +1,14 @@
+item(id: :float_literal_compile_cost, title: "Typing converts each float literal once at a cost that grows near the subnormals", severity: :low) {
+  tag(name: :security).
+  idea(name: :powers_of_ten_by_squaring,
+       claim: "Computing 10^n by squaring in Float_literal cuts the cost of a literal near the subnormals (about 150 us measured for 1E~323) by most of its remaining part; timing a source of 10^5 such literals through typing before and after settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Residual of float_literal_converted_per_use (closed): Decide converts each float literal
+    once when its declaration closes, where typing and every evaluation converted it before.
+    The conversion is linear and bounded, but a hostile 1 MiB source of short subnormal
+    literals still costs an estimated tens of seconds of compile time (unmeasured since the
+    change; the earlier estimate counted two conversions per literal). Found by the review of
+    the typing_resolves_once change.
+    """).
+}

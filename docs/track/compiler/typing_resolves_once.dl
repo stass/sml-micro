@@ -15,6 +15,37 @@ item(id: :typing_resolves_once, title: "Typing leaves labels, literal values and
     first step, one `Primitive.at` funnel both eval and lowering call), positions in `Select`,
     `Record` and `Pat_record` plus the source-order evaluation permutation. Subsumes
     `float_literal_converted_per_use`. Touches eval, match check, mono, lower, write-back.
+
+    Done: the typed tree is generic over its undecided parts; Infer builds it with
+    `Primitive.reference` and `Ast.literal`, and Decide (compiler/lib/typing/decide.ml)
+    rewrites each top-level declaration once after its overloads settle. An `Operation` holds
+    `Primitive.t`, an overload at a closed type per kind of operation (`Primitive.overload`), so
+    `~` at `bool` or `/` at `int` cannot be written; eval's `function_domain`, `operand_type`,
+    `scalar` and their internal errors, and `Primitive_function`'s type are gone. A literal holds
+    its value (`Typed_tree.literal`), converted once; eval and lowering read it.
+
+    Remains: record and tuple fields by position (`Select`, `Record`, `Pat_record` carrying
+    positions in the type's label order, record expressions the source-order evaluation
+    permutation, positional evaluator values without "1", "2" labels or `label_work`, lowering
+    without `List.assoc`). The same Decide walk is where positions are decided: a third tree
+    parameter, or a functor over the decisions once three parameters weigh more (docs/ocaml-style.md
+    asks a design reason for either). Pattern literals share the expression literal type, so
+    match_check keeps one internal error for a float literal pattern typing refuses.
+
+    Review of parts 1 and 2 (deep review, no CRITICAL or HIGH), open here: (medium) lowering
+    still takes an operator's operand type from the leaves of its argument
+    (Primitive_lowering.form drops the decided `at`; lower.ml `lower_primitive`), so design 8's
+    "no stage after typing reads an operation's type from its node" holds for eval only; fix by
+    carrying `at` in the form. (medium) the overload policy is stated twice: Types.admitted and
+    family_of, and Primitive's kind, number, ordered, equality_type (a widened policy would be
+    admitted by Types and refused by resolve as an internal error); derive the closed types
+    from one table (see overload_policy_module); `Absolute of number` still admits unsigned
+    types. (low) Decide builds nodes with OCaml's unspecified argument order, so with two
+    refused literals in one declaration the first reported may be the later one in source
+    order; bind children in source order and test with two refused literals. (low)
+    `Primitive.refused` is unlocated although Decide holds the span. (low) docs/ocaml-style.md
+    asks a design reason for a type parameter: the typed_tree.mli header gives it; add a line
+    to the guide.
     """).
   tag(name: :simplify).
 }

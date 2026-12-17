@@ -49,9 +49,7 @@ let stop_at at stop = raise (Stop_at { stop; at })
    included.  Each step does at most a fixed amount of work and
    allocation, up to the logarithm of the scope's size, so the figure
    bounds the build's time and the memory the evaluator holds; test_eval's
-   "steps" cases hold the allocation of a step at 400 bytes.  One
-   exception: a float literal is rounded from its text at every
-   evaluation (tracker float_literal_converted_per_use). *)
+   "steps" cases hold the allocation of a step at 400 bytes. *)
 let step_bound = 10_000_000
 
 (* One evaluation's state: its bound and the steps it may still take. *)
@@ -165,29 +163,6 @@ let list_cell span (value : Value.t) =
   | Function _ ->
       not_a span "a list"
 
-(* Types: what an operation or a literal is at. *)
-
-type scalar =
-  | Integer_scalar of Types.integer
-  | Char_scalar
-  | Float_scalar of Types.float_format
-  | Not_ordered  (** a type with no arithmetic or ordering *)
-
-let scalar ty =
-  match Types.view ty with
-  | Constructed { tycon = Builtin (Integer integer); _ } ->
-      Integer_scalar integer
-  | Constructed { tycon = Builtin Char; _ } -> Char_scalar
-  | Constructed { tycon = Builtin (Float format); _ } -> Float_scalar format
-  | Constructed
-      {
-        tycon =
-          Builtin (Bool | String | List | Option | Result | Ref) | Datatype _;
-        _;
-      }
-  | Variable _ | Function _ | Tuple _ | Record _ ->
-      Not_ordered
-
 (* The labels of a record type in Types' label order. *)
 let type_labels span ty =
   match Types.view ty with
@@ -197,37 +172,13 @@ let type_labels span ty =
   | Variable _ | Constructed _ | Function _ ->
       Internal_error.at span "Eval: a record expression not of a record type"
 
-(* Literals. *)
-
-let integer_literal span ty ~negative magnitude =
-  match scalar ty with
-  | Integer_scalar integer -> (
-      match Integer_arithmetic.literal integer ~negative magnitude with
-      | Some n -> n
-      | None -> Internal_error.at span "Eval: an integer literal out of range")
-  | Char_scalar | Float_scalar _ | Not_ordered ->
-      Internal_error.at span "Eval: an integer literal not of an integer type"
-
-(* The compiler's own decimal conversion, which typing already ran on this
-   literal to refuse one that rounds to an infinity. *)
-let float_literal span ty text =
-  match scalar ty with
-  | Float_scalar format -> (
-      match Float_literal.round format text with
-      | Some pattern -> pattern
-      | None -> Internal_error.at span "Eval: a float literal typing refuses")
-  | Integer_scalar _ | Char_scalar | Not_ordered ->
-      Internal_error.at span "Eval: a float literal not of a float type"
-
-let literal_value span ty (literal : Ast.literal) : Value.t =
+(* Literals: the value typing decided. *)
+let literal_value (literal : Typed_tree.literal) : Value.t =
   match literal with
-  | Int { negative; magnitude } ->
-      Integer (integer_literal span ty ~negative magnitude)
-  | Word magnitude ->
-      Integer (integer_literal span ty ~negative:false magnitude)
-  | Char c -> Char c
-  | String s -> String s
-  | Real text -> Float (float_literal span ty text)
+  | Integer_value { value; at = _ } -> Integer value
+  | Float_value pattern -> Float pattern
+  | Char_value c -> Char c
+  | String_value s -> String s
 
 (* Operations: design 4's [=] on scalars, arithmetic and ordering. *)
 
@@ -300,7 +251,8 @@ let enumerated_equal span (a : Value.t) b =
 let equal span (at : Primitive.equality_type) a b =
   match at with
   | Equal_integer _ -> Exact.equal (integer_of span a) (integer_of span b)
-  | Equal_char -> Source_text.compare_character (char_of span a) (char_of span b) = 0
+  | Equal_char ->
+      Source_text.compare_character (char_of span a) (char_of span b) = 0
   | Equal_enumerated -> enumerated_equal span a b
 
 let integer_result span (result : (Exact.t, Integer_arithmetic.fault) result) =
@@ -392,7 +344,8 @@ let sign_operation span (at : Primitive.number) arg integer_operation
   match at with
   | Integer_number integer ->
       integer_result span (integer_operation integer (integer_of span arg))
-  | Float_number format -> Value.Float (float_operation format (float_of span arg))
+  | Float_number format ->
+      Value.Float (float_operation format (float_of span arg))
 
 let overload_result span (overload : Primitive.overload) arg =
   match overload with
@@ -493,14 +446,14 @@ let same_literal span (denoted : Value.t) value =
   | Float _ | Record _ | Constructed _ | Function _ -> not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
-  same_literal pat.span (literal_value pat.span pat.ty literal) value
+  same_literal pat.span (literal_value literal) value
 
 (* A literal pattern counts its own step and, for a string, one more for
    each byte the comparison may read. *)
-let literal_work (literal : Ast.literal) =
+let literal_work (literal : Typed_tree.literal) =
   match literal with
-  | String s -> Source_text.length s
-  | Int _ | Word _ | Char _ | Real _ -> 0
+  | String_value s -> Source_text.length s
+  | Integer_value _ | Float_value _ | Char_value _ -> 0
 
 (* Each pattern node matched counts a step; a tuple or record pattern
    also the label work of the value's fields, which [label_map] reads. *)
@@ -622,7 +575,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   if depth > max_depth then stop_at exp.span Too_deep;
   charge run exp.span 1;
   match exp.desc with
-  | Literal literal -> literal_value exp.span exp.ty literal
+  | Literal literal -> literal_value literal
   | Var var -> lookup exp.span var env
   | Con con -> constructor_value con
   | Operation primitive ->
