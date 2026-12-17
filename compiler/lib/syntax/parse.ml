@@ -204,6 +204,23 @@ let unsupported_text : Lexer.unsupported -> string = function
       "`<<` and `>>` delimit bit syntax, which this compiler does not read; \
        shifts are named functions"
 
+(* What design 4 writes instead of a qualified operator name: the operator
+   with `op`, or the Basis function it names. *)
+let qualified_operator_replacement operator =
+  let written = Infix.spelling operator in
+  match Infix.meaning operator with
+  | Constructor -> Printf.sprintf "write `op %s`" written
+  | Operation ->
+      Printf.sprintf
+        "write `op %s`, annotated with its type where nothing else fixes it"
+        written
+  | Basis_function { structure; name } ->
+      Printf.sprintf
+        "write `%s.%s`, the function `%s` names"
+        structure
+        name
+        written
+
 let lexical_text : Lexer.problem -> string = function
   | Unexpected_character -> "a character that starts no token"
   | Unterminated_comment -> "a comment that is not closed"
@@ -227,6 +244,9 @@ let lexical_text : Lexer.problem -> string = function
         (Annotation.spelling annotation)
   | Integer_too_large ->
       "an integer literal above 2^64 - 1, the largest of any integer type"
+  | Qualified_operator operator ->
+      "SMLMicro 0.1 has no qualified operator names: "
+      ^ qualified_operator_replacement operator
   | Refused construct -> refused_text construct
   | Unsupported construct -> unsupported_text construct
 

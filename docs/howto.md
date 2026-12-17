@@ -39,12 +39,13 @@ M0 in progress (repo + skeletons). Today:
   needs `(* expect-error: TEXT *)` first line); `test/smlmc.t` = cram
   golden of binary (files, stdout, stderr, exit status).
   `lib/syntax/` (lib `syntax`, unwrapped, pure; M3.1) = FE reading:
-  `Span` (line + byte column from 1), `Infix` (the fixed infix set + its
-  spellings), `Annotation` (the closed set `@noheap`, `@noalloc`,
+  `Span` (line + byte column from 1), `Infix` (the fixed infix set, its
+  spellings + design 4 meanings), `Annotation` (the closed set `@noheap`, `@noalloc`,
   `@nosuspend`; names reserved), `Ast` (type-only `ast.mli`: SML core
   w/o exceptions, every node `{desc; span}`; `Char` = one byte; `Fun`
   keeps its annotations), `Lexer` (`lexer.mll`, ocamllex; quiet: answers
-  `Token`/`Problem`, refusals of design 4 w/ replacement named;
+  `Token`/`Problem`, refusals of design 4 w/ replacement named, a
+  qualified name ending in an infix identifier among them;
   `*_types.mli` hold answer types; `@` + word = annotation only if the
   word names one, else the rule gives the word back and answers append),
   `Parser` (`parser.mly`, Menhir

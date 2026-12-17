@@ -1,5 +1,6 @@
 item(id: :qualified_operator_names, title: "Refuse qualified operator names such as `Int.+` and `List.@` in the parser", severity: :medium) {
   tag(name: :design).
+  closed(as: :done, note: "The lexer refuses a qualified identifier whose last part is an infix identifier, where it builds every qualified name, so no qualified name in the tree ends in an operator; the diagnostic names `op` with the operator or the Basis function from `Infix.meaning`; negative cases in compiler/test/test_syntax.ml error_cases.").
   body(text: """
     The owner decided that 0.1 refuses a qualified operator name (`Int.+`, `Real.<`, `List.@`,
     `String.^`), as design 4 states under "What each operator means". The lexer builds qualified

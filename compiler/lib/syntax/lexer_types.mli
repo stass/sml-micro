@@ -34,6 +34,10 @@ type problem =
   | Annotation_name of Annotation.t
       (** the reserved word of an annotation used as an identifier *)
   | Integer_too_large  (** a magnitude above [2^64 - 1] *)
+  | Qualified_operator of Infix.t
+      (** a qualified identifier whose last part is an infix identifier,
+          such as [Int.+]: refused in 0.1 (design 4, "What each operator
+          means") *)
   | Refused of refused
   | Unsupported of unsupported
 

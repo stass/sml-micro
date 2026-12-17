@@ -35,7 +35,7 @@ let structure_cases =
       "val x = case a of A => (case b of B => 1) | C => 2\n" );
     ("val x = fn x => x : int", "val x = fn x => x : int\n");
     ("val x = op + (1, op div)", "val x = op + (1, op div)\n");
-    ("val x = Int.+ (1, List.::)", "val x = Int.+ (1, List.::)\n");
+    ("val x = Real.== (1, List.map)", "val x = Real.== (1, List.map)\n");
     ("val x = ((1))", "val x = 1\n");
     ("val x = ()", "val x = ()\n");
     ("val x = {}", "val x = {}\n");
@@ -171,6 +171,8 @@ let multibyte =
   "a character literal holds one 8-bit character, and this one takes more \
    than one byte in UTF-8: write it in a string literal, or a byte as \
    `\\ddd`; Unicode code points as characters come after SMLMicro 0.1"
+
+let qualified = "SMLMicro 0.1 has no qualified operator names: "
 
 let error_cases =
   [ ( "val x = raise Fail",
@@ -311,6 +313,26 @@ let error_cases =
     ( "datatype 'a t = :: of 'a",
       "line 1, column 17: `::` is a fixed operator and cannot be rebound: \
        bind a name of your own instead" );
+    ( "val x = Int.+ (1, 2)",
+      "line 1, column 9: " ^ qualified ^ "write `op +`, annotated with its \
+       type where nothing else fixes it" );
+    ( "val x = a < Real.< b",
+      "line 1, column 13: " ^ qualified ^ "write `op <`, annotated with its \
+       type where nothing else fixes it" );
+    ( "val x = Int.div (7, 2)",
+      "line 1, column 9: " ^ qualified ^ "write `op div`, annotated with its \
+       type where nothing else fixes it" );
+    ( "val x = List.@ (a, b)",
+      "line 1, column 9: " ^ qualified ^ "write `List.append`, the function \
+       `@` names" );
+    ( "val x = String.^ (a, b)",
+      "line 1, column 9: " ^ qualified ^ "write `String.append`, the function \
+       `^` names" );
+    ( "val x = General.before (a, b)",
+      "line 1, column 9: " ^ qualified ^ "write `General.first`, the \
+       function `before` names" );
+    ( "fun f (A.B.:: (h, _)) = h",
+      "line 1, column 8: " ^ qualified ^ "write `op ::`" );
     ( "val x = 1 and rec f = fn y => y",
       "line 1, column 15: SMLMicro has no `rec` after `and` in a `val`: write \
        the recursive group as `fun ... and ...`" );

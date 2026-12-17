@@ -29,10 +29,11 @@ let infix_names =
 let unqualified_gen names =
   Gen.map (fun name -> { Ast.qualifiers = []; name }) (Gen.oneof_list names)
 
+(* A qualified name never ends in an infix identifier (design 4). *)
 let qualified_name_gens =
   [ Gen.map
       (fun name -> { Ast.qualifiers = [ "List" ]; name })
-      (Gen.oneof_list (alnum_names @ infix_names));
+      (Gen.oneof_list (alnum_names @ symbolic_names));
     Gen.return { Ast.qualifiers = [ "A"; "B" ]; name = "c" } ]
 
 (* A name that is used: an infix identifier is one too, written `op +`. *)

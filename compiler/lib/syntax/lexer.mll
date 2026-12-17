@@ -3,11 +3,13 @@
    The lexical rules are SML '97's (Definition, section 2), narrowed by
    design 4: no exceptions, no fixity declarations, no equality type
    variables, and `<<` and `>>` are tokens of their own (bit syntax).  An
-   identifier is classified once, in [classify_alnum] or
+   unqualified identifier is classified once, in [classify_alnum] or
    [classify_symbolic]: an infix identifier becomes the token of its
    precedence level (Infix gives the fixed set), a reserved word its
    keyword token, a word SMLMicro leaves out its refusal, the name of an
    annotation its refusal as a reserved word, anything else an identifier.
+   A qualified identifier whose last part is an infix identifier is
+   refused ([qualified]); its last part is not classified further.
    `@` directly before the name of an annotation is that annotation
    (Annotation); every other `@` is list append.
 
@@ -231,6 +233,15 @@ let emit (token : Parser.token) : outcome = Token token
 
 let fail (problem : problem) : outcome = Problem problem
 
+(* A qualified identifier, unless its last part is an infix identifier
+   (`Int.+`, `List.@`), which design 4 refuses: an operator is written
+   with `op`, or as the Basis function it names.  Every qualified name of
+   the tree is built here, so none ends in an operator. *)
+let qualified ~identifier path name =
+  match Infix.of_spelling name with
+  | Some operator -> fail (Qualified_operator operator)
+  | None -> emit (identifier (long_name path name))
+
 (* `@` directly before a word is an annotation only when the word names
    one (design 4, "Effect annotations"); before any other word it is list
    append, so `xs @ys` appends.  The rule that read `@` and the word then
@@ -335,9 +346,9 @@ rule token = parse
   | real as text { emit (LITERAL (Ast.Real text)) }
   | alnum as name { classify_alnum name }
   | ((alnum '.')+ as path) (alnum as name)
-      { emit (LONG_ALNUM (long_name path name)) }
+      { qualified ~identifier:(fun n -> Parser.LONG_ALNUM n) path name }
   | ((alnum '.')+ as path) (symbolic as name)
-      { emit (LONG_SYMBOLIC (long_name path name)) }
+      { qualified ~identifier:(fun n -> Parser.LONG_SYMBOLIC n) path name }
   | '@' (alnum as word)
       { match Annotation.of_name word with
         | Some annotation -> emit (ANNOTATION annotation)

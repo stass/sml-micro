@@ -24,6 +24,21 @@ type t =
   | Compose  (** [o], 3 *)
   | Before  (** [before], 0 *)
 
+(** What an operator denotes, which the compiler fixes (design 4, "What
+    each operator means"); [op] before an operator gives the same meaning
+    as a value. *)
+type meaning =
+  | Constructor  (** [::], the constructor of the initial [list] datatype *)
+  | Operation
+      (** an operation typing resolves: [=] and [<>] by the scalar rule,
+          arithmetic and ordering by overloading *)
+  | Basis_function of { structure : string; name : string }
+      (** a fixed name of a Basis function, which takes the pair of
+          operands: [@] is [List.append].  It names the Basis's own
+          declaration, whatever [List] means where [@] is written. *)
+
+val meaning : t -> meaning
+
 (** [spelling operator] is the identifier the operator is written as, and
     the name it binds: [op +] is the identifier [+]. *)
 val spelling : t -> string

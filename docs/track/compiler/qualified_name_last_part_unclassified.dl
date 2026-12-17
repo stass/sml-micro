@@ -1,0 +1,14 @@
+item(id: :qualified_name_last_part_unclassified, title: "The lexer does not classify the last part of a qualified name as reserved, refused or bit syntax", severity: :medium) {
+  body(text: """
+    Found by the code review of the qualified-operator refusal. compiler/lib/syntax/lexer.mll
+    `qualified` refuses a qualified name whose last part is an infix identifier, but checks
+    nothing else: `Word.<<` and `Word.>>` get past the bit-syntax refusal (whose diagnostic says
+    shifts are named functions), `A.raise` past the refusal of exceptions, `A.noheap` past the
+    reservation of annotation names, and `A.val`, `A.=>`, `A.|` lex as qualified identifiers,
+    which SML never allows. Each then surfaces at typing as an unbound name, without the
+    replacement design 4 requires a refusal to name. Fix: classify the last part with the same
+    `classify` tables as an unqualified identifier, an infix identifier giving
+    `Qualified_operator`, a refused or unsupported word its existing refusal, and a keyword a
+    plain refusal that a reserved word cannot end a qualified name; a negative case for each.
+    """).
+}
