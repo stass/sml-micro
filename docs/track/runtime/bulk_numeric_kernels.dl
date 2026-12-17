@@ -1,9 +1,14 @@
 item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations implemented in the runtime's C, not vector types in the language", severity: :medium) {
   tag(name: :design).
-  asks(question: "Helium: approve bulk numeric operations implemented in the runtime (one dispatch per array, a scalar C kernel on every core and an MVE kernel on the M55, bit-identical results, fuel per chunk) instead of vector types in the language? Recommended: yes; vector types reconsidered only with a native back end.").
   idea(name: :bulk_kernel_speedup, claim: "A Q15 dot product over 256 elements runs at least 10 times faster as a scalar bulk kernel than as an SM loop, and the MVE kernel adds at least 2 times on the E8",
        verdict: :untested, evidence: "").
   body(text: """
+    Owner answer, 17 December 2026: yes: Helium is reached through bulk array operations
+    implemented in the runtime's C (one dispatch per array, a scalar C kernel on every core, an
+    MVE kernel on the M55, bit-identical results, fuel per chunk), not vector types in the
+    language. Next: the design (sections 15, 9 and 4), then a simplicity review (a new
+    instruction family), then spec/isa.
+
     From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. Question from the owner, 17 December 2026: what else
     can make efficient embedded code easy to write, perhaps SIMD for Helium.
     Proposal: no vector types in the language (about 200 operations in Wasm SIMD, port neutrality,
