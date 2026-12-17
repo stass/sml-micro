@@ -1,10 +1,13 @@
 (* Option: SML's OPTION signature, with `bind` and `withDefault` (design 4,
-   "Basis").  `valOf` is left out: SML raises `Option` for `NONE`, and
-   design 4 names no fault for it (tracker basis_primitive_binding). *)
+   "Basis").  `valOf NONE` faults with `Bounds`, where SML raises `Option`
+   (design 4, "Where SML raises"). *)
 
 structure Option = struct
   fun getOpt (SOME x, _) = x
     | getOpt (NONE, default) = default
+
+  fun valOf (SOME x) = x
+    | valOf NONE = Primitive.boundsFault ()
 
   fun isSome (SOME _) = true
     | isSome NONE = false
@@ -41,4 +44,5 @@ structure Option = struct
 end
 
 val getOpt = Option.getOpt
+val valOf = Option.valOf
 val isSome = Option.isSome

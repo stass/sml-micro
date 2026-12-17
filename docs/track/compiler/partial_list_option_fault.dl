@@ -23,4 +23,5 @@ item(id: :partial_list_option_fault, title: "Which fault `hd`, `tl`, `last` and 
     Until decided the four are left out of the Basis (basis/list.sml, basis/option.sml), the
     reading that refuses more.
     """).
+  closed(as: :done, note: "Owner chose (a) on 2026-12-17: `hd`, `tl`, `last` and `valOf` fault with `Bounds`. Design 4 names them in the Bounds row and in Where SML raises; basis/list.sml and basis/option.sml define them (`hd`, `tl`, `valOf` also at top level, as SML's initial basis has them); test_basis checks the values, `valOf` of the sized maxInt options, the Bounds faults and their positions.").
 }

@@ -3,9 +3,9 @@
    operator means"), so this structure writes `append` by name.  Where
    SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
    with `Bounds` (design 4), by the primitive `boundsFault`, and so does
-   `tabulate` for a negative count, where SML raises `Size`.  Left out:
-   `hd`, `tl` and `last`, where SML raises `Empty`, whose fault the owner
-   has not chosen (tracker partial_list_option_fault); `collate`, whose SML type
+   `tabulate` for a negative count, where SML raises `Size`; `hd`, `tl`
+   and `last` fault the same way on `[]`, where SML raises `Empty`.  Left
+   out: `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
    (basis_review_leftovers).  A loop over a list is a tail call,
@@ -81,6 +81,16 @@ structure List = struct
         [] => Primitive.boundsFault ()
       | x :: rest => if i = 0 then x else nth (rest, i - 1)
 
+  fun hd [] = Primitive.boundsFault ()
+    | hd (x :: _) = x
+
+  fun tl [] = Primitive.boundsFault ()
+    | tl (_ :: rest) = rest
+
+  fun last [] = Primitive.boundsFault ()
+    | last [x] = x
+    | last (_ :: rest) = last rest
+
   fun take (xs, n) =
     if n < 0 then Primitive.boundsFault ()
     else if n = 0 then []
@@ -109,6 +119,8 @@ structure List = struct
 end
 
 val null = List.null
+val hd = List.hd
+val tl = List.tl
 val length = List.length
 val rev = List.rev
 val app = List.app

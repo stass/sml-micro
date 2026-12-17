@@ -152,6 +152,7 @@ let expected_types =
     "Bool.not : bool -> bool";
     "top.not : bool -> bool";
     "Option.getOpt : 'a option * 'a -> 'a";
+    "Option.valOf : 'a option -> 'a";
     "Option.isSome : 'a option -> bool";
     "Option.filter : ('a -> bool) -> 'a -> 'a option";
     "Option.join : 'a option option -> 'a option";
@@ -164,6 +165,7 @@ let expected_types =
     "Option.bind : ('a -> 'b option) -> 'a option -> 'b option";
     "Option.withDefault : 'a -> 'a option -> 'a";
     "top.getOpt : 'a option * 'a -> 'a";
+    "top.valOf : 'a option -> 'a";
     "top.isSome : 'a option -> bool";
     "Result.map : ('a -> 'b) -> ('a, 'c) result -> ('b, 'c) result";
     "Result.mapErr : ('a -> 'b) -> ('c, 'a) result -> ('c, 'b) result";
@@ -189,10 +191,15 @@ let expected_types =
     "List.exists : ('a -> bool) -> 'a list -> bool";
     "List.all : ('a -> bool) -> 'a list -> bool";
     "List.nth : 'a list * int -> 'a";
+    "List.hd : 'a list -> 'a";
+    "List.tl : 'a list -> 'a list";
+    "List.last : 'a list -> 'a";
     "List.take : 'a list * int -> 'a list";
     "List.drop : 'a list * int -> 'a list";
     "List.tabulate : int * (int -> 'a) -> 'a list";
     "top.null : 'a list -> bool";
+    "top.hd : 'a list -> 'a";
+    "top.tl : 'a list -> 'a list";
     "top.length : 'a list -> int";
     "top.rev : 'a list -> 'a list";
     "top.app : ('a -> unit) -> 'a list -> unit";
@@ -320,7 +327,13 @@ let option =
        5)",
       [ "a = 0"; "b = 5" ] );
     ( "val a = getOpt (NONE, 1) val b = isSome (SOME ())",
-      [ "a = 1"; "b = true" ] ) ]
+      [ "a = 1"; "b = true" ] );
+    ( "val a = Option.valOf (SOME 1) val b = valOf (SOME \"s\") val c = valOf \
+       Int.maxInt val d = valOf I8.maxInt val e = valOf I64.maxInt",
+      [ "a = 1"; "b = \"s\""; "c = 2147483647"; "d = 127";
+        "e = 9223372036854775807" ] );
+    ("val a = valOf (NONE : int option)", [ "fault Bounds" ]);
+    ("val a = Option.valOf (NONE : int option)", [ "fault Bounds" ]) ]
 
 let result =
   [ ( "val a = Result.map (fn x => x + 1) (Ok 1 : (int, bool) result) val \
@@ -521,6 +534,14 @@ let partial_lists =
        List.drop ([1, 2, 3], 1) val f = List.drop ([1], 1)",
       [ "a = 1"; "b = 3"; "c = [1, 2]"; "d = [1, 2]"; "e = [2, 3]";
         "f = []" ] );
+    ( "val a = List.hd [1, 2] val b = List.tl [1, 2] val c = List.tl [1] val \
+       d = List.last [1, 2, 3] val e = List.last [4] val f = hd [5, 6] val g \
+       = tl [5, 6]",
+      [ "a = 1"; "b = [2]"; "c = []"; "d = 3"; "e = 4"; "f = 5"; "g = [6]" ] );
+    ("val a = List.hd ([] : int list)", [ "fault Bounds" ]);
+    ("val a = List.tl ([] : int list)", [ "fault Bounds" ]);
+    ("val a = List.last ([] : int list)", [ "fault Bounds" ]);
+    ("val a = hd ([] : int list)", [ "fault Bounds" ]);
     ("val a = List.nth ([1], 1)", [ "fault Bounds" ]);
     ("val a = List.nth ([1], ~1)", [ "fault Bounds" ]);
     ("val a = List.take ([1], 2)", [ "fault Bounds" ]);
@@ -739,6 +760,18 @@ let positions =
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
       [ "fault Bounds at basis/list.sml:81:15, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = List.hd ([] : int list)",
+      [ "fault Bounds at basis/list.sml:84:15, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = List.tl ([] : int list)",
+      [ "fault Bounds at basis/list.sml:87:15, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = List.last ([] : int list)",
+      [ "fault Bounds at basis/list.sml:90:17, in the declaration at \
+         test.sml:1:1" ] );
+    ( "val a = valOf (NONE : int option)",
+      [ "fault Bounds at basis/option.sml:10:20, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = Char.chr ~1",
       [ "fault Overflow at basis/char.sml:22:23, in the declaration at \
