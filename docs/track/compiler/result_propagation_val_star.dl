@@ -1,7 +1,9 @@
 item(id: :result_propagation_val_star, title: "Implement `val*`, the declaration in `let` that passes an `Err` on", severity: :medium) {
   tag(name: :question).
-  asks(question: "Design 4 spells result propagation `val* p = e`, a declaration inside `let ... in ... end` (your 17 December 2026 \"Use ocaml's let* or similar\"). Confirm the spelling, or name another; the alternatives weighed are in design 4's last group of Alternatives considered.").
   body(text: """
+    Spelling decided by the owner (17 December 2026): `val*`, as design 4 "Passing an error on"
+    states.
+
     Owner decision of 17 December 2026 (design 4 "Failure model", "Passing an error on";
     design 20 "Decisions recorded", failure model). Work: the lexer's `val*` token (`val`
     directly before a `*` that no other symbol character follows, so `val*?` stays `val` before
