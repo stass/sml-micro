@@ -1,0 +1,14 @@
+item(id: :header_values_per_field, title: "spec/image ties no header value to its field, so the loader pairs them by hand", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    The values of a version 1 header (magic, major_version, minor_version, cost_profile,
+    import_abi) are constant rows of spec/image, but no relation says which header field each
+    belongs to, and nothing checks that a value fits its field (u8, u16, four bytes). The pairing
+    lives in spec/bytes/test_bytes.rb (version_values); the loader of M2.4 and the compiler's
+    container writer would each repeat it, and a loader that leaves one out (import ABI) accepts
+    what it should refuse. Wanted: header_value(field:, value:) over the header layout, a forbid
+    that each value fits its field's size, the generator emitting the table, and the loader, the
+    writer and the fixture test iterating it. Same pass: the magic renders as a decimal in the
+    generated C and OCaml although the spec writes 0x4D4C4D53. Found by the review of M4.6a.
+    """).
+}

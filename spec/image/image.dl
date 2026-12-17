@@ -223,6 +223,10 @@ forbid word_bits_not_covered if
 constant(name: :max_code_units, value: shl(1, n)) if
   word_field(word: :function, name: :entry, width: n).
 constant(name: :max_functions, value: shl(1, 8 * u)) if code_unit(bytes: u).
+# 9 "Frames": a frame has at most as many slots as the last_slot field
+# numbers, so slot assignment refuses any frame the function word cannot hold.
+constant(name: :max_frame_slots, value: shl(1, n)) if
+  word_field(word: :function, name: :last_slot, width: n).
 
 # Design 9 "Execution contract": the place a refusal names is fixed by its rule.
 # :section is the section the rule itself names; :function is a function,

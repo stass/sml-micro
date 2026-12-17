@@ -10,7 +10,7 @@ All from section 10 "Container version 1". Part 3 also from the G3 note, "Functi
 
 | Relation | Content |
 |---|---|
-| `constant` | Alignment 4, at most 32 sections; the values of a version 1 header: the magic (ASCII `SMLM` as the little-endian u32 0x4D4C4D53), major 1, minor 0, cost profile 1, import ABI 1. Derived: `max_code_units` (2^24, from the width of the entry field) and `max_functions` (65,536, the range of a function ID in one code unit). |
+| `constant` | Alignment 4, at most 32 sections; the values of a version 1 header: the magic (ASCII `SMLM` as the little-endian u32 0x4D4C4D53), major 1, minor 0, cost profile 1, import ABI 1. Derived: `max_code_units` (2^24, from the width of the entry field) `max_functions` (65,536, the range of a function ID in one code unit) and `max_frame_slots` (256, from the width of the last slot field: the frame bound slot assignment refuses above). |
 | `layout` | `header` 32 bytes, `directory_record` 12 bytes. |
 | `scalar` | Sizes of `u8`, `u16`, `u32`. |
 | `field` | Fields of a layout: offset, size, type, meaning. The header table's rows with two fields are split (`major`, `minor` at 4 and 5; `section_count`, `cost_profile` at 20 and 22; `process_class_count`, `import_abi` at 24 and 26). |
@@ -79,4 +79,4 @@ The images of the form rules are built from [`samples.rb`](samples.rb) (`form_im
 6. **Count mismatch.** A header count different from the number of records is not stated but follows from "section count" and "at most 32"; modeled as `section_count_mismatch`. The too-many case reports two findings.
 7. **Which section is last.** The design says "its last section"; with empty sections at the same offset the model takes the maximum end of any section or the directory. Any such order gives the same total.
 8. **Strata.** A domain type (`kind: section_kind`) makes an unknown kind a `Dangling` finding, which skips the constraints that depend on `record`. Constraints on a layout are written once for the header and the directory record.
-9. **Header values for generation.** The magic, the version, the cost profile and the import ABI were not facts, so the loader, the fixtures and the writer would each have copied them; design 10 now states them and they are `constant` rows the generator emits. `section_kind.id` is typed 0..65535, the u16 of the directory record, so the generated C lookup takes a `uint16_t`. Byte order stays a comment: every reader has one little-endian load and no table could drive it.
+9. **Header values for generation.** The magic, the version, the cost profile and the import ABI are stated by design 10 and are `constant` rows the generator emits, so the loader, the fixtures and the writer read them rather than copy them. `section_kind.id` is typed 0..65535, the u16 of the directory record, so the generated C lookup takes a `uint16_t`. Byte order stays a comment: every reader has one little-endian load and no table could drive it.

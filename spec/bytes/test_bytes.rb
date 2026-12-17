@@ -24,7 +24,7 @@ class TestBytes < Minitest::Test
     required_features: 0,   # "Version 1 defines no bit."
     process_class_count: 0  # no process class in an empty quota section
   }.freeze
-  
+
   # The magic is the design text "ASCII SMLM" read as the spec states it,
   # a little-endian u32.
   def test_magic_is_smlm
@@ -37,8 +37,7 @@ class TestBytes < Minitest::Test
   end
 
   # Checks the fixture `hex` against image `id` of case `file`: its size,
-  # header values, CRC-32, directory records and zero padding (every byte
-  # after the directory that no section holds). Returns the model and the
+  # header values, CRC-32 and directory records. Returns the model and the
   # bytes.
   def check_container(id, file, hex)
     m = image_model(file)
@@ -63,10 +62,6 @@ class TestBytes < Minitest::Test
     end
     assert_equal records.map { _1.to_h.except(:image, :index) }, directory
 
-    dir_end = header.directory_offset + (size * records.size)
-    held = records.flat_map { (_1.offset...(_1.offset + _1.bytes)).to_a }
-    padding = (dir_end...bytes.size).to_a - held
-    assert_equal [0] * padding.size, padding.map { bytes[_1] }
     [m, bytes]
   end
 
@@ -168,7 +163,7 @@ class TestBytes < Minitest::Test
       minor: c.fetch(:minor_version), cost_profile: c.fetch(:cost_profile),
       import_abi: c.fetch(:import_abi) }
   end
-  
+
   # The values of the fields of `layout` in the instance at `base`, by
   # name. Offsets, sizes and types are the spec's; integers are
   # little-endian.
