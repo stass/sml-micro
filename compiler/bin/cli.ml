@@ -25,12 +25,17 @@ type input =
   | Too_large
   | Unreadable of string
 
-type file = { path : string; contents : string }
+type file = { role : string; path : string; contents : string }
 
 type output =
   | Nothing
   | File of file
-  | Image of { functions : file; code : file; listing : file option }
+  | Image of {
+      source : string;
+      functions : file;
+      code : file;
+      listing : file option;
+    }
 
 type outcome = {
   status : int;
@@ -104,7 +109,7 @@ let assembled ~code text =
   | Error error -> input_refused "asm" (Asm.describe error)
   | Ok bytes ->
     { (answer ~status:0 ~stdout:"" ~stderr:"") with
-      output = File { path = code; contents = bytes } }
+      output = File { role = "CODE"; path = code; contents = bytes } }
 
 let assemble_file ~read ~source ~code =
   match read ~path:source ~limit:Asm.max_source_bytes with
@@ -150,28 +155,33 @@ let driver_refused (refusal : Driver.refusal) =
   | Refused message -> input_refused "build" message
   | Internal message -> internal "build" message
 
-let image ~functions ~code ~listing compiled =
+let image ~source ~functions ~code ~listing compiled =
   let sections = Driver.sections compiled in
   { (answer ~status:0 ~stdout:"" ~stderr:"") with
     output =
       Image
-        { functions = { path = functions; contents = sections.function_table };
-          code = { path = code; contents = sections.code_section };
+        { source;
+          functions =
+            { role = "FUNCTIONS";
+              path = functions;
+              contents = sections.function_table };
+          code = { role = "CODE"; path = code; contents = sections.code_section };
           listing } }
 
 (* The listing is made only when LISTING is given. *)
-let listed ~functions ~code ~listing compiled =
+let listed ~source ~functions ~code ~listing compiled =
   match listing with
-  | None -> image ~functions ~code ~listing:None compiled
+  | None -> image ~source ~functions ~code ~listing:None compiled
   | Some path -> (
     match Driver.listing compiled with
     | Ok text ->
-      image ~functions ~code ~listing:(Some { path; contents = text }) compiled
+      let listing = { role = "LISTING"; path; contents = text } in
+      image ~source ~functions ~code ~listing:(Some listing) compiled
     | Error refusal -> driver_refused refusal)
 
 let compiled ~source ~functions ~code ~listing text =
   match Driver.program ~path:source text with
-  | Ok compiled -> listed ~functions ~code ~listing compiled
+  | Ok compiled -> listed ~source ~functions ~code ~listing compiled
   | Error refusal -> driver_refused refusal
 
 let build_file ~read ~source ~functions ~code ~listing =
@@ -187,7 +197,9 @@ let build_file ~read ~source ~functions ~code ~listing =
     input_refused "build" ("cannot read the source: " ^ reason)
 
 let outputs_overlap =
-  refuse "smlmc build: two of FUNCTIONS, CODE and LISTING name the same file\n"
+  refuse
+    "smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same \
+     file, or one names another's .partial file\n"
 
 (* The words of a build: its one option, [--listing LISTING], at most once
    and anywhere, and the other words in their order; [None] when the
@@ -205,12 +217,14 @@ let rec spelled_twice = function
   | [] -> false
   | path :: paths -> List.exists (String.equal path) paths || spelled_twice paths
 
-(* Two outputs spelled alike are one file, written twice; Smlmc finds the
-   ones spelled differently. *)
+(* Two of the files spelled alike are one file: an output written twice,
+   or the source written over.  Smlmc finds the ones spelled differently,
+   and an output that is another's or the source's partial file. *)
 let build ~read arguments =
   match build_words ~listing:None [] arguments with
   | Some (listing, [ source; functions; code ]) ->
-    if spelled_twice (functions :: code :: Option.to_list listing) then
+    if spelled_twice (source :: functions :: code :: Option.to_list listing)
+    then
       outputs_overlap
     else build_file ~read ~source ~functions ~code ~listing
   | Some _ | None ->

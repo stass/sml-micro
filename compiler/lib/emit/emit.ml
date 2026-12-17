@@ -71,22 +71,26 @@ type edge = { target : int; moves : Slots_ir.move list }
 
 (* What the walk of one function knows and has written: [items] and
    [stubs] in reverse, the stubs' edges with their labels and the span of
-   the switch that made them.  [at] is the span of the SSA instruction or
-   block whose code is being written; every item is written with it, so
-   each instruction of the code has a source location by construction. *)
+   the switch that made them.  Every item is written with [~at], the span
+   of the SSA instruction or block whose code it is: [put] is the only
+   writer of [items] and takes it, so no item can be written without a
+   source location.  The writers below the instruction and the terminator
+   take [~at] from their caller; those two, and each switch, take it from
+   what they write. *)
 type cx = {
   layout : Layout.t;
   payloads : Core_ir.datatype_declaration list;
   ids : int Func_map.t;
   firsts : int Var_map.t;
-  mutable at : Span.t;
   mutable items : (Span.t * item) list;
   mutable stubs : (int * Span.t * edge) list;
 }
 
+let put cx ~at item = cx.items <- (at, item) :: cx.items
+
 (* Instructions *)
 
-let add cx instruction = cx.items <- (cx.at, Instruction instruction) :: cx.items
+let add cx ~at instruction = put cx ~at (Instruction instruction)
 
 let operand_not_given operand =
   Internal_error.unlocated
@@ -119,10 +123,11 @@ let slot_and_constant opcode slot k =
 
 (* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
    the load of its high half (design 9, "Constants"). *)
-let load_word cx slot word =
+let load_word cx ~at slot word =
   let half = 1 lsl 16 in
-  add cx (slot_and_constant Opcode_li slot (word land (half - 1)));
-  if word >= half then add cx (slot_and_constant Opcode_lih slot (word lsr 16))
+  add cx ~at (slot_and_constant Opcode_li slot (word land (half - 1)));
+  if word >= half then
+    add cx ~at (slot_and_constant Opcode_lih slot (word lsr 16))
 
 let slot_pair opcode a b =
   made opcode (function
@@ -206,19 +211,19 @@ let first cx var =
       Internal_error.at (Core_name.var_span var)
         "emission met a value that has no slot"
 
-let write_move cx (given : Slots_ir.move) =
+let write_move cx ~at (given : Slots_ir.move) =
   match given.source with
-  | Slot source -> add cx (slot_pair Opcode_mov given.destination source)
+  | Slot source -> add cx ~at (slot_pair Opcode_mov given.destination source)
   | Constant_word { constant; word } ->
-      load_word cx given.destination (constant_word cx constant word)
+      load_word cx ~at given.destination (constant_word cx constant word)
 
-let moves cx = List.iter (write_move cx)
+let moves cx ~at = List.iter (write_move cx ~at)
 
 (* Instructions of the SSA program *)
 
 (* One step of a selection (Select.step), A at the result's word; an [LI]
    step's number is its trailing constant. *)
-let write_step cx ~result ~(scratch : Slots_ir.scratch option)
+let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option)
     (step : Select.step) =
   let a = result + step.word in
   let b =
@@ -231,7 +236,7 @@ let write_step cx ~result ~(scratch : Slots_ir.scratch option)
     | Result_word word, _ -> result + word
     | Immediate number, _ -> number
   in
-  add cx
+  add cx ~at
     (made step.opcode (function
       | Slot_a -> a
       | Slot_b | Immediate | Constant -> b
@@ -245,12 +250,13 @@ let result_slot cx (instruction : Ssa_ir.instruction) =
       Internal_error.at instruction.span "emission met steps with no one result"
 
 let compute cx (instruction : Ssa_ir.instruction) placements scratch =
-  moves cx placements;
+  let at = instruction.span in
+  moves cx ~at placements;
   match Select.computation cx.layout instruction.computation with
   | Selected { steps = []; _ } -> ()
   | Selected { steps; _ } ->
       let result = result_slot cx instruction in
-      List.iter (write_step cx ~result ~scratch) steps
+      List.iter (write_step cx ~at ~result ~scratch) steps
   | By_convention | Not_compiled _ ->
       Internal_error.at instruction.span
         "emission met a computation slot assignment places no steps for"
@@ -265,9 +271,10 @@ let function_id cx callee =
 let call cx (instruction : Ssa_ir.instruction) ~record placements =
   match instruction.computation with
   | Call { callee; _ } ->
-      moves cx placements;
+      let at = instruction.span in
+      moves cx ~at placements;
       let id = function_id cx callee in
-      add cx
+      add cx ~at
         (made Opcode_call (function
           | Slot_a -> record
           | Function -> id
@@ -279,7 +286,6 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
 
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
-  cx.at <- instruction.span;
   match slots with
   | Compute { moves; scratch } -> compute cx instruction moves scratch
   | Call { record; moves; _ } -> call cx instruction ~record moves
@@ -289,25 +295,27 @@ let write_instruction cx (instruction : Ssa_ir.instruction)
 
 (* Edges *)
 
-let jump cx target = cx.items <- (cx.at, Jump target) :: cx.items
-let jump_unless_zero cx slot target =
-  cx.items <- (cx.at, Jump_unless_zero { slot; target }) :: cx.items
+let jump cx ~at target = put cx ~at (Jump target)
+
+let jump_unless_zero cx ~at slot target =
+  put cx ~at (Jump_unless_zero { slot; target })
 
 (* Where a branch along [edge] lands: its target's block when it moves
-   nothing, else a stub of its own. *)
-let branch_label cx edge =
+   nothing, else a stub of its own, whose code has the origin [at] of the
+   switch that branches to it. *)
+let branch_label cx ~at edge =
   match edge.moves with
   | [] -> Block edge.target
   | _ :: _ ->
       let stub = List.length cx.stubs in
-      cx.stubs <- (stub, cx.at, edge) :: cx.stubs;
+      cx.stubs <- (stub, at, edge) :: cx.stubs;
       Stub stub
 
 (* [edge] written where the code goes on: its moves, then a jump unless
    its target is the block written next. *)
-let continue_along cx ~label edge =
-  moves cx edge.moves;
-  if edge.target <> label + 1 then jump cx (Block edge.target)
+let continue_along cx ~at ~label edge =
+  moves cx ~at edge.moves;
+  if edge.target <> label + 1 then jump cx ~at (Block edge.target)
 
 (* A constructor case's edge: a move for each word of each payload leaf
    its target reads, from the subject's words (design 8: a constructor
@@ -429,8 +437,9 @@ let branch_switch cx ~label ~parameters (switch : switch) =
   in
   let taken = edge_or_default cx ~parameters switch taken in
   let fallen = edge_or_default cx ~parameters switch fallen in
-  jump_unless_zero cx subject (branch_label cx taken);
-  continue_along cx ~label fallen
+  let at = switch.span in
+  jump_unless_zero cx ~at subject (branch_label cx ~at taken);
+  continue_along cx ~at ~label fallen
 
 (* The number a case compares its subject's word or words with. *)
 let case_key cx (case : Ssa_ir.case) =
@@ -459,6 +468,7 @@ let compare_switch cx ~label ~parameters (switch : switch) opcode
         Internal_error.at switch.span
           "emission met a switch with no case and no default"
   in
+  let at = switch.span in
   List.iter
     (fun case ->
       let key = case_key cx case in
@@ -466,19 +476,19 @@ let compare_switch cx ~label ~parameters (switch : switch) opcode
         Internal_error.at switch.span
           "emission met a case key of other words than its scratch";
       List.iteri
-        (fun word number -> load_word cx (scratch.first + word) number)
+        (fun word number -> load_word cx ~at (scratch.first + word) number)
         key;
-      add cx (slot_pair opcode scratch.first subject);
+      add cx ~at (slot_pair opcode scratch.first subject);
       let edge = case_edge cx ~parameters ~subject:switch.subject case in
-      jump_unless_zero cx scratch.first (branch_label cx edge))
+      jump_unless_zero cx ~at scratch.first (branch_label cx ~at edge))
     compared;
-  continue_along cx ~label last
+  continue_along cx ~at ~label last
 
 let write_switch cx ~label ~parameters (switch : switch)
     (scratch : Slots_ir.scratch option) =
   match (Select.switch cx.layout switch.subject, scratch) with
   | Static, _ ->
-      continue_along cx ~label
+      continue_along cx ~at:switch.span ~label
         (edge_or_default cx ~parameters switch (known_case cx switch))
   | Branch, _ -> branch_switch cx ~label ~parameters switch
   | Compare opcode, Some scratch ->
@@ -497,26 +507,26 @@ let span_start ~first ~words = if words = 0 then 0 else first
 
 let terminator cx ~label ~parameters (block : Ssa_ir.block)
     (slots : Slots_ir.terminator) =
-  cx.at <- block.span;
+  let at = block.span in
   match (block.terminator, slots) with
   | Jump { target; _ }, Jump { moves } ->
-      continue_along cx ~label { target; moves }
+      continue_along cx ~at ~label { target; moves }
   | Switch { subject; cases; default }, Switch { scratch } ->
       write_switch cx ~label ~parameters
-        { subject; cases; default; span = block.span }
+        { subject; cases; default; span = at }
         scratch
   | Return _, Return { first; words; moves = placements } ->
-      moves cx placements;
-      add cx
+      moves cx ~at placements;
+      add cx ~at
         (made Opcode_ret (function
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
           | (Slot_b | Constant | Delta | Function) as operand ->
               operand_not_given operand))
   | Tail_call { callee; _ }, Tail_call { first; words; moves = placements } ->
-      moves cx placements;
+      moves cx ~at placements;
       let id = function_id cx callee in
-      add cx
+      add cx ~at
         (made Opcode_tailcall (function
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
@@ -524,7 +534,7 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | (Slot_b | Constant | Delta) as operand ->
               operand_not_given operand))
   | Fault fault, Fault ->
-      add cx
+      add cx ~at
         (made Opcode_fault (function
           | Immediate -> (Isa.fault_info fault).number
           | (Slot_a | Slot_b | Constant | Delta | Function) as operand ->
@@ -646,14 +656,11 @@ let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
       blocks.(target).parameters
     else Internal_error.at span "emission met an edge to no block"
   in
-  let cx =
-    { layout; payloads; ids; firsts; at = span; items = []; stubs = [] }
-  in
+  let cx = { layout; payloads; ids; firsts; items = []; stubs = [] } in
   let label = ref 0 in
   zip "blocks" ~span
     (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
-      cx.at <- block.span;
-      cx.items <- (cx.at, Place (Block !label)) :: cx.items;
+      put cx ~at:block.span (Place (Block !label));
       zip "instructions" ~span (write_instruction cx) block.instructions
         block_slots.instructions;
       terminator cx ~label:!label ~parameters block block_slots.terminator;
@@ -661,10 +668,9 @@ let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
     func.blocks slots.blocks;
   List.iter
     (fun (stub, at, edge) ->
-      cx.at <- at;
-      cx.items <- (cx.at, Place (Stub stub)) :: cx.items;
-      moves cx edge.moves;
-      jump cx (Block edge.target))
+      put cx ~at (Place (Stub stub));
+      moves cx ~at edge.moves;
+      jump cx ~at (Block edge.target))
     (List.rev cx.stubs);
   let units, origins = code span (List.rev cx.items) in
   { code = { Code_sections.code = units; last_slot = slots.frame - 1 }; origins }

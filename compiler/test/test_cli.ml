@@ -61,9 +61,12 @@ let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.fn"; "p.cod
 (* The two sections of an answer that writes an image. *)
 let sections (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { functions; code; listing } ->
+  | Image { source; functions; code; listing } ->
+    Alcotest.(check string) "source" "p.sml" source;
     Alcotest.(check (pair string string))
       "paths" ("p.fn", "p.code") (functions.path, code.path);
+    Alcotest.(check (pair string string))
+      "roles" ("FUNCTIONS", "CODE") (functions.role, code.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
     (functions.contents, code.contents)
   | Nothing | File _ -> Alcotest.fail "no image to write"
@@ -183,10 +186,13 @@ let build_refuses_inputs () =
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
-        "smlmc build: two of FUNCTIONS, CODE and LISTING name the same file\n"
+        "smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same \
+         file, or one names another's .partial file\n"
       (run [ ("p.sml", sum_loop) ] ("build" :: args))
   in
   overlap [ "p.sml"; "p.out"; "p.out" ];
+  overlap [ "p.sml"; "p.sml"; "p.code" ];
+  overlap [ "--listing"; "p.sml"; "p.sml"; "p.fn"; "p.code" ];
   overlap [ "--listing"; "p.fn"; "p.sml"; "p.fn"; "p.code" ];
   overlap [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.code" ]
 
@@ -251,7 +257,7 @@ let build_writes_a_listing () =
       let outcome = run [ ("p.sml", sum_loop) ] ("build" :: args) in
       check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
       match outcome.output with
-      | Image { functions; code; listing = Some listing } ->
+      | Image { functions; code; listing = Some listing; _ } ->
         Alcotest.(check (pair string string))
           "sections" plain (functions.contents, code.contents);
         Alcotest.(check string) "listing path" "p.lst" listing.path;
@@ -260,6 +266,75 @@ let build_writes_a_listing () =
         Alcotest.fail "no listing to write")
     [ [ "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ];
       [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.lst" ] ]
+
+let switch_stub =
+  "datatype t = A of int | B of int\n\
+   fun f (x : t) = case x of A n => n + 1 | B m => m * 2\n\
+   fun main () = f (A 2)\n"
+
+(* The listing of [switch_stub].  The edge to A's case moves its payload
+   word into n, so the JNZ at 9 lands on a stub of its own, after the
+   blocks: the MOV and JMP at 22, which carry the case's span (2:17), not
+   that of the block written before them (2:49). *)
+let switch_stub_listing =
+  "slots\n\
+   fun main.0 : frame 2\n\
+  \  block 0 ():\n\
+  \    move 0 <- 0:u32.0\n\
+  \    move 1 <- 2:int.0\n\
+  \    let t.2@0 = A (2:int)\n\
+  \    tailcall f.1 0 x2\n\
+   fun f.1 : frame 3\n\
+  \  block 0 (x.4@0):\n\
+  \    switch x.4 scratch 2 x1\n\
+  \  block 1 (n.5@2):\n\
+  \    move 0 <- 1:int.0\n\
+  \    let t.6@0 = add@int n.5 1:int\n\
+  \    return 0 x1\n\
+  \  block 2 (m.7@2):\n\
+  \    move 0 <- 2:int.0\n\
+  \    let t.8@0 = mul@int m.7 2:int\n\
+  \    return 0 x1\n\
+   code\n\
+   function 0 main.0: entry 0, 6 units, last slot 1\n\
+  \     0  0100 0000       LI r0,0                  ; p.sml:3:18\n\
+  \     2  0110 0002       LI r1,2                  ; p.sml:3:18\n\
+  \     4  2102 0001       TAILCALL r0,2,1          ; p.sml:3:15\n\
+   function 1 f.1: entry 6, 19 units, last slot 2\n\
+  \     6  0120 0000       LI r2,0                  ; p.sml:2:17\n\
+  \     8  0c20            EQ r2,r0                 ; p.sml:2:17\n\
+  \     9  0520 000b       JNZ r2,+11               ; p.sml:2:17\n\
+  \    11  0221            MOV r2,r1                ; p.sml:2:17\n\
+  \    12  0600 0004       JMP +4                   ; p.sml:2:17\n\
+  \    14  0100 0001       LI r0,1                  ; p.sml:2:34\n\
+  \    16  1102            ADDO r0,r2               ; p.sml:2:34\n\
+  \    17  2201            RET r0,1                 ; p.sml:2:34\n\
+  \    18  0100 0002       LI r0,2                  ; p.sml:2:49\n\
+  \    20  1302            MULO r0,r2               ; p.sml:2:49\n\
+  \    21  2201            RET r0,1                 ; p.sml:2:49\n\
+  \    22  0221            MOV r2,r1                ; p.sml:2:17\n\
+  \    23  0600 fff5       JMP -11                  ; p.sml:2:17\n\
+   size\n\
+   function 0 main.0: 6 code units\n\
+   function 1 f.1: 19 code units\n\
+   code section: 25 code units, 50 bytes\n\
+   function table: 2 words, 8 bytes\n\
+   both: 58 bytes\n"
+
+(* A switch edge that moves its case's payload into the target's
+   parameters branches to a stub of its own after the function's blocks;
+   the stub's code has the origin of the switch. *)
+let listing_of_a_switch_stub () =
+  let outcome =
+    run [ ("p.sml", switch_stub) ]
+      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ]
+  in
+  check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
+  match outcome.output with
+  | Image { listing = Some listing; _ } ->
+    Alcotest.(check string) "listing" switch_stub_listing listing.contents
+  | Image { listing = None; _ } | Nothing | File _ ->
+    Alcotest.fail "no listing to write"
 
 
 let verifier_answers () =
@@ -399,6 +474,8 @@ let () =
             build_computes_top_level_values;
           Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
           Alcotest.test_case "build writes a listing" `Quick build_writes_a_listing;
+          Alcotest.test_case "listing of a switch stub" `Quick
+            listing_of_a_switch_stub;
           Alcotest.test_case "the verifier's answers" `Quick verifier_answers;
           Alcotest.test_case "asm writes the code" `Quick asm_writes_the_code;
           Alcotest.test_case "asm refuses bad text" `Quick asm_refuses_bad_text;

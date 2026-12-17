@@ -91,7 +91,7 @@ creates only when no such file exists. Output it cannot write is a failure.
 
   $ touch busy.bin.partial
   $ ../bin/smlmc.exe asm golden.s busy.bin
-  smlmc: cannot write the output: its .partial file exists: remove it
+  smlmc: cannot write CODE: its .partial file exists: remove it
   [1]
   $ test -e busy.bin
   [1]
@@ -152,12 +152,12 @@ refuses, the listing goes too.
   [1]
 
 A listing whose partial file exists stops the build before the verifier
-runs, and leaves neither section nor their partials; the partial file
-that was there stays.
+runs, names the output by its role, and leaves neither section nor their
+partials; the partial file that was there stays.
 
   $ touch sum.lst.partial
   $ tools/smlmc build end_to_end/sum_loop.sml sum.fn sum.code --listing sum.lst
-  smlmc: cannot write the output: its .partial file exists: remove it
+  smlmc: cannot write LISTING: its .partial file exists: remove it
   [1]
   $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
   [1]
@@ -168,18 +168,46 @@ another's partial file, are refused before the verifier runs (status 2),
 and nothing is left behind.
 
   $ tools/smlmc build end_to_end/sum_loop.sml ./k k
-  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
   [2]
   $ mkdir b
   $ tools/smlmc build end_to_end/sum_loop.sml b/x.partial b/x
-  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing ./b/y end_to_end/sum_loop.sml b/x b/y
-  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
   [2]
   $ tools/smlmc build --listing b/x.partial end_to_end/sum_loop.sml b/z b/x
-  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ls b
   $ test -e k -o -e k.partial
   [1]
+
+An output that is the source, spelled alike, spelled another way or a
+hard link to it, or a source that is an output's partial file, is refused
+before anything is written (status 2): the source stays as it was.
+
+  $ cp end_to_end/sum_loop.sml s.sml
+  $ cp s.sml s.orig
+  $ tools/smlmc build s.sml s.fn s.sml
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ tools/smlmc build --listing ./s.sml s.sml s.fn s.code
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ ln s.sml s.link
+  $ tools/smlmc build s.sml s.link s.code
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ cp s.sml x.partial
+  $ tools/smlmc build x.partial s.fn x
+  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  [2]
+  $ cmp s.sml s.orig
+  $ cmp x.partial s.orig
+  $ ls s.* x*
+  s.link
+  s.orig
+  s.sml
+  x.partial

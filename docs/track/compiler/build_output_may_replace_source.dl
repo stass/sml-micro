@@ -11,4 +11,5 @@ item(id: :build_output_may_replace_source, title: "smlmc build lets an output be
     "cannot write the output: its .partial file exists: remove it" leaves the user to find which
     of FUNCTIONS, CODE and LISTING: name the role, never the path (output_failure).
     """).
+  closed(as: :done, note: "smlmc build compares the identities (device + inode) of every file it names (source, each output, each output's partial; Smlmc.named_files) before anything is written, as a partial is found existing, and once all partials are made; Cli refuses the source spelled as an output. A stale partial is named by its role (Cli.file.role: FUNCTIONS, CODE, LISTING). Cram cases in compiler/test/smlmc.t.").
 }

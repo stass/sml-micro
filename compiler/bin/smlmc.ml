@@ -18,12 +18,14 @@
    file is renamed: a refusal or no verdict removes every partial and
    replaces the answer (Cli.verifier_refused, Cli.no_verdict), so an image
    smlmc leaves is one the verifier admitted, and a listing is left only
-   beside its image. Two outputs that are one file, or one output that is
-   another's partial file, are found by the files' identities, not their
-   spellings, and refused before the verifier runs (Cli.outputs_overlap).
-   Nothing is synced, so a crash of
-   the host can still leave PATH short. The errors of this module name the
-   system's reason, never a path. Everything else lives in Cli. *)
+   beside its image. Two of an image's files that are one file (its source,
+   an output, an output's partial) are found by the files' identities, not
+   their spellings, and refused before the verifier runs
+   (Cli.outputs_overlap); one that is the source is refused before anything
+   is written, so the source is never written over.  Nothing is synced, so
+   a crash of the host can still leave PATH short. The errors of this
+   module name the system's reason and the output's role, never a path.
+   Everything else lives in Cli. *)
 
 let chunk_bytes = 65536
 
@@ -116,6 +118,11 @@ let written descriptor ~partial contents =
       raise failure
     | () -> ())
 
+(* The partial file of the output with this role exists already: an
+   earlier run was stopped while writing it, or it is another file the
+   command names (see [write_partials]). *)
+exception Partial_exists of string
+
 (* Writes [file]'s bytes whole to PATH.partial, created only if no such
    file exists, and answers that path; on a failure, raises with nothing
    left behind. *)
@@ -124,7 +131,11 @@ let partial_path (file : Cli.file) = file.path ^ ".partial"
 let write_partial (file : Cli.file) =
   let partial = partial_path file in
   let flags = [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] in
-  let descriptor = restarting (fun () -> Unix.openfile partial flags 0o644) in
+  let descriptor =
+    match restarting (fun () -> Unix.openfile partial flags 0o644) with
+    | exception Unix.Unix_error (EEXIST, _, _) -> raise (Partial_exists file.role)
+    | descriptor -> descriptor
+  in
   written descriptor ~partial file.contents;
   partial
 
@@ -142,12 +153,6 @@ let fail_write what reason =
   Printf.eprintf "smlmc: cannot write %s: %s\n" what reason;
   exit write_failed_status
 
-(* The partial file exists only when an earlier run was stopped while
-   writing; the message says what to remove without naming the path. *)
-let output_failure (error : Unix.error) =
-  if error = EEXIST then "its .partial file exists: remove it"
-  else Unix.error_message error
-
 (* What applying the output came to: written, or an answer that replaces
    the rest of Cli's. *)
 type applied = Written | Replaced of Cli.outcome
@@ -159,10 +164,23 @@ let identity path =
   | exception Unix.Unix_error _ -> None
   | stats -> Some (stats.st_dev, stats.st_ino)
 
-let same_file one other =
-  match (identity one, identity other) with
-  | Some one, Some other -> one = other
-  | None, _ | _, None -> false
+(* Whether two of [paths] are one file now, however spelled or linked; a
+   path where nothing is is no file. *)
+let one_file_twice paths =
+  let rec twice = function
+    | [] -> false
+    | identity :: identities -> List.mem identity identities || twice identities
+  in
+  twice (List.filter_map identity paths)
+
+(* Every file an image's build names: its source, each output and each
+   output's partial.  No two may be one file: an output that is the source
+   would be renamed over it, one that is another output or its partial
+   would leave a set the verifier never judged. *)
+let named_files ~source files =
+  source
+  :: List.concat_map (fun (file : Cli.file) -> [ file.path; partial_path file ])
+       files
 
 (* An output whose bytes are in its partial file, not yet renamed. *)
 type pending = { file : Cli.file; partial : string }
@@ -171,35 +189,22 @@ let remove_pending pending =
   List.iter (fun { partial; _ } -> remove_quietly partial) pending
 
 (* Writes the partial of each of [files], in order.  If one's partial
-   exists already as an earlier one's, two outputs are one file spelled
-   two ways: [None], and nothing is left behind. *)
-let write_partials files =
+   exists already as another of the [named] files, two outputs are one
+   file spelled two ways: [None], and nothing is left behind. *)
+let write_partials ~named files =
   let rec write pending = function
     | [] -> Some (List.rev pending)
     | (file : Cli.file) :: files -> (
       match write_partial file with
-      | exception Unix.Unix_error (EEXIST, _, _)
-        when List.exists
-               (fun { partial; _ } -> same_file (partial_path file) partial)
-               pending ->
+      | exception Partial_exists _ when one_file_twice named ->
         remove_pending pending;
         None
-      | exception (Unix.Unix_error _ as failure) ->
+      | exception failure ->
         remove_pending pending;
         raise failure
       | partial -> write ({ file; partial } :: pending) files)
   in
   write [] files
-
-(* An output path that names another output's partial would have one
-   rename move a file over that partial, leaving a set the verifier never
-   judged; the partials are distinct files, so these are all the
-   overlaps. *)
-let overlapping pending =
-  List.exists
-    (fun { file; _ } ->
-      List.exists (fun { partial; _ } -> same_file file.path partial) pending)
-    pending
 
 (* Renames each partial once the verifier admitted the image.  A failure
    leaves none of the outputs: those renamed before it are removed, and
@@ -245,13 +250,21 @@ let verdict_applied ~(functions : Cli.file) ~(code : Cli.file) pending =
     remove_pending pending;
     Replaced (Cli.no_verdict reason)
 
-let verified_image ~functions ~code ~listing =
-  match write_partials (functions :: code :: Option.to_list listing) with
-  | None -> Replaced Cli.outputs_overlap
-  | Some pending when overlapping pending ->
-    remove_pending pending;
-    Replaced Cli.outputs_overlap
-  | Some pending -> verdict_applied ~functions ~code pending
+(* The named files are compared as each comes to exist: before anything
+   is written, the ones there already, the source among them; as a
+   partial is made, an output spelled two ways, whose partial is there
+   already; once all are made, an output that is another's partial. *)
+let verified_image ~source ~functions ~code ~listing =
+  let files = functions :: code :: Option.to_list listing in
+  let named = named_files ~source files in
+  if one_file_twice named then Replaced Cli.outputs_overlap
+  else
+    match write_partials ~named files with
+    | None -> Replaced Cli.outputs_overlap
+    | Some pending when one_file_twice named ->
+      remove_pending pending;
+      Replaced Cli.outputs_overlap
+    | Some pending -> verdict_applied ~functions ~code pending
 
 let write_output (output : Cli.output) =
   match output with
@@ -259,13 +272,17 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { functions; code; listing } ->
-    verified_image ~functions ~code ~listing
+  | Image { source; functions; code; listing } ->
+    verified_image ~source ~functions ~code ~listing
 
+(* A partial file that exists already is named by its output's role, and
+   the message says what to remove without naming the path. *)
 let apply_output (output : Cli.output) =
   match write_output output with
+  | exception Partial_exists role ->
+    fail_write role "its .partial file exists: remove it"
   | exception Unix.Unix_error (error, _, _) ->
-    fail_write "the output" (output_failure error)
+    fail_write "the output" (Unix.error_message error)
   | applied -> applied
 
 let print_stdout text =

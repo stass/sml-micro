@@ -7,16 +7,24 @@ type input =
   | Unreadable of string
       (** the system's reason, a fixed text that names no path *)
 
-(** A file to write: its path, as given, and its bytes. *)
-type file = { path : string; contents : string }
+(** A file to write: [role], the usage's word for it (CODE), which a
+    message names in place of its path; its path, as given; its bytes. *)
+type file = { role : string; path : string; contents : string }
 
 (** What to write.  An image's two sections, and its listing when one was
     asked for, are written, then the sections are judged by the verifier
-    (Verifier), and all are kept only if it admits them. *)
+    (Verifier), and all are kept only if it admits them.  An image carries
+    the path of the [source] it was compiled from, so that no output is
+    written over it. *)
 type output =
   | Nothing
   | File of file
-  | Image of { functions : file; code : file; listing : file option }
+  | Image of {
+      source : string;
+      functions : file;
+      code : file;
+      listing : file option;
+    }
 
 (** The answer: what to write; text for standard output and standard
     error; the exit status.  Smlmc writes first; if that fails, or the
@@ -40,8 +48,8 @@ val run : read:(path:string -> limit:int -> input) -> string list -> outcome
     defect of the compiler (design 10, "Verification"). *)
 val verifier_refused : string -> outcome
 
-(** The answer when two of FUNCTIONS, CODE and LISTING are one file, or one
-    is another's partial file, however they are spelled. *)
+(** The answer when two of SOURCE, FUNCTIONS, CODE and LISTING are one
+    file, or one is another's partial file, however they are spelled. *)
 val outputs_overlap : outcome
 
 (** [no_verdict reason] is the answer when the verifier gives no verdict

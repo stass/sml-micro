@@ -12,4 +12,5 @@ item(id: :emit_origin_by_mutable_span, title: "Emission's source origins rest on
     way to reach them is a scoped writer taking it; and a golden listing of a switch whose edge
     moves payload words.
     """).
+  closed(as: :done, note: "cx.at removed: Emit's one item writer put takes ~at, and every writer above it takes or derives the span (instruction, block, switch); a stub keeps its switch's. Golden switch_stub_listing in compiler/test/test_cli.ml pins a stub's span.").
 }

@@ -41,8 +41,9 @@ M0 in progress (repo + skeletons). Today:
   `smlm-verify` found beside the executable, links resolved
   (`Verifier.beside`), before
   any is renamed, all removed on refusal / no verdict / a failed rename;
-  outputs that are one file or another's partial (by dev + inode)
-  refused; a failed write = exit 1).
+  two of source, outputs + partials that are one file (by dev + inode;
+  `named_files`) refused, the source before anything is written; a
+  stale partial named by role (`Cli.file.role`); a failed write = exit 1).
   `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program ~path text`
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
@@ -54,8 +55,9 @@ M0 in progress (repo + skeletons). Today:
   `;` the source chain from `Emit.origin`), `size` (units per function,
   section units/words/bytes). Text, not an interface. Source map = per
   instruction `Emit.func.origins` (fn-relative PC, `span` +
-  `inlined_at`, always [] until an inliner); emission tags each item w/
-  `cx.at` (SSA instruction / block span). Listing raises
+  `inlined_at`, always [] until an inliner); emission's one item writer
+  `put ~at` takes the span (SSA instruction / block / switch span; a
+  stub keeps its switch's); golden `switch_stub_listing` in test_cli. Listing raises
   `Internal_error` if a decoded PC has no origin (total by check;
   `test_emit` seeds a dropped origin + runs it over generated programs).
   Golden: `test_cli.ml` `sum_loop_listing`; e2e builds w/ `--listing`,
