@@ -58,5 +58,9 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     descriptor belongs to that slot from success, so an open that completes after its requester
     ended is closed at retirement; a failed or abandoned close still closes the descriptor. The
     model should carry a successful acquisition awaiting delivery as owned state.
+    From G2's fourth revision (round-3 H2, H12): request deadlines meet section 11's rule for a gate
+    that adds a due time; each device record kind has a bounded, total validation and pricing, and
+    a record the source cannot use is released by a charged tranche that reports it, with the
+    treatment of what its transfer still owns.
     """).
 }

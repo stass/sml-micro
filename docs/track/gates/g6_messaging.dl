@@ -57,5 +57,9 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     and origin and missed removed; (2) B, at most eight objects for 0.1 until message_step_fits.
     Section 12 states both. Plan wording: plan_wording_after_g6. The external review findings stay
     open.
+    From G2's fourth revision (round-3 H2, H5): each due time G6 adds (restart backoff, app restart,
+    receiveBy) meets section 11's rule for a gate that adds a due time: the worker whose unit it
+    makes pending, its key in that worker's order, the account that pays; the restart decision's
+    work is charged or counted in section 16's B.
     """).
 }

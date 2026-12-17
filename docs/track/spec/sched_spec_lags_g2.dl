@@ -11,6 +11,19 @@ item(id: :sched_spec_lags_g2, title: "spec/sched lags the retired G2 note (fdda6
     a turn ending on :kill) and cursor rotation; today spec/sched decides sleep at the cursor.
     Third G2 revision: no verdict outside a turn, lent balances, the cursor just past the last
     committer, an ended process keeps its turn.
+    Aligned with the third revision: no stored status, the books settled at the end of an app turn
+    after its observation (unsettled_books, variant_verdict_at_cursor, cases review_cap17 and
+    books_in_flight); a cursor per app moved only by units (cursor_past_last,
+    variant_cursor_at_turn_end, case remainder_two_procs); a remainder passes only to a unit that
+    fits; an ended worker keeps its saved turn (variant_kill_unready); a turn ending at a yield
+    (case yield_112, variant_yield_keeps_credit); overshoot of exactly Q (case period_overshoot_q);
+    the given column deleted; a single-step mode fact under the twin; never-firing constraints
+    fired or deleted; README and the section 18 row rewritten.
+    Reopened by G2's fourth revision (round-3 H1 and M1), before M2.3: add the halt batch and the
+    price of a halt tranche by the slots it visits (every tranche but the last visits the batch;
+    G6 gives 1 plus slots visited, at most 9), with a case for a 20-slot app; replace "first in
+    line" (README row at line 196, the comment at sched.dl 555) with "the cursor stays where it
+    is", with the three-worker case A, B, C of records:reviews/2026-12-16-gpt-6.3-astra-g2-round3.md@38baf76
+    M1, in which B becomes ready after C was chosen and could not run, and B runs first.
     """).
-  closed(as: :done, note: "spec/sched follows section 11 as G2 settled it: no stored status, the books settled at the end of an app turn after its observation (unsettled_books, variant_verdict_at_cursor, cases review_cap17 and books_in_flight); a cursor per app moved only by units (cursor_past_last, variant_cursor_at_turn_end, case remainder_two_procs); a remainder passes only to a unit that fits; an ended worker keeps its saved turn (:kill changes only its pending unit; variant_kill_unready); a turn ending at a yield (case yield_112, variant_yield_keeps_credit); overshoot of exactly Q (case period_overshoot_q); the given column deleted; a single-step mode fact checked under the twin; never-firing constraints fired or deleted; README and the section 18 row rewritten.").
 }

@@ -29,5 +29,9 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     incarnation ended (returned, a named fault, or from outside), which smlm's exit status reads;
     smlm's orderly end stops every app and runs the engine until the halts are carried out and
     nothing is outstanding, which the drain status of the host lifecycle calls must show.
+    From G2's fourth revision (round-3 H2, H5, H12): the heartbeat's deadline meets section 11's
+    rule for a gate that adds a due time; the event record's validation is total and bounded; the
+    snapshot on a fault that stops an app and the crash-record update get a stated bound and a
+    place in section 16's B or in charged work.
     """).
 }

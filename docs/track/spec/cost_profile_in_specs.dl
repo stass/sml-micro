@@ -22,5 +22,9 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     that need no copying per collector step; the most words
     any one step writes, with the message step that decodes a whole message as its own bound; and
     the price of each phase of the pending operation.
+    From G2's fourth revision (round-3 H1): spec/sched holds the halt batch (every halt tranche but
+    the last visits it) and the price by slots visited; spec/budget's mandatory figure counts as H
+    the halts begun in the period under the restart rule, one carried in from the period before,
+    and states a figure per host stop.
     """).
 }

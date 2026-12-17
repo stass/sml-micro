@@ -10,5 +10,11 @@ item(id: :trace_spec_for_evaluator, title: "A spec/trace when the evaluator read
     Third G2 revision: polls not numbered (a stop is at the fuel spent), members at declared widths,
     init holds the configuration and not arena sizes; the reader's limits and its complete, partial
     or refused outcomes.
+    Fourth G2 revision (round-3 H6, H7, M7, H12; section 11's spec table names spec/trace as
+    planned): load without the slot; result only the code and load's app identifier; stop carries
+    its run's spent; verdict exactly when settling ends eligibility; tranche by kind (expiry, halt,
+    mark removal, ordinary) with the subject the kind names; observation order observe, period,
+    admit and record by queue; overflow valid after any record; queries not recorded; a replayed
+    admission that does not fit its ring refuses the schedule.
     """).
 }
