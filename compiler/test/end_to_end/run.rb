@@ -2,13 +2,14 @@
 
 # The end-to-end test of smlmc build: each program of this directory built
 # twice, by smlmc staged beside smlm-verify as a release lays them out
-# (design 21), into two output directories.  Each build must exit 0 with
-# nothing on either stream, which it does only when smlm-verify admitted
-# the two sections it wrote; and the two builds of a program must write
-# the same bytes (design 8, determinism).
+# (design 21), into two output directories, each with its listing
+# (design 17, "Build output").  Each build must exit 0 with nothing on
+# either stream, which it does only when smlm-verify admitted the two
+# sections it wrote; and the two builds of a program must write the same
+# bytes, sections and listing alike (design 8, determinism).
 #
 # Each program of refused/ is built once and must be refused: exit 1,
-# nothing on stdout, no section written, and on stderr the text its first
+# nothing on stdout, no section or listing written, and on stderr the text its first
 # line names, `(* refused: TEXT *)`.  Every build runs under DEADLINE
 # seconds and is killed past it, so a build that does not end (an
 # evaluation that escapes its step bound) fails the test instead of
@@ -26,14 +27,14 @@ module EndToEnd
   # met by a loop), far below a hang.
   DEADLINE = 60
 
-  Build = Data.define(:program, :functions, :code, :status, :stdout, :stderr) do
+  Build = Data.define(:program, :functions, :code, :listing, :status, :stdout, :stderr) do
     def finished? = !status.nil?
 
     def clean? = finished? && status.success? && stdout.empty? && stderr.empty?
 
-    def bytes = [File.binread(functions), File.binread(code)]
+    def bytes = [File.binread(functions), File.binread(code), File.binread(listing)]
 
-    def wrote? = File.exist?(functions) || File.exist?(code)
+    def wrote? = [functions, code, listing].any? { |path| File.exist?(path) }
   end
 
   module_function
@@ -44,12 +45,14 @@ module EndToEnd
     base = File.join(into, File.basename(program, ".sml"))
     functions = "#{base}.functions"
     code = "#{base}.code"
+    listing = "#{base}.listing"
     out = "#{base}.stdout"
     err = "#{base}.stderr"
-    FileUtils.rm_f([functions, code])
-    pid = Process.spawn(smlmc, "build", program, functions, code, in: File::NULL, out:, err:, pgroup: true)
+    FileUtils.rm_f([functions, code, listing])
+    pid = Process.spawn(smlmc, "build", "--listing", listing, program, functions, code,
+                        in: File::NULL, out:, err:, pgroup: true)
     status = wait(pid)
-    Build.new(program:, functions:, code:, status:, stdout: File.read(out), stderr: File.read(err))
+    Build.new(program:, functions:, code:, listing:, status:, stdout: File.read(out), stderr: File.read(err))
   end
 
   def wait(pid)

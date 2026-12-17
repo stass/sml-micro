@@ -22,20 +22,27 @@ let placed field value =
 (* The function table: one word for each function, its entry and its last
    slot, in the order of the list, each word least significant byte first
    as every multibyte integer of the format is. *)
+let entries functions =
+  List.rev
+    (snd
+       (List.fold_left
+          (fun (entry, entries) { code; _ } ->
+            (entry + Code_units.count code, entry :: entries))
+          (0, []) functions))
+
 let function_table functions =
   let word_bytes = (Image.word_info Image_types.Word_function).bytes in
   let table = Buffer.create (word_bytes * List.length functions) in
-  let add entry { code; last_slot } =
+  let add entry { last_slot; _ } =
     let word =
       placed Image_types.Entry entry
       lor placed Image_types.Last_slot last_slot
     in
     for i = 0 to word_bytes - 1 do
       Buffer.add_uint8 table ((word lsr (8 * i)) land 0xFF)
-    done;
-    entry + Code_units.count code
+    done
   in
-  ignore (List.fold_left add 0 functions);
+  List.iter2 add (entries functions) functions;
   Buffer.contents table
 
 let code_section functions =

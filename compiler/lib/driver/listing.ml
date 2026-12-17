@@ -1,0 +1,127 @@
+(* Listing: the readable listing of a build (design 17, "Build output").
+
+   Three parts, each headed by its name on a line of its own:
+   - [slots]: the program with its slots (Slots_print), its frames, moves,
+     scratch words and root maps;
+   - [code]: for each function, a line with its ID, name, entry, count of
+     units and last slot, then each of its instructions as the image holds
+     it: the PC in the code section, the code units in hexadecimal, the
+     instruction in the one spelling the assembler reads (Dis), and after
+     [;] its source chain (Emit.origin), each location as Span.describe
+     writes it, the path escaped;
+   - [size]: the code units of each function, then the units and bytes of
+     the code section, the words and bytes of the function table, and the
+     bytes of both, measured on the sections written.
+
+   The code is decoded from the emitted units, not from what emission
+   meant to write, so the listing shows the image's bytes.  Emission
+   records one origin for each instruction it encodes; the listing checks
+   that the decoder finds those instructions at those PCs, and refuses as
+   an internal error an instruction with no origin, an origin with no
+   instruction, or the two at different PCs.  The text is not an
+   interface: no tool reads it back.
+
+   Entry point: [text].  Caller: Driver. *)
+
+let chain (origin : Emit.origin) =
+  String.concat " inlined at "
+    (List.map Span.describe (origin.span :: origin.inlined_at))
+
+let units_text code ~pc ~length =
+  String.concat " "
+    (List.init length (fun i ->
+         Printf.sprintf "%04x" (Code_units.get code (pc + i))))
+
+(* The lines of one function's instructions, each paired with the origin
+   emission gave its PC. *)
+let instruction_lines buffer ~entry ~name (func : Emit.func) =
+  let code = func.code.code in
+  let decoded =
+    match Dis.instructions code with
+    | Ok decoded -> decoded
+    | Error refusal ->
+        Internal_error.unlocated
+          ("the listing cannot decode the code of " ^ name ^ ": "
+         ^ Dis.describe refusal)
+  in
+  let rec lines decoded origins =
+    match (decoded, origins) with
+    | [], [] -> ()
+    | (pc, (one : Instruction.decoded)) :: decoded, (at, origin) :: origins
+      when pc = at ->
+        Buffer.add_string buffer
+          (Printf.sprintf "%6d  %-14s  %-24s ; %s\n" (entry + pc)
+             (units_text code ~pc ~length:one.length)
+             (Dis.line one.instruction) (chain origin));
+        lines decoded origins
+    | (pc, _) :: _, (at, _) :: _ ->
+        Internal_error.unlocated
+          (Printf.sprintf
+             "the listing decoded an instruction of %s at PC %d where \
+              emission recorded one at PC %d"
+             name pc at)
+    | _ :: _, [] ->
+        Internal_error.unlocated
+          ("the listing met an instruction of " ^ name
+         ^ " whose origin emission did not record")
+    | [], _ :: _ ->
+        Internal_error.unlocated
+          ("the listing met an origin of " ^ name
+         ^ " past the instructions of its code")
+  in
+  lines decoded func.origins
+
+let code_part buffer names functions entries =
+  Buffer.add_string buffer "code\n";
+  List.iteri
+    (fun id ((name, entry), (func : Emit.func)) ->
+      Buffer.add_string buffer
+        (Printf.sprintf "function %d %s: entry %d, %d units, last slot %d\n"
+           id name entry
+           (Code_units.count func.code.code)
+           func.code.last_slot);
+      instruction_lines buffer ~entry ~name func)
+    (List.combine (List.combine names entries) functions)
+
+(* The section sizes are the lengths of the sections written, not counts
+   times a width, so the report cannot drift from the image. *)
+let size_part buffer names functions (sections : Code_sections.t) =
+  Buffer.add_string buffer "size\n";
+  List.iteri
+    (fun id (name, (func : Emit.func)) ->
+      Buffer.add_string buffer
+        (Printf.sprintf "function %d %s: %d code units\n" id name
+           (Code_units.count func.code.code)))
+    (List.combine names functions);
+  let code_bytes = String.length sections.code_section in
+  let table_bytes = String.length sections.function_table in
+  Buffer.add_string buffer
+    (Printf.sprintf "code section: %d code units, %d bytes\n"
+       (code_bytes / Isa.code_unit_bytes) code_bytes);
+  Buffer.add_string buffer
+    (Printf.sprintf "function table: %d words, %d bytes\n"
+       (table_bytes / (Image.word_info Image_types.Word_function).bytes)
+       table_bytes);
+  Buffer.add_string buffer
+    (Printf.sprintf "both: %d bytes\n" (code_bytes + table_bytes))
+
+let text checked (functions : Emit.func list) sections =
+  let ssa = Slots_check.program checked in
+  let names =
+    List.map (fun (func : Ssa_ir.func) -> Core_name.func_text func.name)
+      ssa.functions
+  in
+  if List.length names <> List.length functions then
+    Internal_error.unlocated
+      "the listing met another count of functions than emission wrote";
+  let entries =
+    Code_sections.entries
+      (List.map (fun (func : Emit.func) -> func.code) functions)
+  in
+  let buffer = Buffer.create 4096 in
+  Buffer.add_string buffer "slots\n";
+  Buffer.add_string buffer
+    (Slots_print.program ssa (Slots_check.slots checked));
+  code_part buffer names functions entries;
+  size_part buffer names functions sections;
+  Buffer.contents buffer

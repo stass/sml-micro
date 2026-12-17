@@ -28,24 +28,39 @@ M0 in progress (repo + skeletons). Today:
   `smlm_admit` takes: functions (code + last slot) -> entries tile by
   construction; container around them = M2.4).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
-  `Image {functions; code}`, stdout, stderr, exit status; reads only via
-  the `read` it is handed), its table = every `smlmc` subcommand: `build
-  SOURCE FUNCTIONS CODE`, `asm SOURCE CODE`, `dis CODE`, stubs naming
+  `Image {functions; code; listing}`, stdout, stderr, exit status; reads
+  only via the `read` it is handed), its table = every `smlmc` subcommand:
+  `build [--listing LISTING] SOURCE FUNCTIONS CODE` (option anywhere,
+  once), `asm SOURCE CODE`, `dis CODE`, stubs naming
   their plan item (exit 2); exit 0 done, 1 input refused, 2 cannot carry
   out (usage, no verdict), 3 internal error (incl. the verifier refusing
   smlmc's output); `bin/smlmc.ml` = executable edge, the only file I/O
   (Unix read w/ limit; output via `PATH.partial`, created w/ `O_EXCL`,
-  renamed when closed; an `Image`'s two partials are judged by
+  renamed when closed; an `Image`'s partials (+ the listing's) written,
+  its two section partials judged by
   `smlm-verify` found beside the executable, links resolved
   (`Verifier.beside`), before
-  either is renamed, both removed on refusal / no verdict; outputs that
-  are one file or each other's partial (by dev + inode) refused; a failed
-  write = exit 1).
+  any is renamed, all removed on refusal / no verdict / a failed rename;
+  outputs that are one file or another's partial (by dev + inode)
+  refused; a failed write = exit 1).
   `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program ~path text`
-  = source -> `Code_sections.t`, every stage in order (Basis first, entry
+  = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
+  made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
   refusal `Refused` (program) or `Internal` (a validator /
   `Internal_error`); `Driver.max_path_bytes` bounds the source path.
+  `Listing.text` = design 17 listing: `slots` (Slots_print), `code` (each
+  function's units decoded by `Dis.instructions`, `Dis.line` text, after
+  `;` the source chain from `Emit.origin`), `size` (units per function,
+  section units/words/bytes). Text, not an interface. Source map = per
+  instruction `Emit.func.origins` (fn-relative PC, `span` +
+  `inlined_at`, always [] until an inliner); emission tags each item w/
+  `cx.at` (SSA instruction / block span). Listing raises
+  `Internal_error` if a decoded PC has no origin (total by check;
+  `test_emit` seeds a dropped origin + runs it over generated programs).
+  Golden: `test_cli.ml` `sum_loop_listing`; e2e builds w/ `--listing`,
+  compares listing bytes too. Debug section (binary source map) = spec/image
+  + container: tracker `debug_section_layout`.
   `host/` (lib `host`, the only compiler lib w/ I/O) = `Spawn.run` (the
   ONE way to run a program: argv, no shell parses it, no PATH lookup,
   explicit environment, stdin null,
@@ -490,7 +505,7 @@ M0 in progress (repo + skeletons). Today:
   `ssa_testing`) = source -> validated SSA, shared w/ `test_slots`.
   Trap: the generator test can't see a dropped move (no semantics until
   M4.8); listings catch it. Admission of emitted code: `smlmc build
-  P.sml P.fn P.code` w/ `smlm-verify` beside it (`make check
+  [--listing P.lst] P.sml P.fn P.code` w/ `smlm-verify` beside it (`make check
   C=end-to-end` stages both in `$BUILD/bin`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =

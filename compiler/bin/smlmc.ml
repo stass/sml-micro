@@ -12,14 +12,16 @@
    If smlmc fails, a file is written whole or not at all: its bytes go to
    PATH.partial, created only if no such file exists, which is renamed to
    PATH once written and closed, and removed on any failure. An image's two
-   sections are both written so, and smlm-verify, found beside this
-   executable, a link to it resolved (Verifier.beside), judges the two
-   partial files before either is renamed: a refusal or no verdict removes
-   both and replaces the answer (Cli.verifier_refused, Cli.no_verdict), so
-   an image smlmc leaves is one the verifier admitted. Two outputs that are
-   one file, or one output that is the other's partial file, are found by
-   the files' identities, not their spellings, and refused before the
-   verifier runs (Cli.outputs_overlap). Nothing is synced, so a crash of
+   sections, and its listing when asked for, are all written so, and
+   smlm-verify, found beside this executable, a link to it resolved
+   (Verifier.beside), judges the two sections' partial files before any
+   file is renamed: a refusal or no verdict removes every partial and
+   replaces the answer (Cli.verifier_refused, Cli.no_verdict), so an image
+   smlmc leaves is one the verifier admitted, and a listing is left only
+   beside its image. Two outputs that are one file, or one output that is
+   another's partial file, are found by the files' identities, not their
+   spellings, and refused before the verifier runs (Cli.outputs_overlap).
+   Nothing is synced, so a crash of
    the host can still leave PATH short. The errors of this module name the
    system's reason, never a path. Everything else lives in Cli. *)
 
@@ -117,8 +119,10 @@ let written descriptor ~partial contents =
 (* Writes [file]'s bytes whole to PATH.partial, created only if no such
    file exists, and answers that path; on a failure, raises with nothing
    left behind. *)
+let partial_path (file : Cli.file) = file.path ^ ".partial"
+
 let write_partial (file : Cli.file) =
-  let partial = file.path ^ ".partial" in
+  let partial = partial_path file in
   let flags = [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] in
   let descriptor = restarting (fun () -> Unix.openfile partial flags 0o644) in
   written descriptor ~partial file.contents;
@@ -160,44 +164,58 @@ let same_file one other =
   | Some one, Some other -> one = other
   | None, _ | _, None -> false
 
-(* Writes both partials.  If the code's partial exists already as the
-   function table's partial, the two outputs are one file spelled two
-   ways: [None], and nothing is left behind. *)
-let write_image_partials ~functions ~(code : Cli.file) =
-  let functions_partial = write_partial functions in
-  match write_partial code with
-  | exception Unix.Unix_error (EEXIST, _, _)
-    when same_file (code.path ^ ".partial") functions_partial ->
-    remove_quietly functions_partial;
-    None
-  | exception (Unix.Unix_error _ as failure) ->
-    remove_quietly functions_partial;
-    raise failure
-  | code_partial -> Some (functions_partial, code_partial)
+(* An output whose bytes are in its partial file, not yet renamed. *)
+type pending = { file : Cli.file; partial : string }
 
-(* An output path that names either partial would have one rename move a
-   file over the other's partial, leaving a pair the verifier never
-   judged; the two partials are distinct files, so these are all the
+let remove_pending pending =
+  List.iter (fun { partial; _ } -> remove_quietly partial) pending
+
+(* Writes the partial of each of [files], in order.  If one's partial
+   exists already as an earlier one's, two outputs are one file spelled
+   two ways: [None], and nothing is left behind. *)
+let write_partials files =
+  let rec write pending = function
+    | [] -> Some (List.rev pending)
+    | (file : Cli.file) :: files -> (
+      match write_partial file with
+      | exception Unix.Unix_error (EEXIST, _, _)
+        when List.exists
+               (fun { partial; _ } -> same_file (partial_path file) partial)
+               pending ->
+        remove_pending pending;
+        None
+      | exception (Unix.Unix_error _ as failure) ->
+        remove_pending pending;
+        raise failure
+      | partial -> write ({ file; partial } :: pending) files)
+  in
+  write [] files
+
+(* An output path that names another output's partial would have one
+   rename move a file over that partial, leaving a set the verifier never
+   judged; the partials are distinct files, so these are all the
    overlaps. *)
-let overlapping ~(functions : Cli.file) ~(code : Cli.file) partials =
+let overlapping pending =
   List.exists
-    (fun output -> List.exists (same_file output) partials)
-    [ functions.path; code.path ]
+    (fun { file; _ } ->
+      List.exists (fun { partial; _ } -> same_file file.path partial) pending)
+    pending
 
-(* Renames both partials once the verifier admitted them.  A failure
-   leaves neither file of the pair: the function table, renamed first, is
-   removed if the code cannot follow it. *)
-let publish_image ~functions ~code (functions_partial, code_partial) =
-  match rename_partial ~partial:functions_partial functions with
-  | exception (Unix.Unix_error _ as failure) ->
-    remove_quietly code_partial;
-    raise failure
-  | () -> (
-    match rename_partial ~partial:code_partial code with
-    | exception (Unix.Unix_error _ as failure) ->
-      remove_quietly functions.path;
-      raise failure
-    | () -> ())
+(* Renames each partial once the verifier admitted the image.  A failure
+   leaves none of the outputs: those renamed before it are removed, and
+   the partials after it. *)
+let publish pending =
+  let rec rename renamed = function
+    | [] -> ()
+    | { file; partial } :: rest -> (
+      match rename_partial ~partial file with
+      | exception (Unix.Unix_error _ as failure) ->
+        remove_pending rest;
+        List.iter remove_quietly renamed;
+        raise failure
+      | () -> rename (file.path :: renamed) rest)
+  in
+  rename [] pending
 
 (* smlm-verify beside the file this executable is, a symbolic link to it
    resolved, so a link to smlmc elsewhere finds the verifier of its own
@@ -210,36 +228,30 @@ let verifier () =
   in
   Verifier.beside ~executable
 
-let verdict_applied ~functions ~code (functions_partial, code_partial) =
-  let discard () =
-    remove_quietly functions_partial;
-    remove_quietly code_partial
-  in
+(* The verifier judges the sections' partial files; every output is kept
+   only if it admits them. *)
+let verdict_applied ~(functions : Cli.file) ~(code : Cli.file) pending =
   match
-    Verifier.run ~verifier:(verifier ()) ~functions:functions_partial
-      ~code:code_partial
+    Verifier.run ~verifier:(verifier ()) ~functions:(partial_path functions)
+      ~code:(partial_path code)
   with
   | Admitted ->
-    publish_image ~functions ~code (functions_partial, code_partial);
+    publish pending;
     Written
   | Refused refusal ->
-    discard ();
+    remove_pending pending;
     Replaced (Cli.verifier_refused refusal)
   | No_verdict reason ->
-    discard ();
+    remove_pending pending;
     Replaced (Cli.no_verdict reason)
 
-let verified_image ~(functions : Cli.file) ~(code : Cli.file) =
-  match write_image_partials ~functions ~code with
+let verified_image ~functions ~code ~listing =
+  match write_partials (functions :: code :: Option.to_list listing) with
   | None -> Replaced Cli.outputs_overlap
-  | Some (functions_partial, code_partial) ->
-    let partials = [ functions_partial; code_partial ] in
-    if overlapping ~functions ~code partials then begin
-      remove_quietly functions_partial;
-      remove_quietly code_partial;
-      Replaced Cli.outputs_overlap
-    end
-    else verdict_applied ~functions ~code (functions_partial, code_partial)
+  | Some pending when overlapping pending ->
+    remove_pending pending;
+    Replaced Cli.outputs_overlap
+  | Some pending -> verdict_applied ~functions ~code pending
 
 let write_output (output : Cli.output) =
   match output with
@@ -247,7 +259,8 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { functions; code } -> verified_image ~functions ~code
+  | Image { functions; code; listing } ->
+    verified_image ~functions ~code ~listing
 
 let apply_output (output : Cli.output) =
   match write_output output with

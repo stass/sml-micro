@@ -61,9 +61,10 @@ let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.fn"; "p.cod
 (* The two sections of an answer that writes an image. *)
 let sections (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { functions; code } ->
+  | Image { functions; code; listing } ->
     Alcotest.(check (pair string string))
       "paths" ("p.fn", "p.code") (functions.path, code.path);
+    Alcotest.(check bool) "no listing" true (Option.is_none listing);
     (functions.contents, code.contents)
   | Nothing | File _ -> Alcotest.fail "no image to write"
 
@@ -179,9 +180,87 @@ let build_refuses_inputs () =
       (Printf.sprintf "smlmc build: the source path is longer than %d bytes\n"
          Driver.max_path_bytes)
     (run [ (long_path, sum_loop) ] [ "build"; long_path; "p.fn"; "p.code" ]);
-  check_outcome ~status:2 ~stdout:""
-    ~stderr:"smlmc build: FUNCTIONS and CODE name the same file\n"
-    (run [ ("p.sml", sum_loop) ] [ "build"; "p.sml"; "p.out"; "p.out" ])
+  let overlap args =
+    check_outcome ~status:2 ~stdout:""
+      ~stderr:
+        "smlmc build: two of FUNCTIONS, CODE and LISTING name the same file\n"
+      (run [ ("p.sml", sum_loop) ] ("build" :: args))
+  in
+  overlap [ "p.sml"; "p.out"; "p.out" ];
+  overlap [ "--listing"; "p.fn"; "p.sml"; "p.fn"; "p.code" ];
+  overlap [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.code" ]
+
+(* The listing of [sum_loop] (design 17, "Build output").  Its size report
+   checked by hand against the code part: main.0 is two LIs and a
+   TAILCALL of two units each, 6 units; sum.1 is 16 units (LI 2, EQ 1,
+   JNZ 2, JMP 2, RET 1, MOV 1, LI 2, SUBO 1, ADDO 1, MOV 1, JMP 2); the
+   code section 22 units of 2 bytes, 44 bytes; the function table 2 words
+   of 4 bytes, 8 bytes; both 52.  Every instruction has its source chain,
+   one location until an inliner exists. *)
+let sum_loop_listing =
+  "slots\n\
+   fun main.0 : frame 2\n\
+  \  block 0 ():\n\
+  \    move 0 <- 3:int.0\n\
+  \    move 1 <- 0:int.0\n\
+  \    tailcall sum.1 0 x2\n\
+   fun sum.1 : frame 4\n\
+  \  block 0 (n.3@0, acc.4@1):\n\
+  \    move 2 <- 0:int.0\n\
+  \    let t.5@2 = eq@int n.3 0:int\n\
+  \    switch t.5\n\
+  \  block 1 ():\n\
+  \    return 1 x1\n\
+  \  block 2 ():\n\
+  \    move 2 <- 0\n\
+  \    move 3 <- 1:int.0\n\
+  \    let t.6@2 = sub@int n.3 1:int scratch 3 x1\n\
+  \    let t.7@1 = add@int acc.4 n.3\n\
+  \    move 0 <- 2\n\
+  \    jump 0\n\
+   code\n\
+   function 0 main.0: entry 0, 6 units, last slot 1\n\
+  \     0  0100 0003       LI r0,3                  ; p.sml:2:15\n\
+  \     2  0110 0000       LI r1,0                  ; p.sml:2:15\n\
+  \     4  2102 0001       TAILCALL r0,2,1          ; p.sml:2:15\n\
+   function 1 sum.1: entry 6, 16 units, last slot 3\n\
+  \     6  0120 0000       LI r2,0                  ; p.sml:1:35\n\
+  \     8  0c20            EQ r2,r0                 ; p.sml:1:35\n\
+  \     9  0520 0002       JNZ r2,+2                ; p.sml:1:32\n\
+  \    11  0600 0001       JMP +1                   ; p.sml:1:32\n\
+  \    13  2211            RET r1,1                 ; p.sml:1:32\n\
+  \    14  0220            MOV r2,r0                ; p.sml:1:60\n\
+  \    15  0130 0001       LI r3,1                  ; p.sml:1:60\n\
+  \    17  1223            SUBO r2,r3               ; p.sml:1:60\n\
+  \    18  1110            ADDO r1,r0               ; p.sml:1:67\n\
+  \    19  0202            MOV r0,r2                ; p.sml:1:55\n\
+  \    20  0600 fff0       JMP -16                  ; p.sml:1:55\n\
+   size\n\
+   function 0 main.0: 6 code units\n\
+   function 1 sum.1: 16 code units\n\
+   code section: 22 code units, 44 bytes\n\
+   function table: 2 words, 8 bytes\n\
+   both: 52 bytes\n"
+
+(* The listing goes to LISTING, wherever the option stands, and asking
+   for it changes no byte of the sections. *)
+let build_writes_a_listing () =
+  let plain = sections (build_text sum_loop) in
+  List.iter
+    (fun args ->
+      let outcome = run [ ("p.sml", sum_loop) ] ("build" :: args) in
+      check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
+      match outcome.output with
+      | Image { functions; code; listing = Some listing } ->
+        Alcotest.(check (pair string string))
+          "sections" plain (functions.contents, code.contents);
+        Alcotest.(check string) "listing path" "p.lst" listing.path;
+        Alcotest.(check string) "listing" sum_loop_listing listing.contents
+      | Image { listing = None; _ } | Nothing | File _ ->
+        Alcotest.fail "no listing to write")
+    [ [ "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ];
+      [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.lst" ] ]
+
 
 let verifier_answers () =
   check_outcome ~status:3 ~stdout:""
@@ -279,8 +358,15 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "asm"; "p.s"; "o"; "x" ] "usage: smlmc asm SOURCE CODE\n";
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
-  usage_of [ "build"; "p.sml"; "p.fn" ]
-    "usage: smlmc build SOURCE FUNCTIONS CODE\n"
+  let build_usage =
+    "usage: smlmc build [--listing LISTING] SOURCE FUNCTIONS CODE\n"
+  in
+  usage_of [ "build"; "p.sml"; "p.fn" ] build_usage;
+  usage_of [ "build"; "p.sml"; "p.fn"; "p.code"; "--listing" ] build_usage;
+  usage_of
+    [ "build"; "--listing"; "a"; "p.sml"; "p.fn"; "p.code"; "--listing"; "b" ]
+    build_usage;
+  usage_of [ "build"; "--lsting"; "a"; "p.sml"; "p.fn"; "p.code" ] build_usage
 
 let unknown_command_lists =
   QCheck2.Gen.(pair string_small (list_small string_small))
@@ -312,6 +398,7 @@ let () =
             `Quick
             build_computes_top_level_values;
           Alcotest.test_case "build refuses inputs" `Quick build_refuses_inputs;
+          Alcotest.test_case "build writes a listing" `Quick build_writes_a_listing;
           Alcotest.test_case "the verifier's answers" `Quick verifier_answers;
           Alcotest.test_case "asm writes the code" `Quick asm_writes_the_code;
           Alcotest.test_case "asm refuses bad text" `Quick asm_refuses_bad_text;

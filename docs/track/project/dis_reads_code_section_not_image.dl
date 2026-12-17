@@ -7,6 +7,8 @@ item(id: :dis_reads_code_section_not_image, title: "smlmc dis reads a bare code 
     smlmc): dis takes an image, refuses it by the image rules, and lists each function from its
     entry with its last slot, PCs and units beside the text, keeping a mode or a second command
     out (One tool, one job): asm keeps writing a code section for hand-assembled tests until a
-    test descriptor needs an image from it.
+    test descriptor needs an image from it. The code part of smlmc build's listing
+    (compiler/lib/driver/listing.ml) already prints each function from its entry with its
+    last slot, PCs, units and text: dis on an image shares that printer, not a third one.
     """).
 }

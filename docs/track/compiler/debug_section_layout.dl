@@ -1,0 +1,18 @@
+item(id: :debug_section_layout, title: "The debug section: its layout in spec/image and its writer in smlmc build", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 17 "Build output": the debug section of an image maps every PC to its source chain
+    (the construct's location, then each call site it was inlined at), and smlm-inspect and the
+    log formatter read it, from the image or from a file indexed by the build ID, as untrusted
+    input. Its layout is a fact both sides of that boundary agree on, so it belongs in
+    spec/image (section kind 8, "Debug metadata", is declared; no layout is). smlmc build has
+    the data: Emit.func.origins gives each instruction's origin (Emit.origin: span and
+    inlined_at), which the listing prints as text. Wanted with the container (M2.4, and an OCaml
+    writer of it): the layout in spec/image (PC ranges, the file table, line and column,
+    chains), the writer in smlmc build, a decoder in the image-reading tools with its fuzz
+    target, and the build ID that indexes a separate file. Until then the source map is only
+    the listing's text, which no tool reads back. Paths stored as the user spelled them
+    would make an image's bytes depend on that spelling: the layout states how a path is
+    normalized, so images stay byte-identical across hosts.
+    """).
+}

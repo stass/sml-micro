@@ -20,9 +20,21 @@ val max_path_bytes : int
     app's entries (tracker [interim_unit_entry]). *)
 val entry : Ast.long_name
 
-(** [program ~path text] is the sections of the program [text] spells,
-    after the Basis, with [entry] as its one entry, or the first refusal.
-    [path] names the file in every diagnostic.  [text] and [path] are
-    untrusted: any strings get an answer.  The same strings give the same
-    bytes. *)
-val program : path:string -> string -> (Code_sections.t, refusal) result
+(** A compiled program: its sections, and what its listing is made of. *)
+type t
+
+(** [program ~path text] is the program [text] spells, compiled after the
+    Basis with [entry] as its one entry, or the first refusal.  [path]
+    names the file in every diagnostic.  [text] and [path] are untrusted:
+    any strings get an answer.  The same strings give the same bytes. *)
+val program : path:string -> string -> (t, refusal) result
+
+(** [sections t] is the function table and the code section of [t]. *)
+val sections : t -> Code_sections.t
+
+(** [listing t] is the listing of [t] (Listing), its text made only when
+    asked for; or [Internal] when a
+    check of the listing finds the compiler's output inconsistent.  The
+    same [t] gives the same text, and making it changes no byte of
+    [sections t]. *)
+val listing : t -> (string, refusal) result

@@ -1,0 +1,15 @@
+item(id: :emit_origin_by_mutable_span, title: "Emission's source origins rest on every writer setting cx.at first", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Found by the deep review of M4.9. Each instruction gets an origin by construction (Emit.code
+    records one per encoded instruction), but whether it is the right span rests on the four
+    places that set the mutable cx.at before they add items (write_instruction, terminator, the
+    start of each block, the stub loop in emit_function; branch_label captures it for a stub).
+    A new writer that forgets is tagged with the previous construct's span, a wrong answer that
+    neither the listing's check nor the generated-program test sees; only the sum_loop golden
+    (compiler/test/test_cli.ml) would, and no golden pins a stub's span. Fix by construction:
+    the item writers (add, jump, jump_unless_zero) take the span as an argument, or the only
+    way to reach them is a scoped writer taking it; and a golden listing of a switch whose edge
+    moves payload words.
+    """).
+}

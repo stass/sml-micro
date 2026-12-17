@@ -1,0 +1,13 @@
+item(id: :listing_parts_with_features, title: "Listing and size report parts that arrive with the mechanisms they describe", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Design 17 "Build output" names parts of the listing that no mechanism produces yet, and
+    design 16 parts of the size report: the maximum known stack and scratch (a whole-program
+    bound), effect summaries, inlining cost, native dependencies, the constant data of the
+    top-level values binding by binding (design 16, with the constant-data section), the
+    float helper routines' line, and the placement report beside it. compiler/lib/driver/
+    listing.ml has the slots, code (PCs, units, text, source chains) and size (units per
+    function, code section, function table) parts. Each missing part lands in the commit that
+    builds its mechanism; this item keeps the list so none is forgotten.
+    """).
+}

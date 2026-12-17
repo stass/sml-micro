@@ -30,7 +30,7 @@ type file = { path : string; contents : string }
 type output =
   | Nothing
   | File of file
-  | Image of { functions : file; code : file }
+  | Image of { functions : file; code : file; listing : file option }
 
 type outcome = {
   status : int;
@@ -145,22 +145,38 @@ let internal command message =
     ~stdout:""
     ~stderr:(Printf.sprintf "smlmc %s: internal error: %s\n" command message)
 
-let image ~functions ~code (sections : Code_sections.t) =
+let driver_refused (refusal : Driver.refusal) =
+  match refusal with
+  | Refused message -> input_refused "build" message
+  | Internal message -> internal "build" message
+
+let image ~functions ~code ~listing compiled =
+  let sections = Driver.sections compiled in
   { (answer ~status:0 ~stdout:"" ~stderr:"") with
     output =
       Image
         { functions = { path = functions; contents = sections.function_table };
-          code = { path = code; contents = sections.code_section } } }
+          code = { path = code; contents = sections.code_section };
+          listing } }
 
-let compiled ~source ~functions ~code text =
+(* The listing is made only when LISTING is given. *)
+let listed ~functions ~code ~listing compiled =
+  match listing with
+  | None -> image ~functions ~code ~listing:None compiled
+  | Some path -> (
+    match Driver.listing compiled with
+    | Ok text ->
+      image ~functions ~code ~listing:(Some { path; contents = text }) compiled
+    | Error refusal -> driver_refused refusal)
+
+let compiled ~source ~functions ~code ~listing text =
   match Driver.program ~path:source text with
-  | Ok sections -> image ~functions ~code sections
-  | Error (Refused message) -> input_refused "build" message
-  | Error (Internal message) -> internal "build" message
+  | Ok compiled -> listed ~functions ~code ~listing compiled
+  | Error refusal -> driver_refused refusal
 
-let build_file ~read ~source ~functions ~code =
+let build_file ~read ~source ~functions ~code ~listing =
   match read ~path:source ~limit:Parse.max_source_bytes with
-  | Contents text -> compiled ~source ~functions ~code text
+  | Contents text -> compiled ~source ~functions ~code ~listing text
   | Too_large ->
     input_refused
       "build"
@@ -171,16 +187,34 @@ let build_file ~read ~source ~functions ~code =
     input_refused "build" ("cannot read the source: " ^ reason)
 
 let outputs_overlap =
-  refuse "smlmc build: FUNCTIONS and CODE name the same file\n"
+  refuse "smlmc build: two of FUNCTIONS, CODE and LISTING name the same file\n"
+
+(* The words of a build: its one option, [--listing LISTING], at most once
+   and anywhere, and the other words in their order; [None] when the
+   option repeats or has no path, or another word starts with [--]. *)
+let rec build_words ~listing others words =
+  match words with
+  | [] -> Some (listing, List.rev others)
+  | "--listing" :: path :: words when Option.is_none listing ->
+    build_words ~listing:(Some path) others words
+  | "--listing" :: _ -> None
+  | word :: _ when String.starts_with ~prefix:"--" word -> None
+  | word :: words -> build_words ~listing (word :: others) words
+
+let rec spelled_twice = function
+  | [] -> false
+  | path :: paths -> List.exists (String.equal path) paths || spelled_twice paths
 
 (* Two outputs spelled alike are one file, written twice; Smlmc finds the
    ones spelled differently. *)
 let build ~read arguments =
-  match arguments with
-  | [ source; functions; code ] ->
-    if String.equal functions code then outputs_overlap
-    else build_file ~read ~source ~functions ~code
-  | _ -> refuse "usage: smlmc build SOURCE FUNCTIONS CODE\n"
+  match build_words ~listing:None [] arguments with
+  | Some (listing, [ source; functions; code ]) ->
+    if spelled_twice (functions :: code :: Option.to_list listing) then
+      outputs_overlap
+    else build_file ~read ~source ~functions ~code ~listing
+  | Some _ | None ->
+    refuse "usage: smlmc build [--listing LISTING] SOURCE FUNCTIONS CODE\n"
 
 let verifier_refused refusal =
   internal "build" ("the verifier refused the image: " ^ refusal)

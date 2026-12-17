@@ -26,6 +26,8 @@ type reason =
   | Code_too_large
   | Too_many_functions
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
+type origin = { span : Span.t; inlined_at : Span.t list }
+type func = { code : Code_sections.func; origins : (int * origin) list }
 
 exception Refused of { span : Span.t; reason : reason }
 
@@ -68,19 +70,23 @@ type item =
 type edge = { target : int; moves : Slots_ir.move list }
 
 (* What the walk of one function knows and has written: [items] and
-   [stubs] in reverse, the stubs' edges with their labels. *)
+   [stubs] in reverse, the stubs' edges with their labels and the span of
+   the switch that made them.  [at] is the span of the SSA instruction or
+   block whose code is being written; every item is written with it, so
+   each instruction of the code has a source location by construction. *)
 type cx = {
   layout : Layout.t;
   payloads : Core_ir.datatype_declaration list;
   ids : int Func_map.t;
   firsts : int Var_map.t;
-  mutable items : item list;
-  mutable stubs : (int * edge) list;
+  mutable at : Span.t;
+  mutable items : (Span.t * item) list;
+  mutable stubs : (int * Span.t * edge) list;
 }
 
 (* Instructions *)
 
-let add cx instruction = cx.items <- Instruction instruction :: cx.items
+let add cx instruction = cx.items <- (cx.at, Instruction instruction) :: cx.items
 
 let operand_not_given operand =
   Internal_error.unlocated
@@ -273,6 +279,7 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
 
 let write_instruction cx (instruction : Ssa_ir.instruction)
     (slots : Slots_ir.instruction) =
+  cx.at <- instruction.span;
   match slots with
   | Compute { moves; scratch } -> compute cx instruction moves scratch
   | Call { record; moves; _ } -> call cx instruction ~record moves
@@ -282,9 +289,9 @@ let write_instruction cx (instruction : Ssa_ir.instruction)
 
 (* Edges *)
 
-let jump cx target = cx.items <- Jump target :: cx.items
+let jump cx target = cx.items <- (cx.at, Jump target) :: cx.items
 let jump_unless_zero cx slot target =
-  cx.items <- Jump_unless_zero { slot; target } :: cx.items
+  cx.items <- (cx.at, Jump_unless_zero { slot; target }) :: cx.items
 
 (* Where a branch along [edge] lands: its target's block when it moves
    nothing, else a stub of its own. *)
@@ -293,7 +300,7 @@ let branch_label cx edge =
   | [] -> Block edge.target
   | _ :: _ ->
       let stub = List.length cx.stubs in
-      cx.stubs <- (stub, edge) :: cx.stubs;
+      cx.stubs <- (stub, cx.at, edge) :: cx.stubs;
       Stub stub
 
 (* [edge] written where the code goes on: its moves, then a jump unless
@@ -490,6 +497,7 @@ let span_start ~first ~words = if words = 0 then 0 else first
 
 let terminator cx ~label ~parameters (block : Ssa_ir.block)
     (slots : Slots_ir.terminator) =
+  cx.at <- block.span;
   match (block.terminator, slots) with
   | Jump { target; _ }, Jump { moves } ->
       continue_along cx ~label { target; moves }
@@ -563,7 +571,7 @@ let length item =
       Internal_error.unlocated "emission met a branch that cannot reach itself"
 
 let label_pcs items =
-  let add (labels, pc) item =
+  let add (labels, pc) (_, item) =
     match item with
     | Place label -> (Label_map.add label pc labels, pc)
     | Instruction _ | Jump _ | Jump_unless_zero _ -> (labels, pc + length item)
@@ -590,23 +598,26 @@ let resolved span labels ~pc item =
       | None ->
           Internal_error.at span "emission met a branch that is no branch")
 
-(* The code units of [items]: the PC of each label, then each item
-   encoded. *)
+(* The code units of [items] and the origin of each instruction: the PC
+   of each label, then each item encoded, its origin the span it was
+   written with. *)
 let code span items =
   let labels = label_pcs items in
   let buffer = Buffer.create 256 in
   let pc = ref 0 in
-  let encode item =
+  let origins = ref [] in
+  let encode (at, item) =
     match resolved span labels ~pc:!pc item with
     | None -> ()
     | Some instruction ->
         let units = Instruction.encode instruction in
         List.iter (Code_units.add buffer) units;
+        origins := (!pc, { span = at; inlined_at = [] }) :: !origins;
         pc := !pc + List.length units
   in
   List.iter encode items;
   match Code_units.of_bytes (Buffer.contents buffer) with
-  | Some units -> units
+  | Some units -> (units, List.rev !origins)
   | None -> raise (Refused { span; reason = Code_too_large })
 
 (* Functions *)
@@ -635,26 +646,28 @@ let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
       blocks.(target).parameters
     else Internal_error.at span "emission met an edge to no block"
   in
-  let cx = { layout; payloads; ids; firsts; items = []; stubs = [] } in
+  let cx =
+    { layout; payloads; ids; firsts; at = span; items = []; stubs = [] }
+  in
   let label = ref 0 in
   zip "blocks" ~span
     (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
-      cx.items <- Place (Block !label) :: cx.items;
+      cx.at <- block.span;
+      cx.items <- (cx.at, Place (Block !label)) :: cx.items;
       zip "instructions" ~span (write_instruction cx) block.instructions
         block_slots.instructions;
       terminator cx ~label:!label ~parameters block block_slots.terminator;
       incr label)
     func.blocks slots.blocks;
   List.iter
-    (fun (stub, edge) ->
-      cx.items <- Place (Stub stub) :: cx.items;
+    (fun (stub, at, edge) ->
+      cx.at <- at;
+      cx.items <- (cx.at, Place (Stub stub)) :: cx.items;
       moves cx edge.moves;
       jump cx (Block edge.target))
     (List.rev cx.stubs);
-  {
-    Code_sections.code = code span (List.rev cx.items);
-    last_slot = slots.frame - 1;
-  }
+  let units, origins = code span (List.rev cx.items) in
+  { code = { Code_sections.code = units; last_slot = slots.frame - 1 }; origins }
 
 let program layout checked =
   let ssa = Slots_check.program checked in

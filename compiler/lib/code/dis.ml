@@ -17,7 +17,8 @@
    leading zero.  Every name and number comes from the tables and the
    instruction, so the text holds nothing read from the input as text.
 
-   Entry point: [disassemble].  Callers: Cli; tests. *)
+   Entry points: [disassemble]; [instructions], for the listing of a
+   build.  Callers: Cli; Listing; tests. *)
 
 type refusal =
   | Code_section_size
@@ -43,19 +44,25 @@ let line (t : Instruction.t) =
   | [] -> mnemonic
   | operands -> mnemonic ^ " " ^ String.concat "," operands
 
-let listing units =
-  let text = Buffer.create 4096 in
-  let rec from pc =
-    if pc >= Code_units.count units then Ok (Buffer.contents text)
+let instructions units =
+  let rec from pc decoded =
+    if pc >= Code_units.count units then Ok (List.rev decoded)
     else
       match Instruction.decode units ~pc with
       | Error reason -> Error (Instruction { pc; reason })
-      | Ok { instruction; length } ->
-        Buffer.add_string text (line instruction);
-        Buffer.add_char text '\n';
-        from (pc + length)
+      | Ok (one : Instruction.decoded) ->
+        from (pc + one.length) ((pc, one) :: decoded)
   in
-  from 0
+  from 0 []
+
+let listing units =
+  Result.map
+    (fun decoded ->
+      String.concat ""
+        (List.map
+           (fun (_, (one : Instruction.decoded)) -> line one.instruction ^ "\n")
+           decoded))
+    (instructions units)
 
 let disassemble bytes =
   match Code_units.of_bytes bytes with

@@ -142,16 +142,43 @@ removed.
   $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
   [1]
 
-Outputs that are one file spelled two ways, or one output that is the
-other's partial file, are refused before the verifier runs (status 2),
+A listing is left only beside an image the verifier admitted: when it
+refuses, the listing goes too.
+
+  $ tools/smlmc build --listing sum.lst end_to_end/sum_loop.sml sum.fn sum.code
+  smlmc build: internal error: the verifier refused the image: branch_target, function 0, pc 2
+  [3]
+  $ test -e sum.lst -o -e sum.lst.partial -o -e sum.fn -o -e sum.fn.partial
+  [1]
+
+A listing whose partial file exists stops the build before the verifier
+runs, and leaves neither section nor their partials; the partial file
+that was there stays.
+
+  $ touch sum.lst.partial
+  $ tools/smlmc build end_to_end/sum_loop.sml sum.fn sum.code --listing sum.lst
+  smlmc: cannot write the output: its .partial file exists: remove it
+  [1]
+  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  [1]
+  $ rm sum.lst.partial
+
+Outputs that are one file spelled two ways, or one output that is
+another's partial file, are refused before the verifier runs (status 2),
 and nothing is left behind.
 
   $ tools/smlmc build end_to_end/sum_loop.sml ./k k
-  smlmc build: FUNCTIONS and CODE name the same file
+  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
   [2]
   $ mkdir b
   $ tools/smlmc build end_to_end/sum_loop.sml b/x.partial b/x
-  smlmc build: FUNCTIONS and CODE name the same file
+  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  [2]
+  $ tools/smlmc build --listing ./b/y end_to_end/sum_loop.sml b/x b/y
+  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
+  [2]
+  $ tools/smlmc build --listing b/x.partial end_to_end/sum_loop.sml b/z b/x
+  smlmc build: two of FUNCTIONS, CODE and LISTING name the same file
   [2]
   $ ls b
   $ test -e k -o -e k.partial

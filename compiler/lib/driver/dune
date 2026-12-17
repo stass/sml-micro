@@ -1,6 +1,7 @@
 ; The driver (design 8, "Pipeline"): one program from its
-; source text to the two sections of its image, every stage in order, each
-; refusal as its diagnostic.  Pure: no I/O.
+; source text to the two sections of its image and, on request, its
+; listing (design 17), every stage in order, each refusal as its
+; diagnostic.  Pure: no I/O.
 
 (library
  (name driver)

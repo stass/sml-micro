@@ -487,8 +487,9 @@ let check runner (generated : Program_gen.t) =
   | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
   | _, Error (Refused why) -> No_verdict ("not compiled: " ^ why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
-  | Answer answer, Ok sections ->
-      compare_answers (layouts_of ty) ty answer (run_vm runner sections)
+  | Answer answer, Ok compiled ->
+      compare_answers (layouts_of ty) ty answer
+        (run_vm runner (Driver.sections compiled))
 
 (* The run *)
 
@@ -568,7 +569,7 @@ let decoder_checks () =
 let seeded_runner_bites seeded =
   let sections =
     match Driver.program ~path:"seeded.sml" "fun main () = 1 + 2\n" with
-    | Ok sections -> sections
+    | Ok compiled -> Driver.sections compiled
     | Error _ -> failwith "the seeded runner's program does not compile"
   in
   match run_vm seeded sections with

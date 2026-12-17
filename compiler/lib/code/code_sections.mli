@@ -12,6 +12,11 @@ type func = { code : Code_units.t; last_slot : int }
 (** The two sections' bytes. *)
 type t = { function_table : string; code_section : string }
 
+(** [entries functions] is the PC at which each function's code starts in
+    the code section [write] makes of [functions], in their order: the
+    running sum of the counts of units before it. *)
+val entries : func list -> int list
+
 (** [write functions] is the code section holding the code of [functions]
     one after another, and the function table giving each, at its position
     in the list (its ID), the PC of its first unit and its last slot.

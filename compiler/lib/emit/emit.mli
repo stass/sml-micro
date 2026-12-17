@@ -24,13 +24,25 @@ type reason =
 (** [span] is the function's declaration. *)
 type refusal = { func : Core_name.func; span : Span.t; reason : reason }
 
-(** [program layout checked] is the code and the last slot of every
-    function of [checked], in its order, or the first function, in that
-    order, that cannot be emitted.  A selection that slot assignment
+(** Where an instruction comes from (design 17, "Build output"): [span]
+    locates the source construct it computes, the SSA instruction or the
+    block's terminator it was written for (a move placing an operand or a
+    switch edge's payload is the construct's); [inlined_at] would list each
+    call site its function was inlined at, outward.  No inliner exists, so
+    [inlined_at] is always empty. *)
+type origin = { span : Span.t; inlined_at : Span.t list }
+
+(** A function's code and last slot, and the origin of each instruction of
+    its code, by the PC it starts at, counted from the function's entry, in
+    order: one for every instruction. *)
+type func = { code : Code_sections.func; origins : (int * origin) list }
+
+(** [program layout checked] is the code, the last slot and the origins of
+    every function of [checked], in its order, or the first function, in
+    that order, that cannot be emitted.  A selection that slot assignment
     refused (Select.Not_compiled) or an instruction it never builds stops
     as an internal error. *)
-val program :
-  Layout.t -> Slots_check.t -> (Code_sections.func list, refusal) result
+val program : Layout.t -> Slots_check.t -> (func list, refusal) result
 
 (** [describe refusal] is the diagnostic, naming the function and the
     place. *)

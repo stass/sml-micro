@@ -18,6 +18,12 @@ val operand_text : Instruction.operand -> int -> string
     separated by commas, with no newline. *)
 val line : Instruction.t -> string
 
+(** [instructions units] is each instruction of [units] with the PC it
+    starts at, in order, decoded as [disassemble] decodes them, or the first
+    refusal: at the lowest PC. *)
+val instructions :
+  Code_units.t -> ((int * Instruction.decoded) list, refusal) result
+
 (** [disassemble bytes] is the text of the code section [bytes], each line
     ended by a newline, or the first refusal: at the lowest PC. *)
 val disassemble : string -> (string, refusal) result

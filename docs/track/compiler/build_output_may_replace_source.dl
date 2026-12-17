@@ -1,0 +1,14 @@
+item(id: :build_output_may_replace_source, title: "smlmc build lets an output be its own source file, and a stale partial is not named by role", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Found by the deep review of M4.9. (1) `smlmc build --listing p.sml p.sml p.fn p.code` reads
+    p.sml, then renames the listing's partial over it once the verifier admits the image: the
+    source is lost. FUNCTIONS and CODE had the same gap before the listing. A source spelled
+    x.partial with an output x stops with "its .partial file exists: remove it", which tells the
+    user to delete the source. Fix: compiler/bin/smlmc.ml refuses, as Cli.outputs_overlap does,
+    a source that is the same file (by identity) as any output or any output's partial; Cli
+    passes the source path with the Image output; a cram case each. (2) With three outputs,
+    "cannot write the output: its .partial file exists: remove it" leaves the user to find which
+    of FUNCTIONS, CODE and LISTING: name the role, never the path (output_failure).
+    """).
+}

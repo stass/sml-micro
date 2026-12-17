@@ -42,10 +42,13 @@ let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
   | Ok pair -> pair
   | Error message -> Alcotest.fail message
 
+(* The code and last slot of each emitted function. *)
+let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
+
 let emitted_exn ?basis ?self text =
   let layout, checked = assigned_exn ?basis ?self text in
   match Emit.program layout checked with
-  | Ok functions -> (checked, functions)
+  | Ok functions -> (checked, codes functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
 (* The code of the function whose name is [name], with its last slot. *)
@@ -289,7 +292,7 @@ let named_fault () =
     | Error message -> Alcotest.fail message
     | Ok (layout, checked) -> (
         match Emit.program layout checked with
-        | Ok functions -> (checked, functions)
+        | Ok functions -> (checked, codes functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
   check_function emitted "f" [ "last slot 0"; "FAULT 3" ];
@@ -399,17 +402,65 @@ let emits_and_decodes self (generated : Program_gen.t) =
             List.map
               (fun (func : Code_sections.func) ->
                 (Code_units.to_string func.code, func.last_slot))
-              functions
+              (codes functions)
           in
           if bytes functions <> bytes again then
             QCheck2.Test.fail_report "two emissions differ"
           else
             let count = List.length functions in
-            match List.find_map (well_formed ~functions:count) functions with
+            match
+              List.find_map (well_formed ~functions:count) (codes functions)
+            with
             | Some problem -> QCheck2.Test.fail_report problem
-            | None ->
-                functions_emitted := !functions_emitted + count;
-                true))
+            | None -> (
+                (* The listing checks that every instruction has an
+                   origin and every origin an instruction: the source map
+                   is total. *)
+                match
+                  Result.map
+                    (Listing.text checked functions)
+                    (Code_sections.write (codes functions))
+                with
+                | Error rule ->
+                    QCheck2.Test.fail_report
+                      (Image.form_rule_info rule).name
+                | exception Internal_error.Stop { what; _ } ->
+                    QCheck2.Test.fail_report what
+                | Ok _ ->
+                    functions_emitted := !functions_emitted + count;
+                    true)))
+
+(* The listing's check that every instruction has an origin bites: with
+   the last origin of sum.1 dropped, the listing is an internal error. *)
+let listing_needs_every_origin () =
+  let layout, checked = assigned_exn loop_text in
+  let functions =
+    match Emit.program layout checked with
+    | Ok functions -> functions
+    | Error refusal -> Alcotest.fail (Emit.describe refusal)
+  in
+  let dropped =
+    List.mapi
+      (fun id (func : Emit.func) ->
+        match List.rev func.origins with
+        | _ :: kept when id = 1 -> { func with origins = List.rev kept }
+        | _ -> func)
+      functions
+  in
+  let sections =
+    match Code_sections.write (codes functions) with
+    | Ok sections -> sections
+    | Error _ -> Alcotest.fail "the loop's sections are not written"
+  in
+  ignore (Listing.text checked functions sections);
+  match Listing.text checked dropped sections with
+  | exception Internal_error.Stop { what; _ } ->
+      Alcotest.(check string)
+        "internal error"
+        "the listing met an instruction of sum.1 whose origin emission did \
+         not record"
+        what
+  | _ -> Alcotest.fail "a listing was made with an origin dropped"
 
 let generated name self =
   QCheck_alcotest.to_alcotest
@@ -437,6 +488,8 @@ let () =
             flat_constructor_and_switch;
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "a named language fault" `Quick named_fault;
+          Alcotest.test_case "the listing needs every origin" `Quick
+            listing_needs_every_origin;
         ] );
       ( "refusal",
         [

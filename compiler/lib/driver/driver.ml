@@ -16,11 +16,12 @@
    diagnostic; a validator that refuses a stage's output, or the
    compiler's internal-error funnel (Internal_error), stops with
    [Internal]: the program may be correct, the compiler is not.  [program]
-   catches both, the module's one exit.  Each stage's describe function
-   writes the text; one that leaves out its span gets it here, first, as
-   every diagnostic starts.
+   and [listing] catch both, through the module's one exit [caught].
+   Each stage's describe function writes the text; one that leaves out
+   its span gets it here, first, as every diagnostic starts.
 
-   Entry point: [program].  Caller: Cli (smlmc build). *)
+   Entry points: [program]; [sections] and [listing] of what it built.
+   Caller: Cli (smlmc build). *)
 
 type refusal = Refused of string | Internal of string
 
@@ -116,26 +117,45 @@ let emitted layout assigned =
   | Ok functions -> functions
   | Error refusal -> refuse (Emit.describe refusal)
 
-let sections functions =
-  match Code_sections.write functions with
+let sections (functions : Emit.func list) =
+  match
+    Code_sections.write
+      (List.map (fun (func : Emit.func) -> func.code) functions)
+  with
   | Ok sections -> sections
   | Error rule ->
       refuse
         ((Image.form_rule_info rule).name
         ^ ": the program's code does not fit an image")
 
+type t = {
+  assigned : Slots_check.t;
+  functions : Emit.func list;
+  sections : Code_sections.t;
+}
+
 let compiled ~path text =
   let names = Core_name.supply () in
   let mono = settled names (written (checked (typed (parsed ~path text)))) in
   let layout = Mono.layout mono in
   let decided = decided names (lowered mono) in
-  sections (emitted layout (assigned layout (ssa decided)))
+  let assigned = assigned layout (ssa decided) in
+  let functions = emitted layout assigned in
+  { assigned; functions; sections = sections functions }
 
-let program ~path text =
-  match compiled ~path text with
-  | sections -> Ok sections
+(* The module's one exit: a refusal or the internal-error funnel's stop as
+   its [refusal]. *)
+let caught run =
+  match run () with
+  | result -> Ok result
   | exception Stopped refusal -> Error refusal
   | exception Internal_error.Stop { span = Some span; what } ->
       Error (Internal (at span what))
   | exception Internal_error.Stop { span = None; what } ->
       Error (Internal what)
+
+let program ~path text = caught (fun () -> compiled ~path text)
+
+let sections t = t.sections
+
+let listing t = caught (fun () -> Listing.text t.assigned t.functions t.sections)

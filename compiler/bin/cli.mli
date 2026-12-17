@@ -10,12 +10,13 @@ type input =
 (** A file to write: its path, as given, and its bytes. *)
 type file = { path : string; contents : string }
 
-(** What to write.  An image's two sections are written, then judged by
-    the verifier (Verifier), and kept only if it admits them. *)
+(** What to write.  An image's two sections, and its listing when one was
+    asked for, are written, then the sections are judged by the verifier
+    (Verifier), and all are kept only if it admits them. *)
 type output =
   | Nothing
   | File of file
-  | Image of { functions : file; code : file }
+  | Image of { functions : file; code : file; listing : file option }
 
 (** The answer: what to write; text for standard output and standard
     error; the exit status.  Smlmc writes first; if that fails, or the
@@ -39,8 +40,8 @@ val run : read:(path:string -> limit:int -> input) -> string list -> outcome
     defect of the compiler (design 10, "Verification"). *)
 val verifier_refused : string -> outcome
 
-(** The answer when FUNCTIONS and CODE are one file, or one is the other's
-    partial file, however they are spelled. *)
+(** The answer when two of FUNCTIONS, CODE and LISTING are one file, or one
+    is another's partial file, however they are spelled. *)
 val outputs_overlap : outcome
 
 (** [no_verdict reason] is the answer when the verifier gives no verdict
