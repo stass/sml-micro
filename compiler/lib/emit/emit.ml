@@ -5,11 +5,14 @@
    which Slots_check accepted, so the n-th block and instruction of one
    describe the n-th of the other.  It writes the blocks in their order as
    a list of items: instructions the generated encoder made, branches to
-   labels, and the labels.  A label is a block or an edge stub: a switch
-   edge that moves payload words into its target's parameters is written
-   after the function's blocks, as its moves and a jump to the target,
-   and the switch branches to it.  A jump, or the last edge of a switch,
-   to the block written next is no instruction.
+   labels, and the labels.  A label is a block, an edge stub or the
+   upper half of a switch's search: a switch edge that moves payload
+   words into its target's parameters is written after the function's
+   blocks, as its moves and a jump to the target, and the switch branches
+   to it; a switch that compares splits a long run of its sorted keys by
+   one test that branches to the run's upper half, written after its
+   lower half.  A jump, or the last edge of a switch, to the block
+   written next is no instruction.
 
    [code] then lays the items out.  An instruction's length depends only
    on its operands (a WIDE prefix where one is above 15, the trailing unit
@@ -43,15 +46,18 @@ module Func_map = Map.Make (struct
   let compare = Core_name.compare_func
 end)
 
-(* A place in a function's code: the start of a block, or of the stub of
-   a switch edge, numbered in the order the stubs are made. *)
-type label = Block of int | Stub of int
+type switch_search = Search_tree | Compare_chain
+
+(* A place in a function's code: the start of a block, of the stub of a
+   switch edge, or of the upper half of a run of a switch's search, the
+   last two numbered in the order they are made. *)
+type label = Block of int | Stub of int | Upper of int
 
 let compare_label a b =
+  let rank = function Block _ -> 0 | Stub _ -> 1 | Upper _ -> 2 in
   match (a, b) with
-  | Block a, Block b | Stub a, Stub b -> Int.compare a b
-  | Block _, Stub _ -> -1
-  | Stub _, Block _ -> 1
+  | Block a, Block b | Stub a, Stub b | Upper a, Upper b -> Int.compare a b
+  | (Block _ | Stub _ | Upper _), _ -> Int.compare (rank a) (rank b)
 
 module Label_map = Map.Make (struct
   type t = label
@@ -76,14 +82,16 @@ type edge = { target : int; moves : Slots_ir.move list }
    writer of [items] and takes it, so no item can be written without a
    source location.  The writers below the instruction and the terminator
    take [~at] from their caller; those two, and each switch, take it from
-   what they write. *)
+   what they write.  [uppers] counts the [Upper] labels made. *)
 type cx = {
+  switch_search : switch_search;
   layout : Layout.t;
   payloads : Core_ir.datatype_declaration list;
   ids : int Func_map.t;
   firsts : int Var_map.t;
   mutable items : (Span.t * item) list;
   mutable stubs : (int * Span.t * edge) list;
+  mutable uppers : int;
 }
 
 let put cx ~at item = cx.items <- (at, item) :: cx.items
@@ -452,42 +460,122 @@ let case_key cx (case : Ssa_ir.case) =
   | Value_case { value; _ } -> constant_words cx value
   | Constructor_case { constructor; _ } -> [ constructor.index ]
 
-(* Each case in turn: its key into the scratch words, the comparison with
-   the subject, a branch on its result.  The default, or with none the
-   last case, which then needs no comparison, is where the code goes on. *)
-let compare_switch cx ~label ~parameters (switch : switch) opcode
+(* The value a case's key stands for, in the order its subject's type
+   compares: an integer's value, a character's ordinal, a constructor's
+   number.  A signed integer's below test (LT, LT64) and an unsigned
+   one's (LTU, LTU64) both order the type's values as their values do,
+   so the keys sort the same for either. *)
+let case_value (case : Ssa_ir.case) =
+  match case with
+  | Value_case { value = Integer { value; _ }; _ } -> value
+  | Value_case { value = Char character; _ } ->
+      Exact.of_int (Source_text.ordinal character)
+  | Constructor_case { constructor; _ } -> Exact.of_int constructor.index
+  | Value_case { value = Bool _ | Constructed _; _ } ->
+      Internal_error.unlocated
+        "emission met a comparison of an unordered case"
+
+(* What every test of one switch shares: where its subject and scratch
+   words are and the two comparisons its subject's type takes. *)
+type tests = {
+  subject_slot : int;
+  scratch : Slots_ir.scratch;
+  equal : Isa.opcode;
+  below : Isa.opcode;
+}
+
+(* One test: [key] into the scratch words, [opcode] with the key in A and
+   the subject in B, a branch to [target] when it holds. *)
+let test cx ~at tests opcode key target =
+  if List.length key <> tests.scratch.words then
+    Internal_error.at at
+      "emission met a case key of other words than its scratch";
+  List.iteri
+    (fun word number ->
+      load_word cx ~at (tests.scratch.first + word) number)
+    key;
+  add cx ~at (slot_pair opcode tests.scratch.first tests.subject_slot);
+  jump_unless_zero cx ~at tests.scratch.first target
+
+(* A run of cases tested one by one for equality, each branching to its
+   case.  The default, or with none the run's last case, which then needs
+   no test, is where the code goes on: with [last], the switch's code ends
+   here and goes on as any block's does; otherwise the next run follows,
+   so it moves and jumps. *)
+let run cx ~label ~parameters (switch : switch) tests cases ~last =
+  let at = switch.span in
+  let compared, fallen =
+    match (switch.default, List.rev cases) with
+    | Some target, _ -> (cases, default_edge target)
+    | None, final :: earlier ->
+        ( List.rev earlier,
+          case_edge cx ~parameters ~subject:switch.subject final )
+    | None, [] ->
+        Internal_error.at switch.span
+          "emission met a run with no case and no default"
+  in
+  List.iter
+    (fun case ->
+      let edge = case_edge cx ~parameters ~subject:switch.subject case in
+      test cx ~at tests tests.equal (case_key cx case)
+        (branch_label cx ~at edge))
+    compared;
+  if last then continue_along cx ~at ~label fallen
+  else begin
+    moves cx ~at fallen.moves;
+    jump cx ~at (Block fallen.target)
+  end
+
+(* The longest run tested one by one: splitting a run of four or more
+   lowers its worst case by a test and never raises its mean count of
+   tests, and splitting a shorter one raises the mean (design 8, "A
+   switch by comparisons searches its keys"). *)
+let longest_run = 3
+
+(* The search over [cases], sorted by value: a run longer than
+   [longest_run] tests whether the subject is above its lower half's last
+   key, branching to its upper half, written after the lower half. *)
+let rec search cx ~label ~parameters (switch : switch) tests cases ~last =
+  let count = List.length cases in
+  if count <= longest_run then
+    run cx ~label ~parameters switch tests cases ~last
+  else begin
+    let at = switch.span in
+    let half = (count + 1) / 2 in
+    let lower = List.filteri (fun index _ -> index < half) cases in
+    let upper = List.filteri (fun index _ -> index >= half) cases in
+    let upper_label = Upper cx.uppers in
+    cx.uppers <- cx.uppers + 1;
+    (match List.rev lower with
+    | highest :: _ ->
+        test cx ~at tests tests.below (case_key cx highest) upper_label
+    | [] -> Internal_error.at at "emission split a run with no lower half");
+    search cx ~label ~parameters switch tests lower ~last:false;
+    put cx ~at (Place upper_label);
+    search cx ~label ~parameters switch tests upper ~last
+  end
+
+(* A switch that compares: by the search over its keys, or with the
+   search off by the chain of its cases in their order. *)
+let compare_switch cx ~label ~parameters (switch : switch) ~equal ~below
     (scratch : Slots_ir.scratch) =
-  let subject =
+  let subject_slot =
     match switch.subject with
     | Var var -> first cx var
     | Constant _ ->
         Internal_error.at switch.span "emission met a comparison of a constant"
   in
-  let compared, last =
-    match (switch.default, List.rev switch.cases) with
-    | Some target, _ -> (switch.cases, default_edge target)
-    | None, last :: earlier ->
-        ( List.rev earlier,
-          case_edge cx ~parameters ~subject:switch.subject last )
-    | None, [] ->
-        Internal_error.at switch.span
-          "emission met a switch with no case and no default"
-  in
-  let at = switch.span in
-  List.iter
-    (fun case ->
-      let key = case_key cx case in
-      if List.length key <> scratch.words then
-        Internal_error.at switch.span
-          "emission met a case key of other words than its scratch";
-      List.iteri
-        (fun word number -> load_word cx ~at (scratch.first + word) number)
-        key;
-      add cx ~at (slot_pair opcode scratch.first subject);
-      let edge = case_edge cx ~parameters ~subject:switch.subject case in
-      jump_unless_zero cx ~at scratch.first (branch_label cx ~at edge))
-    compared;
-  continue_along cx ~at ~label last
+  let tests = { subject_slot; scratch; equal; below } in
+  match cx.switch_search with
+  | Compare_chain ->
+      run cx ~label ~parameters switch tests switch.cases ~last:true
+  | Search_tree ->
+      let sorted =
+        List.stable_sort
+          (fun a b -> Exact.compare (case_value a) (case_value b))
+          switch.cases
+      in
+      search cx ~label ~parameters switch tests sorted ~last:true
 
 let write_switch cx ~label ~parameters (switch : switch)
     (scratch : Slots_ir.scratch option) =
@@ -496,8 +584,8 @@ let write_switch cx ~label ~parameters (switch : switch)
       continue_along cx ~at:switch.span ~label
         (edge_or_default cx ~parameters switch (known_case cx switch))
   | Branch, _ -> branch_switch cx ~label ~parameters switch
-  | Compare opcode, Some scratch ->
-      compare_switch cx ~label ~parameters switch opcode scratch
+  | Compare { equal; below }, Some scratch ->
+      compare_switch cx ~label ~parameters switch ~equal ~below scratch
   | Compare _, None ->
       Internal_error.at switch.span
         "emission met a comparison with no scratch words"
@@ -646,7 +734,7 @@ let rec zip what ~span visit xs ys =
   | [], _ :: _ | _ :: _, [] ->
       Internal_error.at span ("emission met slots of another count of " ^ what)
 
-let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
+let emit_function ~search ~layout ~payloads ~ids (func : Ssa_ir.func)
     (slots : Slots_ir.func) =
   let span = Core_name.func_span func.name in
   let firsts =
@@ -661,7 +749,18 @@ let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
       blocks.(target).parameters
     else Internal_error.at span "emission met an edge to no block"
   in
-  let cx = { layout; payloads; ids; firsts; items = []; stubs = [] } in
+  let cx =
+    {
+      switch_search = search;
+      layout;
+      payloads;
+      ids;
+      firsts;
+      items = [];
+      stubs = [];
+      uppers = 0;
+    }
+  in
   let label = ref 0 in
   zip "blocks" ~span
     (fun (block : Ssa_ir.block) (block_slots : Slots_ir.block) ->
@@ -680,7 +779,7 @@ let emit_function ~layout ~payloads ~ids (func : Ssa_ir.func)
   let units, origins = code span (List.rev cx.items) in
   { code = { Code_sections.code = units; last_slot = slots.frame - 1 }; origins }
 
-let program layout checked =
+let program search layout checked =
   let ssa = Slots_check.program checked in
   let slots = Slots_check.slots checked in
   let ids =
@@ -695,7 +794,8 @@ let program layout checked =
     | [], [] -> Ok (List.rev emitted)
     | (func : Ssa_ir.func) :: functions, func_slots :: slot_functions -> (
         match
-          emit_function ~layout ~payloads:ssa.datatypes ~ids func func_slots
+          emit_function ~search ~layout ~payloads:ssa.datatypes ~ids func
+            func_slots
         with
         | emitted_function ->
             emit (emitted_function :: emitted) functions slot_functions

@@ -457,7 +457,15 @@ let step_values t =
       | Scratch _ | Result_word _ | Immediate _ -> None)
     t.steps
 
-type switch = Static | Branch | Compare of Isa.opcode | Unswitched of not_compiled
+type switch =
+  | Static
+  | Branch
+  | Compare of { equal : Isa.opcode; below : Isa.opcode }
+  | Unswitched of not_compiled
+
+(* A constructor's number, a character's ordinal and an unsigned
+   integer's words compare unsigned; a signed integer's, signed. *)
+let unsigned_compare = Compare { equal = Opcode_eq; below = Opcode_ltu }
 
 (* A datatype is compared by its representation: an enumeration's word
    and a flat datatype's tag, its first word, as a word.  One with a null
@@ -476,7 +484,7 @@ let datatype_switch layout datatype cases =
     | Constructor_case { fields = []; _ } | Value_case _ -> false
   in
   match Layout.representation layout datatype with
-  | Enumeration | Flat { tagged = true; _ } -> Compare Opcode_eq
+  | Enumeration | Flat { tagged = true; _ } -> unsigned_compare
   | Flat { tagged = false; _ } -> Static
   | Nullable _ -> Branch
   | Boxed { null = Some _; constructor_count = 2 }
@@ -496,10 +504,12 @@ let switch layout (subject : Core_ir.operand) cases =
       match Core_name.var_type var with
       | Bool -> Branch
       | Datatype datatype -> datatype_switch layout datatype cases
-      | Integer integer -> if wide integer then Compare Opcode_eq64 else Compare Opcode_eq
-      | Char -> Compare Opcode_eq)
+      | Integer integer ->
+          let equal : Isa.opcode = if wide integer then Opcode_eq64 else Opcode_eq in
+          Compare { equal; below = comparison_opcode (Integer integer) }
+      | Char -> unsigned_compare)
 
 let switch_words switch =
   match switch with
-  | Compare opcode -> (Isa.operand_info (Isa.opcode_info opcode).a).reads
+  | Compare { equal; _ } -> (Isa.operand_info (Isa.opcode_info equal).a).reads
   | Static | Branch | Unswitched _ -> 0

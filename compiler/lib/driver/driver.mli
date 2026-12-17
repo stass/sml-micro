@@ -27,11 +27,15 @@ val entry : Ast.long_name
 (** A compiled program: its sections, and what its listing is made of. *)
 type t
 
-(** [program ~path text] is the program [text] spells, compiled after the
-    Basis with [entry] as its one entry, or its refusal.  [path]
-    names the file in every diagnostic.  [text] and [path] are untrusted:
-    any strings get an answer.  The same strings give the same bytes. *)
-val program : path:string -> string -> (t, refusal) result
+(** [program search ~path text] is the program [text] spells, compiled
+    after the Basis with [entry] as its one entry, or its refusal.
+    [search] is how a switch that compares decides: [Search_tree], the
+    compiler's choice, or its off switch [Compare_chain], which the
+    differential test also runs.  [path] names the file in every
+    diagnostic.  [text] and [path] are untrusted: any strings get an
+    answer.  The same arguments give the same bytes. *)
+val program :
+  Emit.switch_search -> path:string -> string -> (t, refusal) result
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t

@@ -365,8 +365,10 @@ let rec cover_gen depth ty =
 and refined_cover_gen depth = function
   | Integer integer as ty ->
       (* Distinct literals, then a catch-all: no integer type has as few
-         values as three. *)
-      let+ literals = Gen.list_size (Gen.int_range 1 3) (literal_gen integer)
+         values as eight.  Up to eight, so that a switch's search splits
+         its keys (design 8, "A switch by comparisons searches its
+         keys"). *)
+      let+ literals = Gen.list_size (Gen.int_range 1 8) (literal_gen integer)
       and+ last = catch_all_gen ty in
       List.map
         (fun literal -> Literal_pattern literal)

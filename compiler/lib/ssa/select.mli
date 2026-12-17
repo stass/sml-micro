@@ -92,11 +92,14 @@ type switch =
   | Branch
       (** a [bool], or a datatype with a null constructor and one other:
           a branch on its slot, null taking the null constructor's case *)
-  | Compare of Isa.opcode
-      (** each case's constant, or constructor number, is loaded into the
-          switch's scratch words, A of [opcode], which compares it with
-          the subject in B: a scalar's words, an enumeration's word or a
-          flat datatype's tag word *)
+  | Compare of { equal : Isa.opcode; below : Isa.opcode }
+      (** each key a test reads, a case's constant or constructor number,
+          is loaded into the switch's scratch words, A of [equal], which
+          tests the key equal to the subject in B, or of [below], which
+          tests it below the subject in the order of the subject's type
+          (signed for a signed integer, unsigned otherwise): a scalar's
+          words, an enumeration's word or a flat datatype's tag word
+          (design 8, "A switch by comparisons searches its keys") *)
   | Unswitched of not_compiled
       (** a boxed subject whose tag must be read, or with a case that
           reads a payload from its object, or a constant subject no

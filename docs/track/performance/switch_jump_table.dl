@@ -17,16 +17,16 @@ item(id: :switch_jump_table, title: "A switch over a table of jumps for dense ma
     costs about 3d steps (a constant, a comparison, a branch at each level), so a match of 8
     constructors costs about 9 steps where the switch costs 2.
 
-    Sparse switches (audit finding, 17 December 2026). Scalar switches that are not dense are a
-    linear chain of compares (design 8:178-179; compiler/lib/emit/emit.ml:453
-    `compare_switch`), so fuel grows linearly with the number of cases (opcode and
-    character-class matches). OCaml builds binary test trees plus jump tables
-    (lambda/switch.ml:150-209, :495); SML/NJ uses binary search
-    (base/compiler/CPS/convert/switch.sml:209); MLton uses jump tables
-    (mlton/codegen/amd64-codegen/amd64-generate-transfers.fun:1660). Recommendation: binary
-    search over the sorted keys above about 4 cases, settled as one switch-strategy item with
-    the jump table by measuring both on the corpus. Small; high confidence. Record:
-    records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d, finding 3.
+    Sparse switches (audit finding, records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d,
+    finding 3). A switch that compares searches its sorted keys (design 8, "A switch by
+    comparisons searches its keys"; compiler/lib/emit/emit.ml `search`), as SML/NJ
+    (base/compiler/CPS/convert/switch.sml:209) and OCaml (lambda/switch.ml:150-209) do, so
+    its fuel grows with the logarithm of its cases where a chain's grew linearly; idea
+    binary_search_beats_chain has the figures. Contiguous keys are still tested one by one:
+    a range test, or the jump table above (OCaml lambda/switch.ml:495; MLton
+    mlton/codegen/amd64-codegen/amd64-generate-transfers.fun:1660), is what this item still
+    measures for dense switches.
     """).
-  idea(name: :binary_search_beats_chain, claim: "Above about 4 cases a binary search over the sorted keys takes fewer steps and fuel than the linear compare chain on the sparse scalar matches of the M4 and M5 corpora; counting the steps of each such match compiled both ways settles it", verdict: :untested, evidence: "").
+  idea(name: :binary_search_beats_chain, claim: "From 4 keys a binary search over the sorted keys takes fewer tests per lookup at its worst than the linear compare chain, and no more on average over equally likely keys; counting the tests per lookup of each number of keys, and the steps of switches compiled both ways, settles it", verdict: :confirmed, evidence: "Counted per lookup, not on the corpus. Every test (key load, compare, JNZ) costs the same in both shapes, so tests count steps: three steps and three fuel for a key one LI loads. Tests per lookup with a default, worst (a miss included) / mean over the keys, chain against the search that splits runs above three keys at the median: 1 key 1/1 vs 1/1; 2: 2/1.5 vs 2/1.5; 3: 3/2 vs 3/2; 4: 4/2.5 vs 3/2.5; 5: 5/3 vs 4/2.8; 6: 6/3.5 vs 4/3; 7: 7/4 vs 4/3.29; 8: 8/4.5 vs 4/3.5; 9: 9/5 vs 5/3.67; 10: 10/5.5 vs 5/3.8; 11: 11/6 vs 5/3.91; 12: 12/6.5 vs 5/4; 13: 13/7 vs 5/4.15; 14: 14/7.5 vs 5/4.29; 15: 15/8 vs 5/4.4; 16: 16/8.5 vs 5/4.5; 17: 17/9 vs 6/4.59. Without a default (one test fewer at each run's end) the chain takes n - 1 and the search ceil(log2 n). Leaves of one or two keys raise the mean (3 keys: 2.33 against 2); leaves of four raise the worst case at 7, 8 and 13 to 16 keys. Compiled and run by the counting test of compiler/test/test_emit.ml (the test 'the steps of a search and a chain'), steps with the jump to the default and without the case body: int keys 37 apart from -300 (LI and LIH each), 5 keys worst 17 / mean 11.2 against 21 / 12; 8 keys 17 / 14 against 33 / 18; 17 keys 25 / 16.71 against 61 / 33.88; 17 enumeration constructors with no default 16 / 12.82 against 49 / 26.88. Never worse at the worst case or the mean over keys; a switch whose first case is taken far more often than the others can take more steps under the search, which no corpus measurement has weighed. Steps follow tests only where the keys load alike: in case x of 1 | 70000 | 70001 | 70002, the split key 70000 takes LI and LIH on every lookup, and the mean is 9.5 steps against the chain's 9 (found by the code review of the search).").
+  idea(name: :search_on_corpus_frequencies, claim: "On the sparse scalar matches of the M4 and M5 corpora, weighted by how often each case runs, the search takes fewer steps and fuel than the chain; counting the steps of each such match run both ways (Emit.Compare_chain the off switch) settles it", verdict: :untested, evidence: "").
 }

@@ -44,7 +44,7 @@ M0 in progress (repo + skeletons). Today:
   two of source (`stat`), outputs + partials (`lstat`) = one file (dev + inode;
   `named_twice`) refused, the source before anything is written; a
   stale partial named by role (`Cli.role`); a failed write = exit 1).
-  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program ~path text`
+  `lib/driver/` (lib `driver`, pure; M4.6c) = `Driver.program Search_tree ~path text`
   = source -> abstract `Driver.t` (`Driver.sections`; `Driver.listing`,
   made only on request, M4.9), every stage in order (Basis first, entry
   `main`, self tail call `Jump_to_entry`, `Heuristic` columns), each
@@ -81,7 +81,7 @@ M0 in progress (repo + skeletons). Today:
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
   2000 `Program_gen.program`s (seed 4808, ~25 s): evaluator (`val
   differential_result = main ()` appended, `~basis:[]`) vs
-  `Driver.program` -> runner `FUNCTIONS CODE 0` (main = function 0).
+  `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE 0` (main = function 0).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants);
   non-canonical word = failure; resource fault = stopped earlier;
@@ -543,7 +543,7 @@ M0 in progress (repo + skeletons). Today:
   Trap: counting tests can't see which constant a load writes (a
   dropped tag hides behind the zero fill): pin a listing or a table row.
   `lib/emit/` (lib `emit`, unwrapped, pure; M4.6b) = design 8 "SSA and
-  slots" "Emission": `Emit.program layout checked` -> `Code_sections.func
+  slots" "Emission": `Emit.program search layout checked` -> `Code_sections.func
   list` (function ID = place in the SSA program; a `Fault` terminator =
   `FAULT n`, n = `(Isa.fault_info f).number`) or a refusal
   (`Branch_out_of_reach`: delta past
@@ -551,7 +551,7 @@ M0 in progress (repo + skeletons). Today:
   before any ID is encoded). Review residuals: tracker `emit_review_residuals`. Blocks in SSA order, jump to
   next block elided; a branched constructor case that moves payload words
   goes through a stub after the blocks; a compare switch w/o default
-  doesn't compare its last case. Items + labels, then two passes (lengths
+  doesn't compare its last case; a compare switch searches its sorted keys (runs > 3 split by LT/LTU against the lower half's last key, `Upper` label; off switch `Compare_chain`). Items + labels, then two passes (lengths
   never depend on a delta). Writes no root map yet (tracker
   `image_spec_root_map_tables`). Tests: `test/test_emit.ml` (hand
   listings: sum loop both self-call modes, call chain, value switch, flat

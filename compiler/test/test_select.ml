@@ -308,8 +308,9 @@ let switch_text (switch : Select.switch) =
   match switch with
   | Static -> "static"
   | Branch -> "branch"
-  | Compare opcode ->
-      Printf.sprintf "%s, %d scratch" (Isa.opcode_info opcode).mnemonic (Select.switch_words switch)
+  | Compare { equal; below } ->
+      Printf.sprintf "%s %s, %d scratch" (Isa.opcode_info equal).mnemonic
+        (Isa.opcode_info below).mnemonic (Select.switch_words switch)
   | Unswitched _ -> "boxed switch"
 
 let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case =
@@ -322,16 +323,19 @@ let switches () =
     (List.map
        (fun (subject, expected) -> (subject, [], expected))
        [
-      (var "s" (Integer I32), "EQ, 1 scratch");
-      (var "s" (Integer U64), "EQ64, 2 scratch");
-      (var "s" Char, "EQ, 1 scratch");
+      (var "s" (Integer I32), "EQ LT, 1 scratch");
+      (var "s" (Integer I8), "EQ LT, 1 scratch");
+      (var "s" (Integer U32), "EQ LTU, 1 scratch");
+      (var "s" (Integer I64), "EQ64 LT64, 2 scratch");
+      (var "s" (Integer U64), "EQ64 LTU64, 2 scratch");
+      (var "s" Char, "EQ LTU, 1 scratch");
       (var "s" Bool, "branch");
-      (var "s" (Datatype colour.declared), "EQ, 1 scratch");
-      (var "s" (Datatype pair.declared), "EQ, 1 scratch");
-      (var "s" (Datatype large.declared), "EQ, 1 scratch");
+      (var "s" (Datatype colour.declared), "EQ LTU, 1 scratch");
+      (var "s" (Datatype pair.declared), "EQ LTU, 1 scratch");
+      (var "s" (Datatype large.declared), "EQ LTU, 1 scratch");
       (var "s" (Datatype wrap.declared), "static");
       (var "s" (Datatype maybe.declared), "branch");
-      (var "s" (Datatype list_option.declared), "EQ, 1 scratch");
+      (var "s" (Datatype list_option.declared), "EQ LTU, 1 scratch");
       (var "s" (Datatype list_type), "branch");
       (var "s" (Datatype lexeme.declared), "boxed switch");
       (integer I32 1, "static");

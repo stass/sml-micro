@@ -37,12 +37,20 @@ type origin = { span : Span.t; inlined_at : Span.t list }
     order: one for every instruction. *)
 type func = { code : Code_sections.func; origins : (int * origin) list }
 
-(** [program layout checked] is the code, the last slot and the origins of
-    every function of [checked], in its order, or the first function, in
-    that order, that cannot be emitted.  A selection that slot assignment
-    refused (Select.Not_compiled) or an instruction it never builds stops
-    as an internal error. *)
-val program : Layout.t -> Slots_check.t -> (func list, refusal) result
+(** How a switch that compares (Select.Compare) decides: by a search over
+    its keys sorted by value, the compiler's choice ([Search_tree]), or
+    by testing its cases one by one in their order ([Compare_chain]), the
+    off switch of the search (design 8, "A switch by comparisons searches
+    its keys").  Both reach the same case for every subject. *)
+type switch_search = Search_tree | Compare_chain
+
+(** [program search layout checked] is the code, the last slot and the
+    origins of every function of [checked], in its order, or the first
+    function, in that order, that cannot be emitted.  A selection that
+    slot assignment refused (Select.Not_compiled) or an instruction it
+    never builds stops as an internal error. *)
+val program :
+  switch_search -> Layout.t -> Slots_check.t -> (func list, refusal) result
 
 (** [describe refusal] is the diagnostic, naming the function and the
     place. *)

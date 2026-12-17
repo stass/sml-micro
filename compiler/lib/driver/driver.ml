@@ -10,7 +10,9 @@
    assignment (Slots), validated (Slots_check); emission (Emit); and the
    sections (Code_sections).  A self tail call is built as a jump to the
    function's entry and a match compiled by the column heuristic, the
-   compiler's choices; the other settings are tests' off switches.
+   compiler's choices; the other settings are tests' off switches.  How a
+   switch searches its keys is the caller's [search]: the command line
+   passes the compiler's choice, the differential test both.
 
    A stage that refuses the program stops with [Refused] and its
    diagnostics, one line each: one for each refusal of Match_check, which
@@ -123,8 +125,8 @@ let assigned layout checked =
   | Ok slots -> validated_slots layout checked slots
   | Error refusal -> refuse (Slots.describe refusal)
 
-let emitted layout assigned =
-  match Emit.program layout assigned with
+let emitted search layout assigned =
+  match Emit.program search layout assigned with
   | Ok functions -> functions
   | Error refusal -> refuse (Emit.describe refusal)
 
@@ -145,13 +147,13 @@ type t = {
   sections : Code_sections.t;
 }
 
-let compiled ~path text =
+let compiled search ~path text =
   let names = Core_name.supply () in
   let mono = settled names (written (checked (typed (parsed ~path text)))) in
   let layout = Mono.layout mono in
   let decided = decided names (lowered mono) in
   let assigned = assigned layout (ssa decided) in
-  let functions = emitted layout assigned in
+  let functions = emitted search layout assigned in
   { assigned; functions; sections = sections functions }
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
@@ -165,7 +167,8 @@ let caught run =
   | exception Internal_error.Stop { span = None; what } ->
       Error (Internal what)
 
-let program ~path text = caught (fun () -> compiled ~path text)
+let program search ~path text =
+  caught (fun () -> compiled search ~path text)
 
 let sections t = t.sections
 

@@ -1,0 +1,22 @@
+item(id: :switch_search_review_residuals, title: "Switch search: findings of its code review left open", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    From the code review of the search over a switch's sorted keys (design 8, "A switch by
+    comparisons searches its keys"; compiler/lib/emit/emit.ml `search`).
+    (1) The compiler's choice of search is passed by each caller of Driver.program
+    (Search_tree in compiler/bin/cli.ml), where the self tail call and the column heuristic are
+    fixed inside Driver; the OCaml guide forbids an optional argument for a default. If a
+    second production caller appears, Driver should hold the choice and give the differential
+    test its own way to the off switch.
+    (2) The differential test compiles each program's front end twice to get the chain build,
+    though the setting changes emission alone; cheap at 2000 programs, worth sharing the
+    assigned program if the suite grows slow.
+    (3) Emit.case_value sorts the cases by their values (Exact order) while the ordering test
+    compares their key words under LT or LTU; the two agree because a signed type's words are
+    sign-extended and an unsigned one's zero-extended (design 9, "Narrow types"), which the
+    signed and unsigned listings and counting tests of compiler/test/test_emit.ml pin. Sorting
+    by the key words under the ordering opcode's own order would make it true by construction.
+    (4) No fixed test runs a search over a char subject; its comparisons are those of a word
+    (LTU), which the unsigned tests cover.
+    """).
+}

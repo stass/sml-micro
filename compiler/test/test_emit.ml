@@ -45,9 +45,9 @@ let assigned_exn ?basis ?(self = Ssa_build.Jump_to_entry) text =
 (* The code and last slot of each emitted function. *)
 let codes functions = List.map (fun (func : Emit.func) -> func.code) functions
 
-let emitted_exn ?basis ?self text =
+let emitted_exn ?basis ?self ?(search = Emit.Search_tree) text =
   let layout, checked = assigned_exn ?basis ?self text in
-  match Emit.program layout checked with
+  match Emit.program search layout checked with
   | Ok functions -> (checked, codes functions)
   | Error refusal -> Alcotest.fail (Emit.describe refusal)
 
@@ -199,6 +199,363 @@ let value_switch () =
       "LI r0,20";
       "RET r0,1";
       "LI r0,30";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+    ]
+
+(* The search over a switch's keys (design 8, "A switch by comparisons
+   searches its keys").  Five signed keys: the run of five splits after
+   its first three by LT against 0, the third key, branching to the upper
+   run (7, 900), written after the lower one (~40, ~3, 0), which tests
+   each key for equality and jumps to the default.  ~40 and ~3 are loaded
+   as LI of the low half and LIH of the high half of their 32-bit
+   words. *)
+let five_signed_keys () =
+  let emitted =
+    emitted_exn
+      "fun f (x : int) = case x of 7 => 4 | ~40 => 1 | 900 => 5 | ~3 => 2 | 0 => 3 | _ => 0\n\
+       fun main () = f 3 + f 4\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 1";
+      "LI r1,0";
+      "LT r1,r0";
+      "JNZ r1,+21";
+      "LI r1,65496";
+      "LIH r1,65535";
+      "EQ r1,r0";
+      "JNZ r1,+29";
+      "LI r1,65533";
+      "LIH r1,65535";
+      "EQ r1,r0";
+      "JNZ r1,+28";
+      "LI r1,0";
+      "EQ r1,r0";
+      "JNZ r1,+26";
+      "JMP +27";
+      (* the upper run *)
+      "LI r1,7";
+      "EQ r1,r0";
+      "JNZ r1,+7";
+      "LI r1,900";
+      "EQ r1,r0";
+      "JNZ r1,+8";
+      "JMP +15";
+      (* the cases' blocks in source order (7, ~40, 900, ~3, 0), then the
+         default's *)
+      "LI r0,4";
+      "RET r0,1";
+      "LI r0,1";
+      "RET r0,1";
+      "LI r0,5";
+      "RET r0,1";
+      "LI r0,2";
+      "RET r0,1";
+      "LI r0,3";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+    ]
+
+(* Eight unsigned keys, two of them above 2^31, which a signed order
+   would put first: the run splits after 0w100 by LTU, each half of four
+   splits again, and the runs of two test each key. *)
+let eight_unsigned_keys () =
+  let emitted =
+    emitted_exn
+      "fun g (x : word) = case x of 0w1 => 1 | 0w5 => 2 | 0w9 => 3 | 0w100 => 4\n\
+      \  | 0w1000 => 5 | 0w70000 => 6 | 0wx80000000 => 7 | 0wxFFFFFFFF => 8 | _ => 0\n\
+       fun main () = g 0w3 + g 0w4\n"
+  in
+  check_function emitted "g"
+    [
+      "last slot 1";
+      "LI r1,100";
+      "LTU r1,r0";
+      "JNZ r1,+29";
+      "LI r1,5";
+      "LTU r1,r0";
+      "JNZ r1,+12";
+      "LI r1,1";
+      "EQ r1,r0";
+      "JNZ r1,+56";
+      "LI r1,5";
+      "EQ r1,r0";
+      "JNZ r1,+54";
+      "JMP +73";
+      (* 9, 100 *)
+      "LI r1,9";
+      "EQ r1,r0";
+      "JNZ r1,+50";
+      "LI r1,100";
+      "EQ r1,r0";
+      "JNZ r1,+48";
+      "JMP +61";
+      (* the upper half, split by 70000 *)
+      "LI r1,4464";
+      "LIH r1,1";
+      "LTU r1,r0";
+      "JNZ r1,+14";
+      "LI r1,1000";
+      "EQ r1,r0";
+      "JNZ r1,+37";
+      "LI r1,4464";
+      "LIH r1,1";
+      "EQ r1,r0";
+      "JNZ r1,+33";
+      "JMP +40";
+      (* 0wx80000000, 0wxFFFFFFFF *)
+      "LI r1,0";
+      "LIH r1,32768";
+      "EQ r1,r0";
+      "JNZ r1,+27";
+      "LI r1,65535";
+      "LIH r1,65535";
+      "EQ r1,r0";
+      "JNZ r1,+23";
+      "JMP +24";
+      "LI r0,1";
+      "RET r0,1";
+      "LI r0,2";
+      "RET r0,1";
+      "LI r0,3";
+      "RET r0,1";
+      "LI r0,4";
+      "RET r0,1";
+      "LI r0,5";
+      "RET r0,1";
+      "LI r0,6";
+      "RET r0,1";
+      "LI r0,7";
+      "RET r0,1";
+      "LI r0,8";
+      "RET r0,1";
+      "LI r0,0";
+      "RET r0,1";
+    ]
+
+(* Counting: the steps a switch takes to decide, per lookup.  [decide]
+   runs a function's code from its entry, with its parameter words
+   [words] in r0 upward, through the instructions a switch's decision,
+   its edges and its cases' bodies use (LI, LIH, MOV, EQ, LT, LTU, JNZ,
+   JMP, RET), and gives the word it returns, the steps it ran and the
+   tests among them, one JNZ each.  Every case body of the counted
+   programs below is LI and RET, two steps, which [decide] leaves out. *)
+type lookup = { result : int; steps : int; tests : int }
+
+let decide_words (func : Code_sections.func) words =
+  let mask = 0xFFFF_FFFF in
+  let signed value = if value land 0x8000_0000 <> 0 then value - (mask + 1) else value in
+  let slots = Array.make (func.last_slot + 1) 0 in
+  List.iteri (fun slot word -> slots.(slot) <- word land mask) words;
+  let flag holds = if holds then 1 else 0 in
+  let rec step pc steps tests =
+    if steps > 1000 then Alcotest.fail "the decision does not end";
+    match Instruction.decode func.code ~pc with
+    | Error _ -> Alcotest.fail (Printf.sprintf "no instruction at %d" pc)
+    | Ok { instruction = { opcode; a; b; imm }; length } -> (
+        let next = pc + length in
+        let steps = steps + 1 in
+        match (Isa.opcode_info opcode).mnemonic with
+        | "LI" ->
+            slots.(a) <- imm;
+            step next steps tests
+        | "LIH" ->
+            slots.(a) <- (slots.(a) land 0xFFFF) lor (imm lsl 16);
+            step next steps tests
+        | "MOV" ->
+            slots.(a) <- slots.(b);
+            step next steps tests
+        | "EQ" ->
+            slots.(a) <- flag (slots.(a) = slots.(b));
+            step next steps tests
+        | "LT" ->
+            slots.(a) <- flag (signed slots.(a) < signed slots.(b));
+            step next steps tests
+        | "LTU" ->
+            slots.(a) <- flag (slots.(a) < slots.(b));
+            step next steps tests
+        | "JNZ" -> step (if slots.(a) <> 0 then next + imm else next) steps (tests + 1)
+        | "JMP" -> step (next + imm) steps tests
+        | "RET" -> { result = slots.(a); steps = steps - 2; tests }
+        | mnemonic -> Alcotest.fail ("the decision met " ^ mnemonic))
+  in
+  step 0 0 0
+
+let decide func word = decide_words func [ word ]
+
+let ceil_log2 n =
+  let rec go bits = if 1 lsl bits >= n then bits else go (bits + 1) in
+  go 0
+
+(* [keys] as a switch of [ty] returning the case's position from 1, and
+   with [default] 0 for any other value; without, [ty] is a datatype of
+   as many constructors, each of which the switch names. *)
+let switch_text ~ty ~literal ~default keys =
+  let cases =
+    List.mapi (fun index key -> Printf.sprintf "%s => %d" (literal key) (index + 1)) keys
+    @ if default then [ "_ => 0" ] else []
+  in
+  match keys with
+  | first :: second :: _ ->
+      Printf.sprintf "fun f (x : %s) = case x of %s\nfun main () = f %s + f %s\n" ty
+        (String.concat " | " cases) (literal first) (literal second)
+  | [] | [ _ ] -> Alcotest.fail "a switch of fewer than two keys"
+
+(* Every key reaches its case and every value between, below and above
+   the keys reaches the default, both ways; the search takes at most
+   ceil(log2 n) + 1 tests, ceil(log2 n) with no default (no [misses]),
+   and, its keys all loaded alike, no more steps than the chain at its
+   worst or on average over the keys.
+   [values] are the subject words of the keys, and [misses] those of
+   values no key names. *)
+let count_both ~name text ~values ~misses =
+  let lookups search =
+    let func = function_named (emitted_exn ~search text) "f" in
+    let hits = List.map (decide func) values in
+    List.iteri
+      (fun index (lookup : lookup) ->
+        Alcotest.(check int) (Printf.sprintf "%s: key %d" name index) (index + 1) lookup.result)
+      hits;
+    let missed = List.map (decide func) misses in
+    List.iter (fun (lookup : lookup) -> Alcotest.(check int) (name ^ ": a miss") 0 lookup.result) missed;
+    (hits, missed)
+  in
+  let figures (hits, missed) =
+    let all = hits @ missed in
+    let worst = List.fold_left (fun worst (lookup : lookup) -> max worst lookup.steps) 0 all in
+    let sum = List.fold_left (fun sum (lookup : lookup) -> sum + lookup.steps) 0 hits in
+    let tests = List.fold_left (fun most (lookup : lookup) -> max most lookup.tests) 0 all in
+    (worst, float_of_int sum /. float_of_int (List.length hits), tests)
+  in
+  let tree_worst, tree_mean, tree_tests = figures (lookups Emit.Search_tree) in
+  let chain_worst, chain_mean, _ = figures (lookups Emit.Compare_chain) in
+  let n = List.length values in
+  Printf.printf "%s: %d keys, search worst %d steps (%d tests) mean %.2f; chain worst %d mean %.2f\n"
+    name n tree_worst tree_tests tree_mean chain_worst chain_mean;
+  let most_tests = if misses = [] then ceil_log2 n else ceil_log2 n + 1 in
+  if tree_tests > most_tests then
+    Alcotest.failf "%s: the search took %d tests" name tree_tests;
+  if tree_worst > chain_worst || tree_mean > chain_mean then
+    Alcotest.failf "%s: the search took more steps than the chain" name
+
+let sparse n = List.init n (fun index -> (index * 37) - 300)
+
+let search_counts () =
+  List.iter
+    (fun n ->
+      let keys = sparse n in
+      let literal key = if key < 0 then Printf.sprintf "~%d" (-key) else string_of_int key in
+      let misses = List.concat_map (fun key -> [ key - 1; key + 1 ]) keys in
+      count_both ~name:"int"
+        (switch_text ~ty:"int" ~literal ~default:true keys)
+        ~values:keys ~misses)
+    [ 3; 5; 8; 17 ];
+  List.iter
+    (fun n ->
+      (* Keys on both sides of 2^31, where a signed order would put the
+         upper ones first. *)
+      let keys = List.init n (fun index -> 0x7FFF_FFF0 + (index * 5)) in
+      let literal key = Printf.sprintf "0wx%X" key in
+      let misses = List.concat_map (fun key -> [ key - 1; key + 1 ]) keys in
+      count_both ~name:"word"
+        (switch_text ~ty:"word" ~literal ~default:true keys)
+        ~values:keys ~misses)
+    [ 3; 5; 8; 17 ]
+
+(* An enumeration's switch names every constructor and has no default:
+   the search takes ceil(log2 n) tests, the last key of each run none. *)
+let search_counts_no_default () =
+  List.iter
+    (fun n ->
+      let names = List.init n (fun index -> Printf.sprintf "C%d" index) in
+      let text =
+        Printf.sprintf "datatype e = %s\n%s" (String.concat " | " names)
+          (switch_text ~ty:"e" ~literal:Fun.id ~default:false names)
+      in
+      count_both ~name:"enumeration" text ~values:(List.init n Fun.id) ~misses:[])
+    [ 3; 5; 8; 17 ]
+
+(* A flat tagged datatype of five constructors, each with a payload, and
+   no default: the lower run (A, B, C) takes C untested, so its edge's
+   move of the payload into the case's parameter runs before the jump
+   that leaves the run.  Each case returns its payload, so a lost move
+   returns another word. *)
+let search_payload_moves () =
+  let text =
+    "datatype t = A of int | B of int | C of int | D of int | E of int\n\
+     fun g (v : t) = case v of A x => x | B x => x | C x => x | D x => x | E x => x\n\
+     fun main () = g (A 1) + g (C 5)\n"
+  in
+  List.iter
+    (fun search ->
+      let func = function_named (emitted_exn ~search text) "g" in
+      List.iter
+        (fun tag ->
+          let lookup = decide_words func [ tag; 100 + tag ] in
+          Alcotest.(check int) (Printf.sprintf "constructor %d" tag) (100 + tag) lookup.result)
+        [ 0; 1; 2; 3; 4 ])
+    [ Emit.Search_tree; Emit.Compare_chain ]
+
+(* Five i64 keys whose high words differ: each key and the split loads
+   two scratch words, compared by LT64 and EQ64 with the subject's
+   pair. *)
+let five_wide_keys () =
+  let emitted =
+    emitted_exn
+      "fun f (x : i64) = case x of ~4294967296 => 1 | ~1 => 2 | 0 => 3\n\
+      \  | 4294967296 => 4 | 9223372036854775807 => 5 | _ => 0\n\
+       fun main () = f 3 + f 4\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 3";
+      (* the split: above 0? *)
+      "LI r2,0";
+      "LI r3,0";
+      "LT64 r2,r0";
+      "JNZ r2,+29";
+      (* ~4294967296: low word 0, high word all ones *)
+      "LI r2,0";
+      "LI r3,65535";
+      "LIH r3,65535";
+      "EQ64 r2,r0";
+      "JNZ r2,+40";
+      (* ~1 *)
+      "LI r2,65535";
+      "LIH r2,65535";
+      "LI r3,65535";
+      "LIH r3,65535";
+      "EQ64 r2,r0";
+      "JNZ r2,+32";
+      "LI r2,0";
+      "LI r3,0";
+      "EQ64 r2,r0";
+      "JNZ r2,+28";
+      "JMP +35";
+      (* the upper run: 4294967296, then 2^63 - 1 *)
+      "LI r2,0";
+      "LI r3,1";
+      "EQ64 r2,r0";
+      "JNZ r2,+22";
+      "LI r2,65535";
+      "LIH r2,65535";
+      "LI r3,65535";
+      "LIH r3,32767";
+      "EQ64 r2,r0";
+      "JNZ r2,+14";
+      "JMP +15";
+      "LI r0,1";
+      "RET r0,1";
+      "LI r0,2";
+      "RET r0,1";
+      "LI r0,3";
+      "RET r0,1";
+      "LI r0,4";
+      "RET r0,1";
+      "LI r0,5";
       "RET r0,1";
       "LI r0,0";
       "RET r0,1";
@@ -379,7 +736,7 @@ let named_fault () =
     match slotted layout checked with
     | Error message -> Alcotest.fail message
     | Ok (layout, checked) -> (
-        match Emit.program layout checked with
+        match Emit.program Search_tree layout checked with
         | Ok functions -> (checked, codes functions)
         | Error refusal -> Alcotest.fail (Emit.describe refusal))
   in
@@ -397,7 +754,7 @@ let reason_name (reason : Emit.reason) =
 (* [layout, checked] refused for [expected], with the diagnostic
    [diagnostic]. *)
 let check_refused expected diagnostic (layout, checked) =
-  match Emit.program layout checked with
+  match Emit.program Search_tree layout checked with
   | Error refusal ->
       Alcotest.(check string) "reason" (reason_name expected)
         (reason_name refusal.reason);
@@ -483,7 +840,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
       QCheck2.Test.fail_report message
   | Error _ -> true
   | Ok (layout, checked) -> (
-      match (Emit.program layout checked, Emit.program layout checked) with
+      match (Emit.program Search_tree layout checked, Emit.program Search_tree layout checked) with
       | Error refusal, _ | _, Error refusal ->
           QCheck2.Test.fail_report (Emit.describe refusal)
       | Ok functions, Ok again -> (
@@ -524,7 +881,7 @@ let emits_and_decodes self (generated : Program_gen.t) =
 let listing_needs_every_origin () =
   let layout, checked = assigned_exn loop_text in
   let functions =
-    match Emit.program layout checked with
+    match Emit.program Search_tree layout checked with
     | Ok functions -> functions
     | Error refusal -> Alcotest.fail (Emit.describe refusal)
   in
@@ -573,6 +930,18 @@ let () =
           Alcotest.test_case "a loop by tail call" `Quick loop_as_tail_call;
           Alcotest.test_case "a call chain" `Quick call_chain;
           Alcotest.test_case "a value switch" `Quick value_switch;
+          Alcotest.test_case "a search over five signed keys" `Quick
+            five_signed_keys;
+          Alcotest.test_case "a search over eight unsigned keys" `Quick
+            eight_unsigned_keys;
+          Alcotest.test_case "the steps of a search and a chain" `Quick
+            search_counts;
+          Alcotest.test_case "the steps of a search with no default" `Quick
+            search_counts_no_default;
+          Alcotest.test_case "a search's payload moves" `Quick
+            search_payload_moves;
+          Alcotest.test_case "a search over five wide keys" `Quick
+            five_wide_keys;
           Alcotest.test_case "a flat constructor and its switch" `Quick
             flat_constructor_and_switch;
           Alcotest.test_case "a switch on a null constructor" `Quick

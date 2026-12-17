@@ -192,7 +192,7 @@ let listed ~source ~functions ~code ~listing compiled =
     | Error refusal -> driver_refused refusal)
 
 let compiled ~source ~functions ~code ~listing text =
-  match Driver.program ~path:source text with
+  match Driver.program Search_tree ~path:source text with
   | Ok compiled -> listed ~source ~functions ~code ~listing compiled
   | Error refusal -> driver_refused refusal
 

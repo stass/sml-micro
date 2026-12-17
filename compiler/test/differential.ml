@@ -23,6 +23,11 @@
    - a fault of the evaluator in a top-level value, which the build
      refuses (design 8, "Top-level values"): [Driver.program] refuses.
 
+   Each program is compiled both ways a switch can search its keys
+   (Emit.switch_search) and run the second way too where its code
+   differs; that run must agree with the evaluator as the first must,
+   and may give no verdict, as when it stops earlier on a limit.
+
    The evaluator runs the program without the Basis, as the generator's
    tests type it (its programs name nothing of the Basis); the compiler
    builds it after the Basis, as every program.
@@ -480,11 +485,14 @@ let main_result (generated : Program_gen.t) =
   | Some ty -> ty
   | None -> failwith "a generated program without main"
 
+(* The programs run a second time, with every switch a chain. *)
+let chain_runs = ref 0
+
 let check runner (generated : Program_gen.t) =
   let text = Pretty.program generated.program in
   let ty = main_result generated in
   let oracle = oracle ty text in
-  match (oracle, Driver.program ~path:"generated.sml" text) with
+  match (oracle, Driver.program Search_tree ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
   | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
@@ -492,8 +500,21 @@ let check runner (generated : Program_gen.t) =
       No_verdict ("not compiled: " ^ String.concat "; " why)
   | Oracle_no_verdict why, Ok _ -> No_verdict why
   | Answer answer, Ok compiled ->
-      compare_answers (layouts_of ty) ty answer
-        (run_vm runner (Driver.sections compiled))
+      let searched = Driver.sections compiled in
+      let verdict = compare_answers (layouts_of ty) ty answer (run_vm runner searched) in
+      (* The search's off switch: the same program with every switch a
+         chain, run again where its code differs. *)
+      (match Driver.program Compare_chain ~path:"generated.sml" text with
+      | Error _ -> fail "the switch chain refused a program the search compiled"
+      | Ok chained ->
+          let chained = Driver.sections chained in
+          if chained <> searched then begin
+            incr chain_runs;
+            match compare_answers (layouts_of ty) ty answer (run_vm runner chained) with
+            | Agreed _ | No_verdict _ -> ()
+            | exception Failed why -> fail "with every switch a chain: %s" why
+          end);
+      verdict
 
 (* The run *)
 
@@ -572,7 +593,7 @@ let decoder_checks () =
    program that ends, it must report modes that disagree. *)
 let seeded_runner_bites seeded =
   let sections =
-    match Driver.program ~path:"seeded.sml" "fun main () = 1 + 2\n" with
+    match Driver.program Search_tree ~path:"seeded.sml" "fun main () = 1 + 2\n" with
     | Ok compiled -> Driver.sections compiled
     | Error _ -> failwith "the seeded runner's program does not compile"
   in
@@ -618,6 +639,7 @@ let () =
       Printf.printf "%d without a verdict (%.1f%%, at most %.0f%%):\n"
         (total no_verdict) (100. *. share) (100. *. max_no_verdict_share);
       print_counts no_verdict;
+      Printf.printf "%d run again with every switch a chain\n" !chain_runs;
       if share > max_no_verdict_share then (
         prerr_endline "differential: too many programs without a verdict";
         exit 1)
