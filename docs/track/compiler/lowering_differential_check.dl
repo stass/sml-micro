@@ -1,5 +1,18 @@
 item(id: :lowering_differential_check, title: "Lowered programs are checked for form, not yet for results against the evaluator", severity: :medium) {
   body(text: """
+    Decided 17 December 2026 after consultation (Opus-max, Astra converged;
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-differential-runner.md): M4.8 splits. M4.8a
+    now: a private test runner in runtime/test (host test build only; never installed or staged
+    in $(BUILD)/bin; argv FUNCTIONS CODE ENTRY only; calls only smlm_admit as app,
+    smlm_process_start with a fixed stack, and the interpreter; runs one process under every
+    dispatch strategy and a fixed quantum sweep; checks the VM against itself; prints the
+    returned words or the fault name and fuel; knows no type or value; never grows: a feature
+    needing more waits for M4.8b) and a permanent OCaml harness (generator to evaluator and to
+    Driver.program, decoding words by the result type through Layout, never through lowering's
+    constant serializer; refusing non-canonical words; comparing faults by kind; no-verdict
+    cases counted and bounded). M4.8b after M2.5b: smlm swapped in, the grant sweep, the QEMU
+    subset; the runner is deleted after parity (stopgap item filed with M4.8a).
+
     Found by M4.3c. compiler/test/test_lower.ml checks that every program of the generator of
     M3.8 lowers to a program Core_check accepts, with exactly the constructions its source
     writes, and that hand-written programs lower to listings worked out by hand. Nothing yet
