@@ -11,8 +11,10 @@
 #     property it is meant to expose (not merely "some" failure -- this proves
 #     each property bites and distinguishes a real counterexample from a
 #     parse/tool error).
+# A run in which TLC throws an exception of its own is neither: it is
+# reported as TOOL, a tool fault with no verdict.
 #
-# Exit status is 0 iff every expectation holds.
+# Exit status is 0 iff every expectation holds (a TOOL row exits 1 too).
 #
 # Requirements: a JVM and the TLA+ tools jar (tla2tools.jar).  Point at the jar
 # with $TLA_TOOLS_JAR; the default is the macOS Toolbox install path.
@@ -101,8 +103,9 @@ cd "$(dirname "$0")" || exit 2
 #           counterexample, once the row has met its expectation, is
 #           exported by export_trace.rb to TRACE_DIR/<config>.trace (README,
 #           "Exported traces").  A trace row runs one TLC worker, so that
-#           its counterexample is the same every run, and is never cached,
-#           so that every run writes its trace.
+#           worker scheduling cannot change its counterexample (TLC's random
+#           fingerprint choice still does: tracker tla_trace_fp_unpinned),
+#           and is never cached, so that every run writes its trace.
 #
 # WHAT DOES NOT NEED CHECKING AGAIN.
 #
@@ -285,6 +288,7 @@ fi
 
 pass=0
 fail=0
+tool=0
 cached=0
 TIMES="$WORK/times"
 : > "$TIMES"
@@ -414,9 +418,12 @@ if [ -n "${CACHE_DIR:-}" ]; then
 	done
 	[ -z "$trace" ] || cacheable=no
 	if [ "$cacheable" = yes ]; then
+		# This script's own text is in the key too: it is what turns a log
+		# into a verdict, so a verdict an older reading produced (one that
+		# took a crashed run for a pass, say) does not outlive the change.
 		cache_key=$( { printf '%s\n%s\n%s\n' "$TOOL_ID" "$expect" \
 		    "$JVM_ARGS $TLC_ARGS"
-		    cat "$module.tla" "$cfg"; } | "$WORK/hash.sh" |
+		    cat "$0" "$module.tla" "$cfg"; } | "$WORK/hash.sh" |
 		    cut -d' ' -f1 )
 	fi
 fi
@@ -510,7 +517,27 @@ case "$expect" in
         detail="unknown expectation '$expect'"
         ;;
 esac
-if [ "$ok" -eq 1 ] && [ -n "$trace" ]; then
+
+# A FAULT IN THE TOOL IS NOT A VERDICT.
+#
+# TLC reports an exception it did not expect as "TLC threw an unexpected
+# exception" and stops where it is.  That can come AFTER the line a row
+# matches: TLC 1.7.4 prints "Temporal properties were violated", then
+# reconstructs the counterexample on two threads that share one unsynchronized
+# file of the liveness graph, and when their reads interleave it dies before
+# the first state (upstream issue #597, fixed in v1.8.0 by synchronizing the
+# read).  Seen as "arraycopy: length -N is negative", with one worker as with
+# many.  The same message also covers an error in a model that TLC could not
+# handle, which a rerun repeats.  Either way the run reached no verdict it
+# could show, so the row is neither a pass (it would be cached as one) nor a
+# FAIL of the model: it is TOOL, reported apart and failing the run all the
+# same, and its log says which it was.  The marker is TLC 1.7.4's wording.
+if grep -qF "TLC threw an unexpected exception" "$log"; then
+	ok=tool
+	detail="TLC internal exception, no verdict (read the log): $(grep -F \
+	    -A1 'The exception was a' "$log" | tr -d '\n' | cut -c1-160)"
+fi
+if [ "$ok" = 1 ] && [ -n "$trace" ]; then
 	mkdir -p "$TRACE_DIR" &&
 	    "$RUBY" export_trace.rb "$log" "$kind" "$trace.part" 2>>"$log" &&
 	    mv "$trace.part" "$trace" || {
@@ -520,7 +547,7 @@ if [ "$ok" -eq 1 ] && [ -n "$trace" ]; then
 	}
 fi
 printf '%s\t%s\t%s\n' "$ok" "$secs" "$detail" > "$WORK/res-$cfg"
-if [ "$ok" -eq 1 ] && [ -n "$cache_key" ]; then
+if [ "$ok" = 1 ] && [ -n "$cache_key" ]; then
 	printf '%s' "$secs" > "$CACHE_DIR/$cache_key" 2>/dev/null || true
 fi
 
@@ -531,8 +558,10 @@ fi
 # check runs for minutes saying nothing at all while it does.
 # The two go to different streams rather than one being sacrificed: a caller
 # redirecting stdout to a file still watches progress on the terminal.
-if [ "$ok" -eq 1 ]; then
+if [ "$ok" = 1 ]; then
 	printf '  [%4ss] %s\n' "$secs" "$cfg" >&2
+elif [ "$ok" = tool ]; then
+	printf '  [%4ss] %s  <-- TOOL FAULT\n' "$secs" "$cfg" >&2
 else
 	printf '  [%4ss] %s  <-- FAIL\n' "$secs" "$cfg" >&2
 fi
@@ -603,10 +632,15 @@ while IFS='	' read -r module cfg expect kind; do
         continue
     fi
     printf '%s %s %s\n' "$row_secs" "$module" "$cfg" >> "$TIMES"
-    if [ "$ok" -eq 1 ]; then
+    if [ "$ok" = 1 ]; then
         printf '%-22s %-36s %-42s %-8s %ss\n' \
             "$module" "$cfg" "$expect" "PASS" "$row_secs"
         pass=$((pass + 1))
+    elif [ "$ok" = tool ]; then
+        printf '%-22s %-36s %-42s %-8s %ss\n' \
+            "$module" "$cfg" "$expect" "TOOL" "$row_secs"
+        printf '    -> %s\n' "$detail"
+        tool=$((tool + 1))
     else
         printf '%-22s %-36s %-42s %-8s %ss\n' \
             "$module" "$cfg" "$expect" "FAIL" "$row_secs"
@@ -617,6 +651,9 @@ done < "$WORK/rows"
 
 printf '%s\n' "------------------------------------------------------------------------------------------------------------"
 printf 'Total: %d passed, %d failed' "$pass" "$fail"
+if [ "$tool" -gt 0 ]; then
+    printf ', %d tool faults (TLC threw an exception: no verdict; see the log)' "$tool"
+fi
 if [ "$cached" -gt 0 ]; then
     printf '  (%d checked here, %d unchanged since a previous run)' \
         "$((pass - cached))" "$cached"
@@ -651,4 +688,4 @@ if grep -qE '	(scenario|fault|loop|owes)$' "$WORK/rows"; then
     printf 'Traces of this run: %s/<config>.trace\n' "$TRACE_DIR"
 fi
 
-[ "$fail" -eq 0 ] || exit 1
+[ "$fail" -eq 0 ] && [ "$tool" -eq 0 ] || exit 1

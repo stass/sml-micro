@@ -46,12 +46,24 @@ The expectation is one of:
   several fails the row. Do not combine a temporal property with `SYMMETRY`.
 
 Any other outcome fails the row: a different invariant, a clean pass, a parse
-error. The kind is `plain` for hand-written TLA+ and `pcal` for a PlusCal
+error.
+
+A run in which TLC throws an exception of its own ("TLC threw an unexpected
+exception") reaches no verdict: the row reads `TOOL`, whatever TLC printed
+before the exception, the totals line counts it apart from failures, the exit
+status is non-zero, and nothing is cached. Read the log: it is either a fault
+in TLC or an error in the model that TLC could not handle. TLC 1.7.4 can
+throw `arraycopy: length -N is negative` after reporting a violated temporal
+property, depending on thread timing, with one worker as with many (tracker
+`tlc_liveness_counterexample_crash`).
+
+The kind is `plain` for hand-written TLA+ and `pcal` for a PlusCal
 model, whose translation the runner regenerates in place before any check
 starts. The kinds `scenario`, `fault`, `loop` and `owes` are hand-written
 TLA+ whose counterexample is exported as a trace (see "Exported traces"):
-such a row runs one TLC worker, so that its counterexample is the same on
-every run, is never cached, and fails if the trace cannot be written. A
+such a row runs one TLC worker, so that worker scheduling cannot change its
+counterexample (TLC's random fingerprint choice still does: tracker
+`tla_trace_fp_unpinned`), is never cached, and fails if the trace cannot be written. A
 kind the runner does not know stops the run. The last column is `always` for a row every run checks (`make spec`,
 and so `make gate`) and `deep` for a row too slow for every change: it runs
 only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
@@ -73,7 +85,8 @@ a temporal property under fairness; `RunnerSmokePcal.tla` is a PlusCal model.
 
 A row that met its expectation is recorded in `.cache/` (ignored by git;
 `TLA_CACHE_DIR` moves it) under a hash of the module text after translation,
-the config text, the expectation, the tool version and the flags. A later run
+the config text, the expectation, the tool version, the flags and the
+runner's per-check script, which is what reads a log as a verdict. A later run
 with the same inputs reports the row as `CACHED` and does not run TLC. Failures
 are never cached, nor is a module that uses `INSTANCE` or extends a
 non-standard module. `TLA_NO_CACHE=1` checks every row.

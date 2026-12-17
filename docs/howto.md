@@ -879,6 +879,10 @@ Run from repo root.
   write to `TLA_TRACE_DIR` (`make` sets `$(BUILD)/tla-traces`). Trap: TLC
   2.19 has no `-dumpTrace`/`ALIAS`/`TLCExt`; `Init'` and `UNCHANGED B!vars`
   through an `INSTANCE ... WITH` fail at run time (list the variables).
+  Trap: row `TOOL` = TLC threw an exception: no verdict, never pass or
+  model FAIL. Log shows which: 1.7.4 liveness counterexample race (tracker
+  `tlc_liveness_counterexample_crash`; rerun) or a model error TLC could
+  not handle (fix model).
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
   `$BUILD/compiler/default/compiler/bin/smlmc.exe` (hand assembly:

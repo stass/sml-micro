@@ -1,17 +1,38 @@
-item(id: :tlc_liveness_counterexample_crash, title: "TLC can crash while printing a liveness counterexample, failing an exported-trace row", severity: :medium) {
+item(id: :tlc_liveness_counterexample_crash, title: "TLC can crash while printing a liveness counterexample, failing an exported-trace row", severity: :high) {
   tag(name: :tooling).
+  needs(on: :tla_tools_jar_unpinned).
   body(text: """
-    On p620 (FreeBSD, TLA+ tools 1.7.4) the gate's row Sched_broken_slot_passed_over_16.cfg
-    failed once: TLC found the expected LiveAppProgress violation over 9,028 distinct states, then
-    threw java.lang.ArrayIndexOutOfBoundsException ("arraycopy: length -104500 is negative")
-    while building the counterexample, so export_trace.rb saw no state and the row failed. The
-    same row passed in make spec-deep on p620 at 386a6b6 and in the Mac gate at 9bd3fb8; the
-    model did not change. The exported-trace rows depend on TLC printing a liveness
-    counterexample, which this release can fail to do. Options: rerun a trace row once when TLC
-    reports an internal exception (run.sh classifies it as a tool fault, never as a pass); move
-    the liveness trace rows to a newer pinned TLA+ release (tracker tla_tools_jar_unpinned);
-    export the loop trace from a safety configuration instead. The runner must never count the
-    crash as the expected violation.
+    TLA+ tools 1.7.4 (both hosts run release 1.7.4, rev 5a47802) can find a violated temporal
+    property, print "Temporal properties were violated", and then die with
+    java.lang.ArrayIndexOutOfBoundsException ("arraycopy: length -N is negative") before the first
+    state of the counterexample. Seen on Sched_broken_slot_passed_over_16.cfg (p620, length
+    -104500; Mac, length -84112) and on Sched_witness_marks.cfg and Sched_witness_expiry.cfg
+    (Mac, lengths -916612 and -648188), and Sched_witness_source.cfg (Mac, 32 workers, "last source index 1332398 out of bounds for byte[8192]"). It blocks gates intermittently: export_trace.rb sees no
+    state and the trace row fails.
+
+    Cause, from the v1.7.4 source (read at rev 5a47802; copies and SHA-256 in
+    /Volumes/Optaine/smlmicro-sources/tlaplus-v1.7.4/): LiveWorker.printTrace (LiveWorker.java
+    lines 831-891) builds the prefix with dg.getPath on an executor thread while the liveness
+    thread builds the cycle with dfsPostFix/bfsPostFix; both read graph nodes through
+    AbstractDiskGraph.getNodeFromDisk (AbstractDiskGraph.java lines 233-250), which seeks and
+    reads one shared BufferedRandomAccessFile with no lock, so interleaved reads decode garbage
+    lengths. This is upstream issue #597, fixed by commit ba14c21a6c (2021-03-26, getNodeFromDisk
+    and getNode made synchronized) on master; the 1.7.x maintenance branch never took it, and
+    release v1.8.0 (2026-12-16; tla2tools.jar SHA-256
+    b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7) carries it. The race is
+    between two threads TLC starts itself, so -workers does not matter; whether it strikes
+    depends on thread timing, hence on host load.
+
+    run.sh reports such a run as TOOL (a tool fault, not a verdict) and fails the run; before
+    that, a plain LIVENESS row whose log ended in this crash counted as PASS and was cached.
+    The fix is the tool: pin v1.8.0 (tracker tla_tools_jar_unpinned, an owner decision). Under
+    v1.8.0 TLC names the violated temporal property (its logs in the runs below read "Temporal
+    property LiveAppProgress was violated."), so moving the pin also means: run.sh's LIVENESS match
+    (1.7.4's "Temporal properties were violated") changes, the rule that a config list its expected
+    property as its only PROPERTY can be replaced by matching the name, and the tool-fault marker
+    ("TLC threw an unexpected exception", 1.7.4 wording) is checked against the new release.
     """).
-  idea(name: :tlc_release_fixes_liveness_trace, claim: "A newer pinned TLA+ tools release prints this counterexample reliably; 20 runs of the row on p620 with each release settle it", verdict: :untested, evidence: "").
+  idea(name: :tlc_release_fixes_liveness_trace, claim: "A newer pinned TLA+ tools release prints this counterexample reliably; 20 runs of the row on p620 with each release settle it", verdict: :confirmed, evidence: "Settled by source rather than by runs: v1.8.0 contains ba14c21a6c, which synchronizes the racing reads. Runs on the Mac (2026-12-17, OpenJDK 26.0.1, two TLC at a time, row Sched_broken_slot_passed_over_16.cfg): v1.8.0 one worker 12 runs, 0 crashes, 12 counterexamples printed and exported, 5.3 s each (v1.7.4: 16.4 s). The runs cannot discriminate alone: v1.7.4 also crashed 0 of 24 times on the idle host.").
+  idea(name: :tlc_workers_race_liveness_trace, claim: "Several TLC workers race while rebuilding the liveness path; one worker avoids the crash; counting crashes with -workers 1 and auto settles it", verdict: :refuted, evidence: "All four observed crashes ran with one worker (each log's banner says 1 worker). Mac, v1.7.4, 2026-12-17: -workers 1 12 runs 0 crashes; -workers auto 12 runs 0 crashes. The full suite (55 rows, two checks at a time, beside another agent's compiler tests) then hit it once with 32 workers on Sched_witness_source.cfg (arraycopy: last source index 1332398 out of bounds for byte[8192], the read buffer of the same file), which a direct rerun passed. The racing threads are the prefix and cycle builders TLC starts itself in LiveWorker.printTrace, whatever -workers says.").
+  idea(name: :tlc_crash_scales_with_counterexample, claim: "The crash depends on the row's state space and cycle length (_16 against its smaller sibling); runs of both settle it", verdict: :inconclusive, evidence: "Crashes seen only on rows of 9,028 to 24,651 distinct states whose counterexample has a long cycle, never on Sched_broken_slot_passed_over.cfg; more disk reads widen the race window, but no run here reproduced the crash, so no rate per row exists. Not needed: the cause is in the tool.").
 }

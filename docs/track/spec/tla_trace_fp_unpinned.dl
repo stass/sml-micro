@@ -1,0 +1,16 @@
+item(id: :tla_trace_fp_unpinned, title: "An exported TLA+ trace changes from run to run: TLC draws a random fingerprint polynomial", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    run.sh runs a trace row (kind scenario, fault, loop, owes) with one TLC worker so that its
+    counterexample is the same every run, but TLC also picks a random fingerprint polynomial
+    (the "fp N" in its banner) on every run, and that reorders the liveness search: 12 runs of
+    Sched_broken_slot_passed_over_16.cfg with one worker (TLA+ 1.7.4, Mac, 2026-12-17) exported
+    12 different loop traces (84 to 85 states, differing in pending units and actions). So the
+    engine's replay test sees a different input on every gate, against CLAUDE.md's determinism
+    rule (fixed seeds). Passing -fp N for trace rows pins it: 4 runs with -fp 7 exported one
+    identical trace. Fix: add -fp to the trace rows' TLC flags in run.sh, correct the claim in
+    spec/tla/README.md ("Exported traces"), and run the engine's trace replay tests on the
+    pinned traces in the same commit.
+    """).
+  idea(name: :tla_trace_fp_pin, claim: "Pinning -fp makes a one-worker trace row export the same trace every run; 4 runs with a fixed -fp settle it", verdict: :confirmed, evidence: "Mac, TLA+ 1.7.4, Sched_broken_slot_passed_over_16.cfg, -workers 1: random fp 12 runs 12 distinct traces; -fp 7 4 runs 1 distinct trace. With -workers auto 12 runs gave 11 distinct traces.").
+}
