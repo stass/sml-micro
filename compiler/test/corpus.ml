@@ -114,6 +114,21 @@ val q : int Queue.t = Q.empty
 val n = let open Q in Inner.depth end
 |}
 
+let errors =
+  {|(* `val*` among the declarations of a `let`, and `val*?`, which is
+   `val` before the identifier `*?`. *)
+fun pair (a, b) =
+  let
+    val* x = a
+    val y = x + 1
+    val* (z, _) = Result.fromOption 0 b
+  in
+    Ok (y, z)
+  end
+val r = let val* v = pair (Ok 1, SOME (2, 3)) in Ok v end
+val s = let val*? = Err 1 in Ok 0 end
+|}
+
 let programs =
   [ counter; lists; datatypes; expressions; declarations; annotations;
-    structures ]
+    structures; errors ]

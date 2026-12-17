@@ -5,7 +5,9 @@
     "Differences from Standard ML '97"); its diagnostic names what to
     write instead. *)
 type refused =
-  | Exceptions  (** [exception], [raise], [handle] *)
+  | Exception_declaration  (** [exception] *)
+  | Raise  (** [raise] *)
+  | Handle  (** [handle] *)
   | Abstype  (** [abstype] *)
   | Fixity_declarations  (** [infix], [infixr], [nonfix] *)
   | Functors  (** [functor], [sharing] *)

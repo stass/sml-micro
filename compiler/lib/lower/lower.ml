@@ -138,7 +138,7 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | If { condition; consequent; alternative } ->
       each [ condition; consequent; alternative ]
   | While { condition; body } -> each [ condition; body ]
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       each [ subject ];
       List.iter (tally_rule tally) rules
   | Fn rules -> List.iter (tally_rule tally) rules
@@ -753,7 +753,7 @@ let rec lower_exp ?(name = "t") cx builder (exp : Typed_tree.exp) :
                  ~on_false:(fun builder -> lower_exp cx builder alternative);
            })
   | While { condition; body } -> lower_while cx builder exp ~condition ~body
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       let subjects = lower_exp cx builder subject in
       let rule (rule : Typed_tree.rule) : Core_ir.rule =
         let patterns, env = lower_pat cx cx.env rule.pat in

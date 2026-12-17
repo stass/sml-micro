@@ -120,12 +120,16 @@ M0 in progress (repo + skeletons). Today:
   qualified name ending in an infix identifier among them; signature
   words + `:>` unsupported (M6.4);
   `*_types.mli` hold answer types; `@` + word = annotation only if the
-  word names one, else the rule gives the word back and answers append),
+  word names one, else the rule gives the word back and answers append;
+  `val*` one token only w/o a symbolic char after `*`, else `val` + the
+  rest given back (`val*?` = `val *?`); `exception`/`raise`/`handle`
+  refused one each, text naming the replacement),
   `Parser` (`parser.mly`, Menhir
   `--table --strict`: a new unresolved conflict fails the build; header
   lists each precedence resolution; reads design 4's refused core forms
   (rebound infix, infix-form clause, constructor `op`, `val ... and rec`,
-  top-level expression) only to refuse them: action raises
+  top-level expression; `val*` outside a `let`, w/ `and`, w/ `rec`) only
+  to refuse them: action raises
   `Grammar_refusal.Refused`, `Parse.drive` turns it into the error; new
   refusal = constructor there + text in `Parse.refused_form_text` + case
   in `error_cases`), `Nesting` (depth bound), `Parse`
@@ -196,7 +200,15 @@ M0 in progress (repo + skeletons). Today:
   `Typed_tree.position` in its type's label order (`Types.field_positions`
   map once per record node, never a scan per field), `Record` fields in
   source order = evaluation order; Decide binds children in source
-  order so the first refusal is the first in source); a new decision =
+  order so the first refusal is the first in source; `Case.written` says
+  whether the source wrote a `case` or a `val*` (only Match_check reads
+  it, for its wording); `val*` = `Ast.Val_star {pattern; definition;
+  rest}`, `rest` = what follows it in its `let` (parser's `let_scope`),
+  typed as written by `Infer.infer_val_star` (diagnostics name `val*`:
+  `Result.fromOption` for an option, `Result.mapErr` for another error
+  type) into `case e of Ok p => rest | Err x => Err x`, `Constructor.ok`
+  / `err`, never the names in scope; no later stage has a `val*` case);
+  a new decision =
   a parameter + a case in `Decide`, never a consumer re-deriving it
   from `ty`; `@ ^ o
   before :=` = `Var` of the Basis's own binder; `Select` = `#lab e` (an unapplied `#lab` = `Fn` of

@@ -92,6 +92,12 @@ let refused_cases =
     ("fun f r = case r of Ok x => x", "test.sml:1:11: " ^ missing "Err _");
     ( "fun f r = case r of Ok (SOME x) => x | Err _ => 0",
       "test.sml:1:11: " ^ missing "Ok NONE" );
+    (* The pattern of a `val*` covers every value its `Ok` holds; the
+       diagnostic names the `val*`, not the `case` it means. *)
+    ( "fun f r = let val* SOME x = r in Ok x end",
+      "test.sml:1:20: this val* pattern does not match every value its \
+       `Ok` can hold: it does not match Ok NONE; match the result with \
+       case instead" );
     ( option ^ "fun f x = case x of NONE => 0 | SOME true => 1",
       "test.sml:2:11: " ^ missing "SOME false" );
     ("fun f l = case l of [] => 0", "test.sml:1:11: " ^ missing "_ :: _");

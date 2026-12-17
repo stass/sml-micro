@@ -13,7 +13,20 @@ let printed text = Pretty.program (parse_exn text)
 
 (* Each source and the text Pretty writes for its tree. *)
 let structure_cases =
-  [ ("val x = 1 + 2 * 3", "val x = 1 + (2 * 3)\n");
+  [ ( "val x = let val* a = f 1 in Ok a end",
+      "val x = let val* a = f 1 in Ok a end\n" );
+    (* A `val*` scopes over the declarations after it and the body. *)
+    ( "val x = let val y = 1 val* a = f y val b = a val* c = g b in Ok c end",
+      "val x = let val y = 1 in let val* a = f y in let val b = a in let \
+       val* c = g b in Ok c end end end end\n" );
+    ("val x = let val* a = f 1; in a; b end",
+     "val x = let val* a = f 1 in a; b end\n");
+    (* `val*` is one token only with no symbolic character after the `*`. *)
+    ( "val x = let val*? = Err 1 in Ok 0 end",
+      "val x = let val *? = Err 1 in Ok 0 end\n" );
+    ( "val x = let val* (a, b)= f in a end",
+      "val x = let val* (a, b) = f in a end\n" );
+    ("val x = 1 + 2 * 3", "val x = 1 + (2 * 3)\n");
     ("val x = 1 - 2 - 3", "val x = (1 - 2) - 3\n");
     ("val x = a :: b :: c @ d", "val x = a :: (b :: (c @ d))\n");
     ("val x = a = b andalso c", "val x = a = b andalso c\n");
@@ -209,16 +222,38 @@ let multibyte =
 
 let qualified = "SMLMicro 0.1 has no qualified operator names: "
 
+let val_star_outside_let =
+  "`val*` stands only among the declarations of a `let`, which passes its \
+   `Err` on; not at the top level, in a structure or in a `local`: match \
+   the `result` with `case`"
+
 let error_cases =
-  [ ( "val x = raise Fail",
-      "test.sml:1:9: SMLMicro has no exceptions: return an `option` or \
-       a `result` for an expected failure; any other failure is a fault" );
-    ("exception E", "test.sml:1:1: SMLMicro has no exceptions: return an \
-                     `option` or a `result` for an expected failure; any \
-                     other failure is a fault");
+  [ ( "val x = raise Fail \"x\"",
+      "test.sml:1:9: SMLMicro has no exceptions, so no `raise`: return \
+       `Err` or `NONE` for an expected failure, and apply \
+       `General.unreachable ()` in a branch that cannot happen" );
+    ( "exception E",
+      "test.sml:1:1: SMLMicro has no exceptions, so no `exception` \
+       declaration: declare a datatype that lists the errors, and return \
+       them in a `result`" );
     ( "val x = f y handle _ => 0",
-      "test.sml:1:13: SMLMicro has no exceptions: return an `option` or \
-       a `result` for an expected failure; any other failure is a fault" );
+      "test.sml:1:13: SMLMicro has no exceptions, so no `handle`: match \
+       the `result` or `option` the operation returns with `case`" );
+    ( "val* x = Ok 1",
+      "test.sml:1:1: " ^ val_star_outside_let );
+    ( "structure S = struct val* x = Ok 1 end",
+      "test.sml:1:22: " ^ val_star_outside_let );
+    ( "val y = let local val* x = Ok 1 in end in Ok 0 end",
+      "test.sml:1:19: " ^ val_star_outside_let );
+    ( "local val y = 1 in val* x = Ok y end",
+      "test.sml:1:20: " ^ val_star_outside_let );
+    ( "val y = let val* x = Ok 1 and z = Ok 2 in Ok x end",
+      "test.sml:1:27: `and` does not join a `val*` to another binding: \
+       write consecutive `val*` declarations" );
+    ( "val y = let val* rec f = fn x => Ok x in f 1 end",
+      "test.sml:1:18: `rec` does not follow `val*`: write consecutive \
+       `val*` declarations, and a recursive function with `fun` before \
+       them" );
     ( "abstype t = A with end",
       "test.sml:1:1: SMLMicro has no `abstype`: declare the type in a \
        structure with an opaque signature (`:>`)" );

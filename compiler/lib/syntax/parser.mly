@@ -17,6 +17,12 @@
    `op` or an infix identifier as a constructor in a `datatype`, `rec`
    after `and` in a `val`, and a bare expression at the top level.
 
+   `val*` (design 4, "Passing an error on") stands only among the
+   declarations of a `let` ([let_decs]); the other lists of declarations,
+   at the top level, in a structure and in a `local`, read one only to
+   refuse it ([misplaced_val_star]).  A `let` with a `val*` becomes the
+   [Ast.Val_star] that scopes over what follows it ([let_scope]).
+
    The grammar is SML's, stratified where SML stratifies (types: arrow,
    tuple, application, atom; patterns: constraint and layering, `::`,
    constructor application, atom; expressions: keyword forms, infix,
@@ -72,6 +78,45 @@ type 'name value_identifier = Identifier of 'name | Op of Infix.t
 let binder loc = function
   | Identifier name -> name
   | Op operator -> refuse loc (Grammar_refusal.Rebound_infix operator)
+
+(* A declaration of a `let`: an ordinary one, or a `val*`. *)
+type let_dec = Dec of Ast.dec | Star of Ast.val_binding Ast.node
+
+let let_dec_span = function
+  | Dec { span; _ } | Star { span; _ } -> span
+
+(* [let_scope span items body] is the `let` of the declarations [items] and
+   [body], at [span]: the declarations before the first `val*` as a [Let]
+   around that `val*`, which scopes over the declarations after it and the
+   body, built the same way.  A node made here spans from its first
+   declaration to the end of the `let`, and the outermost one the whole
+   `let`, which is a [Val_star] alone when a `val*` comes first. *)
+let rec let_scope (span : Span.t) items (body : Ast.exp) : Ast.exp =
+  let rec split before = function
+    | [] -> (List.rev before, None)
+    | Dec dec :: items -> split (dec :: before) items
+    | Star star :: items -> (List.rev before, Some (star, items))
+  in
+  match split [] items with
+  | decs, None -> { desc = Ast.Let { decs; body }; span }
+  | [], Some (star, after) ->
+      { desc = scoped_val_star span star after body; span }
+  | decs, Some (star, after) ->
+      let from_star = { star.span with stop = span.stop } in
+      let body =
+        { Ast.desc = scoped_val_star span star after body; span = from_star }
+      in
+      { desc = Ast.Let { decs; body }; span }
+
+and scoped_val_star span (star : Ast.val_binding Ast.node) after body =
+  let rest =
+    match after with
+    | [] -> body
+    | first :: _ ->
+        let_scope { (let_dec_span first) with stop = span.stop } after body
+  in
+  Ast.Val_star
+    { pattern = star.desc.pattern; definition = star.desc.definition; rest }
 %}
 
 %token <string> ALNUM SYMBOLIC TYVAR
@@ -82,7 +127,8 @@ let binder loc = function
 %token <Infix.t> INFIX7 INFIX6 INFIXR5 INFIX4 INFIX3 INFIX0
 %token STAR EQUALS CONS
 %token AND ANDALSO AS CASE DATATYPE DO ELSE END FN FUN IF IN LET LOCAL OF
-%token OP OPEN ORELSE REC STRUCT STRUCTURE THEN TYPE VAL WHILE WITHTYPE
+%token OP OPEN ORELSE REC STRUCT STRUCTURE THEN TYPE VAL VAL_STAR WHILE
+%token WITHTYPE
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
 %token COMMA COLON SEMICOLON DOTS UNDERSCORE BAR ARROW DARROW HASH
 %token EOF
@@ -121,6 +167,7 @@ top_decs:
 top_decs_after_dec:
   | (* none *) { [] }
   | d = dec ds = top_decs_after_dec { d :: ds }
+  | misplaced_val_star ds = top_decs_after_dec { ds }
   | SEMICOLON ds = top_decs { ds }
 
 top_exp:
@@ -321,8 +368,8 @@ atomic_exp:
       { node $loc (Ast.List es) }
   | LBRACE fs = separated_list(COMMA, exp_field) RBRACE
       { node $loc (Ast.Record fs) }
-  | LET decs = decs IN body = let_body END
-      { node $loc (Ast.Let { decs; body }) }
+  | LET decs = let_decs IN body = let_body END
+      { let_scope (Span.of_lexing $loc) decs body }
 
 exp_field:
   | label = label EQUALS value = exp { { Ast.label; value } }
@@ -338,6 +385,24 @@ decs:
   | (* none *) { [] }
   | d = dec ds = decs { d :: ds }
   | SEMICOLON ds = decs { ds }
+  | misplaced_val_star ds = decs { ds }
+
+let_decs:
+  | (* none *) { [] }
+  | d = dec ds = let_decs { Dec d :: ds }
+  | SEMICOLON ds = let_decs { ds }
+  | star = val_star ds = let_decs { Star star :: ds }
+
+(* `val* p = e` with one binding: `and` and `rec` are refused, since
+   consecutive `val*` declarations say the same. *)
+val_star:
+  | VAL_STAR binding = val_binding { node $loc binding }
+  | VAL_STAR val_binding AND { refuse $loc($3) Grammar_refusal.Val_star_and }
+  | VAL_STAR REC { refuse $loc($2) Grammar_refusal.Val_star_rec }
+
+(* A `val*` where design 4 does not place it, refused once it is read. *)
+misplaced_val_star:
+  | val_star { refuse $loc Grammar_refusal.Val_star_outside_let }
 
 dec:
   | VAL tyvars = tyvars bindings = val_bindings

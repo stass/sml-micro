@@ -2,8 +2,10 @@
 
    The lexical rules are SML '97's (Definition, section 2), narrowed by
    design 4: no exceptions, no fixity declarations, no equality type
-   variables, and `<<` and `>>` are tokens of their own (bit syntax).  An
-   unqualified identifier is classified once, in [classify_alnum] or
+   variables, and `<<` and `>>` are tokens of their own (bit syntax), as is
+   `val*` when no other symbolic character follows it
+   ([val_before_symbol]).  An unqualified identifier is classified once,
+   in [classify_alnum] or
    [classify_symbolic]: an infix identifier becomes the token of its
    precedence level (Infix gives the fixed set), a reserved word its
    keyword token, a word SMLMicro leaves out its refusal, the name of an
@@ -76,9 +78,9 @@ let reserved_words =
     ("val", Keyword Parser.VAL);
     ("while", Keyword Parser.WHILE);
     ("withtype", Keyword Parser.WITHTYPE);
-    ("exception", Refused_word Lexer_types.Exceptions);
-    ("raise", Refused_word Lexer_types.Exceptions);
-    ("handle", Refused_word Lexer_types.Exceptions);
+    ("exception", Refused_word Lexer_types.Exception_declaration);
+    ("raise", Refused_word Lexer_types.Raise);
+    ("handle", Refused_word Lexer_types.Handle);
     ("abstype", Refused_word Lexer_types.Abstype);
     ("with", Refused_word Lexer_types.Abstype);
     ("infix", Refused_word Lexer_types.Fixity_declarations);
@@ -244,16 +246,27 @@ let qualified ~identifier path name =
   | Some operator -> fail (Qualified_operator operator)
   | None -> emit (identifier (long_name path name))
 
+(* [give_back lexbuf ~kept token] ends the lexeme a rule matched after
+   its first [kept] bytes, which [token] is, so the next token starts at
+   the rest.  The lexeme keeps at least one byte, which makes progress. *)
+let give_back (lexbuf : Lexing.lexbuf) ~kept token : outcome =
+  let start = lexbuf.lex_start_p in
+  lexbuf.lex_curr_pos <- lexbuf.lex_start_pos + kept;
+  lexbuf.lex_curr_p <- { start with pos_cnum = start.pos_cnum + kept };
+  Token token
+
 (* `@` directly before a word is an annotation only when the word names
    one (design 4, "Effect annotations"); before any other word it is list
    append, so `xs @ys` appends.  The rule that read `@` and the word then
-   gives the word back: the lexeme ends after the `@`, which still makes
-   progress, and the next token starts at the word. *)
-let append_before_word (lexbuf : Lexing.lexbuf) : outcome =
-  let start = lexbuf.lex_start_p in
-  lexbuf.lex_curr_pos <- lexbuf.lex_start_pos + 1;
-  lexbuf.lex_curr_p <- { start with pos_cnum = start.pos_cnum + 1 };
-  Token (infix_token Append)
+   gives the word back. *)
+let append_before_word lexbuf = give_back lexbuf ~kept:1 (infix_token Append)
+
+(* `val*` is one token only when no other symbolic character follows the
+   `*` (design 4, "Passing an error on"); otherwise the text keeps SML's
+   reading, `val` before a symbolic identifier, so `val*?` binds `*?`.
+   The rule that read `val*` and the next symbolic character gives back
+   all but `val`. *)
+let val_before_symbol lexbuf = give_back lexbuf ~kept:3 Parser.VAL
 
 let quoted spelling = "`" ^ spelling ^ "`"
 
@@ -299,6 +312,7 @@ let token_kind (token : Parser.token) : token_kind =
   | DOTS -> quoted "..."
   | UNDERSCORE -> quoted "_"
   | EOF -> "the end of the text"
+  | VAL_STAR -> quoted "val*"
   | AND | ANDALSO | AS | CASE | DATATYPE | DO | ELSE | END | FN | FUN | IF
   | IN | LET | LOCAL | OF | OP | OPEN | ORELSE | REC | STRUCT | STRUCTURE
   | THEN | TYPE | VAL | WHILE
@@ -353,6 +367,8 @@ rule token = parse
   | "0w" (digit+ as digits) { word_literal "0u" digits }
   | "0wx" (hex+ as digits) { word_literal "0x" digits }
   | real as text { emit (LITERAL (Ast.Real text)) }
+  | "val*" { emit VAL_STAR }
+  | "val*" symbolic_char { val_before_symbol lexbuf }
   | alnum as name { classify_alnum name }
   | ((alnum '.')+ as path) (alnum as name)
       { qualified ~identifier:(fun n -> Parser.LONG_ALNUM n) path name }

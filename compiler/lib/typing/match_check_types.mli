@@ -6,6 +6,10 @@ type construct =
   | Rules  (** the rules of a [case] or [fn] *)
   | Clauses  (** the clauses of one function of a [fun] or [val rec] *)
   | Val_pattern  (** the pattern of a [val] binding *)
+  | Val_star_pattern
+      (** the rules of the [case] a [val*] means
+          (Typed_tree.Val_star_declaration): its [Err] rule matches every
+          [Err], so only its pattern can leave a value unmatched *)
 
 (** The bounds on the check: how deep its search goes, and the steps of
     all the checks of one program together. *)

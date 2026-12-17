@@ -13,8 +13,9 @@ item(id: :unreachable_fault, title: "Add the `Unreachable` fault and `General.un
     `Unreachable` (beside `Primitive.boundsFault`), typed `unit -> 'a`, which build-time
     evaluation admits and stops the build with; `General.unreachable` bound to it in
     basis/general.sml; lowering through FAULT at the use, so the report's PC maps to the use's
-    line; the `raise` refusal's diagnostic (compiler/lib/syntax/parse.ml, refused_text) names
-    `General.unreachable` for an impossible branch. Tests are design 4's list for the
-    deliberate fault, each with its seeded failure.
+    line. The `raise` refusal's diagnostic (compiler/lib/syntax/parse.ml, refused_text) names
+    `General.unreachable` for an impossible branch, which this item binds; test_syntax checks
+    that text for `raise Fail "x"`. Tests are design 4's list for the deliberate fault, each
+    with its seeded failure.
     """).
 }

@@ -132,8 +132,20 @@ and ('operation, 'literal, 'label) exp_desc_of =
   | Case of {
       subject : ('operation, 'literal, 'label) exp_of;
       rules : ('operation, 'literal, 'label) rule_of list;
+      written : written_case;
     }
   | Fn of ('operation, 'literal, 'label) rule_of list
+
+(** What the source wrote for a [Case]: Match_check names it in its
+    diagnostics, and no other stage reads it. *)
+and written_case =
+  | Case_expression  (** a [case] *)
+  | Val_star_declaration
+      (** [val* p = e] in a [let] (design 4, "Passing an error on"), which
+          typing gives as the [case] it means: [e] the subject, then the
+          rules [Ok p => rest] and [Err x => Err x], where [rest] is what
+          the [val*] scopes over, [x] a binder no source names, and [Ok]
+          and [Err] the constructors of the initial [result] *)
 
 and ('operation, 'literal, 'label) rule_of = {
   pat : ('literal, 'label) pat_of;

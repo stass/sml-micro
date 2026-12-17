@@ -1,0 +1,19 @@
+item(id: :val_star_followups, title: "Review findings on `val*` left open: wording, parser recursion, nesting, written_case shape", severity: :low) {
+  body(text: """
+    Pre-commit review of `val*` (findings rated low there). (1) Infer.unify_or replaces only a
+    Mismatch: Not_admitted, No_common_type and Cyclic on a `val*` keep the generic text, so
+    `let val* x = a + b in Ok x end` with an unknown `a` reads "`+` does not apply to ('a, 'b)
+    result" and never names `val*`; fixed_by notes are dropped on the `val*` paths. Fix: map
+    every refusal of the two unifications to the `val*` problems. (2) The parser's let_scope
+    and scoped_val_star recurse once per `val*` of a `let`, inside a semantic action, before
+    Nesting's bound, while parse.ml's header says the parser keeps no native-stack recursion;
+    bounded by the 1 MiB source (120,000 `val*` refused cleanly). Fix: build the nest from the
+    reversed items without recursion. (3) Each `val*` of a flat chain adds a nesting level, so
+    1,000 consecutive `val*` are refused as "nested more than 1000 deep"; the bound is honest
+    (the typed tree nests) but the wording surprises: name the chain, or state it in design 4.
+    (4) Typed_tree.Val_star_declaration finds the `Ok` rule by position, with an internal
+    error for none; carry the pattern's span in the constructor instead. (5) `val* 'a x = e`
+    gets a generic syntax error; a refusal saying `val*` binders are monomorphic would fit
+    "Familiar only where true".
+    """).
+}

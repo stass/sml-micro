@@ -14,6 +14,9 @@ type role =
   | Match_bodies
   | List_elements
   | Val_pattern
+  | Val_star_definition
+  | Val_star_pattern
+  | Val_star_rest
   | Clause_parameter
   | Clause_result
   | Constructor_argument
@@ -78,6 +81,9 @@ type problem =
   | Initial_constructor_rebound
   | Duplicate_label
   | Record_unknown of Types.selector
+  | Val_star_not_result of Types.t
+  | Val_star_error_types of { passed : Types.t; found : Types.t }
+  | Val_star_rest_not_result of Types.t
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
@@ -94,6 +100,10 @@ let role_text = function
   | Match_bodies -> "the bodies of a match"
   | List_elements -> "the elements of a list"
   | Val_pattern -> "a `val` pattern and its definition"
+  | Val_star_definition -> "the definition of a `val*`, which is a `result`"
+  | Val_star_pattern -> "a `val*` pattern and the value its `Ok` holds"
+  | Val_star_rest ->
+      "the declarations and body after a `val*`, which give a `result`"
   | Clause_parameter -> "a parameter of a function's clauses"
   | Clause_result -> "the results of a function's clauses"
   | Constructor_argument -> "the argument of a constructor pattern"
@@ -292,6 +302,23 @@ let refused_by_float_literal (first : Types.use) (second : Types.use) =
       (Overloaded _ | Integer_literal | Word_literal | Float_literal) ) ->
       None
 
+(* The definition of a `val*` is a `result`.  An `option` is brought into
+   the chain by naming the error its absence means, and any other value is
+   matched by hand (design 4, "Passing an error on"). *)
+let val_star_not_result_text found =
+  let replacement =
+    match Types.view found with
+    | Constructed { tycon; args = _ }
+      when Types.same_tycon tycon (Builtin Option) ->
+        "write `Result.fromOption err e`, which turns `NONE` into `Err err`"
+    | Constructed _ | Variable _ | Function _ | Tuple _ | Record _ ->
+        "match it with `case`"
+  in
+  Printf.sprintf
+    "`val*` takes a `result`, and this is %s: %s"
+    (one_type found)
+    replacement
+
 let arguments count =
   Printf.sprintf "%d argument%s" count (if count = 1 then "" else "s")
 
@@ -437,6 +464,20 @@ let problem_text ~here = function
         "the record type of %s is not fixed by its declaration; an \
          annotation is needed"
         (selector_text ~here_text:"this" selector)
+  | Val_star_not_result found -> val_star_not_result_text found
+  | Val_star_error_types { passed; found } ->
+      let passed, found = two_types passed found in
+      Printf.sprintf
+        "the `val*` before this passes on errors of type %s, and this \
+         result's errors are of type %s: the error type is one through a \
+         `let`, so convert the error where it arises with `Result.mapErr`"
+        passed
+        found
+  | Val_star_rest_not_result found ->
+      Printf.sprintf
+        "the declarations and body after a `val*` give its `let`'s value, \
+         which is a `result`, and this is %s: wrap the value in `Ok`"
+        (one_type found)
   | Unsupported what ->
       Printf.sprintf "typing does not support %s" (unsupported_text what)
 

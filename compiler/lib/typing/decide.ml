@@ -133,9 +133,9 @@ let rec exp (node : pending_exp) : Typed_tree.exp =
     | While { condition; body } ->
         let condition = exp condition in
         While { condition; body = exp body }
-    | Case { subject; rules } ->
+    | Case { subject; rules; written } ->
         let subject = exp subject in
-        Case { subject; rules = List.map rule rules }
+        Case { subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
   in
   { node with desc }

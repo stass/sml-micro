@@ -1,0 +1,14 @@
+item(id: :program_gen_val_star, title: "No compiled run checks `val*` against the evaluator", severity: :medium) {
+  body(text: """
+    Design 4 "Passing an error on" asks that every accepted `val*` test give the same result in
+    the evaluator and in the compiled program. The evaluator's tests (test_eval `val*` group)
+    cover the walkthrough chain, the short-circuited `Err`, constructors the program rebinds,
+    `Result.fromOption`, `val*?` and the million-iteration loop; the differential suite runs only
+    Program_gen's programs, which write no `val*`. Typing gives lowering the same `case` a
+    program writes by hand, which the differential already meets, so a difference would come
+    from a typed-tree shape no hand-written `case` has (the binder of `Err x`, `Err` applied as
+    a constructor value). Fix: the generator draws `let` expressions with `val*` declarations,
+    on both paths and with an `Ok` type that changes through the chain, so the differential
+    compares them at random.
+    """).
+}

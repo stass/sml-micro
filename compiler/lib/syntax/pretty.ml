@@ -147,7 +147,7 @@ let datatype_binding (binding : Ast.datatype_binding Ast.node) =
 let exp_level (e : Ast.exp) =
   match e.desc with
   | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
-  | List _ | Record _ | Let _ ->
+  | List _ | Record _ | Let _ | Val_star _ ->
       Atomic
   | Apply _ -> Applied
   | Infix _ -> Infixed
@@ -176,7 +176,9 @@ and exp (e : Ast.exp) =
   | List es -> "[" ^ comma_list (List.map (exp_at Any) es) ^ "]"
   | Record fields ->
       record fields (fun label value -> label ^ " = " ^ exp_at Any value)
-  | Let { decs; body } -> let_exp decs body
+  | Let { decs; body } -> let_exp (List.map dec decs) body
+  | Val_star { pattern; definition; rest } ->
+      let_exp [ "val* " ^ val_binding { pattern; definition } ] rest
   | Apply { func; arg } -> exp_at Applied func ^ " " ^ exp_at Atomic arg
   | Infix { operator; left; right } ->
       exp_at Applied left
@@ -205,17 +207,17 @@ and exp (e : Ast.exp) =
 
 and sequence es = String.concat "; " (List.map (exp_at Any) es)
 
+(* A [let] of the declarations [decs], as text, and [body]. *)
 and let_exp decs body =
   let body_text =
     match body.desc with
     | Sequence es -> sequence es
     | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | List _
-    | Record _ | Let _ | Apply _ | Infix _ | Constraint _ | Andalso _
-    | Orelse _ | If _
-    | While _ | Case _ | Fn _ ->
+    | Record _ | Let _ | Val_star _ | Apply _ | Infix _ | Constraint _
+    | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _ ->
         exp_at Any body
   in
-  String.concat " " ([ "let" ] @ List.map dec decs @ [ "in"; body_text; "end" ])
+  String.concat " " ([ "let" ] @ decs @ [ "in"; body_text; "end" ])
 
 and rule (r : Ast.rule) ~body_limit =
   pat_at Any r.pat ^ " => " ^ exp_at body_limit r.body

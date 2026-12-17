@@ -1,4 +1,4 @@
-(* Grammar_refusal: the core forms the grammar reads only to refuse them,
+(* Grammar_refusal: the forms the grammar reads only to refuse them,
    and the exception that carries a refusal from a semantic action of
    Parser to Parse, which owns the error path.
 
@@ -10,5 +10,8 @@ type t =
   | Constructor_op
   | Val_and_rec
   | Top_level_expression
+  | Val_star_outside_let
+  | Val_star_and
+  | Val_star_rec
 
 exception Refused of Span.t * t

@@ -1,6 +1,8 @@
-(** The core forms of Standard ML that the grammar reads only to refuse
-    them (design 4, "Fixed operators and the core forms left out").  Each
-    refusal's diagnostic (Parse.describe) names what to write instead. *)
+(** The forms the grammar reads only to refuse them: core forms of
+    Standard ML that SMLMicro leaves out (design 4, "Fixed operators and
+    the core forms left out"), and [val*] where design 4 does not place it
+    ("Passing an error on").  Each refusal's diagnostic (Parse.describe)
+    names what to write instead. *)
 
 type t =
   | Rebound_infix of Infix.t
@@ -13,6 +15,11 @@ type t =
   | Val_and_rec  (** [rec] after [and] in a [val] *)
   | Top_level_expression
       (** an expression where a top-level declaration may start *)
+  | Val_star_outside_let
+      (** [val*] at the top level, in a structure or in either part of a
+          [local]: it stands only among the declarations of a [let] *)
+  | Val_star_and  (** [and] after the binding of a [val*] *)
+  | Val_star_rec  (** [rec] after [val*] *)
 
 (** Raised by a semantic action of the grammar at the span of the form;
     Parse turns it into its error. *)

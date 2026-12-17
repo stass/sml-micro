@@ -213,6 +213,12 @@ let rec exp_gen depth : Ast.exp Gen.t =
             (fun decs body -> node (Ast.Let { decs; body }))
             (list_gen ~least:0 ~most:2 (dec_gen (depth - 1)))
             inner;
+          Gen.map3
+            (fun pattern definition rest ->
+              node (Ast.Val_star { pattern; definition; rest }))
+            (pat_gen 2)
+            inner
+            inner;
           pair (fun func arg -> node (Ast.Apply { func; arg }));
           Gen.map3
             (fun operator left right ->

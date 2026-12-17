@@ -23,6 +23,9 @@ val unit : Types.t
 
 val list : Types.t -> Types.t
 
+(** [result ok err] is [(ok, err) result]. *)
+val result : Types.t -> Types.t -> Types.t
+
 (** Binds the constructors and the type names above, and the overloaded
     primitives [~] and [abs] (Overload.named), which a binding may shadow
     as any name.  [::] is bound to no name: the operator always means it

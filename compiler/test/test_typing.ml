@@ -54,7 +54,11 @@ let foldl_type = "('a * 'b -> 'b) -> 'b -> 'a list -> 'b"
 
 (* Each source and the types of its top-level binders. *)
 let type_cases =
-  [ ("val x = 1", [ "int" ]);
+  [ (* The `Ok` type may change through a `val*`; the error type stays. *)
+    ( "val r = let val* a = (Ok 1 : (int, bool) result) val* b = Ok (a, a) \
+       in Ok [b] end",
+      [ "((int * int) list, bool) result" ] );
+    ("val x = 1", [ "int" ]);
     ("val x = ~2147483648", [ "int" ]);
     ("val p = (1, #\"c\", \"s\")", [ "int * char * string" ]);
     ("val u = ()", [ "unit" ]);
@@ -294,8 +298,51 @@ let out_of_range ty range =
   Printf.sprintf "this literal is outside the range of %s, %s" ty range
 
 (* Each source and the exact diagnostic of its first type error. *)
+(* Two functions whose results differ in their error types. *)
+let int_and_bool_errors =
+  "fun first b = if b then Ok 1 else Err 0 \
+   fun second a = if a > 0 then Ok a else Err false "
+
 let error_cases =
-  [ ( "fun f x = x x",
+  [ (* `val*` is checked as written (design 4, "Passing an error on"). *)
+    ( "val r = let val* a = SOME 1 in Ok a end",
+      "test.sml:1:22: `val*` takes a `result`, and this is int option: \
+       write `Result.fromOption err e`, which turns `NONE` into `Err err`" );
+    ( "val r = let val* a = 1 in Ok a end",
+      "test.sml:1:22: `val*` takes a `result`, and this is int: match it \
+       with `case`" );
+    ( int_and_bool_errors
+      ^ "val r = let val* a = first true val* c = second a in Ok (a, c) end",
+      "test.sml:1:122: the `val*` before this passes on errors of type \
+       int, and this result's errors are of type bool: the error type is \
+       one through a `let`, so convert the error where it arises with \
+       `Result.mapErr`" );
+    (* A declaration between two `val*` is not where the error types
+       differ: the second `val*` is. *)
+    ( int_and_bool_errors
+      ^ "val r = let val* a = first true val z = 1 val* c = second a in Ok \
+         (a, c, z) end",
+      "test.sml:1:132: the `val*` before this passes on errors of type \
+       int, and this result's errors are of type bool: the error type is \
+       one through a `let`, so convert the error where it arises with \
+       `Result.mapErr`" );
+    ( "val r = let val* a = (Ok 1 : (int, int) result) in Err true end",
+      "test.sml:1:52: the `val*` before this passes on errors of type \
+       int, and this result's errors are of type bool: the error type is \
+       one through a `let`, so convert the error where it arises with \
+       `Result.mapErr`" );
+    ( "val r = let val* a = Ok 1 in a end",
+      "test.sml:1:30: the declarations and body after a `val*` give its \
+       `let`'s value, which is a `result`, and this is int: wrap the value \
+       in `Ok`" );
+    ( "val r = let val* (a, b) = Ok 1 in Ok a end",
+      "test.sml:1:18: type mismatch in a `val*` pattern and the value its \
+       `Ok` holds: expected int, found 'a * 'b" );
+    (* Its variables are monomorphic, as a `case` rule's are. *)
+    ( "val r = let val* id = Ok (fn x => x) in Ok (id 1, id true) end",
+      "test.sml:1:54: type mismatch in the argument of an application: \
+       expected int, found bool" );
+    ( "fun f x = x x",
       "test.sml:1:13: cyclic type in the argument of an application: 'a \
        would have to equal 'a -> 'b, which contains it" );
     ( "val v = let val f = (fn x => x) (fn y => y) in (f 1, f true) end",
@@ -890,7 +937,7 @@ and exp_part_types : Typed_tree.exp_desc -> Types.t list = function
       exp_types left @ exp_types right
   | If { condition; consequent; alternative } ->
       List.concat_map exp_types [ condition; consequent; alternative ]
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       exp_types subject @ List.concat_map rule_types rules
   | Fn rules -> List.concat_map rule_types rules
 

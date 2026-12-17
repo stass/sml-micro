@@ -181,16 +181,23 @@ let within span = function
   | Types.Within value -> value
   | Types.Beyond bound -> fail span (Beyond_bound bound)
 
-let unify cx span role ~expected ~found =
+(* [unify_or cx span role ~expected ~found ~mismatch] unifies the two
+   types, and refuses a mismatch with the problem [mismatch fixed_by]
+   gives: a construct whose diagnostic says more than which types differ
+   passes its own. *)
+let unify_or cx span role ~expected ~found ~mismatch =
   match within span (Types.unify cx.types ~expected ~found) with
   | Types.Unified -> ()
-  | Mismatch { fixed_by } ->
-      fail span (Mismatch { role; expected; found; fixed_by })
+  | Mismatch { fixed_by } -> fail span (mismatch fixed_by)
   | Cyclic -> fail span (Cyclic { role; expected; found })
   | Not_admitted { use; ty; equality } ->
       fail span (Not_admitted { use; ty; equality })
   | No_common_type { first; second } ->
       fail span (No_common_type { first; second })
+
+let unify cx span role ~expected ~found =
+  unify_or cx span role ~expected ~found ~mismatch:(fun fixed_by ->
+      Type_error.Mismatch { role; expected; found; fixed_by })
 
 let instantiate cx span scheme = within span (Types.instantiate cx.types scheme)
 
@@ -761,8 +768,8 @@ let val_rec_function ({ pattern; definition } : Ast.val_binding) =
     match definition.desc with
     | Fn rules -> rules
     | Literal _ | Name _ | Operator _ | Selector _ | Tuple _ | Sequence _
-    | List _ | Record _ | Let _ | Apply _ | Infix _ | Constraint _
-    | Andalso _ | Orelse _ | If _ | While _ | Case _ ->
+    | List _ | Record _ | Let _ | Val_star _ | Apply _ | Infix _
+    | Constraint _ | Andalso _ | Orelse _ | If _ | While _ | Case _ ->
         fail definition.span Val_rec_not_fn
   in
   let source_clause ({ pat; body } : Ast.rule) =
@@ -852,6 +859,8 @@ let rec infer_exp cx env (exp : Ast.exp) : pending_exp =
       exp_node (Sequence exps) (last_type span exps) span
   | List exps -> infer_list cx env span exps
   | Let { decs; body } -> infer_let cx env span decs body
+  | Val_star { pattern; definition; rest } ->
+      infer_val_star cx env span pattern definition rest
   | Apply { func = { desc = Selector label; span = selector_span }; arg } ->
       infer_selection cx env span ~selector_span label arg
   | Apply { func; arg } ->
@@ -960,6 +969,98 @@ and infer_let cx env span decs body =
   let body = infer_exp cx (Env.extend env bindings) body in
   exp_node (Let { decs; body }) body.ty span
 
+(* Where the value of [exp] is written: through the body of a [let] and
+   the last expression of a sequence, so a refusal of what follows a
+   [val*] points at the next [val*] or the body, not at a declaration
+   between them. *)
+and value_span (exp : pending_exp) =
+  match exp.desc with
+  | Let { body; _ } -> value_span body
+  | Sequence parts -> (
+      match List.rev parts with
+      | last :: _ -> value_span last
+      | [] -> exp.span)
+  | Literal _ | Var _ | Con _ | Operation _ | Tuple _ | Select _ | Record _
+  | List _ | Apply _ | Andalso _ | Orelse _ | If _ | While _ | Case _ | Fn _
+    ->
+      exp.span
+
+(* [val* p = e] and what it scopes over, [rest] (design 4, "Passing an
+   error on"), checked as written, so each refusal names [val*]: [e] is a
+   [(t, err) result], [p] a pattern of [t] whose variables are monomorphic,
+   as a [case] rule's are, and [rest] a [(t', err) result], the same [err].
+   The tree is the [case] the declaration means (Typed_tree.written_case),
+   with the initial [result]'s constructors whatever the program binds
+   under their names, so no later stage meets a [val*]. *)
+and infer_val_star cx env span pattern definition rest =
+  let definition = infer_exp cx env definition in
+  let ok = fresh cx in
+  let error = fresh cx in
+  unify_or cx definition.span Val_star_definition
+    ~expected:(Initial.result ok error)
+    ~found:definition.ty
+    ~mismatch:(fun _ -> Val_star_not_result definition.ty);
+  let scope = new_scope () in
+  let pattern = infer_pat cx env scope pattern in
+  unify cx pattern.span Val_star_pattern ~expected:ok ~found:pattern.ty;
+  let rest = infer_exp cx (Env.extend env (monomorphic_bindings scope)) rest in
+  unify_or cx (value_span rest) Val_star_rest
+    ~expected:(Initial.result (fresh cx) error)
+    ~found:rest.ty
+    ~mismatch:(fun _ ->
+      match Types.view rest.ty with
+      | Constructed { tycon; args = [ _; found ] }
+        when Types.same_tycon tycon (Builtin Result) ->
+          Val_star_error_types { passed = error; found }
+      | Constructed _ | Variable _ | Function _ | Tuple _ | Record _ ->
+          Val_star_rest_not_result rest.ty);
+  let passed = Value_var.fresh cx.vars "error" span in
+  let ok_rule : pending_rule =
+    {
+      pat =
+        pat_node
+          (Pat_con { con = Constructor.ok; arg = Some pattern })
+          definition.ty
+          pattern.span;
+      body = rest;
+    }
+  in
+  let err_rule : pending_rule =
+    {
+      pat =
+        pat_node
+          (Pat_con
+             {
+               con = Constructor.err;
+               arg = Some (pat_node (Pat_bind passed) error span);
+             })
+          definition.ty
+          span;
+      body =
+        exp_node
+          (Apply
+             {
+               func =
+                 exp_node
+                   (Con Constructor.err)
+                   (Types.arrow ~domain:error ~range:rest.ty)
+                   span;
+               arg = exp_node (Var passed) error span;
+             })
+          rest.ty
+          span;
+    }
+  in
+  exp_node
+    (Case
+       {
+         subject = definition;
+         rules = [ ok_rule; err_rule ];
+         written = Val_star_declaration;
+       })
+    rest.ty
+    span
+
 (* Application: the function's type is [domain -> range], and the
    argument's type is [domain]. *)
 and infer_apply cx span (func : pending_exp) (arg : pending_exp) =
@@ -1011,7 +1112,7 @@ and infer_case cx env span subject rules =
   let subject = infer_exp cx env subject in
   let result = fresh cx in
   let rules = infer_rules cx env ~param:subject.ty ~result rules in
-  exp_node (Case { subject; rules }) result span
+  exp_node (Case { subject; rules; written = Case_expression }) result span
 
 and infer_fn cx env span rules =
   let param = fresh cx in

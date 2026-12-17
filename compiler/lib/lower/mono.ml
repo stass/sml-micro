@@ -453,7 +453,8 @@ and register_exp code registry (exp : Typed_tree.exp) =
   | While { condition; body } ->
       let in_loop code = { code with loop = Some exp.span } in
       register_exps (Option.map in_loop code) registry [ condition; body ]
-  | Case { subject; rules } -> exps registry (subject :: rule_bodies rules)
+  | Case { subject; rules; written = _ } ->
+      exps registry (subject :: rule_bodies rules)
   | Fn rules -> exps registry (rule_bodies rules)
 
 and register_exps code registry exps =
@@ -1074,7 +1075,7 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | While { condition; body } ->
       let in_loop = { cx with code = { cx.code with loop = Some exp.span } } in
       List.iter (walk_exp in_loop) [ condition; body ]
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       walk [ subject ];
       List.iter (walk_rule cx) rules);
   spread_node cx exp.span exp.ty

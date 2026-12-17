@@ -1032,7 +1032,7 @@ let rec written times (exp : Typed_tree.exp) =
       all [ left; right ]
   | If { condition; consequent; alternative } ->
       all [ condition; consequent; alternative ]
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       written subject
       + all (List.map (fun (rule : Typed_tree.rule) -> rule.body) rules)
 

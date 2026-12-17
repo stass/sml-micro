@@ -81,6 +81,10 @@ let rec exp cx depth (e : Ast.exp) =
   | Let { decs; body } ->
       List.iter (dec cx (depth + 1)) decs;
       inner body
+  | Val_star { pattern; definition; rest } ->
+      pat cx (depth + 1) pattern;
+      inner definition;
+      inner rest
   | Apply { func; arg } ->
       inner func;
       inner arg

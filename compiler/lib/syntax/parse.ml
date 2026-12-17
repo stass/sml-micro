@@ -165,9 +165,16 @@ let program ~path text =
   | exception Failed error -> Error error
 
 let refused_text : Lexer.refused -> string = function
-  | Exceptions ->
-      "SMLMicro has no exceptions: return an `option` or a `result` for an \
-       expected failure; any other failure is a fault"
+  | Raise ->
+      "SMLMicro has no exceptions, so no `raise`: return `Err` or `NONE` \
+       for an expected failure, and apply `General.unreachable ()` in a \
+       branch that cannot happen"
+  | Handle ->
+      "SMLMicro has no exceptions, so no `handle`: match the `result` or \
+       `option` the operation returns with `case`"
+  | Exception_declaration ->
+      "SMLMicro has no exceptions, so no `exception` declaration: declare \
+       a datatype that lists the errors, and return them in a `result`"
   | Abstype ->
       "SMLMicro has no `abstype`: declare the type in a structure with an \
        opaque signature (`:>`)"
@@ -202,6 +209,16 @@ let refused_form_text : Grammar_refusal.t -> string = function
        group as `fun ... and ...`"
   | Top_level_expression ->
       "SMLMicro has no bare top-level expression: write `val _ = e`"
+  | Val_star_outside_let ->
+      "`val*` stands only among the declarations of a `let`, which \
+       passes its `Err` on; not at the top level, in a structure or in a \
+       `local`: match the `result` with `case`"
+  | Val_star_and ->
+      "`and` does not join a `val*` to another binding: write consecutive \
+       `val*` declarations"
+  | Val_star_rec ->
+      "`rec` does not follow `val*`: write consecutive `val*` \
+       declarations, and a recursive function with `fun` before them"
 
 let unsupported_text : Lexer.unsupported -> string = function
   | Signatures ->

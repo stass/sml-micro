@@ -307,6 +307,52 @@ let fixed_names =
       [ "append = fn"; "l = [1, 2]" ] );
     ("val x = 1 before ()", [ "x = 1" ]) ]
 
+(* `val*` (design 4, "Passing an error on"): the `case` it means binds an
+   `Ok` and passes an `Err` on, with the initial `result`'s constructors
+   whatever the program binds under their names. *)
+let val_star =
+  [ ( "fun first b = if b > 0 then Ok b else Err b fun second a = Ok (a * \
+       2) val r = let val* a = first 3 val* c = second a val d = c + 1 in Ok \
+       (a, c, d) end",
+      [ "first = fn"; "second = fn"; "r = Ok (3, 6, 7)" ] );
+    (* An `Err` from the first ends the `let`: the second's definition,
+       which faults when evaluated, is not. *)
+    ( "fun first b = if b > 0 then Ok b else Err b val r = let val* a = \
+       first ~1 val* c = Ok (a div 0) in Ok (a, c) end",
+      [ "first = fn"; "r = Err ~1" ] );
+    ( "fun fail x = Err x fun succeed x = Ok x datatype mine = Ok | Err \
+       type r = (int, int) result val r : r = let val* a = fail 5 in \
+       succeed a end val s : r = let val* a = succeed 1 in succeed (a + 1) \
+       end",
+      [ "fail = fn"; "succeed = fn"; "r = Err 5"; "s = Ok 2" ] );
+    ( "val r = let val* x = Result.fromOption 0 (SOME 4) in Ok (x + 1) end \
+       val s = let val* x = Result.fromOption 7 (NONE : int option) in Ok x \
+       end",
+      [ "r = Ok 5"; "s = Err 7" ] );
+    (* `val*?` is `val` before the identifier `*?`, as in SML. *)
+    ( "val r : (int, int) result = let val*? = Err 1 in Ok 0 end",
+      [ "r = Ok 0" ] ) ]
+
+(* The declarations after a `val*` and the body stand in the `Ok` rule, in
+   tail position: a loop through a `val*` that calls itself last runs a
+   million iterations, ten times the evaluator's bound on open
+   evaluations.  It fails when the body is placed outside the `Ok` rule.
+   Its steps pass the step bound, which this test lifts. *)
+let val_star_loop () =
+  let text =
+    "fun loop 0 = Ok 0 | loop n = let val* m = Ok (n - 1) in loop m end val \
+     r : (int, int) result = loop 1000000"
+  in
+  let outcome = Eval.program ~step_bound:max_int (checked_exn text) in
+  Alcotest.(check (list string))
+    "values"
+    [ "loop = fn"; "r = Ok 0" ]
+    (List.map
+       (fun (binding : Eval.binding) ->
+         Value_var.name binding.var ^ " = " ^ Value_text.describe binding.value)
+       (Basis_fixture.program_bindings outcome.bindings));
+  Alcotest.(check bool) "ended" true (Option.is_none outcome.stopped)
+
 let too_deep () =
   let text =
     "fun deep 0 = 0 | deep n = 1 + deep (n - 1) val d = deep 1000000"
@@ -424,6 +470,10 @@ let () =
       ("unsupported", List.map case unsupported);
       ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);
+      ( "val*",
+        List.map case val_star
+        @ [ Alcotest.test_case "a loop in tail position" `Quick val_star_loop ]
+      );
       ( "depth",
         [ Alcotest.test_case "too deep" `Quick too_deep;
           Alcotest.test_case "wide components" `Quick wide_components ] );

@@ -559,7 +559,7 @@ let rec evaluate run depth env (exp : Typed_tree.exp) : Value.t =
   | If { condition; consequent; alternative } ->
       conditional run depth env condition consequent alternative
   | While { condition; body } -> loop run depth env condition body
-  | Case { subject; rules } ->
+  | Case { subject; rules; written = _ } ->
       let value = evaluate run (depth + 1) env subject in
       choose_rule run depth env exp.span rules value
   | Fn rules -> Function (Closure { rules; env })

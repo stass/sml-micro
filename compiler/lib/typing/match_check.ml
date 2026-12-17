@@ -627,22 +627,34 @@ let rec check_exp state (exp : Typed_tree.exp) =
   | If { condition; consequent; alternative } ->
       List.iter (check_exp state) [ condition; consequent; alternative ]
   | While { condition; body } -> List.iter (check_exp state) [ condition; body ]
-  | Case { subject; rules } ->
+  | Case { subject; rules; written } ->
       check_exp state subject;
-      check_rules state exp.span rules
-  | Fn rules -> check_rules state exp.span rules
+      check_rules state (case_construct exp.span written rules) rules
+  | Fn rules -> check_rules state (exp.span, Match_check_types.Rules) rules
 
 and check_field state (field : (_, Typed_tree.exp) Typed_tree.field) =
   check_exp state field.value
 
-(* The rules of a [case] or [fn], then the matches in their bodies. *)
-and check_rules state span rules =
+(* What a refusal of a [case]'s rules names, and where: a [case] at its
+   span; a [val*] at its pattern, the [Ok] rule's, as a [val] is refused
+   at its pattern, since its [Err] rule matches every [Err]. *)
+and case_construct span (written : Typed_tree.written_case) rules =
+  match (written, rules) with
+  | Case_expression, _ -> (span, Match_check_types.Rules)
+  | Val_star_declaration, (ok_rule : Typed_tree.rule) :: _ ->
+      (ok_rule.pat.span, Val_star_pattern)
+  | Val_star_declaration, [] ->
+      Internal_error.at span "a val* without its rules"
+
+(* The rules of a [case] or [fn], then the matches in their bodies;
+   [construct] is what a refusal names. *)
+and check_rules state (span, construct) rules =
   let cx = { state; span } in
   let row (rule : Typed_tree.rule) =
     ([ simplify cx rule.pat ], rule.pat.span)
   in
   let rows = List.map row rules in
-  check_exhaustive cx Rules (List.map fst rows);
+  check_exhaustive cx construct (List.map fst rows);
   check_redundancy cx Redundant_rule rows;
   List.iter (fun (rule : Typed_tree.rule) -> check_exp state rule.body) rules
 
@@ -716,6 +728,11 @@ let problem_text : Match_check_types.problem -> string = function
       "this val pattern does not match every value: it does not match "
       ^ example
       ^ "; match the value with case instead"
+  | Not_exhaustive { construct = Val_star_pattern; example } ->
+      "this val* pattern does not match every value its `Ok` can hold: it \
+       does not match "
+      ^ example
+      ^ "; match the result with case instead"
   | Redundant_rule ->
       "this rule is redundant: the rules before it match every value it \
        matches"

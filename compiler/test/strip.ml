@@ -62,6 +62,11 @@ let rec exp (e : Ast.exp) : Ast.exp =
      | List es -> List (List.map exp es)
      | Record fields -> Record (List.map (field exp) fields)
      | Let { decs; body } -> Let { decs = List.map dec decs; body = exp body }
+     | Val_star { pattern; definition; rest } ->
+         Val_star
+           { pattern = pat pattern;
+             definition = exp definition;
+             rest = exp rest }
      | Apply { func; arg } -> Apply { func = exp func; arg = exp arg }
      | Infix { operator; left; right } ->
          Infix { operator; left = exp left; right = exp right }

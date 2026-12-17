@@ -172,6 +172,7 @@ let expected_types =
     "Result.bind : ('a -> ('b, 'c) result) -> ('a, 'c) result -> ('b, 'c) \
      result";
     "Result.withDefault : 'a -> ('a, 'b) result -> 'a";
+    "Result.fromOption : 'a -> 'b option -> ('b, 'a) result";
     "List.null : 'a list -> bool";
     "List.count : int * 'a list -> int";
     "List.length : 'a list -> int";
@@ -348,7 +349,10 @@ let result =
       [ "pos = fn"; "a = Err ~1"; "b = Ok 2"; "c = Err 7" ] );
     ( "val a = Result.withDefault 0 (Err true) val b = Result.withDefault 0 \
        (Ok 5 : (int, bool) result)",
-      [ "a = 0"; "b = 5" ] ) ]
+      [ "a = 0"; "b = 5" ] );
+    ( "val a = Result.fromOption 0 (SOME true) val b = Result.fromOption 0 \
+       (NONE : bool option)",
+      [ "a = Ok true"; "b = Err 0" ] ) ]
 
 let list =
   [ ( "val a = List.null ([] : int list) val b = List.null [1]",

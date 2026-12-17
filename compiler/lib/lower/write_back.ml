@@ -49,8 +49,8 @@ let rec exp primitives (node : Typed_tree.exp) : Typed_tree.exp =
           }
     | While { condition; body } ->
         While { condition = exp condition; body = exp body }
-    | Case { subject; rules } ->
-        Case { subject = exp subject; rules = List.map rule rules }
+    | Case { subject; rules; written } ->
+        Case { subject = exp subject; rules = List.map rule rules; written }
     | Fn rules -> Fn (List.map rule rules)
   in
   { node with desc }

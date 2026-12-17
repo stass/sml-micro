@@ -17,6 +17,12 @@ type role =
   | Match_bodies
   | List_elements
   | Val_pattern  (** a [val] pattern and its definition *)
+  | Val_star_definition
+      (** the definition of a [val*] and [('a, 'e) result] *)
+  | Val_star_pattern
+      (** a [val*] pattern and what its definition's [Ok] holds *)
+  | Val_star_rest
+      (** what a [val*] scopes over and the [result] its [let] gives *)
   | Clause_parameter  (** a parameter of a [fun] clause *)
   | Clause_result
   | Constructor_argument  (** a constructor pattern's argument *)
@@ -130,6 +136,17 @@ type problem =
   | Record_unknown of Types.selector
       (** a field selector or record pattern with [...] whose record type
           nothing in its top-level declaration fixes *)
+  | Val_star_not_result of Types.t
+      (** the definition of a [val*] has this type, which is no [result]
+          (design 4, "Passing an error on"); the diagnostic names
+          [Result.fromOption] for an [option] and [case] otherwise *)
+  | Val_star_error_types of { passed : Types.t; found : Types.t }
+      (** what a [val*] scopes over gives a [result] whose error type
+          [found] differs from the one the [val*] passes on, [passed]: the
+          error type is one through a [let]; the diagnostic names
+          [Result.mapErr] *)
+  | Val_star_rest_not_result of Types.t
+      (** what a [val*] scopes over gives this type, which is no [result] *)
   | Unsupported of unsupported
 
 type t = { span : Span.t; problem : problem }
