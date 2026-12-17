@@ -185,6 +185,23 @@ add_custom_command(
 add_library(smlm_vectors INTERFACE ${smlm_vectors_outputs})
 target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 
+# The scheduler vectors (smlm_sched_vectors.h): the configuration of each
+# worked example of spec/sched and every state its model reaches, which
+# tools/gen/sched_vectors.rb writes into a directory it owns.  Deriving the
+# states takes about 20 seconds, so only test_sched depends on it.
+set(smlm_sched_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/sched)
+add_custom_command(
+    OUTPUT ${smlm_sched_vectors_dir}/smlm_sched_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/sched_vectors.rb
+        ${smlm_sched_vectors_dir}
+    DEPENDS ${smlm_tables_inputs}
+    COMMENT "Generating the scheduler vectors of spec/sched"
+    VERBATIM)
+add_library(smlm_sched_vectors INTERFACE
+    ${smlm_sched_vectors_dir}/smlm_sched_vectors.h)
+target_include_directories(smlm_sched_vectors INTERFACE
+    ${smlm_sched_vectors_dir})
+
 # The tests reach the runtime's own interfaces (src/*.h) as well as its
 # public header.  A test runs against the archive that ships unless it
 # names a strategy or reaches one through the test support (the fuzz
@@ -211,6 +228,37 @@ foreach(source IN LISTS unit_tests)
 		set_tests_properties(${name} PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
+endforeach()
+
+target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
+
+# The seeded faults of the scheduler (src/sched.c): test_sched built over a
+# scheduler compiled with one fault, which passes only if the test reports
+# the failure that exposes it on its case: a state outside spec/sched, or a
+# hand-out beyond design section 11's bounds.
+set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
+set(smlm_sched_hand_out "a hand-out broke")
+foreach(seed_case IN ITEMS
+    "first_in_line|remainder_three_procs|${smlm_sched_miss}"
+    "charge_after|share_128_256|${smlm_sched_miss}"
+    "no_period|period_144|${smlm_sched_miss}"
+    "ignore_waiting|remainder_two_procs|${smlm_sched_miss}"
+    "no_poll|share_128_256|${smlm_sched_hand_out}")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	list(GET seed_case 2 failure)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_sched_seed_${seed})
+	add_executable(${name} test_sched.c ${PROJECT_SOURCE_DIR}/src/sched.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_sched_vectors)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_SCHED_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "${case}: ${failure}")
 endforeach()
 
 # test_smlm_verify runs the smlm-verify tool (runtime/CMakeLists.txt) as a

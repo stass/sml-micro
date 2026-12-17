@@ -667,7 +667,17 @@ M0 in progress (repo + skeletons). Today:
   open: `engine_reservation_rules`); `smlm_init` checks copies of cfg,
   port, descriptors (stored = checked); queues + `smlm_start`/`load` unsupported
   (`engine_queue_rings`); other unoffered calls return
-  `SMLM_ERR_UNSUPPORTED` or stay undefined; `admission.{h,c}` = M1.1
+  `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a app
+  scheduler: pure `smlm_sched_next(s, left)` -> step (DISPATCH, ROUND,
+  IDLE, ASK, HAND_OUT, GRANT, END); `smlm_sched_run` = loop applying
+  steps via `smlm_sched_env_t` (worker `call`, `observe` -> period,
+  `poll`, optional `trace` told every step); books lent at dispatch,
+  returned at END; only a call that spent fuel moves cursors; not yet
+  driven by `smlm_run` (`engine_runs_scheduler`); seeded faults
+  `SMLM_SCHED_SEED_*` (first_in_line, charge_after, no_period,
+  ignore_waiting, no_poll) compiled only into `test_sched_seed_*`, each passing
+  only if `test_sched` reports its failure on its named example;
+  `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
@@ -943,7 +953,15 @@ M0 in progress (repo + skeletons). Today:
   the end's payload, the schedules + the `call`/`final` rows of each run;
   `smlm_start_vectors`: every process of admitted code w/o argument
   words, started or its first `class_rule`; argument words -> no
-  vector: RT start takes none);
+  vector: RT start takes none); `sched_vectors.rb DIR` ->
+  `smlm_sched_vectors.h` (examples of `spec/sched` listed in its CASES:
+  config + every `reach` state projected on scheduler state + ghosts
+  `l`, `q`, `ex`, sorted numerically; ~20 s; only `test_sched` links it;
+  `test_sched` runs each example under seeded event schedules, both
+  modes; ready masks + ghosts come from the harness's own record of its
+  events, so a scheduler ignoring an event misses; checks each hand-out
+  vs POLL, credit, grant left, poll before it, single-step = cost; fails on a state
+  outside the set);
   RT test build runs it. Outputs
   only in build trees (RT + compiler builds run it themselves), never
   committed. Every C enumeration has `<TYPE>_LIST(X)` (X(enumerator,

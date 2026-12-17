@@ -1,0 +1,660 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * Tests of the app scheduler (src/sched.h) over synthetic processes.
+ *
+ * The oracle is spec/sched.  For each of its examples the generated vectors
+ * (smlm_sched_vectors.h) hold the configuration and every state the model
+ * reaches, projected on the scheduler's own state and three of the model's
+ * ghosts.  The test runs the example's configuration under seeded schedules
+ * of the events the example allows (the costs of units, waits, yields,
+ * wakeups, period boundaries, host cutoffs), in both modes, and checks that
+ * every state the scheduler passes through, at every step of its loop and
+ * at every return, is one of those states.  Where the example allows no
+ * event the run is the model's only one, and the scheduler must also reach
+ * every state of the model at which no turn is in flight.
+ *
+ * The harness keeps what the events did on its own, the way the model's
+ * ghosts do: which slots it made wait or woke, the slot of each app's last
+ * unit, and what the units of each period's turns spent.  A projected state
+ * takes the ready masks and the ghosts from the harness and the rest from
+ * the scheduler, so a scheduler that ignored an event, keeping a slot that
+ * waits ready or an allowance across a period, lands on a state the model
+ * does not have.
+ *
+ * A synthetic process is a script drawn from the seed: each unit costs one
+ * of its app's costs, drawn when the unit is first asked and held until it
+ * commits; after a unit it may wait or yield where its app's example says
+ * so; a process that waits is woken between runs where it says so.
+ */
+
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "defs.h"
+#include "sched.h"
+#include "smlm_sched_vectors.h"
+#include "unit.h"
+#include "units.h"
+
+#define SEEDS		32
+#define RUNS_MAX	400
+#define UNITS_MAX	3000
+
+/* The ready bits of an app of SMLM_SCHED_CASE_SLOTS slots fit one word. */
+static_assert(SMLM_SCHED_CASE_SLOTS <= 32);
+
+/* What the harness knows of one app, independently of the scheduler. */
+typedef struct {
+	uint32_t	ready;		/* slots it has not made wait */
+	uint32_t	last;		/* the slot of its last unit: ghost l */
+	uint32_t	q;		/* ghost q: the cap less the period's */
+	uint32_t	pending[SMLM_SCHED_CASE_SLOTS];	/* a unit's cost; 0 unasked */
+	uint32_t	units[SMLM_SCHED_CASE_SLOTS];
+	uint64_t	spent;
+} harness_app_t;
+
+/* A run of one example under one seed and mode. */
+typedef struct {
+	const smlm_sched_case_t	*example;
+	smlm_sched_t		 sched;
+	smlm_sched_app_t	 apps[2];
+	uint32_t		 ready_bits[2];
+	harness_app_t		 seen[2];
+	uint64_t		 rng;
+	uint64_t		 period;	/* the host's period */
+	uint64_t		 observed;	/* the last the scheduler read */
+	uint64_t		 turn_period;	/* observed at the dispatch */
+	uint32_t		 ex;		/* ghost ex of the turn */
+	bool			 entry;	/* the next observation is the entry's */
+	uint32_t		 units;
+	bool			*visited;	/* by state index, or NULL */
+	/*
+	 * The steps since the last hand-out, by kind, and whether a pass
+	 * did more uncharged work than design section 11's "Costs" allow:
+	 * two askings of a cost, one end of a turn, one dispatch, one round.
+	 */
+	uint32_t		 since_hand_out[SMLM_SCHED_END + 1];
+	bool			 overworked;
+	/*
+	 * What is left of the run's grant, whether a poll came since the last
+	 * hand-out, and whether a hand-out broke "Polls" or the single-step
+	 * mode: more than POLL, the credit or what is left, no poll before it,
+	 * or in single steps other than the pending unit's cost.
+	 */
+	uint32_t		 left;
+	bool			 polled;
+	bool			 bad_hand_out;
+	/*
+	 * The first state that is not one of the example's, or that the
+	 * scheduler reached by ignoring an event.
+	 */
+	bool			 missed;
+	smlm_sched_state_t	 miss;
+} harness_t;
+
+static uint32_t
+draw(harness_t *h, uint32_t bound)
+{
+	/* xorshift64: the seeds are fixed, so every run is reproducible. */
+	h->rng ^= h->rng << 13;
+	h->rng ^= h->rng >> 7;
+	h->rng ^= h->rng << 17;
+	return ((uint32_t)(h->rng % bound));
+}
+
+/* The vectors' order: by every column in turn, as numbers. */
+static int
+compare_states(const void *a, const void *b)
+{
+	const smlm_sched_state_t *x = a, *y = b;
+	const uint32_t fx[] = { x->ph, x->me, x->dx, x->ax, x->mx, x->kx,
+	    x->lx, x->qx, x->dy, x->ay, x->my, x->ky, x->ly, x->qy, x->px,
+	    x->cr, x->ex };
+	const uint32_t fy[] = { y->ph, y->me, y->dx, y->ax, y->mx, y->kx,
+	    y->lx, y->qx, y->dy, y->ay, y->my, y->ky, y->ly, y->qy, y->px,
+	    y->cr, y->ex };
+
+	for (size_t i = 0; i < sizeof(fx) / sizeof(fx[0]); i++)
+		if (fx[i] != fy[i])
+			return (fx[i] < fy[i] ? -1 : 1);
+	return (0);
+}
+
+/* An app's columns of a state: the allowance of an app with no cap is Q. */
+typedef struct {
+	uint32_t	d, a, m, k, l, q;
+} app_columns_t;
+
+static app_columns_t
+app_columns(const harness_t *h, uint32_t app)
+{
+	const smlm_sched_app_t *a = &h->sched.apps[app];
+	const harness_app_t *seen = &h->seen[app];
+
+	return ((app_columns_t){ .d = a->deficit,
+	    .a = a->cap != 0 ? a->allowance : h->sched.config.quantum,
+	    .m = seen->ready, .k = a->cursor, .l = seen->last,
+	    .q = seen->q });
+}
+
+/* The state as spec/sched writes it, app `me` first. */
+static smlm_sched_state_t
+project(const harness_t *h, uint32_t ph)
+{
+	const smlm_sched_t *s = &h->sched;
+	uint32_t me = s->phase == SMLM_SCHED_NONE ? s->ring : s->turn.app;
+	app_columns_t x = app_columns(h, me), y = app_columns(h, 1 - me);
+	smlm_sched_state_t state = { .ph = ph, .me = me,
+	    .dx = x.d, .ax = x.a, .mx = x.m, .kx = x.k, .lx = x.l, .qx = x.q,
+	    .dy = y.d, .ay = y.a, .my = y.m, .ky = y.k, .ly = y.l, .qy = y.q };
+
+	if (s->phase != SMLM_SCHED_NONE) {
+		state.px = s->turn.worker;
+		state.cr = s->turn.credit;
+		state.ex = h->ex;
+	}
+	return (state);
+}
+
+static void
+record_miss(harness_t *h, smlm_sched_state_t state)
+{
+	if (!h->missed) {
+		h->missed = true;
+		h->miss = state;
+	}
+}
+
+/*
+ * Records the state if the example has no such state, or if the
+ * scheduler's ready masks are not the ones the harness's events left.
+ */
+static void
+sample(harness_t *h, uint32_t ph)
+{
+	const smlm_sched_case_t *c = h->example;
+	smlm_sched_state_t state = project(h, ph);
+	const smlm_sched_state_t *found;
+
+	if (c->states == NULL)
+		return;
+	for (uint32_t i = 0; i < 2; i++)
+		if (h->ready_bits[i] != h->seen[i].ready)
+			record_miss(h, state);
+	found = bsearch(&state, c->states, c->state_count, sizeof(state),
+	    compare_states);
+	if (found == NULL)
+		record_miss(h, state);
+	else if (h->visited != NULL)
+		h->visited[found - c->states] = true;
+}
+
+static void
+trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
+{
+	harness_t *h = ctx;
+	uint32_t *n = h->since_hand_out;
+
+	if (step.kind == SMLM_SCHED_HAND_OUT) {
+		memset(n, 0, sizeof(h->since_hand_out));
+	} else {
+		n[step.kind]++;
+		if (n[SMLM_SCHED_ASK] > 2 || n[SMLM_SCHED_END] > 1 ||
+		    n[SMLM_SCHED_DISPATCH] > 1 || n[SMLM_SCHED_ROUND] > 1)
+			h->overworked = true;
+	}
+	/* A turn that is over is in the model's phase :end, not sampled. */
+	if (s->phase == SMLM_SCHED_NONE)
+		sample(h, SMLM_SCHED_PICK);
+	else if (s->phase == SMLM_SCHED_RUNNING)
+		sample(h, SMLM_SCHED_RUN);
+	if (step.kind == SMLM_SCHED_DISPATCH) {
+		h->turn_period = h->observed;
+		h->ex = 0;
+	}
+}
+
+/*
+ * A unit is charged to the period its turn was dispatched in: ghost q
+ * counts it for a turn of this period, ex for a turn of an earlier one.
+ */
+static void
+charge_ghosts(harness_t *h, uint32_t app, uint32_t cost)
+{
+	if (h->example->apps[app].cap == 0)
+		return;
+	if (h->turn_period == h->observed)
+		h->seen[app].q -= cost;
+	else
+		h->ex += cost;
+}
+
+static smlm_sched_answer_t
+call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
+{
+	harness_t *h = ctx;
+	const smlm_sched_case_app_t *a = &h->example->apps[app];
+	harness_app_t *seen = &h->seen[app];
+	uint32_t *pending = &seen->pending[slot];
+	uint32_t left = quantum.raw, spent = 0;
+
+	/* A slot the harness made wait has no unit to run. */
+	if ((seen->ready >> slot & 1u) == 0)
+		record_miss(h, project(h, SMLM_SCHED_RUN));
+	if (left != 0) {
+		const smlm_sched_t *s = &h->sched;
+
+		if (!h->polled || left > s->config.poll ||
+		    left > s->turn.credit || left > h->left ||
+		    (s->config.single_step && left != *pending))
+			h->bad_hand_out = true;
+		h->polled = false;
+	}
+	for (;;) {
+		if (*pending == 0)
+			*pending = a->costs[draw(h, a->cost_count)];
+		if (*pending > left)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_OUT_OF_FUEL,
+			    .spent = smlm_fuel(spent),
+			    .cost = smlm_fuel(*pending) });
+		left -= *pending;
+		spent += *pending;
+		h->left -= *pending;
+		seen->spent += *pending;
+		seen->units[slot]++;
+		seen->last = slot;
+		charge_ghosts(h, app, *pending);
+		h->units++;
+		*pending = 0;
+		if (a->blocks && draw(h, 3) == 0) {
+			seen->ready &= ~(1u << slot);
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_WAITING,
+			    .spent = smlm_fuel(spent) });
+		}
+		if (a->yields && draw(h, 3) == 0)
+			return ((smlm_sched_answer_t){
+			    .kind = SMLM_SCHED_YIELDED,
+			    .spent = smlm_fuel(spent) });
+	}
+}
+
+/*
+ * The entry observation reads the period the host left; a later one may
+ * find the next period where the example allows boundaries.  A later
+ * period starts every app's ghost q at its cap, and ex at 0.
+ */
+static uint64_t
+observe(void *ctx)
+{
+	harness_t *h = ctx;
+
+	if (h->entry)
+		h->entry = false;
+	else if (h->example->periods && draw(h, 3) == 0)
+		h->period++;
+	if (h->period > h->observed) {
+		h->observed = h->period;
+		h->ex = 0;
+		for (uint32_t i = 0; i < 2; i++)
+			h->seen[i].q = h->example->apps[i].cap != 0 ?
+			    h->example->apps[i].cap : h->example->quantum;
+	}
+	return (h->period);
+}
+
+/* Whether the model lets the host cut the turn here. */
+static bool
+cut_allowed(const harness_t *h)
+{
+	const smlm_sched_case_t *c = h->example;
+
+	return (c->cutoffs && (c->cut_at == 0 ||
+	    h->sched.turn.credit == c->cut_at));
+}
+
+/* A stop request where the example lets the host cut a turn. */
+static bool
+poll(void *ctx)
+{
+	harness_t *h = ctx;
+
+	h->polled = true;
+	return (cut_allowed(h) && draw(h, 4) == 0);
+}
+
+/* One run on grant: the entry observation is the next one. */
+static smlm_sched_result_t
+run(harness_t *h, const smlm_sched_env_t *env, uint32_t grant)
+{
+	h->entry = true;
+	h->left = grant;
+	h->polled = false;
+	return (smlm_sched_run(&h->sched, env, smlm_fuel(grant)));
+}
+
+static void
+setup(harness_t *h, const smlm_sched_case_t *c, bool single_step,
+    uint64_t seed, bool *visited)
+{
+	smlm_sched_config_t cfg = { .quantum = c->quantum,
+	    .maxstep = c->maxstep, .poll = c->poll,
+	    .single_step = single_step };
+
+	*h = (harness_t){ .example = c, .rng = seed * 0x9e3779b97f4a7c15u + 1,
+	    .visited = visited };
+	for (uint32_t i = 0; i < 2; i++) {
+		uint32_t procs = c->apps[i].procs;
+
+		h->apps[i] = (smlm_sched_app_t){ .weight = c->apps[i].weight,
+		    .cap = c->apps[i].cap, .slots = procs,
+		    .ready = &h->ready_bits[i] };
+		h->seen[i] = (harness_app_t){ .ready = (1u << procs) - 1,
+		    .last = procs > 0 ? procs - 1 : 0,
+		    .q = c->apps[i].cap != 0 ? c->apps[i].cap : c->quantum };
+	}
+	if (!smlm_sched_init(&h->sched, &cfg, h->apps, 2))
+		abort();
+	for (uint32_t i = 0; i < 2; i++)
+		for (uint32_t slot = 0; slot < c->apps[i].procs; slot++)
+			if (!smlm_sched_wake(&h->sched, i, slot))
+				abort();
+}
+
+/*
+ * Runs until the units or runs run out.  A grant runs out at any step
+ * boundary; where the model has no state for that cutoff (the example
+ * allows none, or cuts only at one credit) the run is resumed at once with
+ * nothing between, and by the common prefix its units are those of an
+ * uncut run.  At any other return the host's events fall: a period
+ * boundary and wakeups.
+ */
+static void
+play(harness_t *h)
+{
+	const smlm_sched_case_t *c = h->example;
+	smlm_sched_env_t env = { .ctx = h, .call = call, .observe = observe,
+	    .poll = poll, .trace = trace };
+	smlm_sched_result_t r;
+	uint32_t grant;
+
+	for (uint32_t runs = 0; runs < RUNS_MAX && h->units < UNITS_MAX;
+	    runs++) {
+		grant = c->cutoffs ? 1 + draw(h, 40) : 1u << 16;
+		/* The bound on a pass holds between two polls of one run. */
+		memset(h->since_hand_out, 0, sizeof(h->since_hand_out));
+		r = run(h, &env, grant);
+		if (r.reason == SMLM_SCHED_RETURN_GRANT && !cut_allowed(h))
+			continue;
+		sample(h, SMLM_SCHED_HOST);
+		if (r.reason == SMLM_SCHED_RETURN_IDLE && !c->periods &&
+		    !c->apps[0].wakes && !c->apps[1].wakes)
+			return;
+		if (c->periods && draw(h, 3) == 0)
+			h->period++;
+		for (uint32_t i = 0; i < 2; i++)
+			for (uint32_t slot = 0; slot < c->apps[i].procs; slot++)
+				if (c->apps[i].wakes && draw(h, 2) == 0) {
+					smlm_sched_wake(&h->sched, i, slot);
+					h->seen[i].ready |= 1u << slot;
+				}
+	}
+}
+
+static bool
+deterministic(const smlm_sched_case_t *c)
+{
+	if (c->cutoffs || c->periods)
+		return (false);
+	for (uint32_t i = 0; i < 2; i++)
+		if (c->apps[i].cost_count > 1 || c->apps[i].blocks ||
+		    c->apps[i].yields || c->apps[i].wakes)
+			return (false);
+	return (true);
+}
+
+static void
+describe_miss(char *buf, size_t size, const char *name,
+    const smlm_sched_state_t *m)
+{
+	const char *const *phases = smlm_sched_phase_names;
+
+	snprintf(buf, size, "%s: %s state not a state of spec/sched: me %"
+	    PRIu32 " d %" PRIu32 "/%" PRIu32 " a %" PRIu32 "/%" PRIu32
+	    " m %" PRIu32 "/%" PRIu32 " k %" PRIu32 "/%" PRIu32 " l %"
+	    PRIu32 "/%" PRIu32 " q %" PRIu32 "/%" PRIu32 " worker %" PRIu32
+	    " credit %" PRIu32 " ex %" PRIu32, name, phases[m->ph], m->me,
+	    m->dx, m->dy, m->ax, m->ay, m->mx, m->my, m->kx, m->ky, m->lx,
+	    m->ly, m->qx, m->qy, m->px, m->cr, m->ex);
+}
+
+/*
+ * Every state of every example's runs is a state of spec/sched, every pass
+ * keeps within section 11's costs, and a deterministic example reaches all
+ * its states with no turn in flight.
+ */
+static void
+test_spec_examples(smlm_unit_t *unit)
+{
+	const size_t count = sizeof(smlm_sched_cases) /
+	    sizeof(smlm_sched_cases[0]);
+	char message[384];
+	harness_t h;
+	bool *visited;
+	bool failed = false;
+
+	for (size_t i = 0; i < count; i++) {
+		const smlm_sched_case_t *c = &smlm_sched_cases[i];
+		bool missed = false, overworked = false, bad_hand_out = false;
+		smlm_sched_state_t miss = { 0 };
+
+		visited = smlm_unit_alloc(c->state_count);
+		for (uint64_t seed = 1; seed <= SEEDS; seed++)
+			for (int mode = 0; mode < 2 && !missed; mode++) {
+				setup(&h, c, mode == 1, seed, visited);
+				play(&h);
+				missed = h.missed;
+				miss = h.miss;
+				overworked |= h.overworked;
+				bad_hand_out |= h.bad_hand_out;
+			}
+		if (missed) {
+			describe_miss(message, sizeof(message), c->name, &miss);
+			smlm_unit_fail(unit, __FILE__, __LINE__, message);
+			failed = true;
+		} else if (deterministic(c)) {
+			for (size_t j = 0; j < c->state_count; j++)
+				if (c->states[j].ph == SMLM_SCHED_PICK &&
+				    !visited[j]) {
+					snprintf(message, sizeof(message),
+					    "%s: pick state %zu of spec/sched "
+					    "not reached", c->name, j);
+					smlm_unit_fail(unit, __FILE__,
+					    __LINE__, message);
+					failed = true;
+					break;
+				}
+		}
+		if (overworked) {
+			snprintf(message, sizeof(message),
+			    "%s: a pass did more than design section 11's "
+			    "\"Costs\" allow", c->name);
+			smlm_unit_fail(unit, __FILE__, __LINE__, message);
+			failed = true;
+		}
+		if (bad_hand_out) {
+			snprintf(message, sizeof(message),
+			    "%s: a hand-out broke design section 11's \"Polls\" "
+			    "or single-step mode", c->name);
+			smlm_unit_fail(unit, __FILE__, __LINE__, message);
+			failed = true;
+		}
+		free(visited);
+	}
+	SMLM_CHECK(unit, !failed);
+}
+
+static const smlm_sched_case_t *
+example(const char *name)
+{
+	for (size_t i = 0; i < sizeof(smlm_sched_cases) /
+	    sizeof(smlm_sched_cases[0]); i++)
+		if (strcmp(smlm_sched_cases[i].name, name) == 0)
+			return (&smlm_sched_cases[i]);
+	abort();
+}
+
+/*
+ * Design section 11, "Fuel share": a busy app of three processes on steps
+ * of 1 and an app of one process on steps of 16, weights 1 and 2, in
+ * logical time with no cap.  Over many rounds each gets its weighted share
+ * within one turn per round, whatever its number of processes or costs,
+ * and every slot of the busy app runs.
+ */
+static void
+test_busy_app_cannot_starve(smlm_unit_t *unit)
+{
+	smlm_sched_case_t c = { .name = "starvation", .quantum = 128,
+	    .maxstep = 16, .poll = 32,
+	    .apps = { { .weight = 1, .procs = 3, .costs = { 1 },
+	    .cost_count = 1 }, { .weight = 2, .procs = 1, .costs = { 16 },
+	    .cost_count = 1 } } };
+	smlm_sched_env_t env;
+	smlm_sched_result_t r;
+	harness_t h;
+	uint64_t total;
+
+	setup(&h, &c, false, 1, NULL);
+	env = (smlm_sched_env_t){ .ctx = &h, .call = call,
+	    .observe = observe, .poll = poll };
+	for (int i = 0; i < 300; i++) {
+		r = run(&h, &env, 1000);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		SMLM_CHECK(unit, 1000 - r.spent.raw < c.maxstep);
+	}
+	SMLM_CHECK(unit, !h.bad_hand_out);
+	total = h.seen[0].spent + h.seen[1].spent;
+	/* A third and two thirds, within one round's turns. */
+	SMLM_CHECK(unit, h.seen[0].spent * 3 + 3 * c.quantum >= total);
+	SMLM_CHECK(unit, h.seen[1].spent * 3 + 3 * c.quantum >= total * 2);
+	for (uint32_t slot = 0; slot < c.apps[0].procs; slot++)
+		SMLM_CHECK(unit, h.seen[0].units[slot] > 0);
+}
+
+/*
+ * Design section 11, "A host interrupt is not a new turn": a turn cut by
+ * the grant at every step boundary resumes with its credit and worker, and
+ * commits the units of the uncut run: the books, the turn and the cursors
+ * are the same at the same fuel spent.
+ */
+static void
+test_cutoff_resumes_turn(smlm_unit_t *unit)
+{
+	smlm_sched_case_t copy = *example("cutoff_78");
+	smlm_sched_env_t env;
+	smlm_sched_result_t r;
+	harness_t uncut, cut;
+	uint32_t cost = copy.apps[0].costs[0], whole = 200 * cost;
+	uint32_t first = copy.quantum - copy.cut_at;
+	uint64_t spent;
+
+	/* The grant cuts here; the harness's stops would cut at cut_at too. */
+	copy.cutoffs = false;
+	setup(&uncut, &copy, false, 7, NULL);
+	setup(&cut, &copy, false, 7, NULL);
+	env = (smlm_sched_env_t){ .ctx = &uncut, .call = call,
+	    .observe = observe, .poll = poll };
+	r = run(&uncut, &env, whole);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+	SMLM_CHECK_EQ(unit, r.spent.raw, whole);
+
+	env.ctx = &cut;
+	/* The example's steps leave the first turn cut_at of its Q. */
+	r = run(&cut, &env, first);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+	SMLM_CHECK_EQ(unit, r.needed.raw, cost);
+	SMLM_CHECK_EQ(unit, cut.sched.phase, SMLM_SCHED_RUNNING);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.credit, copy.cut_at);
+	for (spent = first; spent < whole; spent += r.spent.raw) {
+		r = run(&cut, &env, cost);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		SMLM_CHECK_EQ(unit, r.spent.raw, cost);
+	}
+	SMLM_CHECK_EQ(unit, cut.units, uncut.units);
+	SMLM_CHECK_EQ(unit, cut.sched.phase, uncut.sched.phase);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.app, uncut.sched.turn.app);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.worker, uncut.sched.turn.worker);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.credit, uncut.sched.turn.credit);
+	SMLM_CHECK(unit, !cut.bad_hand_out && !uncut.bad_hand_out);
+	for (int i = 0; i < 2; i++) {
+		SMLM_CHECK_EQ(unit, cut.apps[i].deficit,
+		    uncut.apps[i].deficit);
+		SMLM_CHECK_EQ(unit, cut.apps[i].cursor, uncut.apps[i].cursor);
+	}
+	SMLM_CHECK_EQ(unit, cut.sched.ring, uncut.sched.ring);
+}
+
+/* What smlm_sched_init() and smlm_sched_wake() refuse. */
+static void
+test_refusals(smlm_unit_t *unit)
+{
+	uint32_t ready = 0;
+	smlm_sched_app_t app = { .weight = 1, .slots = 1, .ready = &ready };
+	smlm_sched_config_t good = { .quantum = 128, .maxstep = 16,
+	    .poll = 32 }, cfg;
+	smlm_sched_t s;
+
+	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_wake(&s, 1, 0));
+	SMLM_CHECK(unit, !smlm_sched_wake(&s, 0, 1));
+	SMLM_CHECK(unit, smlm_sched_wake(&s, 0, 0));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 0));
+	cfg = good;
+	cfg.maxstep = 0;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	cfg = good;
+	cfg.quantum = 8;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	cfg = good;
+	cfg.poll = 8;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	cfg = good;
+	cfg.quantum = UINT32_MAX / 4;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	app.weight = SMLM_SCHED_WEIGHT_MAX + 1;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1));
+	app.weight = 1;
+	app.cap = 15;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1));
+	/* A stale bit is cleared, so the count and the bits agree. */
+	app.cap = 0;
+	ready = 1;
+	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1));
+	SMLM_CHECK_EQ(unit, ready, 0);
+	SMLM_CHECK_EQ(unit, app.ready_count, 0);
+}
+
+static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_spec_examples),
+	SMLM_UNIT_CASE(test_busy_app_cannot_starve),
+	SMLM_UNIT_CASE(test_cutoff_resumes_turn),
+	SMLM_UNIT_CASE(test_refusals),
+};
+
+int
+main(int argc, char *argv[])
+{
+	return (smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv));
+}

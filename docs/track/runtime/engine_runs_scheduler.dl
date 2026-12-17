@@ -1,0 +1,30 @@
+item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app scheduler", severity: :medium) {
+  body(text: """
+    M2.2a builds the app scheduler (runtime/src/sched.{h,c}) with a run loop over an environment
+    of worker calls, an observation that reports the period and a poll, and tests it over
+    synthetic processes. smlm_run still runs an engine with no worker, because no process
+    exists before the loader (M2.4). The item that first starts a process connects the two:
+    the engine keeps the scheduler state and its apps in the NORMAL arena (placement open in
+    scheduler_state_placement), smlm_run's entry observation maps the clock to the period
+    (smlm_config_t's period length), its poll is the stop flag, DEADLINE is tested at the
+    observations, and the worker call is smlm_interpret on the slot's process, mapping
+    yielded, out of fuel, waiting and ended to the scheduler's answers. Mandatory work and
+    service turns join the loop in M2.3.
+    Two obligations of that connection, from the review of M2.2a: the scheduler trusts a worker
+    to spend at most its quantum (sched.h) and subtracts the spend from the credit and what is
+    left unchecked, so the worker call must keep section 9's contract or the call helper must
+    fail loudly; and smlm_sched_init computes the ready words as (slots + 31) / 32, which wraps
+    for a slot count near UINT32_MAX, so the engine bounds the slot count it passes (the
+    configuration's process limit) before it places the bitmaps.
+    The worker contract has three more obligations sched.h states and the scheduler trusts: a
+    quantum of 0 commits nothing, an answered cost is 1 to MAXSTEP, and the answer is one of
+    the four kinds. A cost above every credit makes the loop dispatch and end the same app
+    forever with no poll; the call helper checks all of them and fails loudly.
+    Smaller points of the interface for that connection: the books, credit and left are raw
+    uint32_t, not smlm_fuel_t; smlm_sched_step_t's fuel means the quantum of a HAND_OUT and the
+    need of a GRANT; struct smlm_sched is visible whole, so engine code could write the books
+    (a const view for tests would close that); and the observation at a turn's end happens
+    inside the END step, so a trace hook told END sees the books before the period changes
+    them (an OBSERVE step from smlm_sched_next would show it).
+    """).
+}

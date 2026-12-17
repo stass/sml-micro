@@ -1,0 +1,10 @@
+item(id: :sched_pass_cost, title: "The scheduler's cost per pass and per hand-out is unmeasured", severity: :low) {
+  idea(name: :pass_cost_small, claim: "A pass of smlm_sched_run (one step decided and applied) costs well under the cycles of one MAXSTEP unit, so the scheduler adds under a few percent to a run of short turns; settled by a bench/ case of two busy apps on unit-cost steps counting cycles per committed unit with a trivial worker, on the host and later on the E8.", verdict: :untested, evidence: "").
+  body(text: """
+    Design section 11, "Costs", bounds the work of a pass (two searches for a ready worker,
+    one dispatch, one end of a turn, two askings of a cost); test_sched checks those counts
+    on every step of the worked examples, but no figure says what a pass costs in cycles.
+    Searching for a ready worker scans the ready bits from the app's cursor, and dispatch
+    scans the ring of apps: both grow with the number of slots and apps.
+    """).
+}
