@@ -1,0 +1,15 @@
+item(id: :nan_propagating_clamp, title: "A clamp built from Real.min and Real.max turns a NaN into a bound", severity: :low) {
+  body(text: """
+    From the consultation of 17 December 2026
+    (records:reviews/2026-12-17-opus-max-consult-sat-bits.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-sat-bits.md). SML's `Real.min` and
+    `Real.max` return the other operand when one is NaN (basis/real.sml), so `Real.max (0.0,
+    Real.min (x, 4095.0))` turns a failed reading into full scale (or 0, nested the other way)
+    and the checked conversion after it succeeds. Add `Real.clamp` and `F32.clamp` that return a
+    NaN argument unchanged (as Rust f32::clamp, Java 21 Math.clamp, C++ std::clamp), so a clamp
+    hands the NaN to the conversion, which faults; document the full-range idiom (`case
+    Real.toU16 mode x of SOME v => v | NONE => ...`) in the Basis notes. Also: `Fixed.Q15`/`Q31`
+    conversions from floats saturate and fault on a NaN, as arm_float_to_q15 saturates (check
+    design 4 states it when Fixed is built).
+    """).
+}

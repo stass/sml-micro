@@ -1,5 +1,12 @@
 item(id: :qualified_name_last_part_unclassified, title: "The lexer does not classify the last part of a qualified name as reserved, refused or bit syntax", severity: :medium) {
   body(text: """
+    Consultation of 17 December 2026 (records:reviews/2026-12-17-opus-max-consult-sat-bits.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-sat-bits.md; both converged: keep `<<...>>`
+    and the named shifts): add migration diagnostics, each with a negative test: `WordN.<<`,
+    `WordN.>>`, `WordN.~>>` and `U8.<<` (and siblings) name the shift function to use
+    (`U32.shiftLeft` and so on, mentioning the width), and a bare `<<` where an expression
+    continues says that it opens bit syntax.
+
     Found by the code review of the qualified-operator refusal. compiler/lib/syntax/lexer.mll
     `qualified` refuses a qualified name whose last part is an infix identifier, but checks
     nothing else: `Word.<<` and `Word.>>` get past the bit-syntax refusal (whose diagnostic says

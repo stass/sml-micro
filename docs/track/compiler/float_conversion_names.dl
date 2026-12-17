@@ -1,7 +1,18 @@
 item(id: :float_conversion_names, title: "Names of the float conversions design 4 implies but does not name: option forms, other integer types, rounding modes, real to f32", severity: :medium) {
   tag(name: :question).
   tag(name: :design).
+  idea(name: :saturating_on_demand, claim: "Programs need type-range saturating conversions often enough to add Real.toU16Sat-style functions (source side, NaN faults Overflow): settled by counting the full-range idiom (case toU16 of NONE => endpoint) in examples/ and bench/ programs", verdict: :untested, evidence: "").
   body(text: """
+    Point (2) settled 17 December 2026 by consultation at the owner's request
+    (records:reviews/2026-12-17-opus-max-consult-sat-bits.md,
+    records:reviews/2026-12-17-gpt-6.3-astra-consult-sat-bits.md; both converged, no change to
+    design 4's rule): no saturating float-to-integer conversions in 0.1. Type-range saturation
+    is rare in firmware, where limits are usually the application's (ArduPilot: constrain_float
+    in 225 files, its type-range converters in 2-5 each); where the type range is the signal
+    range (PCM, Q15/Q31, quantization) Fixed covers it; SMLMicro's checked conversions already
+    make a hand-written clamp fail loudly. Reconsider if example or benchmark programs repeat
+    the full-range idiom (idea below).
+
     Decided by the owner (17 December 2026), point (1): Opus's trimmed option A: no
     destination-side faulting names; faulting composes as `U16.fromInt (Real.toInt mode x)`,
     unsigned sources go through `toLarge` and one `fromLargeWord : u64 -> real`. Point (2),
