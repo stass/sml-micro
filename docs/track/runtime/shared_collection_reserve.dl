@@ -2,7 +2,19 @@ item(id: :shared_collection_reserve, title: "Every process keeps a second heap s
   idea(name: :sliding_mark_compact_fuel, claim: "At equal RAM, a sliced sliding mark-compact spends no more collection fuel per allocated word than Cheney at 30% occupancy and above, and at most 2x below it; a scratch C probe on synthetic heaps settles it, B2 confirms", verdict: :refuted, evidence: "records:measurements/2026-12-17-gc-probe-cheney-vs-sliding.md@232d705: toy heap, H=1024 and 8192 words, list, tree and array+list churn, seeds 1-3. At equal RAM sliding/Cheney work per allocated word: 1.12 (list) and 1.02 (tree) at 30%, so 'no more than Cheney at 30%' fails narrowly (0.92-0.97 without the forwarding unit); cheaper from 35-40% (about 0.5 at 70%); at most 1.73 below 30%; sliding collects 2-4x less often. The owner's rule (within 2x at 30% and above) is met with margin: (c).").
   idea(name: :shared_spare_pool, claim: "A per-app or per-class shared spare space saves RAM without breaking isolation or the M5 exit", verdict: :refuted, evidence: "By analysis in both consultations of 17 December 2026: a wait that is not a receive, contiguity, leak-on-end-path stalls; a private sliding collector saves more RAM with fewer mechanisms.").
   tag(name: :design).
+  closed(as: :done, note: "Design 6 Collection: each process collects its one heap with a private sliced sliding mark-compact (mark bitmap, block table, a bounded mark stack with a walk when it is full; phases mark, compute, update, slide), and the Cheney pair is a rejected alternative there with the probe's numbers; design 16 recomputes the RAM (a process 8,512 bytes against 12,096; the four apps leave 26.75 KiB of the 128 KiB unassigned). Follow-up: g4_sliding_collector_review, collector_specs_lag_sliding, mark_stack_fill_rate.").
   body(text: """
+    Probe budget against the chosen layout (Astra review of the design, M2,
+    records:reviews/2026-12-17-gpt-6.3-astra-review-sliding-collector.md@58062ec): the probe set
+    its equal-RAM heap with a 16-bit block table and 64 one-word stack entries, though gcprobe.c
+    declares a 32-bit table and two-word entries (lines 40-41, 188 against 324-330), and it
+    charges a fifth sweep to rebuild the start map. With design 6's metadata (32-bit counts, 32
+    two-word entries, arrays in whole blocks) the equal-RAM heap is 1,871 words against the
+    probe's 1,888 (H=1024) and 15,389 against 15,584 (H=8192), 0.9% and 1.3% smaller; equal
+    usable heap needs 0.561 and 0.534 of the pair's RAM (probe 0.553, 0.527). By arithmetic, not
+    measurement, the work ratios rise by under 2% (about 1.14 at most at 30%, 1.76 below), far
+    inside the owner's 2x rule; design 6 "The collector" states it. The decision stands.
+
     Probe result, 17 December 2026: the owner's decision rule selects (c), a private sliced
     sliding mark-compact (see idea sliding_mark_compact_fuel). Next: design 6 revision reopening
     G4 inside the collector only, before M5.6.

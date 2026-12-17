@@ -49,6 +49,8 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 - **M7** · [Regions as Continuation Marks · Scheme 2026](https://icfp26.sigplan.org/details/scheme-2026-papers/3/Regions-as-Continuation-Marks). Lexical regions and proper tail calls.
 - **M8** · [Yarrow · Reconciling Effect Handlers and Region-Based Memory Management, 2026 preprint](https://arxiv.org/abs/2607.15876). Why multi-shot continuations complicate one-time reclamation.
 - **M9** · [Perceus · Garbage Free Reference Counting with Reuse](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse-2/). An alternative to tracing.
+- **M10** · [Jones, Hosking and Moss · The Garbage Collection Handbook, second edition, 2023](https://gchandbook.org/), chapter 3, mark-compact collection: the two-finger, LISP2, threaded (Jonkers) and one-pass compactors, and chapter 2 on mark stacks and their overflow. The family of section 6's collector and the alternatives it rejects. Cited from memory, not fetched: the chapter and section numbers are unverified here.
+- **M11** · Kermany and Petrank · The Compressor: Concurrent, Incremental, and Parallel Compaction, PLDI 2006. A mark bitmap with a bit for each live word and a table of offsets per block, from which each object's new address is computed rather than stored, as section 6's block table does. Cited from memory, not fetched: unverified here.
 
 ## Binary data and scheduling
 
@@ -70,7 +72,7 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 - **T4** · [Hoffmann and Wei · Toward Automatic Resource Bound Analysis for OCaml](https://www.cs.cmu.edu/~janh/papers/HoffmannW15.pdf). Amortized analysis for `@bounded`.
 - **T5** · [LIR+LVM · Bounded execution of LLM-generated code on microcontrollers, 2026](https://www.sciencedirect.com/science/article/abs/pii/S1383762126003310). A comparison point for small instruction sets and step limits.
 
-Experiments the literature suggests, all later work: compare explicit regions, automatic placement and heap-only placement on identical event streams; compare full-width slots with tagged immediates and packed datatypes, counting descriptors and maps in the size; compare fuel-only, clock-only and combined stopping on a branch loop, a memory-bound copy and a cache-cold import; drive heap survival past 75% to find where a nonmoving allocator beats the second semispace.
+Experiments the literature suggests, all later work: compare explicit regions, automatic placement and heap-only placement on identical event streams; compare full-width slots with tagged immediates and packed datatypes, counting descriptors and maps in the size; compare fuel-only, clock-only and combined stopping on a branch loop, a memory-bound copy and a cache-cold import; drive heap survival below 30%, where the sliding collector's sweeps of its bitmap weigh most, and past 75%, and measure how much of each collection's marking repeats data that did not move in the one before.
 
 ## Benchmark suites
 

@@ -217,7 +217,7 @@ The time of an item is kept with it, in a message's record and in a registration
 | Running but useless | Ages are small and the progress counter is flat |
 | Stalled service | The age of an unretired transfer or an unprocessed completion grows |
 | Recovery loop | Restart counts grow, then an escalation |
-| Thrashing heap | Over a sampling interval a process's collection count rises quickly, with a mean of words copied per collection close to its heap space (high survival) or well below it (large reservations, such as a receive's for its largest message; section 6, "Collection counters"). Its app's progress slowing and its mailbox ages growing support the reading but need not appear |
+| Thrashing heap | Over a sampling interval a process's collection count rises quickly, with a mean of live words per collection close to its heap (high survival) or well below it (large reservations, such as a receive's for its largest message; section 6, "Collection counters"). Its app's progress slowing and its mailbox ages growing support the reading but need not appear |
 | Stalled engine | `smlm_run` does not return. Only the host can see this. |
 
 A typical host policy feeds the watchdog while none of the bad rows has held for longer than a recovery interval.

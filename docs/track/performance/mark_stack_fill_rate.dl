@@ -1,0 +1,18 @@
+item(id: :mark_stack_fill_rate, title: "How often the fixed mark stack fills, and what its walks cost", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :mark_stack_rarely_fills, claim: "With 32 entries, no collection on the bench/ allocation members (binary-trees, Splay) or design 16's churn rows needs a walk, and where one does its walks cost under a tenth of that collection's fuel; a per-collection count of walks and their units in a benchmark build settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6 (Collection, Risks and open questions): the mark stack has a fixed number
+    of entries; an object reached while it is full is marked and left for a walk of the marked
+    objects above it, paid by the process's own app. Marking drains the stack after each root,
+    so the number of roots does not add to the depth: a list needs one entry and a balanced tree
+    its depth, but a chain of objects with two or more reference words still to trace needs one
+    per link. A collector that pushed every root before draining would fill the stack with
+    roots that each need one entry; the stress tests seed that (design 6, Verification).
+    Unmeasured; the probe's stack of 64 entries of two words (object and next field), drained
+    after each root (gcprobe.c lines 41, 130-133), never filled on list and tree churn
+    (records:measurements/2026-12-17-gc-probe-cheney-vs-sliding.md@232d705). If walks matter,
+    the remedy is a deeper stack for the class, a line of its budget.
+    """).
+}

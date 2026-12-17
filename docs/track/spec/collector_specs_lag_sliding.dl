@@ -1,0 +1,53 @@
+item(id: :collector_specs_lag_sliding, title: "spec/budget and spec/sched still describe the Cheney pair's lines and figures", severity: :medium) {
+  needs(on: :g4_sliding_collector_review).
+  tag(name: :spec).
+  body(text: """
+    Design section 6 (Collection) and section 16 (RAM) describe one heap per process collected by
+    a sliding mark-compact. One alignment pass, after the review, for both specs:
+    spec/budget: process_line heap_pair (2 x heap_space_bytes) becomes the heap and the
+    collector's working memory: the heap, a mark bitmap and a block table of one 4-byte word each
+    per block of 32 heap words, the count of blocks rounded up so that a partial last block counts
+    whole (heap_align is 4 bytes, so a heap need not be a whole number of blocks), and a mark stack
+    of a fixed number of entries (engine configuration, as region marks are; 32 entries of 8 bytes
+    in section 16's illustration). The start maps are rounded up to whole words in the same way.
+    The manifest key heap_space_bytes ("one of two equal spaces") names the one heap. The
+    per-process start maps count one heap. Cases follow: the four-app illustration (process 8,512
+    bytes, app 19,456, four apps 76 KiB, 100 KiB in all, start maps 1,280 bytes), single_process
+    (an 8 KiB heap, 15,232 bytes), and a heap of 4,104 bytes (1,026 words, 33 blocks, the last of
+    two words), whose bitmap and table take 132 bytes each where division by 32 gives 128; README
+    rows heap_pair, single_process and finding 5 follow. heap_object_ledger is unchanged. The
+    start-map, pending-operation and block-limit lines are budget_spec_lags_g4's, in the same pass.
+    spec/sched: no collector rows exist yet. The figures cost_profile_in_specs carried from G4
+    for the copying collector (an evacuation chunk of 16 words whose last chunk publishes,
+    forwards and records; at most 8 roots per step) do not apply. In their place, design 6 ("A
+    step pays for advancing its cursor", "The price of the next step comes from its phase"): one
+    price per step for each phase, at most MAXSTEP, covering the most units a step of the phase
+    takes plus the phase's ending, so that the price of the pending step is read from its phase
+    without finding its work. A unit is fixed work whether or not it finds what it looks for. The
+    units each price must cover:
+    - mark: a bitmap word cleared (the last partial word whole); a root-map word read and a listed
+      slot visited; a scratch header read and a scratch reference field visited; a reference word
+      traced; a stretch of payload of at most a fixed number of words whose layout (reference
+      bitmap or element description) holds no reference; a bitmap word written while marking an
+      object; in a walk, a bitmap word read and a header read; ending: the test of the request
+      against the room and, on HeapLimit, the three counter updates.
+    - compute: a bitmap word read and its table entry written, up to the original frontier; the
+      end of the live prefix noted on the way.
+    - update: the same map, slot, scratch header, layout-stretch and header units as mark; a
+      bitmap word read below the original frontier in the search for the next marked object; a
+      reference word resolved and replaced (one table entry and one count of bits).
+    - slide: the free offset moved back (first step); a bitmap word read below the original
+      frontier in the search; a header read; a chunk of at most the move chunk copied with the
+      start bits of its words, publication moving only the frontier; ending: the last
+      publication, the completion of the collection point (RESERVE commit or the construction it
+      hands over) and the three counter updates.
+    collecting(app:, fuel:, cost:) and config_collect_cost stay: they model a collecting
+    process's first units in a round at one cost per step, which holds while every phase's price
+    fits MAXSTEP; a case per phase price checks it.
+    spec/layout: nothing beyond layout_spec_lags_g4, which adds no forwarding header: the header
+    has one form.
+    The run-time cases (a partial last block, a reused dirty block, every step within its units)
+    are design 6's Verification rows and memory_abi_test_cases.
+    No TLA+ model covers the collector, and none is needed (design 6, Verification).
+    """).
+}

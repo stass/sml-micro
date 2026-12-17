@@ -1,22 +1,27 @@
-item(id: :survivor_recopy_share, title: "Share of words each collection copies that survived the previous collection too", severity: :low) {
+item(id: :survivor_recopy_share, title: "Share of each collection's marking spent on data that survived the previous collection too", severity: :low) {
   tag(name: :hypothesis).
   body(text: """
-    Problem: with no generational collection, a long-lived table is recopied by every
-    collection of its process; large_heap_object_copy_cost covers only objects above 256 words.
-    What we do: Cheney pair per process, no generations (design 6:241: small heaps, no write
+    Problem: with no generational collection, a long-lived table is marked, and its reference
+    words updated, by every collection of its process. The sliding collector (design 6,
+    Collection) does not move it once it lies in the live prefix, so the repeated cost is
+    marking and updating, not copying.
+    What we do: a sliding mark-compact per process, no generations (small heaps, no write
     barrier).
     What others do: BEAM's high-water mark promotes once-survived data (erl_gc.c:1409-1440);
     OCaml has a minor heap and the caml_modify barrier (memory.c:209); MLton's minorCheneyCopyGC
     runs by live ratio (cheney-copy.c:106; controls.h). Our reason (no barrier on small heaps)
     is stated.
-    Recommendation: on design 16's survival rows (10, 50, 75%), count the words copied that
-    survived the previous collection; only if the share is large, evaluate BEAM's high-water
+    Recommendation: on design 16's survival rows (10, 50, 75%), count the live words of each
+    collection that lie below the previous collection's end of slide; only if the share is
+    large, evaluate BEAM's high-water
     mark (refs and arrays would then need a barrier).
     The count is a benchmark build's measurement, not a production counter (design 6
-    Alternatives, "Collection pressure"); after a flip the previous survivors lie at the start
-    of the active space, so it is one comparison per evacuation against where they end.
+    Alternatives, "Collection pressure"); after a slide the previous survivors lie at the
+    bottom of the heap, so it is one comparison per marked object against where they end.
+    The remedy, if the share is large, is a collection that skips the settled prefix (plan
+    later-list item 17).
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 6. Related:
     large_heap_object_copy_cost, collection_overhead_visibility.
     """).
-  idea(name: :survivor_recopy_is_large, claim: "On design 16's survival rows (10, 50, 75% live), more than a quarter of the words a collection copies already survived the previous collection; the per-collection count of words copied that survived the previous one settles it", verdict: :untested, evidence: "").
+  idea(name: :survivor_recopy_is_large, claim: "On design 16's survival rows (10, 50, 75% live), more than a quarter of the live words a collection marks already survived the previous collection; the per-collection count of live words below the previous collection's end of slide settles it", verdict: :untested, evidence: "").
 }

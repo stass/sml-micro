@@ -21,8 +21,7 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     Second external review of G4 (H1): the range of every count, a non-negative int whatever its
     element occupies, as a named bound beside the limits by kind of shape.
     Simplicity cuts of G4: section 6 no longer states the header encoding (bit 31 clear, a 15-bit
-    shape ID in bits 30..16, the payload size in bits 15..0), the forwarding header (bit 31 set, the
-    new offset in bits 30..0), the bitmap indexing (payload word i at bit i mod 32 of bitmap word i
+    shape ID in bits 30..16, the payload size in bits 15..0), the bitmap indexing (payload word i at bit i mod 32 of bitmap word i
     div 32, at most eight bitmap words), the order of record labels (numeric labels by value before
     the others by byte comparison), the loan descriptor's size (a header and three words, 16 bytes)
     or the limits in bytes and bits (element-described objects of 65,535 payload words, 262,136

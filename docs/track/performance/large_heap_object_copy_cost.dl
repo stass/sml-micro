@@ -1,14 +1,16 @@
-item(id: :large_heap_object_copy_cost, title: "A large heap object is copied at every collection of its process", severity: :medium) {
+item(id: :large_heap_object_copy_cost, title: "A large heap object moves in each collection that finds dead objects below it", severity: :low) {
   serves(criterion: "release targets hold").
   tag(name: :hypothesis).
-  idea(name: :large_object_copies_are_minor, claim: "On the benchmark members that keep large arrays on the heap (Havlak, Sieve, NavierStokes, inflate) the collector's copies of objects above 256 payload words cost under a tenth of the run's fuel; the collector's counters per object size on the host runs of bench/, repeated on the E8, settle it",
+  idea(name: :large_object_copies_are_minor, claim: "On the benchmark members that keep large arrays on the heap (Havlak, Sieve, NavierStokes, inflate) the collector's moves of objects above 256 payload words cost under a tenth of the run's fuel; the collector's moved words per object size on the host runs of bench/, repeated on the E8, settle it",
        verdict: :untested, evidence: "").
   body(text: """
-    Design section 6 (Object layout, Risks and open questions): a heap object has the limit of its
-    shape, up to the header's size field, and the copying collector copies every live heap object
-    at each collection, in chunks, and needs room for it in both spaces. A region object or a
-    constant is never copied. Unmeasured. If the copies matter, the remedies are those section 6
-    names under Collection (a pointer-free range, a nonmoving allocator), not a limit on heap
+    Design section 6 (Object layout, Collection, Risks and open questions): a heap object has
+    the limit of its shape, up to the header's size field. The sliding collector moves a live
+    object only in a collection that finds dead objects below it, once, in chunks; once the
+    data below it stops dying it lies in the live prefix, where no collection moves it, and it
+    needs room in the one heap only. A region object or a constant is never moved. The cost is
+    occasional, hence low. Unmeasured. If the moves matter, the remedy is placement (a large
+    long-lived array allocated early lies in the live prefix) or a region, not a limit on heap
     objects.
     """).
 }

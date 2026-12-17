@@ -1,0 +1,43 @@
+item(id: :g4_sliding_collector_review, title: "G4 reopened inside the collector: review the sliding mark-compact of design 6 before M5.6", severity: :high) {
+  serves(criterion: "gates before M5").
+  tag(name: :gate).
+  body(text: """
+    Design section 6 (Collection, Invariants, Failure handling, Verification, Costs, Alternatives
+    considered "The collector") replaces the per-process Cheney pair by a private sliced sliding
+    mark-compact, by the owner's rule on the probe (shared_collection_reserve). G4 is reopened
+    for the collector's internals only; allocation, RESERVE and its balance, frontiers, the
+    resolver, root maps and their format, the pending-operation contract, fuel charged before a
+    step commits, HeapLimit and discard-on-end keep their contracts.
+    Decided there: one heap; a mark bitmap with a bit for every live word, a block table of one
+    count per 32 words, so destinations are computed and no word of the heap holds collector
+    state (no forwarding header); a mark stack of a fixed number of entries, drained after each
+    root, with a walk of the marked objects when it is full; phases mark, compute, update, slide,
+    each a cursor loop of bounded units, a search that finds nothing included, with one price
+    per step for each phase; HeapLimit decided by the step that ends marking, before anything
+    moves; only marking can fault, and it writes only the collector's working memory; every
+    reference word updated exactly once, by construction (three disjoint sets: listed frame
+    slots, scratch fields, marked heap fields; root maps are sets, frames disjoint below their
+    bounds, one walk per object, cursor recorded with the work); the allocation interface moves
+    the free offset back when the slide begins, and the slide reads only its source, the marked
+    words not yet read below the collection's original frontier; a move that can only be
+    finished, and an end from outside mid-slide discards the heap unread; counters of live
+    words. Design 16 recomputes the RAM.
+    Closes when an Astra review (read-only, with an explicit security pass over the phases'
+    invariants, the resolver's role in marking and updating, and an end or a fault in each
+    phase) is answered and its CRITICAL and HIGH findings are fixed in the design text; then
+    collector_specs_lag_sliding aligns the specs once. M5.6 starts after it.
+    Round 1 (Astra, records:reviews/2026-12-17-gpt-6.3-astra-review-sliding-collector.md@58062ec):
+    H1 (the slide read beyond the frontier that the invariant and the security argument forbid),
+    H2 (scratch fields named as roots and again as scratch objects, so updated twice) and H3
+    (searches, layout traversal and start-map writes outside the bounded units; the pending
+    step's price) answered in design 6; M1 (overflow test and the stack depth claim), M2 (the
+    probe's metadata budget), M3 (design 9's collector-fault exception, design 16's words
+    copied), M4 (partial blocks, the final sweep's bound), L1 (what observers see) and L2
+    (budget_spec_lags_g4) answered in designs 6, 9 and 16 and the tracker.
+    Before an external review of this design: appendix C's M10 (Jones, Hosking and Moss, The
+    Garbage Collection Handbook, second edition) and M11 (Kermany and Petrank, The Compressor,
+    PLDI 2006), cited from memory and marked unverified, are fetched from an official source,
+    pinned (version, SHA-256) and cited by section; if the Handbook needs a purchase or a
+    sign-in, the owner is asked first.
+    """).
+}

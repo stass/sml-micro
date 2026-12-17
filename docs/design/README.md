@@ -97,7 +97,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Language core | Hindley–Milner core, datatypes, records, patterns, refs, arrays, immutable vectors, closures, `while`, floating point (`real`, `f32`), scalar fixed point (`Fixed.Q15`, `Fixed.Q31`) | User `infix` declarations |
 | Modules | Structures, signatures, transparent and opaque ascription | Functors, sharing constraints |
 | Failure | `option`, `result`, uncatchable faults that stop the process | — |
-| Memory | Explicit regions, locality checking, per-process copying collector run in slices | Automatic local placement, nonmoving collector, no-heap profile that links the collector out |
+| Memory | Explicit regions, locality checking, per-process sliding mark-compact collector run in slices | Automatic local placement, collection that skips settled data, no-heap profile that links the collector out |
 | Effects | `@noheap`, `@noalloc`, `@nosuspend` | `@bounded(n)` fuel proofs |
 | Binary data | Patterns, builders with explicit destinations, generated prefix parser | UTF segments, variable-width integer codecs |
 | Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Transfer of pool blocks between processes, selective receive, links, supervisors written in the language |
@@ -119,7 +119,7 @@ The 0.1 column is what the implementation plan builds. A later item moves into a
 |---|---|---|
 | Runtime | Ready ring, the last clock reading, driver adapters, event queues, image registry, global buffer pool | Host boot to shutdown |
 | App | Image instance, grants, routes, process slots, fuel and resource accounts | Admission to completed teardown |
-| Process | A private memory block (heap pair, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
+| Process | A private memory block (heap, frame stack, scratch), a mailbox, PC, wait state, one in-progress operation | Start or spawn to return or fault |
 
 Only one thread mutates an engine. Interrupts and other cores post bounded records and set a stop flag. No SMLMicro code runs in interrupt context. All of an engine's state is in the arenas that the host gave it: the runtime keeps no static state, reads no clock and touches no device except through the port (section 14), so the engine is a function of its state and of what it takes in at defined points (section 11).
 

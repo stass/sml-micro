@@ -136,5 +136,7 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     shape, from the format, in every location; sections 4, 5, 7, 8, 16, 18, 20 and appendix A name
     it; chunked creation and evacuation are unchanged. Spec lag: layout_spec_lags_g4,
     budget_spec_lags_g4, isa_spec_lags_g4. Filed: large_heap_object_copy_cost.
+    The collector's internals are reopened as their own gate item, g4_sliding_collector_review
+    (a sliding mark-compact in place of the Cheney pair, shared_collection_reserve).
     """).
 }

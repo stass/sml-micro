@@ -5,9 +5,23 @@ item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its repres
     below are the rest; each is written as a spec sample (spec/isa, spec/image, spec/layout) or
     as an M5 or M7 test, with the seeded failure it must catch. Run under collection at every
     collection point and a pause at every step boundary.
-    - Evacuation of a heap object of a whole number of chunks: the last chunk copies a full chunk and publishes,
-      forwards and records in the same step; seeded: publication in a step of its own, caught by
+    - A move of a heap object of a whole number of chunks: the last chunk moves a full chunk and
+      publishes the object in the same step; seeded: publication in a step of its own, caught by
       the step count.
+    - A collection whose live data is all in the live prefix: no word moved, the free offset
+      back where it was; seeded: the slide started at the bottom of the heap, caught by the count
+      of words moved.
+    - A heap of 1,026 words, its last block of two words, filled with live objects up to its end
+      and collected: no word moved, the 33rd bitmap word and table entry used and nothing read
+      past them; seeded: the bitmap and table sized by division by 32, caught by the sanitizer
+      build or the debug walk.
+    - A slide stopped after the step that moves the free offset back, queried with a quantum of
+      zero and then ended from outside: the price is the slide's, the heap is discarded unread
+      and the counters are unchanged; seeded: the end that walks the heap below the original
+      frontier, caught by a read count.
+    - A frame whose map lists one slot among many scalar slots, and a scratch holding only
+      pointer-free objects, collected with every step's units counted: each step within its
+      phase's units; seeded: the map searched to its next listed slot within one unit.
     - An element load compiled for a two-word element on an array of one-word elements whose
       count admits the index: Bounds, nothing read; seeded: the resolver accepts any array.
     - Admission samples: a field outside its named shape, a store naming an immutable shape, an
