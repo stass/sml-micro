@@ -282,6 +282,15 @@ M0 in progress (repo + skeletons). Today:
   (operand + result types of operation / integer operation / conversion:
   one statement, both checkers judge by it), `Core_print.names` +
   `operand` / `constant` / `computation` (one spelling in every listing).
+  `Layout` (lib `core`; M4.5b) = design 6 "Representation of
+  datatypes" over a program's `Core_ir.datatype_declaration`s in any
+  order (`option` field marks Basis `option` instances): step 1 by one
+  Tarjan SCC pass, then each instance on demand (memoized) from its
+  payloads' words; linear;
+  `words` / `count` = frame words of a leaf (`Scalar`, `Reference`,
+  `Nullable_reference`). Frame words only; boxed objects' layout comes
+  with their code. Tests: `test/test_layout.ml` (spec/layout vectors
+  restated by hand: tracker `layout_vectors_not_generated`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /
@@ -321,7 +330,9 @@ M0 in progress (repo + skeletons). Today:
   Datatypes listed in dependency order (DFS, explicit stack). Function
   position of `Apply` never spread (call/constructor/operation); any
   other function-typed node refused `Unsupported Function_type`.
-  `Mono.describe` = listing for tests (values last). Tests:
+  `Mono.describe` = listing for tests (values last). `Mono.layout` =
+  `Layout.program` over the declarations, computed once at the end of
+  `Mono.program`. Tests:
   `test/test_mono.ml` (programs typed w/ the Basis, or a test Basis via
   `~basis`; entries, exact listings, value instances, bounds at and past
   via written-out wide values, cap via nested datatype, lookups make
@@ -347,8 +358,11 @@ M0 in progress (repo + skeletons). Today:
   `instance_env` keyed (var, `Mono.value_number`); `builder` collects bindings of the current
   block; params = own leaves then captures in binder order; `while` ->
   extra func `while.N` after its instance. Refusals (`Refused` -> Error):
-  `Too_many_argument_words` (datatype leaf = 4 words until layout:
-  tracker `capture_words_before_layout`), `Hidden_value` (tracker
+  `Too_many_argument_words` / `Too_many_result_words` (one check per
+  source function at its declaration, `check_call_words`: own + captured
+  argument words <= 12, result words <= 12, in `Layout` words; a `while`
+  loop function is never checked: tracker `while_contification`),
+  `Hidden_value` (tracker
   `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
   `lowering_value_constants_stopgap`); anything Mono refused =

@@ -1,0 +1,14 @@
+item(id: :layout_program_split, title: "Layout.program does three jobs, and lowering builds a second map of the declarations", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Follow-up review of M4.5b. Layout.program (compiler/lib/core/layout.ml) builds the map of
+    declarations, runs step 1 and lays out each instance on demand in one function with a
+    nested `let rec`; splitting the map and a `lay_out ~boxed ~declared` would let each part
+    be read alone. Lowering builds the same map of declarations again (lower.ml, `program`,
+    `declarations`), and both overwrite a duplicate silently (Core_check refuses one later):
+    one builder, or Layout answering lowering's question about constructors, would leave one.
+    Mono's `dependency_order` now serves only listings and numbering, since layout no longer
+    depends on the order of declarations; whether it is still worth its code is the same
+    question.
+    """).
+}

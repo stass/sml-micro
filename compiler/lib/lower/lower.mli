@@ -19,26 +19,28 @@
     return"). *)
 val max_argument_words : int
 
+(** The result words a call returns at most (design 9). *)
+val max_result_words : int
+
 (** The constants one use of a top-level value may unfold into. *)
 val max_constant_nodes : int
 
-(** What a nested function or a [while] loop is, for the capture
-    refusal. *)
-type closed_code = Nested_function of string | While_loop
-
 type reason =
   | Too_many_argument_words of {
-      code : closed_code;
+      name : string;  (** the function, as the program names it *)
       own_words : int;  (** the words of its own arguments *)
       captured : (string * int) list;
           (** each variable of an enclosing function it uses, with its
-              words, in the order of their binders *)
+              words, in the order of their binders; none of no words *)
     }
-      (** design 5: the variables of enclosing functions that nested code
-          uses are parameters of it, and with its own arguments they pass
-          more than [max_argument_words].  Until layout (step 4) settles
-          a datatype's slots, a datatype leaf counts as the most a flat
-          datatype takes (tracker [capture_words_before_layout]). *)
+      (** design 5 and 9: a function's arguments, its own and the
+          variables of enclosing functions it takes, are more than
+          [max_argument_words] words of layout (design 6).  A [while]
+          loop function is never refused: step 4 builds it as blocks of
+          its caller (design 8, "SSA and slots"). *)
+  | Too_many_result_words of { name : string; words : int }
+      (** design 9: a function's results are more than [max_result_words]
+          words of layout *)
   | Hidden_value
       (** a use of a value declared in the hidden part of a top-level
           [local], which the evaluator does not list (tracker
@@ -49,10 +51,9 @@ type reason =
           [lowering_value_constants_stopgap]) *)
 
 (** A refusal at the construct [span] covers: the declaration of the
-    nested function, the [while] expression or the use.  What Mono
-    refuses, a function value among them, never reaches lowering: a call
-    that answers a function value, applied again, has a callee whose
-    body Mono refused. *)
+    function or the use.  What Mono refuses, a function value among
+    them, never reaches lowering: a call that answers a function value,
+    applied again, has a callee whose body Mono refused. *)
 type error = { reason : reason; span : Span.t }
 
 (** [describe_error error] is the refusal as one line, without its span. *)

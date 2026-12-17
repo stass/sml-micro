@@ -1,0 +1,13 @@
+item(id: :group_in_datatype_advice, title: "The advice to group values in a datatype does not reduce the words of a call when the datatype is flat", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 5 (nested `fun`, line 74) and design 9 ("Call and return", a datatype for the group,
+    "whose values are objects") advise grouping values in a datatype to fit the 12 words of a
+    call, and lowering's refusals say so. Design 6 makes a datatype of one constructor and at
+    most three words flat: `P of u32 * u32 * u32` still costs three words, a tagged one four,
+    so a user following the advice can meet the same refusal. Only a payload wider than three
+    words (boxed, one reference) shrinks the call. Fix: the designs and the diagnostics say what
+    helps ("a datatype wider than three words is passed as one reference"), or name another
+    remedy. Found by the review of M4.5b.
+    """).
+}

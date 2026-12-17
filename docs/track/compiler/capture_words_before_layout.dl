@@ -1,5 +1,6 @@
 item(id: :capture_words_before_layout, title: "Lowering counts captured words before layout decides a datatype's slots", severity: :medium) {
   tag(name: :question).
+  closed(as: :done, note: "Layout (compiler/lib/core/layout.ml) is computed once by Mono after the instances are settled; Lower.check_call_words checks every function's argument and result words in its words at the declaration; lowering's four-word bound is gone; a while is never refused. Contification is while_contification.").
   body(text: """
     Decided 17 December 2026 after consultation (Opus-max, Astra converged;
     records:reviews/2026-12-17-gpt-6.3-astra-consult-match-captures-truncate.md): (a) compute

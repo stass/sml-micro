@@ -181,9 +181,12 @@ type constructor_declaration = {
   payload_types : Core_type.leaf list;
 }
 
-(** A datatype instance with its constructors in declaration order. *)
+(** A datatype instance with its constructors in declaration order.
+    [option] says it is an instance of the Basis [option], which layout
+    treats apart (design 6, step 5). *)
 type datatype_declaration = {
   declared : Core_type.datatype;
+  option : bool;
   constructors : constructor_declaration list;
 }
 

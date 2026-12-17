@@ -363,45 +363,110 @@ let over_words_nested =
   "fun f (a : i64, b : i64, c : i64, d : i64, e : i64) =\n\
   \  let fun g (x : i64, y : i64) = a + b + c + d + e + x + y in g (a, b) end\n"
 
+(* The limits of a call, counted in the words of layout (design 6): each
+   at the bound and one past it. *)
 let capture_words () =
   check_refusal ~call:"f (1, 2, 3, 4, 5)" over_words_nested ~line:2 ~column:11
     "g uses a (2 words), b (2 words), c (2 words), d (2 words), e (2 words) \
      of enclosing functions, which with its own 4 words are 14 argument \
-     words, more than the 12 a call passes, counting a datatype that carries \
-     values as 4 words; use fewer of them, group them in a datatype, or \
-     write g as a val-bound fn, which holds them in a closure";
+     words, more than the 12 a call passes; use fewer of them, group them in \
+     a datatype, or write g as a val-bound fn, which holds them in a closure";
   accepted ~call:"f (1, 2, 3, 4)"
     "fun f (a : i64, b : i64, c : i64, d : i64) =\n\
     \  let fun g (x : i64, y : i64) = a + b + c + d + x + y in g (a, b) end\n";
-  check_refusal ~call:"f (U, U, T 1, true)"
+  (* A tag and one word each: 7 words, which counting a datatype as four
+     words refused. *)
+  accepted ~call:"f (U, U, T 1, true)"
     "datatype t = T of int | U\n\
      fun f (a : t, b : t, c : t, d : bool) =\n\
-    \  let fun g () = (a, b, c, d) in g () end\n"
-    ~line:3 ~column:11
-    "g uses a (4 words), b (4 words), c (4 words), d (1 word) of enclosing \
-     functions, which with its own 0 words are 13 argument words, more than \
-     the 12 a call passes, counting a datatype that carries values as 4 \
-     words; use fewer of them, group them in a datatype, or write g as a \
-     val-bound fn, which holds them in a closure";
+    \  let fun g () = (a, b, c, d) in g () end\n";
+  (* A tag and two words each: 12 at the bound, 13 past it. *)
+  accepted ~call:"f (U, U, U, U)"
+    "datatype t = T of int * int | U\n\
+     fun f (a : t, b : t, c : t, d : t) =\n\
+    \  let fun g () = (a, b, c, d) in g () end\n";
+  check_refusal ~call:"f (U, U, U, U)"
+    "datatype t = T of int * int | U\n\
+     fun f (a : t, b : t, c : t, d : t) =\n\
+    \  let val e = 1 < 2\n\
+    \      fun g () = if e then (a, b, c, d) else (d, c, b, a)\n\
+    \  in g () end\n"
+    ~line:4 ~column:11
+    "g uses a (3 words), b (3 words), c (3 words), d (3 words), e (1 word) \
+     of enclosing functions, which with its own 0 words are 13 argument \
+     words, more than the 12 a call passes; use fewer of them, group them in \
+     a datatype, or write g as a val-bound fn, which holds them in a closure";
+  (* A nested flat datatype brings its tag: [u32 option option] is three
+     words, so four of them are 12. *)
+  accepted ~call:"f (NONE, NONE, NONE, NONE)"
+    "fun f (a : u32 option option, b : u32 option option, c : u32 option \
+     option, d : u32 option option) =\n\
+    \  let fun g () = (a, b, c, d) in g () end\n";
   (* An enumeration is one word: 8 + 4 is at the bound. *)
   accepted ~call:"f (1, 2, 3, 4, X, Y, X, Y)"
     "datatype e = X | Y\n\
      fun f (a : i64, b : i64, c : i64, d : i64, p : e, q : e, r : e, s : e) =\n\
-    \  let fun g () = (a, b, c, d, p, q, r, s) in g () end\n"
+    \  let fun g () = (a, b, c, d, p, q, r, s) in g () end\n";
+  (* A recursive datatype is one reference. *)
+  accepted ~call:"f (1, 2, 3, 4, 5, [])"
+    "fun f (a : i64, b : i64, c : i64, d : i64, e : int, l : int list) =\n\
+    \  let fun g () = (a, b, c, d, e, l) in g () end\n"
 
-let while_words () =
+(* Mono marks the instances of the Basis [option]: [int list option] is
+   one nullable reference, a datatype of the same shape a tag and a
+   reference.  And a cycle entered at an [option] is laid out. *)
+let option_words () =
+  accepted ~call:"f (1, 2, 3, 4, 5)"
+    "fun f (a : i64, b : i64, c : i64, d : i64, e : int) =\n\
+    \  let val p : int list option = NONE\n\
+    \      val q : int list option = NONE\n\
+    \      fun g () =\n\
+    \        if e = 0 then (case p of NONE => a | SOME _ => b)\n\
+    \        else (case q of NONE => c | SOME _ => d)\n\
+    \  in g () end\n";
+  check_refusal ~call:"f (1, 2, 3, 4, 5)"
+    "datatype 'a opt = N | S of 'a\n\
+     fun f (a : i64, b : i64, c : i64, d : i64, e : int) =\n\
+    \  let val p : int list opt = N\n\
+    \      val q : int list opt = N\n\
+    \      fun g () =\n\
+    \        if e = 0 then (case p of N => a | S _ => b)\n\
+    \        else (case q of N => c | S _ => d)\n\
+    \  in g () end\n"
+    ~line:5 ~column:11
+    "g uses a (2 words), b (2 words), c (2 words), d (2 words), e (1 word), \
+     p (2 words) and 1 more of enclosing functions, which with its own 0 \
+     words are 13 argument words, more than the 12 a call passes; use fewer \
+     of them, group them in a datatype, or write g as a val-bound fn, which \
+     holds them in a closure";
+  accepted ~call:"f V"
+    "datatype t = T of t option option\n\
+     datatype w = W of t option | V\n\
+     fun f (x : w) = 0\n"
+
+let own_words
+ () =
+  accepted ~call:"f (1, 2, 3, 4, 5, 6)"
+    "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) = a\n";
   check_refusal ~call:"f (1, 2, 3, 4, 5, 6, 7)"
-    "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64, h : i64) =\n\
-    \  (while a + b + c + d + e + g + h < 0 do (); 0)\n"
-    ~line:2 ~column:4
-    "this while loop uses a (2 words), b (2 words), c (2 words), d (2 words), \
-     e (2 words), g (2 words) and 1 more of the function it is in, which its \
-     loop function takes as 14 argument words, more than the 12 a call \
-     passes, counting a datatype that carries values as 4 words; use fewer \
-     of them or group them in a datatype";
+    "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64, h : int) = \
+     a\n"
+    ~line:1 ~column:5
+    "f takes 13 argument words, more than the 12 a call passes; pass some of \
+     them in a datatype";
+  accepted ~call:"#1 (f 1)" "fun f (x : i64) = (x, x, x, x, x, x)\n";
+  check_refusal ~call:"#1 (f 1)" "fun f (x : i64) = (x, x, x, x, x, x, 0)\n"
+    ~line:1 ~column:5
+    "f returns 13 result words, more than the 12 a call returns; return some \
+     of them in a datatype"
+
+(* A [while] is never refused for the variables it uses: step 4 builds its
+   loop function as blocks of the function it stands in. *)
+let while_words () =
   accepted ~call:"f (1, 2, 3, 4, 5, 6)"
     "fun f (a : i64, b : i64, c : i64, d : i64, e : i64, g : i64) =\n\
-    \  (while a + b + c + d + e + g < 0 do (); 0)\n"
+    \  let val h = a + b in (while a + b + c + d + e + g + h < 0 do (); 0) \
+     end\n"
 
 let hidden_value () =
   check_refusal ~call:"f 1"
@@ -543,34 +608,34 @@ let integer_operations () =
   check_listing ~basis:true ~call:"f (1, 2, 0w3, 0w4)"
     "fun f (a : i8, b : int, c : u16, d : u64) =\n\
     \  (I8.quot (a, a), Int.rem (b, b), U16.andb (c, c), U16.orb (c, c),\n\
-    \   U16.xorb (c, c), U16.notb c, U64.notb d, U64.shiftLeft (d, 0w1),\n\
+    \   U16.xorb (c, c), U16.notb c, U64.shiftLeft (U64.notb d, 0w1),\n\
     \   U64.shiftRight (d, 0w1), U64.shiftRightArithmetic (d, 0w1))\n"
     [
-      "fun main.0 () : (i8, int, u16, u16, u16, u16, u64, u64, u64, u64) =";
-      "  let t.2 : i8, t.3 : int, t.4 : u16, t.5 : u16, t.6 : u16, t.7 : u16, \
-       t.8 : u64, t.9 : u64, t.10 : u64, t.11 : u64 = call f.1 (1:i8, \
+      "fun main.0 () : (i8, int, u16, u16, u16, u16, u64, u64, u64) =";
+      "  let t.2 : i8, t.3 : int, t.4 : u16, t.5 : u16, t.6 : u16, t.7 \
+       : u16, t.8 : u64, t.9 : u64, t.10 : u64 = call f.1 (1:i8, \
        2:int, 3:u16, 4:u64)";
-      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8, t.9, t.10, t.11)";
-      "fun f.1 (a.12 : i8, b.13 : int, c.14 : u16, d.15 : u64) : (i8, int, \
-       u16, u16, u16, u16, u64, u64, u64, u64) =";
-      "  let t.16 : i8 = quot@i8 a.12 a.12";
-      "  let t.17 : int = rem@int b.13 b.13";
-      "  let t.18 : u16 = andb@u16 c.14 c.14";
-      "  let t.19 : u16 = orb@u16 c.14 c.14";
-      "  let t.20 : u16 = xorb@u16 c.14 c.14";
-      "  let t.21 : u16 = xorb@u16 c.14 65535:u16";
-      "  let t.22 : u64 = xorb@u64 d.15 18446744073709551615:u64";
-      "  let t.23 : u64 = shl@u64 d.15 1:u32";
-      "  let t.24 : u64 = shr@u64 d.15 1:u32";
-      "  let t.25 : u64 = ashr@u64 d.15 1:u32";
-      "  in (t.16, t.17, t.18, t.19, t.20, t.21, t.22, t.23, t.24, t.25)";
+      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8, t.9, t.10)";
+      "fun f.1 (a.11 : i8, b.12 : int, c.13 : u16, d.14 : u64) : (i8, \
+       int, u16, u16, u16, u16, u64, u64, u64) =";
+      "  let t.15 : i8 = quot@i8 a.11 a.11";
+      "  let t.16 : int = rem@int b.12 b.12";
+      "  let t.17 : u16 = andb@u16 c.13 c.13";
+      "  let t.18 : u16 = orb@u16 c.13 c.13";
+      "  let t.19 : u16 = xorb@u16 c.13 c.13";
+      "  let t.20 : u16 = xorb@u16 c.13 65535:u16";
+      "  let t.21 : u64 = xorb@u64 d.14 18446744073709551615:u64";
+      "  let t.22 : u64 = shl@u64 t.21 1:u32";
+      "  let t.23 : u64 = shr@u64 d.14 1:u32";
+      "  let t.24 : u64 = ashr@u64 d.14 1:u32";
+      "  in (t.15, t.16, t.17, t.18, t.19, t.20, t.22, t.23, t.24)";
     ]
 
 let conversions () =
   check_listing ~basis:true ~call:"f (0w1, 2, 3, #\"c\")"
     "fun f (a : u8, b : int, c : i8, e : char) =\n\
     \  (U8.toInt a, U16.fromInt b, Int.toU8 b, U8.toI8 a, I8.toI32 c,\n\
-    \   I8.toU64 c, Char.toU8 e, Char.fromU8 a)\n"
+    \   I8.toU64 c, Char.fromU8 (Char.toU8 e))\n"
     [
       "datatype option.0 =";
       "  | NONE";
@@ -584,46 +649,46 @@ let conversions () =
       "datatype option.3 =";
       "  | NONE";
       "  | SOME of u64";
-      "fun main.0 () : (int, u16, option.0, option.1, option.2, option.3, u8, \
-       char) =";
-      "  let t.2 : int, t.3 : u16, t.4 : option.0, t.5 : option.1, t.6 : \
-       option.2, t.7 : option.3, t.8 : u8, t.9 : char = call f.1 (1:u8, \
-       2:int, 3:i8, #\"c\")";
-      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8, t.9)";
-      "fun f.1 (a.10 : u8, b.11 : int, c.12 : i8, e.13 : char) : (int, u16, \
-       option.0, option.1, option.2, option.3, u8, char) =";
-      "  let t.14 : int = convert@u8>int a.10";
-      "  let t.15 : u16 = convert@int>u16 b.11";
-      "  let fits.16 : bool = ge@int b.11 0:int";
-      "  let fits.17 : bool = le@int b.11 255:int";
-      "  let t.20 : option.0 = match (fits.16, fits.17)";
+      "fun main.0 () : (int, u16, option.0, option.1, option.2, \
+       option.3, char) =";
+      "  let t.2 : int, t.3 : u16, t.4 : option.0, t.5 : option.1, t.6 \
+       : option.2, t.7 : option.3, t.8 : char = call f.1 (1:u8, 2:int, \
+       3:i8, #\"c\")";
+      "  in (t.2, t.3, t.4, t.5, t.6, t.7, t.8)";
+      "fun f.1 (a.9 : u8, b.10 : int, c.11 : i8, e.12 : char) : (int, \
+       u16, option.0, option.1, option.2, option.3, char) =";
+      "  let t.13 : int = convert@u8>int a.9";
+      "  let t.14 : u16 = convert@int>u16 b.10";
+      "  let fits.15 : bool = ge@int b.10 0:int";
+      "  let fits.16 : bool = le@int b.10 255:int";
+      "  let t.19 : option.0 = match (fits.15, fits.16)";
       "    | true, true =>";
-      "      let converted.18 : u8 = convert@int>u8 b.11";
-      "      let t.19 : option.0 = SOME (converted.18)";
-      "      in (t.19)";
+      "      let converted.17 : u8 = convert@int>u8 b.10";
+      "      let t.18 : option.0 = SOME (converted.17)";
+      "      in (t.18)";
       "    | _, _ =>";
       "      in (NONE)";
-      "  let fits.21 : bool = le@u8 a.10 127:u8";
-      "  let t.24 : option.1 = match (fits.21)";
+      "  let fits.20 : bool = le@u8 a.9 127:u8";
+      "  let t.23 : option.1 = match (fits.20)";
       "    | true =>";
-      "      let converted.22 : i8 = convert@u8>i8 a.10";
-      "      let t.23 : option.1 = SOME (converted.22)";
-      "      in (t.23)";
+      "      let converted.21 : i8 = convert@u8>i8 a.9";
+      "      let t.22 : option.1 = SOME (converted.21)";
+      "      in (t.22)";
       "    | _ =>";
       "      in (NONE)";
-      "  let converted.25 : int = convert@i8>int c.12";
-      "  let t.26 : option.2 = SOME (converted.25)";
-      "  let fits.27 : bool = ge@i8 c.12 0:i8";
-      "  let t.30 : option.3 = match (fits.27)";
+      "  let converted.24 : int = convert@i8>int c.11";
+      "  let t.25 : option.2 = SOME (converted.24)";
+      "  let fits.26 : bool = ge@i8 c.11 0:i8";
+      "  let t.29 : option.3 = match (fits.26)";
       "    | true =>";
-      "      let converted.28 : u64 = convert@i8>u64 c.12";
-      "      let t.29 : option.3 = SOME (converted.28)";
-      "      in (t.29)";
+      "      let converted.27 : u64 = convert@i8>u64 c.11";
+      "      let t.28 : option.3 = SOME (converted.27)";
+      "      in (t.28)";
       "    | _ =>";
       "      in (NONE)";
-      "  let t.31 : u8 = convert@char>u8 e.13";
-      "  let t.32 : char = convert@u8>char a.10";
-      "  in (t.14, t.15, t.20, t.24, t.26, t.30, t.31, t.32)";
+      "  let t.30 : u8 = convert@char>u8 e.12";
+      "  let t.31 : char = convert@u8>char t.30";
+      "  in (t.13, t.14, t.19, t.23, t.25, t.29, t.31)";
     ]
 
 (* [truncate] is one conversion that keeps the low bits, [toLarge] and a
@@ -1073,6 +1138,8 @@ let () =
       ( "refusals",
         [
           Alcotest.test_case "captured words" `Quick capture_words;
+          Alcotest.test_case "option words" `Quick option_words;
+          Alcotest.test_case "own words" `Quick own_words;
           Alcotest.test_case "while words" `Quick while_words;
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;

@@ -73,6 +73,11 @@
  (libraries syntax typing scalar core alcotest))
 
 (test
+ (name test_layout)
+ (modules test_layout)
+ (libraries syntax typing core alcotest))
+
+(test
  (name test_eval)
  (modules test_eval)
  (libraries syntax typing scalar eval basis_testing alcotest))

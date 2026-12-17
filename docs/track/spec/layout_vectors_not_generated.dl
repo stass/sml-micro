@@ -1,0 +1,14 @@
+item(id: :layout_vectors_not_generated, title: "Layout's tests restate spec/layout's vectors by hand", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    compiler/test/test_layout.ml states the representations and words of the spec/layout
+    vectors that leaf types can express (scalars, enumerations, options, flat and recursive
+    datatypes, a boxed datatype standing for a reference) as hand-written OCaml expectations,
+    each naming its case file. Spec-dependent test data should be generated: a generator in
+    tools/gen that runs the specification over every case and writes its input declarations
+    and its `repr`, `layout` and `expand` rows as an OCaml test module, so a changed vector
+    changes the test. Worth doing once the compiler's leaves cover the rest of the cases
+    (references, byte strings, views: M5), when every vector applies; until then the generator
+    would have to filter the cases by the leaves they use.
+    """).
+}

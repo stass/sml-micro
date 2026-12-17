@@ -21,14 +21,13 @@
    answers as an error; a state Mono or the match check already excluded
    stops with Internal_error. *)
 
-type closed_code = Nested_function of string | While_loop
-
 type reason =
   | Too_many_argument_words of {
-      code : closed_code;
+      name : string;
       own_words : int;
       captured : (string * int) list;
     }
+  | Too_many_result_words of { name : string; words : int }
   | Hidden_value
   | Constant_too_large
 
@@ -38,11 +37,9 @@ exception Refused of error
 
 let max_argument_words = 12
 
-let max_constant_nodes = 65_536
+let max_result_words = 12
 
-(* The most slots a datatype leaf takes before layout decides them: a flat
-   datatype is a tag and at most three payload slots (design 6). *)
-let most_datatype_words = 4
+let max_constant_nodes = 65_536
 
 (* The captured variables a refusal names; the rest it counts. *)
 let named_captures = 6
@@ -54,7 +51,12 @@ let words_text words =
 
 let describe_error error =
   match error.reason with
-  | Too_many_argument_words { code; own_words; captured } ->
+  | Too_many_argument_words { name; own_words; captured = [] } ->
+      Printf.sprintf
+        "%s takes %d argument words, more than the %d a call passes; pass \
+         some of them in a datatype"
+        name own_words max_argument_words
+  | Too_many_argument_words { name; own_words; captured } ->
       let total =
         List.fold_left (fun sum (_, words) -> sum + words) own_words captured
       in
@@ -70,25 +72,17 @@ let describe_error error =
              named)
         ^ if more > 0 then Printf.sprintf " and %d more" more else ""
       in
-      let counted =
-        Printf.sprintf
-          "%d argument words, more than the %d a call passes, counting a \
-           datatype that carries values as %d words"
-          total max_argument_words most_datatype_words
-      in
-      (match code with
-      | Nested_function name ->
-          Printf.sprintf
-            "%s uses %s of enclosing functions, which with its own %s are \
-             %s; use fewer of them, group them in a datatype, or write %s \
-             as a val-bound fn, which holds them in a closure"
-            name uses (words_text own_words) counted name
-      | While_loop ->
-          Printf.sprintf
-            "this while loop uses %s of the function it is in, which its \
-             loop function takes as %s; use fewer of them or group them in \
-             a datatype"
-            uses counted)
+      Printf.sprintf
+        "%s uses %s of enclosing functions, which with its own %s are %d \
+         argument words, more than the %d a call passes; use fewer of them, \
+         group them in a datatype, or write %s as a val-bound fn, which \
+         holds them in a closure"
+        name uses (words_text own_words) total max_argument_words name
+  | Too_many_result_words { name; words } ->
+      Printf.sprintf
+        "%s returns %d result words, more than the %d a call returns; return \
+         some of them in a datatype"
+        name words max_result_words
   | Hidden_value ->
       "a value of the hidden part of a top-level local is not compiled yet"
   | Constant_too_large ->
@@ -326,42 +320,30 @@ let declaration state span datatype =
   | Some declaration -> declaration
   | None -> Internal_error.at span "a datatype instance Mono did not declare"
 
-(* The words of a leaf, at most, before layout (design 6). *)
-let words state span (leaf : Core_type.leaf) =
-  match leaf with
-  | Integer (I64 | U64) -> 2
-  | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Bool | Char -> 1
-  | Datatype datatype ->
-      let { Core_ir.constructors; _ } = declaration state span datatype in
-      let nullary (constructor : Core_ir.constructor_declaration) =
-        constructor.payload_types = []
-      in
-      if List.for_all nullary constructors then 1 else most_datatype_words
-
-let sum_words state span leaves =
-  List.fold_left (fun sum leaf -> sum + words state span leaf) 0 leaves
-
-(* Design 5's refusal: the captured variables, with the code's own
-   arguments, pass more words than a call. *)
-let check_words cx code span ~own captured =
-  (* A capture of no words, such as a unit, adds no parameter. *)
+(* Design 9's limits of a call, checked once at the function's
+   declaration in the words of layout (design 8, "Lowering"): its
+   arguments, its own [own] and the variables of enclosing functions
+   [captured] with their leaves, and its [results].  A captured variable
+   of no words, such as a unit, adds no word and is not named. *)
+let check_call_words cx ~name span ~own captured ~results =
+  let layout = Mono.layout cx.state.mono in
   let captured =
     List.filter_map
       (fun (var, leaves) ->
-        match sum_words cx.state span leaves with
+        match Layout.count layout leaves with
         | 0 -> None
         | words -> Some (Types.printed_name (Value_var.name var), words))
       captured
   in
-  match captured with
-  | [] -> ()
-  | _ :: _ ->
-      let own_words = sum_words cx.state span own in
-      let total =
-        List.fold_left (fun sum (_, words) -> sum + words) own_words captured
-      in
-      if total > max_argument_words then
-        refuse (Too_many_argument_words { code; own_words; captured }) span
+  let own_words = Layout.count layout own in
+  let argument_words =
+    List.fold_left (fun sum (_, words) -> sum + words) own_words captured
+  in
+  if argument_words > max_argument_words then
+    refuse (Too_many_argument_words { name; own_words; captured }) span;
+  let result_words = Layout.count layout results in
+  if result_words > max_result_words then
+    refuse (Too_many_result_words { name; words = result_words }) span
 
 (* The captured variables of [captured] as parameters: each one's leaves at
    the instance, as fresh variables named after it. *)
@@ -1117,10 +1099,6 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
     capture_parameters cx
       (captured_by cx.state.scope.binder_types cx.state.scope.captures tally)
   in
-  check_words cx While_loop exp.span ~own:[]
-    (List.map
-       (fun (var, vars) -> (var, List.map Core_name.var_type vars))
-       captured);
   let loop = Core_name.func cx.state.names "while" exp.span in
   let parameters = List.concat_map snd captured in
   let inside =
@@ -1205,8 +1183,8 @@ let lower_function state instance : Core_ir.func =
     | [] -> Internal_error.at declared_at "a function with no clause"
   in
   let results = leaves cx first.span first.desc.clause_body.ty in
-  check_words cx
-    (Nested_function (Types.printed_name (Value_var.name binding.var)))
+  check_call_words cx
+    ~name:(Types.printed_name (Value_var.name binding.var))
     declared_at
     ~own:
       (List.concat_map
@@ -1214,7 +1192,8 @@ let lower_function state instance : Core_ir.func =
          first.desc.params)
     (List.map
        (fun (var, vars) -> (var, List.map Core_name.var_type vars))
-       captured);
+       captured)
+    ~results;
   let own, body =
     match binding.clauses with
     | [ clause ] when List.for_all simple clause.desc.params ->

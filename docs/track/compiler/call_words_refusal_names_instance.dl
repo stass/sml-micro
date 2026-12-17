@@ -1,0 +1,14 @@
+item(id: :call_words_refusal_names_instance, title: "A refusal of a call's words for a polymorphic instance names only the declaration", severity: :medium) {
+  body(text: """
+    Lower.check_call_words refuses a function instance over the 12 argument or result words
+    at the declaration of its source function, by its source name. For an instance of a
+    polymorphic function that is misleading: `fun main () = #1 (Option.getOpt (NONE, (1, ...,
+    13)))` is refused as "getOpt takes 14 argument words" at a span in basis/option.sml, which
+    the user cannot change, without naming the use that made the instance; and `fun id x = x`
+    applied to a 13-tuple "takes 13 argument words" though it has one parameter in the source.
+    Fix: for an instance with type arguments, name the instance's leaves and the path of uses
+    that made it (Mono records them, as its own refusals' paths do), or report at the first
+    use when the declaration is in the Basis; design 8 "Lowering" then states what such a
+    refusal names. Found by the review of M4.5b.
+    """).
+}

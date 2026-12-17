@@ -321,18 +321,17 @@ let pairs n =
     |> String.concat ", "
     |> Printf.sprintf "(%s) => %d" |> fun f -> f i
   in
-  Printf.sprintf "fun f (%s) = case (%s) of %s | _ => %d\n"
-    (String.concat ", "
-       (List.init (2 * n) (fun c -> column c ^ " : bool")))
+  (* The columns are computed in the body, since 2n parameters would pass
+     the 12 argument words of a call. *)
+  Printf.sprintf "fun f (b : bool) = let %s in case (%s) of %s | _ => %d end\n"
+    (String.concat " "
+       (List.init (2 * n) (fun c -> "val " ^ column c ^ " = b = true")))
     (String.concat ", " (List.init (2 * n) column))
     (String.concat " | " (List.init n rule))
     n
 
 let work_limit choice () =
-  let call n =
-    Printf.sprintf "f (%s)"
-      (String.concat ", " (List.init (2 * n) (fun _ -> "true")))
-  in
+  let call _ = "f true" in
   ignore (compiled_exn ~choice (with_main (call 6) (pairs 6)));
   match compiled choice (checked_exn (with_main (call 12) (pairs 12))) with
   | Error message ->
@@ -363,13 +362,16 @@ let cons_prefix k =
     (String.concat " :: " (numbered "b" k))
     (String.concat ", " (List.init k string_of_int))
 
+(* The booleans are computed in the body, since [n] parameters would pass
+   the 12 argument words of a call. *)
 let booleans n =
   let xs = numbered "x" n in
   let trues = String.concat ", " (List.map (fun _ -> "true") xs) in
   Printf.sprintf
-    "fun f (%s) = case (%s) of (%s) => 1 | _ => 0\nfun main () = f (%s)\n"
-    (String.concat ", " (List.map (fun x -> x ^ " : bool") xs))
-    (String.concat ", " xs) trues trues
+    "fun f (b : bool) = let %s in case (%s) of (%s) => 1 | _ => 0 end\n\
+     fun main () = f true\n"
+    (String.concat " " (List.map (fun x -> "val " ^ x ^ " = b = true") xs))
+    (String.concat ", " xs) trues
 
 let ordinary choice () =
   List.iter

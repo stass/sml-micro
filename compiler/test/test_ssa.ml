@@ -98,6 +98,7 @@ let base ?(f_blocks = f_blocks) ?(g_blocks = g_blocks) () : Ssa_ir.program =
       [
         {
           declared = opt;
+          option = false;
           constructors =
             [
               { constructor_name = "None_"; payload_types = [] };

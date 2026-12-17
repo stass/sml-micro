@@ -126,6 +126,10 @@ val program :
     order. *)
 val datatypes : t -> Core_ir.datatype_declaration list
 
+(** The layout of [datatypes] (design 6), computed once as the instances
+    are settled (design 8, "Monomorphization"). *)
+val layout : t -> Layout.t
+
 (** Every function instance, in the order of the work list: the entries
     in the order given, then each instance in the order of its first
     use. *)

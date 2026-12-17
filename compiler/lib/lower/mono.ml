@@ -251,6 +251,7 @@ type t = {
   by_binding : value_instance list Binding_map.t;  (* each in order made *)
   in_order : (datatype_instance * Core_ir.datatype_declaration) list;
       (* in dependency order *)
+  layout : Layout.t;  (* of the instances of [in_order] *)
   instances : instance list;  (* in work-list order *)
   values_made : value_instance list;  (* in order made *)
 }
@@ -260,6 +261,8 @@ type t = {
 type maker = Make of { state : state; from : node } | Find of t
 
 let datatypes t = List.map snd t.in_order
+
+let layout t = t.layout
 
 let functions t = t.instances
 
@@ -821,7 +824,16 @@ let declare_datatype state instance =
     List.map (payload maker instance span)
       (constructors_of state.registry span instance.tycon)
   in
-  let declaration = { Core_ir.declared = instance.declared; constructors } in
+  let option =
+    match instance.tycon with
+    | Builtin Option -> true
+    | Builtin (Integer _ | Float _ | Bool | Char | String | List | Result | Ref)
+    | Datatype _ ->
+        false
+  in
+  let declaration =
+    { Core_ir.declared = instance.declared; option; constructors }
+  in
   state.made_datatypes <- (instance, declaration) :: state.made_datatypes
 
 (* Function instances *)
@@ -1257,13 +1269,15 @@ let collect names program entries =
   List.iter (make_root state) entries;
   settle state;
   let values_made = List.rev state.made_values in
+  let in_order = dependency_order (List.rev state.made_datatypes) in
   {
     settled_registry = state.registry;
     settled_datatypes = state.datatype_table;
     settled_functions = state.function_table;
     settled_values = state.value_table;
     by_binding = by_binding values_made;
-    in_order = dependency_order (List.rev state.made_datatypes);
+    in_order;
+    layout = Layout.program (List.map snd in_order);
     instances = List.rev state.made_functions;
     values_made;
   }
