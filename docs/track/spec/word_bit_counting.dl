@@ -1,5 +1,6 @@
 item(id: :word_bit_counting, title: "Bit counting on words: popCount, count leading zeros, count trailing zeros", severity: :medium) {
   tag(name: :design).
+  idea(name: :bit_counting_loops_in_corpus, claim: "Bit-counting loops (shift-and-test, population count, highest set bit) appear in compiled corpus programs often enough to show CLZ, CTZ and POPCNT matter; settled by counting them in the M4 corpus", verdict: :inconclusive, evidence: "records:measurements/2026-12-17-opcode-space-counts.md@9987c4e: zero occurrences of any bit operation in the end-to-end programs, the 1878 compiled generated programs or the generator, which emits none, so zero by construction. The decision rests on mainstream precedent (above), not on this corpus.").
   body(text: """
     Problem: free-slot and IRQ bitmaps, priority masks and log2 sizing need the population count
     and the position of the highest or lowest set bit. In SM they are a fuel-charged loop of up
