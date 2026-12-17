@@ -13,12 +13,24 @@ item(id: :local_ref_to_slots, title: "A ref that never escapes its function live
     regression/local-ref.sml), MLton on-20241230; OxCaml adds `let mutable` for loop state
     (source below). Two mainstream implementations do it, so under the owner's rule of 17 December
     2026 it is decided work.
-    Recommendation: in design 8, a ref whose cell is created in a function, read and written
-    only by `!` and `:=` in that function (no capture by a closure that escapes, no passing,
-    no storing), becomes a variable in SSA; the annotations then accept it, and design 5's
-    locality rules have nothing to check for it. Counting test: a loop summing with a ref
-    allocates nothing and passes `@noalloc`; seeded fault: a ref captured by an escaping closure
-    stays an object. Lands with refs in the compiler (after plan M5.2 gives the evaluator refs).
+    Owner decision, 17 December 2026: follow MLton's placement, not OCaml's. OCaml's pass runs
+    on Lambda before closure conversion and skips a ref any function captures, so a ref updated
+    by a local `fun loop` keeps its cell unless the loop is inlined. MLton's runs on SSA after
+    contification, when a loop called from one place is already blocks of its host; we
+    contify by MLton's dominator rule (design 8 "One continuation", M4.5d), so the same
+    placement covers that case.
+    Rule to write in design 8: a pass on SSA after contification; a cell created in a function
+    becomes a variable when only that function's blocks (functions built in place included)
+    read and write it with `!` and `:=`, and it is not passed, stored, or captured by a
+    function that keeps its own frame; otherwise it stays an object, which is always correct.
+    The annotations then accept it, and design 5's locality rules have nothing to check for it.
+    Before writing the design, read MLton's local-ref.fun whole (only its opening has been
+    read) and its regression/local-ref.sml, and state what is taken and what is not (refs
+    reached through exceptions, refs live across a call, top-level refs).
+    Counting test: a loop summing with a ref, as a nested contified `fun loop`, allocates
+    nothing and passes `@noalloc`; seeded faults: a ref captured by a function with its own
+    frame stays an object; running the pass before contification fails the nested-loop case.
+    Lands with refs in the compiler (after plan M5.2 gives the evaluator refs).
     Source: Anil Madhavapeddy, "OxCaml httpz" note, https://anil.recoil.org/notes/oxcaml-httpz
     (2026-02-01), read 17 December 2026.
     """).
