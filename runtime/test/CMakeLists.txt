@@ -218,6 +218,21 @@ target_compile_definitions(test_smlm_verify PRIVATE
     "SMLM_VERIFY_TOOL=\"$<TARGET_FILE:smlm-verify>\""
     "SMLM_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
 
+# The differential test runner (differential_runner.c), which the compiler's
+# differential harness runs (make check-differential): a program of the host
+# test build, never installed or staged beside the tools.  Its seeded build
+# makes one mode spend one more fuel, so the harness sees the runner catch
+# modes that disagree.
+foreach(runner IN ITEMS differential_runner differential_runner_seeded)
+	add_executable(${runner} differential_runner.c)
+	target_include_directories(${runner} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${runner} PRIVATE smlm_section_file smlm_support
+	    smlm_unit smlmicro_counting smlm_tables)
+	target_compile_definitions(${runner} PRIVATE SMLM_EVERY_DISPATCH)
+endforeach()
+target_compile_definitions(differential_runner_seeded PRIVATE
+    SMLM_DIFFERENTIAL_SEED_DISAGREE)
+
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the
 # committed findings, and for fuzz_admission_seeds, which writes the corpus

@@ -1,0 +1,618 @@
+(* The differential test of the compiler (plan M4.8a; design 18,
+   "Differential testing"; CLAUDE.md, "eval = oracle for compiler"): each
+   program of M3.8's generator (Program_gen) runs on the reference
+   evaluator, which applies [main ()], and is compiled by [Driver.program]
+   and run by the differential test runner of the runtime's host tests
+   (runtime/test/differential_runner.c), which runs it in every mode and
+   schedule of the VM and checks the VM against itself.  The two answers
+   must agree:
+
+   - a value: the words the VM returned, decoded by [main]'s result type
+     through [Layout] (design 6), equal the evaluator's value.  The decoding
+     is this file's own, from the words and the type alone, never through
+     lowering's constants, and it refuses a word that is not canonical: a
+     narrow integer not extended by its sign or by zeros (design 9,
+     "Narrow types"), a [bool] or a tag out of range, a payload word that
+     no constructor uses not zero (design 6, step 4);
+   - a language fault: the same fault (Isa.fault, the evaluator's own
+     type).  A resource fault of the VM (design 5: RegionLimit, HeapLimit,
+     StackLimit, ObjectTooLarge) where the evaluator ended otherwise is the
+     stop earlier the contract allows, but the runner's limits are far
+     above the generator's needs, so it counts as no verdict, under the
+     share below;
+   - a fault of the evaluator in a top-level value, which the build
+     refuses (design 8, "Top-level values"): [Driver.program] refuses.
+
+   The evaluator runs the program without the Basis, as the generator's
+   tests type it (its programs name nothing of the Basis); the compiler
+   builds it after the Basis, as every program.
+
+   Some programs give no verdict and are counted: the evaluator's
+   [Too_deep], [Step_bound] or [Unsupported]; a program the compiler
+   refuses (a construct not compiled yet); a run past the runner's fuel cap;
+   a result type whose words hold a reference, which the runner's one line
+   cannot follow.  The run fails when they exceed [max_no_verdict_share].
+
+   Anything else fails the run, the smallest failing program shown by
+   QCheck's shrinking: an internal error of the compiler, code the runtime
+   refuses, modes of the VM that disagree, a value, fault or word that
+   differs.  The programs come from fixed seeds, so a run is
+   deterministic; the runner's seeded build, whose modes disagree by
+   construction, is run once to see the runner catch it.
+
+     differential.exe RUNNER SEEDED_RUNNER WORK_DIR [COUNT]
+
+   Run by [make check-differential], which builds the runners. *)
+
+let default_count = 2_000
+
+(* The share of programs that may give no verdict before the run fails:
+   most of the rest are programs that use a construct lowering refuses
+   today, which the share bounds from above. *)
+let max_no_verdict_share = 0.1
+
+let seed = 4_808
+
+(* The runner's exit statuses (differential_runner.c). *)
+let runner_ended = 0
+
+let runner_disagree = 1
+
+let runner_refused = 2
+
+let runner_no_verdict = 3
+
+(* A value as both sides are compared: an integer, a constructor of
+   [bool] or of a generated datatype by its number in declaration order
+   (design 6, step 7) with its argument, or a tuple. *)
+type observed =
+  | Int of Exact.t
+  | Con of int * observed option
+  | Tup of observed list
+
+let rec observed_equal a b =
+  match (a, b) with
+  | Int a, Int b -> Exact.equal a b
+  | Con (a, None), Con (b, None) -> a = b
+  | Con (a, Some x), Con (b, Some y) -> a = b && observed_equal x y
+  | Tup a, Tup b -> List.equal observed_equal a b
+  | Int _, (Con _ | Tup _)
+  | Con _, (Int _ | Tup _)
+  | Con (_, None), Con (_, Some _)
+  | Con (_, Some _), Con (_, None)
+  | Tup _, (Int _ | Con _) ->
+      false
+
+let rec observed_text = function
+  | Int n -> Exact.to_string n
+  | Con (index, None) -> Printf.sprintf "C%d" index
+  | Con (index, Some arg) -> Printf.sprintf "C%d (%s)" index (observed_text arg)
+  | Tup parts -> "(" ^ String.concat ", " (List.map observed_text parts) ^ ")"
+
+(* The [index]th constructor of a generated datatype. *)
+let constructor_at (datatype : Program_gen.datatype) index =
+  match List.nth_opt datatype.constructors index with
+  | Some constructor -> constructor
+  | None -> failwith "a constructor its datatype does not declare"
+
+(* The evaluator's value of type [ty], as observed. *)
+let rec of_value (ty : Program_gen.ty) (value : Value.t) =
+  let mismatch () = failwith "the evaluator's value does not match its type" in
+  let constructed (value : Value.t) =
+    match value with
+    | Constructed { con; arg } -> (con, arg)
+    | Integer _ | Float _ | Char _ | String _ | Record _ | Function _ ->
+        mismatch ()
+  in
+  match ty with
+  | Integer _ -> (
+      match value with
+      | Integer n -> Int n
+      | Float _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+          mismatch ())
+  | Bool -> Con ((fst (constructed value)).index, None)
+  | Tuple tys -> (
+      match value with
+      | Record fields when List.compare_lengths tys fields = 0 ->
+          Tup
+            (List.map2
+               (fun ty (field : _ Ast.field) -> of_value ty field.value)
+               tys fields)
+      | Record _ -> mismatch ()
+      | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
+          mismatch ())
+  | Data datatype -> (
+      let con, arg = constructed value in
+      match ((constructor_at datatype con.index).argument, arg) with
+      | None, None -> Con (con.index, None)
+      | Some ty, Some arg -> Con (con.index, Some (of_value ty arg))
+      | None, Some _ | Some _, None -> mismatch ())
+  | Float _ -> mismatch ()
+
+(* Decoding *)
+
+(* Why the words of a value cannot be compared: they are not canonical,
+   which fails the run, or they hold a reference, which gives no
+   verdict. *)
+type undecoded = Non_canonical of string | Reference
+
+exception Undecoded of undecoded
+
+let non_canonical fmt = Printf.ksprintf (fun s -> raise (Undecoded (Non_canonical s))) fmt
+
+(* The datatype instances of the types [ty] reaches, one for each
+   generated datatype, and their layout. *)
+type layouts = {
+  layout : Layout.t;
+  instances : (string * Core_type.datatype) list;
+}
+
+let rec datatypes_of (ty : Program_gen.ty) found =
+  match ty with
+  | Integer _ | Float _ | Bool -> found
+  | Tuple tys -> List.fold_left (fun found ty -> datatypes_of ty found) found tys
+  | Data datatype ->
+      if List.mem_assoc datatype.datatype_name found then found
+      else
+        List.fold_left
+          (fun found (constructor : Program_gen.constructor) ->
+            match constructor.argument with
+            | None -> found
+            | Some ty -> datatypes_of ty found)
+          ((datatype.datatype_name, datatype) :: found)
+          datatype.constructors
+
+let instance instances (datatype : Program_gen.datatype) =
+  match List.assoc_opt datatype.datatype_name instances with
+  | Some instance -> instance
+  | None -> failwith "a datatype the result type does not reach"
+
+let rec leaves instances (ty : Program_gen.ty) : Core_type.leaf list =
+  match ty with
+  | Integer integer -> [ Integer integer ]
+  | Bool -> [ Bool ]
+  | Tuple tys -> List.concat_map (leaves instances) tys
+  | Data datatype -> [ Datatype (instance instances datatype) ]
+  | Float _ -> failwith "a float type in an integer program"
+
+let layouts_of ty =
+  let datatypes = datatypes_of ty [] in
+  let supply = Core_type.supply () in
+  let span = Span.of_lexing (Lexing.dummy_pos, Lexing.dummy_pos) in
+  let instances =
+    List.map
+      (fun (name, _) -> (name, Core_type.datatype supply name span))
+      datatypes
+  in
+  let declaration (_, (datatype : Program_gen.datatype)) : Core_ir.datatype_declaration =
+    { declared = instance instances datatype;
+      option = false;
+      constructors =
+        List.map
+          (fun (constructor : Program_gen.constructor) : Core_ir.constructor_declaration ->
+            { constructor_name = constructor.constructor_name;
+              payload_types =
+                (match constructor.argument with
+                | None -> []
+                | Some ty -> leaves instances ty) })
+          datatype.constructors }
+  in
+  { layout = Layout.program (List.map declaration datatypes); instances }
+
+(* The low [bits] bits of [word] read as a signed number. *)
+let signed_of bits word =
+  let shift = Sys.int_size - bits in
+  (word lsl shift) asr shift
+
+(* The value of a word, from 0 to 2^32 - 1, of an integer type of [bits]
+   bits up to 32: canonical only when it is the 32-bit extension of its
+   low [bits] bits, by the sign for a signed type and by zeros for an
+   unsigned one (design 9, "Narrow types"). *)
+let extended ~bits ~signed word =
+  let low = word land ((1 lsl bits) - 1) in
+  let value = if signed then signed_of bits low else low in
+  if word <> value land 0xFFFF_FFFF then
+    non_canonical "%08x is not the extension of a %d-bit value" word bits;
+  Int (Exact.of_int value)
+
+(* [decode layouts ty words] is the value of type [ty] at the start of
+   [words] and the words after it. *)
+let rec decode layouts (ty : Program_gen.ty) words =
+  let next = function
+    | word :: rest -> (word, rest)
+    | [] -> non_canonical "fewer words than the type has"
+  in
+  match ty with
+  | Integer ((I8 | I16 | I32 | U8 | U16 | U32) as integer) ->
+      let word, words = next words in
+      let bits, signed =
+        match integer with
+        | I8 -> (8, true)
+        | I16 -> (16, true)
+        | I32 -> (32, true)
+        | U8 -> (8, false)
+        | U16 -> (16, false)
+        | U32 | I64 | U64 -> (32, false)
+      in
+      (extended ~bits ~signed word, words)
+  | Integer ((I64 | U64) as integer) ->
+      let low, words = next words in
+      let high, words = next words in
+      let bits = Int64.(logor (shift_left (of_int high) 32) (of_int low)) in
+      let n =
+        if integer = U64 then Exact.of_unsigned_int64 bits
+        else if Int64.compare bits 0L >= 0 then Exact.of_unsigned_int64 bits
+        else
+          Exact.subtract (Exact.of_unsigned_int64 bits)
+            (Exact.shift_left (Exact.of_int 1) 64)
+      in
+      (Int n, words)
+  | Bool ->
+      let word, words = next words in
+      if word > 1 then non_canonical "%08x is no bool" word;
+      (Con (word, None), words)
+  | Tuple tys ->
+      let parts, words =
+        List.fold_left
+          (fun (parts, words) ty ->
+            let part, words = decode layouts ty words in
+            (part :: parts, words))
+          ([], words) tys
+      in
+      (Tup (List.rev parts), words)
+  | Data datatype -> decode_data layouts datatype words
+  | Float _ -> failwith "a float type in an integer program"
+
+and decode_data layouts (datatype : Program_gen.datatype) words =
+  let count = List.length datatype.constructors in
+  let instance = instance layouts.instances datatype in
+  let tag word =
+    if word >= count then non_canonical "tag %d of %d constructors" word count;
+    word
+  in
+  match Layout.representation layouts.layout instance with
+  | Enumeration -> (
+      match words with
+      | word :: words -> (Con (tag word, None), words)
+      | [] -> non_canonical "fewer words than the type has")
+  | Nullable | Boxed -> raise (Undecoded Reference)
+  | Flat { tagged; payload } ->
+      if List.exists (fun word -> word <> Layout.Scalar) payload then
+        raise (Undecoded Reference);
+      let index, words =
+        if tagged then
+          match words with
+          | word :: words -> (tag word, words)
+          | [] -> non_canonical "fewer words than the type has"
+        else (0, words)
+      in
+      let width = List.length payload in
+      if List.length words < width then
+        non_canonical "fewer words than the type has";
+      let payload_words = List.filteri (fun i _ -> i < width) words in
+      let after = List.filteri (fun i _ -> i >= width) words in
+      let constructor = constructor_at datatype index in
+      let arg, unused =
+        match constructor.argument with
+        | None -> (None, payload_words)
+        | Some ty ->
+            let arg, unused = decode layouts ty payload_words in
+            (Some arg, unused)
+      in
+      if List.exists (fun word -> word <> 0) unused then
+        non_canonical "a payload word constructor %d does not use is not zero"
+          index;
+      (Con (index, arg), after)
+
+(* [decode_result layouts ty words]: the whole of [words] is one value of
+   [ty]. *)
+let decode_result layouts ty words =
+  match decode layouts ty words with
+  | value, [] -> Ok value
+  | _, _ :: _ -> Error (Non_canonical "more words than the type has")
+  | exception Undecoded undecoded -> Error undecoded
+
+(* The oracle *)
+
+(* What [main ()] gives: a value or a language fault. *)
+type answer = Value of observed | Fault of Isa.fault
+
+(* What the evaluator says of the program: the answer of [main ()]; a
+   fault in an earlier top-level value, which the build refuses (design 8,
+   "Top-level values"); or no verdict. *)
+type oracle =
+  | Answer of answer
+  | Build_fault of string
+  | Oracle_no_verdict of string
+
+(* The binder the evaluator gives [main ()]'s value to, on a line of its
+   own after the program. *)
+let result_binder = "differential_result"
+
+let oracle ty text =
+  let text = text ^ "\nval " ^ result_binder ^ " = main ()\n" in
+  let result_line = List.length (String.split_on_char '\n' text) - 1 in
+  let closed =
+    match Parse.program ~path:"generated.sml" text with
+    | Error error -> failwith (Parse.describe error)
+    | Ok program -> (
+        match Infer.program ~basis:[] program with
+        | Error error -> failwith (Type_error.describe error)
+        | Ok closed -> (
+            match Match_check.closed closed with
+            | Error error -> failwith (Match_check.describe error)
+            | Ok checked -> Match_check.closed_program checked))
+  in
+  let outcome = Eval.program closed.typed in
+  match outcome.stopped with
+  | None -> (
+      match List.rev outcome.bindings with
+      | last :: _ -> Answer (Value (of_value ty last.value))
+      | [] -> failwith "the evaluator bound nothing")
+  | Some ({ stop = Fault fault; _ } as stopped) ->
+      if stopped.declaration.start.line <> result_line then
+        Build_fault (Eval.describe_stop stopped)
+      else Answer (Fault fault)
+  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped) ->
+      Oracle_no_verdict (Eval.describe_stop stopped)
+
+(* The VM *)
+
+(* What the runner says: the returned words, or a fault by its name in
+   spec/isa; or no verdict. *)
+type vm = Returned of int list | Faulted of Isa.fault | Vm_no_verdict of string
+
+(* The resource faults of design 5, whose limits the evaluator does not
+   have: a run that stops with one before the evaluator's end stopped
+   earlier, which the differential contract allows.  The runner's limits
+   are fixed far above what the generator's programs need, so such a stop
+   is suspect: it gives no verdict, counted under its own kind and bounded
+   by the share, rather than an agreement. *)
+let resource_fault : Isa.fault -> bool = function
+  | Region_limit | Heap_limit | Stack_limit | Object_too_large -> true
+  | Overflow | Divide_by_zero | Bounds | Loan_expired | Quota -> false
+
+let fault_named name =
+  List.find_opt (fun fault -> (Isa.fault_info fault).name = name) Isa.fault_list
+
+let word_of_hex text =
+  if String.length text <> 8 then None
+  else int_of_string_opt ("0x" ^ text)
+
+(* Its one line: "returned W... fuel F" or "faulted NAME fuel F". *)
+let parse_line line =
+  match String.split_on_char ' ' line with
+  | "returned" :: rest -> (
+      match List.rev rest with
+      | _ :: "fuel" :: words ->
+          let decoded = List.rev (List.filter_map word_of_hex words) in
+          if List.compare_lengths decoded words <> 0 then None
+          else Some (Returned decoded)
+      | _ -> None)
+  | [ "faulted"; name; "fuel"; _ ] ->
+      Option.map (fun fault -> Faulted fault) (fault_named name)
+  | _ -> None
+
+exception Failed of string
+
+let fail fmt = Printf.ksprintf (fun s -> raise (Failed s)) fmt
+
+type runner = { path : string; work_dir : string }
+
+let run_vm runner (sections : Code_sections.t) =
+  let functions = Filename.concat runner.work_dir "program.functions" in
+  let code = Filename.concat runner.work_dir "program.code" in
+  Out_channel.with_open_bin functions (fun out ->
+      Out_channel.output_string out sections.function_table);
+  Out_channel.with_open_bin code (fun out ->
+      Out_channel.output_string out sections.code_section);
+  match
+    Spawn.run ~program:runner.path ~arguments:[ functions; code; "0" ]
+      ~environment:[] ~output_limit:65_536 ~seconds:120.
+  with
+  | Error reason -> fail "the runner cannot start: %s" reason
+  | Ok { ending; output; truncated } -> (
+      let line = String.trim output in
+      if truncated then fail "the runner wrote too much";
+      match ending with
+      | Exited status when status = runner_ended -> (
+          match parse_line line with
+          | Some vm -> vm
+          | None -> fail "the runner's line is unreadable: %S" line)
+      | Exited status when status = runner_no_verdict -> Vm_no_verdict line
+      | Exited status when status = runner_disagree ->
+          fail "the VM's modes disagree: %s" line
+      | Exited status when status = runner_refused ->
+          fail "the runtime refuses the compiled code: %s" line
+      | Exited status -> fail "the runner exited %d: %s" status line
+      | Signaled signal -> fail "the runner was killed by signal %d: %s" signal line
+      | Timed_out -> fail "the runner timed out")
+
+(* The comparison *)
+
+(* What one program gave: a verdict, or no verdict and why. *)
+type verdict = Agreed of string | No_verdict of string
+
+let words_text words = String.concat " " (List.map (Printf.sprintf "%08x") words)
+
+let fault_text fault = Core_print.fault_name fault
+
+let compare_answers layouts ty answer vm =
+  match (answer, vm) with
+  | _, Vm_no_verdict line -> No_verdict line
+  | Value _, Faulted fault when resource_fault fault ->
+      No_verdict ("stopped earlier by " ^ fault_text fault)
+  | Fault expected, Faulted fault when resource_fault fault && fault <> expected ->
+      No_verdict ("stopped earlier by " ^ fault_text fault)
+  | Value expected, Returned words -> (
+      match decode_result layouts ty words with
+      | Ok got when observed_equal got expected -> Agreed "value"
+      | Ok got ->
+          fail "the VM returned %s (%s), the evaluator %s" (observed_text got)
+            (words_text words) (observed_text expected)
+      | Error Reference -> No_verdict "a reference in the result"
+      | Error (Non_canonical why) ->
+          fail "the VM returned non-canonical words %s: %s" (words_text words) why)
+  | Fault expected, Faulted fault when fault = expected -> Agreed "fault"
+  | Fault expected, Faulted fault ->
+      fail "the VM faulted %s, the evaluator %s" (fault_text fault)
+        (fault_text expected)
+  | Fault expected, Returned words ->
+      fail "the VM returned %s, the evaluator faulted %s" (words_text words)
+        (fault_text expected)
+  | Value expected, Faulted fault ->
+      fail "the VM faulted %s, the evaluator gave %s" (fault_text fault)
+        (observed_text expected)
+
+let main_result (generated : Program_gen.t) =
+  match
+    List.find_map
+      (fun (binder : Program_gen.binder) ->
+        match binder.binder_ty with
+        | Function_ty { params = []; result } when binder.binder_name = "main" ->
+            Some result
+        | Function_ty _ | Value_ty _ -> None)
+      generated.binders
+  with
+  | Some ty -> ty
+  | None -> failwith "a generated program without main"
+
+let check runner (generated : Program_gen.t) =
+  let text = Pretty.program generated.program in
+  let ty = main_result generated in
+  let oracle = oracle ty text in
+  match (oracle, Driver.program ~path:"generated.sml" text) with
+  | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
+  | Build_fault _, Error (Refused _) -> Agreed "refused at build"
+  | Build_fault why, Ok _ -> fail "the build compiled a program the evaluator stops: %s" why
+  | _, Error (Refused why) -> No_verdict ("not compiled: " ^ why)
+  | Oracle_no_verdict why, Ok _ -> No_verdict why
+  | Answer answer, Ok sections ->
+      compare_answers (layouts_of ty) ty answer (run_vm runner sections)
+
+(* The run *)
+
+(* The programs of each verdict, by kind: the reason without its digits,
+   so that the places of one kind count as one. *)
+let agreed = Hashtbl.create 8
+
+let no_verdict = Hashtbl.create 16
+
+let count table why =
+  let kind = String.to_seq why |> Seq.filter (fun c -> c < '0' || c > '9') |> String.of_seq in
+  let kind = if String.length kind > 100 then String.sub kind 0 100 else kind in
+  Hashtbl.replace table kind (1 + Option.value ~default:0 (Hashtbl.find_opt table kind))
+
+let total table = Hashtbl.fold (fun _ n sum -> n + sum) table 0
+
+let print_counts table =
+  Hashtbl.to_seq table |> List.of_seq |> List.sort compare
+  |> List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind)
+
+let property runner generated =
+  match check runner generated with
+  | Agreed kind ->
+      count agreed kind;
+      true
+  | No_verdict why ->
+      count no_verdict why;
+      true
+  | exception Failed why -> QCheck2.Test.fail_report why
+
+(* The decoder's refusals bite: words a broken emission could leave are
+   refused, and canonical words read back as the values they encode. *)
+let decoder_checks () =
+  let flat : Program_gen.datatype =
+    { datatype_name = "t";
+      constructors =
+        [ { constructor_name = "A"; argument = Some (Integer I8) };
+          { constructor_name = "B"; argument = None } ] }
+  in
+  let int n = Int (Exact.of_int n) in
+  let power_63 = Exact.shift_left (Exact.of_int 1) 63 in
+  let cases : (Program_gen.ty * int list * (observed, undecoded) result) list =
+    [ (Integer I8, [ 0xFFFF_FF80 ], Ok (int (-128)));
+      (Integer I8, [ 0x80 ], Error (Non_canonical ""));
+      (Integer U8, [ 0x180 ], Error (Non_canonical ""));
+      (Integer I16, [ 0xFFFF_8000 ], Ok (int (-32768)));
+      (Integer U16, [ 0xFFFF ], Ok (int 0xFFFF));
+      (* low word first *)
+      (Integer I64, [ 0xFFFF_FFFF; 0x7FFF_FFFF ],
+       Ok (Int (Exact.subtract power_63 (Exact.of_int 1))));
+      (Integer I64, [ 0; 0x8000_0000 ], Ok (Int (Exact.negate power_63)));
+      (Integer U64, [ 0; 0x8000_0000 ], Ok (Int power_63));
+      (Bool, [ 2 ], Error (Non_canonical ""));
+      (Data flat, [ 0; 5 ], Ok (Con (0, Some (int 5))));
+      (Data flat, [ 1; 0 ], Ok (Con (1, None)));
+      (Data flat, [ 1; 7 ], Error (Non_canonical ""));
+      (Data flat, [ 2; 0 ], Error (Non_canonical ""));
+      (Data flat, [ 0 ], Error (Non_canonical ""));
+      (Data flat, [ 0; 0; 0 ], Error (Non_canonical "")) ]
+  in
+  List.for_all
+    (fun (ty, words, want) ->
+      match (decode_result (layouts_of ty) ty words, want) with
+      | Ok got, Ok want -> observed_equal got want
+      | Error (Non_canonical _), Error (Non_canonical _)
+      | Error Reference, Error Reference ->
+          true
+      | Ok _, Error _
+      | Error _, Ok _
+      | Error (Non_canonical _), Error Reference
+      | Error Reference, Error (Non_canonical _) ->
+          false)
+    cases
+
+(* The runner's seeded build makes one mode spend one more fuel: on a
+   program that ends, it must report modes that disagree. *)
+let seeded_runner_bites seeded =
+  let sections =
+    match Driver.program ~path:"seeded.sml" "fun main () = 1 + 2\n" with
+    | Ok sections -> sections
+    | Error _ -> failwith "the seeded runner's program does not compile"
+  in
+  match run_vm seeded sections with
+  | _ -> false
+  | exception Failed why ->
+      String.starts_with ~prefix:"the VM's modes disagree" why
+
+let () =
+  let usage () =
+    prerr_endline "usage: differential.exe RUNNER SEEDED_RUNNER WORK_DIR [COUNT]";
+    exit 2
+  in
+  let runner, seeded, work_dir, count =
+    match Array.to_list Sys.argv with
+    | [ _; runner; seeded; work_dir ] -> (runner, seeded, work_dir, default_count)
+    | [ _; runner; seeded; work_dir; count ] -> (
+        match int_of_string_opt count with
+        | Some count when count > 0 -> (runner, seeded, work_dir, count)
+        | _ -> usage ())
+    | _ -> usage ()
+  in
+  if not (decoder_checks ()) then (
+    prerr_endline "differential: the decoder accepts or misreads words of its checks";
+    exit 1);
+  if not (seeded_runner_bites { path = seeded; work_dir }) then (
+    prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
+    exit 1);
+  let test =
+    QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
+      ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
+      Program_gen.program
+      (property { path = runner; work_dir })
+  in
+  match QCheck2.Test.check_exn ~rand:(Random.State.make [| seed |]) test with
+  | exception QCheck2.Test.Test_fail (_, reports) ->
+      List.iter prerr_endline reports;
+      exit 1
+  | () ->
+      let share = float_of_int (total no_verdict) /. float_of_int count in
+      Printf.printf "differential: %d programs, %d agreed:\n" count (total agreed);
+      print_counts agreed;
+      Printf.printf "%d without a verdict (%.1f%%, at most %.0f%%):\n"
+        (total no_verdict) (100. *. share) (100. *. max_no_verdict_share);
+      print_counts no_verdict;
+      if share > max_no_verdict_share then (
+        prerr_endline "differential: too many programs without a verdict";
+        exit 1)

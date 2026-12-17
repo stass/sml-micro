@@ -16,7 +16,8 @@ CMAKE ?= cmake
 CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-gen check-compiler check-runtime check-end-to-end
+GATE = spec check-gen check-compiler check-runtime check-end-to-end \
+	check-differential
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
@@ -26,7 +27,7 @@ RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
-	check-end-to-end
+	check-end-to-end check-differential
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -34,7 +35,9 @@ help:
 	@echo '                           spec/<name> for one specification,'
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator,'
-	@echo '                           end-to-end for smlmc build with smlm-verify)'
+	@echo '                           end-to-end for smlmc build with smlm-verify,'
+	@echo '                           differential for compiled programs against'
+	@echo '                           the evaluator)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -104,6 +107,24 @@ check-end-to-end:
 	cp -f '$(BUILD)/runtime/plain/smlm-verify' '$(abspath $(BUILD))/bin/smlm-verify'
 	$(RUBY) compiler/test/end_to_end/run.rb '$(abspath $(BUILD))/bin/smlmc' \
 	    compiler/test/end_to_end '$(abspath $(BUILD))/end-to-end'
+
+# The differential test (plan M4.8a): the generator's programs on the
+# evaluator and, compiled, on the differential test runner of the plain
+# runtime build (runtime/test/differential_runner.c), which is run where
+# the build leaves it and never staged in $(BUILD)/bin; the results
+# compared (compiler/test/differential.ml).
+check-differential:
+	mkdir -p '$(abspath $(BUILD))/differential'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/differential.exe
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
+	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
+	$(CMAKE) --build '$(BUILD)/runtime/plain' \
+	    --target differential_runner differential_runner_seeded
+	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
+	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
+	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
+	    '$(abspath $(BUILD))/differential'
 
 gate: $(GATE)
 

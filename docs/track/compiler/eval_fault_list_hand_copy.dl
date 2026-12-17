@@ -9,4 +9,5 @@ item(id: :eval_fault_list_hand_copy, title: "The evaluator names language faults
     differential test compares them without a mapping, and printing uses
     Core_print.fault_name instead of the strings in Eval.describe_stop.
     """).
+  closed(as: :done, note: "Eval_types.fault is Isa.fault and Eval.describe_stop names a fault by Core_print.fault_name; the differential harness (M4.8a) compares the evaluator's fault with the runner's by that one type.").
 }

@@ -57,7 +57,20 @@ M0 in progress (repo + skeletons). Today:
   smlm-verify}` (dune + the `plain` CMake build) and runs
   `compiler/test/end_to_end/run.rb`: each `*.sml` there built twice,
   admitted, byte-identical. Dune tests can't reach the CMake build, so
-  admission is tested only there. `test/test_cli.ml` =
+  admission is tested only there.
+  Differential (M4.8a): `make check C=differential` builds
+  `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
+  `differential_runner{,_seeded}` (`runtime/test/differential_runner.c`,
+  stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
+  2000 `Program_gen.program`s (seed 4808, ~25 s): evaluator (`val
+  differential_result = main ()` appended, `~basis:[]`) vs
+  `Driver.program` -> runner `FUNCTIONS CODE 0` (main = function 0).
+  Words decoded by main's result type via a `Layout` the harness builds
+  from the generator's datatypes (never lowering's constants);
+  non-canonical word = failure; resource fault = stopped earlier;
+  no-verdict kinds counted, run fails above 10%; QCheck shrinks a
+  failure to its smallest program. Seeded runner must say modes
+  disagree. Ad hoc: `differential.exe RUNNER SEEDED DIR [COUNT]`. `test/test_cli.ml` =
   Alcotest + QCheck (fixed seed, fake reader; build refusals per stage); `test/test_code.ml` =
   programs of design 9 + spec/isa, one encoding, every first unit vs
   encoder-built oracle, refusals, asm errors, round-trip property;
@@ -861,8 +874,11 @@ M0 in progress (repo + skeletons). Today:
   no rule of its own: reads a file only up to one unit/word past its
   section's bound, so admission's size rule still refuses it; exit 0
   `admitted`, 1 `refused: RULE[, function F][, pc P]` (spec names), 2
-  diagnostic on stderr, no verdict. Paths reach stderr only via
-  `put_untrusted()` (escapes all but printable ASCII). Parses no image
+  diagnostic on stderr, no verdict. Files read by
+  `tools/smlm-verify/section_file.{h,c}` (lib `smlm_section_file`), the
+  host tools' one section-file reader, shared w/ the differential
+  runner. Paths reach stderr only via `put_untrusted()` (escapes all but
+  printable ASCII). Parses no image
   bytes itself, so no fuzz target of its own: `fuzz_admission` covers
   what it reads. Test `runtime/test/test_smlm_verify.c` spawns it on
   every vector + bad files. smlmc runs it on every image it writes

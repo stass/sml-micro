@@ -6,5 +6,5 @@
 (library
  (name eval)
  (wrapped false)
- (libraries syntax typing exact scalar)
+ (libraries syntax typing exact scalar tables core)
  (modules_without_implementation value eval_types))

@@ -865,9 +865,7 @@ let describe_unsupported (unsupported : unsupported) =
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =
     match stop with
-    | Fault Overflow -> "fault Overflow"
-    | Fault Divide_by_zero -> "fault DivideByZero"
-    | Fault Bounds -> "fault Bounds"
+    | Fault fault -> "fault " ^ Core_print.fault_name fault
     | Unsupported unsupported ->
         "unsupported: " ^ describe_unsupported unsupported
     | Too_deep ->

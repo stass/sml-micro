@@ -1,0 +1,10 @@
+item(id: :fault_name_beside_isa, title: "The evaluator links the core IR library only to print a fault's name", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Eval.describe_stop names a fault by Core_print.fault_name, so the eval library depends on
+    core, the compiler's IR library, for one formatter (M4.8a review). No cycle and no
+    compiler logic reaches the oracle today, but the dependency opens a path for it. Fix: the
+    formatter of a fault's design-4 name (DivideByZero) beside Isa in the tables library, or
+    generated with it, called by both Core_print and Eval.
+    """).
+}

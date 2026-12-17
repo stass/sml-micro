@@ -250,3 +250,23 @@
   alcotest
   qcheck-core
   qcheck-alcotest))
+
+; The differential test (plan M4.8a): generated programs on the evaluator
+; and, compiled, on the runtime's differential test runner, which dune
+; cannot build; make check-differential builds both and runs it.
+
+(executable
+ (name differential)
+ (modules differential)
+ (libraries
+  syntax
+  typing
+  eval
+  exact
+  core
+  code
+  driver
+  host
+  tables
+  program_testing
+  qcheck-core))

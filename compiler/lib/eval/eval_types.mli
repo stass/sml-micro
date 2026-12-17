@@ -8,8 +8,11 @@ type unsupported =
       (** a primitive build-time evaluation may not run (design 8, "What
           may run") *)
 
-(** The language faults of design 4 that the evaluator raises. *)
-type fault = Overflow | Divide_by_zero | Bounds
+(** A language fault of design 4: spec/isa's list, the type a compiled
+    program's fault has (Core_ir.fault), so the two compare without a
+    mapping.  The evaluator raises [Overflow], [Divide_by_zero] and
+    [Bounds]. *)
+type fault = Isa.fault
 
 (** Why evaluation stopped. *)
 type stop =

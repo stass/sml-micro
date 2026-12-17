@@ -25,4 +25,5 @@ item(id: :lowering_differential_check, title: "Lowered programs are checked for 
     unless a golden listing shows it. Close when M4.8 runs the generator's programs both ways.
     """).
   needs(on: :generated_program_runtime_entry).
+  closed(as: :done, note: "M4.8a: make check-differential runs 2000 programs of Program_gen (seed 4808) on the evaluator and, compiled by Driver.program, on the private runner (tracker differential_runner_stopgap) in six modes and nine schedules: 1755 values, 120 faults and 92 build refusals agree, 33 not compiled (boxed datatypes, a call too wide), no disagreement. Seeded faults caught, each shrunk to a small program: SUBO operands swapped in Select, every non-commutative operand pair swapped, the last move of each move list dropped in Emit, tags 0 and 1 exchanged in Select's construction, unused payload words written 7. M4.8b swaps smlm in.").
 }

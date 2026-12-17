@@ -1,6 +1,11 @@
-item(id: :generated_program_cost_bound, title: "Generated programs terminate, but their evaluation cost has no stated bound", severity: :medium) {
+item(id: :generated_program_cost_bound, title: "Generated programs terminate, but their evaluation cost has no stated bound", severity: :low) {
   tag(name: :tooling).
   body(text: """
+    Narrowed by M4.8a: the differential harness evaluates under Eval.step_bound and runs the VM
+    under the runner's fuel cap (2^20 per run), each counted as no verdict, the run failing
+    above a 10% share; 2000 programs at seed 4808 met neither. What remains is a stated bound
+    for long soaks, which would otherwise spend their time on rare costly programs.
+
     Program_gen bounds recursion by fuel (a literal 0..3 at every call, n - 1 at the one
     self-call), and a function calls only functions declared before it, so every program
     terminates. Cost still multiplies along chains of calls: each fueled function runs its

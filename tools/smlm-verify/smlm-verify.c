@@ -30,28 +30,27 @@
  *
  * RULE is the rule's name in spec/image (a rule on form) or spec/isa (an
  * instruction rule), from the generated tables.  The files are untrusted
- * input: each is read once into memory the tool owns, and nothing of their
- * bytes is ever printed.  A path in a diagnostic is the user's text, not
- * the tool's, and reaches the terminal only through put_untrusted(), the
- * tool's one escaping funnel.
+ * input, read by the host tools' one reader of section files
+ * (section_file.h): each is read once into memory the tool owns, and
+ * nothing of their bytes is ever printed.  A path in a diagnostic is the
+ * user's text, not the tool's, and reaches the terminal only through
+ * put_untrusted(), the tools' one escaping funnel.
  */
 
-#include <sys/stat.h>
-
-#include <errno.h>
-#include <fcntl.h>
 #include <stdbool.h>
-#include <stdckdint.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "admission.h"
+#include "section_file.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+
+/* The tool's name, which starts every diagnostic. */
+#define	TOOL	"smlm-verify"
 
 /* The exit statuses. */
 enum {
@@ -60,25 +59,7 @@ enum {
 	VERDICT_NONE = 2,
 };
 
-/*
- * Text the user or a file system gave the tool.  Only put_untrusted()
- * reads it, so it reaches a stream escaped or not at all.
- */
-typedef struct untrusted_text {
-	const char	*bytes;
-} untrusted_text_t;
-
-/* A section read from its file into memory the tool owns. */
-typedef struct section_file {
-	uint8_t	*bytes;
-	size_t	 size;
-} section_file_t;
-
-static void		 complain_about(untrusted_text_t path);
 static const char	*form_rule_name(smlm_image_form_rule_t rule);
-static void		 put_untrusted(FILE *stream, untrusted_text_t text);
-static bool		 read_section(untrusted_text_t path, size_t cap,
-			    section_file_t *out);
 static const char	*reason_name(smlm_isa_reason_t reason);
 static bool		 role_named(const char *word, smlm_isa_role_t *role);
 static void		 usage(void);
@@ -123,29 +104,6 @@ role_named(const char *word, smlm_isa_role_t *role)
 	return (false);
 }
 
-/*
- * The one escaping funnel: every byte of printable ASCII but the
- * backslash as itself, the backslash as "\\" and every other byte as
- * "\xHH".  Controls (C0, C1), bidirectional overrides, invisible format
- * characters and invalid UTF-8 all lie outside printable ASCII, so none of
- * them reaches the stream as itself; a name outside ASCII is shown escaped
- * too, which a diagnostic can afford.
- */
-static void
-put_untrusted(FILE *stream, untrusted_text_t text)
-{
-	const unsigned char *p;
-
-	for (p = (const unsigned char *)text.bytes; *p != '\0'; p++) {
-		if (*p == '\\')
-			fputs("\\\\", stream);
-		else if (*p >= 0x20 && *p <= 0x7e)
-			fputc(*p, stream);
-		else
-			fprintf(stream, "\\x%02x", *p);
-	}
-}
-
 static void
 usage(void)
 {
@@ -155,108 +113,6 @@ usage(void)
 	SMLM_ISA_ROLE_LIST(ROLE_WORD)
 #undef	ROLE_WORD
 	fputc('\n', stderr);
-}
-
-/* Prints "smlm-verify: PATH: " to standard error, the path escaped. */
-static void
-complain_about(untrusted_text_t path)
-{
-	fputs("smlm-verify: ", stderr);
-	put_untrusted(stderr, path);
-	fputs(": ", stderr);
-}
-
-/*
- * Reads the regular file at path into memory the tool allocates, whole or
- * up to cap bytes, or prints why it cannot and returns false.  The caller
- * sets cap one code unit or function word past the most a section of its
- * kind may hold, so that a longer file still reaches admission as a
- * section too large, which admission refuses by its own rule on the
- * section's size (spec/image), as it would refuse the whole file: the cap
- * bounds the memory a file can take and judges nothing.  The file is
- * opened without blocking, so a FIFO or a device named in its place does
- * not stop the tool, and is read once: should it grow or shrink while
- * being read, so that what was read is not what its size promised, it is
- * refused rather than judged on a part.
- */
-static bool
-read_section(untrusted_text_t path, size_t cap, section_file_t *out)
-{
-	struct stat st;
-	uint8_t *bytes;
-	size_t capacity, got, want;
-	ssize_t n;
-	bool longer;
-	int fd, error;
-
-	fd = open(path.bytes, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-	if (fd < 0) {
-		error = errno;
-		complain_about(path);
-		fprintf(stderr, "%s\n", strerror(error));
-		return (false);
-	}
-	if (fstat(fd, &st) != 0) {
-		error = errno;
-		complain_about(path);
-		fprintf(stderr, "%s\n", strerror(error));
-		(void)close(fd);
-		return (false);
-	}
-	if (!S_ISREG(st.st_mode)) {
-		complain_about(path);
-		fputs("not a regular file\n", stderr);
-		(void)close(fd);
-		return (false);
-	}
-	if (st.st_size < 0) {
-		complain_about(path);
-		fputs("has a negative size\n", stderr);
-		(void)close(fd);
-		return (false);
-	}
-	longer = (uintmax_t)st.st_size > cap;
-	want = longer ? cap : (size_t)st.st_size;
-
-	/*
-	 * One byte more than wanted: for a file of at most cap bytes, to see
-	 * it grow; for a longer one, to see it is still longer than cap.
-	 */
-	capacity = want + 1;
-	bytes = malloc(capacity);
-	if (bytes == NULL) {
-		complain_about(path);
-		fputs("out of memory\n", stderr);
-		(void)close(fd);
-		return (false);
-	}
-	got = 0;
-	while (got < capacity) {
-		n = read(fd, bytes + got, capacity - got);
-		if (n == 0)
-			break;
-		if (n < 0) {
-			if (errno == EINTR)
-				continue;
-			error = errno;
-			complain_about(path);
-			fprintf(stderr, "%s\n", strerror(error));
-			free(bytes);
-			(void)close(fd);
-			return (false);
-		}
-		got += (size_t)n;
-	}
-	(void)close(fd);
-	if (got != (longer ? capacity : want)) {
-		complain_about(path);
-		fputs("changed while being read\n", stderr);
-		free(bytes);
-		return (false);
-	}
-	out->bytes = bytes;
-	out->size = want;
-	return (true);
 }
 
 /*
@@ -333,7 +189,6 @@ int
 main(int argc, char *argv[])
 {
 	section_file_t table = { .bytes = NULL }, code = { .bytes = NULL };
-	smlm_image_word_info_t word = { .bytes = 0 };
 	smlm_isa_role_t role;
 	size_t table_cap, code_cap;
 	int status;
@@ -350,26 +205,13 @@ main(int argc, char *argv[])
 		return (VERDICT_NONE);
 	}
 
-	/*
-	 * The caps of read_section(): one function word or code unit past the
-	 * most each section may hold (spec/image).  A table without the
-	 * function word's row would make a cap of no bytes, which would hide
-	 * a table from admission, so it is no verdict.
-	 */
-	if (!smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word) ||
-	    word.bytes == 0 ||
-	    ckd_mul(&table_cap, (size_t)SMLM_IMAGE_MAX_FUNCTIONS + 1,
-	    (size_t)word.bytes) ||
-	    ckd_mul(&code_cap, (size_t)SMLM_IMAGE_MAX_CODE_UNITS + 1,
-	    (size_t)SMLM_ISA_CODE_UNIT_BYTES)) {
-		fputs("smlm-verify: the generated tables give no bound on a "
-		    "section\n", stderr);
+	if (!section_caps(TOOL, &table_cap, &code_cap))
 		return (VERDICT_NONE);
-	}
 
 	status = VERDICT_NONE;
-	if (read_section((untrusted_text_t){ argv[2] }, table_cap, &table) &&
-	    read_section((untrusted_text_t){ argv[3] }, code_cap, &code))
+	if (section_read(TOOL, (untrusted_text_t){ argv[2] }, table_cap,
+	    &table) &&
+	    section_read(TOOL, (untrusted_text_t){ argv[3] }, code_cap, &code))
 		status = verify(role, &table, &code);
 	free(table.bytes);
 	free(code.bytes);

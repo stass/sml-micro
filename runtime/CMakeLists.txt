@@ -155,12 +155,22 @@ smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 # runs on, so a build for a device has none: smlm-verify judges code by the
 # runtime's admission (tools/smlm-verify/smlm-verify.c), and reaches it
 # through its interface in src/ as the tests do.
+# The tools' one reader of section files (section_file.h) is a library of its
+# own, which the differential test runner (test/differential_runner.c) shares.
 if(NOT CMAKE_CROSSCOMPILING)
+	add_library(smlm_section_file STATIC
+	    ${smlm_root}/tools/smlm-verify/section_file.c)
+	target_include_directories(smlm_section_file PUBLIC
+	    ${smlm_root}/tools/smlm-verify)
+	target_link_libraries(smlm_section_file PRIVATE smlm_tables)
+	# A file past 2 GiB is read on a 32-bit host as on a 64-bit one.
+	target_compile_definitions(smlm_section_file PRIVATE
+	    _FILE_OFFSET_BITS=64)
+
 	add_executable(smlm-verify ${smlm_root}/tools/smlm-verify/smlm-verify.c)
 	target_include_directories(smlm-verify PRIVATE src)
-	target_link_libraries(smlm-verify PRIVATE smlmicro smlm_tables)
-	# A file past 2 GiB is judged on a 32-bit host as on a 64-bit one.
-	target_compile_definitions(smlm-verify PRIVATE _FILE_OFFSET_BITS=64)
+	target_link_libraries(smlm-verify PRIVATE smlm_section_file smlmicro
+	    smlm_tables)
 endif()
 
 if(SMLM_HOST_TESTS)
