@@ -108,7 +108,7 @@
 (test
  (name test_mono)
  (modules test_mono)
- (libraries syntax typing core lower alcotest))
+ (libraries syntax typing core lower basis_testing alcotest))
 
 (test
  (name test_lower)

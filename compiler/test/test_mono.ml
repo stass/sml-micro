@@ -1,13 +1,15 @@
-(* Tests of monomorphization (Mono): the instances of small programs,
-   listed exactly, each listing worked out by hand from design 8,
-   "Monomorphization": one function instance for each distinct leaf
-   instantiation, nested functions inside the instance of the function
-   they are nested in, datatype instances in dependency order; the two
-   bounds on a type and the cap on instances refused at their spans, each
-   just past its bound and accepted at it; the refusals of what the core
-   IR cannot hold yet; that lowering's questions find the settled
-   instances and make none; and that the same program gives the same
-   listing twice. *)
+(* Tests of monomorphization (Mono): the instances of small programs
+   reached from their entries, listed exactly, each listing worked out by
+   hand from design 8, "Monomorphization": one function instance for each
+   distinct leaf instantiation, nested functions inside the instance of
+   the function they are nested in, value instances of polymorphic local
+   values, datatype instances in dependency order, and nothing an entry
+   does not reach, in the Basis or the program; the entries refused when
+   they are not unit functions; the two bounds on a type and the cap on
+   instances refused at their spans with their paths, each just past its
+   bound and accepted at it; the refusals of what the core IR cannot hold
+   yet; that lowering's questions find the settled instances and make
+   none; and that the same program gives the same listing twice. *)
 
 let parse_exn text =
   match Parse.program text with
@@ -15,52 +17,157 @@ let parse_exn text =
   | Error error -> Alcotest.fail (Parse.describe error)
 
 (* A program as the elaboration stage leaves it: typed and match-checked,
-   here without the Basis, so a listing shows the program's own code
-   (tracker basis_review_leftovers). *)
-let checked_exn text =
-  let typed =
-    match Infer.program ~basis:[] (parse_exn text) with
-    | Ok typed -> typed
-    | Error error -> Alcotest.fail (Type_error.describe error)
+   around the Basis, or around [basis] where a test gives one. *)
+let checked_exn ?basis text =
+  let closed =
+    match basis with
+    | None -> Basis_fixture.closed (parse_exn text)
+    | Some basis -> Infer.program ~basis:(parse_exn basis) (parse_exn text)
   in
-  match Match_check.program typed with
-  | Ok () -> typed
-  | Error error -> Alcotest.fail (Match_check.describe error)
+  match closed with
+  | Error error -> Alcotest.fail (Type_error.describe error)
+  | Ok closed -> (
+      match Match_check.program closed.typed with
+      | Ok () -> closed
+      | Error error -> Alcotest.fail (Match_check.describe error))
 
-let settled_exn text =
-  let typed = checked_exn text in
-  match Mono.program (Core_name.supply ()) typed with
-  | Ok t -> (typed, t)
-  | Error error -> Alcotest.fail (Mono.describe_error error)
+let long_name text =
+  match List.rev (String.split_on_char '.' text) with
+  | name :: qualifiers -> { Ast.qualifiers = List.rev qualifiers; name }
+  | [] -> Alcotest.fail "an empty name"
 
-let listing text = Mono.describe (snd (settled_exn text))
+let entry_exn closed name =
+  match Mono.entry closed (long_name name) with
+  | Ok entry -> entry
+  | Error error -> Alcotest.fail (Mono.describe_entry_error error)
 
-let refusal text =
-  match Mono.program (Core_name.supply ()) (checked_exn text) with
-  | Ok t -> Alcotest.fail ("accepted:\n" ^ Mono.describe t)
-  | Error error -> error
+let settle ?basis ?(entries = [ "main" ]) text =
+  let closed = checked_exn ?basis text in
+  ( closed,
+    Mono.program (Core_name.supply ()) closed.typed
+      (List.map (entry_exn closed) entries) )
 
-let check_listing text expected =
-  Alcotest.(check string)
+let settled_exn ?basis ?entries text =
+  match settle ?basis ?entries text with
+  | _, Ok t -> t
+  | _, Error error -> Alcotest.fail (Mono.describe_error error)
+
+let listing ?basis ?entries text =
+  Mono.describe (settled_exn ?basis ?entries text)
+
+let refusal ?basis text =
+  match settle ?basis text with
+  | _, Ok t -> Alcotest.fail ("accepted:\n" ^ Mono.describe t)
+  | _, Error error -> error
+
+let check_listing ?basis ?entries text expected =
+  Alcotest.check Alcotest.string
     "listing"
     (String.concat "\n" expected ^ "\n")
-    (listing text)
+    (listing ?basis ?entries text)
 
-(* A refusal's message and the line and column its span starts at. *)
-let check_refusal text ~line ~column expected =
-  let error = refusal text in
+(* A refusal's message, with its path, and the line and column its span
+   starts at. *)
+let check_refusal ?basis text ~line ~column expected =
+  let error = refusal ?basis text in
   Alcotest.(check string) "message" expected (Mono.describe_error error);
   Alcotest.(check (pair int int))
     "start" (line, column)
     (error.span.start.line, error.span.start.column)
+
+(* Entries *)
+
+let entry_refusal text name =
+  match Mono.entry (checked_exn text) (long_name name) with
+  | Ok _ -> Alcotest.fail ("accepted the entry " ^ name)
+  | Error error -> Mono.describe_entry_error error
+
+(* An entry is found in the environment the program leaves, inside a
+   structure too, and only a top-level unit function that quantifies no
+   variable is one. *)
+let entries () =
+  let text =
+    "structure S = struct fun start () = 1 end\n\
+     fun f (x : int) = x\n\
+     fun p () = []\n\
+     fun g () = 0 and h x = (g (); x)\n\
+     val v = fn () => 1\n\
+     datatype d = D\n\
+     local fun hidden () = 2 in end\n"
+  in
+  check_listing text ~entries:[ "S.start" ] [ "function start.0 = start" ];
+  let check name expected =
+    Alcotest.(check string) name expected (entry_refusal text name)
+  in
+  check "nope" "the entry nope names no value";
+  check "S.nope" "the entry S.nope names no value";
+  check "T.start" "the entry T.start names no value";
+  check "hidden" "the entry hidden names no value";
+  check "f" "the entry f does not have a type unit -> t";
+  Alcotest.check Alcotest.string
+    "curried" "the entry c does not have a type unit -> t"
+    (entry_refusal "fun c () (x : int) = x + 1\n" "c");
+  check "p"
+    "the entry p is polymorphic: an entry's fun group quantifies no type \
+     variable";
+  check "g"
+    "the entry g is polymorphic: an entry's fun group quantifies no type \
+     variable";
+  check "v" "the entry v is not a function a top-level fun declares";
+  check "D" "the entry D is not a function a top-level fun declares"
+
+(* Only what an entry reaches has instances: an unused function, even one
+   that would be refused, is neither walked nor refused; two entries are
+   two roots, in the order given, and an entry named twice is one. *)
+let reached_from_entries () =
+  let text =
+    "fun unused x = x\n\
+     fun debug (s : string) = s\n\
+     fun even (n : int) = if n = 0 then true else odd (n - 1)\n\
+     and odd n = if n = 0 then false else even (n - 1)\n\
+     local fun hidden (c : char) = c in fun shown () = hidden #\"a\" end\n\
+     fun main () = even 4\n"
+  in
+  check_listing text
+    [ "function main.0 = main"; "function even.1 = even"; "function odd.2 = odd" ];
+  check_listing text ~entries:[ "shown"; "main"; "shown" ]
+    [
+      "function shown.0 = shown";
+      "function main.1 = main";
+      "function hidden.2 = hidden";
+      "function even.3 = even";
+      "function odd.4 = odd";
+    ]
+
+(* The Basis is reached by use like the program: a monomorphic Basis
+   function the program does not use, even one Mono would refuse, has no
+   instance, and a refusal inside the Basis names the program's use. *)
+let basis_by_use () =
+  let basis =
+    "fun debug (s : string) = s\n\
+     fun applied (x : int) = (fn y => y) x\n\
+     fun twice x = (x, x)\n"
+  in
+  check_listing ~basis "fun main () = twice 1\n"
+    [ "function main.0 = main"; "function twice.1 = twice [int]" ];
+  check_refusal ~basis "fun main () = (1, applied 2)\n" ~line:2 ~column:26
+    "a function value is not compiled yet; instantiation path: main.0 -> \
+     applied.1 (used at line 1, column 19)";
+  check_listing "fun main () = List.length [1, 2]\n"
+    [
+      "datatype list.0 = list [int]: nil | :: of int, list.0";
+      "function main.0 = main";
+      "function length.1 = length [int]";
+      "function count.2 = count [int]";
+    ]
 
 (* Instantiation *)
 
 let polymorphic_function () =
   check_listing
     "fun id x = x\n\
-     fun main (a : int, b : bool) =\n\
-    \  (id a, id b, id (a, b), id {p = a, q = b}, id a, id (b, a))\n"
+     fun main () = let val (a, b) = (1, true) in\n\
+    \  (id a, id b, id (a, b), id {p = a, q = b}, id a, id (b, a)) end\n"
     [
       "function main.0 = main";
       "function id.1 = id [int]";
@@ -76,7 +183,8 @@ let nested_and_unfixed () =
   check_listing
     "fun twice x = let fun both y = (x, y) in both x end\n\
      fun f () = 0 and g x = (f (); x)\n\
-     fun main (a : int, b : bool) = (twice a, twice b, twice a, g a)\n"
+     fun main () = let val (a, b) = (1, true) in\n\
+    \  (twice a, twice b, twice a, g a) end\n"
     [
       "function main.0 = main";
       "function twice.1 = twice [int]";
@@ -87,14 +195,12 @@ let nested_and_unfixed () =
       "function f.6 = f []";
     ]
 
-(* Monomorphic top-level functions are roots, in declaration order, used
-   or not; a polymorphic one nothing uses has no instance. *)
 (* Three levels of nesting, and a nested function called from its
    sibling: the callee is inside the caller's enclosing instance. *)
 let nested_siblings () =
-  check_listing
-    "fun outer (a : int) =
-      let fun middle b =
+  check_listing ~entries:[ "outer" ]
+    "fun outer () =
+      let val a = 1 fun middle b =
             let fun inner c = (a, b, c) fun next d = inner d in next b end
       in (middle true, middle #\"c\") end
 "
@@ -108,31 +214,22 @@ let nested_siblings () =
       "function inner.6 = inner [char] in middle.2";
     ]
 
-let roots () =
-  check_listing
-    "fun unused x = x\n\
-     fun even (n : int) = if n = 0 then true else odd (n - 1)\n\
-     and odd n = if n = 0 then false else even (n - 1)\n\
-     local fun hidden (c : char) = c in fun shown () = hidden #\"a\" end\n"
-    [
-      "function even.0 = even";
-      "function odd.1 = odd";
-      "function hidden.2 = hidden";
-      "function shown.3 = shown";
-    ]
-
 (* A parameterized datatype at two arguments, one nested in another and a
    recursive one: each instance after the instances its payloads name. *)
 let datatype_order () =
   check_listing
     "datatype 'a box = Box of 'a\n\
      datatype 'a pair = Pair of 'a box * 'a box\n\
-     fun main (p : int pair, b : bool box, l : int list) = (p, b, l)\n"
+     fun main () =\n\
+    \  (NONE : int pair option, NONE : bool box option, NONE : int list option)\n"
     [
-      "datatype box.3 = box [int]: Box of int";
-      "datatype pair.0 = pair [int]: Pair of box.3, box.3";
-      "datatype box.1 = box [bool]: Box of bool";
-      "datatype list.2 = list [int]: nil | :: of int, list.2";
+      "datatype box.6 = box [int]: Box of int";
+      "datatype pair.0 = pair [int]: Pair of box.6, box.6";
+      "datatype option.1 = option [pair.0]: NONE | SOME of pair.0";
+      "datatype box.2 = box [bool]: Box of bool";
+      "datatype option.3 = option [box.2]: NONE | SOME of box.2";
+      "datatype list.4 = list [int]: nil | :: of int, list.4";
+      "datatype option.5 = option [list.4]: NONE | SOME of list.4";
       "function main.0 = main";
     ]
 
@@ -151,11 +248,11 @@ let counting () =
         | _ -> "id {x = a, y = b}")
   in
   let text =
-    "fun id x = x\nfun main (a : int, b : bool) = ("
+    "fun id x = x\nfun main () = let val (a, b) = (1, true) in ("
     ^ String.concat ", " calls
-    ^ ")\n"
+    ^ ") end\n"
   in
-  let _, t = settled_exn text in
+  let t = settled_exn text in
   Alcotest.(check int) "function instances" 4 (List.length (Mono.functions t));
   Alcotest.(check int) "datatype instances" 1 (List.length (Mono.datatypes t))
 
@@ -164,8 +261,10 @@ let deterministic () =
     "datatype 'a tree = Leaf | Node of 'a tree * 'a * 'a tree\n\
      fun size t = case t of Leaf => 0 | Node (l, _, r) => size l + 1 + size r\n\
      fun pick (x, y) = if size x < size y then x else y\n\
-     fun main (a : int tree, b : char tree, c : (int * bool) tree) =\n\
-    \  (pick (a, a), pick (b, b), size c, [SOME a, NONE])\n"
+     fun main () =\n\
+    \  let val a = Node (Leaf, 1, Leaf) val b = Node (Leaf, #\"c\", Leaf)\n\
+    \      val c = Node (Leaf, (1, true), Leaf)\n\
+    \  in (pick (a, a), pick (b, b), size c, [SOME a, NONE]) end\n"
   in
   let first = listing text in
   Alcotest.(check string) "same listing" first (listing text);
@@ -183,6 +282,70 @@ let deterministic () =
       "function size.3 = size [int, bool]";
       "function size.4 = size [int]";
       "function size.5 = size [char]";
+    ]
+
+(* Polymorphic local values *)
+
+(* One value instance for each distinct instantiation the uses make, in
+   the order of first use, inside the function instance its [val] stands
+   in; none for a value no use reads; a value's definition walked at its
+   instance makes the instances it uses. *)
+let value_instances () =
+  check_listing "fun main () = let val e = [] in 0 end\n"
+    [ "function main.0 = main" ];
+  check_listing "fun main () = let val e = [] in 1 :: e end\n"
+    [
+      "datatype list.0 = list [int]: nil | :: of int, list.0";
+      "function main.0 = main";
+      "value e [int] in main.0";
+    ];
+  check_listing
+    "fun main () = let val e = [] in (1 :: e, true :: e, 2 :: e) end\n"
+    [
+      "datatype list.0 = list [int]: nil | :: of int, list.0";
+      "datatype list.1 = list [bool]: nil | :: of bool, list.1";
+      "function main.0 = main";
+      "value e [int] in main.0";
+      "value e [bool] in main.0";
+    ];
+  check_listing
+    "fun wrap x =\n\
+    \  let val p = (x, NONE) in (p, case #2 p of SOME b => b | NONE => true) end\n\
+     fun main () = (#2 (wrap 1), #2 (wrap #\"c\"))\n"
+    [
+      "datatype option.0 = option []: NONE | SOME";
+      "datatype option.1 = option [bool]: NONE | SOME of bool";
+      "function main.0 = main";
+      "function wrap.1 = wrap [int] []";
+      "function wrap.2 = wrap [char] []";
+      "value p [] in wrap.1";
+      "value p [bool] in wrap.1";
+      "value p [] in wrap.2";
+      "value p [bool] in wrap.2";
+    ]
+
+(* A use from code its [val] does not stand in would be a capture of
+   each instance. *)
+let captured_value () =
+  check_refusal
+    "fun main () = let val e = [] fun g (x : int) = x :: e in g 1 end\n"
+    ~line:1 ~column:53
+    "a polymorphic value used inside a nested function or loop its val does \
+     not stand in is not compiled yet; instantiation path: main.0 -> g.1 \
+     (used at line 1, column 58)";
+  check_refusal
+    "fun main () = let val e = [] in\n\
+    \  (while false do (case 1 :: e of _ => ()); 0) end\n"
+    ~line:2 ~column:30
+    "a polymorphic value used inside a nested function or loop its val does \
+     not stand in is not compiled yet; instantiation path: main.0";
+  check_listing
+    "fun main () = (while false do let val e = [] in (case 1 :: e of _ => ()) \
+     end; 0)\n"
+    [
+      "datatype list.0 = list [int]: nil | :: of int, list.0";
+      "function main.0 = main";
+      "value e [int] in main.0";
     ]
 
 (* Bounds *)
@@ -203,17 +366,38 @@ let wide_types =
   ^ tuple_of_four "u64" "u16" ^ tuple_of_four "u256" "u64"
   ^ tuple_of_four "u1024" "u256"
 
+(* A value of a wide type written out: four of the next level down,
+   [depth] levels deep, over [leaf]. *)
+let rec wide_value leaf depth =
+  if depth = 0 then leaf
+  else
+    "(" ^ String.concat ", " (List.init 4 (fun _ -> wide_value leaf (depth - 1)))
+    ^ ")"
+
+let t256_value = wide_value "1" 4
+
+let u1024_value = wide_value "()" 5
+
+(* [main], at line 10, binds [definition] to a variable of type [ty]. *)
+let binding ty definition =
+  wide_types
+  ^ Printf.sprintf "fun main () = let val x : %s = %s in 0 end\n" ty definition
+
 let leaves_bound () =
-  ignore (listing (wide_types ^ "fun main (x : t256) = 0\n"));
+  ignore (listing (binding "t256" t256_value));
   check_refusal
-    (wide_types ^ "fun main (x : t256 * bool) = 0\n")
-    ~line:10 ~column:11 too_many_leaves
+    (binding "t256 * bool" ("(" ^ t256_value ^ ", true)"))
+    ~line:10 ~column:41
+    (too_many_leaves ^ "; instantiation path: main.0")
 
 let nodes_bound () =
-  ignore (listing (wide_types ^ "fun main (x : u1024 * u1024 * u1024) = 0\n"));
+  let three = String.concat ", " (List.init 3 (fun _ -> u1024_value)) in
+  ignore (listing (binding "u1024 * u1024 * u1024" ("(" ^ three ^ ")")));
   check_refusal
-    (wide_types ^ "fun main (x : u1024 * u1024 * u1024 * u1024) = 0\n")
-    ~line:10 ~column:11 "this type has more than 4096 nodes"
+    (binding "u1024 * u1024 * u1024 * u1024"
+       ("(" ^ three ^ ", " ^ u1024_value ^ ")"))
+    ~line:10 ~column:59
+    "this type has more than 4096 nodes; instantiation path: main.0"
 
 (* A datatype argument is a type of its own: its leaves are bounded
    although the datatype is one leaf. *)
@@ -221,18 +405,9 @@ let argument_bound () =
   check_refusal
     (wide_types
     ^ "datatype 'a phantom = P\n\
-       fun main (x : (t256 * int) phantom) = 0\n")
-    ~line:11 ~column:11 too_many_leaves
-
-(* A nested datatype makes a new instance from each, with no function. *)
-let check_path_start (path : Mono.step list) =
-  match path with
-  | first :: second :: _ ->
-      Alcotest.(check string) "root" "main.0" first.instance;
-      Alcotest.(check bool)
-        "root unused" true (Option.is_none first.reached_at);
-      Alcotest.(check string) "first datatype" "t.0" second.instance
-  | [] | [ _ ] -> Alcotest.fail "a path of two steps or more"
+       fun main () = (P : (t256 * int) phantom; 0)\n")
+    ~line:11 ~column:16
+    (too_many_leaves ^ "; instantiation path: main.0")
 
 (* A type variable counts a node for each leaf it stands for: 17 lists
    of a 256-leaf type are 4,370 nodes, although each list is one leaf. *)
@@ -240,40 +415,67 @@ let variable_nodes () =
   let lists = String.concat ", " (List.init 17 (fun _ -> "[x]")) in
   check_refusal
     (wide_types
-    ^ "fun f x = let val p = (" ^ lists ^ ") in 0 end
-       fun main (y : t256) = f y
-")
-    ~line:10 ~column:23 "this type has more than 4096 nodes"
+    ^ "fun f x = let val p = (" ^ lists ^ ") in 0 end\n\
+       fun main () = f " ^ t256_value ^ "\n")
+    ~line:10 ~column:23
+    "this type has more than 4096 nodes; instantiation path: main.0 -> f.1 \
+     (used at line 11, column 15)"
+
+(* A nested datatype makes a new instance from each, with no function. *)
+let check_path_start (path : Mono.step list) =
+  match path with
+  | first :: second :: _ ->
+      Alcotest.(check string) "entry" "main.0" first.instance;
+      Alcotest.(check bool)
+        "entry unused" true (Option.is_none first.reached_at);
+      Alcotest.(check string) "first datatype" "t.0" second.instance
+  | [] | [ _ ] -> Alcotest.fail "a path of two steps or more"
 
 let instance_cap () =
   let error =
-    refusal
-      "datatype 'a t = L of 'a | N of 'a t t\nfun main (x : int t) = 0\n"
+    refusal "datatype 'a t = L of 'a | N of 'a t t\nfun main () = L 1\n"
   in
   match error.reason with
-  | Too_many_instances path ->
+  | Too_many_instances { datatypes; functions; values; most } ->
+      Alcotest.(check (list int))
+        "counts" [ 4_095; 1; 0 ] [ datatypes; functions; values ];
+      Alcotest.(check (list (pair string int)))
+        "most"
+        [ ("t (line 1, column 1)", 4_095); ("main (line 2, column 5)", 1) ]
+        most;
       Alcotest.(check int)
-        "path length" (Mono.max_instances + 1) (List.length path);
-      check_path_start path;
+        "path length" (Mono.max_instances + 1) (List.length error.path);
+      check_path_start error.path;
       Alcotest.(check (pair int int))
         "at the declaration" (1, 1)
         (error.span.start.line, error.span.start.column)
   | Too_many_leaves | Too_many_nodes | Unsupported _ ->
       Alcotest.fail (Mono.describe_error error)
 
+(* A built-in datatype counts as one declaration, named as built in. *)
+let cap_names_declarations () =
+  let error =
+    refusal "datatype 'a t = L of 'a | N of 'a list t\nfun main () = L 1\n"
+  in
+  match error.reason with
+  | Too_many_instances { most; _ } ->
+      Alcotest.(check (list string))
+        "most" [ "t (line 1, column 1)"; "list (built in)"; "main (line 2, column 5)" ]
+        (List.map fst most)
+  | Too_many_leaves | Too_many_nodes | Unsupported _ ->
+      Alcotest.fail (Mono.describe_error error)
+
 (* Not yet compiled *)
 
 let unsupported () =
-  check_refusal "fun main (x : int) = (fn y => y + 1) x\n" ~line:1 ~column:23
-    "a function value is not compiled yet";
-  check_refusal "fun main (x : real) = x\n" ~line:1 ~column:11
-    "a float value is not compiled yet";
-  check_refusal "fun main (x : string) = x\n" ~line:1 ~column:11
-    "a string or ref value is not compiled yet";
-  check_refusal
-    "fun main (x : int) = let val e = [] in (x :: e, true :: e) end\n"
-    ~line:1 ~column:26
-    "a polymorphic value bound by a val inside a function is not compiled yet"
+  check_refusal "fun main () = (fn y => y + 1) 1\n" ~line:1 ~column:16
+    "a function value is not compiled yet; instantiation path: main.0";
+  (* [any] answers at any type, so the use names the type. *)
+  check_refusal "fun any () = any ()\nfun main () = (any () : real)\n" ~line:2
+    ~column:16 "a float value is not compiled yet; instantiation path: main.0";
+  check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
+    ~column:16
+    "a string or ref value is not compiled yet; instantiation path: main.0"
 
 (* Lowering's questions *)
 
@@ -289,9 +491,7 @@ let main_body (instance : Mono.instance) =
 
 (* [callee] and [leaves] find what the collection settled. *)
 let lookups () =
-  let _, t =
-    settled_exn "fun id x = x\nfun main (a : int, b : bool) = (id b, id a)\n"
-  in
+  let t = settled_exn "fun id x = x\nfun main () = (id true, id 1)\n" in
   let main = main_instance t in
   let body = main_body main in
   let call (exp : Typed_tree.exp) =
@@ -315,15 +515,18 @@ let lookups () =
       Alcotest.fail "a pair");
   Alcotest.(check (list string))
     "leaves" [ "bool"; "int" ]
-    (List.map Core_type.text (Mono.leaves t main body.span body.ty))
+    (List.map Core_type.text
+       (Mono.leaves t (Mono.function_place main) body.span body.ty))
 
 (* A question about a type the collection did not settle is an internal
    error, never a new instance. *)
 let lookups_make_nothing () =
-  let _, t = settled_exn "fun main (a : int) = a\n" in
+  let t = settled_exn "fun main () = 1\n" in
   let main = main_instance t in
   let span = (main_body main).span in
-  match Mono.leaves t main span (Initial.list Initial.int) with
+  match
+    Mono.leaves t (Mono.function_place main) span (Initial.list Initial.int)
+  with
   | _ -> Alcotest.fail "made an instance"
   | exception Internal_error.Stop _ ->
       Alcotest.(check int) "no datatype" 0 (List.length (Mono.datatypes t))
@@ -331,15 +534,21 @@ let lookups_make_nothing () =
 let () =
   Alcotest.run "mono"
     [
+      ( "entries",
+        [
+          Alcotest.test_case "entries" `Quick entries;
+          Alcotest.test_case "reached from entries" `Quick reached_from_entries;
+          Alcotest.test_case "basis by use" `Quick basis_by_use;
+        ] );
       ( "instances",
         [
           Alcotest.test_case "polymorphic function" `Quick polymorphic_function;
           Alcotest.test_case "nested and unfixed" `Quick nested_and_unfixed;
           Alcotest.test_case "nested siblings" `Quick nested_siblings;
-          Alcotest.test_case "roots" `Quick roots;
           Alcotest.test_case "datatype order" `Quick datatype_order;
           Alcotest.test_case "counting" `Quick counting;
           Alcotest.test_case "deterministic" `Quick deterministic;
+          Alcotest.test_case "value instances" `Quick value_instances;
         ] );
       ( "refusals",
         [
@@ -347,7 +556,10 @@ let () =
           Alcotest.test_case "nodes bound" `Quick nodes_bound;
           Alcotest.test_case "argument bound" `Quick argument_bound;
           Alcotest.test_case "instance cap" `Quick instance_cap;
+          Alcotest.test_case "cap names declarations" `Quick
+            cap_names_declarations;
           Alcotest.test_case "unsupported" `Quick unsupported;
+          Alcotest.test_case "captured value" `Quick captured_value;
           Alcotest.test_case "variable nodes" `Quick variable_nodes;
         ] );
       ( "lookups",

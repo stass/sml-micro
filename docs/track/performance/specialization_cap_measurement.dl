@@ -5,8 +5,8 @@ item(id: :specialization_cap_measurement, title: "Measure the figure of the spec
   body(text: """
     Design 8, "Monomorphization", fixes the cap at 4,096 instances to stop runaway
     instantiation, not to budget flash (bytes come from the size report after emission). The
-    figure was chosen without a measurement (tracker specialization_cap_figures, decided 17
-    December 2026). Raise it if a real app comes near it; lower it if Mono's time or memory
+    figure was chosen without a measurement (tracker specialization_cap_figures).
+    Raise it if a real app comes near it; lower it if Mono's time or memory
     at the cap is noticeable in a build.
     """).
 }

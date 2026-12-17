@@ -26,6 +26,7 @@ type binder = { binder_name : string; binder_ty : binder_ty }
 type t = { program : Ast.program; binders : binder list }
 
 (** Programs of a few datatypes, functions and values; the last
-    declaration is a [val].  Deterministic for a given random state; it
+    declaration is the app's entry, [fun main () = e], whose binder type
+    has no parameters.  Deterministic for a given random state; it
     shrinks to smaller programs that are well typed as well. *)
 val program : t QCheck2.Gen.t

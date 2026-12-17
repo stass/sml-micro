@@ -1294,6 +1294,8 @@ let rec infer_item cx env (dec : Ast.dec) =
 
 let infer_items cx env decs = item_sequence ~item:infer_item cx env decs
 
+type closed = { typed : Typed_tree.program; environment : Env.t }
+
 (* The Basis's items, then the program's in the environment the Basis
    leaves: one sequence, the order of build-time evaluation.  An operator
    inside the Basis looks its function up among the Basis items before
@@ -1319,8 +1321,11 @@ let infer_program ~basis program =
   in
   let after_basis = Env.extend Initial.environment basis_bindings in
   cx.fixed <- after_basis;
-  let program, _ = infer_items cx after_basis program in
-  List.concat basis @ program
+  let program, bindings = infer_items cx after_basis program in
+  {
+    typed = List.concat basis @ program;
+    environment = Env.extend after_basis bindings;
+  }
 
 let program ~basis program =
   match infer_program ~basis program with

@@ -24,4 +24,5 @@ item(id: :specialization_cap_figures, title: "The figure of the specialization c
     estimate rather than a count. The figure should be revisited with the first measured
     app (bench/), whichever option is chosen.
     """).
+  closed(as: :done, note: "Done as decided. Design 8 counts both caps (instances, copies), says what a cap stops and drops estimated bytes; the cap of 4,096 counts datatype, function and value instances, and Too_many_instances reports the count of each kind and the three declarations with the most instances, with the path (test_mono `instance cap`). The figure's measurement is tracker specialization_cap_measurement.").
 }

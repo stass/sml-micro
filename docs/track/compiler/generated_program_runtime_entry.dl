@@ -14,4 +14,5 @@ item(id: :generated_program_runtime_entry, title: "Generated programs compute on
     the evaluator applies the same function to the same arguments. The front-end properties
     of compiler/test/test_program_gen.ml are unaffected.
     """).
+  closed(as: :done, note: "Done: Program_gen's last declaration is the entry `fun main () = e`, e a generated expression of a generated type that calls the earlier functions, so its computation runs on the VM rather than at build time; test_lower's generated property lowers from that entry. The M4.8 harness wraps the call in the process entry when it exists (tracker interim_unit_entry).").
 }

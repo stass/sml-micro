@@ -1036,7 +1036,7 @@ let evaluation_order () =
   in
   match Infer.program ~basis program with
   | Error error -> Alcotest.fail (Type_error.describe error)
-  | Ok typed ->
+  | Ok { typed; _ } ->
       Alcotest.(check (list string))
         "order"
         [ "z"; "a"; "b"; "c"; "d"; "e"; "f"; "g" ]
@@ -1103,7 +1103,7 @@ let basis_scope () =
   in
   match Infer.program ~basis program with
   | Error error -> Alcotest.fail (Type_error.describe error)
-  | Ok typed ->
+  | Ok { typed; _ } ->
       Alcotest.(check (list string))
         "types"
         [ "'a option -> bool"; "bool"; "int"; "int" ]

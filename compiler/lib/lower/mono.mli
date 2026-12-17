@@ -1,20 +1,49 @@
 (** Mono: monomorphization (design 8, "Monomorphization"), the first part
     of design 8 step 3.  It settles every instance of a typed program
-    before lowering starts: the datatype instances, in dependency order,
-    and the function instances reached from the roots, in the order of a
-    work list.  Every type it meets is counted against design 5's bounds
-    before it is spread into leaves, and the instances together are
-    capped per app.
+    reached from the app's entries before lowering starts: the datatype
+    instances, in dependency order, the function instances, in the order
+    of a work list, and the value instances of the polymorphic local
+    values the walks use.  Code no entry reaches, in the Basis or the
+    program, is neither walked nor refused.  Every type it meets is
+    counted against design 5's bounds before it is spread into leaves,
+    and the instances together are capped per app.
 
     The interface to lowering.  Lowering takes [functions] in order and
-    lowers each instance's [binding] at that instance.  It asks [leaves]
-    for the leaves of any type in the instance's body and [callee] for the
-    instance a use of a known function calls, and declares [datatypes] as
-    they are.  Both questions look the answer up in the settled
-    instances and never make one: a question whose answer needs an
-    instance monomorphization did not make, or a type it would refuse,
+    lowers each instance's [binding] at that instance, building each
+    polymorphic local [val] once for each of its [value_instances].  It
+    asks [leaves] for the leaves of any type at a [place], [callee] for
+    the instance a use of a known function calls and [value_used] for the
+    value instance a use of a polymorphic local value reads, and declares
+    [datatypes] as they are.  The questions look the answer up in the
+    settled instances and never make one: a question whose answer needs
+    an instance monomorphization did not make, or a type it would refuse,
     stops as an internal error (Internal_error), never as a diagnostic
     about the program. *)
+
+(** {1 Entries} *)
+
+(** An app's entry function, checked: the root of monomorphization. *)
+type entry
+
+type entry_refusal =
+  | Entry_unbound  (** the name is bound to no value *)
+  | Entry_not_function
+      (** a constructor, or a value no top-level [fun] declares *)
+  | Entry_polymorphic  (** its [fun] group quantifies a type variable *)
+  | Entry_not_unit_argument  (** its type is not [unit -> t] *)
+
+(** The entry as written, its qualifiers joined by dots, and why it is
+    refused. *)
+type entry_error = { entry_name : string; refusal : entry_refusal }
+
+(** [entry closed name] is the function [name] names in the environment
+    [closed] leaves, the lookup a process class's entry gets (design 12):
+    a top-level [fun] whose group quantifies no variable, of type
+    [unit -> t] until process classes exist (tracker
+    [interim_unit_entry]). *)
+val entry : Infer.closed -> Ast.long_name -> (entry, entry_error) result
+
+val describe_entry_error : entry_error -> string
 
 (** {1 Refusals} *)
 
@@ -23,25 +52,36 @@ type unsupported =
   | Function_type  (** a value of a function type: a function value *)
   | Float_type  (** [f32] or [real] *)
   | Object_type  (** a [string] or a [ref] *)
-  | Polymorphic_value
-      (** a [val] inside a function whose type a variable generalizes *)
+  | Captured_polymorphic_value
+      (** a use of a polymorphic local value inside a nested function or
+          a [while] loop its [val] does not stand in (tracker
+          [captured_polymorphic_value]) *)
 
 (** One step of an instantiation path: an instance, named as listings
-    name it, and the use that reached it; a root has no use. *)
+    name it, and the use that reached it; an entry has no use. *)
 type step = { instance : string; reached_at : Span.t option }
 
 type reason =
   | Too_many_leaves  (** more than [max_leaves] leaves in one type *)
   | Too_many_nodes  (** more than [max_nodes] nodes in one type *)
-  | Too_many_instances of step list
-      (** the instance past [max_instances], with the path from its root
-          to it, root first *)
+  | Too_many_instances of {
+      datatypes : int;
+      functions : int;
+      values : int;  (** the instances of each kind made, [max_instances]
+                         in all *)
+      most : (string * int) list;
+          (** the declarations with the most instances, at most three,
+              each named with where it is declared, most first *)
+    }
   | Unsupported of unsupported
 
 (** A refusal at the construct [span] covers: the expression or pattern
     whose type it is, the use that would make an instance, or the
-    declaration. *)
-type error = { reason : reason; span : Span.t }
+    declaration.  [path] runs from an entry to the instance whose walk
+    met it, or for [Too_many_instances] to the first instance past the
+    cap, entry first; a refusal in the Basis's source names the use in
+    the program that reached it. *)
+type error = { reason : reason; span : Span.t; path : step list }
 
 (** The leaves of one type: the slots of a frame (design 5). *)
 val max_leaves : int
@@ -49,12 +89,12 @@ val max_leaves : int
 (** The nodes of one type (design 5). *)
 val max_nodes : int
 
-(** The instances of one app, datatype and function instances together
-    (design 8, "Monomorphization"). *)
+(** The instances of one app, datatype, function and value instances
+    together (design 8, "Monomorphization"). *)
 val max_instances : int
 
-(** [describe_error error] is the refusal as one line, without its span;
-    a long instantiation path is cut short in the middle. *)
+(** [describe_error error] is the refusal with its path as one line,
+    without its span; a long path is cut short in the middle. *)
 val describe_error : error -> string
 
 (** {1 Instances} *)
@@ -67,19 +107,27 @@ type t
     nested in. *)
 type instance
 
-(** [program names typed] settles the instances of [typed], a program
-    typing and the match check accepted, naming each function instance
-    from [names], the supply lowering then makes the program's variables
-    from; or the first refusal, in the order of the work list. *)
-val program : Core_name.supply -> Typed_tree.program -> (t, error) result
+(** A value instance: a polymorphic local [val] at one leaf sequence for
+    each variable it generalizes, inside the function instance it stands
+    in. *)
+type value_instance
+
+(** [program names typed entries] settles the instances of [typed], a
+    program typing and the match check accepted, reached from [entries]
+    (each from [entry] on the same program, in order), naming each
+    function instance from [names], the supply lowering then makes the
+    program's variables from; or the first refusal, in the order of the
+    work list. *)
+val program :
+  Core_name.supply -> Typed_tree.program -> entry list -> (t, error) result
 
 (** Every datatype instance, each after the instances its payloads name
     (except through a cycle), with its constructors in declaration
     order. *)
 val datatypes : t -> Core_ir.datatype_declaration list
 
-(** Every function instance, in the order of the work list: the roots in
-    declaration order, then each instance in the order of its first
+(** Every function instance, in the order of the work list: the entries
+    in the order given, then each instance in the order of its first
     use. *)
 val functions : t -> instance list
 
@@ -92,23 +140,49 @@ val binding : instance -> Typed_tree.function_binding
 val enclosing : instance -> instance option
 
 (** What a value name in a function's body refers to. *)
-type binder = Known_function | Value
+type binder =
+  | Known_function  (** a function of a [fun] group, which a use calls *)
+  | Polymorphic_value
+      (** a variable of a [val] inside a function whose type generalizes
+          variables: a use reads one of its value instances *)
+  | Value  (** any other value *)
 
-(** [classify t var]: whether [var] is a function of a [fun] group, which
-    a use calls, or a value. *)
 val classify : t -> Value_var.t -> binder
 
-(** [leaves t instance span ty] is [ty], a type in the body of [instance]'s
-    function, spread into leaves at [instance]; [span] is the construct
-    whose type it is. *)
-val leaves : t -> instance -> Span.t -> Types.t -> Core_type.leaf list
+(** Where a type in a body is spread: in a function instance's body, or
+    in a value instance's definition and pattern. *)
+type place
+
+val function_place : instance -> place
+
+val value_place : value_instance -> place
+
+(** [leaves t place span ty] is [ty], a type at [place], spread into
+    leaves; [span] is the construct whose type it is. *)
+val leaves : t -> place -> Span.t -> Types.t -> Core_type.leaf list
 
 (** [callee t instance span var ty] is the instance that a use of the
     known function [var] at type [ty], at [span] in the body of
     [instance]'s function, calls. *)
 val callee : t -> instance -> Span.t -> Value_var.t -> Types.t -> instance
 
+(** [value_instances t instance binding] is every value instance of the
+    polymorphic [val] [binding] in [instance]'s function, in the order
+    made: none if no use reads it. *)
+val value_instances :
+  t -> instance -> Typed_tree.val_binding -> value_instance list
+
+(** [value_used t place span var ty] is the value instance a use of the
+    polymorphic local value [var] at type [ty], at [place], reads. *)
+val value_used :
+  t -> place -> Span.t -> Value_var.t -> Types.t -> value_instance
+
+(** A value instance's number: distinct for distinct value instances of
+    one program. *)
+val value_number : value_instance -> int
+
 (** [describe t] lists every datatype instance in declaration order, then
-    every function instance in work-list order, one per line: the
-    instance, what it is an instance of, and its leaves. *)
+    every function instance in work-list order, then every value
+    instance in the order made, one per line: the instance, what it is an
+    instance of, and its leaves. *)
 val describe : t -> string

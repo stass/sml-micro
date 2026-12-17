@@ -1,0 +1,23 @@
+item(id: :mono_entries_review_leftovers, title: "Review leftovers of Mono's entry roots and value instances", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the review of the change that made the app's entries the roots of monomorphization
+    and added value instances (compiler/lib/lower/mono.ml, lower.ml). (1) Mono.program takes
+    entries checked against some Infer.closed and the typed tree separately, and accepts an
+    empty entry list; take the closed program and a non-empty list instead. (2) Lower's
+    bind_patterns branches on the value instance in three places; classify once (monomorphic
+    binding or value instance) and act in two functions. (3) A value instance is named
+    after its binding's first variable, so a use of `b` in `val (a, b) = ([], [])` lists as
+    `value a ...`; name it by its pattern. (4) `place.within` and `value.inside` name one
+    concept twice. (5) Tests to add: `value_used` and `value_instances` make nothing;
+    lowering of a value alias (`val b = a`), a value used inside another value's definition
+    and a value bound by a non-simple pattern (`val Box l = Box []`), which the reviewer's
+    probes found correct; Program_gen writes no polymorphic local val, so the generated
+    property does not cover them. (6) Captures are computed by Lower's tally of the source
+    text, a second walk beside Mono's of reached code; computing them from Mono's walk would
+    also stop an uncalled nested function from adding to its parent's argument words
+    (tracker captured_polymorphic_value). (7) Security, at M8.3: Mono.describe_entry_error
+    prints the entry name as given; read from a manifest it is untrusted text and must be
+    lexed as a long name or pass the escaping funnel.
+    """).
+}

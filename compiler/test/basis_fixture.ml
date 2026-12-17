@@ -1,7 +1,10 @@
 (* Basis_fixture: the Basis around a test program, and its parts of the
    answers counted once from the Basis alone. *)
 
-let infer program = Infer.program ~basis:(Basis.declarations ()) program
+let closed program = Infer.program ~basis:(Basis.declarations ()) program
+
+let infer program =
+  Result.map (fun (closed : Infer.closed) -> closed.typed) (closed program)
 
 let basis_only =
   lazy

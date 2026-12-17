@@ -127,7 +127,10 @@ let rec tally_exp tally (exp : Typed_tree.exp) =
   | Var var -> (
       match Mono.classify tally.mono var with
       | Known_function -> tally.calls <- Var_set.add var tally.calls
-      | Value -> tally.uses <- Var_set.add var tally.uses)
+      | Value -> tally.uses <- Var_set.add var tally.uses
+      (* Never a capture: Mono refuses a reached use from nested code, and
+         an unreached nested function must not add one to its parent. *)
+      | Polymorphic_value -> ())
   | Literal _ | Con _ | Operation _ -> ()
   | Tuple parts | Sequence parts | List parts -> each parts
   | Select { record; _ } -> each [ record ]
@@ -273,11 +276,26 @@ type state = {
       (* the loop functions of the instance being lowered, last first *)
 }
 
-(* [env]: the operands of the leaves of each source variable in scope. *)
+(* A variable of a polymorphic local [val] at one of its value
+   instances. *)
+module Instance_var_map = Map.Make (struct
+  type t = Value_var.t * int
+
+  let compare (a, i) (b, j) =
+    match Value_var.compare a b with 0 -> Int.compare i j | order -> order
+end)
+
+(* [instance]: the function instance being lowered; [place]: where its
+   types are spread, its body or a value instance's definition in it;
+   [env]: the operands of the leaves of each source variable in scope;
+   [instance_env]: those of each variable of a polymorphic local [val] in
+   scope, at each of its value instances (by Mono.value_number). *)
 type cx = {
   state : state;
   instance : Mono.instance;
+  place : Mono.place;
   env : Core_ir.operand list Var_map.t;
+  instance_env : Core_ir.operand list Instance_var_map.t;
 }
 
 (* The bindings of the block being built, last first. *)
@@ -291,7 +309,7 @@ let block build : Core_ir.block =
 let emit builder binding =
   builder.rev_bindings <- binding :: builder.rev_bindings
 
-let leaves cx span ty = Mono.leaves cx.state.mono cx.instance span ty
+let leaves cx span ty = Mono.leaves cx.state.mono cx.place span ty
 
 let fresh cx name span leaf = Core_name.var cx.state.names name leaf span
 
@@ -752,6 +770,18 @@ and lower_var cx (exp : Typed_tree.exp) var =
       match Mono.classify cx.state.mono var with
       | Known_function ->
           Internal_error.at exp.span "a function value Mono refused"
+      | Polymorphic_value -> (
+          let value =
+            Mono.value_used cx.state.mono cx.place exp.span var exp.ty
+          in
+          match
+            Instance_var_map.find_opt
+              (var, Mono.value_number value)
+              cx.instance_env
+          with
+          | Some found -> found
+          | None ->
+              Internal_error.at exp.span "a value instance out of scope")
       | Value when Var_map.mem var cx.state.scope.binder_types ->
           Internal_error.at exp.span "a local variable out of scope"
       | Value -> (
@@ -835,43 +865,78 @@ and lower_decs cx builder ~whole decs continue =
       let next cx builder = lower_decs cx builder ~whole rest continue in
       match dec.desc with
       | Val bindings ->
-          let lowered =
-            List.map
-              (fun (binding : Typed_tree.val_binding) ->
-                let name =
-                  match binding.pattern.desc with
-                  | Pat_bind var | Pat_as { var; _ } -> Value_var.name var
-                  | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _
-                  | Pat_record _ | Pat_list _ ->
-                      "t"
-                in
-                ( binding.pattern,
-                  lower_exp ~name cx builder binding.definition ))
-              bindings
-          in
-          bind_patterns cx builder ~whole lowered next
+          bind_patterns cx builder ~whole
+            (List.concat_map (lower_definition cx builder) bindings)
+            next
       | Fun _ | Datatype _ | Abbreviation | Open -> next cx builder
       | Local { hidden; visible } ->
           lower_decs cx builder ~whole (hidden @ visible) next)
 
+(* The definition of one [val] binding, lowered where the [val] stands:
+   once, or for a polymorphic one once at each of its value instances, in
+   the order made, and not at all if no use reads it.  Each answers the
+   pattern, its operands and the value instance it binds at, if any. *)
+and lower_definition cx builder (binding : Typed_tree.val_binding) =
+  let name =
+    match binding.pattern.desc with
+    | Pat_bind var | Pat_as { var; _ } -> Value_var.name var
+    | Pat_wildcard | Pat_literal _ | Pat_con _ | Pat_tuple _ | Pat_record _
+    | Pat_list _ ->
+        "t"
+  in
+  match binding.generalized with
+  | [] ->
+      [ (binding.pattern, lower_exp ~name cx builder binding.definition, None) ]
+  | _ :: _ ->
+      List.map
+        (fun value ->
+          let at = { cx with place = Mono.value_place value } in
+          ( binding.pattern,
+            lower_exp ~name at builder binding.definition,
+            Some value ))
+        (Mono.value_instances cx.state.mono cx.instance binding)
+
 (* Each pattern bound to its operands: a simple one in the environment, any
-   other by a match of one rule whose block holds the rest of [whole]. *)
+   other by a match of one rule whose block holds the rest of [whole].  A
+   pattern bound at a value instance is spread there, and what it binds
+   goes to [instance_env] under that instance. *)
 and bind_patterns cx builder ~whole bound continue =
   match bound with
   | [] -> continue cx builder
-  | (pat, found) :: rest when simple pat ->
-      bind_patterns
-        { cx with env = bind_simple cx cx.env pat found }
-        builder ~whole rest continue
-  | ((pat : Typed_tree.pat), found) :: rest ->
-      let patterns, env = lower_pat cx cx.env pat in
-      let body =
-        block (fun builder ->
-            bind_patterns { cx with env } builder ~whole rest continue)
+  | ((pat : Typed_tree.pat), found, value) :: rest ->
+      let at, start =
+        match value with
+        | None -> (cx, cx.env)
+        | Some value ->
+            ({ cx with place = Mono.value_place value }, Var_map.empty)
       in
-      define cx builder "t" pat.span
-        (leaves cx (whole : Typed_tree.exp).span whole.ty)
-        (Match { subjects = found; rules = [ { patterns; body } ] })
+      let scope env =
+        match value with
+        | None -> { cx with env }
+        | Some value ->
+            let number = Mono.value_number value in
+            {
+              cx with
+              instance_env =
+                Var_map.fold
+                  (fun var found instance_env ->
+                    Instance_var_map.add (var, number) found instance_env)
+                  env cx.instance_env;
+            }
+      in
+      if simple pat then
+        bind_patterns
+          (scope (bind_simple at start pat found))
+          builder ~whole rest continue
+      else
+        let patterns, env = lower_pat at start pat in
+        let body =
+          block (fun builder ->
+              bind_patterns (scope env) builder ~whole rest continue)
+        in
+        define cx builder "t" pat.span
+          (leaves cx (whole : Typed_tree.exp).span whole.ty)
+          (Match { subjects = found; rules = [ { patterns; body } ] })
 
 (* [while condition do body] as a loop function that takes the variables
    of the function it stands in, as a nested function does, tests
@@ -896,6 +961,7 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
         List.fold_left
           (fun env (var, vars) -> Var_map.add var (operands vars) env)
           Var_map.empty captured;
+      instance_env = Instance_var_map.empty;
     }
   in
   let again builder =
@@ -941,7 +1007,15 @@ and lower_while cx builder (exp : Typed_tree.exp) ~condition ~body =
 let lower_function state instance : Core_ir.func =
   let binding = Mono.binding instance in
   let declared_at = Value_var.span binding.var in
-  let cx = { state; instance; env = Var_map.empty } in
+  let cx =
+    {
+      state;
+      instance;
+      place = Mono.function_place instance;
+      env = Var_map.empty;
+      instance_env = Instance_var_map.empty;
+    }
+  in
   let captured =
     capture_parameters cx
       (Option.value ~default:Var_set.empty

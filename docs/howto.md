@@ -128,7 +128,8 @@ M0 in progress (repo + skeletons). Today:
   `negation_abs_domain`; a datatype may redeclare option/result
   constructors, not bool/list's), `Equality`
   (names why `=` refuses a type; Types decides), `Type_error` (problems +
-  text; never source text), `Infer` (entry `program ~basis` (required;
+  text; never source text), `Infer` (entry `program ~basis` -> `closed`
+  = typed tree + env the program leaves (required;
   `Basis.declarations ()`): Basis decs elaborated first, program in the
   env they leave; `cx.fixed` = where an operator's Basis function is
   looked up (env the Basis leaves; inside the Basis, the env before the
@@ -237,26 +238,40 @@ M0 in progress (repo + skeletons). Today:
   captures, objects, floats, regions, marks, the `option` marker +
   M4.4's switches each join w/ their feature + checker rule.
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
-  "Monomorphization": `Mono.program names typed` settles every instance
-  before lowering (registry pass over all decs -> work list: pending
-  datatype instances (payloads spread) before next function instance
-  (clauses walked, every exp/pat type spread)). Roots = funs of
-  top-level groups quantifying nothing, decl order. Key = binder +
-  enclosing instance number + leaf sequence per group var (same leaves =
-  one instance; var a use's type doesn't fix = unit). One funnel `spread`
+  "Monomorphization": `Mono.entry closed long_name` checks an entry
+  (looked up in `Infer.closed.environment`, the env the program leaves;
+  top-level `fun`, group quantifies nothing, type `unit -> t`: stopgap
+  `interim_unit_entry`); `Mono.program names typed entries` settles
+  every instance reached from the entries before lowering (registry pass
+  over all decs: funs, datatypes, vars of polymorphic local vals w/ the
+  `code` (function + innermost `while`) they stand in -> work list:
+  pending datatype instances (payloads spread), then pending value
+  instances (definition walked), before next function instance (clauses
+  walked, every exp/pat type spread)). Unreached code (Basis or program)
+  never walked, never refused. Function key = binder + enclosing
+  instance number + leaf sequence per group var; value key = val's first
+  var + function instance number + leaves per generalized var (same
+  leaves = one instance; var a use's type doesn't fix = unit). `place` =
+  assignment + function instance a type is spread at (function body or
+  value definition). Use of a polymorphic val from other `code` (nested
+  fun, `while`) refused `Captured_polymorphic_value`. One funnel `spread`
   = `counted` (cut walk: 256 leaves per type + per datatype argument;
-  4,096 nodes, a type var = one node per leaf) then spread; mode `Make` (collect, refuses via `refuse`)
-  vs `Find` (lowering's `leaves`/`callee`: lookup only, miss = typing's
-  `Internal_error`). Cap `max_instances` 4,096 datatype + function
-  together, refusal = path root -> instance. Datatypes listed in
-  dependency order (DFS, explicit stack). Function position of `Apply`
-  never spread (call/constructor/operation); any other function-typed
-  node refused `Unsupported Function_type`; `Basis_function` head refused.
-  Roots incl. the Basis once fed: tracker `mono_roots`. `Mono.describe` = listing
-  for tests. Tests: `test/test_mono.ml` (exact listings, bounds at and
-  past, cap via nested datatype, lookups make nothing). Trap: a typed
-  tree's annotation can't name a type variable yet, so polymorphic test
-  programs rely on inference.
+  4,096 nodes, a type var = one node per leaf) then spread; mode `Make`
+  (collect, refuses via `refuse`, path from `from` node) vs `Find`
+  (lowering's `leaves`/`callee`/`value_used`: lookup only, miss =
+  typing's `Internal_error`). Cap `max_instances` 4,096 datatype +
+  function + value together; refusal = counts per kind + 3 declarations
+  w/ most instances. Every `Mono.error` has `path` entry -> instance.
+  Datatypes listed in dependency order (DFS, explicit stack). Function
+  position of `Apply` never spread (call/constructor/operation); any
+  other function-typed node refused `Unsupported Function_type`.
+  `Mono.describe` = listing for tests (values last). Tests:
+  `test/test_mono.ml` (programs typed w/ the Basis, or a test Basis via
+  `~basis`; entries, exact listings, value instances, bounds at and past
+  via written-out wide values, cap via nested datatype, lookups make
+  nothing). Trap: a typed tree's annotation can't name a type variable
+  yet, so polymorphic test programs rely on inference; an entry whose
+  result type mentions a variable is polymorphic (use `#2 (f x)` etc.).
   `Lower` (same lib; M4.3c) = design 8 "Lowering": `Lower.program names
   mono eval_bindings` (same `names` supply Mono got) -> unchecked
   `Core_ir.program`; caller runs `Core_check` (failure = compiler bug).
@@ -265,7 +280,9 @@ M0 in progress (repo + skeletons). Today:
   function = local; else top-level -> evaluator's value as constants) +
   `captures` fixpoint (own uses + callees' captures - own binds). Pass 2
   per instance: env = source var -> operand list (simple patterns bind
-  w/o a match: no copies); `builder` collects bindings of the current
+  w/o a match: no copies); a polymorphic val's definition lowered once
+  per `Mono.value_instances` (at `Mono.value_place`), its vars in
+  `instance_env` keyed (var, `Mono.value_number`); `builder` collects bindings of the current
   block; params = own leaves then captures in binder order; `while` ->
   extra func `while.N` after its instance. Refusals (`Refused` -> Error):
   `Too_many_argument_words` (datatype leaf = 4 words until layout:
@@ -274,9 +291,13 @@ M0 in progress (repo + skeletons). Today:
   shared top-level value past 65,536 constants: tracker
   `lowering_value_constants_stopgap`); anything Mono refused =
   `Internal_error`. Diagnostic names via `Types.printed_name`.
-  Tests: `test/test_lower.ml` (goldens per construct, refusals at/past
-  bound, counting: Construct count = constructions written, generator
-  property 2000 programs: lowers + checks + same twice + counting).
+  Tests: `test/test_lower.ml` (each program + `with_main call` = entry
+  `fun main () = call` appended (line numbers kept); goldens per
+  construct, refusals at/past bound, counting: Construct count =
+  constructions written, a polymorphic val's times its instances,
+  generator property 2000 programs from their `main`: lowers + checks +
+  same twice + counting). Regenerating goldens: `LISTINGS=FILE` makes
+  `check_listing` append each actual listing to FILE; review, then paste.
   Trap: Alcotest writes `_build/_tests` into the cwd: run test exes from
   the log dir, not the tree.
   Well-typed programs: `test/program_gen.ml` (lib `program_testing`,

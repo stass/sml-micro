@@ -22,4 +22,5 @@ item(id: :mono_polymorphic_local_value, title: "Monomorphization refuses a polym
     per instantiation; (c) keep the refusal and say so in design 4 (a scope fork, the owner's).
     Recommendation: (a), the same key and work list as function instances.
     """).
+  closed(as: :done, note: "Done as decided (option a). Mono makes value instances keyed by the binding's first variable, the function instance and the leaves of its generalized variables, listed and capped; Lower builds the definition once per instance where the val stands and reads the instance a use names (test_mono `value instances`, test_lower `polymorphic values`, counting test `value constructions`: SOME [] at two instances builds twice, NONE and [] build nothing, an unused value nothing). Design 8 states `e at r` is expansive. A use from a nested function or while loop stays refused: tracker captured_polymorphic_value.").
 }

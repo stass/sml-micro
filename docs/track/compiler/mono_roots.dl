@@ -25,4 +25,5 @@ item(id: :mono_roots, title: "Which functions are the roots of monomorphization:
     (for example the functions the differential harness of M4 calls). Blocks feeding the
     Basis into compiled builds.
     """).
+  closed(as: :done, note: "Done as decided. Mono.entry looks a qualified name up in the environment the closed program leaves (Infer.program now answers Infer.closed: the typed tree and that environment) and accepts a top-level fun of type unit -> t whose group quantifies no variable, refusing others with Entry_unbound, Entry_not_function, Entry_polymorphic or Entry_not_unit_argument; Mono.program takes the checked entries as its roots, so Basis and program code is reached by use only (test_mono `reached from entries`, `basis by use`: an unused string function in a test Basis is not refused, and a refusal inside it names main.0 -> applied.1 with the program's use). Every Mono.error carries the path from an entry. The unit entry is a stopgap until process classes (tracker interim_unit_entry). test_mono now types every program with the Basis.").
 }

@@ -701,12 +701,35 @@ let function_item_gen cx index =
         binder_ty = Function_ty { params; result = signature.result } };
     after = { cx with functions = signature :: cx.functions } }
 
-(* [count] declarations, then a value; [items] are the earlier ones,
-   newest first. *)
+(* The app's entry, [fun main () = e]: what [e] computes runs on the VM,
+   not at build time as a top-level value does (design 8, "Top-level
+   values"). *)
+let main_item_gen cx =
+  let* ty = ty_gen cx.datatypes 1 in
+  let* depth = Gen.int_range 0 4 in
+  let+ clause_body = exp_gen (unfixed cx) depth ty
+  and+ result_ty = ast_ty_gen ty in
+  let clause =
+    node
+      { Ast.fun_name = "main";
+        params = [ node (Ast.Pat_tuple []) ];
+        result_ty = Some result_ty;
+        clause_body }
+  in
+  { dec =
+      node
+        (Ast.Fun { annotations = []; tyvars = []; functions = [ [ clause ] ] });
+    binder =
+      { binder_name = "main";
+        binder_ty = Function_ty { params = []; result = ty } };
+    after = cx }
+
+(* [count] declarations, then the entry [main]; [items] are the earlier
+   ones, newest first. *)
 let rec items_gen cx items count =
   let index = List.length items in
   if count = 0 then
-    let+ last = value_item_gen cx index in
+    let+ last = main_item_gen cx in
     List.rev (last :: items)
   else
     let* item =

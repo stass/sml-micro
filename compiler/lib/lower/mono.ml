@@ -1,39 +1,51 @@
-(* Mono: monomorphization (design 8, "Monomorphization").  [program]
-   first registers every function and datatype declaration of the typed
-   tree (the functions with the group's quantified variables and the
-   function they are nested in), and the roots.  Then a work list
-   settles the instances: it takes a pending datatype instance, whose
-   constructors' payloads it spreads, before the next function instance,
-   whose clauses it walks; a type a walk spreads names datatype
-   instances, and a use of a known function names a function instance,
-   each made the first time and queued.  Every type is counted against
-   design 5's bounds before it is spread ([counted]), and every instance
-   made is counted against the cap ([check_cap]).
+(* Mono: monomorphization (design 8, "Monomorphization").  [entry]
+   checks an app's entry against the environment the closed program
+   leaves.  [program] first registers every function, datatype and
+   polymorphic local value declaration of the typed tree (the functions
+   with the group's quantified variables and the function they are
+   nested in; the values with the variables they generalize and the code
+   they stand in).  Then a work list settles the instances from the
+   entries: it takes a pending datatype instance, whose constructors'
+   payloads it spreads, then a pending value instance, whose definition
+   it walks, before the next function instance, whose clauses it walks; a
+   type a walk spreads names datatype instances, a use of a known
+   function names a function instance and a use of a polymorphic local
+   value names a value instance, each made the first time and queued.
+   Every type is counted against design 5's bounds before it is spread
+   ([counted]), and every instance made is counted against the cap
+   ([check_cap]).
 
    One spreading funnel ([spread]) serves both stages: while collecting
    ([Make]) it makes instances and refuses with [Refused]; for lowering
    ([Find]) it only looks the settled instances up, and anything it would
    refuse or make is an internal error.  [Refused] is raised in two
-   places: [refuse] (bounds, unsupported types) and [check_cap] (the
-   cap, only while collecting); [program] catches it.
+   places: [refuse] (bounds, unsupported types and uses) and [check_cap]
+   (the cap, only while collecting); each carries the path from an entry
+   to the instance it was raised in, and [program] catches it.
 
-   Entry: [program]; lowering then asks [leaves] and [callee]. *)
+   Entry: [entry], then [program]; lowering then asks [leaves], [callee],
+   [value_instances] and [value_used]. *)
 
 type unsupported =
   | Function_type
   | Float_type
   | Object_type
-  | Polymorphic_value
+  | Captured_polymorphic_value
 
 type step = { instance : string; reached_at : Span.t option }
 
 type reason =
   | Too_many_leaves
   | Too_many_nodes
-  | Too_many_instances of step list
+  | Too_many_instances of {
+      datatypes : int;
+      functions : int;
+      values : int;
+      most : (string * int) list;
+    }
   | Unsupported of unsupported
 
-type error = { reason : reason; span : Span.t }
+type error = { reason : reason; span : Span.t; path : step list }
 
 exception Refused of error
 
@@ -91,6 +103,31 @@ end
 
 module Function_map = Map.Make (Function_key)
 
+(* A value instance's key: the first variable its binding binds, the
+   number of the function instance its [val] stands in, and the leaves of
+   the variables the binding generalizes. *)
+module Value_key = struct
+  type t = { first : Value_var.t; inside : int; arguments : leaves list }
+
+  let compare a b =
+    match Value_var.compare a.first b.first with
+    | 0 -> (
+        match Int.compare a.inside b.inside with
+        | 0 -> compare_arguments a.arguments b.arguments
+        | order -> order)
+    | order -> order
+end
+
+module Value_map = Map.Make (Value_key)
+
+(* The value instances of one [val] in one function instance. *)
+module Binding_map = Map.Make (struct
+  type t = Value_var.t * int
+
+  let compare (a, i) (b, j) =
+    match Value_var.compare a b with 0 -> Int.compare i j | order -> order
+end)
+
 (* Declarations and instances *)
 
 (* A function of a [fun] group: its binding, the variables its group
@@ -99,6 +136,25 @@ type function_info = {
   binding : Typed_tree.function_binding;
   group : Types.variable list;
   nested_in : Value_var.t option;
+}
+
+(* The code a construct stands in: its function, and the innermost
+   [while] loop around it inside that function. *)
+type code = { in_function : Value_var.t; loop : Span.t option }
+
+let same_code a b =
+  Value_var.equal a.in_function b.in_function
+  && Option.equal ( = ) a.loop b.loop
+
+(* A variable of a polymorphic local [val]: its binding, the first
+   variable the binding binds, the variables it generalizes, its type in
+   the pattern and the code the [val] stands in. *)
+type value_info = {
+  value_binding : Typed_tree.val_binding;
+  first : Value_var.t;
+  generalized : Types.variable list;
+  binder_ty : Types.t;
+  owner : code;
 }
 
 (* A declared datatype: where, and its constructors with their schemes. *)
@@ -120,7 +176,7 @@ type datatype_instance = {
 
 and instance = {
   func : Core_name.func;
-  number : int;  (* from 0, in the order instances are made *)
+  number : int;  (* one numbering over instances of all kinds, in order made *)
   info : function_info;
   enclosing : instance option;
   arguments : leaves list;  (* one for each variable of [info.group] *)
@@ -128,18 +184,43 @@ and instance = {
   reached_from : origin;
 }
 
-(* Where an instance was first used: none for a root. *)
+(* A polymorphic local value at one leaf sequence for each variable its
+   binding generalizes, inside the function instance its [val] stands
+   in; always made by a use. *)
+and value_instance = {
+  value_number : int;  (* the same numbering as [instance.number] *)
+  value_info : value_info;
+  inside : instance;
+  value_arguments : leaves list;  (* one for each generalized variable *)
+  value_assignment : assignment;  (* [inside]'s, then the value's *)
+  value_reached_from : origin;
+}
+
+(* Where an instance was first used: none for an entry. *)
 and origin = Root | Use of { from : node; at : Span.t }
 
-and node = Function_node of instance | Datatype_node of datatype_instance
+and node =
+  | Function_node of instance
+  | Datatype_node of datatype_instance
+  | Value_node of value_instance
 
-type binder = Known_function | Value
+(* Where a type in a body is spread: what its variables stand for, and
+   the function instance whose body holds it. *)
+type place = { place_assignment : assignment; within : instance }
+
+let function_place instance =
+  { place_assignment = instance.assignment; within = instance }
+
+let value_place value =
+  { place_assignment = value.value_assignment; within = value.inside }
+
+type binder = Known_function | Polymorphic_value | Value
 
 (* Every declaration of the program, from [register]. *)
 type registry = {
   functions : function_info Var_map.t;
   datatypes : declared Tycon_map.t;
-  roots : Value_var.t list;  (* in declaration order *)
+  values : value_info Var_map.t;
 }
 
 (* The state of one collection; only [program] and the walks it starts
@@ -150,12 +231,15 @@ type state = {
   registry : registry;
   mutable datatype_table : datatype_instance Datatype_map.t;
   mutable function_table : instance Function_map.t;
-  mutable made : int;  (* instances of both kinds *)
+  mutable value_table : value_instance Value_map.t;
+  mutable made : int;  (* instances of all three kinds *)
   mutable made_datatypes :
     (datatype_instance * Core_ir.datatype_declaration) list;
       (* newest first *)
   mutable made_functions : instance list;  (* newest first *)
+  mutable made_values : value_instance list;  (* newest first *)
   pending_datatypes : datatype_instance Queue.t;
+  pending_values : value_instance Queue.t;
   pending_functions : instance Queue.t;
 }
 
@@ -163,9 +247,12 @@ type t = {
   settled_registry : registry;
   settled_datatypes : datatype_instance Datatype_map.t;
   settled_functions : instance Function_map.t;
+  settled_values : value_instance Value_map.t;
+  by_binding : value_instance list Binding_map.t;  (* each in order made *)
   in_order : (datatype_instance * Core_ir.datatype_declaration) list;
       (* in dependency order *)
   instances : instance list;  (* in work-list order *)
+  values_made : value_instance list;  (* in order made *)
 }
 
 (* Who answers a question about an instance: the collection, which makes
@@ -182,8 +269,12 @@ let binding instance = instance.info.binding
 
 let enclosing instance = instance.enclosing
 
+let value_number value = value.value_number
+
 let classify_in registry var =
-  if Var_map.mem var registry.functions then Known_function else Value
+  if Var_map.mem var registry.functions then Known_function
+  else if Var_map.mem var registry.values then Polymorphic_value
+  else Value
 
 let classify t var = classify_in t.settled_registry var
 
@@ -193,9 +284,9 @@ let unsupported_text = function
   | Function_type -> "a function value is not compiled yet"
   | Float_type -> "a float value is not compiled yet"
   | Object_type -> "a string or ref value is not compiled yet"
-  | Polymorphic_value ->
-      "a polymorphic value bound by a val inside a function is not \
-       compiled yet"
+  | Captured_polymorphic_value ->
+      "a polymorphic value used inside a nested function or loop its val \
+       does not stand in is not compiled yet"
 
 let step_text step =
   match step.reached_at with
@@ -217,29 +308,30 @@ let path_text steps =
     String.concat " -> "
       (first @ [ Printf.sprintf "... %d more ..." (count - shown) ] @ last)
 
-let describe_error error =
-  match error.reason with
+let most_text most =
+  String.concat ", "
+    (List.map (fun (declaration, count) -> Printf.sprintf "%s %d" declaration count) most)
+
+let reason_text = function
   | Too_many_leaves ->
       Printf.sprintf "this type has more than %d leaves, the slots of a frame"
         max_leaves
   | Too_many_nodes ->
       Printf.sprintf "this type has more than %d nodes" max_nodes
-  | Too_many_instances path ->
+  | Too_many_instances { datatypes; functions; values; most } ->
       Printf.sprintf
-        "the program needs more than %d instances of its datatypes and \
-         functions; instantiation path: %s"
-        max_instances (path_text path)
+        "the program needs more than %d instances of its datatypes, \
+         functions and values (made: %d datatype, %d function and %d value \
+         instances; most: %s)"
+        max_instances datatypes functions values (most_text most)
   | Unsupported unsupported -> unsupported_text unsupported
 
-(* The one place a refusal is raised.  The settled instances refuse
-   nothing: what they would refuse, monomorphization did not walk. *)
-let refuse maker reason span =
-  match maker with
-  | Make _ -> raise (Refused { reason; span })
-  | Find _ ->
-      Internal_error.at span
-        ("monomorphization did not settle this: "
-        ^ describe_error { reason; span })
+let describe_error error =
+  match error.path with
+  | [] -> reason_text error.reason
+  | _ :: _ ->
+      Printf.sprintf "%s; instantiation path: %s" (reason_text error.reason)
+        (path_text error.path)
 
 (* Registering the declarations *)
 
@@ -258,14 +350,45 @@ let register_datatype declared_at registry
         registry.datatypes;
   }
 
-let rec register_dec nested_in registry (dec : Typed_tree.dec) =
+(* The variables a pattern binds, each with its type, in pattern order. *)
+let rec pattern_binders (pat : Typed_tree.pat) =
+  match pat.desc with
+  | Pat_wildcard | Pat_literal _ | Pat_con { arg = None; _ } -> []
+  | Pat_bind var -> [ (var, pat.ty) ]
+  | Pat_as { var; pat = inner } -> (var, pat.ty) :: pattern_binders inner
+  | Pat_con { arg = Some arg; _ } -> pattern_binders arg
+  | Pat_tuple parts | Pat_list parts -> List.concat_map pattern_binders parts
+  | Pat_record fields ->
+      List.concat_map
+        (fun (field : _ Ast.field) -> pattern_binders field.value)
+        fields
+
+(* A [val] inside a function whose type generalizes variables: each
+   variable it binds names its value instances.  A top-level [val], and
+   one inside the definition of a top-level [val], is a constant of the
+   evaluator and has none. *)
+let register_value code registry (binding : Typed_tree.val_binding) =
+  match (code, binding.generalized, pattern_binders binding.pattern) with
+  | None, _, _ | Some _, [], _ | Some _, _ :: _, [] -> registry
+  | Some owner, (_ :: _ as generalized), ((first, _) :: _ as binders) ->
+      let add values (var, binder_ty) =
+        Var_map.add var
+          { value_binding = binding; first; generalized; binder_ty; owner }
+          values
+      in
+      { registry with values = List.fold_left add registry.values binders }
+
+(* [code]: the code the declaration stands in, none at top level. *)
+let rec register_dec code registry (dec : Typed_tree.dec) =
   match dec.desc with
   | Val bindings ->
       List.fold_left
         (fun registry (binding : Typed_tree.val_binding) ->
-          register_exp nested_in registry binding.definition)
+          register_exp code (register_value code registry binding)
+            binding.definition)
         registry bindings
   | Fun { functions; generalized; _ } ->
+      let nested_in = Option.map (fun code -> code.in_function) code in
       let registry =
         List.fold_left
           (register_function nested_in generalized)
@@ -276,16 +399,17 @@ let rec register_dec nested_in registry (dec : Typed_tree.dec) =
       List.fold_left (register_datatype dec.span) registry declarations
   | Abbreviation | Open -> registry
   | Local { hidden; visible } ->
-      List.fold_left (register_dec nested_in) registry (hidden @ visible)
+      List.fold_left (register_dec code) registry (hidden @ visible)
 
 and register_clauses registry (binding : Typed_tree.function_binding) =
+  let code = Some { in_function = binding.var; loop = None } in
   List.fold_left
     (fun registry (clause : Typed_tree.clause Ast.node) ->
-      register_exp (Some binding.var) registry clause.desc.clause_body)
+      register_exp code registry clause.desc.clause_body)
     registry binding.clauses
 
-and register_exp nested_in registry (exp : Typed_tree.exp) =
-  let exps = register_exps nested_in in
+and register_exp code registry (exp : Typed_tree.exp) =
+  let exps = register_exps code in
   match exp.desc with
   | Literal _ | Var _ | Con _ | Operation _ -> registry
   | Tuple parts | Sequence parts | List parts -> exps registry parts
@@ -293,55 +417,126 @@ and register_exp nested_in registry (exp : Typed_tree.exp) =
   | Record fields ->
       exps registry (List.map (fun (field : _ Ast.field) -> field.value) fields)
   | Let { decs; body } ->
-      exps (List.fold_left (register_dec nested_in) registry decs) [ body ]
+      exps (List.fold_left (register_dec code) registry decs) [ body ]
   | Apply { func; arg } -> exps registry [ func; arg ]
   | Andalso { left; right } | Orelse { left; right } ->
       exps registry [ left; right ]
   | If { condition; consequent; alternative } ->
       exps registry [ condition; consequent; alternative ]
-  | While { condition; body } -> exps registry [ condition; body ]
+  | While { condition; body } ->
+      let in_loop code = { code with loop = Some exp.span } in
+      register_exps (Option.map in_loop code) registry [ condition; body ]
   | Case { subject; rules } -> exps registry (subject :: rule_bodies rules)
   | Fn rules -> exps registry (rule_bodies rules)
 
-and register_exps nested_in registry exps =
-  List.fold_left (register_exp nested_in) registry exps
+and register_exps code registry exps =
+  List.fold_left (register_exp code) registry exps
 
 and rule_bodies rules =
   List.map (fun (rule : Typed_tree.rule) -> rule.body) rules
 
-(* The roots: the functions of the top-level [fun] groups that quantify
-   no variable, in declaration order. *)
-let rec roots_of_dec (dec : Typed_tree.dec) =
-  match dec.desc with
-  | Fun { functions; generalized = []; _ } ->
-      List.map
-        (fun (binding : Typed_tree.function_binding) -> binding.var)
-        functions
-  | Fun { generalized = _ :: _; _ }
-  | Val _ | Datatype _ | Abbreviation | Open ->
-      []
-  | Local { hidden; visible } -> List.concat_map roots_of_dec (hidden @ visible)
-
 let register (program : Typed_tree.program) =
   let empty =
-    { functions = Var_map.empty; datatypes = Tycon_map.empty; roots = [] }
+    {
+      functions = Var_map.empty;
+      datatypes = Tycon_map.empty;
+      values = Var_map.empty;
+    }
   in
-  let registry = List.fold_left (register_dec None) empty program in
-  { registry with roots = List.concat_map roots_of_dec program }
+  List.fold_left (register_dec None) empty program
+
+(* Entries *)
+
+type entry = Value_var.t
+
+type entry_refusal =
+  | Entry_unbound
+  | Entry_not_function
+  | Entry_polymorphic
+  | Entry_not_unit_argument
+
+type entry_error = { entry_name : string; refusal : entry_refusal }
+
+let describe_entry_error { entry_name; refusal } =
+  match refusal with
+  | Entry_unbound -> Printf.sprintf "the entry %s names no value" entry_name
+  | Entry_not_function ->
+      Printf.sprintf "the entry %s is not a function a top-level fun declares"
+        entry_name
+  | Entry_polymorphic ->
+      Printf.sprintf
+        "the entry %s is polymorphic: an entry's fun group quantifies no \
+         type variable"
+        entry_name
+  | Entry_not_unit_argument ->
+      Printf.sprintf "the entry %s does not have a type unit -> t" entry_name
+
+(* The [fun] group of the top-level function [var], with the variables it
+   quantifies: a structure's declarations stand among the program's. *)
+let rec top_level_function var (dec : Typed_tree.dec) =
+  match dec.desc with
+  | Fun { functions; generalized; _ } ->
+      List.find_map
+        (fun (binding : Typed_tree.function_binding) ->
+          if Value_var.equal binding.var var then Some (binding, generalized)
+          else None)
+        functions
+  | Local { hidden; visible } ->
+      List.find_map (top_level_function var) (hidden @ visible)
+  | Val _ | Datatype _ | Abbreviation | Open -> None
+
+let is_unit ty =
+  match Types.view ty with
+  | Tuple [] -> true
+  | Tuple (_ :: _) | Variable _ | Record _ | Function _ | Constructed _ ->
+      false
+
+let entry (closed : Infer.closed) (name : Ast.long_name) =
+  let entry_name = String.concat "." (name.qualifiers @ [ name.name ]) in
+  let refused refusal = Error { entry_name; refusal } in
+  let found =
+    Option.bind
+      (Env.find_structure closed.environment name.qualifiers)
+      (fun structure -> Env.find structure name.name)
+  in
+  match found with
+  | None -> refused Entry_unbound
+  | Some (Constructor _) -> refused Entry_not_function
+  | Some (Value { var; scheme = _ }) -> (
+      match List.find_map (top_level_function var) closed.typed with
+      | None -> refused Entry_not_function
+      | Some (_, _ :: _) -> refused Entry_polymorphic
+      | Some (binding, []) -> (
+          (* One parameter: a curried entry would take more than unit. *)
+          let one_parameter =
+            match binding.clauses with
+            | clause :: _ -> List.length clause.desc.params = 1
+            | [] -> false
+          in
+          match Types.view binding.function_ty with
+          | Function { domain; _ } when is_unit domain && one_parameter ->
+              Ok var
+          | Function _ | Variable _ | Tuple _ | Record _ | Constructed _ ->
+              refused Entry_not_unit_argument))
 
 (* Instantiation paths and the cap *)
+
+let value_text value =
+  instance_text (Value_var.name value.value_info.first) value.value_arguments
 
 let node_text = function
   | Function_node instance -> Core_name.func_text instance.func
   | Datatype_node instance -> Core_type.datatype_text instance.declared
+  | Value_node value -> value_text value
 
 let origin_of = function
   | Function_node instance -> instance.reached_from
   | Datatype_node instance ->
       Use { from = instance.made_by; at = instance.made_at }
+  | Value_node value -> value.value_reached_from
 
-(* The path from a root to the instance [instance] names, reached from
-   [origin], root first: [later] holds the steps after [instance]. *)
+(* The path from an entry to the instance [instance] names, reached from
+   [origin], entry first: [later] holds the steps after [instance]. *)
 let rec path ~instance origin later =
   match origin with
   | Root -> { instance; reached_at = None } :: later
@@ -349,13 +544,88 @@ let rec path ~instance origin later =
       path ~instance:(node_text from) (origin_of from)
         ({ instance; reached_at = Some at } :: later)
 
+let path_to node = path ~instance:(node_text node) (origin_of node) []
+
+(* The one place a refusal of a construct is raised: with the path to the
+   instance whose walk met it.  The settled instances refuse nothing:
+   what they would refuse, monomorphization did not walk. *)
+let refuse maker reason span =
+  match maker with
+  | Make { state = _; from } ->
+      raise (Refused { reason; span; path = path_to from })
+  | Find _ ->
+      Internal_error.at span
+        ("monomorphization did not settle this: "
+        ^ describe_error { reason; span; path = [] })
+
+(* The declarations with the most instances, at most [shown], each named
+   with where it is declared. *)
+let most_instances state =
+  let shown = 3 in
+  let named name span = Printf.sprintf "%s (%s)" name (Span.describe span) in
+  let module Declaration = struct
+    (* A declaration, by identity: a datatype or a binder. *)
+    type t = Declared_type of Types.tycon | Binder of Value_var.t
+
+    let compare a b =
+      match (a, b) with
+      | Declared_type a, Declared_type b -> Types.compare_tycon a b
+      | Binder a, Binder b -> Value_var.compare a b
+      | Declared_type _, Binder _ -> -1
+      | Binder _, Declared_type _ -> 1
+  end in
+  let module Counts = Map.Make (Declaration) in
+  let declarations =
+    List.map
+      (fun (_, (instance : datatype_instance)) ->
+        Declaration.Declared_type instance.tycon)
+      (Datatype_map.bindings state.datatype_table)
+    @ List.map
+        (fun instance -> Declaration.Binder instance.info.binding.var)
+        state.made_functions
+    @ List.map
+        (fun value -> Declaration.Binder value.value_info.first)
+        state.made_values
+  in
+  let text = function
+    | Declaration.Declared_type (Builtin _ as tycon) ->
+        Types.tycon_name tycon ^ " (built in)"
+    | Declared_type (Datatype _ as tycon) -> (
+        match Tycon_map.find_opt tycon state.registry.datatypes with
+        | Some declared -> named (Types.tycon_name tycon) declared.declared_at
+        | None -> Types.tycon_name tycon)
+    | Binder var -> named (Value_var.name var) (Value_var.span var)
+  in
+  let counts =
+    List.fold_left
+      (fun counts declaration ->
+        Counts.update declaration
+          (fun count -> Some (1 + Option.value count ~default:0))
+          counts)
+      Counts.empty declarations
+  in
+  let by_count (_, m) (_, n) = Int.compare n m in
+  List.filteri
+    (fun index _ -> index < shown)
+    (List.stable_sort by_count
+       (List.map
+          (fun (declaration, count) -> (text declaration, count))
+          (Counts.bindings counts)))
+
 (* A guard: one more instance stays within the cap.  [instance] names the
    instance about to be made, for the path. *)
 let check_cap state ~instance origin span =
   if state.made >= max_instances then
-    raise
-      (Refused
-         { reason = Too_many_instances (path ~instance origin []); span })
+    let reason =
+      Too_many_instances
+        {
+          datatypes = Datatype_map.cardinal state.datatype_table;
+          functions = List.length state.made_functions;
+          values = List.length state.made_values;
+          most = most_instances state;
+        }
+    in
+    raise (Refused { reason; span; path = path ~instance origin [] })
 
 (* Counting a type (design 5): nodes over the whole type, leaves of the
    type and of each type it holds as an argument, cut short as soon as a
@@ -615,21 +885,30 @@ let registry_of = function
   | Make { state; from = _ } -> state.registry
   | Find t -> t.settled_registry
 
-let call_of maker (from : instance) span var ty =
-  let info = function_info (registry_of maker) span var in
-  counted maker from.assignment span ty;
-  let bound =
-    match_type span info.group [] ~generic:info.binding.function_ty ~at:ty
-  in
+(* The leaves at [place] of each variable of [group] that [generic] has
+   where the use's type [ty] has a type; a variable [ty] does not fix
+   stands for unit. *)
+let instantiation maker place span group ~generic ty =
+  counted maker place.place_assignment span ty;
+  let bound = match_type span group [] ~generic ~at:ty in
   let argument variable =
     let same (other, _) = Types.same_variable variable other in
     match List.find_opt same bound with
-    | Some (_, at) -> spread maker from.assignment span at
+    | Some (_, at) -> spread maker place.place_assignment span at
     | None -> []
   in
-  let arguments = List.map argument info.group in
+  List.map argument group
+
+let call_of maker place span var ty =
+  let info = function_info (registry_of maker) span var in
+  let arguments =
+    instantiation maker place span info.group
+      ~generic:info.binding.function_ty ty
+  in
   let enclosing =
-    Option.map (fun name -> enclosing_instance span name from) info.nested_in
+    Option.map
+      (fun name -> enclosing_instance span name place.within)
+      info.nested_in
   in
   let key =
     {
@@ -674,33 +953,94 @@ let settled_function t span call =
 let found_or_made_function state from span call =
   match Function_map.find_opt call.key state.function_table with
   | Some instance -> instance
-  | None ->
-      make_function state (Use { from = Function_node from; at = span }) span
-        call
+  | None -> make_function state (Use { from; at = span }) span call
 
-let callee_in maker from span var ty =
-  let call = call_of maker from span var ty in
+let callee_in maker place span var ty =
+  let call = call_of maker place span var ty in
   match maker with
   | Find t -> settled_function t span call
-  | Make { state; from = _ } -> found_or_made_function state from span call
+  | Make { state; from } -> found_or_made_function state from span call
 
-(* The walk of a function instance's body: every expression's and
-   pattern's type spread at the instance, and every use of a known
-   function in call position made an instance.  The function position of
-   an application spreads nothing: lowering calls it or applies the
-   constructor or operation there. *)
+(* Value instances *)
 
-type cx = { state : state; instance : instance }
+let value_info registry span var =
+  match Var_map.find_opt var registry.values with
+  | Some info -> info
+  | None -> Internal_error.at span "a use of a value no polymorphic val binds"
 
-let maker cx = Make { state = cx.state; from = Function_node cx.instance }
+let value_key_of maker place span info ty =
+  let arguments =
+    instantiation maker place span info.generalized ~generic:info.binder_ty
+      ty
+  in
+  { Value_key.first = info.first; inside = place.within.number; arguments }
+
+let make_value state reached_from span info ~inside key =
+  let { Value_key.arguments; _ } = key in
+  check_cap state
+    ~instance:(instance_text (Value_var.name info.first) arguments)
+    reached_from span;
+  let value =
+    {
+      value_number = state.made;
+      value_info = info;
+      inside;
+      value_arguments = arguments;
+      value_assignment =
+        inside.assignment @ zip_assignment span info.generalized arguments;
+      value_reached_from = reached_from;
+    }
+  in
+  state.made <- state.made + 1;
+  state.made_values <- value :: state.made_values;
+  state.value_table <- Value_map.add key value state.value_table;
+  Queue.add value state.pending_values;
+  value
+
+(* The value instance a use of [var] at [ty], at [place], reads.  The use
+   stands in the code its [val] stands in: a nested function or a loop
+   would take it as a capture, one for each instance. *)
+let value_in maker place ~code span var ty =
+  let info = value_info (registry_of maker) span var in
+  if not (same_code code info.owner) then
+    refuse maker (Unsupported Captured_polymorphic_value) span;
+  let key = value_key_of maker place span info ty in
+  match maker with
+  | Find t -> (
+      match Value_map.find_opt key t.settled_values with
+      | Some value -> value
+      | None -> Internal_error.at span "a value instance not settled")
+  | Make { state; from } -> (
+      match Value_map.find_opt key state.value_table with
+      | Some value -> value
+      | None ->
+          make_value state (Use { from; at = span }) span info
+            ~inside:place.within key)
+
+(* The walk of a function instance's body, or of a value instance's
+   definition: every expression's and pattern's type spread at the
+   instance, every use of a known function in call position made a
+   function instance and every use of a polymorphic local value made a
+   value instance.  The function position of an application spreads
+   nothing: lowering calls it or applies the constructor or operation
+   there.  A polymorphic [val] is walked only at its value instances. *)
+
+type cx = { state : state; place : place; from : node; code : code }
+
+let maker cx = Make { state = cx.state; from = cx.from }
 
 let spread_node cx span ty =
-  ignore (spread (maker cx) cx.instance.assignment span ty)
+  ignore (spread (maker cx) cx.place.place_assignment span ty)
 
 let rec walk_exp cx (exp : Typed_tree.exp) =
   let walk = List.iter (walk_exp cx) in
   (match exp.desc with
-  | Literal _ | Var _ | Con _ | Operation _ | Fn _ -> ()
+  | Var var -> (
+      match classify_in cx.state.registry var with
+      | Polymorphic_value ->
+          ignore (value_in (maker cx) cx.place ~code:cx.code exp.span var exp.ty)
+      | Known_function | Value -> ())
+  | Literal _ | Con _ | Operation _ | Fn _ -> ()
   | Tuple parts | Sequence parts | List parts -> walk parts
   | Select { record; _ } -> walk [ record ]
   | Record fields ->
@@ -714,7 +1054,9 @@ let rec walk_exp cx (exp : Typed_tree.exp) =
   | Andalso { left; right } | Orelse { left; right } -> walk [ left; right ]
   | If { condition; consequent; alternative } ->
       walk [ condition; consequent; alternative ]
-  | While { condition; body } -> walk [ condition; body ]
+  | While { condition; body } ->
+      let in_loop = { cx with code = { cx.code with loop = Some exp.span } } in
+      List.iter (walk_exp in_loop) [ condition; body ]
   | Case { subject; rules } ->
       walk [ subject ];
       List.iter (walk_rule cx) rules);
@@ -737,8 +1079,8 @@ and walk_head cx (head : Typed_tree.exp) =
 and walk_head_var cx (head : Typed_tree.exp) var =
   match classify_in cx.state.registry var with
   | Known_function ->
-      ignore (callee_in (maker cx) cx.instance head.span var head.ty)
-  | Value -> walk_exp cx head
+      ignore (callee_in (maker cx) cx.place head.span var head.ty)
+  | Polymorphic_value | Value -> walk_exp cx head
 
 and walk_rule cx (rule : Typed_tree.rule) =
   walk_pat cx rule.pat;
@@ -746,14 +1088,16 @@ and walk_rule cx (rule : Typed_tree.rule) =
 
 and walk_dec cx (dec : Typed_tree.dec) =
   match dec.desc with
-  | Val bindings -> List.iter (walk_val cx dec.span) bindings
+  | Val bindings -> List.iter (walk_val cx) bindings
   | Fun _ | Datatype _ | Abbreviation | Open -> ()
   | Local { hidden; visible } -> List.iter (walk_dec cx) (hidden @ visible)
 
-and walk_val cx span (binding : Typed_tree.val_binding) =
-  (match binding.generalized with
-  | [] -> ()
-  | _ :: _ -> refuse (maker cx) (Unsupported Polymorphic_value) span);
+and walk_val cx (binding : Typed_tree.val_binding) =
+  match binding.generalized with
+  | [] -> walk_binding cx binding
+  | _ :: _ -> ()
+
+and walk_binding cx (binding : Typed_tree.val_binding) =
   walk_exp cx binding.definition;
   walk_pat cx binding.pattern
 
@@ -769,12 +1113,31 @@ and walk_pat cx (pat : Typed_tree.pat) =
         fields
 
 let walk_instance state instance =
-  let cx = { state; instance } in
+  let cx =
+    {
+      state;
+      place = function_place instance;
+      from = Function_node instance;
+      code = { in_function = instance.info.binding.var; loop = None };
+    }
+  in
   List.iter
     (fun (clause : Typed_tree.clause Ast.node) ->
       List.iter (walk_pat cx) clause.desc.params;
       walk_exp cx clause.desc.clause_body)
     instance.info.binding.clauses
+
+(* A value instance's definition and pattern, at the instance, in the code
+   its [val] stands in. *)
+let walk_value state value =
+  walk_binding
+    {
+      state;
+      place = value_place value;
+      from = Value_node value;
+      code = value.value_info.owner;
+    }
+    value.value_info.value_binding
 
 (* Dependency order: a depth-first walk of the payload references from
    each instance in the order made, each instance placed after the ones it
@@ -834,28 +1197,46 @@ let dependency_order made =
     made;
   List.rev !placed
 
-(* The work list: pending datatype instances first, then the next
-   function instance. *)
+(* The work list: pending datatype instances first, then pending value
+   instances, then the next function instance. *)
 let rec settle state =
   match Queue.take_opt state.pending_datatypes with
   | Some instance ->
       declare_datatype state instance;
       settle state
   | None -> (
-      match Queue.take_opt state.pending_functions with
-      | Some instance ->
-          walk_instance state instance;
+      match Queue.take_opt state.pending_values with
+      | Some value ->
+          walk_value state value;
           settle state
-      | None -> ())
+      | None -> (
+          match Queue.take_opt state.pending_functions with
+          | Some instance ->
+              walk_instance state instance;
+              settle state
+          | None -> ()))
 
+(* An entry named twice is one root. *)
 let make_root state var =
   let span = Value_var.span var in
   let info = function_info state.registry span var in
   let key = { Function_key.var; inside = None; arguments = [] } in
   let call = { key; callee_info = info; callee_enclosing = None } in
-  ignore (make_function state Root span call)
+  if not (Function_map.mem key state.function_table) then
+    ignore (make_function state Root span call)
 
-let collect names program =
+(* The value instances of each [val] in each function instance, in the
+   order made. *)
+let by_binding values =
+  List.fold_left
+    (fun map value ->
+      Binding_map.update
+        (value.value_info.first, value.inside.number)
+        (fun found -> Some (value :: Option.value found ~default:[]))
+        map)
+    Binding_map.empty (List.rev values)
+
+let collect names program entries =
   let state =
     {
       names;
@@ -863,33 +1244,54 @@ let collect names program =
       registry = register program;
       datatype_table = Datatype_map.empty;
       function_table = Function_map.empty;
+      value_table = Value_map.empty;
       made = 0;
       made_datatypes = [];
       made_functions = [];
+      made_values = [];
       pending_datatypes = Queue.create ();
+      pending_values = Queue.create ();
       pending_functions = Queue.create ();
     }
   in
-  List.iter (make_root state) state.registry.roots;
+  List.iter (make_root state) entries;
   settle state;
+  let values_made = List.rev state.made_values in
   {
     settled_registry = state.registry;
     settled_datatypes = state.datatype_table;
     settled_functions = state.function_table;
+    settled_values = state.value_table;
+    by_binding = by_binding values_made;
     in_order = dependency_order (List.rev state.made_datatypes);
     instances = List.rev state.made_functions;
+    values_made;
   }
 
-let program names typed =
-  match collect names typed with
+let program names typed entries =
+  match collect names typed entries with
   | t -> Ok t
   | exception Refused error -> Error error
 
 (* Lowering's questions *)
 
-let leaves t instance span ty = spread (Find t) instance.assignment span ty
+let leaves t place span ty = spread (Find t) place.place_assignment span ty
 
-let callee t instance span var ty = callee_in (Find t) instance span var ty
+let callee t instance span var ty =
+  callee_in (Find t) (function_place instance) span var ty
+
+let value_instances t instance (binding : Typed_tree.val_binding) =
+  match pattern_binders binding.pattern with
+  | [] -> []
+  | (first, _) :: _ ->
+      Option.value ~default:[]
+        (Binding_map.find_opt (first, instance.number) t.by_binding)
+
+(* A use stands in the code of its value's [val]: [value_in] refused
+   every other use while collecting. *)
+let value_used t place span var ty =
+  let info = value_info t.settled_registry span var in
+  value_in (Find t) place ~code:info.owner span var ty
 
 (* The listing *)
 
@@ -921,7 +1323,13 @@ let function_line instance =
        instance.arguments)
     inside
 
+let value_line value =
+  Printf.sprintf "value %s in %s" (value_text value)
+    (Core_name.func_text value.inside.func)
+
 let describe t =
   String.concat ""
     (List.map (fun line -> line ^ "\n")
-       (List.map datatype_line t.in_order @ List.map function_line t.instances))
+       (List.map datatype_line t.in_order
+       @ List.map function_line t.instances
+       @ List.map value_line t.values_made))
