@@ -1,0 +1,22 @@
+item(id: :smlmc_runs_smlm_verify, title: "smlmc does not yet run smlm-verify on the images it emits", severity: :high) {
+  tag(name: :tooling).
+  body(text: """
+    Plan M4.7 and design 10 "Verification": smlmc runs the verifier on every image it emits.
+    smlm-verify exists (tools/smlm-verify/smlm-verify.c, built by the runtime's CMake beside
+    libsmlmicro.a); smlmc build emits no image yet (M4.6), which wires it. The interface: argv
+    [smlm-verify; app; FUNCTIONS; CODE], files holding the function table and the code section
+    (an IMAGE once the container exists: tracker smlm_verify_reads_sections); exit 0 with
+    "admitted" on standard output, 1 with one line "refused: RULE[, function F][, pc P]", RULE
+    spelled as in spec/image or spec/isa, 2 with a diagnostic on standard error and no verdict
+    (usage, unreadable or non-regular file, file changed while read, verdict not written; a
+    section past its bound is refused by admission, exit 1). A refusal of smlmc's own output is
+    a compiler bug (CLAUDE.md "Verifier/loader = security boundary"): smlmc reports it as an
+    internal error naming the rule and place, removes the image, and exits non-zero.
+    Two pieces missing on the OCaml side: (1) the host library's one spawn function (CLAUDE.md
+    "Subprocesses": argv, never a shell); none exists, compiler/bin/smlmc.ml uses Unix only to
+    read files; Unix.create_process with the verdict read from a pipe is the obvious shape;
+    (2) how smlmc finds the tool: beside its own executable in a release (design 21), and in a
+    checkout the runtime build's smlm-verify, which the compiler's dune build does not make;
+    the M4.6 design settles which (an argument, a configured path, or a dune rule calling CMake).
+    """).
+}

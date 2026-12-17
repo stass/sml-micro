@@ -6,10 +6,11 @@ require_relative "tables"
 module Gen
   # Renders the Tables of one specification as a C header, smlm_<spec>.h:
   # each constant a macro; each enumeration an enum type, a member count,
-  # an info struct with one member per column and a lookup function; each
-  # layout its size and the offset and size of every field. A lookup is a
-  # switch in a static inline function, so the header defines no object
-  # and a unit that calls no lookup carries none of its table.
+  # an info struct with one member per column, a lookup function and a list
+  # macro of its members; each layout its size and the offset and size of
+  # every field. A lookup is a switch in a static inline function, so the
+  # header defines no object and a unit that calls no lookup carries none of
+  # its table.
   module C
     module_function
 
@@ -32,9 +33,8 @@ module Gen
        *tables.enums.map { enum_type(_1, prefix) },
        *tables.enums.map { info_struct(_1, prefix) },
        *tables.enums.map { lookup(tables, _1, prefix) },
-       *tables.enums.select { byte_keyed?(_1) }.flat_map do
-         [list(_1, prefix), by_key(_1, prefix)]
-       end,
+       *tables.enums.map { list(_1, prefix) },
+       *tables.enums.select { byte_keyed?(_1) }.map { by_key(_1, prefix) },
        *tables.layouts.map { layout(_1, prefix) },
        "#endif /* !#{guard} */\n"].join("\n")
     end
@@ -131,15 +131,18 @@ module Gen
       C
     end
 
-    # An enumeration keyed by a byte (an opcode by its number) has two list
-    # macros, for code that does one thing per member and indexes tables by
-    # the byte: the interpreter's dispatch strategies (design section 9),
-    # which expand them with their own X and so name no member themselves.
-    # No other enumeration has a consumer for them.
+    # An enumeration keyed by a byte (an opcode by its number) also has a
+    # list macro indexed by the byte, for code that indexes tables by it:
+    # the interpreter's dispatch strategies (design section 9), which expand
+    # it with their own X and so name no member themselves. No other
+    # enumeration has a consumer for it.
     def byte_keyed?(enum) = (enum.key&.type in Int[low: 0, high: 255])
 
     # <TYPE>_LIST(X): X(enumerator, name) for each member in the
-    # enumeration's order, name in lower case.
+    # enumeration's order, name in lower case. Every enumeration has one:
+    # the dispatch strategies do one thing per opcode with it, and
+    # smlm-verify names a role, a rule or a reason by the name the
+    # specification gives it, so no member's name is written twice.
     def list(enum, prefix)
       type = prefix + enum.name
       entries = enum.members.map do

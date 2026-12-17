@@ -142,6 +142,18 @@ target_link_libraries(smlmicro PRIVATE smlm_tables)
 target_compile_options(smlmicro PRIVATE ${SMLM_FREESTANDING})
 target_compile_definitions(smlmicro PRIVATE ${SMLM_DISPATCH_DEFINITION})
 
+# The host tools over the runtime, hosted C built for the machine the build
+# runs on, so a build for a device has none: smlm-verify judges code by the
+# runtime's admission (tools/smlm-verify/smlm-verify.c), and reaches it
+# through its interface in src/ as the tests do.
+if(NOT CMAKE_CROSSCOMPILING)
+	add_executable(smlm-verify ${smlm_root}/tools/smlm-verify/smlm-verify.c)
+	target_include_directories(smlm-verify PRIVATE src)
+	target_link_libraries(smlm-verify PRIVATE smlmicro smlm_tables)
+	# A file past 2 GiB is judged on a 32-bit host as on a 64-bit one.
+	target_compile_definitions(smlm-verify PRIVATE _FILE_OFFSET_BITS=64)
+endif()
+
 if(SMLM_HOST_TESTS)
 	# The host test build compiles every dispatch strategy, each reached
 	# through smlm_interpret_by (src/interp.h), which the tests call and

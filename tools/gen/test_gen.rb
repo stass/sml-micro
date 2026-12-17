@@ -84,8 +84,6 @@ class TestGen < Minitest::Test
   # value and lower-case name, the count of entries by key, and each
   # member's key at its own position.
   def list_lines(spec, enum)
-    return [] unless byte_key?(spec, enum)
-
     s = spec.source.spec
     rows = spec.model.rows(enum.relation).map(&:to_h)
     lines = rows.each_with_index.map do |row, i|
@@ -93,6 +91,8 @@ class TestGen < Minitest::Test
       name = row.fetch(enum.name).to_s.downcase.split(/[^a-z0-9]+/)
       "#{s} list #{enum.relation} #{value} #{name.reject(&:empty?).join('_')}"
     end
+    return lines unless byte_key?(spec, enum)
+
     keys = rows.map { "#{s} by_key #{enum.relation} #{_1.fetch(enum.key)}" }
     [*lines, "#{s} by_key #{enum.relation} entries 256",
      *keys.map { "#{_1} #{_1.split.last}" }]
@@ -251,8 +251,6 @@ class TestGen < Minitest::Test
 
   # Prints what the list macros hold, in the lines of list_lines.
   def c_list_lines(spec, enum, p)
-    return "" unless byte_key?(spec, enum)
-
     s = spec.source.spec
     rel = enum.relation
     macro = "#{p.upcase}_#{rel.upcase}"
@@ -262,6 +260,8 @@ class TestGen < Minitest::Test
       \t#{macro}_LIST(LIST_LINE)
       #undef LIST_LINE
     C
+    return list unless byte_key?(spec, enum)
+
     list + <<~C
       #define BY_KEY(e, name) (long long)(e),
       #define NONE(byte) -1LL,

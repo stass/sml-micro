@@ -1,0 +1,24 @@
+item(id: :smlm_verify_reads_sections, title: "smlm-verify reads a function table and a code section, not an image", severity: :medium) {
+  tag(name: :tooling).
+  tag(name: :residual).
+  body(text: """
+    Design 10 "Verification": the verifier decodes an image and checks its tables, its functions
+    and then its process classes. No container reader exists (M2.4; smlm_verify and smlm_load in
+    runtime/src/verifier.c and loader.c answer unsupported), so tools/smlm-verify/smlm-verify.c
+    takes `ROLE FUNCTIONS CODE`, the two sections the format has today, and judges them by
+    smlm_admit (runtime/src/admission.h) alone: the rules on form of spec/image and the
+    instruction rules of spec/isa. Not judged until the image carries them: the class rules
+    entry_function_missing, entry_frame_exceeds_stack and entry_arguments_exceed_frame (spec/isa;
+    applied today at process start, runtime/src/interp.c, since no section holds a class table),
+    and every rule on the shape table, schemas, constant section and root-map table.
+    With M2.4: the tool takes one IMAGE, read as it reads a section today, and calls the public
+    smlm_verify, which then needs a way to give the refusal (rule and place; it returns only an
+    smlm_err) and the role (tracker test_image_role_undeclared: a host-policy argument, or app
+    only, which would leave the test role to the tests). The tool takes the role on its command
+    line so that runtime/test/test_smlm_verify.c runs every vector, the test-role ones (HALT)
+    included, through it; smlmc passes app only. Choosing app only there drops the argument and
+    those vectors from the tool's test (admission's own tests keep them). The tool goes on
+    reaching admission only through that funnel, not src/admission.h. The tool's input changes
+    then with no reader of the old form (no compatibility before release).
+    """).
+}

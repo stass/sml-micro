@@ -711,7 +711,23 @@ M0 in progress (repo + skeletons). Today:
   vector: RT start takes none);
   RT test build runs it. Outputs
   only in build trees (RT + compiler builds run it themselves), never
-  committed.
+  committed. Every C enumeration has `<TYPE>_LIST(X)` (X(enumerator,
+  name)): spell a member's spec name from it, never by hand; byte-keyed
+  ones also `<TYPE>_BY_<KEY>(X, NONE)`.
+* `tools/smlm-verify/smlm-verify.c`: verifier host tool, hosted C, built
+  by the RT CMake (not when cross-compiling) as
+  `$BUILD/runtime/<plain|sanitize>/smlm-verify`. `smlm-verify ROLE
+  FUNCTIONS CODE` (ROLE `app`|`test`; two section files, not an image:
+  tracker `smlm_verify_reads_sections`); judges by `smlm_admit` only,
+  no rule of its own: reads a file only up to one unit/word past its
+  section's bound, so admission's size rule still refuses it; exit 0
+  `admitted`, 1 `refused: RULE[, function F][, pc P]` (spec names), 2
+  diagnostic on stderr, no verdict. Paths reach stderr only via
+  `put_untrusted()` (escapes all but printable ASCII). Parses no image
+  bytes itself, so no fuzz target of its own: `fuzz_admission` covers
+  what it reads. Test `runtime/test/test_smlm_verify.c` spawns it on
+  every vector + bad files. smlmc wiring: tracker
+  `smlmc_runs_smlm_verify`.
 
 ## Commands
 

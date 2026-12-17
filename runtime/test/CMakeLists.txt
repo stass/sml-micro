@@ -199,6 +199,13 @@ foreach(source IN LISTS unit_tests)
 	endif()
 endforeach()
 
+# test_smlm_verify runs the smlm-verify tool (runtime/CMakeLists.txt) as a
+# program, in directories of its own under this build directory.
+add_dependencies(test_smlm_verify smlm-verify)
+target_compile_definitions(test_smlm_verify PRIVATE
+    "SMLM_VERIFY_TOOL=\"$<TARGET_FILE:smlm-verify>\""
+    "SMLM_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the
 # committed findings, and for fuzz_admission_seeds, which writes the corpus
