@@ -2,11 +2,10 @@
    function with SML's meaning.  `@` names `append` (design 4, "What each
    operator means"), so this structure writes `append` by name.  Where
    SML raises `Subscript` (`nth`, `take`, `drop`), the function faults
-   with `Bounds` (design 4), by the primitive `boundsFault`.  Left out:
+   with `Bounds` (design 4), by the primitive `boundsFault`, and so does
+   `tabulate` for a negative count, where SML raises `Size`.  Left out:
    `hd`, `tl` and `last`, where SML raises `Empty`, whose fault the owner
-   has not chosen (tracker partial_list_option_fault); `tabulate`, whose
-   argument pair holds a function, which the evaluator refuses until
-   M5.2 (tracker eval_first_order_reading); `collate`, whose SML type
+   has not chosen (tracker partial_list_option_fault); `collate`, whose SML type
    `('a * 'a -> order) -> 'a list * 'a list -> order` its body cannot
    state without an annotation with a type variable
    (basis_review_leftovers).  A loop over a list is a tail call,
@@ -97,6 +96,15 @@ structure List = struct
       case xs of
         [] => Primitive.boundsFault ()
       | _ :: rest => drop (rest, n - 1)
+
+  (* [f 0] first, as SML has it; the loop is a tail call. *)
+  fun tabulate (n, f) =
+    let
+      fun build (i, built) =
+        if i = n then rev built else build (i + 1, f i :: built)
+    in
+      if n < 0 then Primitive.boundsFault () else build (0, [])
+    end
 
 end
 

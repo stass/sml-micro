@@ -1,9 +1,7 @@
 (** The types of Eval's answers, declared once for eval.mli and eval.ml. *)
 
-(** What the evaluator does not run yet. *)
+(** What build-time evaluation refuses. *)
 type unsupported =
-  | Function_in_data
-      (** a function value placed in a tuple, record, list or constructor *)
   | Primitive_at_build_time of Primitive.t
       (** a primitive build-time evaluation may not run (design 8, "What
           may run") *)

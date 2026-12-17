@@ -191,6 +191,7 @@ let expected_types =
     "List.nth : 'a list * int -> 'a";
     "List.take : 'a list * int -> 'a list";
     "List.drop : 'a list * int -> 'a list";
+    "List.tabulate : int * (int -> 'a) -> 'a list";
     "top.null : 'a list -> bool";
     "top.length : 'a list -> int";
     "top.rev : 'a list -> 'a list";
@@ -526,6 +527,10 @@ let partial_lists =
     ("val a = List.take ([1], ~1)", [ "fault Bounds" ]);
     ("val a = List.drop ([1], 2)", [ "fault Bounds" ]);
     ("val a = List.drop ([1], ~1)", [ "fault Bounds" ]);
+    ( "val a = List.tabulate (3, fn i => i * i) val b = List.tabulate (0, \
+       fn i => i)",
+      [ "a = [0, 1, 4]"; "b = []" ] );
+    ("val a = List.tabulate (~1, fn i => i)", [ "fault Bounds" ]);
   ]
 
 (* Floats (design 4, "Floating point").  Every pattern below is worked
@@ -730,10 +735,10 @@ let float_formats =
    program's. *)
 let positions =
   [ ( "val s = foldl op + 0 [2147483647, 1]",
-      [ "fault Overflow at basis/list.sml:67:40, in the declaration at \
+      [ "fault Overflow at basis/list.sml:66:40, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = List.nth ([1], 1)",
-      [ "fault Bounds at basis/list.sml:82:15, in the declaration at \
+      [ "fault Bounds at basis/list.sml:81:15, in the declaration at \
          test.sml:1:1" ] );
     ( "val a = Char.chr ~1",
       [ "fault Overflow at basis/char.sml:22:23, in the declaration at \

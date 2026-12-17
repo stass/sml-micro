@@ -23,10 +23,6 @@
    of one construct that evaluates them (components, fields) is a loop
    with an accumulator, never a recursion that keeps a frame per part.
 
-   The first-order refusal.  Every value placed in data (a component, a
-   field, a list element, a constructor's argument) passes [in_data],
-   which refuses a function; a new way to build data must pass it too.
-
    Read next: Value (values), Integer_arithmetic (integer operations). *)
 
 (* Deep enough for any recursion a process could make on a device, whose
@@ -153,12 +149,6 @@ let field_in span map label =
   match Label_map.find_opt label map with
   | Some value -> value
   | None -> Internal_error.at span "Eval: a record without the field matched"
-
-(* The first-order refusal: a function value may not be placed in data. *)
-let in_data span (value : Value.t) =
-  match value with
-  | Function _ -> stop_at span (Unsupported Function_in_data)
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ -> value
 
 (* The cell at the head of a list value. *)
 type list_cell = Nil_cell | Cons_cell of { head : Value.t; tail : Value.t }
@@ -677,14 +667,14 @@ and constructor_value (con : Constructor.t) : Value.t =
   if con.has_argument then Function (Constructor_function con)
   else Constructed { con; arg = None }
 
-(* Each field, left to right, by a loop; none may be a function. *)
+(* Each field, left to right, by a loop. *)
 and evaluated_fields run depth env (fields : Typed_tree.exp Ast.field list) =
   let rec gather (fields : Typed_tree.exp Ast.field list) evaluated =
     match fields with
     | [] -> List.rev evaluated
     | field :: rest ->
         let exp = field.value in
-        let value = in_data exp.span (evaluate run (depth + 1) env exp) in
+        let value = evaluate run (depth + 1) env exp in
         gather rest ({ field with value } :: evaluated)
   in
   gather fields []
@@ -744,7 +734,7 @@ and apply_function run depth span (func : Value.func) arg =
   | Recursive { group; env; name; supplied } ->
       apply_recursive run depth span ~group ~env ~name ~supplied arg
   | Constructor_function con ->
-      Constructed { con; arg = Some (in_data span arg) }
+      Constructed { con; arg = Some arg }
   | Primitive_function { primitive; ty } ->
       primitive_result span primitive ty arg
 
@@ -854,9 +844,6 @@ let program ?(step_bound = step_bound) typed =
 
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
-  | Function_in_data ->
-      "a function value inside a tuple, record, list or constructor, which \
-       the evaluator does not run yet"
   | Primitive_at_build_time primitive ->
       Printf.sprintf
         "`%s`, which build-time evaluation may not run"

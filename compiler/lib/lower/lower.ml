@@ -446,6 +446,9 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           constructor = { datatype; index = con.index };
           payload = value_constants state span nodes payload_types payload;
         }
+  (* A function never arrives: Mono refuses every function-typed leaf
+     where a top-level value is used, so a value holding one is never
+     converted. *)
   | ( (Integer _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Function _ ) ) ->

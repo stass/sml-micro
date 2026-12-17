@@ -220,30 +220,28 @@ let order =
         "fault DivideByZero at test.sml:1:24, in the declaration at \
          test.sml:1:13" ] ) ]
 
+(* A function value may sit in data: `o` applies `General.compose` to the
+   pair of its operands, two functions (design 8, "Top-level values";
+   lowering refuses such a value only where a function needs a
+   constant). *)
+let functions_in_data =
+  [ ( "val h = (fn x => x + 1) o (fn x => x * 2) val v = h 3",
+      [ "h = fn"; "v = 7" ] );
+    ( "val h = Option.compose (fn x => x + 1, fn x => SOME (x * 2)) val v = \
+       h 3 val w = h 0",
+      [ "h = fn"; "v = SOME 7"; "w = SOME 1" ] );
+    ( "val p = (fn x => x + 1, 1) val v = #1 p (#2 p)",
+      [ "p = (fn, 1)"; "v = 2" ] );
+    ( "datatype f = F of int -> int val v = F (fn x => x) val w = case v of \
+       F g => g 4",
+      [ "v = F fn"; "w = 4" ] );
+    ( "val l = [fn x => x + 1, fn x => x * 2] val v = map (fn f => f 5) l",
+      [ "l = [fn, fn]"; "v = [6, 10]" ] ) ]
+
 let unsupported =
-  [ (* `o` applies `General.compose` to the pair of its operands, two
-       functions, which the evaluator refuses at the first of them. *)
-    ( "val h = (fn x => x + 1) o (fn x => x * 2)",
-      [ at
-          ~line:1
-          ~column:10
-          ~declaration:1
-          "unsupported: a function value inside a tuple, record, list or \
-           constructor, which the evaluator does not run yet" ] );
-    (* The operands are evaluated before the Basis function is reached. *)
+  [ (* The operands are evaluated before the Basis function is reached. *)
     ( "val l = [1 div 0] @ [2]",
       [ at ~line:1 ~column:10 ~declaration:1 divide_by_zero ] );
-    ( "val p = (fn x => x + 1, 1)",
-      [ at
-          ~line:1
-          ~column:10
-          ~declaration:1
-          "unsupported: a function value inside a tuple, record, list or \
-           constructor, which the evaluator does not run yet" ] );
-    ( "datatype f = F of int -> int val v = F (fn x => x)",
-      [ "unsupported: a function value inside a tuple, record, list or \
-         constructor, which the evaluator does not run yet at test.sml:1:38, \
-         in the declaration at test.sml:1:30" ] );
     (* A branch not taken refuses nothing. *)
     ("val v = if true then [1] else [1] @ [2]", [ "v = [1]" ]) ]
 
@@ -425,6 +423,7 @@ let () =
       ("division", List.map case division);
       ("order", List.map case order);
       ("unsupported", List.map case unsupported);
+      ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);
       ( "depth",
         [ Alcotest.test_case "too deep" `Quick too_deep;

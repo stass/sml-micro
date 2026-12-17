@@ -15,10 +15,9 @@
     the scope's size, so the bound limits the build's time and memory.
     The count is a function of the program alone.
 
-    What it does not run yet it refuses by name ([Unsupported]) when
-    evaluation reaches it, and never answers instead: a float operation
-    and a function value inside a tuple, record, list or constructor (the plan's
-    first-order code; tracker [eval_first_order_reading]).  A branch not taken refuses nothing.
+    What build-time evaluation may not run (design 8, "What may run") it
+    refuses by name ([Unsupported]) when evaluation reaches it, and never
+    answers instead.  A branch not taken refuses nothing.
 
     Its own nesting is bounded: [max_depth] evaluations may be open at
     once, so a deep recursion in the program stops with [Too_deep] instead

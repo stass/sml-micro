@@ -506,6 +506,26 @@ let unsupported () =
     ~column:16
     "a string or ref value is not compiled yet; instantiation path: main.0"
 
+(* A top-level value the evaluator computed with a function inside data
+   (design 8, "Top-level values") is refused at its use, as every function
+   value is, and never reaches lowering's constant conversion; a value
+   computed through such data holds no function and compiles. *)
+let function_in_value () =
+  let refused =
+    "a function value is not compiled yet; instantiation path: main.0"
+  in
+  check_refusal "val p = (fn x => x + 1, 1)\nfun main () = #2 p\n" ~line:2
+    ~column:18 refused;
+  check_refusal
+    "datatype f = F of int -> int\nval v = F (fn x => x)\n\
+     fun main () = case v of F _ => 1\n"
+    ~line:3 ~column:27 refused;
+  check_refusal
+    "val h = (fn x => x + 1) o (fn x => x * 2)\nfun main () = h 3\n"
+    ~line:2 ~column:15 refused;
+  ignore (settled_exn "val v = ((fn x => x + 1) o (fn x => x * 2)) 3\n\
+                       fun main () = v\n")
+
 (* Lowering's questions *)
 
 let main_instance t =
@@ -589,6 +609,7 @@ let () =
           Alcotest.test_case "cap names declarations" `Quick
             cap_names_declarations;
           Alcotest.test_case "unsupported" `Quick unsupported;
+          Alcotest.test_case "function in a value" `Quick function_in_value;
           Alcotest.test_case "captured value" `Quick captured_value;
           Alcotest.test_case "variable nodes" `Quick variable_nodes;
         ] );

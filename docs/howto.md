@@ -298,10 +298,10 @@ M0 in progress (repo + skeletons). Today:
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
   in order -> visible bindings + first stop w/ span + declaration span;
   one exception `Stop_at` caught per top-level dec; stops: `Fault`,
-  `Unsupported` (`Primitive_at_build_time`; `Function_in_data` via
-  `in_data`, so `f o g`
-  stops at the pair: tracker
-  `eval_first_order_reading`), `Too_deep` past `max_depth` 100k open
+  `Unsupported` (`Primitive_at_build_time` only; a function may sit in
+  data: a use of a top-level value holding one is refused by `Mono`,
+  which refuses every function-typed leaf, so `Lower`'s constant
+  conversion never sees a function), `Too_deep` past `max_depth` 100k open
   evaluations (tail positions open none: tracker `eval_nesting_bound`),
   `Step_bound` past `step_bound` 10M steps, one budget for the whole
   program, Basis included (design 8); `charge run span n` takes steps,
@@ -342,7 +342,7 @@ M0 in progress (repo + skeletons). Today:
   Basis source (`char.sml`, `integer.sml`); a fault = apply
   `Primitive.boundsFault ()` (`List.nth` take drop). Waiting: `^`, `:=`
   (`basis_string_and_ref_primitives`), hd tl last valOf
-  (`partial_list_option_fault`), tabulate (`eval_first_order_reading`).
+  (`partial_list_option_fault`).
   Tests with the
   Basis: `test/basis_fixture.ml` (`infer`, `program_part`,
   `program_bindings` drop the Basis's decs/bindings, counted from the

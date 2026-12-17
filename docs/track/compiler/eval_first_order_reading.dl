@@ -1,5 +1,6 @@
 item(id: :eval_first_order_reading, title: "What the evaluator's first-order code excludes before M5.2", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "Option (b): the evaluator's in_data check and Function_in_data are deleted, so a function runs inside a tuple, record, list or constructor (test_eval 'functions in data': o, Option.compose). Lowering never sees such a value: Mono refuses every function-typed leaf where a top-level value is used ('a function value is not compiled yet', test_mono 'function in a value'), so the constant conversion's function arm stays unreachable rather than gaining a second refusal; design 8's constant-form rule (a captured closure has no constant form) applies when function values compile. List.tabulate lands with its Bounds fault for a negative count. Design 8 stated no first-order ban, so it is unchanged.").
   body(text: """
     M3 simplicity review (records:reviews/2026-12-17-opus-simplicity-m3.md,
     records:reviews/2026-12-17-gpt-6.3-astra-simplicity-m3.md): both reviewers propose option
