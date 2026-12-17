@@ -1,0 +1,11 @@
+# @replaces cursor
+# A worker chosen for a remainder that did not run is first in line for its
+# owner's next turn: the end of the turn puts the cursor at it. The cursor
+# stands just past the worker of the app's last unit (cursor_past_last), so
+# a cursor that is not just past the worker holding the turn at its end
+# means that worker was chosen and did not run. With two processes the
+# worker chosen after a remainder is always the one at the cursor, so this
+# differs from the rules only from three processes on.
+step_cursor(procs: n, proc: p, cur: k, ncur: x) if past(procs: n, proc: p, nxt: x), slot(id: k).
+end_cursor(procs: n, proc: p, cur: k, ncur: k) if past(procs: n, proc: p, nxt: x), slot(id: k), k = x.
+end_cursor(procs: n, proc: p, cur: k, ncur: p) if past(procs: n, proc: p, nxt: x), slot(id: k), k != x.

@@ -1,5 +1,7 @@
-# Worked example, section 11: "If a process of the second app spends 90 of
-# those units collecting, 166 remain for the app's code." The collector runs
+# The collector's part of the share (section 11, "Scheduling across apps":
+# collector steps are "units of the slot, lent from its app's deficit and
+# allowance"): if a process of the second app spends 90 of its 256 units
+# collecting, 166 remain for the app's code. The collector runs
 # steps of 2 units (a 2-word step of cost profile 1), which leave no fragment
 # at a poll boundary. The design's own constants.
 

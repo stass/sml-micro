@@ -60,8 +60,8 @@ relation carry_max(fuel: integer).
 carry_max(fuel: m - 1) if maxstep(fuel: m).
 
 # Section 11, rule 1: an app and its weight w. `procs` is the number of its
-# process slots (a model bound: at most two; 0 makes the app inert).
-relation app(id: symbol, weight: 1..8, procs: 0..2) lone per id.
+# process slots (a model bound: at most three; 0 makes the app inert).
+relation app(id: symbol, weight: 1..8, procs: 0..3) lone per id.
 # Section 11, "Time and overload": an optional fuel cap per period.
 relation cap(app: app, fuel: integer) lone per app.
 # Section 11, "Cost profile 1": the costs the next unit of the app's code may
@@ -111,6 +111,7 @@ relation expect_round(app: app, spent: integer, carry: integer).
 relation expect_code(app: app, fuel: integer).
 relation expect_resume(saved: integer, grant: integer, credit: integer).
 relation expect_verdict(app: app, d: integer, al: integer, st: standing).
+relation expect_halt_tranche(slots: integer, index: integer, visits: integer, fuel: integer).
 
 # The model is written for exactly two apps.
 relation peer(app: app, other: app).
@@ -143,42 +144,56 @@ conf(app: a, grant: q * w, capped: 0, cap: q, full: shl(1, n) - 1, last: max(n -
   app(id: a, weight: w, procs: n), quantum(fuel: q), not cap(app: a).
 
 # ---------------------------------------------------------------------------
-# Tables for at most two process slots per app. `ready` is a bit mask of the
-# ready processes; a cursor is a slot number.
+# Process slots: at most three per app, the fewest in which a worker can
+# become ready between the cursor and the worker chosen after it (README.md,
+# "Rotation"). `ready` is a bit mask of the ready processes; a cursor is a
+# slot number. The slots are the facts; every table below is derived.
 # ---------------------------------------------------------------------------
 
-relation slot(id: 0..1).
-slot(id: 0). slot(id: 1).
+relation slot(id: 0..2).
+slot(id: 0). slot(id: 1). slot(id: 2).
+
+# Every set of slots, as a bit mask, and the slots it holds.
+relation mask(ready: 0..7).
+mask(ready: 0).
+mask(ready: r + shl(1, p)) if mask(ready: r), slot(id: p), band(r, shl(1, p)) = 0.
+relation holds(ready: 0..7, proc: 0..2).
+holds(ready: r, proc: p) if mask(ready: r), slot(id: p), band(r, shl(1, p)) != 0.
+
+# How far slot `proc` lies at or after the cursor `cur`, going round the
+# slots in slot order. Over fewer slots than `slot` states the order among
+# an app's own slots is the same.
+relation ahead(cur: 0..2, proc: 0..2, by: 0..2).
+ahead(cur: c, proc: p, by: (p - c + n) mod n) if
+  slot(id: c), slot(id: p), n = count { slot() }.
 
 # Section 11, "Scheduling across apps": "The next holder is the first that
 # qualifies at or after the cursor."
-relation first_ready(ready: 0..3, cur: 0..1, proc: 0..1).
-first_ready(ready: 1, cur: 0, proc: 0). first_ready(ready: 1, cur: 1, proc: 0).
-first_ready(ready: 2, cur: 0, proc: 1). first_ready(ready: 2, cur: 1, proc: 1).
-first_ready(ready: 3, cur: 0, proc: 0). first_ready(ready: 3, cur: 1, proc: 1).
+relation first_ready(ready: 0..7, cur: 0..2, proc: 0..2).
+first_ready(ready: r, cur: c, proc: p) if
+  holds(ready: r, proc: p), ahead(cur: c, proc: p, by: d),
+  d = min(e) { holds(ready: r, proc: q), ahead(cur: c, proc: q, by: e) }.
 
 # The position just past slot `proc` of an app with `procs` slots.
-relation past(procs: 0..2, proc: 0..1, nxt: 0..1).
-past(procs: 1, proc: 0, nxt: 0).
-past(procs: 2, proc: 0, nxt: 1). past(procs: 2, proc: 1, nxt: 0).
+relation past(procs: 0..3, proc: 0..2, nxt: 0..2).
+past(procs: n, proc: p, nxt: (p + 1) mod n) if app(procs: n), slot(id: p), p < n.
 
 # Process `proc` stops being ready.
-relation leave(ready: 0..3, proc: 0..1, nready: 0..3).
-leave(ready: 1, proc: 0, nready: 0). leave(ready: 2, proc: 1, nready: 0).
-leave(ready: 3, proc: 0, nready: 2). leave(ready: 3, proc: 1, nready: 1).
+relation leave(ready: 0..7, proc: 0..2, nready: 0..7).
+leave(ready: r, proc: p, nready: r - shl(1, p)) if holds(ready: r, proc: p).
 
-# Process `proc` becomes ready. "a worker that becomes ready takes no place":
-# no cursor moves.
-relation wake(ready: 0..3, proc: 0..1, nready: 0..3).
-wake(ready: 0, proc: 0, nready: 1). wake(ready: 0, proc: 1, nready: 2).
-wake(ready: 1, proc: 1, nready: 3). wake(ready: 2, proc: 0, nready: 3).
+# Process `proc` becomes ready. "A worker that becomes ready takes no place
+# either": no cursor moves.
+relation wake(ready: 0..7, proc: 0..2, nready: 0..7).
+wake(ready: r, proc: p, nready: r + shl(1, p)) if
+  mask(ready: r), slot(id: p), not holds(ready: r, proc: p).
 
 # Section 11, "Scheduling across apps": "A unit of a turn puts its owner's
 # cursor just past its worker ... nothing else moves a cursor but the start
 # of a round." What a unit of process `proc` does to its app's cursor `cur`,
 # and what the end of the turn does to it.
-relation step_cursor(procs: 0..2, proc: 0..1, cur: 0..1, ncur: 0..1).
-relation end_cursor(procs: 0..2, proc: 0..1, cur: 0..1, ncur: 0..1).
+relation step_cursor(procs: 0..3, proc: 0..2, cur: 0..2, ncur: 0..2).
+relation end_cursor(procs: 0..3, proc: 0..2, cur: 0..2, ncur: 0..2).
 # @section cursor
 step_cursor(procs: n, proc: p, cur: k, ncur: x) if past(procs: n, proc: p, nxt: x), slot(id: k).
 end_cursor(procs: n, proc: p, cur: k, ncur: k) if past(procs: n, proc: p), slot(id: k).
@@ -243,11 +258,11 @@ idle_pair(a: :waiting, b: :asleep). idle_pair(a: :waiting, b: :waiting).
 #        it gave up its deficit, when it is in no round
 # ---------------------------------------------------------------------------
 relation reach(ph: phase, me: app, fst: app,
-  dx: integer, ax: integer, mx: integer, kx: 0..1, lx: 0..1,
+  dx: integer, ax: integer, mx: integer, kx: 0..2, lx: 0..2,
   bx: integer, qx: integer, ux: integer,
-  dy: integer, ay: integer, my: integer, ky: 0..1, ly: 0..1,
+  dy: integer, ay: integer, my: integer, ky: 0..2, ly: 0..2,
   by: integer, qy: integer, uy: integer,
-  px: 0..1, cr: integer, lf: integer, lu: integer, nc: integer, ran: 0..2,
+  px: 0..2, cr: integer, lf: integer, lu: integer, nc: integer, ran: 0..2,
   old: 0..1, ex: integer).
 
 # Section 11, "Units and workers" and rule 1: every app starts with no
@@ -551,12 +566,13 @@ reach(ph: :end, me:, fst:,
 
 # The table of "The turn is judged when it is next": "Waiting, or its cleanup
 # is done: The owner's first ready worker at or after the cursor takes the
-# remainder if its unit fits; otherwise the turn ends and that worker is
-# first in line". The unit that waits is charged like any unit and is the
-# last of its call. The next worker is judged in the next pass, by the rules
-# above: its unit runs if it fits the credit, else the turn ends with the
-# cursor at that worker. A new call starts a new hand-out, in the uncut twin
-# too.
+# remainder if its unit fits; otherwise the turn ends and the cursor stays
+# where it is". The unit that waits is charged like any unit and is the last
+# of its call, and puts the cursor just past its own worker. The next worker
+# is judged in the next pass, by the rules above: its unit runs if it fits
+# the credit, else the turn ends and the cursor stays just past the worker
+# that waited, so the worker chosen keeps no place. A new call starts a new
+# hand-out, in the uncut twin too.
 reach(ph: :run, me:, fst:,
       dx:, ax:, mx: nm, kx: nk, lx: px, bx: bx - c, qx: qx - c * k * (1 - old), ux: ux + c * t,
       dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
@@ -965,6 +981,46 @@ forbid running_process_not_ready if
   reach(ph: :run, mx:, px:), not leave(ready: mx, proc: px).
 
 # ---------------------------------------------------------------------------
+# The halt's tranches (section 11, "A halt is one bounded change"). Not part
+# of the turn model above: the processes of a halted app are ended by
+# mandatory tranches, which hold no turn and are paid from the grant alone.
+# These are cost profile 1's figures, the same in every case.
+# ---------------------------------------------------------------------------
+
+# "Every halt tranche but the last of a halt visits the same number of
+# slots, the halt batch, and the last visits what remains": the batch, and
+# the price of a tranche by the slots it visits, `base` + `per_slot` x
+# visits. "spec/sched holds the halt batch and the price of a halt tranche
+# by the slots it visits."
+relation halt_batch(slots: 1..64) one.
+relation halt_price(base: integer, per_slot: integer) one.
+# @section halt_figures
+halt_batch(slots: 8).
+halt_price(base: 1, per_slot: 1).
+# @end halt_figures
+
+# A case states the slot count of an app that halts. The tranches of its
+# halt, in order: tranche `index` visits `visits` slots, leaves `left` to
+# visit and costs `fuel`. "the tranches and their prices are a function of
+# the app's slot count".
+relation halting(slots: integer).
+relation halt_tranche(slots: integer, index: integer, visits: integer, left: integer,
+                      fuel: integer).
+halt_tranche(slots: s, index: 1, visits: v, left: s - v, fuel: f + g * v) if
+  halting(slots: s), s > 0, halt_batch(slots: b), v = min(b, s),
+  halt_price(base: f, per_slot: g).
+halt_tranche(slots: s, index: i + 1, visits: v, left: r - v, fuel: f + g * v) if
+  halt_tranche(slots: s, index: i, left: r), r > 0, halt_batch(slots: b), v = min(b, r),
+  halt_price(base: f, per_slot: g).
+
+# Section 11, "Service work": a tranche costs "1 to MAXSTEP". A full batch
+# is the dearest tranche.
+forbid config_halt_tranche if
+  halt_batch(slots: b), halt_price(base: f, per_slot: g), maxstep(fuel: m), f + g * b > m.
+# An app that halts has a slot.
+forbid config_halting if halting(slots: s), s < 1.
+
+# ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.
 # ---------------------------------------------------------------------------
 
@@ -986,3 +1042,9 @@ forbid verdict_not_reached if
   expect_verdict(app: a, d:, al:, st:), not verdict(app: a, d:, al:, st:).
 forbid verdict_not_expected if
   expect_verdict(app: a, d:, al:, st:), verdict(app: a, d:, al:, st: other), other != st.
+forbid halt_tranche_not_reached if
+  expect_halt_tranche(slots: s, index: i, visits: v, fuel: f),
+  not halt_tranche(slots: s, index: i, visits: v, fuel: f).
+forbid halt_tranche_not_expected if
+  halt_tranche(slots: s, index: i, visits: v, fuel: f), expect_halt_tranche(slots: s),
+  not expect_halt_tranche(slots: s, index: i, visits: v, fuel: f).

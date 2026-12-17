@@ -1,4 +1,5 @@
-# The base of the sweep "over all small caps and remainders" (section 11).
+# The base of the sweep over all small caps and remainders (section 11,
+# rule 1 and "Time and overload").
 # The test runs this case once for every cap from MAXSTEP to MAXSTEP + 16,
 # stating that cap in place of the cap fact below, and checks that every remaining allowance
 # from 0 to 15 is reached with a deficit of at least MAXSTEP and is put to

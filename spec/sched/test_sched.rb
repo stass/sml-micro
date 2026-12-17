@@ -39,8 +39,10 @@ class TestSched < Minitest::Test
     "books_in_flight" => { states: 5_654, standings: %i[asleep eligible retired waiting] },
     "period_overshoot_q" => { states: 59, standings: %i[asleep eligible retired waiting] },
     "remainder_two_procs" => { states: 6_431, standings: %i[asleep eligible retired waiting] },
+    "remainder_three_procs" => { states: 20_314, standings: %i[asleep eligible retired waiting] },
     "yield_112" => { states: 79, standings: %i[eligible retired waiting] },
-    "cap_sweep" => { states: 123, standings: %i[asleep eligible retired waiting] }
+    "cap_sweep" => { states: 123, standings: %i[asleep eligible retired waiting] },
+    "halt_20_slots" => { states: 2, standings: %i[waiting] }
   }.freeze
 
   @programs = {}
@@ -94,7 +96,7 @@ class TestSched < Minitest::Test
 
   def test_every_variant_file_is_tested
     files = Dir[File.join(DIR, "variant_*.dl")].map { File.basename(_1, ".dl") }
-    assert_equal 16, files.size
+    assert_equal 18, files.size
     files.each { assert_respond_to self, :"test_#{_1}" }
   end
 
@@ -301,13 +303,41 @@ class TestSched < Minitest::Test
   end
 
   # A process behind a remainder: after process 0's step of 16 waits with 1 left
-  # and process 1's step of 2 does not fit, process 1 is first in line, also
-  # once process 0 is ready again.
+  # and process 1's step of 2 does not fit, the cursor stays at process 1, so
+  # process 1 is dispatched next, also once process 0 is ready again.
   def test_remainder_example
     m = model("remainder_two_procs")
     ended = m.rows(:reach, ph: :end, me: :a, cr: 1).map { [_1.lx, _1.kx, _1.px] }.uniq.sort
     assert_includes ended, [0, 1, 1]
     assert_includes m.rows(:reach, ph: :pick, me: :a).map { [_1.mx, _1.kx] }, [3, 1]
+  end
+
+  # The three-worker case: A (slot 0) waits after its step of 16 with 1 left
+  # and B (slot 1) not ready; the remainder goes to C (slot 2), whose step of
+  # 2 does not fit, and the turn ends with the cursor at B and only C ready.
+  # Once B is ready again, the app's next turn goes to B, ahead of C.
+  def test_remainder_three_procs_example
+    m = model("remainder_three_procs")
+    assert_includes m.rows(:reach, ph: :end, me: :a, cr: 1, lx: 0, kx: 1, px: 2).map(&:mx), 4
+    # A's step was the app's last unit (ghost l), so the cursor is wherever
+    # the rules left it; the dispatch must still go to B.
+    dispatched = m.rows(:reach, ph: :run, me: :a, ran: 0, lx: 0, mx: 6).map(&:px).uniq
+    assert_equal [1], dispatched
+  end
+
+  # Section 11, "A halt is one bounded change": an app of 20 slots halts in
+  # tranches of 8, 8 and 4 slots, 23 fuel in all. A case that leaves out a
+  # tranche it reaches, or expects one it does not, has exactly that finding.
+  def test_halt_example
+    m = model("halt_20_slots")
+    tranches = m.rows(:halt_tranche, slots: 20).to_a
+    assert_equal [[1, 8, 9], [2, 8, 9], [3, 4, 5]], tranches.map { [_1.index, _1.visits, _1.fuel] }.sort
+    assert_equal 23, tranches.sum(&:fuel)
+    db = database(program, "halt_20_slots")
+    assert_equal %i[halt_tranche_not_expected],
+                 labels(db.without(db.fetch(:expect_halt_tranche, index: 3)))
+    assert_equal %i[halt_tranche_not_reached],
+                 labels(db.with(text: "expect_halt_tranche(slots: 20, index: 4, visits: 0, fuel: 1)."))
   end
 
   # Section 11, rule 1: for every cap from MAXSTEP to MAXSTEP + 16 the rules
@@ -437,6 +467,19 @@ class TestSched < Minitest::Test
     assert_equal %i[cursor_past_last cursor_past_last], labels(db)
   end
 
+  # Reserving a place for the worker chosen after a remainder is the same
+  # rotation with two processes and fires only with three.
+  def test_variant_first_in_line
+    assert_equal [], labels(database(variant("variant_first_in_line"), "remainder_two_procs"))
+    db = database(variant("variant_first_in_line"), "remainder_three_procs")
+    assert_equal %i[cursor_past_last cursor_past_last], labels(db)
+  end
+
+  def test_variant_halt_batch_over_maxstep
+    db = database(variant("variant_halt_batch_over_maxstep"), "review_cap17")
+    assert_equal %i[config_halt_tranche], labels(db)
+  end
+
   def test_variant_waiting_keeps_deficit
     db = database(variant("variant_waiting_keeps_deficit"), "explore_procs")
     assert_equal %i[unsettled_books], labels(db)
@@ -469,6 +512,7 @@ class TestSched < Minitest::Test
     poll = db.fetch(:poll)
     assert_includes labels(db.replace(poll, poll.with(fuel: 15))), :config_poll
     assert_includes labels(db.with(text: "cut_at(credit: 0).")), :config_cut_at
+    assert_includes labels(db.with(text: "halting(slots: 0).")), :config_halting
     collect = "observe(what: :rounds). collecting(app: :b, fuel: 8, cost: %d)."
     assert_includes labels(db.with(text: format(collect, 17))), :config_collect_cost
     assert_includes labels(db.with(text: format(collect, 0))), :config_collect_cost

@@ -1,0 +1,29 @@
+# A worker chosen for a remainder keeps no place (section 11, "Scheduling
+# across apps": "A holder that was chosen and did not run keeps no place:
+# the cursor stays where it is, so a worker that becomes ready between the
+# cursor and that holder goes first"). The three-worker case of the third
+# external review of gate G2 (M1), stated for three processes A, B and C of
+# one app, slots 0, 1 and 2. Cap 17, steps of 2 and 16. A's step of 16
+# leaves 1 of credit and waits, which puts the cursor at B; B is not ready,
+# so the remainder is offered to C, whose step of 2 does not fit; the turn
+# ends with the cursor still at B. B becomes ready before the app's next
+# turn and runs ahead of C. variant_first_in_line.dl moves the cursor to C
+# instead. App :b has no process. Q is scaled to 32 (README.md, "Scaling");
+# MAXSTEP and POLL are the design's.
+
+quantum(fuel: 32).
+maxstep(fuel: 16).
+poll(fuel: 32).
+
+app(id: :a, weight: 1, procs: 3) {
+  boot().
+  cap(fuel: 17).
+  step_cost(fuel: 2).
+  step_cost(fuel: 16).
+  blocks().
+  wakes().
+}
+app(id: :b, weight: 1, procs: 0).
+
+allow(event: :period).
+host_grant(fuel: 512).

@@ -26,4 +26,5 @@ item(id: :sched_spec_lags_g2, title: "spec/sched lags the retired G2 note (fdda6
     is", with the three-worker case A, B, C of records:reviews/2026-12-16-gpt-6.3-astra-g2-round3.md@38baf76
     M1, in which B becomes ready after C was chosen and could not run, and B runs first.
     """).
+  closed(as: :done, note: "spec/sched states the halt batch (8) and the price of a halt tranche (1 plus 1 per slot visited) as facts, derives the tranches from a slot count, checks a full batch against MAXSTEP (config_halt_tranche, variant_halt_batch_over_maxstep) and pins the 20-slot app at 9, 9 and 5 fuel (halt_20_slots). The model has three process slots, its slot tables derived from the slots; remainder_three_procs is the A, B, C case, and variant_first_in_line, the reservation the design dropped, fires cursor_past_last only there. The stale first-in-line text and the worked-example quotes the design no longer states are rewritten; the design 18 row follows.").
 }
