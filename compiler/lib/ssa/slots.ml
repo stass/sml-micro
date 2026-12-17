@@ -47,9 +47,12 @@ let operand_leaf = Select.operand_leaf
 let collection_point layout (computation : Core_ir.computation) =
   match computation with
   | Construct { constructor; _ } -> (
+      (* A boxed constructor allocates unless it is null; a further
+         nullary one, an image singleton, is a constant selection does
+         not compile yet. *)
       match Layout.representation layout constructor.datatype with
-      | Boxed -> true
-      | Enumeration | Nullable | Flat _ -> false)
+      | Boxed _ -> not (Select.is_null layout constructor)
+      | Enumeration | Nullable _ | Flat _ -> false)
   | Operation _ | Integer_operation _ | Convert _ | Call _ | Fault _
   | Match _ | Decide _ ->
       false
@@ -661,11 +664,11 @@ let terminator_slots cx label : Slots_ir.terminator =
   match block.terminator with
   | Jump { target; arguments } ->
       Jump { moves = jump_moves cx block.span target arguments }
-  | Switch { subject; _ } -> (
+  | Switch { subject; cases; _ } -> (
       (* The case constants are loaded where nothing live after the
          switch, and not the subject, is. *)
       let avoid = words cx (Var_set.union cx.live_out.(label) (var_set [ subject ])) in
-      match Select.switch cx.layout subject with
+      match Select.switch cx.layout subject cases with
       | Unswitched what -> raise (Refused (Not_compiled { span = block.span; what }))
       | (Static | Branch | Compare _) as switch ->
           Switch { scratch = place_scratch ~avoid (Select.switch_words switch) })

@@ -823,24 +823,51 @@ let payload maker instance span
   in
   { Core_ir.constructor_name = con.name; payload_types }
 
+(* Whether a declaration is exempt from step 1 of design 6, read from its
+   constructors' generic types before any instance is made, so every
+   instance of it shares the answer: its payloads, through tuples and
+   records, reach a datatype only through one of its own type parameters
+   (abbreviations are already expanded, Types).  A function type, [ref]
+   and [string] are references and lead nowhere; any other named type
+   with constructors, the declaration's own included, is a datatype. *)
+let exempt span constructors =
+  let rec through_parameters ty =
+    match Types.view ty with
+    | Variable _ | Function _ -> true
+    | Tuple components -> List.for_all through_parameters components
+    | Record fields ->
+        List.for_all
+          (fun (field : Types.field) -> through_parameters field.field_ty)
+          fields
+    | Constructed
+        { tycon = Builtin (Integer _ | Float _ | Bool | Char | String | Ref); _ }
+      ->
+        true
+    | Constructed { tycon = Builtin (List | Option | Result) | Datatype _; _ } ->
+        false
+  in
+  List.for_all
+    (fun ((con : Constructor.t), (scheme : Types.scheme)) ->
+      match (con.has_argument, Types.view scheme.body) with
+      | false, _ -> true
+      | true, Function { domain; _ } -> through_parameters domain
+      | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
+          Internal_error.at span
+            "a constructor with an argument and no function type")
+    constructors
+
 (* The payloads of [instance], spread at its declaration: the span a
    payload's refusal, and an instance it makes, are given. *)
 let declare_datatype state instance =
   let span = Core_type.datatype_span instance.declared in
   let maker = Make { state; from = Datatype_node instance } in
-  let constructors =
-    List.map (payload maker instance span)
-      (constructors_of state.registry span instance.tycon)
-  in
-  let option =
-    match instance.tycon with
-    | Builtin Option -> true
-    | Builtin (Integer _ | Float _ | Bool | Char | String | List | Result | Ref)
-    | Datatype _ ->
-        false
-  in
+  let generic = constructors_of state.registry span instance.tycon in
   let declaration =
-    { Core_ir.declared = instance.declared; option; constructors }
+    {
+      Core_ir.declared = instance.declared;
+      exempt = exempt span generic;
+      constructors = List.map (payload maker instance span) generic;
+    }
   in
   state.made_datatypes <- (instance, declaration) :: state.made_datatypes
 

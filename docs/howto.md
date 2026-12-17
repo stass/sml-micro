@@ -436,13 +436,21 @@ M0 in progress (repo + skeletons). Today:
   `operand` / `constant` / `computation` (one spelling in every listing).
   `Layout` (lib `core`; M4.5b) = design 6 "Representation of
   datatypes" over a program's `Core_ir.datatype_declaration`s in any
-  order (`option` field marks Basis `option` instances): step 1 by one
-  Tarjan SCC pass, then each instance on demand (memoized) from its
-  payloads' words; linear;
+  order (`exempt` field = declaration exempt from step 1, set by
+  `Mono.exempt` from the generic constructor types; nothing by name):
+  step 1 boxes non-exempt members of cyclic Tarjan SCCs, then each
+  instance on demand (memoized) from its payloads' words; a step-1-boxed
+  instance's null constructor by occupancy (`occupancy`), never by
+  expanding its payloads (they may hold it); linear;
   `words` / `count` = frame words of a leaf (`Scalar`, `Reference`,
-  `Nullable_reference`). Frame words only; boxed objects' layout comes
-  with their code. Tests: `test/test_layout.ml` (spec/layout vectors
-  restated by hand: tracker `layout_vectors_not_generated`).
+  `Nullable_reference`); `Nullable {null}` / `Boxed {null; _}` name the
+  null constructor, `null_constructor` (one source: Select.is_null,
+  Emit.nonzero, placements, constants) asks it. Trap: never infer null
+  from payload leaves (`Empty of z`, `z = Z`, is nullary). Frame words
+  only; boxed objects' layout comes with their code. Tests:
+  `test/test_layout.ml` (spec/layout vectors restated by hand, `obj` =
+  4-word boxed stand-in for a reference: tracker
+  `layout_vectors_not_generated`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,
   instructions = core leaf computations, terminators jump / switch /
@@ -476,7 +484,8 @@ M0 in progress (repo + skeletons). Today:
   SSA program by position: per func frame size, `values` = first slot of
   each value of >= 1 word, per instruction `Compute {moves; scratch}` /
   `Collect {roots}`
-  (boxed `Construct` = collection point, `Slots.collection_point`) /
+  (boxed `Construct` other than null = collection point,
+  `Slots.collection_point`) /
   `Call {record; moves; roots}`, per terminator the moves of a jump /
   return span / tail-call span, `Switch {scratch}`), `Slots.program` (Layout + `Ssa_check.t`
   -> slots or `refusal` {func; reason}: `Frame_full` (first slot past 256
@@ -506,11 +515,14 @@ M0 in progress (repo + skeletons). Today:
   exchanged into A: loaded into the result, no scratch). Conversions:
   design 9 sequences (`fit` by source signedness, 64-bit fit places the
   pair, widening `MOV`+`SAR 31` or `LI 0` on word 1). Flat / enum /
-  nullable `Construct` = parts only (tag = u32 constant of the
-  constructor's number, payload, u32 zero fill). `Select.switch` (by the
-  subject's type + representation) = `Compare` (one scratch run: scalar,
-  enum word, flat tag word), `Branch` (bool, nullable), `Static`,
-  `Unswitched` (boxed). Constants = `Compute` moves w/ `Constant_word`
+  nullable `Construct`, and a boxed datatype's null constructor (`[]`,
+  `Leaf`: the null word, no Collect) = parts only (tag = u32 constant of
+  the constructor's number, payload, u32 zero fill). `Select.switch`
+  (by the subject's type + representation + the switch's cases) =
+  `Compare` (one scratch run: scalar, enum word, flat tag word), `Branch`
+  (bool, nullable, boxed w/ null + one other constructor when no case
+  passes a payload leaf of the non-null one), `Static`, `Unswitched`
+  (other boxed: tag read or field loads not compiled). Constants = `Compute` moves w/ `Constant_word`
   sources, checked by `Slots_check.compute_placement` like a call's
   window.
   Tests: `test/test_slots.ml` (listings, move + frame counts, each
@@ -518,10 +530,11 @@ M0 in progress (repo + skeletons). Today:
   slots, boxed refusals). Generator programs w/ a boxed construction or
   switch or a boxed constant are refused + skipped; the rest (flat +
   enum constructors, > 500 counted) go through `Slots_check`. Boxed
-  refused (`Select.constant_not_compiled` guards every constant word
-  `Slots.sources` places) -> the only references are nullable ones passed
-  in as `NONE`: the root-map test uses one (tracker
-  `construct_and_tag_slots`).
+  allocation refused (`Select.constant_not_compiled` guards every constant
+  word `Slots.sources` places and, through `Select.switch`, every constant
+  switch subject; only null passes) -> the only references
+  are nullable ones holding null: the root-map test passes a list's `N`
+  (tracker `construct_and_tag_slots`).
   Constant-operand counting tests (loads, copies, scratch words) +
   forbidden samples for loads; the 256 sample is `x - i` (each value +
   one scratch word). `test/test_select.ml` = Select's hand table (every

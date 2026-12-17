@@ -160,14 +160,18 @@ let payload_types cx (constructor : Core_ir.constructor) =
       Internal_error.unlocated
         "emission met a constructor its datatype does not declare"
 
-(* The words before a constructor's payload: its tag word, if any. *)
-let tag_words cx (datatype : Core_type.datatype) =
-  match Layout.representation cx.layout datatype with
+(* The words before a constructor's payload in its value's slots: its tag
+   word, if any.  Of a boxed datatype only the null constructor, whose
+   payload has no word, has its value in slots. *)
+let tag_words cx (constructor : Core_ir.constructor) =
+  match Layout.representation cx.layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> 1
-  | Nullable | Flat { tagged = false; _ } -> 0
-  | Boxed ->
-      Internal_error.unlocated
-        "emission met a boxed datatype slot assignment refuses"
+  | Nullable _ | Flat { tagged = false; _ } -> 0
+  | Boxed _ ->
+      if Select.is_null cx.layout constructor then 0
+      else
+        Internal_error.unlocated
+          "emission met a boxed constructor slot assignment refuses"
 
 (* The words of a constant as its value occupies them in slots (design 6):
    an integer's low word first, a bool as 0 or 1, a character's ordinal,
@@ -184,7 +188,7 @@ let rec constant_words cx (constant : Core_ir.constant) =
   | Char character -> [ Source_text.ordinal character ]
   | Constructed { constructor; payload } ->
       let tag =
-        if tag_words cx constructor.datatype = 1 then [ constructor.index ]
+        if tag_words cx constructor = 1 then [ constructor.index ]
         else []
       in
       let used = tag @ List.concat_map (constant_words cx) payload in
@@ -325,7 +329,7 @@ let case_moves cx ~(subject : Core_ir.operand)
     (constructor : Core_ir.constructor) fields parameters =
   let leaves = payload_types cx constructor in
   let offset field =
-    tag_words cx constructor.datatype
+    tag_words cx constructor
     + Layout.count cx.layout
         (List.filteri (fun index _ -> index < field) leaves)
   in
@@ -382,7 +386,7 @@ let edge_or_default cx ~parameters (switch : switch) case =
 let untagged cx datatype =
   match Layout.representation cx.layout datatype with
   | Flat { tagged = false; _ } -> true
-  | Flat { tagged = true; _ } | Enumeration | Nullable | Boxed -> false
+  | Flat { tagged = true; _ } | Enumeration | Nullable _ | Boxed _ -> false
 
 (* A switch whose case is known: a subject of one constructor, or a
    constant. *)
@@ -414,15 +418,16 @@ let known_case cx (switch : switch) =
         switch.cases
 
 (* Whether a case of a branch is taken when its subject's word is not
-   zero: [true] of a bool, or the constructor of a nullable reference
-   with a payload. *)
+   zero: [true] of a bool, or any constructor but the null one, which
+   layout names (a payload with leaves and no word is nullary, so its
+   leaves do not tell). *)
 let nonzero cx (case : Ssa_ir.case) =
   match case with
   | Value_case { value = Bool value; _ } -> value
   | Value_case { value = Integer _ | Char _ | Constructed _; _ } ->
       Internal_error.unlocated "emission met a branch on no bool or reference"
-  | Constructor_case { constructor; _ } -> (
-      match payload_types cx constructor with [] -> false | _ :: _ -> true)
+  | Constructor_case { constructor; _ } ->
+      not (Select.is_null cx.layout constructor)
 
 let branch_switch cx ~label ~parameters (switch : switch) =
   let subject =
@@ -486,7 +491,7 @@ let compare_switch cx ~label ~parameters (switch : switch) opcode
 
 let write_switch cx ~label ~parameters (switch : switch)
     (scratch : Slots_ir.scratch option) =
-  match (Select.switch cx.layout switch.subject, scratch) with
+  match (Select.switch cx.layout switch.subject switch.cases, scratch) with
   | Static, _ ->
       continue_along cx ~at:switch.span ~label
         (edge_or_default cx ~parameters switch (known_case cx switch))

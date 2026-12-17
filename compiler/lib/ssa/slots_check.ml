@@ -370,8 +370,8 @@ let refuse_not_compiled fx label (block : Ssa_ir.block) =
       | Selected _ | By_convention -> ())
     block.instructions;
   match block.terminator with
-  | Switch { subject; _ } -> (
-      match Select.switch fx.layout subject with
+  | Switch { subject; cases; _ } -> (
+      match Select.switch fx.layout subject cases with
       | Unswitched _ -> failf fx Shape "the switch of block %d is one selection does not compile" label
       | Static | Branch | Compare _ -> ())
   | Jump _ | Return _ | Tail_call _ | Fault _ -> ()
@@ -755,11 +755,11 @@ let simultaneous fx =
           span fx label "the return" operands first words moves
       | Tail_call { arguments; _ }, Tail_call { first; words; moves } ->
           span fx label "the tail call" arguments first words moves
-      | Switch { subject; _ }, Switch { scratch } ->
+      | Switch { subject; cases; _ }, Switch { scratch } ->
           scratch_count fx
             (Printf.sprintf "the switch of block %d" label)
             scratch
-            (Select.switch_words (Select.switch fx.layout subject))
+            (Select.switch_words (Select.switch fx.layout subject cases))
       | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
           (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
           ())

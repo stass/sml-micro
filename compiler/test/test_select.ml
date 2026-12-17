@@ -19,10 +19,10 @@ let span =
 let names = Core_name.supply ()
 let types = Core_type.supply ()
 
-let declare ?(option = false) name constructors : Core_ir.datatype_declaration =
+let declare name constructors : Core_ir.datatype_declaration =
   {
     declared = Core_type.datatype types name span;
-    option;
+    exempt = false;
     constructors =
       List.map
         (fun (constructor_name, payload_types) ->
@@ -30,16 +30,19 @@ let declare ?(option = false) name constructors : Core_ir.datatype_declaration =
         constructors;
   }
 
-(* An enumeration, a list (boxed: recursive), an option of the list (a
-   nullable reference), a flat datatype with a tag, one with a tag and a
-   64-bit payload, and one without a tag. *)
+(* An enumeration; a list (boxed: recursive; N is null); a boxed datatype
+   with no nullary constructor (four payload words), an option of it (a
+   nullable reference) and an option of the list (a tag and a nullable
+   reference); a boxed datatype with two nullary constructors (the first
+   null, the second an image singleton); a flat datatype with a tag, one
+   with a tag and a 64-bit payload, and one without a tag. *)
 let colour = declare "colour" [ ("R", []); ("G", []); ("B", []) ]
 let list_type = Core_type.datatype types "list" span
 
 let list : Core_ir.datatype_declaration =
   {
     declared = list_type;
-    option = false;
+    exempt = false;
     constructors =
       [
         { constructor_name = "N"; payload_types = [] };
@@ -47,11 +50,15 @@ let list : Core_ir.datatype_declaration =
       ];
   }
 
-let maybe = declare ~option:true "option" [ ("NONE", []); ("SOME", [ Datatype list_type ]) ]
+let four = [ Core_type.Integer I32; Integer I32; Integer I32; Integer I32 ]
+let big = declare "big" [ ("Big", four) ]
+let maybe = declare "option" [ ("NONE", []); ("SOME", [ Datatype big.declared ]) ]
+let list_option = declare "list_option" [ ("NONE", []); ("SOME", [ Datatype list_type ]) ]
+let lexeme = declare "lexeme" [ ("Eof", []); ("Comma", []); ("Word", four) ]
 let pair = declare "pair" [ ("A", [ Integer I32 ]); ("B", [ Integer I32; Integer I32 ]) ]
 let large = declare "large" [ ("P", [ Integer I64 ]); ("Q", []) ]
 let wrap = declare "wrap" [ ("W", [ Integer I32; Bool ]) ]
-let layout = Layout.program [ colour; list; maybe; pair; large; wrap ]
+let layout = Layout.program [ colour; list; big; maybe; list_option; lexeme; pair; large; wrap ]
 let var name leaf : Core_ir.operand = Var (Core_name.var names name leaf span)
 let integer integer value : Core_ir.operand = Constant (Integer { integer; value = Exact.of_int value })
 
@@ -221,6 +228,10 @@ let constructions () =
       (construct large 1 [], "1:1 0:1 0:1 /  / ");
       (construct wrap 0 [ var "x" (Integer I32); var "b" Bool ], "x:1 b:1 /  / ");
       (construct list 1 [ var "x" (Integer I32); var "t" (Datatype list_type) ], "boxed construction");
+      (construct list 0 [], "0:1 /  / ");
+      (construct list_option 1 [ var "t" (Datatype list_type) ], "1:1 t:1 /  / ");
+      (construct lexeme 0 [], "0:1 /  / ");
+      (construct lexeme 1 [], "boxed construction");
     ];
   let constructed (declaration : Core_ir.datatype_declaration) index payload : Core_ir.constant =
     Constructed { constructor = { datatype = declaration.declared; index }; payload }
@@ -232,9 +243,12 @@ let constructions () =
         "a constant of a boxed datatype, or holding one" expected
         (Option.is_some (Select.constant_not_compiled layout constant)))
     [
-      (nil, true);
-      (constructed maybe 1 [ nil ], true);
+      (nil, false);
+      (constructed list_option 1 [ nil ], false);
+      (constructed list 1 [ Integer { integer = I32; value = Exact.of_int 1 }; nil ], true);
       (constructed maybe 0 [], false);
+      (constructed lexeme 0 [], false);
+      (constructed lexeme 1 [], true);
       (constructed pair 0 [ Integer { integer = I32; value = Exact.of_int 1 } ], false);
       (constructed colour 1 [], false);
     ]
@@ -286,7 +300,9 @@ let operations () =
       (operation (Arithmetic Add) (Integer I32) (integer I32 2) (integer I32 3), "2:1 / 3:1 / ADDO s0");
     ]
 
-(* Switches compare by the subject's representation. *)
+(* Switches compare by the subject's representation; a datatype with a
+   null constructor and one other branches, unless a case reads a boxed
+   payload. *)
 
 let switch_text (switch : Select.switch) =
   match switch with
@@ -296,11 +312,16 @@ let switch_text (switch : Select.switch) =
       Printf.sprintf "%s, %d scratch" (Isa.opcode_info opcode).mnemonic (Select.switch_words switch)
   | Unswitched _ -> "boxed switch"
 
+let case (declaration : Core_ir.datatype_declaration) index fields : Ssa_ir.case =
+  Constructor_case { constructor = { datatype = declaration.declared; index }; fields; target = 1 }
+
 let switches () =
   List.iter
-    (fun (subject, expected) ->
-      Alcotest.(check string) "switch" expected (switch_text (Select.switch layout subject)))
-    [
+    (fun (subject, cases, expected) ->
+      Alcotest.(check string) "switch" expected (switch_text (Select.switch layout subject cases)))
+    (List.map
+       (fun (subject, expected) -> (subject, [], expected))
+       [
       (var "s" (Integer I32), "EQ, 1 scratch");
       (var "s" (Integer U64), "EQ64, 2 scratch");
       (var "s" Char, "EQ, 1 scratch");
@@ -310,9 +331,16 @@ let switches () =
       (var "s" (Datatype large.declared), "EQ, 1 scratch");
       (var "s" (Datatype wrap.declared), "static");
       (var "s" (Datatype maybe.declared), "branch");
-      (var "s" (Datatype list_type), "boxed switch");
+      (var "s" (Datatype list_option.declared), "EQ, 1 scratch");
+      (var "s" (Datatype list_type), "branch");
+      (var "s" (Datatype lexeme.declared), "boxed switch");
       (integer I32 1, "static");
     ]
+    @ [
+        (var "s" (Datatype list_type), [ case list 0 []; case list 1 [] ], "branch");
+        (var "s" (Datatype list_type), [ case list 0 []; case list 1 [ 1 ] ], "boxed switch");
+        (var "s" (Datatype maybe.declared), [ case maybe 1 [ 0 ] ], "branch");
+      ])
 
 let () =
   Alcotest.run "select"

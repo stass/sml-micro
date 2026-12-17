@@ -3,19 +3,25 @@ item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a 
   body(text: """
     Select (compiler/lib/ssa/select.mli) selects every constructor that allocates nothing (an
     enumeration, a nullable reference, a flat datatype: its tag, payload and zero words as parts
-    placed at the result) and every switch by constructors on such a subject (the enumeration's
-    word or the flat tag word against one scratch word; a branch on a nullable reference), as
-    design 8 "SSA and slots" states. The boxed half is open: a boxed datatype's constructor
-    allocates and a switch on one reads its object's tag, and neither instruction is in spec/isa
-    (section 9's family 30-3F, M5), and neither is the load of a boxed constant, a reference to
-    an object of the image (N of a list, or SOME N). Select names all three Select.Not_compiled
+    placed at the result), a boxed datatype's null constructor (the null word: N of a list, or
+    Empty), and every switch by constructors on such a subject (the enumeration's word or the
+    flat tag word against one scratch word; a branch on a nullable reference, or on a boxed
+    datatype with a null constructor and one other when no case passes that other's payload),
+    as design 8 "SSA and slots" states. The boxed half is open: a boxed datatype's constructor
+    with a payload allocates, a switch on one with more than one non-null constructor reads its
+    object's tag, a case passing a boxed payload leaf needs field loads, and none of these
+    instructions is in spec/isa (section 9's family 30-3F, M5), and neither is the load of a
+    boxed constant other than null, a reference to an object of the image (a cons cell, or M in
+    N | M | C of int * l, an image singleton). Select names them Select.Not_compiled
     and Slots.program refuses them with a diagnostic ("... is not compiled yet"), never an
     internal error; Slots_check refuses an assignment holding one. Settle with the allocation
     instruction's design: Select gives Collect the slots its allocation and stores read, a
     constant payload leaf among them, and the tag read's word. Until then Slots builds no
     Collect: Slots_ir.Collect, Slots.collection_point and Slots_check's collection-point shape
     and root maps stay for it, unreached; root maps of calls are tested with a nullable
-    reference passed in as NONE.
+    reference passed in as a list's N, null. Slots.collection_point counts every boxed
+    constructor but null, an image singleton included: correct for its refusal now, too many
+    once singletons compile, when it must ask which constructors are nullary.
     Boxed payload contract (design 6 paragraph after the steps; design 8 "A constructor that
     allocates nothing is a placement" and "Emission"): a switch only decides the constructor;
     a case's edge obtains the payload. A flat datatype's or a nullable reference's payload is
@@ -23,7 +29,14 @@ item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a 
     subject's object under the selected constructor's shape, through the resolver, so Select
     gives each boxed case's edge the field loads its target's parameters read (never a MOV of
     subject words: for x :: rest the subject is one reference slot, and the next frame words
-    are unrelated). A decision on null reads no object; the payload loads do. Test: a list
+    are unrelated). A decision on null reads no object; the payload loads do.
+    Select.datatype_switch admits a Branch only when no case of a non-null boxed constructor
+    passes a field, and Emit.case_moves relies on that (Emit.tag_words stops otherwise): two
+    places that must agree. With field loads, selection decides each case's payload source once
+    (subject slots, nothing, field loads) and emission consumes it (simplify). A constant
+    subject is refused whenever it holds a boxed constant other than null (Select.switch via
+    constant_not_compiled), even where no case binds that payload (case SOME _ of a constant
+    SOME of a cons cell): safe, and it compiles once boxed constants load. Test: a list
     match against the evaluator, seeded with the payload MOVed from the subject's slots.
     Record: records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2 HIGH.
   """).

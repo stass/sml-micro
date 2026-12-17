@@ -406,13 +406,14 @@ let untagged_in_place () =
   Alcotest.check figures "x dies" (0, 0, 0) (constant_figures (text ""));
   Alcotest.check figures "x stays live" (0, 1, 0) (constant_figures (text " + x"))
 
-(* Root maps.  x, an option of the boxed l and so a nullable reference,
-   is live across the call of h in slot 0: the call's root map. *)
+(* Root maps.  x, of the boxed l whose N is null and so a nullable
+   reference, is live across the call of h in slot 0: the call's root
+   map.  Each N is the null word. *)
 let nullable_text =
   "datatype l = N | C of int * l\n\
    fun h (y : int) = y + 1\n\
-   fun g (x : l option, y : int) = (h y, x)\n\
-   fun main () = let val _ = g (NONE, 2) in g (NONE, h 3) end\n"
+   fun g (x : l, y : int) = (h y, x)\n\
+   fun main () = let val _ = g (N, 2) in g (N, h 3) end\n"
 
 let root_maps () =
   let _, _, slots = assigned_exn nullable_text in
@@ -461,10 +462,21 @@ let boxed_switch =
     "test.sml:2:19: a case on the boxed datatype declared at test.sml:1:1 is not \
      compiled yet"
 
-(* N is an object of the image: a constant no instruction loads yet. *)
+(* N is null, but M, the second nullary constructor, is an image
+   singleton: a constant no instruction loads yet. *)
 let boxed_constant =
   refused_text
-    "datatype l = N | C of int * l\nfun g (x : l) = 1\nfun main () = g N + g N\n"
+    "datatype l = N | M | C of int * l\nfun g (x : l) = 1\nfun main () = g N + g M\n"
+    "test.sml:3:21: a constant of the boxed datatype declared at test.sml:1:1 is not \
+     compiled yet"
+
+(* A switch on a top-level value of a boxed datatype has a constant
+   subject, a cons cell of the image: refused as that constant, not
+   matched at compile time. *)
+let boxed_constant_subject =
+  refused_text
+    "datatype l = N | C of int * l\nval x = C (1, N)\n\
+     fun main () = case x of C (h, _) => h | N => 0\n"
     "test.sml:3:15: a constant of the boxed datatype declared at test.sml:1:1 is not \
      compiled yet"
 
@@ -777,6 +789,8 @@ let () =
           Alcotest.test_case "a boxed construction is refused" `Quick boxed_construction;
           Alcotest.test_case "a switch on a boxed datatype is refused" `Quick boxed_switch;
           Alcotest.test_case "a constant of a boxed datatype is refused" `Quick boxed_constant;
+          Alcotest.test_case "a switch on a boxed constant is refused" `Quick
+            boxed_constant_subject;
           Alcotest.test_case "root maps" `Quick root_maps;
         ] );
       ( "count",

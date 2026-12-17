@@ -3,27 +3,32 @@
    name).
 
    Data flow.  [program] first finds the instances that step 1 boxes,
-   from the declarations alone ([recursive]): the instances, other than
-   those of [option], in a strongly connected component of the graph of
-   payloads that has a cycle.  Then it represents each instance on
-   demand ([representation_of]), expanding the payload of each
-   constructor into words and representing a payload instance first.
+   from the declarations alone ([recursive]): the instances of
+   declarations that are not exempt in a strongly connected component of
+   the graph of payloads that has a cycle.  Then it represents each
+   instance on demand ([representation_of]), expanding the payload of
+   each constructor into words and representing a payload instance first;
+   a boxed instance's null constructor is found by occupancy
+   ([occupies]), without expanding its payloads.
 
    Invariants.  Once step 1's instances are taken out, the graph of
-   payloads has no cycle, since every cycle holds a declared datatype,
-   which step 1 boxes; so representing on demand ends, whatever order
-   the declarations come in.  Every instance has exactly one
-   representation, and the words of a datatype as a component are the
-   words it occupies in a frame: so a flat instance nested in a payload
-   contributes its tag and payload words in order (step 2). *)
+   payloads has no cycle, since every cycle holds an instance of a
+   declaration that is not exempt, which step 1 boxes; so representing on
+   demand and deciding occupancy end, whatever order the declarations
+   come in.  Every instance has exactly one representation, and the
+   words of a datatype as a component are the words it occupies in a
+   frame: so a flat instance nested in a payload contributes its tag and
+   payload words in order (step 2).  Null is a datatype's own first
+   nullary constructor, and only a [Nullable] or [Boxed] representation
+   names one. *)
 
 type word = Scalar | Reference | Nullable_reference
 
 type representation =
   | Enumeration
-  | Nullable
+  | Nullable of { null : int }
   | Flat of { tagged : bool; payload : word list }
-  | Boxed
+  | Boxed of { null : int option; constructor_count : int }
 
 module Datatype_map = Map.Make (struct
   type t = Core_type.datatype
@@ -45,8 +50,8 @@ let max_flat_payload = 3
 
 let representation_words = function
   | Enumeration -> [ Scalar ]
-  | Nullable -> [ Nullable_reference ]
-  | Boxed -> [ Reference ]
+  | Nullable _ | Boxed { null = Some _; _ } -> [ Nullable_reference ]
+  | Boxed { null = None; _ } -> [ Reference ]
   | Flat { tagged = true; payload } -> Scalar :: payload
   | Flat { tagged = false; payload } -> payload
 
@@ -120,9 +125,11 @@ let rec connect search datatype =
     search.components <- component :: search.components
   end
 
-(* The instances, other than those of [option], on a cycle through
-   constructor payloads: in a component of two or more, or naming
-   themselves. *)
+(* Step 1: the instances of declarations that are not exempt on a cycle
+   through constructor payloads, in a component of two or more or naming
+   themselves.  An edge out of an exempt instance leads into one of its
+   type arguments, a proper part of its type, so no cycle is exempt
+   throughout. *)
 let recursive (declared : Core_ir.datatype_declaration Datatype_map.t) =
   let successors datatype =
     match Datatype_map.find_opt datatype declared with
@@ -154,14 +161,12 @@ let recursive (declared : Core_ir.datatype_declaration Datatype_map.t) =
     | _ :: _ :: _ -> true
     | [] -> Internal_error.unlocated "an empty component"
   in
-  let is_option datatype = (Datatype_map.find datatype declared).option in
+  let exempt datatype = (Datatype_map.find datatype declared).exempt in
   List.fold_left
     (fun boxed component ->
-      match List.filter (fun member -> not (is_option member)) component with
+      match List.filter (fun member -> not (exempt member)) component with
       | _ when not (cyclic component) -> boxed
-      | [] ->
-          (* A finite type expression cannot make a cycle of options. *)
-          Internal_error.unlocated "a cycle of option instances alone"
+      | [] -> Internal_error.unlocated "a cycle of exempt instances alone"
       | declared_datatypes ->
           List.fold_left (Fun.flip Datatype_set.add) boxed declared_datatypes)
     Datatype_set.empty search.components
@@ -194,33 +199,93 @@ let fits payload = List.length payload <= max_flat_payload
 
 let nullary payload = List.is_empty payload
 
-(* Step 5's reference: the payload of an [option]'s [SOME] that is one
-   non-nullable reference. *)
+(* The number of the first constructor that is nullary, given whether
+   each is, in declaration order. *)
+let first_nullary is_nullary =
+  let rec from number = function
+    | [] -> None
+    | here :: rest -> if here then Some number else from (number + 1) rest
+  in
+  from 0 is_nullary
+
+(* A payload that is one non-nullable reference. *)
 let one_reference = function
   | [ Reference ] -> true
   | [] | (Scalar | Reference | Nullable_reference) :: _ -> false
 
+(* Step 5's two payloads that are together one non-nullable reference:
+   one constructor nullary and the other that reference, in either order.
+   The nullary one is null, by its number. *)
+let niche = function
+  | [ first; second ] ->
+      if nullary first && one_reference second then Some 0
+      else if one_reference first && nullary second then Some 1
+      else None
+  | [] | [ _ ] | _ :: _ :: _ :: _ -> None
+
 (* [payloads]: the expanded payload of each constructor of an instance
    step 1 did not box, in declaration order (step 2). *)
-let represent span ~option payloads =
+let represent span payloads =
+  let boxed () =
+    Boxed
+      {
+        null = first_nullary (List.map nullary payloads);
+        constructor_count = List.length payloads;
+      }
+  in
   match payloads with
   | [] -> Internal_error.at span "a datatype instance with no constructor"
   | [ payload ] ->
-      if fits payload then Flat { tagged = false; payload } else Boxed
+      if fits payload then Flat { tagged = false; payload } else boxed ()
   | _ :: _ :: _ when List.for_all nullary payloads -> Enumeration
-  | _ :: _ :: _ when option && List.exists one_reference payloads -> Nullable
-  | _ :: _ :: _ ->
-      let payloads = List.map weak payloads in
-      let widest =
-        List.fold_left
-          (fun widest payload ->
-            if List.length payload > List.length widest then payload
-            else widest)
-          [] payloads
-      in
-      if fits widest && List.for_all (agree widest) payloads then
-        Flat { tagged = true; payload = widest }
-      else Boxed
+  | _ :: _ :: _ -> (
+      match niche payloads with
+      | Some null -> Nullable { null }
+      | None ->
+          let weak_payloads = List.map weak payloads in
+          let widest =
+            List.fold_left
+              (fun widest payload ->
+                if List.length payload > List.length widest then payload
+                else widest)
+              [] weak_payloads
+          in
+          if fits widest && List.for_all (agree widest) weak_payloads then
+            Flat { tagged = true; payload = widest }
+          else boxed ())
+
+(* Step 2's "a constructor whose payload has no slots counts as nullary",
+   decided without expanding the payload (spec/layout's [occupies]): the
+   words of a boxed instance depend on whether it has a nullary
+   constructor, and its payloads may hold it.  A leaf occupies a word
+   when it is a scalar, an instance step 1 boxes, an instance of two or
+   more constructors, or one of one constructor with a payload leaf that
+   occupies one.  The recursion passes only through instances step 1 did
+   not box, which form no cycle; [known] keeps each answer. *)
+let occupancy declared boxed =
+  let known = ref Datatype_map.empty in
+  let rec occupies (leaf : Core_type.leaf) =
+    match leaf with
+    | Integer _ | Bool | Char -> true
+    | Datatype datatype -> (
+        match Datatype_map.find_opt datatype !known with
+        | Some answer -> answer
+        | None ->
+            let declaration : Core_ir.datatype_declaration =
+              Datatype_map.find datatype declared
+            in
+            let one_constructor_occupies () =
+              match declaration.constructors with
+              | [ only ] -> List.exists occupies only.payload_types
+              | [] | _ :: _ :: _ -> true
+            in
+            let answer =
+              Datatype_set.mem datatype boxed || one_constructor_occupies ()
+            in
+            known := Datatype_map.add datatype answer !known;
+            answer)
+  in
+  occupies
 
 let program declarations =
   let declared =
@@ -230,18 +295,30 @@ let program declarations =
       Datatype_map.empty declarations
   in
   let boxed = recursive declared in
+  let occupies = occupancy declared boxed in
   let laid_out = ref Datatype_map.empty in
   let rec representation_of datatype =
     match Datatype_map.find_opt datatype !laid_out with
     | Some representation -> representation
     | None ->
+        let declaration = Datatype_map.find datatype declared in
         let representation =
-          if Datatype_set.mem datatype boxed then Boxed
+          if Datatype_set.mem datatype boxed then
+            let carries (constructor : Core_ir.constructor_declaration) =
+              List.exists occupies constructor.payload_types
+            in
+            Boxed
+              {
+                null =
+                  first_nullary
+                    (List.map
+                       (fun constructor -> not (carries constructor))
+                       declaration.constructors);
+                constructor_count = List.length declaration.constructors;
+              }
           else
-            let declaration = Datatype_map.find datatype declared in
             represent
               (Core_type.datatype_span datatype)
-              ~option:declaration.option
               (List.map
                  (fun (constructor : Core_ir.constructor_declaration) ->
                    List.concat_map
@@ -264,6 +341,12 @@ let representation t datatype =
       Internal_error.at
         (Core_type.datatype_span datatype)
         "a datatype instance layout was not given"
+
+let null_constructor t datatype =
+  match representation t datatype with
+  | Nullable { null } -> Some null
+  | Boxed { null; _ } -> null
+  | Enumeration | Flat _ -> None
 
 let words t leaf = leaf_words (representation t) leaf
 

@@ -46,25 +46,36 @@ item(id: :nullable_one_nullary_datatypes, title: "Layout: null is the first null
     together with node), tagged_wrapper, wrapped_pair, zero_slot_payload (both orders),
     option_of_self; end_next is nat's form; reference_wrappers' shelf is the Shelf row; the
     changed vectors and README findings 1, 4, 5 and Open 1, 5, 6, 7 record the rest.
-    Remaining work, before M5.3:
-    (2) compiler: compiler/test/test_layout.ml restates spec/layout vectors by hand and
-    follows the new ones (nil null, link and Leaf | Node of tree array nullable); delete the existing option marker (core_ir.mli:191-195 `option : bool`,
-    mono.ml:833, layout.ml:157-165 and :244) and give each instance its declaration's exempt
-    flag, computed before specialization (design 8 "Datatype instances are declared in the
-    program"); layout.ml's step-1 filter by the exemption, its
-    Nullable case by shape, and a null constructor on boxed representations, named by layout;
-    match lowering (Select.switch) per design 8 "A constructor that allocates nothing is a
-    placement"; Emit.nonzero (compiler/lib/emit/emit.ml:416-425) decides by payload leaves, so
-    Empty of z with datatype z = Z (no slots) is taken as non-null: it must ask layout which
-    constructor is null; docs/howto.md's Layout entry (option field, step 1) follows the code;
-    construct_and_tag_slots names N of a list as a boxed image constant, which it no longer is
-    (a placement of null).
+    (2) compiler: Core_ir's option marker is replaced by `exempt`, which Mono.exempt reads from
+    each declaration's generic constructor types (test_mono "exemption"); Layout boxes the
+    non-exempt members of cyclic components, gives Nullable { null } by shape in either order
+    and Boxed { null; constructors } with the first nullary constructor (by occupancy for a
+    step-1 box), and Layout.null_constructor is the one answer Select.is_null, Emit.nonzero,
+    placements and constants ask. The null constructor is a placement of the null word (no
+    collection point) and its constant the null word; a switch on a datatype with a null
+    constructor and one other is a Branch, null taking its case; a boxed switch needing a tag
+    read or a case passing a payload leaf of a non-null boxed constructor stays Unswitched
+    (no field load or tag read is in spec/isa: construct_and_tag_slots). test_layout follows
+    spec/layout's vectors (a four-word boxed stand-in for a reference; reference_cycle and the
+    malformed cases are not expressible); test_emit's "a switch on a null constructor" failed
+    before Emit.nonzero asked layout (both cases taken as non-null: "emission met a switch with
+    no edge for a value") and passes after; the len listing decides a list with one JNZ and
+    no tag load, and the h listing covers a null constructor numbered 1. A switch on a constant subject no
+    instruction loads (case x of C (h, _) with val x = C (1, N)) is refused as that constant;
+    it reached emission's internal error before (test_slots "a switch on a boxed constant is
+    refused"). test_layout's chain and chain_r (End of zz, zz = ZZ of z * z, on a cycle, in
+    either order) exercise occupancy, which no spec/layout case does: spec/layout should gain
+    such a case (a step-1 box whose nullary constructor has a payload of one constructor
+    without a word), with its vector.
+    Remaining work, with M5:
     (3) the tests of design 6 Verification (the list, tree and Eof | Comma | Word matches; the
     Empty of z | Present of u32 vector matches in both orders and the queue option as
     differential cases against the evaluator; the forged list word) and the counting tests
     (summing a 100-cell list loads no tag; building SOME (q, n) of the queue allocates nothing;
     building SOME (x, n) of t's option allocates one object, zero if w is denied the exemption),
-    with M5.
+    with M5: summing a list needs the field loads of its head and tail, which are not compiled
+    yet, so the counting test waits for them; singletons (Comma) as image constants and the
+    tag read after the null test land with construct_and_tag_slots.
     Record: records:reviews/2026-12-17-opus-audit-compiler.md@153ee9d finding 2;
     records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d finding 2;
     records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2;

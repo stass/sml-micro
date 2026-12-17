@@ -381,10 +381,19 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
   in
   { parts = [ { operand; words } ]; scratch = []; steps }
 
+(* Whether [constructor] is its datatype's null constructor, as layout
+   names it: never inferred from its payload's leaves. *)
+let is_null layout (constructor : Core_ir.constructor) =
+  Option.equal Int.equal
+    (Layout.null_constructor layout constructor.datatype)
+    (Some constructor.index)
+
 (* Constructors that allocate nothing (design 8; design 6, "Representation
    of datatypes"): the tag or an enumeration's word, the constructor's
    number; the payload's words; then a zero, null for a reference, in
-   every word the constructor does not use. *)
+   every word the constructor does not use.  The null constructor of a
+   boxed datatype is one such: its payload has no word, so its value is
+   the null word alone. *)
 
 let word_constant value : part =
   { operand = Constant (Integer { integer = U32; value }); words = 1 }
@@ -401,8 +410,10 @@ let construction layout (constructor : Core_ir.constructor) payload =
   in
   match Layout.representation layout constructor.datatype with
   | Enumeration | Flat { tagged = true; _ } -> filled [ word_constant (Exact.of_int constructor.index) ]
-  | Nullable | Flat { tagged = false; _ } -> filled []
-  | Boxed -> Not_compiled (Boxed_construction constructor.datatype)
+  | Nullable _ | Flat { tagged = false; _ } -> filled []
+  | Boxed _ ->
+      if is_null layout constructor then filled []
+      else Not_compiled (Boxed_construction constructor.datatype)
 
 let computation layout (computation : Core_ir.computation) =
   let scratch = { layout; constants = []; words = 0 } in
@@ -417,15 +428,18 @@ let computation layout (computation : Core_ir.computation) =
   | Fault _ | Match _ | Decide _ ->
       Internal_error.unlocated "selection met a computation that is not a leaf"
 
-(* A constant of a boxed datatype, or holding one, is a reference to an
-   object of the image, which no instruction loads. *)
+(* A constant of a boxed datatype other than null, or holding one, is a
+   reference to an object of the image, which no instruction loads. *)
 let rec constant_not_compiled layout (constant : Core_ir.constant) =
   match constant with
   | Integer _ | Bool _ | Char _ -> None
   | Constructed { constructor; payload } -> (
+      let within () = List.find_map (constant_not_compiled layout) payload in
       match Layout.representation layout constructor.datatype with
-      | Boxed -> Some (Boxed_constant constructor.datatype)
-      | Enumeration | Nullable | Flat _ -> List.find_map (constant_not_compiled layout) payload)
+      | Boxed _ ->
+          if is_null layout constructor then within ()
+          else Some (Boxed_constant constructor.datatype)
+      | Enumeration | Nullable _ | Flat _ -> within ())
 
 let first t =
   match t.parts with
@@ -446,21 +460,42 @@ let step_values t =
 type switch = Static | Branch | Compare of Isa.opcode | Unswitched of not_compiled
 
 (* A datatype is compared by its representation: an enumeration's word
-   and a flat datatype's tag, its first word, as a word. *)
-let datatype_switch layout datatype =
+   and a flat datatype's tag, its first word, as a word.  One with a null
+   constructor branches on its slot, null taking that constructor's case
+   (design 8, "A constructor that allocates nothing is a placement"),
+   which decides when one other constructor is left: always for a
+   nullable reference, whose payload is the reference itself.  A boxed
+   datatype with more constructors needs its tag read from its object,
+   and a case that passes a payload leaf of a boxed constructor other
+   than null needs field loads; neither is compiled. *)
+let datatype_switch layout datatype cases =
+  let reads_object (case : Ssa_ir.case) =
+    match case with
+    | Constructor_case { constructor; fields = _ :: _; _ } ->
+        not (is_null layout constructor)
+    | Constructor_case { fields = []; _ } | Value_case _ -> false
+  in
   match Layout.representation layout datatype with
   | Enumeration | Flat { tagged = true; _ } -> Compare Opcode_eq
   | Flat { tagged = false; _ } -> Static
-  | Nullable -> Branch
-  | Boxed -> Unswitched (Boxed_switch datatype)
+  | Nullable _ -> Branch
+  | Boxed { null = Some _; constructor_count = 2 }
+    when not (List.exists reads_object cases) ->
+      Branch
+  | Boxed _ -> Unswitched (Boxed_switch datatype)
 
-let switch layout (subject : Core_ir.operand) =
+(* A constant subject's case is known, unless the constant is one no
+   instruction loads: its payload would be read from it. *)
+let switch layout (subject : Core_ir.operand) cases =
   match subject with
-  | Constant _ -> Static
+  | Constant constant -> (
+      match constant_not_compiled layout constant with
+      | Some what -> Unswitched what
+      | None -> Static)
   | Var var -> (
       match Core_name.var_type var with
       | Bool -> Branch
-      | Datatype datatype -> datatype_switch layout datatype
+      | Datatype datatype -> datatype_switch layout datatype cases
       | Integer integer -> if wide integer then Compare Opcode_eq64 else Compare Opcode_eq
       | Char -> Compare Opcode_eq)
 

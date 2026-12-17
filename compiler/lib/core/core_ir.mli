@@ -191,11 +191,14 @@ type constructor_declaration = {
 }
 
 (** A datatype instance with its constructors in declaration order.
-    [option] says it is an instance of the Basis [option], which layout
-    treats apart (design 6, step 5). *)
+    [exempt] says its source declaration is exempt from step 1 of design
+    6: its payloads reach a datatype only through its own type
+    parameters, which the leaves no longer show.  All instances of a
+    declaration share it (design 8, "Datatype instances are declared in
+    the program"). *)
 type datatype_declaration = {
   declared : Core_type.datatype;
-  option : bool;
+  exempt : bool;
   constructors : constructor_declaration list;
 }
 

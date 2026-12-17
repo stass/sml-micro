@@ -1,11 +1,19 @@
 (* Tests of Layout (design 6, "Representation of datatypes"): the layout
    vectors of spec/layout that leaf types can state, each named by its
-   case file, with a recursive datatype standing for a reference where
-   the case uses [ref] (a boxed datatype is one non-nullable reference,
-   as a [ref] is); the words of every scalar leaf; and declarations in
-   any order.  Words print in
-   spec/layout's letters: [s] scalar, [r] reference, [n] nullable
-   reference. *)
+   case file, with the exempt mark the case gives each declaration; the
+   words of every scalar leaf; and declarations in any order.
+
+   Leaves have no reference type, view or array, so a case's reference
+   ([ref], [bytes]'s reference word) is stood for by [obj], a datatype of
+   one constructor with four scalar words, which is boxed and has no
+   nullary constructor: one non-nullable reference, as a [ref] is; a
+   [bytes] is [obj] and two scalars.  spec/layout's reference_cycle,
+   where an array breaks the cycle, and the malformed cases are not
+   stated (no program makes them).
+
+   A representation prints as its kind and, where it has one, the number
+   of its null constructor; words print in spec/layout's letters: [s]
+   scalar, [r] reference, [n] nullable reference. *)
 
 let at =
   { Span.file = Source_text.path "test.sml";
@@ -16,11 +24,11 @@ let supply = Core_type.supply ()
 
 let instance name = Core_type.datatype supply name at
 
-let declare ?(option = false) declared constructors :
+let declare ?(exempt = false) declared constructors :
     Core_ir.datatype_declaration =
   {
     declared;
-    option;
+    exempt;
     constructors =
       List.map
         (fun (constructor_name, payload_types) ->
@@ -38,10 +46,19 @@ let u64 : Core_type.leaf = Integer U64
 
 let leaf datatype : Core_type.leaf = Datatype datatype
 
+(* An instance of [option], whose declaration is exempt. *)
 let option_of name payload =
   let datatype = instance name in
   ( datatype,
-    declare ~option:true datatype [ ("NONE", []); ("SOME", payload) ] )
+    declare ~exempt:true datatype [ ("NONE", []); ("SOME", payload) ] )
+
+(* The stand-in for a reference: boxed (four words), no nullary
+   constructor. *)
+let obj = instance "obj"
+
+let obj_declaration = declare obj [ ("Obj", [ u32; u32; u32; u32 ]) ]
+
+let bytes = [ leaf obj; u32; u32 ]
 
 let letters words =
   String.concat ""
@@ -54,31 +71,36 @@ let letters words =
 
 let shown : Layout.representation -> string = function
   | Enumeration -> "enumeration"
-  | Nullable -> "nullable"
+  | Nullable { null } -> Printf.sprintf "nullable, null %d" null
   | Flat { tagged = true; payload } -> "flat tag " ^ letters payload
   | Flat { tagged = false; payload } -> "flat " ^ letters payload
-  | Boxed -> "boxed"
+  | Boxed { null = Some null; _ } -> Printf.sprintf "boxed, null %d" null
+  | Boxed { null = None; _ } -> "boxed"
 
 (* [vector declarations expected]: each instance of [expected] has the
-   representation and the words stated. *)
+   representation and the words stated, and null_constructor agrees with
+   the representation. *)
 let vector declarations expected =
-  let t = Layout.program declarations in
+  let t = Layout.program (obj_declaration :: declarations) in
   List.iter
     (fun (datatype, representation, words) ->
       let name = Core_type.datatype_text datatype in
+      let actual = Layout.representation t datatype in
       Alcotest.(check string)
-        (name ^ " representation") representation
-        (shown (Layout.representation t datatype));
+        (name ^ " representation") representation (shown actual);
       Alcotest.(check string)
         (name ^ " words") words
-        (letters (Layout.words t (leaf datatype))))
+        (letters (Layout.words t (leaf datatype)));
+      let null =
+        match actual with
+        | Nullable { null } -> Some null
+        | Boxed { null; _ } -> null
+        | Enumeration | Flat _ -> None
+      in
+      Alcotest.(check (option int))
+        (name ^ " null constructor") null
+        (Layout.null_constructor t datatype))
     expected
-
-(* [list] = [Nil | Cons of u32 * list]: recursive, so boxed (list_cell). *)
-let list = instance "list"
-
-let list_declaration =
-  declare list [ ("Nil", []); ("Cons", [ u32; leaf list ]) ]
 
 let scalars () =
   let t = Layout.program [] in
@@ -102,13 +124,15 @@ let scalars () =
   Alcotest.(check int) "count" 5 (Layout.count t [ u64; Bool; u64 ])
 
 let options () =
-  (* u32_option, nested_option *)
+  (* u32_option, nested_option, single_nullary, bytes_option *)
   let u32_option, u32_option_declaration = option_of "u32_option" [ u32 ] in
   let nested, nested_declaration = option_of "nested" [ leaf u32_option ] in
-  (* single_nullary *)
   let token = instance "token" in
   let token_option, token_option_declaration =
     option_of "token_option" [ leaf token ]
+  in
+  let bytes_option, bytes_option_declaration =
+    option_of "bytes_option" bytes
   in
   vector
     [
@@ -116,12 +140,14 @@ let options () =
       nested_declaration;
       declare token [ ("Token", []) ];
       token_option_declaration;
+      bytes_option_declaration;
     ]
     [
       (u32_option, "flat tag s", "ss");
       (nested, "flat tag ss", "sss");
       (token, "flat ", "");
       (token_option, "enumeration", "s");
+      (bytes_option, "flat tag nss", "snss");
     ]
 
 let enumerations () =
@@ -133,7 +159,7 @@ let enumerations () =
     [
       declare level [ ("Low", []); ("Mid", []); ("High", []) ];
       declare send_error [ ("Full", []); ("Closed", []); ("TooLarge", []) ];
-      declare result [ ("Ok", []); ("Err", [ leaf send_error ]) ];
+      declare ~exempt:true result [ ("Ok", []); ("Err", [ leaf send_error ]) ];
     ]
     [
       (level, "enumeration", "s");
@@ -142,9 +168,10 @@ let enumerations () =
     ]
 
 let flat () =
-  (* left_right, summary_record (fields in sorted label order), u64_payload,
-     nested_tag, option_flat *)
+  (* left_right, data_retry, summary_record (fields in sorted label
+     order), u64_payload, nested_tag, option_flat, span_point *)
   let left_right = instance "left_right" in
+  let packet = instance "packet" in
   let summary = instance "summary" in
   let at_time = instance "at_time" in
   let span = instance "span" in
@@ -155,9 +182,14 @@ let flat () =
   let either_option, either_option_declaration =
     option_of "either_option" [ leaf either ]
   in
+  let packet_option, packet_option_declaration =
+    option_of "packet_option" [ leaf packet ]
+  in
+  let extent = instance "extent" in
   vector
     [
       declare left_right [ ("Left", [ u32 ]); ("Right", [ u32; u32 ]) ];
+      declare packet [ ("Data", bytes); ("Retry", bytes) ];
       declare summary [ ("Summary", [ u8; u32; i16 ]) ];
       declare at_time [ ("Never", []); ("At", [ u64 ]) ];
       declare span [ ("Span", [ u64; u64 ]) ];
@@ -166,19 +198,48 @@ let flat () =
       declare both [ ("Both", [ leaf u32_option; leaf u32_option ]) ];
       declare either [ ("Left", [ u32 ]); ("Right", [ u32; u32 ]) ];
       either_option_declaration;
+      packet_option_declaration;
+      declare extent [ ("Span", [ u64; u64 ]); ("Point", [ u32 ]) ];
     ]
     [
       (left_right, "flat tag ss", "sss");
+      (packet, "flat tag nss", "snss");
       (summary, "flat sss", "sss");
       (at_time, "flat tag ss", "sss");
       (span, "boxed", "r");
       (reading, "flat tag sss", "ssss");
       (both, "boxed", "r");
       (either_option, "flat tag sss", "ssss");
+      (packet_option, "boxed, null 0", "n");
+      (extent, "boxed", "r");
+    ]
+
+let boxed_with_null () =
+  (* empty_pair, value_error, lexeme: the first nullary constructor is
+     null, a further one an image singleton *)
+  let entry = instance "entry" in
+  let outcome = instance "outcome" in
+  let lexeme = instance "lexeme" in
+  vector
+    [
+      declare entry [ ("Empty", []); ("Pair", bytes @ [ u32 ]) ];
+      declare outcome [ ("Value", bytes); ("Error", [ u32 ]) ];
+      declare lexeme [ ("Eof", []); ("Comma", []); ("Word", bytes @ [ u32 ]) ];
+    ]
+    [
+      (entry, "boxed, null 0", "n");
+      (outcome, "boxed", "r");
+      (lexeme, "boxed, null 0", "n");
     ]
 
 let recursive () =
-  (* list_cell, end_next, mutual_recursion, recursive_option *)
+  (* u32_list, tree, end_next, mutual_recursion, recursive_option,
+     option_of_self *)
+  let list = instance "u32_list" in
+  let list_option, list_option_declaration =
+    option_of "u32_list_option" [ leaf list ]
+  in
+  let tree = instance "tree" in
   let c = instance "c" in
   let a = instance "a" in
   let b = instance "b" in
@@ -186,86 +247,215 @@ let recursive () =
   let node_option, node_option_declaration =
     option_of "node_option" [ leaf node ]
   in
+  let s = instance "s" in
+  let s_option, s_option_declaration = option_of "s_option" [ leaf s ] in
   vector
     [
-      list_declaration;
+      declare list [ ("nil", []); ("::", [ u32; leaf list ]) ];
+      list_option_declaration;
+      declare tree [ ("Leaf", []); ("Node", [ leaf tree; u32; leaf tree ]) ];
       declare c [ ("End", []); ("Next", [ leaf c ]) ];
       declare a [ ("Stop", []); ("Go", [ u32; leaf b ]) ];
       declare b [ ("Back", [ leaf a ]) ];
       node_option_declaration;
       declare node [ ("Node", [ u32; leaf node_option ]) ];
+      declare s [ ("A", []); ("B", [ u32; leaf s_option ]) ];
+      s_option_declaration;
     ]
     [
-      (list, "boxed", "r");
-      (c, "boxed", "r");
-      (a, "boxed", "r");
+      (list, "boxed, null 0", "n");
+      (list_option, "flat tag n", "sn");
+      (tree, "boxed, null 0", "n");
+      (c, "boxed, null 0", "n");
+      (a, "boxed, null 0", "n");
       (b, "boxed", "r");
       (node, "boxed", "r");
-      (node_option, "nullable", "n");
+      (node_option, "nullable, null 0", "n");
+      (s, "boxed, null 0", "n");
+      (s_option, "flat tag n", "sn");
+    ]
+
+let presence () =
+  (* presence (with recursive_option's node): the exemption follows the
+     declaration's structure, not its name.  [Absent | Present of node]
+     declared after node is on no cycle and is what [node option] is; as
+     ['a maybe] around mnode it is exempt; declared together with tnode
+     it names tnode, is not exempt and is boxed. *)
+  let node = instance "node" in
+  let node_option, node_option_declaration =
+    option_of "node_option" [ leaf node ]
+  in
+  let presence = instance "presence" in
+  let mnode = instance "mnode" in
+  let mnode_maybe = instance "mnode_maybe" in
+  let tnode = instance "tnode" in
+  let tpresence = instance "tpresence" in
+  vector
+    [
+      node_option_declaration;
+      declare node [ ("Node", [ u32; leaf node_option ]) ];
+      declare presence [ ("Absent", []); ("Present", [ leaf node ]) ];
+      declare ~exempt:true mnode_maybe
+        [ ("MAbsent", []); ("MPresent", [ leaf mnode ]) ];
+      declare mnode [ ("MNode", [ u32; leaf mnode_maybe ]) ];
+      declare tnode [ ("TNode", [ u32; leaf tpresence ]) ];
+      declare tpresence [ ("TAbsent", []); ("TPresent", [ leaf tnode ]) ];
+    ]
+    [
+      (presence, "nullable, null 0", "n");
+      (mnode_maybe, "nullable, null 0", "n");
+      (mnode, "boxed", "r");
+      (tnode, "boxed", "r");
+      (tpresence, "boxed, null 0", "n");
+    ]
+
+let wrappers () =
+  (* tagged_wrapper: ['a tagged = Tagged of 'a option * u32] names option,
+     so it is not exempt and is boxed on item's cycle.  wrapped_pair:
+     ['a w = W of 'a * u32 * u32] is exempt, so [t w] is flat, and the
+     option of [t w * u32] is four words wide, so boxed. *)
+  let item = instance "item" in
+  let item_tagged = instance "item_tagged" in
+  let item_option, item_option_declaration =
+    option_of "item_option" [ leaf item ]
+  in
+  let t = instance "t" in
+  let t_w = instance "t_w" in
+  let tw_option, tw_option_declaration =
+    option_of "tw_option" [ leaf t_w; u32 ]
+  in
+  vector
+    [
+      declare item [ ("Item", [ u32; leaf item_tagged ]) ];
+      declare item_tagged [ ("Tagged", [ leaf item_option; u32 ]) ];
+      item_option_declaration;
+      declare t [ ("T", [ leaf tw_option ]) ];
+      declare ~exempt:true t_w [ ("W", [ leaf t; u32; u32 ]) ];
+      tw_option_declaration;
+    ]
+    [
+      (item, "boxed", "r");
+      (item_tagged, "boxed", "r");
+      (item_option, "nullable, null 0", "n");
+      (t, "boxed", "r");
+      (t_w, "flat rss", "rss");
+      (tw_option, "boxed, null 0", "n");
+    ]
+
+let zero_slot_payload () =
+  (* zero_slot_payload: a payload of [z = Z] has no word, so its
+     constructor is nullary and null, in either order *)
+  let z = instance "z" in
+  let held = instance "held" in
+  let held_r = instance "held_r" in
+  (* Not in spec/layout (tracker nullable_one_nullary_datatypes): on a
+     cycle, whether a payload has a word is decided by occupancy, through
+     [zz = ZZ of z * z], which has one constructor and no word, in either
+     order of the constructors. *)
+  let zz = instance "zz" in
+  let chain = instance "chain" in
+  let chain_r = instance "chain_r" in
+  vector
+    [
+      declare z [ ("Z", []) ];
+      declare held [ ("Empty", [ leaf z ]); ("Present", [ leaf obj ]) ];
+      declare held_r [ ("PresentR", [ leaf obj ]); ("EmptyR", [ leaf z ]) ];
+      declare zz [ ("ZZ", [ leaf z; leaf z ]) ];
+      declare chain [ ("End", [ leaf zz ]); ("Link", [ u32; leaf chain ]) ];
+      declare chain_r [ ("LinkR", [ u32; leaf chain_r ]); ("EndR", [ leaf zz ]) ];
+    ]
+    [
+      (z, "flat ", "");
+      (held, "nullable, null 0", "n");
+      (held_r, "nullable, null 1", "n");
+      (zz, "flat ", "");
+      (chain, "boxed, null 0", "n");
+      (chain_r, "boxed, null 1", "n");
     ]
 
 let option_in_cycle () =
-  (* option_in_cycle: [queue = Queue of u32 * (queue * u32) option] *)
+  (* option_in_cycle: [queue = Queue of u32 * (queue * u32) option] and
+     [chunk = Chunk of (chunk * bytes) option] *)
   let queue = instance "queue" in
   let queue_option, queue_option_declaration =
-    option_of "queue_option" [ leaf queue; u32 ]
+    option_of "queue_pair_option" [ leaf queue; u32 ]
+  in
+  let chunk = instance "chunk" in
+  let chunk_option, chunk_option_declaration =
+    option_of "chunk_pair_option" (leaf chunk :: bytes)
   in
   vector
     [
       declare queue [ ("Queue", [ u32; leaf queue_option ]) ];
       queue_option_declaration;
+      declare chunk [ ("Chunk", [ leaf chunk_option ]) ];
+      chunk_option_declaration;
     ]
-    [ (queue, "boxed", "r"); (queue_option, "flat tag ns", "sns") ]
+    [
+      (queue, "boxed", "r");
+      (queue_option, "flat tag ns", "sns");
+      (chunk, "boxed", "r");
+      (chunk_option, "boxed, null 0", "n");
+    ]
 
 let references () =
-  (* reference_wrappers and value_error, a boxed [list] for the reference *)
-  let list_option, list_option_declaration =
-    option_of "list_option" [ leaf list ]
+  (* reference_wrappers and option_boxed *)
+  let ref_option, ref_option_declaration =
+    option_of "ref_option" [ leaf obj ]
   in
   let handle = instance "handle" in
   let handle_option, handle_option_declaration =
     option_of "handle_option" [ leaf handle ]
   in
-  let boxed_or_nil = instance "box" in
-  let point = instance "point" in
+  let link = instance "link" in
+  let cursor = instance "cursor" in
   let shelf = instance "shelf" in
   let shelf_option, shelf_option_declaration =
     option_of "shelf_option" [ leaf shelf ]
   in
-  let value_error = instance "value_error" in
+  let outcome = instance "outcome" in
+  let outcome_option, outcome_option_declaration =
+    option_of "outcome_option" [ leaf outcome ]
+  in
+  let outcome_option_option, outcome_option_option_declaration =
+    option_of "outcome_option_option" [ leaf outcome_option ]
+  in
   vector
     [
-      list_declaration;
-      list_option_declaration;
-      declare handle [ ("Handle", [ leaf list ]) ];
+      ref_option_declaration;
+      declare handle [ ("Handle", [ leaf obj ]) ];
       handle_option_declaration;
-      declare boxed_or_nil [ ("Nil", []); ("Box", [ leaf list ]) ];
-      declare point
+      declare link [ ("Nil", []); ("Box", [ leaf obj ]) ];
+      declare cursor
         [
           ("Start", []);
-          ("At", [ leaf list; u32 ]);
-          ("Shared", [ leaf list ]);
+          ("At", [ leaf obj; u32 ]);
+          ("Shared", [ leaf obj ]);
         ];
-      declare shelf [ ("Shelf", [ leaf list_option ]) ];
+      declare shelf [ ("Shelf", [ leaf ref_option ]) ];
       shelf_option_declaration;
-      declare value_error [ ("Value", [ leaf list; u32 ]); ("Error", [ u32 ]) ];
+      declare outcome [ ("Value", bytes); ("Error", [ u32 ]) ];
+      outcome_option_declaration;
+      outcome_option_option_declaration;
     ]
     [
-      (list_option, "nullable", "n");
+      (ref_option, "nullable, null 0", "n");
       (handle, "flat r", "r");
-      (handle_option, "nullable", "n");
-      (boxed_or_nil, "flat tag n", "sn");
-      (point, "flat tag ns", "sns");
+      (handle_option, "nullable, null 0", "n");
+      (link, "nullable, null 0", "n");
+      (cursor, "flat tag ns", "sns");
       (shelf, "flat n", "n");
       (shelf_option, "flat tag n", "sn");
-      (value_error, "boxed", "r");
+      (outcome_option, "nullable, null 0", "n");
+      (outcome_option_option, "flat tag n", "sn");
     ]
 
 (* Layout does not depend on the order of the declarations: an instance
-   may come before its payload, and a cycle may be entered at an [option]
-   (Mono enters it where its walk first meets it).  [t = T of t option
-   option] is boxed; [t option] is a nullable reference and [t option
-   option] a tag and that reference, in either order. *)
+   may come before its payload, and a cycle may be entered at an exempt
+   instance (Mono enters it where its walk first meets it).  [t = T of t
+   option option] is boxed; [t option] is a nullable reference and [t
+   option option] a tag and that reference; [s = A | B of u32 * s option]
+   is boxed with A null, in either order. *)
 let order () =
   let u32_option, u32_option_declaration = option_of "u32_option" [ u32 ] in
   let wrapper = instance "wrapper" in
@@ -275,12 +465,16 @@ let order () =
     option_of "t_option_option" [ leaf t_option ]
   in
   let t_declaration = declare t [ ("T", [ leaf t_option_option ]) ] in
+  let s = instance "s" in
+  let s_option, s_option_declaration = option_of "s_option" [ leaf s ] in
   let expected =
     [
       (wrapper, "flat ss", "ss");
       (t, "boxed", "r");
-      (t_option, "nullable", "n");
+      (t_option, "nullable, null 0", "n");
       (t_option_option, "flat tag n", "sn");
+      (s, "boxed, null 0", "n");
+      (s_option, "flat tag n", "sn");
     ]
   in
   let declarations =
@@ -290,6 +484,8 @@ let order () =
       t_option_option_declaration;
       t_option_declaration;
       t_declaration;
+      s_option_declaration;
+      declare s [ ("A", []); ("B", [ u32; leaf s_option ]) ];
     ]
   in
   vector declarations expected;
@@ -304,7 +500,11 @@ let () =
           Alcotest.test_case "options" `Quick options;
           Alcotest.test_case "enumerations" `Quick enumerations;
           Alcotest.test_case "flat" `Quick flat;
+          Alcotest.test_case "boxed with null" `Quick boxed_with_null;
           Alcotest.test_case "recursive" `Quick recursive;
+          Alcotest.test_case "presence" `Quick presence;
+          Alcotest.test_case "wrappers" `Quick wrappers;
+          Alcotest.test_case "zero-slot payload" `Quick zero_slot_payload;
           Alcotest.test_case "option in a cycle" `Quick option_in_cycle;
           Alcotest.test_case "references" `Quick references;
         ] );

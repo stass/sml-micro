@@ -42,10 +42,14 @@ type part = { operand : Core_ir.operand; words : int }
     and the zero words its constructor does not use. *)
 type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
 
-(** What selection does not compile: the constructor of a boxed datatype,
-    which allocates, a switch on one, which reads its object's tag, and a
-    constant of one, a reference to an object of the image.  None of these
-    instructions is in spec/isa. *)
+(** What selection does not compile: the constructor of a boxed datatype
+    other than its null constructor, which allocates or names an image
+    singleton; a switch on one that reads its object's tag or a case that
+    reads a payload from its object; and a constant of one other than
+    null, a reference to an object of the image.  None of these
+    instructions is in spec/isa.  The null constructor of a boxed
+    datatype is a placement of null and its constant the null word
+    (design 8, "A constructor that allocates nothing is a placement"). *)
 type not_compiled =
   | Boxed_construction of Core_type.datatype
   | Boxed_switch of Core_type.datatype
@@ -85,15 +89,27 @@ val step_values : t -> Core_name.var list
 (** How a switch compares its subject with its cases. *)
 type switch =
   | Static  (** a subject of one value or a constant: the case is known *)
-  | Branch  (** a [bool] or a nullable reference: a branch on its slot *)
+  | Branch
+      (** a [bool], or a datatype with a null constructor and one other:
+          a branch on its slot, null taking the null constructor's case *)
   | Compare of Isa.opcode
       (** each case's constant, or constructor number, is loaded into the
           switch's scratch words, A of [opcode], which compares it with
           the subject in B: a scalar's words, an enumeration's word or a
           flat datatype's tag word *)
-  | Unswitched of not_compiled  (** a boxed subject *)
+  | Unswitched of not_compiled
+      (** a boxed subject whose tag must be read, or with a case that
+          reads a payload from its object, or a constant subject no
+          instruction loads ([constant_not_compiled]) *)
 
-val switch : Layout.t -> Core_ir.operand -> switch
+(** [is_null layout constructor]: whether [constructor] is its datatype's
+    null constructor (Layout.null_constructor), whose value is the null
+    word. *)
+val is_null : Layout.t -> Core_ir.constructor -> bool
+
+(** [switch layout subject cases]: how a switch on [subject] with
+    [cases] compares. *)
+val switch : Layout.t -> Core_ir.operand -> Ssa_ir.case list -> switch
 
 (** The scratch words a switch takes: as many as A of its comparison
     reads, and none for any other switch. *)

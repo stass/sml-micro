@@ -3,8 +3,8 @@
    slot listing of compiler/test/test_slots.ml or from the program's slots
    as the comment beside it states them (a loop both ways a self tail
    call is built, a call chain, a value switch, a flat constructor and its
-   switch, the conversion kinds) and two language faults in SSA built by
-   hand; the refusal of a branch out of reach (a code section's length and
+   switch, a switch on a null constructor, the conversion kinds) and two
+   language faults in SSA built by hand; the refusal of a branch out of reach (a code section's length and
    a table's count of functions are not reached by any test: see
    Emit.reason); and every program of the generator of M3.8, both ways a
    self tail call is built, emitted twice the same, decoded back by the
@@ -239,6 +239,66 @@ let flat_constructor_and_switch () =
       "RET r3,1";
       "MOV r3,r1";
       "JMP -5";
+    ]
+
+(* A switch on a datatype with a null constructor branches on its slot:
+   when it is not zero, to the other constructor's case.  Empty's payload
+   has a leaf of z but no word, so Empty is null although it has a
+   payload (design 8, "A constructor that allocates nothing is a
+   placement").  A list's N is null too, and the switch of len decides
+   without reading its object.  JNZ skips the null case's LI (two units)
+   and RET (one).  In u the null constructor Gone is the second: h's JNZ
+   skips the JMP (two units) to Here's case, and the JMP goes over Here's
+   case to Gone's.  In main each argument, Empty Z, N or Gone Z, is the
+   null word, a zero loaded into the call's window. *)
+let null_constructor_switch () =
+  let emitted =
+    emitted_exn
+      "datatype big = Big of int * int * int * int\n\
+       datatype z = Z\n\
+       datatype t = Empty of z | Present of big\n\
+       datatype l = N | C of int * l\n\
+       fun g (v : t) = case v of Empty _ => 1 | Present _ => 2\n\
+       fun len (x : l) = case x of N => 0 | C _ => 1\n\
+       datatype u = Here of big | Gone of z\n\
+       fun h (v : u) = case v of Here _ => 2 | Gone _ => 1\n\
+       fun main () = g (Empty Z) + g (Empty Z) + len N + len N + h (Gone Z) + h (Gone Z)\n"
+  in
+  check_function emitted "h"
+    [
+      "last slot 0";
+      "JNZ r0,+2";
+      "JMP +3";
+      "LI r0,2";
+      "RET r0,1";
+      "LI r0,1";
+      "RET r0,1";
+    ];
+  check_function emitted "g"
+    [ "last slot 0"; "JNZ r0,+3"; "LI r0,1"; "RET r0,1"; "LI r0,2"; "RET r0,1" ];
+  check_function emitted "len"
+    [ "last slot 0"; "JNZ r0,+3"; "LI r0,0"; "RET r0,1"; "LI r0,1"; "RET r0,1" ];
+  check_function emitted "main"
+    [
+      "last slot 3";
+      "LI r1,0";
+      "CALL r0,1";
+      "LI r3,0";
+      "CALL r2,1";
+      "ADDO r1,r3";
+      "LI r3,0";
+      "CALL r2,2";
+      "ADDO r1,r3";
+      "LI r3,0";
+      "CALL r2,2";
+      "ADDO r1,r3";
+      "LI r3,0";
+      "CALL r2,3";
+      "ADDO r1,r3";
+      "LI r3,0";
+      "CALL r2,3";
+      "ADDO r1,r3";
+      "RET r1,1";
     ]
 
 (* b in slot 0, c in 1 and 2.  U16.fromInt b: b copied to its result's
@@ -501,6 +561,8 @@ let () =
           Alcotest.test_case "a value switch" `Quick value_switch;
           Alcotest.test_case "a flat constructor and its switch" `Quick
             flat_constructor_and_switch;
+          Alcotest.test_case "a switch on a null constructor" `Quick
+            null_constructor_switch;
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick

@@ -3,8 +3,8 @@
    hand from design 8, "Monomorphization": one function instance for each
    distinct leaf instantiation, nested functions inside the instance of
    the function they are nested in, value instances of polymorphic local
-   values, datatype instances in dependency order, and nothing an entry
-   does not reach, in the Basis or the program; the entries refused when
+   values, datatype instances in dependency order with their exemption,
+   and nothing an entry does not reach, in the Basis or the program; the entries refused when
    they are not unit functions; the two bounds on a type and the cap on
    instances refused at their spans with their paths, each just past its
    bound and accepted at it; the refusals of what the core IR cannot hold
@@ -252,6 +252,52 @@ let datatype_order () =
       "datatype list.4 = list [int]: nil | :: of int, list.4";
       "datatype option.5 = option [list.4]: NONE | SOME of list.4";
       "function main.0 = main";
+    ]
+
+(* Each instance carries its declaration's exemption from step 1 of
+   design 6, read before specialization: payloads that reach a datatype
+   only through the declaration's own type parameters, through tuples
+   and records, are exempt (option, result, w, a record wrapper); one
+   naming a datatype is not, whatever its type arguments (list, nat,
+   tagged around int, which names option). *)
+let exemption () =
+  let t =
+    settled_exn
+      "datatype 'a w = W of 'a * int * int\n\
+       datatype 'a r = R of {first : 'a, count : int}\n\
+       datatype 'a tagged = Tagged of 'a option * int\n\
+       datatype nat = Zero | Succ of nat\n\
+       datatype level = Low | High\n\
+       fun main () =\n\
+      \  (NONE : int list option, W (1, 2, 3), R {first = true, count = 1},\n\
+      \   Tagged (NONE : bool option, 1), Zero, Low, (Ok 1 : (int, bool) result))\n"
+  in
+  let exempt =
+    List.map
+      (fun (declaration : Core_ir.datatype_declaration) ->
+        ( Core_type.datatype_text declaration.declared
+          |> String.split_on_char '.' |> List.hd,
+          declaration.exempt ))
+      (Mono.datatypes t)
+  in
+  List.iter
+    (fun (name, expected) ->
+      Alcotest.(check (list bool))
+        name [ expected ]
+        (List.sort_uniq Bool.compare
+           (List.filter_map
+              (fun (instance, flag) ->
+                if String.equal instance name then Some flag else None)
+              exempt)))
+    [
+      ("option", true);
+      ("list", false);
+      ("w", true);
+      ("r", true);
+      ("tagged", false);
+      ("nat", false);
+      ("level", true);
+      ("result", true);
     ]
 
 (* Instances made are exactly the distinct instantiations: the counting
@@ -598,6 +644,7 @@ let () =
           Alcotest.test_case "nested and unfixed" `Quick nested_and_unfixed;
           Alcotest.test_case "nested siblings" `Quick nested_siblings;
           Alcotest.test_case "datatype order" `Quick datatype_order;
+          Alcotest.test_case "exemption" `Quick exemption;
           Alcotest.test_case "counting" `Quick counting;
           Alcotest.test_case "deterministic" `Quick deterministic;
           Alcotest.test_case "value instances" `Quick value_instances;

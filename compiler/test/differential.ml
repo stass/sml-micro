@@ -183,7 +183,10 @@ let layouts_of ty =
   in
   let declaration (_, (datatype : Program_gen.datatype)) : Core_ir.datatype_declaration =
     { declared = instance instances datatype;
-      option = false;
+      (* A generated declaration has no type parameter, so it would be
+         exempt only by naming no datatype, which puts it on no cycle:
+         step 1 decides the same either way. *)
+      exempt = false;
       constructors =
         List.map
           (fun (constructor : Program_gen.constructor) : Core_ir.constructor_declaration ->
@@ -272,7 +275,7 @@ and decode_data layouts (datatype : Program_gen.datatype) words =
       match words with
       | word :: words -> (Con (tag word, None), words)
       | [] -> non_canonical "fewer words than the type has")
-  | Nullable | Boxed -> raise (Undecoded Reference)
+  | Nullable _ | Boxed _ -> raise (Undecoded Reference)
   | Flat { tagged; payload } ->
       if List.exists (fun word -> word <> Layout.Scalar) payload then
         raise (Undecoded Reference);
