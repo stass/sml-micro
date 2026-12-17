@@ -1,0 +1,14 @@
+item(id: :sched_turn_judging_unseeded, title: "No check shows that judging a turn only when mandatory work has drained is needed", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 11's invariants table names the pair module (SameSequence, SameAtSameSpend) as the
+    check against "judging a turn after every call; an ended slot not ready until its marks go".
+    Inside property 2's premises (no deadline, no stop, no host call) a turn's worker can end
+    only by its own step, and the pass after that step is judged alike in either mode, so the
+    pair cannot fail on that fault (spec/tla/README.md, Findings; the fault settle_per_call was
+    tried and passes). It shows only when mandatory work ends the turn's worker (RV2 H1: an
+    expiry between two tranches), outside property 2. Options: name M2's Call boundaries test
+    (the RV2 H1 script under one grant of 32, two of 16 and single-step mode) as the check in
+    the table; or give the pair module an expiry that both copies observe at the same fuel.
+    """).
+}

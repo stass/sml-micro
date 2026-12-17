@@ -1,0 +1,32 @@
+item(id: :sched_model_refinements, title: "Refine the TLA+ scheduler model where it abstracts coarsely", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    What spec/tla/Sched.tla leaves out after sched_tla_model (spec/tla/README.md, "Left out").
+    None changes a G2 decision: each is a finer form of a rule the model checks coarsely.
+    Timers as a source with their own order, and the action property SourceOrder with a broken
+    configuration (timers due together fire in registration order). Several marks per process,
+    and due scopes expired in deadline order rather than process order. The rest of the retired
+    G2 note's scenario traces (fdda6c8:docs/gates/g2-engine-ports-scheduling.md, "Exported
+    traces"), each a Sched_witness_<name>.cfg with a Scenario... end; the scope-expiry traces
+    expiry_paused and expiry_running beside Sched_witness_deadline, for the ownership model.
+    Open review findings carried from sched_tla_model: the observation a host endpoint's post
+    makes is not modeled, and Observe leaves the allowance restore and turn.dper to its callers
+    (Enter, TurnEnd): move them into Observe and add the post's observation to Change (medium).
+    NeedExact's worker and cost conjuncts and WakeAhead's "zero exactly when runnable" have no
+    seeded fault of their own (low). Several action properties restate their action (parts of
+    EveryUnitPaid, MandatoryAnswers, TurnEndCause, ObserveAfterUnit) (low). A yield ends the turn
+    in EndCall, a second place besides Settle; record the yield on the turn and let the verdict
+    end it (low).
+    Review of part 3 (deep-reviewer, internal), not fixed in it: SchedPair's script admits no
+    unit that wakes or spawns (send, spawn and Release choose a target), so property 2 is not
+    checked across a unit that makes another worker ready nor across Clear; pin copy B's
+    choices to copy A's log at the same index and add a wake and a spawn (medium).
+    export_trace.rb does not check `loop N` against the state count, nor the kind against the
+    ending, ends the parse silently at an unknown line, lets NoMethodError and invalid UTF-8
+    escape its rescue, and takes positional arguments (low). The default TLA_TRACE_DIR is a
+    shared predictable path under TMPDIR, as the log directory is; use a private one (low).
+    Trace rows do not pin TLC's fingerprint and seed (-fp, -seed); check whether TLC
+    randomizes them and pin them if so (low). The TraceArg comment and README cite the retired
+    G2 note's table, which is not in the tree (low).
+    """).
+}

@@ -422,7 +422,10 @@ M0 in progress (repo + skeletons). Today:
   `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames
   of design 7, empty 116-byte container); hex text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
-* `spec/tla/`: `run.sh` runner, smoke models only so far.
+* `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
+  pair module (README "The scheduler model"); `export_trace.rb` writes
+  exported traces (build outputs, `$(BUILD)/tla-traces/<config>.trace`,
+  format in README "Exported traces"; M2 engine tests read them).
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
 * `spec/isa/code_unit.dl`: code-unit size, loaded first by both `isa`
@@ -458,7 +461,10 @@ Run from repo root.
   `SPEC_DEEP=1` (milestone gates).
 * Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
   `TLA_NO_CACHE=1` reruns all; logs under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
-  macOS Toolbox path).
+  macOS Toolbox path). Trace rows (kind `scenario`/`fault`/`loop`/`owes`)
+  write to `TLA_TRACE_DIR` (`make` sets `$(BUILD)/tla-traces`). Trap: TLC
+  2.19 has no `-dumpTrace`/`ALIAS`/`TLCExt`; `Init'` and `UNCHANGED B!vars`
+  through an `INSTANCE ... WITH` fail at run time (list the variables).
 * Compiler: `make check C=compiler` = `RUBY=ruby dune build --root .
   --build-dir $BUILD/compiler @default @runtest`; binary
   `$BUILD/compiler/default/compiler/bin/smlmc.exe` (hand assembly:

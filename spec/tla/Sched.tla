@@ -85,7 +85,8 @@ Faults == {"none", "keep_fragment", "overdraw", "grant_fits", "turn_first",
            "observe_every_end", "credit_only", "period_return",
            "need_shortfall", "wake_no_period", "mand_credit", "keep_queue",
            "quantum_short", "no_poll_cap", "keep_nofit", "pcur_stuck",
-           "scur_stuck", "remove_lazy", "expire_lazy"}
+           "scur_stuck", "remove_lazy", "expire_lazy", "zero_duration",
+           "keep_stop", "poll_once", "credit_by_left", "entry_acts"}
 
 Min(x, y) == IF x < y THEN x ELSE y
 Max(x, y) == IF x < y THEN y ELSE x
@@ -97,7 +98,7 @@ MaxS(S)   == CHOOSE x \in S : \A y \in S : x >= y
 ASSUME /\ NA >= 1 /\ NP >= 1 /\ NS >= 0
        /\ Owner \in [Procs -> Apps]
        /\ MAXSTEP >= 1 /\ POLL >= MAXSTEP
-       /\ Q >= 2 * MAXSTEP /\ Q % MAXSTEP = 0
+       /\ Q >= MAXSTEP     \* else no offer reaches MAXSTEP: no turn at all
        /\ DOMAIN Weight = Apps /\ \A a \in Apps : Weight[a] >= 1
        /\ \A a \in Apps : Cap[a] = 0 \/ Cap[a] >= MAXSTEP
        /\ SvcCap = 0 \/ SvcCap >= MAXSTEP
@@ -107,7 +108,7 @@ ASSUME /\ NA >= 1 /\ NP >= 1 /\ NS >= 0
             \subseteq 1..MAXSTEP
        /\ CleanEffs # {} /\ CleanEffs \subseteq {"cmore", "cdone"}
        /\ TrEffs # {} /\ TrEffs \subseteq {"tmore", "tlast"}
-       /\ Durs \subseteq Nat /\ Durs # {}
+       /\ Durs \subseteq Nat \ {0} /\ Durs # {}
        /\ PERIOD >= 1
        /\ Fault \in Faults
 
@@ -165,19 +166,23 @@ VARIABLES
     wakeArm,               \* this run was entered before the wake time with
                            \* nothing new (WakeAhead)
     stopPre,               \* a stop request was pending at entry
+    reqd,                  \* a stop was requested since the last return
     act,                   \* the name of the last action
-    bad                    \* action properties a step has violated
+    bad,                   \* action properties a step has violated
+    arg                    \* the last action's parameters (SpecTrace only)
 
-runV   == <<running, pc, grant, left, spent, callW, qleft, callSt>>
+runV  == <<running, pc, grant, left, spent, callW, qleft, callSt>>
 bookV  == <<turn, def, alw, salw, ring, rstart, pcur, scur, lastKind>>
 procV  == <<st, pend, marks, inset, srel, mq, halted, hvisit, sadm, spub>>
 timeV  == <<lag, prel, rrel, arel, alive, stop>>
 hostV  == <<wrel, need, owed>>
 ghostV == <<sinceUnit, lastPoll, stopAt, committed, oppEntry, oppPend,
             pspent, carry, clockPast, lastApp, lastProc, lastSrc, roundSince>>
-\* Ghosts that only a return, an entry and the host's calls change.
-entryV == <<quiet, needW, needArm, wakeArm, stopPre>>
-vars   == <<runV, bookV, procV, timeV, hostV, ghostV, entryV, act, bad>>
+\* Ghosts that only a return, an entry, the host's calls and stop requests
+\* change.  (`reqd` is stopAt # -1 but for a request while a stale flag is
+\* set, which only the fault keep_stop leaves.)
+entryV == <<quiet, needW, needArm, wakeArm, stopPre, reqd>>
+vars   == <<runV, bookV, procV, timeV, hostV, ghostV, entryV, act, bad, arg>>
 
 NoUnit == [c |-> 0, e |-> "none"]
 NoTurn == [kind |-> "none", own |-> 0, w |-> NoW, credit |-> 0, lent |-> 0,
@@ -381,15 +386,19 @@ Return(r) ==
                ELSE IF Fault = "need_shortfall" THEN Pending.c - left
                ELSE Pending.c
     /\ needW' = IF r = "GRANT" THEN Pending.w ELSE NoW
+    \* A record published during the run and not admitted by it is news to
+    \* the next entry, so the return starts quiet only without one.
     /\ quiet' = \A s \in Srcs : spub[s] = 0
     /\ needArm' = FALSE /\ wakeArm' = FALSE /\ stopPre' = FALSE
+    /\ reqd' = FALSE
     /\ running' = FALSE
     /\ pc' = "settle"
     /\ grant' = 0 /\ spent' = 0
     /\ left' = IF Fault = "keep_fragment" THEN left ELSE 0
     /\ callW' = NoW /\ qleft' = 0 /\ callSt' = "stop"
     /\ arel' = NEVER /\ alive' = FALSE
-    /\ stop' = FALSE
+    \* Every return consumes the request (section 11, "Stop").
+    /\ stop' = IF Fault = "keep_stop" /\ r # "STOP" THEN stop ELSE FALSE
     /\ stopAt' = -1 /\ lastPoll' = -1
     /\ committed' = FALSE /\ oppEntry' = FALSE /\ oppPend' = FALSE
     /\ wrel' = IF Runnable THEN 0 ELSE WakeTime
@@ -431,7 +440,7 @@ Settle ==
 \* Poll: one load of the stop flag before every hand-out.
 Poll ==
     /\ running /\ pc = "poll"
-    /\ IF stop
+    /\ IF stop /\ ~(Fault = "poll_once" /\ lastPoll # -1)
        THEN Return("STOP")
        ELSE /\ pc' = "select"
             /\ lastPoll' = spent
@@ -454,23 +463,25 @@ Poll ==
 HandOut(P) ==
     LET D    == DPlan
         disp == P.w # MW /\ turn.kind = "none"
-        cr   == IF disp THEN D.offer ELSE turn.credit
+        \* The fault credit_by_left lends no more than the grant has left.
+        off  == IF Fault = "credit_by_left" THEN Min(D.offer, left) ELSE D.offer
+        cr   == IF disp THEN off ELSE turn.credit
         tgt  == ArmT(inset, srel, rrel)
     IN
     /\ IF disp
        THEN /\ turn' = [kind |-> D.kind, own |-> D.own, w |-> D.w,
-                        credit |-> D.offer, lent |-> D.offer, dper |-> TRUE]
+                        credit |-> off, lent |-> off, dper |-> TRUE]
             /\ IF D.kind = "app"
                THEN /\ def' = [(IF D.round THEN RoundDef ELSE def)
-                                  EXCEPT ![D.own] = @ - D.offer]
+                                  EXCEPT ![D.own] = @ - off]
                     /\ alw' = IF Cap[D.own] > 0
-                              THEN [alw EXCEPT ![D.own] = @ - D.offer]
+                              THEN [alw EXCEPT ![D.own] = @ - off]
                               ELSE alw
                     /\ ring'   = IF D.round THEN rstart ELSE ring
                     /\ rstart' = IF D.round THEN Succ(rstart, 1, NA) ELSE rstart
                     /\ roundSince' = (D.round \/ roundSince)
                     /\ salw' = salw
-               ELSE /\ salw' = IF SvcCap > 0 THEN salw - D.offer ELSE salw
+               ELSE /\ salw' = IF SvcCap > 0 THEN salw - off ELSE salw
                     /\ UNCHANGED <<def, alw, ring, rstart, roundSince>>
             /\ act' = IF D.round THEN "RoundDispatch" ELSE "Dispatch"
        ELSE /\ UNCHANGED <<turn, def, alw, salw, ring, rstart, roundSince>>
@@ -577,14 +588,18 @@ StepUnit ==
               /\ UNCHANGED <<marks, inset, srel, mq, halted, hvisit, arel,
                              alive, clockPast>>
          [] u.e = "spawn" ->
-              \* A spawn into a free slot of the app, or NoSlot.
+              \* A spawn into a free slot of the app, or NoSlot.  The new
+              \* process starts by clearing its stack, in units of its slot
+              \* drawn from the cleanup's costs, in its app's turns; it runs
+              \* no instruction before the clearing is paid (StepUnit needs
+              \* "live").
               /\ \E q \in {x \in AppProcs(a) : st[x] = "free"} \cup {0} :
                    \E v \in LiveUnits(p, marks[p]) :
-                     \E v2 \in (IF q = 0 THEN {NoUnit} ELSE LiveUnits(q, 0)) :
+                     \E v2 \in (IF q = 0 THEN {NoUnit} ELSE CleanUnits) :
                        /\ pend' = [w \in Workers |-> IF w = p THEN v
                                                      ELSE IF w = q THEN v2
                                                      ELSE pend[w]]
-                       /\ st' = IF q = 0 THEN st ELSE [st EXCEPT ![q] = "live"]
+                       /\ st' = IF q = 0 THEN st ELSE [st EXCEPT ![q] = "start"]
               /\ callSt' = "go"
               /\ UNCHANGED <<marks, inset, srel, mq, halted, hvisit, arel,
                              alive, clockPast>>
@@ -612,7 +627,7 @@ StepUnit ==
          [] u.e = "open" ->
               \* A scope opens with a deadline of the engine's clock value
               \* plus its duration; the step arms the alarm.
-              /\ \E d \in Durs :
+              /\ \E d \in Durs \cup (IF Fault = "zero_duration" THEN {0} ELSE {}) :
                    /\ srel' = [srel EXCEPT ![p] = d]
                    /\ ArmAfter([inset EXCEPT ![p] = TRUE], [srel EXCEPT ![p] = d])
               /\ marks' = [marks EXCEPT ![p] = 1]
@@ -633,19 +648,24 @@ StepUnit ==
                    sadm, spub, lag, prel, rrel, stop, hostV, lastPoll, stopAt,
                    oppEntry, oppPend, lastSrc>>
 
-\* A unit of the cleanup of an ended process: a unit of its slot, in its
-\* app's turns.
+\* A unit of the cleanup of an ended process, or of the clearing that starts
+\* a spawned one: a unit of its slot, in its app's turns (section 11,
+\* "Service work").  The last cleanup unit frees the slot; the last clearing
+\* unit makes the process live with its first step pending.
 CleanUnit ==
     LET p == callW
         u == pend[p]
+        clr == st[p] = "start"
     IN
-    /\ running /\ pc = "call" /\ callW \in Procs /\ st[p] = "ended" /\ GoOn
+    /\ running /\ pc = "call" /\ callW \in Procs /\ st[p] \in {"ended", "start"}
+    /\ GoOn
     /\ Pay(u.c) /\ TurnPay(u.c) /\ SlotUnitBooks(p)
-    /\ act' = "Cleanup"
+    /\ act' = IF clr THEN "Clear" ELSE "Cleanup"
     /\ IF u.e = "cdone"
-       THEN /\ st' = [st EXCEPT ![p] = "free"]
-            /\ pend' = [pend EXCEPT ![p] = NoUnit]
-            /\ callSt' = "stop"
+       THEN /\ st' = [st EXCEPT ![p] = IF clr THEN "live" ELSE "free"]
+            /\ IF clr THEN \E v \in LiveUnits(p, 0) : pend' = [pend EXCEPT ![p] = v]
+               ELSE pend' = [pend EXCEPT ![p] = NoUnit]
+            /\ callSt' = IF clr THEN "go" ELSE "stop"
        ELSE /\ \E v \in CleanUnits : pend' = [pend EXCEPT ![p] = v]
             /\ callSt' = "go"
             /\ UNCHANGED st
@@ -690,7 +710,7 @@ SrcUnit ==
 MandUnit ==
     LET m == MandNext
         p == m.p
-        live == st[p] \in {"live", "wait"}
+        live == st[p] \in {"live", "wait", "start"}
     IN
     /\ running /\ pc = "call" /\ callW = MW /\ GoOn
     /\ Pay(m.c)
@@ -747,9 +767,8 @@ EndCall ==
                            hostV, ghostV>>
 
 \* The units and the end of a call change none of the entry ghosts.
-Engine == \/ Settle \/ Poll \/ Select
-          \/ /\ StepUnit \/ CleanUnit \/ SrcUnit \/ MandUnit \/ EndCall
-             /\ UNCHANGED entryV
+InCall == StepUnit \/ CleanUnit \/ SrcUnit \/ MandUnit \/ EndCall
+Engine == Settle \/ Poll \/ Select \/ (InCall /\ UNCHANGED entryV)
 
 (***************************************************************************)
 (* 5. The environment                                                      *)
@@ -785,9 +804,12 @@ Enter(g, d) ==
     /\ wakeArm' = (quiet /\ wrel # 0 /\ (wrel = NEVER \/ lag < wrel))
     /\ act' = "Enter"
     /\ wrel' = NEVER   \* the last wake time is spent; the return sets the next
-    /\ UNCHANGED <<def, ring, rstart, pcur, scur, lastKind, st, marks, inset,
+    \* The fault entry_acts: an entry adds 1 to app 1's deficit, so an entry
+    \* observation that takes nothing new changes the state.
+    /\ def' = IF Fault = "entry_acts" THEN [def EXCEPT ![1] = @ + 1] ELSE def
+    /\ UNCHANGED <<ring, rstart, pcur, scur, lastKind, st, marks, inset,
                    mq, halted, hvisit, need, owed, lastApp, lastProc, lastSrc,
-                   roundSince, quiet, needW>>
+                   roundSince, quiet, needW, reqd>>
 
 EnvKeep == <<pcur, scur, lastKind, def, ring, rstart, turn, alw, salw>>
 
@@ -796,10 +818,12 @@ RequestStop ==
     /\ EnvStops /\ ~stop
     /\ stop' = TRUE
     /\ stopAt' = IF stopAt # -1 THEN stopAt ELSE IF running THEN spent ELSE 0
+    /\ reqd' = TRUE
     /\ act' = "RequestStop"
     /\ UNCHANGED <<runV, bookV, procV, lag, prel, rrel, arel, alive, hostV,
                    sinceUnit, lastPoll, committed, oppEntry, oppPend, pspent,
-                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince, entryV>>
+                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince,
+                   quiet, needW, needArm, wakeArm, stopPre>>
 
 \* The port's alarm: once the true clock reaches the armed time it requests
 \* a stop, once.
@@ -808,10 +832,12 @@ AlarmFire ==
     /\ alive' = FALSE
     /\ stop' = TRUE
     /\ stopAt' = IF stop \/ stopAt # -1 THEN stopAt ELSE spent
+    /\ reqd' = TRUE
     /\ act' = "AlarmFire"
     /\ UNCHANGED <<runV, bookV, procV, lag, prel, rrel, arel, hostV,
                    sinceUnit, lastPoll, committed, oppEntry, oppPend, pspent,
-                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince, entryV>>
+                   carry, clockPast, lastApp, lastProc, lastSrc, roundSince,
+                   quiet, needW, needArm, wakeArm, stopPre>>
 
 \* The true clock advances.  Reaching the last wake time makes a call owed.
 Tick ==
@@ -831,7 +857,7 @@ Publish(s) ==
     /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, st, pend, marks, inset, srel, mq, halted,
                    hvisit, sadm, timeV, wrel, need, ghostV, needW, needArm,
-                   wakeArm, stopPre>>
+                   wakeArm, stopPre, reqd>>
 
 \* smlm_stop: one bounded change between runs; ends no turn, reads no clock.
 StopApp(a) ==
@@ -843,7 +869,7 @@ StopApp(a) ==
     /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, st, pend, marks, inset, srel, mq, sadm, spub,
                    timeV, wrel, need, ghostV, needW, needArm, wakeArm,
-                   stopPre>>
+                   stopPre, reqd>>
 
 \* A host call between runs (a post or a take) that changes what a process
 \* has pending, or makes a waiting process ready.  It never makes a ready
@@ -859,7 +885,7 @@ Change(p) ==
     /\ quiet' = FALSE
     /\ UNCHANGED <<runV, bookV, marks, inset, srel, mq, halted, hvisit, sadm,
                    spub, timeV, wrel, need, ghostV, needW, needArm, wakeArm,
-                   stopPre>>
+                   stopPre, reqd>>
 
 \* Inside a run, the clock and the producers are read only at observations,
 \* and the zero-fuel phases between settling and the hand-out make none.  A
@@ -914,8 +940,8 @@ ASSUME EnvBusy
 (* 7. Properties                                                           *)
 (***************************************************************************)
 
-UnitActs == {"Step", "Cleanup", "Tranche", "Release", "Expire", "EndHalted",
-             "RemoveMark"}
+UnitActs == {"Step", "Cleanup", "Clear", "Tranche", "Release", "Expire",
+             "EndHalted", "RemoveMark"}
 MandActs == {"Expire", "EndHalted", "RemoveMark"}
 ReturnActs == {"ReturnSTOP", "ReturnDEADLINE", "ReturnIDLE", "ReturnGRANT"}
 
@@ -947,8 +973,12 @@ StepOK(n) ==
     \* "Mandatory work goes first": no step, no ordinary tranche and no
     \* settling while the mandatory queue has work.
  [] n = "MandatoryFirst" ->
-      act' \in {"Step", "Cleanup", "Tranche", "Release", "Settle", "Pass",
-                "TurnEnd", "TurnEndObs"} => ~MandWorkTrue
+      act' \in {"Step", "Cleanup", "Clear", "Tranche", "Release", "Settle",
+                "Pass", "TurnEnd", "TurnEndObs"} => ~MandWorkTrue
+    \* Section 11, "Stop": a stop request is consumed by the return of its
+    \* run, so a STOP return answers a request made since the last return.
+ [] n = "StopAnswers" ->
+      act' = "ReturnSTOP" => reqd
     \* Every mandatory tranche discharges one thing that exists.
  [] n = "MandatoryAnswers" ->
       act' \in MandActs =>
@@ -972,9 +1002,9 @@ StepOK(n) ==
     \* fall at one fuel count."
  [] n = "PollsApart" ->
       (act' \in {"Poll", "ReturnSTOP"} /\ lastPoll # -1) => spent > lastPoll
-    \* "A run that returns for want of fuel leaves less than MAXSTEP"; the
-    \* fuel needed, which the host reads as the cost of the rule's unit, is
-    \* that unit's exact cost, 1 to MAXSTEP, and more than what is left.
+    \* "A run that returns for want of fuel leaves less than MAXSTEP": the
+    \* rule's unit costs 1 to MAXSTEP and more than what is left.  The
+    \* figure the return reports as needed is checked by NeedExact.
  [] n = "FragmentBound" ->
       act' = "ReturnGRANT"
           => (Pending.w # NoW /\ left < Pending.c /\ Pending.c <= MAXSTEP)
@@ -1022,7 +1052,7 @@ StepProps == {"EveryUnitPaid", "MandatoryFirst", "MandatoryAnswers",
               "HaltedNeverRuns", "ExpiredHolderNeverRuns", "TurnEndCause",
               "PollsApart", "FragmentBound", "NeedExact",
               "OpportunityCommits", "ObserveAfterUnit", "WakeAhead",
-              "Settled"}
+              "Settled", "StopAnswers"}
 
 \* State invariants.
 
@@ -1031,7 +1061,7 @@ TypeOK ==
     /\ pc \in {"settle", "poll", "select", "call"}
     /\ callSt \in {"go", "yield", "stop"}
     /\ turn.kind \in {"none", "app", "svc"}
-    /\ \A p \in Procs : st[p] \in {"live", "wait", "ended", "free"}
+    /\ \A p \in Procs : st[p] \in {"live", "wait", "ended", "free", "start"}
     /\ \A p \in Procs : marks[p] \in 0..1
     /\ lag \in 0..LagMax
     /\ bad \subseteq StepProps
@@ -1102,6 +1132,7 @@ OpportunityCommits     == "OpportunityCommits" \notin bad
 ObserveAfterUnit       == "ObserveAfterUnit" \notin bad
 WakeAhead              == "WakeAhead" \notin bad
 Settled                == "Settled" \notin bad
+StopAnswers            == "StopAnswers" \notin bad
 
 \* Liveness.  Each is checked under the assumptions it names; the engine's
 \* own steps are weakly fair.
@@ -1124,19 +1155,80 @@ AppProgress ==
         []<>(act = "Step" /\ lastApp = Owner[p] /\ lastProc[Owner[p]] = p)
 
 \* "A source that stays ready commits a tranche within as many service turns
-\* as there are sources": an admitted record is eventually released.
+\* as there are sources": a published record is eventually released.
 SourceProgress ==
-    \A s \in Srcs : (sadm[s] > 0) ~> (act = "Release" /\ lastSrc = s)
+    \A s \in Srcs : (sadm[s] + spub[s] > 0) ~> (act = "Release" /\ lastSrc = s)
 
 LiveMarksRemoved    == EnvOpportunity => MarksRemoved
 LiveExpiryReclaimed == (EnvOpportunity /\ EnvTime) => ExpiryReclaimed
 LiveAppProgress     == (EnvOpportunity /\ EnvTime) => AppProgress
 LiveSourceProgress  == (EnvOpportunity /\ EnvTime) => SourceProgress
 
+\* Witnesses (section 11, "Verification": "a witness that each liveness
+\* property's assumptions are satisfiable").  Each is the negation of "the
+\* assumptions hold and the progress in question happens again and again";
+\* its row expects it to fail, and the counterexample is such a behavior.
+\* So no Live... property passes because its assumptions exclude every
+\* behavior or because its premise never occurs.
+WitnessMarksRemoved ==
+    ~(EnvOpportunity /\ []<>(act = "RemoveMark"))
+WitnessExpiryReclaimed ==
+    ~(EnvOpportunity /\ EnvTime /\ []<>(act = "Expire"))
+WitnessAppProgress ==
+    ~(EnvOpportunity /\ EnvTime /\ Busy # {} /\ AppProgress)
+WitnessSourceProgress ==
+    ~(EnvOpportunity /\ EnvTime /\ NS > 0
+      /\ \A s \in Srcs : []<>(act = "Release" /\ lastSrc = s))
+
 (***************************************************************************)
 (* 8. Specifications                                                       *)
 (***************************************************************************)
-Init ==
+
+\* The parameters of each action, as a test of the engine observes them
+\* (the retired G2 note's table "Actions and how the engine shows each").
+\* A unit is written "cost:effect"; the pending units of every worker after
+\* the step, in worker order, show the script's choices (the next unit of a
+\* worker, a process woken or spawned).
+UnitStr(u) == ToString(u.c) \o ":" \o u.e
+RECURSIVE PendStr(_, _)
+PendStr(f, i) ==
+    IF i > NP + NS THEN ""
+    ELSE UnitStr(f[i]) \o (IF i < NP + NS THEN "," ELSE "") \o PendStr(f, i + 1)
+TraceArg ==
+    LET n == act' IN
+    \* Every action that draws a choice records it: `pend` after any action
+    \* that can change a pending unit, `phase` (ticks to the next period
+    \* boundary) after an observation, `dur` for a scope a step opens, and
+    \* for a stop request whether it came in a run and the fuel spent.
+    CASE n = "Enter" -> [grant |-> grant', deadline |-> rrel', phase |-> prel',
+                         pend |-> PendStr(pend', 1)]
+      [] n \in {"Step", "Cleanup", "Clear", "Tranche", "Release"} ->
+           [w |-> callW, cost |-> pend[callW].c, effect |-> pend[callW].e,
+            dur |-> IF n = "Step" /\ pend[callW].e = "open"
+                    THEN srel'[callW] ELSE 0,
+            pend |-> PendStr(pend', 1)]
+      [] n \in {"Expire", "EndHalted", "RemoveMark"} ->
+           [p |-> MandNext.p, cost |-> MandNext.c, pend |-> PendStr(pend', 1)]
+      [] n \in {"RequestStop", "AlarmFire"} ->
+           [inrun |-> IF running THEN 1 ELSE 0, spent |-> spent]
+      [] n \in {"Dispatch", "RoundDispatch"} ->
+           [kind |-> turn'.kind, own |-> turn'.own, w |-> turn'.w,
+            credit |-> turn'.credit, quantum |-> qleft']
+      [] n = "HandOut" -> [w |-> callW', quantum |-> qleft']
+      [] n = "Pass" -> [w |-> turn'.w]
+      [] n \in {"TurnEnd", "TurnEndObs", "YieldEnd", "YieldEndObs"} ->
+           [kind |-> turn.kind, own |-> turn.own, back |-> turn.credit,
+            phase |-> prel', pend |-> PendStr(pend', 1)]
+      [] n = "Poll" -> [spent |-> spent]
+      [] n \in {"ReturnSTOP", "ReturnDEADLINE", "ReturnIDLE", "ReturnGRANT"} ->
+           [spent |-> spent, need |-> need', wake |-> wrel']
+      [] n = "Publish" -> [s |-> CHOOSE s \in Srcs : spub'[s] # spub[s]]
+      [] n = "StopApp" -> [app |-> CHOOSE x \in Apps : halted'[x] # halted[x]]
+      [] n = "Change" -> [p |-> CHOOSE p \in Procs : pend'[p] # pend[p],
+                          pend |-> PendStr(pend', 1)]
+      [] OTHER -> <<>>   \* no parameters
+
+InitState ==
     /\ running = FALSE /\ pc = "settle"
     /\ grant = 0 /\ left = 0 /\ spent = 0
     /\ callW = NoW /\ qleft = 0 /\ callSt = "stop"
@@ -1173,15 +1265,29 @@ Init ==
     /\ clockPast = [p \in Procs |-> FALSE]
     /\ lastApp = 0 /\ lastProc = [a \in Apps |-> 0] /\ lastSrc = 0
     /\ roundSince = FALSE
+    /\ reqd = FALSE
     /\ act = "Init"
     /\ bad = {}
+
+\* Under Spec `arg` stays empty, so it splits no state; SpecTrace's
+\* TraceInit records the initial pending units in it instead.
+Init == InitState /\ arg = <<>>
 
 \* Every step records the action properties it violates.
 Checked(A) == A /\ bad' = bad \cup {n \in StepProps : ~StepOK(n)}
 
-Next == Checked(Engine \/ Env)
+Next == Checked(Engine \/ Env) /\ UNCHANGED arg
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(Checked(Engine))
+Spec == Init /\ [][Next]_vars /\ WF_vars(Checked(Engine) /\ UNCHANGED arg)
+
+\* The exported traces (README, "Exported traces"): the same behaviors, with
+\* each action's parameters recorded in `arg`, as the engine's tests see
+\* them.  A trace row checks SpecTrace without a VIEW, so that the
+\* counterexample TLC prints carries `arg` as the step set it.
+Traced(A) == Checked(A) /\ arg' = TraceArg
+TraceInit == InitState /\ arg = [pend |-> PendStr(pend, 1)]
+SpecTrace == TraceInit /\ [][Traced(Engine \/ Env)]_vars
+                       /\ WF_vars(Traced(Engine))
 
 \* No action reads `act`: the step checks read it primed, from the step that
 \* sets it, and only the liveness properties read it in a state.  States
@@ -1272,5 +1378,46 @@ AlInit  == <<"live">>
 AlDls   == {2}
 
 NeverDls == {NEVER}
+
+\* Sched_broken_slot_passed_over_16.cfg: Sched_slots in the design's
+\* constants.
+SlCosts16 == <<{16}, {16}>>
+
+\* Sched_churn.cfg, Sched_churn_mark.cfg (design section 12, G6's churn
+\* case): app 1's parent spawns into slot 2 again and again; the child
+\* returns at once, or first opens a scope (one mark a life).  Its clearing
+\* and cleanup are units of its slot in app 1's turns.  App 2's process is
+\* busy.
+ChOwner   == <<1, 1, 2>>
+ChW       == <<1, 1>>
+ChCap     == <<0, 0>>
+ChCosts   == <<{1}, {1}, {2}>>
+ChEff     == <<{"spawn"}, {"end"}, {"more", "yield"}>>
+ChMarkEff == <<{"spawn"}, {"open", "end"}, {"more", "yield"}>>
+ChInit    == <<"live", "free", "live">>
+
+\* Sched_cleanup.cfg (G6's cleanup case): a capped app whose process spawns
+\* and ends, with cleanups and clearings of several units that meet the
+\* exhausted period allowance; the host may stop the app.
+CuOwner == <<1, 1>>
+CuW     == <<1>>
+CuCap   == <<2>>
+CuCosts == <<{2}, {2}>>
+CuEff   == <<{"spawn", "end"}, {"end"}>>
+CuInit  == <<"live", "free">>
+
+\* Scenario ends.  A witness trace config lists the negation as its only
+\* invariant, so TLC's counterexample is the shortest behavior of the
+\* script that reaches the end (README, "Exported traces").
+\* grants: the app steps, and then the source releases its record.
+ScenarioGrants == ~(act = "Release" /\ lastApp = 1)
+\* deadline: a scope is reclaimed (expired, then its mark removed).
+ScenarioExpiry == ~(act = "RemoveMark" /\ st[1] = "ended")
+\* alarm: a run is stopped by the alarm (the config makes no other stop).
+ScenarioAlarmStop == ~(act = "ReturnSTOP")
+
+\* A host that calls again and again but breaks EnvOpportunity (the owes
+\* trace): AppProgress fails, and every return says what is owed.
+OwedAppProgress == []<>(act = "Enter") => AppProgress
 
 =============================================================================

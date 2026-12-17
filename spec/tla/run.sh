@@ -96,7 +96,13 @@ cd "$(dirname "$0")" || exit 2
 #                            below for how the violation is attributed)
 #   <kind>: "plain" for hand-written TLA+; "pcal" for a PlusCal model whose
 #           TLA+ translation must be regenerated (in place, between the
-#           BEGIN/END TRANSLATION markers) before checking.
+#           BEGIN/END TRANSLATION markers) before checking; or a trace kind,
+#           "scenario", "fault", "loop" or "owes": hand-written TLA+ whose
+#           counterexample, once the row has met its expectation, is
+#           exported by export_trace.rb to TRACE_DIR/<config>.trace (README,
+#           "Exported traces").  A trace row runs one TLC worker, so that
+#           its counterexample is the same every run, and is never cached,
+#           so that every run writes its trace.
 #
 # WHAT DOES NOT NEED CHECKING AGAIN.
 #
@@ -187,6 +193,26 @@ Sched                 Sched_broken_remove_lazy.cfg         LIVENESS:LiveMarksRem
 Sched                 Sched_broken_expire_lazy.cfg         LIVENESS:LiveExpiryReclaimed               plain  always
 Sched                 Sched_broken_slot_passed_over.cfg    LIVENESS:LiveAppProgress                   plain  always
 Sched                 Sched_broken_scur_stuck.cfg          LIVENESS:LiveSourceProgress                plain  always
+Sched                 Sched_broken_keep_stop.cfg           VIOLATION:StopAnswers                      plain  always
+Sched                 Sched_broken_poll_once.cfg           VIOLATION:StopWithinPoll                   plain  always
+Sched                 Sched_churn.cfg                      PASS                                       plain  deep
+Sched                 Sched_churn_mark.cfg                 PASS                                       plain  deep
+Sched                 Sched_churn_small.cfg                PASS                                       plain  always
+Sched                 Sched_cleanup.cfg                    PASS                                       plain  always
+Sched                 Sched_witness_marks.cfg              LIVENESS:WitnessMarksRemoved               plain  deep
+Sched                 Sched_witness_expiry.cfg             LIVENESS:WitnessExpiryReclaimed            plain  deep
+Sched                 Sched_witness_app.cfg                LIVENESS:WitnessAppProgress                plain  always
+Sched                 Sched_witness_source.cfg             LIVENESS:WitnessSourceProgress             plain  always
+Sched                 Sched_witness_grants.cfg             VIOLATION:ScenarioGrants                   scenario always
+Sched                 Sched_witness_deadline.cfg           VIOLATION:ScenarioExpiry                   scenario always
+Sched                 Sched_witness_alarm.cfg              VIOLATION:ScenarioAlarmStop                scenario always
+Sched                 Sched_broken_overdraw_deadline.cfg   VIOLATION:NoOverdraw                       fault  always
+Sched                 Sched_broken_slot_passed_over_16.cfg LIVENESS:LiveAppProgress                   loop   always
+Sched                 Sched_owes_short_grant.cfg           LIVENESS:OwedAppProgress                   owes   always
+SchedPair             SchedPair.cfg                        PASS                                       plain  always
+SchedPair             SchedPair_witness_reached.cfg        VIOLATION:PairReached                      plain  always
+SchedPair             SchedPair_broken_credit_by_left.cfg  VIOLATION:SameSequence                     plain  always
+SchedPair             SchedPair_broken_entry_acts.cfg      VIOLATION:SameAtSameSpend                  plain  always
 EOF
 )
 
@@ -202,6 +228,11 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/smlmicro-tla.XXXXXX")"
 _tmp="${TMPDIR:-/tmp}"
 LOG_DIR="${TLA_LOG_DIR:-${_tmp%/}/smlmicro-tla-logs}"
 case "$LOG_DIR" in /*) ;; *) LOG_DIR="$(pwd)/$LOG_DIR" ;; esac
+# The exported traces are build outputs: `make spec' puts them under the
+# build tree, where the engine's tests read them.
+TRACE_DIR="${TLA_TRACE_DIR:-${_tmp%/}/smlmicro-tla-traces}"
+case "$TRACE_DIR" in /*) ;; *) TRACE_DIR="$(pwd)/$TRACE_DIR" ;; esac
+RUBY="${RUBY:-ruby}"
 save_logs() {
     ls "$WORK"/*.log >/dev/null 2>&1 || return 0
     mkdir -p "$LOG_DIR" 2>/dev/null && cp "$WORK"/*.log "$LOG_DIR"/ 2>/dev/null
@@ -279,13 +310,17 @@ printf '%s\n' "$CHECKS" | while read -r module cfg expect kind when; do
               fi ;;
         *) printf '%s %s\n' "$cfg" "${when:-}" >> "$WORK/bad_when"; continue ;;
     esac
+    case "${kind:-}" in
+        plain|pcal|scenario|fault|loop|owes) ;;
+        *) printf '%s kind %s\n' "$cfg" "${kind:-}" >> "$WORK/bad_when"; continue ;;
+    esac
     if [ -n "$FILTER" ] && ! printf '%s' "$module" | grep -qF "$FILTER"; then
         continue
     fi
     printf '%s\t%s\t%s\t%s\n' "$module" "$cfg" "$expect" "${kind:-plain}"
 done > "$WORK/rows"
 if [ -s "$WORK/bad_when" ]; then
-    echo "run.sh: rows whose last column is not \`always' or \`deep':" >&2
+    echo "run.sh: rows whose kind or last column is not one the table allows:" >&2
     sed 's/^/  /' "$WORK/bad_when" >&2
     exit 2
 fi
@@ -342,12 +377,22 @@ done < "$WORK/pcal_modules"
 # ---------------------------------------------------------------------------
 cat > "$WORK/check_one.sh" <<'ONE'
 #!/bin/sh
-# $1 module  $2 cfg  $3 expect  -- writes $WORK/res-<cfg>
+# $1 module  $2 cfg  $3 expect  $4 kind  -- writes $WORK/res-<cfg>
 set -u
-module="$1"; cfg="$2"; expect="$3"
+module="$1"; cfg="$2"; expect="$3"; kind="$4"
 log="$WORK/${cfg}.log"
 md="$WORK/md-${cfg}"
 mkdir -p "$md"
+tlc_args="$TLC_ARGS"
+trace=""
+case "$kind" in
+	scenario|fault|loop|owes)
+		tlc_args="-deadlock -workers 1 -cleanup"
+		trace="$TRACE_DIR/${cfg%.cfg}.trace"
+		# A row that fails leaves no trace of an earlier run behind.
+		rm -f "$trace"
+		;;
+esac
 
 # THE CACHE KEY, and the one shape that must never be cached.
 #
@@ -367,6 +412,7 @@ if [ -n "${CACHE_DIR:-}" ]; then
 		*) cacheable=no ;;
 		esac
 	done
+	[ -z "$trace" ] || cacheable=no
 	if [ "$cacheable" = yes ]; then
 		cache_key=$( { printf '%s\n%s\n%s\n' "$TOOL_ID" "$expect" \
 		    "$JVM_ARGS $TLC_ARGS"
@@ -395,7 +441,7 @@ fi
 mkdir -p "$md/tmp"
 start=$("$WORK/now_s.sh")
 java $JVM_ARGS -Djava.io.tmpdir="$md/tmp" -cp "$JAR" tlc2.TLC \
-    $TLC_ARGS -metadir "$md" -config "$cfg" "$module.tla" >"$log" 2>&1
+    $tlc_args -metadir "$md" -config "$cfg" "$module.tla" >"$log" 2>&1
 end=$("$WORK/now_s.sh")
 secs=$(awk -v a="$start" -v b="$end" 'BEGIN{printf "%.1f", b-a}')
 
@@ -464,6 +510,15 @@ case "$expect" in
         detail="unknown expectation '$expect'"
         ;;
 esac
+if [ "$ok" -eq 1 ] && [ -n "$trace" ]; then
+	mkdir -p "$TRACE_DIR" &&
+	    "$RUBY" export_trace.rb "$log" "$kind" "$trace.part" 2>>"$log" &&
+	    mv "$trace.part" "$trace" || {
+		rm -f "$trace.part"
+		ok=0
+		detail="no trace exported (see the end of the log)"
+	}
+fi
 printf '%s\t%s\t%s\n' "$ok" "$secs" "$detail" > "$WORK/res-$cfg"
 if [ "$ok" -eq 1 ] && [ -n "$cache_key" ]; then
 	printf '%s' "$secs" > "$CACHE_DIR/$cache_key" 2>/dev/null || true
@@ -515,10 +570,10 @@ CLK
 fi
 chmod +x "$WORK/now_s.sh"
 
-export WORK JAR WORKERS JVM_ARGS TLC_ARGS CACHE_DIR TOOL_ID
+export WORK JAR WORKERS JVM_ARGS TLC_ARGS CACHE_DIR TOOL_ID TRACE_DIR RUBY
 
-awk -F'\t' '{printf "%s\n%s\n%s\n", $1, $2, $3}' "$WORK/rows" |
-    xargs -P "$JOBS" -n 3 "$WORK/check_one.sh"
+awk -F'\t' '{printf "%s\n%s\n%s\n%s\n", $1, $2, $3, $4}' "$WORK/rows" |
+    xargs -P "$JOBS" -n 4 "$WORK/check_one.sh"
 
 # ---------------------------------------------------------------------------
 # Phase 3: report, in the order the CHECKS table lists.
@@ -592,5 +647,8 @@ fi
 # Said last, where a reader who just saw a FAIL is looking.  Cached rows ran
 # nothing, so they have no log from this run.
 printf '\nLogs of this run: %s/<config>.log\n' "$LOG_DIR"
+if grep -qE '	(scenario|fault|loop|owes)$' "$WORK/rows"; then
+    printf 'Traces of this run: %s/<config>.trace\n' "$TRACE_DIR"
+fi
 
 [ "$fail" -eq 0 ] || exit 1

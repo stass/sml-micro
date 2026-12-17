@@ -60,11 +60,15 @@ spec-deep:
 check-spec/%:
 	$(RUBY) -I tools/strata/lib spec/$*/test_$*.rb
 
+# The scheduler model's exported traces are build outputs, for the engine's
+# tests (spec/tla/README.md, "Exported traces").
+TLA_TRACES = $(BUILD)/tla-traces
+
 check-tla:
-	spec/tla/run.sh
+	TLA_TRACE_DIR='$(TLA_TRACES)' RUBY='$(RUBY)' spec/tla/run.sh
 
 check-tla/%:
-	spec/tla/run.sh '$*'
+	TLA_TRACE_DIR='$(TLA_TRACES)' RUBY='$(RUBY)' spec/tla/run.sh '$*'
 
 # The table generator, tools/gen/gen.rb.  Each build runs it into its own
 # build tree (runtime/CMakeLists.txt, compiler/lib/tables/dune); its tests

@@ -66,5 +66,24 @@ item(id: :sched_tla_model, title: "Write the TLA+ scheduler model G2 specifies",
     A duration of zero is admitted by Durs in good configs; make zero_duration a Fault value
     (low). The ASSUME Q >= 2 * MAXSTEP and Q % MAXSTEP = 0 is spec/sched's scaling choice, not
     section 11's; cite or drop it (low).
+    Part 3: a witness row per liveness property (Witness..., negation of assumptions plus
+    progress again and again); exported traces: TLC 2.19 writes no machine-readable
+    counterexample (no -dumpTrace, ALIAS or TLCExt), so SpecTrace records each action's
+    parameters in the variable arg and spec/tla/export_trace.rb turns the log's counterexample
+    into a line file under $(BUILD)/tla-traces, one row of each of the four kinds (scenario: the
+    three review cases; fault; loop; owes); SchedPair.tla with SameSequence and SameAtSameSpend,
+    a witness and two broken configurations (credit_by_left, entry_acts); G6's cases
+    Sched_churn, Sched_churn_mark and Sched_cleanup with clearing modeled as Clear units of a
+    spawned slot; from the reviews: StopAnswers with keep_stop, poll_once for StopWithinPoll's
+    during-run bound, zero_duration as a fault, SourceProgress from publication, the Q
+    assumption reduced to Q >= MAXSTEP, the FragmentBound comment, the Engine disjunction, the
+    reason for quiet's reset.
+    """).
+  closed(as: :done, note: """
+    Everything G2 asks of the model is delivered (part 3). Left for sched_model_refinements:
+    timers as a source (SourceOrder), several marks per process, due scopes in deadline order,
+    the rest of the note's scenario traces, the post's observation and the low review findings;
+    each refines a rule the model already checks coarsely. The pair module's settle_per_call
+    cannot fail inside property 2's premises: sched_turn_judging_unseeded.
     """).
 }

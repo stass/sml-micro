@@ -2,9 +2,10 @@
 
 This directory holds the TLA+ and PlusCal models of SMLMicro and `run.sh`, the
 runner that checks them with TLC. The runner was adapted from the owner's
-OpenBDB project. `Sched.tla` is the scheduler model (see "The scheduler
-model" below); the ring model and the driver-ownership model will be added
-here.
+OpenBDB project. `Sched.tla` is the scheduler model and `SchedPair.tla` its
+pair module (see "The scheduler model" below); `export_trace.rb` writes the
+model's exported traces. The ring model and the driver-ownership model will
+be added here.
 
 ## Running
 
@@ -47,7 +48,11 @@ The expectation is one of:
 Any other outcome fails the row: a different invariant, a clean pass, a parse
 error. The kind is `plain` for hand-written TLA+ and `pcal` for a PlusCal
 model, whose translation the runner regenerates in place before any check
-starts. The last column is `always` for a row every run checks (`make spec`,
+starts. The kinds `scenario`, `fault`, `loop` and `owes` are hand-written
+TLA+ whose counterexample is exported as a trace (see "Exported traces"):
+such a row runs one TLC worker, so that its counterexample is the same on
+every run, is never cached, and fails if the trace cannot be written. A
+kind the runner does not know stops the run. The last column is `always` for a row every run checks (`make spec`,
 and so `make gate`) and `deep` for a row too slow for every change: it runs
 only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
 of any other run counts the deep rows it left out. `SPEC_DEEP` is the one
@@ -97,12 +102,12 @@ repeat the loop from state N for ever).
 
 `Sched.tla` states the engine loop of design section 11 (with the clock,
 alarm and host contract of section 14) as a transition system, checked by the
-`Sched*.cfg` rows of the table. It is the first part of tracker item
-`sched_tla_model`; what is left is listed at the end of this section.
+`Sched*.cfg` rows of the table (tracker item `sched_tla_model`; what it
+leaves out is listed at the end of this section).
 
 **Shape.** The engine's actions are `Settle`, `Poll`, `Select` (the deadline
 test, the rule, `GRANT` or a hand-out with its dispatch, round and arming),
-the units `Step`, `Cleanup`, `Tranche`/`Release`, `Expire`, `EndHalted`,
+the units `Step`, `Cleanup`, `Clear`, `Tranche`/`Release`, `Expire`, `EndHalted`,
 `RemoveMark`, and `EndCall`; a turn ends by `TurnEnd` or `YieldEnd` (suffix
 `Obs` when it observes) and a run by `Return<reason>`. A phase variable `pc`
 enables exactly one of them in a running engine, so the engine is
@@ -133,9 +138,15 @@ State invariants: `Conservation`, `NoOverdraw`, `HandOutStraight`,
 recorded in the ghost `bad`: `EveryUnitPaid`, `MandatoryFirst`,
 `MandatoryAnswers`, `HaltedNeverRuns`, `ExpiredHolderNeverRuns`,
 `TurnEndCause`, `PollsApart`, `FragmentBound`, `NeedExact`,
-`OpportunityCommits`, `ObserveAfterUnit`, `WakeAhead`, `Settled`. Liveness:
+`OpportunityCommits`, `ObserveAfterUnit`, `WakeAhead`, `Settled`,
+`StopAnswers` (a `STOP` return answers a request made since the previous
+return, so no return but `STOP` may leave the flag set). Liveness:
 `MarksRemoved`, `ExpiryReclaimed`, `AppProgress` (per busy process, not per
-app), `SourceProgress` (as `Live...` under their assumptions). `NeedExact`
+app), `SourceProgress` (from publication; as `Live...` under their
+assumptions). Each liveness property has a witness, `Witness...`, the
+negation of "its assumptions hold and its progress happens again and
+again"; the witness rows expect it to fail, so no `Live...` property passes
+because its assumptions exclude every behavior or its premise never occurs. `NeedExact`
 and `WakeAhead` look across a return: the return records the fuel needed
 (`need`) and the wake time, the host may grant exactly the fuel needed, and
 a run entered with that grant, or before the wake time, with no host call,
@@ -149,7 +160,10 @@ makes the run return" cannot fail; `StopWithinPoll` states the bound.
 **Abstractions.** A process holds at most one mark, which is a scope with a
 deadline. Due scopes are expired in process order rather than deadline order.
 A halt tranche visits one slot. Costs are drawn from small sets per
-configuration. The environment's asynchronous actions (tick, stop, alarm,
+configuration. A spawned process starts in the state `start`, clearing its
+stack in `Clear` units of its slot drawn from the cleanup's costs, and is
+live, with a step pending, after the last one; no step runs before (by
+construction: `Step` needs a live process). The environment's asynchronous actions (tick, stop, alarm,
 publication) are taken between runs, before a settling and during a call,
 and a stop also after the poll: between a settling and the hand-out the
 engine makes no observation, so a tick or publication there is
@@ -160,8 +174,8 @@ clock), and a stale alarm left from an earlier run cannot fire, since the
 return disarms atomically.
 
 **Configurations.** The exhaustive ones use small constants (`MAXSTEP` 2,
-`POLL` 3, Q 4); the three cases gate G2 lists use the design's constants (16,
-32, 128).
+`POLL` 3, Q 4); the three cases gate G2 lists, the pair module and every
+exported trace use the design's constants (16, 32, 128).
 
 **Gate and deep.** The rows marked deep run only under `make spec-deep`.
 What makes them large is not one variable or one constant: the
@@ -199,7 +213,14 @@ grants configurations.
 | `Sched_progress.cfg` (deep) | The liveness properties: a busy capped app beside a scope holder, one source |
 | `Sched_slots.cfg` | `AppProgress` per worker: one app whose two slots are both busy |
 | `Sched_sources.cfg` | `SourceProgress` with two sources whose producers may keep publishing, beside a busy process |
-| `Sched_broken_<fault>.cfg` | Twenty-five broken configurations: twenty-two faults selected by the constant `Fault` and a duration of zero, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll) |
+| `Sched_churn_small.cfg` | The gate's share of the churn cases: `Sched_churn_mark`'s constants, every invariant, no liveness property |
+| `Sched_churn.cfg` (deep) | G6's churn case: a parent that spawns a child that returns at once, again and again, each life paying its clearing and cleanup in its app's turns, beside a busy app: `AppProgress` of the busy app, every invariant |
+| `Sched_churn_mark.cfg` (deep) | The same with a child that opens a scope before it returns: one mark a life, removed by mandatory work (`MandatoryAnswers`, `MarksRemoved`, `ExpiryReclaimed`) |
+| `Sched_cleanup.cfg` | G6's cleanup case: a capped app (cap 2) whose cleanups and clearings take several units and so several periods, and which the host may stop: `Settled`, `PeriodCap`, every invariant |
+| `Sched_witness_<property>.cfg` | One witness per liveness property, each on the constants of a configuration that checks the property: `app` (`Sched_slots`) and `source` (`Sched_sources`) in the gate; `marks` and `expiry` on the churn case with one mark a life (deep: about two minutes each), because a mark is removed again and again only where processes are made again and again |
+| `Sched_broken_<fault>.cfg` | Twenty-seven broken configurations: twenty-five faults selected by the constant `Fault`, each on the constants of a good configuration, each failing the one property its row names. Every safety property and every liveness property has one. Two faults serve twice: `pcur_stuck` fails `CursorPastLast` and, as `slot_passed_over`, `AppProgress`; `observe_every_end` fails `ObserveAfterUnit` and, as `settle_observes`, `OpportunityCommits` (a clock reading between the entry observation and the first poll). `poll_once` (only the first poll reads the flag) seeds the during-run bound of `StopWithinPoll`, which `ack_at_entry` does not reach |
+| Trace rows | See "Exported traces" below |
+| `SchedPair*.cfg` | See "The pair module" below |
 
 **Findings.** Where the design was ambiguous, incomplete or wrong for this
 model. Section 11, "Progress", says a grant of exactly the fuel needed
@@ -217,10 +238,80 @@ note: its `AlarmEarliest` ("after every unit") is stronger than design 14,
 under which a mandatory tranche does not arm, so after an `Expire` inside a
 mandatory call the alarm can still hold the run's deadline while a remaining
 scope is earlier; no holder runs there and the next hand-out to a turn arms.
-The model checks `AlarmEarliest` inside the calls of a turn.
+The model checks `AlarmEarliest` inside the calls of a turn. Against the
+retired G2 note's pair module: its broken configuration `settle_per_call`
+(the turn judged after every call, an ended slot not ready until its marks
+go) cannot fail inside property 2's premises, which exclude a deadline and
+`smlm_stop`: there a turn's worker can end only by its own step, and the
+pass after that step is judged the same way in either mode. The rule it
+breaks shows only when mandatory work ends the turn's worker (RV2 H1, an
+expiry), which `Sched_deadline` and `Sched_scopes` explore for one
+execution. The pair module seeds `entry_acts` instead. The note's
+`ASSUME Q >= 2 * MAXSTEP` and `Q % MAXSTEP = 0` are not section 11's and
+are dropped; the model needs only `Q >= MAXSTEP`.
 
-**Remaining** (tracker `sched_tla_model`): witness rows for the liveness
-properties, scripted witness configs and exported traces, the pair module
-`SchedPair.tla`, G6's churn and cleanup cases, timers as a source, several
-marks per process, and the review findings the tracker item lists.
+**Left out** (tracker `sched_tla_model`): timers as a source, with their
+own order (`SourceOrder`); several marks per process and due scopes in
+deadline order; the rest of the retired G2 note's list of scenario traces
+(the three cases here are the review cases); and the lower-severity review
+findings the tracker item lists. None changes a G2 decision: each is a
+finer abstraction of a rule the model already checks in its coarse form.
+
+### Exported traces
+
+Design section 11 ("Verification") asks for "scripted configurations in the
+design's constants whose traces the engine's tests replay". TLC 2.19 has
+neither `-dumpTrace` nor `ALIAS`, so the model carries the trace itself: in
+`SpecTrace` every step also sets the variable `arg`, a record of the
+action's parameters as a test of the engine sees them (`TraceArg`, beside
+the action vocabulary), and `export_trace.rb` reads `act` and `arg` from
+the counterexample in the log. Under `Spec` `arg` never changes, so the
+other rows check the same state space as without it. A trace row uses no
+`VIEW`, because TLC rebuilds a counterexample from fingerprints and would
+otherwise print an `arg` of its choosing.
+
+A trace is a build output, never committed: `make spec` writes
+`$(BUILD)/tla-traces/<config>.trace` (`TLA_TRACE_DIR`; a bare `run.sh` uses
+`${TMPDIR:-/tmp}/smlmicro-tla-traces`). The file is plain text, one line
+each: `kind <kind>`; then one line per state, the action and its
+parameters as `key=value` (the first line is `Init`, with the initial
+pending units); then `end` (the last state is where the invariant failed),
+`loop N` (from the last state, the action of the Nth line leads back to
+that line's state, and the behavior repeats from there for ever) or
+`stutter` (it stays at the last state). A unit is `cost:effect`, and
+`pend=` lists every worker's pending unit after the step, in worker order,
+which is how the script's choices (a worker's next unit, a process woken
+or spawned) reach the test. Every other choice the model draws is recorded
+too: `phase` (ticks to the next period boundary) after an observation,
+`dur` for a scope a step opens, and `inrun` and `spent` for a stop request.
+Values hold no spaces.
+
+| Row | Kind | What the engine's test requires |
+|---|---|---|
+| `Sched_witness_grants.cfg`, `Sched_witness_deadline.cfg`, `Sched_witness_alarm.cfg` | `scenario` | The three review cases. Driven by the environment's actions of the trace, the engine takes the engine's actions of the trace, all of them and in order. The config's only invariant is the negation of the scenario's end (`Scenario...`), so the trace is the shortest behavior of the script that reaches it. `deadline` is the expiry and reclamation of a scope, the trace the ownership model must also accept (`Expire`, `End`, `RemoveMark`). |
+| `Sched_broken_overdraw_deadline.cfg` | `fault` | The deadline script with a fault, failing an invariant: driven by the environment's actions, the engine departs from the trace at the faulty action, and the test names the action it took instead |
+| `Sched_broken_slot_passed_over_16.cfg` | `loop` | A liveness failure with the assumptions kept: driven round the loop, the engine commits the unit the trace never commits, within a number of rounds the test states |
+| `Sched_owes_short_grant.cfg` | `owes` | A host that calls again and again with grants below the fuel needed (`OwedAppProgress`): the engine reproduces the trace, commits nothing, and each result says what is owed |
+
+### The pair module
+
+`SchedPair.tla` checks the two statements of section 11 about two
+executions: `SameSequence` (the units and decisions of one are a prefix of
+the other's) and `SameAtSameSpend` (at returns for want of fuel with the
+same fuel spent, the saved states are equal). Copy A is `Sched` over its
+own variables in the mode `StepMode`; copy B is an instance over the `b_`
+variables in the mode `ModeB`. They start from one initial state, see the
+same publications, and each takes any grants, in the environment of
+property 2: no clock, stop, deadline or host call but `smlm_run`. A copy
+enters a run only while the other is between runs, which removes
+interleavings and keeps every pair of states between runs. Every unit is
+fixed by the configuration, so both follow one script; `MaxFuel` bounds
+the logs.
+
+| Config | Contains | Result |
+|---|---|---|
+| `SchedPair.cfg` | RV2 H1 with a halt instead of an expiry: P opens a scope or not and halts its app; a halt tranche and the mark's removal; app 2's process; one source. A in the ordinary mode, B in single-step mode, grants of 16, 32 and the fuel needed, up to 96 | Both hold |
+| `SchedPair_witness_reached.cfg` | The same | Fails `PairReached`: both copies reach a GRANT return at one spend of at least 32, so the comparison is not empty |
+| `SchedPair_broken_credit_by_left.cfg` | A turn is lent no more than the grant has left | Fails `SameSequence` |
+| `SchedPair_broken_entry_acts.cfg` | An entry adds to a deficit | Fails `SameAtSameSpend` |
 
