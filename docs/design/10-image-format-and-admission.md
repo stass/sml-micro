@@ -7,16 +7,16 @@ All multibyte integers are little-endian regardless of any wire protocol. Fields
 | Offset | Field | Definition |
 |---:|---|---|
 | 0 | magic[4] | ASCII `SMLM`. A format identifier only. |
-| 4 | major, minor | Two u8. Unsupported versions are rejected. |
+| 4 | major, minor | Two u8, 1 and 0 in version 1. Unsupported versions are rejected. |
 | 6 | header bytes | u16, 32 in version 1 |
 | 8 | total bytes | u32, including directory and padding |
-| 12 | required features | u32 bit set. An unknown set bit rejects the image. |
+| 12 | required features | u32 bit set. An unknown set bit rejects the image. Version 1 defines no bit. |
 | 16 | directory offset | u32, 32 in version 1 |
-| 20 | section count, cost profile | Two u16. At most 32 sections. |
-| 24 | process class count, import ABI | Two u16. The classes and their entry functions are listed in the quota section. |
+| 20 | section count, cost profile | Two u16. At most 32 sections. Cost profile 1 (section 11) is the only one. |
+| 24 | process class count, import ABI | Two u16. The classes and their entry functions are listed in the quota section. Import ABI 1 is the only one. |
 | 28 | CRC32 | IEEE reflected CRC-32 of the whole image with this field zero. Detects accidental corruption only. |
 
-A directory record is 12 bytes: `u16 kind, u16 flags, u32 offset, u32 bytes`. Offsets count bytes from the start of the image. Sections are four-byte aligned, disjoint, in ascending order of offset, outside the header and directory, with zero padding and at most one record per kind. The records may list the kinds in any order, and a section may be empty. The image ends at the end of its last section rounded up to four bytes, and the total size in the header says exactly that, so there is no trailing data. The last section is the one with the greatest end offset. Kinds 1 to 7 are always present, with a zero count in an empty table. Kind 8 is optional. A record of any other kind rejects the image. Bounds are checked by subtraction. Flags are zero in version 1. The header and the section kinds are specified in `spec/image`.
+A directory record is 12 bytes: `u16 kind, u16 flags, u32 offset, u32 bytes`. Offsets count bytes from the start of the image. Sections are four-byte aligned, disjoint, in ascending order of offset, outside the header and directory, with zero padding and at most one record per kind. The records may list the kinds in any order, and a section may be empty. The image ends at the end of its last section rounded up to four bytes, and the total size in the header says exactly that, so there is no trailing data. The last section is the one with the greatest end offset. Kinds 1 to 7 are always present, with a zero count in an empty table. Kind 8 is optional. A record of any other kind rejects the image. Bounds are checked by subtraction. Flags are zero in version 1. The header, the values of a version 1 header and the section kinds are specified in `spec/image`.
 
 | Kind | Section |
 |---:|---|
