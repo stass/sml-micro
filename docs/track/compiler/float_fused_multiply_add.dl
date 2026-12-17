@@ -1,0 +1,11 @@
+item(id: :float_fused_multiply_add, title: "An explicit fused multiply-add: Real.fma and F32.fma", severity: :low) {
+  idea(name: :fma_saves_dispatch, claim: "A fused multiply-add saves one interpreter dispatch per filter tap, enough to pay for the software routine on cores without hardware fma and on hosts; a FIR benchmark counts the dispatches with and without it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    `Real.fma` and `F32.fma` round once and are explicit, so results stay deterministic (the compiler
+    never contracts a multiply and an add on its own). The cost is a software routine on cores
+    without a hardware fused multiply-add and on hosts that lack one; the idea settles whether the
+    saving matters.
+    """).
+}

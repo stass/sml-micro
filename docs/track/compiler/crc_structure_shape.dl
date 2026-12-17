@@ -1,0 +1,10 @@
+item(id: :crc_structure_shape, title: "A CRC structure that is incremental and parameterized by polynomial, reflection, initial value and final XOR", severity: :low) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    Make the CRC incremental (as Erlang `crc32/2`: the running value goes in and comes out, so a
+    message is checksummed in pieces) and parameterized by polynomial, reflection, initial value and
+    final XOR, so CRC-8, CRC-16 and CRC-32 variants are one function with named parameter sets. The
+    runtime kernel behind it is a member of the bulk family (bulk_numeric_kernels); design 15's CRC
+    kernel is its first user.
+    """).
+}

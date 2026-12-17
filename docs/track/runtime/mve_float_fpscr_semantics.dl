@@ -1,0 +1,11 @@
+item(id: :mve_float_fpscr_semantics, title: "Read the Armv8.1-M MVE floating-point rules (flush to zero, default NaN, NaN propagation) before any float kernel", severity: :medium) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. The identical-result rule for float kernels
+    (bulk_numeric_kernels) needs the MVE behavior on flush-to-zero, default NaN and NaN propagation,
+    which depends on FPSCR and on instruction forms that differ from the scalar FPU's. Not read
+    here: the research marks it unverified. Fetch the Armv8.1-M Architecture Reference Manual per
+    CLAUDE.md "Read the source" (HTTPS, official source, pinned release, directory outside the tree,
+    record version and SHA-256), read it as data, and cite sections in design 15. No float kernel
+    lands before this is done. Related: e8_documents_unread.
+    """).
+}

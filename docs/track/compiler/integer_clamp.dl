@@ -1,0 +1,8 @@
+item(id: :integer_clamp, title: "Integer clamp (x, lo, hi) on every integer structure", severity: :low) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    Add `clamp (x, lo, hi)` to every integer structure, faulting when `lo > hi` (Rust, Base, Java).
+    Which fault it raises is a design choice; Bounds is the nearest.
+    Related: nan_propagating_clamp (the real-number form, which returns a NaN unchanged).
+    """).
+}

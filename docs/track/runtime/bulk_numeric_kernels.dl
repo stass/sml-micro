@@ -1,0 +1,34 @@
+item(id: :bulk_numeric_kernels, title: "Helium through bulk array operations implemented in the runtime's C, not vector types in the language", severity: :medium) {
+  tag(name: :design).
+  asks(question: "Helium: approve bulk numeric operations implemented in the runtime (one dispatch per array, a scalar C kernel on every core and an MVE kernel on the M55, bit-identical results, fuel per chunk) instead of vector types in the language? Recommended: yes; vector types reconsidered only with a native back end.").
+  idea(name: :bulk_kernel_speedup, claim: "A Q15 dot product over 256 elements runs at least 10 times faster as a scalar bulk kernel than as an SM loop, and the MVE kernel adds at least 2 times on the E8",
+       verdict: :untested, evidence: "").
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7. Question from the owner, 17 December 2026: what else
+    can make efficient embedded code easy to write, perhaps SIMD for Helium.
+    Proposal: no vector types in the language (about 200 operations in Wasm SIMD, port neutrality,
+    one dispatch per vector operation, Relaxed SIMD's determinism trap; interpreted embedded
+    languages such as micropython-ulab and Erlang expose bulk C operations instead). One bulk family:
+    - One opcode with an immediate selecting a kernel from a table in spec/isa (element type, operand
+      roles, price per chunk, chunk size, aliasing). Structures per element type (Signal.F32,
+      Signal.Q15, Signal.I16, Signal.I32; names to settle).
+    - Destination-passing and allocation-free; lengths checked (Bounds); the exact same range as
+      source and destination is allowed, partial overlap refused.
+    - Fuel charged per chunk, the same on every port (the scalar kernel is the floor).
+    - Identical results on every port. Integer and fixed point by formula with wide accumulators
+      (fixed_point_exact_formulas). Float elementwise: one IEEE operation per lane, no fusion, no
+      flush to zero, a canonical NaN (mve_float_fpscr_semantics). Float reductions: a fixed order in
+      the spec (eight partial sums by index mod 8, then a fixed tree).
+    - A scalar reference kernel in portable C for every kernel id; a port overrides per kernel id
+      through a const table (an MVE kernel on the M55); a differential test runs each override
+      against the reference.
+    - CRC moves into the family (crc_structure_shape).
+    - First kernels: Q15, i16 and u16 to and from f32; elementwise add, sub, mul, scale, offset and
+      clamp; reductions sum, dot, energy, min and max with index; block FIR; biquad.
+    Rejected for now: vector types in the language; reconsider only with a native back end.
+    Estimated size and the full table are in the research. Needs a design (a section or file naming
+    the opcode, the kernel table and the fuel rule) before any code, and the owner's answer below.
+    Related: cmsis_dsp_fit, native_kernel_interface_timing, float_fused_multiply_add (excluded from
+    float kernels), word_bit_counting.
+    """).
+}

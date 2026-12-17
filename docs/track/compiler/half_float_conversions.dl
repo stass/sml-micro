@@ -1,0 +1,8 @@
+item(id: :half_float_conversions, title: "Conversions between F32 and IEEE half-precision bits for storage interchange", severity: :low) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    `F32.fromF16Bits` and `F32.toF16Bits` convert between an `f32` and the 16 bits of an IEEE
+    binary16 value, for sensor and file formats that store halves. No f16 arithmetic: values are
+    computed in `f32`. Rounding mode and NaN handling to be stated with vectors.
+    """).
+}

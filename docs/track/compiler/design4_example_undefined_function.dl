@@ -1,0 +1,8 @@
+item(id: :design4_example_undefined_function, title: "Design 4's effect-annotation example calls U16.fromAverage4, which no Basis defines", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 4:148 shows `U16.fromAverage4 (sample, previous, previous, previous)` as the body of a
+    `@noalloc @nosuspend` function. No Basis structure defines `fromAverage4`, so a reader cannot
+    write the example. Change the example to one built from operations the Basis has, and keep it in step with basis/integer.sml.
+    """).
+}

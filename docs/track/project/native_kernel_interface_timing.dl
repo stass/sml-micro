@@ -1,0 +1,11 @@
+item(id: :native_kernel_interface_timing, title: "The native kernel interface is fixed before the 0.1 freeze in design 15 but frozen with the first numerical kernel in the plan", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 15:28 fixes the native kernel interface before the 0.1 freeze; the plan's later item 10
+    (DSP, vector floating-point and MVE kernels) freezes it with the first numerical kernel. Both
+    cannot hold. Reconcile: either the interface frozen for 0.1 covers the CRC and bulk-copy kernels
+    only and the numerical kernels extend it (then say what extension may change), or the bulk family
+    (bulk_numeric_kernels) is designed first and the freeze waits for it. Decide with the design that
+    bulk_numeric_kernels produces.
+    """).
+}

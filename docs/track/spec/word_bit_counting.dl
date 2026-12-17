@@ -7,12 +7,19 @@ item(id: :word_bit_counting, title: "Bit counting on words: popCount, count lead
     What we do: nothing; popcount, clz and ctz appear nowhere in docs/design or spec/isa.
     What others do: SML/NJ `Word.popCount` (base/system/Basis/Implementation/word.sig:70); Base
     popcount, clz, ctz, ceil_pow2, floor_log2, is_pow2 (src/int_intf.ml:208, 304-331).
-    Recommendation: a design decision, settled by consulting (Opus-max and Astra) and recorded in
-    design 4 and design 9: instructions in spec/isa (one fuel step each, an instruction family
-    with the spec facts, verifier rules, fixtures and decoder check the project requires), or
-    Basis code over existing instructions (a loop, a table, or a binary-search sequence).
-    Unsigned structures first (U8 to U64 and Word). Counting the fuel of the Basis form against
-    one instruction settles it.
+    Decided (owner, 17 December 2026, rule: where several mainstream implementations agree, we do
+    what they do): CLZ, CTZ and POPCNT are integer instructions on one 32-bit word. Basis offers
+    `popCount`, `leadingZeros` and `trailingZeros : u32 -> int` on the unsigned structures; the
+    result at 0 is the width, so each is total. Other widths are Basis code over them. Precedents:
+    SML/NJ, C23 stdbit 7.18.3, 7.18.5 and 7.18.12, Rust, Zig, Base
+    (records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7). Basis code without
+    the instructions costs about 15 to 25 steps (SWAR) or up to about 130 and 260 (loop).
+    Needs a third integer opcode range: only DE-DF are free, so use for example E0-EF. Relate to
+    two_address_mov_share and constant_operand_steps, which also draw on opcode space.
+    Lands with: spec/isa facts and vectors at 0, 1, all ones and the high bit at every width; the
+    evaluator; asm and disasm; a byte fixture; the independent decoder check; the verifier rules.
+    Open: whether clang's stdbit.h is available at the floor version is unverified; settle it with
+    a build probe (relate to freestanding_headers_check), else write the three in plain C.
     Record: records:reviews/2026-12-17-opus-audit-basis.md@153ee9d, finding 7.
     """).
 }

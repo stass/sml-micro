@@ -18,5 +18,10 @@ item(id: :integer_named_operations, title: "The named integer operations design 
     the names here, with boundary vectors (the maximum plus one, the minimum times -1, the
     minimum divided by -1, a zero divisor) and a test that each form returns NONE where the
     faulting form faults, which fails when the form is written over the faulting operation.
+
+    Added (records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7): signed
+    saturating add and subtraction at every signed width (precedents: Rust `saturating_*`, Zig `+|`,
+    Wasm SIMD, MVE VQADD), with boundary vectors; `Fixed.Q15` addition shares the `i16` saturating
+    add instead of defining its own.
     """).
 }

@@ -1,0 +1,12 @@
+item(id: :integer_bit_utilities, title: "Small bit utilities on the unsigned structures: bitWidth, isPowerOfTwo, rotates, byte and bit reversal", severity: :low) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    Basis code over existing instructions, on the unsigned structures: `bitWidth`, `isPowerOfTwo`,
+    `rotateLeft` and `rotateRight` (the count taken modulo the width), `reverseBytes` (U16, U32, U64)
+    and `reverseBits`. Precedents: Rust, Zig, Base, C23 stdbit, Arm REV and RBIT (the research's
+    table). Instructions wait for a measured share of compiled code (design 9:377, derived
+    operations take no opcode). Left out on purpose: floorLog2 and ceilPow2 (precedents disagree at
+    0), clrsb, abs_diff, midpoint.
+    Related: word_bit_counting (the counting instructions these build on).
+    """).
+}

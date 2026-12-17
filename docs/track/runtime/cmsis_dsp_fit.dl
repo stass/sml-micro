@@ -1,0 +1,12 @@
+item(id: :cmsis_dsp_fit, title: "CMSIS-DSP fits the runtime badly: it requires -ffast-math, avoids -ffreestanding and checks no inputs", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7, about CMSIS-DSP at 6c27d38b. Its README requires -ffast-math (breaks the
+    identical-result rule), lists -ffreestanding among the options to avoid (the runtime is
+    freestanding), and checks no input lengths or aliasing (the runtime treats every argument as
+    untrusted). Design 15's native kernels section assumes CMSIS-DSP for FIR and Q15 conversion
+    [H9]. Decide between our own kernels written with ACLE intrinsics and imported CMSIS-DSP source
+    behind checked adapters (the project's imported-code rules: ORIGIN.md, kept or rewritten mode).
+    Record the decision and its cost in design 15's Findings. Related: bulk_numeric_kernels.
+    """).
+}

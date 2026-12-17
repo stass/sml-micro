@@ -1,0 +1,11 @@
+item(id: :fixed_point_exact_formulas, title: "State each Q15 and Q31 multiply as an exact integer formula with vectors", severity: :low) {
+  body(text: """
+    From records:reviews/2026-12-17-opus-research-embedded-operations.md@a2660f7.
+    State each `Fixed.Q15` and `Fixed.Q31` multiply as an integer formula, so every back end and
+    every vector kernel gives the same bits: truncating `sat((a*b) >> 15)`; rounding
+    `sat((a*b + 2^14) >> 15)`, which equals Wasm `q15mulr_sat_s` and MVE VQRDMULH. The vectors
+    include -1 x -1 (the one product that saturates) and the boundary roundings.
+    Related: integer_named_operations (the saturating add that Q15 addition shares),
+    fixed_operators_source.
+    """).
+}
