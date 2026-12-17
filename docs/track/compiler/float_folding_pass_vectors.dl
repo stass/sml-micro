@@ -1,0 +1,14 @@
+item(id: :float_folding_pass_vectors, title: "The first pass that folds or rewrites a float runs the float vectors", severity: :medium) {
+  needs(on: :core_shrink_pass).
+  body(text: """
+    Design 8 step 3 forbids any float rewrite that changes a pattern (no reassociation, no fused
+    multiply-add, no `x + 0.0` to `x`, no `x * 1.0` to `x`) and folds a constant float
+    expression with the evaluator's operations; design 9's float vectors name constant folding
+    as one of the legs that run them. No optimization pass exists, so M4.13 has no folding leg:
+    the build-time evaluation of top-level values (design 8, "Top-level values") is the only
+    place a float is computed before the image, and M4.13c runs the vectors there. The pass
+    that first folds or rewrites a float lands with the vectors run through it, a seeded
+    failure for each forbidden rewrite (`x + 0.0` at -0, `x * 1.0` at a NaN with a payload),
+    and its folding through Float_arithmetic alone (tracker ocaml_float_chokepoint_check).
+    """).
+}
