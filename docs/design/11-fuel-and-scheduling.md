@@ -24,7 +24,7 @@ Resumability and collection are instruction metadata in the opcode table. The st
 | Name | Where | What can happen there |
 |---|---|---|
 | Step boundary | Between any two instructions, and between the steps of a resumable instruction | The process can be paused because fuel ran out. A paused process is in a consistent state and the engine can end it without running it again. |
-| Collection point | A `RESERVE` instruction | The collector can run. A root map exists (section 6). |
+| Collection point | A `RESERVE` instruction, or an allocation whose size is computed at run time (section 6) | The collector can run. A root map exists (section 6). |
 | Stop poll | Before every hand-out of fuel, so at most `POLL` fuel apart | The engine reads the stop flag and nothing else. If it is set, `smlm_run` returns. |
 | Observation | When `smlm_run` or a host endpoint's `post` is entered, and when a turn ends after a unit has committed since the last observation | The engine reads the clock once and how far each queue has been published. It acts on nothing: what the reading makes due or ready is the work of a unit. |
 

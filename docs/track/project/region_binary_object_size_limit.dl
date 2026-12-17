@@ -1,6 +1,7 @@
 item(id: :region_binary_object_size_limit, title: "The largest region object as named bounds", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
   tag(name: :design).
+  closed(as: :done, note: "Design section 6, Object layout, states the limits by location (262,136 bytes and 2,097,088 bits in a region or the image) and ObjectTooLarge before any collection and before RegionLimit; section 4's row names every location. The named bounds in spec/layout are layout_spec_lags_g4's.").
   body(text: """
     From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): the figures (262,136 bytes; 2,097,088 bits) as named bounds; the allocator
     refuses ObjectTooLarge ahead of RegionLimit for any image; section 4's ObjectTooLarge row still

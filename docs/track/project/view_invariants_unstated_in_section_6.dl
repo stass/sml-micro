@@ -1,6 +1,7 @@
 item(id: :view_invariants_unstated_in_section_6, title: "Section 6 does not state two view invariants that section 7 relies on", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
   tag(name: :design).
+  closed(as: :done, note: "Design section 6: the owner lookup is an access of the one resolver and gives a byte or bit string's extent, nothing for a value still being built; a build's destination lies beyond the frontier until its write completes, so the builder sentence is gone. The cases stay with M7.3.").
   body(text: """
     A view lies inside its owner, and a bytes value lies on its owner's byte boundaries. G9 relies
     on both (the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md)); G4 states them where section 6 defines views.

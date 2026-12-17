@@ -1,0 +1,14 @@
+item(id: :image_spec_root_map_tables, title: "spec/image lacks the root-map tables and their five rules", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :spec).
+  body(text: """
+    Design section 6 (Collection points and root maps, The tables): two tables, reservation and
+    suspended call, each with its maps in ascending order of key, a map a list of slot numbers, no
+    empty map; five rules in this order, each with a refused sample: map_keys_not_ascending,
+    map_key_not_collection_point, map_key_not_after_call, map_slot_outside_frame,
+    map_slot_not_below_record; tried after every function and before the process classes, the
+    reservation table first. Also the shape table's check that a closure shape names a function
+    of the image. This is the "key and bound of each kind of map" that image_spec_lags_g3 leaves.
+    Before M5.5.
+    """).
+}

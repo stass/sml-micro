@@ -10,5 +10,9 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     its spec, with cases, in the milestone that first charges it (M2 for engine work and the
     planning figures; the instruction family's milestone for its costs). spec/budget fixes the cap
     per 10 ms (fuel_per_10ms) where section 11 speaks of a configured period: settle in that pass.
+    From G4 (design section 6, Collection): creation in steps of 12 words and evacuation in steps of
+    16, headers counted, at most 8 roots per step that need no copying; a 257-word object takes 22
+    and 17 steps, the last evacuation step also publishing, forwarding and recording. spec/sched
+    states these with their costs in M5.6 and M5.7.
     """).
 }

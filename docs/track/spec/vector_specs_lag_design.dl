@@ -16,5 +16,8 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     rule that its shape operand names an immutable shape with an element description, and
     forbidden samples; the store rows' refusal of an immutable shape.
     Aligned once, at the end of G4, before M5.1 implements the object family.
+    G4 (design section 6): a vector shape names the array shape it freezes, so the admission rule
+    is that the freeze's operand names a vector shape, and the freeze resolves its object for an
+    access that accepts only that array shape, faulting with Bounds otherwise.
     """).
 }

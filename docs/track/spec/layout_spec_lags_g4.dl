@@ -1,0 +1,19 @@
+item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits that G4 decided", severity: :medium) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :spec).
+  body(text: """
+    Design section 6 (Object layout, Closures and recursive groups, Records of a scope) decides,
+    and spec/layout does not yet state: shapes of two kinds, a reference bitmap or an element
+    description (a packed width of one or two bytes, or a run of slots with their kinds), with the
+    count word of a packed object and of an array whose elements occupy no slot; a closure shape
+    that names its function and the bitmap of its captures; the four built-in shapes (byte string,
+    bit string, loan descriptor of a header and three words, writer record) outside every image's
+    table; the limits by location as named bounds (256 payload words for any bitmap shape and for
+    every heap object; 65,535 payload words for an element-described region or image object, so
+    262,136 bytes and 2,097,088 bits); at most 2^15 shapes per image, built-ins included. The vector
+    shape that names its array shape is vector_specs_lag_design's. M5.3's compiler dump must
+    equal these facts. Aligned once, at the end of G4, before M5.1. Once the spec states the
+    header packing, the bitmap bit numbering and the structural count word, section 6 names the
+    spec instead of restating them (Astra review of G4, finding L2).
+    """).
+}

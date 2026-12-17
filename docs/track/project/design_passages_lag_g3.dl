@@ -7,5 +7,8 @@ item(id: :design_passages_lag_g3, title: "Four design passages outside G3's sect
     when that callback returns); the section 19 resource trace (close as its own step, a sent
     report stays sent, the descriptor counted in scratch); the G4 row of section 20 (cleanup
     records as the collector sees them).
+    G4's revision of section 6 settles two of them: the merging sentence of Slots points at the
+    full condition, and the G4 row of section 20 names the records of a scope. Sections 13 and 19
+    remain.
     """).
 }

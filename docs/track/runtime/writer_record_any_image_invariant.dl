@@ -18,5 +18,13 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     Fourth G9 revision: the close reads one word (0 or 1, else Bounds); an append's position and
     reservation are in the record; new negative cases: two writers open in one process, a
     disposition of 2, a process ended after the close.
+    G4's part (design section 6, Records of a scope and One resolver): the writer record is an
+    object of a built-in shape that only its scope's opening instruction writes, immutable to every
+    store, unreadable by loads, pointer-free, placed in the scope's region. A writer value is not a
+    reference: it is the scope's opening number, from a 64-bit count per process that the scope's
+    mark keeps, so a value from a closed scope resolves to nothing even when a later record lies at
+    the same offset; anything else faults with Bounds. A build's write phase is one straight run of
+    the builder family that admission keeps together, its position in the construction record.
+    The record's fields, the mark field (G7b) and the negative cases stay with M7.5 and G7b.
     """).
 }

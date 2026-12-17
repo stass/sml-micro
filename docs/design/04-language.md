@@ -76,10 +76,10 @@ Everything else is a **fault**. A fault cannot be caught by SMLMicro code. It st
 |---|---|
 | `Overflow` | Checked arithmetic, signed or a named checked variant of an unsigned operation, or a faulting conversion leaves its range. Includes the signed minimum divided by −1, a shift count outside the width, and a conversion of a float to an integer type when the float is a NaN or an infinity or its rounded value lies outside the type. |
 | `DivideByZero` | Zero divisor of an integer division |
-| `Bounds` | Index or slice outside an array, vector, buffer or view, or a negative length for a new array or vector. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). |
+| `Bounds` | Index or slice outside an array, vector, buffer or view, or a negative length for a new array or vector. In a bit builder: a size that is negative or above its `max`, a value whose length differs from its size, a little-endian integer or a `bytes` field that does not start on a byte boundary, a value for a destination of whole bytes that does not end on one (section 7). Only in an image that no compiler produced: a reference word that names no object the access may reach (section 6). |
 | `RegionLimit` | A region allocation exceeds the region ceiling or the process scratch, or more regions are open than the process has region marks |
 | `HeapLimit` | Live data plus the request exceeds the heap space after a collection |
-| `ObjectTooLarge` | A heap object would exceed the object size cap (section 6) |
+| `ObjectTooLarge` | An object would exceed the size limit of its location, heap, region or image (section 6) |
 | `StackLimit` | A call needs more frame stack than the process reservation |
 | `LoanExpired` | A loaned buffer was held past its host deadline |
 | `Quota` | A fixed table (timers, pending requests) is exhausted by an operation with no error result |

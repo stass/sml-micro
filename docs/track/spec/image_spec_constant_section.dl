@@ -9,5 +9,11 @@ item(id: :image_spec_constant_section, title: "spec/image states only the kind o
     section_kind 4. G4 settles the layout and the rules, and spec/image gains them, with a
     forbidden sample per rule and a case with an object shared by several references, before M5.1
     emits constant objects.
+    G4 (design sections 6 and 10): the section is a run of objects from start to end; shapes are
+    immutable shapes of the table or the built-in byte or bit string shape; a closure shape names a
+    function of the image; references are null (accepted in any field, pending the owner's answer
+    on g4_memory_abi_allocation) or name an object start in the section; objects within the limits
+    by location (65,535 payload words for an element description, 256 for a bitmap). The loader
+    derives the section's start map in one walk; spec/budget counts it (budget_spec_lags_g4).
     """).
 }

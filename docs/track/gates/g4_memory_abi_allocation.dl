@@ -4,6 +4,9 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
   tag(name: :gate).
   idea(name: :shared_environment, claim: "Mutually recursive closures share one environment object with known code entries, so no closure needs a reference to one that is not built yet; the even and odd example of the third review, compiled and collected at every reservation, settles it",
        verdict: :untested, evidence: "").
+  idea(name: :lifted_recursive_groups, claim: "With section 5's lifting, the members of a recursive group call one another directly and a closure of a member captures only the group's variables, so no group object and no closure-to-closure reference is needed; the even and odd example of the third review compiled by M5.4 builds exactly two closures of two words and agrees with the evaluator when collected at every reservation",
+       verdict: :untested, evidence: "").
+  asks(question: "Section 10 has the constant section's admission refuse null in a reference field that is not nullable. Nothing relies on it (every access through null faults with Bounds, the collector skips null), and checking it needs a second bitmap per shape saying which reference words are nullable. (a) Accept null in any reference field of a constant (recommended; design 6 and 10 are written this way). (b) Keep the refusal and add the nullability bitmap to every shape that has reference words. Which?").
   body(text: """
     Gate G4, before M5.1. Settles the construction state, the reservation balance as the verifier
     checks it, limits for heap, scratch and image objects, recursive closure groups, cleanup records
@@ -44,5 +47,30 @@ item(id: :g4_memory_abi_allocation, title: "G4: memory ABI for allocation and co
     which differs from the array's only in being immutable; the freeze instruction, one step that
     changes an array's shape to it in place, and what it checks; vector constants in the constant
     section; spec/layout and spec/isa follow (vector_specs_lag_design).
+    First revision (design 6 in the subsystem shape, with edits to sections 4, 5, 7, 9, 10, 12 and
+    20) settles: every object, the collector's copies and a build's destination included, exists
+    from the step in which the frontier of its space passes it, progress in a construction record
+    of saved state; one resolver with a start map per space for every reference word, Bounds for
+    anything else, the collector included; the balance in one forward pass, least at joins, zero at
+    a loop head, one rule allocation_exceeds_reservation (refuses the B3 loop and a short RESERVE
+    before a receive); allocations of computed size as collection points; limits by location; a
+    closure shape names its function, no layout comparison; recursive groups need no object under
+    lifting; the records of a scope as built-in pointer-free shapes, a loan descriptor of 16 bytes;
+    the root-map tables and their five rules; chunk counts 22 and 17 for a 257-word object, the
+    last evacuation chunk publishing, forwarding and recording in one step; the constant section
+    and its start map derived at load.
+    Internal Astra review of the first revision (five High, five Medium, two Low; its text belongs
+    in the records repo's reviews/), fixed in the same revision: structural header and count words that only creation writes, and instructions that
+    address fields and elements, never payload words (H1, H2); a writer value as its scope's
+    opening number, 64 bits, not a record reference (H3); a build's write phase one straight run
+    that admission keeps together, position in the construction record (H4); validated figures
+    kept in the construction record across a collection (H5); a region receive takes nothing from
+    the heap balance (M1); the collector's intermediate state by phase (M2); image offset zero is
+    an object (M3); an empty closure with at occupies its header (M4); cost figures scoped (M5);
+    the balance called a lower bound (L1); binary search dropped (L2, rest in layout_spec_lags_g4).
+    Remains: an external review; the owner's
+    answer to the question above and acceptance; spec alignment (layout_spec_lags_g4,
+    vector_specs_lag_design, isa_spec_lags_g4, image_spec_constant_section,
+    image_spec_root_map_tables, budget_spec_lags_g4, the step sizes in cost_profile_in_specs).
     """).
 }

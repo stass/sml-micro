@@ -1,0 +1,14 @@
+item(id: :resolver_start_check_cost, title: "The start-map test on every load and store may cost too much", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :hypothesis).
+  idea(name: :start_check_affordable,
+       claim: "The start-map test of section 6's resolver adds less than 10 percent to the field load and store benchmarks of bench/ against a range test alone, on the host and on the E8; a build with the test removed, run on the same workload, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6, One resolver: every access that follows a reference reads one start-map bit
+    and the header, and the maps take 1/32 of each space. A load through an interior offset reads
+    only the process's own words, so the test protects stores and the collector more than loads.
+    If the measurement shows the test matters, the remedy named in section 6 is the typed verifier
+    of section 18, not a second resolution rule.
+    """).
+}
