@@ -1,0 +1,27 @@
+item(id: :basis_primitive_binding, title: "How Basis source names a native primitive, and what the Basis faults with where SML raises Empty or Option", severity: :high) {
+  tag(name: :design).
+  asks(question: "Which mechanism binds a native primitive to a Basis name, (a), (b) or (c) of the body; and which fault do `hd`, `tl`, `last` and `valOf` take where SML raises `Empty` or `Option`?").
+  body(text: """
+    Found by M3.7. Design 4 and 8 speak of native Basis primitives (`General.assign`; section 8's
+    evaluator entry and build-time allow-list; section 5's marks) but no design says how Basis
+    source names one. Without it the Basis cannot write: integer conversions (`toInt`,
+    `fromInt`, `toLarge`, `truncate`, `toU16` and siblings), `quot` and `rem` (section 9
+    operations; Basis code over `div` and `mod` would work but costs several steps where one
+    instruction does), `andb`, `orb`, `xorb`, `notb` and the named shifts, `Char.ord`, `chr` and
+    the `u8` conversions (so all of `Char`), `String.append` (`^`), `General.assign` (`:=`), and
+    any fault Basis code must raise: `Bounds` for `List.nth`, `take` and `drop` (SML's
+    `Subscript`, as `Vector` maps it). Design 4's fault table has none for SML's `Empty` (`hd`,
+    `tl`, `last`) or `Option` (`valOf`): offer them with `Bounds`, add faults, or leave them out
+    with a diagnostic naming a match. M3.7 left all of these out of the Basis (the reading that
+    refuses more); `^` and `:=` are refused with a diagnostic naming their Basis function.
+
+    Options for the mechanism: (a) `Initial` declares a structure of primitives, each with its
+    scheme, its evaluator entry and its build-time allow flag in one OCaml table, visible in the
+    environment the Basis is elaborated in and not in the program's; the Basis binds each to its
+    public name (`val toInt = Primitive.u8ToInt`) and the typed tree carries a primitive node;
+    one source of each type, no new syntax. (b) A declaration form only Basis source may write
+    (`val toInt : u8 -> int = primitive "u8_to_int"`): a second dialect, which design 4 rejected
+    for operators. (c) Each primitive an operation the compiler types, like `+`: overloads the
+    compiler types per name. Recommendation (a).
+    """).
+}

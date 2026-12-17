@@ -1,0 +1,10 @@
+item(id: :span_source_file, title: "A span names no source file", severity: :low) {
+  body(text: """
+    Found by M3.7 (`basis_source_feeding` point 2). `Span.t` holds lines and columns only, so a
+    diagnostic in a program of several files, or a type error inside the Basis's own source,
+    cannot say which file. Today a program is one text and a Basis type error is a compiler
+    defect every test meets; `Basis.declarations` names a Basis file that does not parse. Fix
+    when a build reads several source files: the parser takes the file's name and every span
+    carries it (`Span.of_lexing` already sees `pos_fname`); `Span.describe` names it.
+    """).
+}

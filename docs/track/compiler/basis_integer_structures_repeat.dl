@@ -1,0 +1,11 @@
+item(id: :basis_integer_structures_repeat, title: "The nine integer structures of the Basis repeat one text per type", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by M3.7. `basis/integer.sml` writes `compare`, `min` and `max` (and `sign` and
+    `sameSign` for the signed types) once per integer type, nine near-identical structures,
+    because 0.1 has no functors and an overloaded operation inside a function settles on one
+    type. Each grows with the conversions and bit operations of `basis_primitive_binding`.
+    Options once that lands: functors (after 0.1), or keep the copies with a test that every
+    structure offers the same names. Settle when the structures gain their primitives.
+    """).
+}
