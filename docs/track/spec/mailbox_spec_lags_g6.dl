@@ -14,5 +14,22 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     The owner removed origin and missed (G6 question 1): the rewrite drops the mailbox's state of
     the last message received and its rules (origin_fault), since the receiveFrom forms return the
     origin with the message.
+    Section 12 (17 December 2026) adds a monitor's end kind and one-shot reply targets; the
+    rewrite carries the cases and broken variants its Verification paragraph lists
+    (monitor_end_reason, late_reply_after_timeout).
+    From records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5, also in that
+    paragraph: the reply serial with a width of a few values, an address kept through its
+    exhaustion and then a delivery attempt (refused Closed; broken variant: a wrapping serial or
+    the slot generation); a receive with a deadline that names its target and closes it in the
+    timeout step, the replier's send placed at every boundary on both sides (broken variant: two
+    steps); one firing rule, a second target in the same slot answered while the first's marker
+    waits, message area full (one delivery, at most one marker, exact discard count if the client
+    ends: a pending reply once, a dead marker and a waiting target zero; broken variant: always
+    append); missed as the firing count less one with saturation, distinct from the internal count,
+    carried in the Timer and Device origins (records:reviews/2026-12-17-opus-max-consult-receivefrom-shape.md):
+    firing_miscounted is judged on what the program sees, the missed of the delivery, and a broken
+    variant delivers a repeating kind's firing without its count;
+    the refusal order (TooLarge before Closed; one Closed for every unavailable target, process and
+    app restart included).
     """).
 }

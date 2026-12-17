@@ -1,16 +1,28 @@
 item(id: :monitor_end_reason, title: "A monitor message does not say how the process ended", severity: :medium) {
+  needs(on: :mailbox_spec_lags_g6).
   tag(name: :spec).
-  tag(name: :design).
   body(text: """
+    Design decided (section 12, "How a watched process ended"; owner, 17 December 2026): a
+    monitor's delivery carries an end kind, one word: `Returned`, `AlreadyEnded` (the monitor was
+    made after the detachment, as BEAM's `noproc`), or one constructor per row of section 4's
+    fault table. The detachment keeps it in the process slot; the cleanup writes it into each
+    monitor it fires, beside the count; the message stays the one encoded at registration. It
+    travels in the origin as `Monitor {token, ended}`; the receiveFrom forms return
+    {message, origin}, three words beside the message (receive_from_slot_limit; records:reviews/2026-12-17-opus-max-consult-receivefrom-shape.md). No kind for a halt: monitors stay inside one app and a halt
+    ends the watcher too, so none could be delivered. Plain forms return the message only.
+    Remains (lagging spec): spec/mailbox gains the end kind a firing carries and the cases listed
+    in section 12 Verification (returned, faulted, AlreadyEnded, monitored after the detachment and
+    before the cleanup with the pending AlreadyEnded left unchanged by that cleanup, watched slot
+    restarted before delivery) with the broken variants that read the kind at delivery and that
+    fire a pending monitor again at the cleanup (the middle case from
+    records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5); an immediate
+    AlreadyEnded is charged to the registering step, a watched end's firings to the ending
+    process's cleanup; spec/isa numbers the end
+    kinds beside its `fault` relation; then the impl at M8.
     Problem: a supervisor that gets a monitor message cannot tell a normal return from a fault,
-    which fault, an app halt, or a process that had already ended when the monitor was set.
-    What we do: the registration message is encoded once and carries origin and missed
-    (design 12:47); no end reason.
+    which fault, or a process that had already ended when the monitor was set.
     What others do: BEAM `{'DOWN', Ref, process, From, Reason}` (erl_proc_sig_queue.c:1648-1649),
     and `noproc` for a process already gone.
-    Recommendation: deliver an end kind (returned, fault kind, halted, already ended) beside
-    origin and missed in the receiveFrom forms, one word; spec/mailbox and design 12 change
-    first (spec first, with a case showing the difference).
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 7.
     """).
 }

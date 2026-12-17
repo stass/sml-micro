@@ -1,22 +1,45 @@
-item(id: :late_reply_after_timeout, title: "A reply that arrives after its request timed out lands in the mailbox", severity: :low) {
-  tag(name: :question).
+item(id: :late_reply_after_timeout, title: "A reply that arrives after its request timed out lands in the mailbox", severity: :high) {
+  needs(on: :mailbox_spec_lags_g6).
+  tag(name: :spec).
   body(text: """
-    Owner answer, 17 December 2026: do what Erlang does (option b). A one-shot reply
-    registration in the style of BEAM's alias (OTP 24 gen:call): the client creates a reply
-    target, sends its token with the request, and cancels it on timeout; a send to a canceled
-    target returns Closed and writes nothing, so a late reply never reaches the ring. Needs a
-    design 12 revision (and spec/mailbox) before code.
-
-    Problem: request identifiers are by convention (design 12:18); when receiveBy gives up, the
-    late reply still arrives, uses ring capacity, may make a later send fail with Full, and the
-    program must recognize and drop it.
-    What we do: nothing beyond the convention.
-    What others do: OTP 24+ gen:call monitors with `{alias, demonitor}` so late replies are
-    dropped (lib/stdlib/src/gen.erl:250-263). Lightly challenges "request identifiers by
-    convention".
-    Options: (a) document the Basis pattern; costs nothing. (b) a one-shot reply registration
-    the receiver cancels; a send after cancel returns Closed and writes nothing; new mechanism,
-    needs a design and a spec. Recommended: (a) for 0.1, revisit when links arrive.
+    Owner answer, 17 December 2026: do what Erlang does (option b), a one-shot reply target in the
+    style of BEAM's alias (OTP 24 gen:call).
+    Design decided (section 12, "Replies"): a reply target is a registration slot that a peer's
+    send fills once. `Reply.expect` takes a slot of the class's declared `registrations` (Quota
+    fault when none is free) and returns the token and a sendable `replyTo` (owner incarnation,
+    slot, reply serial; inside one app only, as a pid; no constructor or conversion). The serial
+    advances at every expect and is never reused in the incarnation; exhausting it is a Quota
+    fault before any reuse. `Reply.send` encodes into the slot and fires it by the rule of every
+    firing (reuse the slot's marker still in the ring, append only when none), so it never returns
+    Full. Refusal order: a sizing-walk fault; TooLarge above the app's limit whatever the target's
+    state; then one Closed, writing nothing, for every target not waiting (canceled, timed out,
+    answered, owner ended or of another app, reused slot, a registration of another kind).
+    `receiveBy`/`receiveFromBy` may name the target's token: the step that finds the ring empty at
+    or after the deadline closes the target and returns NONE, one transition, so a timeout is
+    never reported for a target whose reply was accepted. Delivery releases the slot; the receiveFrom forms give
+    origin `Reply` with the token, which authenticates use of the target, not who answered (the
+    address is a transferable single-use right confined to the app). A firing is charged to the
+    replier's send. Closest to `alias([reply])`, but used up by the first reply written and
+    refusing with Closed rather than dropping. Request identifiers by convention remain for
+    requests across routes, protocols that survive restarts (idempotency key) and multi-message
+    answers.
+    External review records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5
+    (C1 a wrapping generation let a kept address take a later answer; H1 timeout and cancel were
+    two steps; M1 authority; M2 Closed against TooLarge probed a target; L2 citation): answered in
+    section 12 as above. Severity raised: the item carries in-app security and timeout guarantees.
+    Remains (lagging spec): spec/mailbox gains the reply target as a source and the cases and
+    broken variants of section 12 Verification (delivered once; reply into a full ring; late reply
+    after cancel; second reply; stale address; a second target answered while the first's marker
+    waits, message area full; a serial of a few values exhausted with an address kept; the
+    replier's send at every boundary around the timeout step; the refusal order, process and app
+    restart included); gate G6 sets the serial's width and the call bound of Reply.send; then the
+    impl.
+    Problem: request identifiers are by convention; when receiveBy gives up, the late reply still
+    arrives, uses ring capacity, may make a later send fail with Full, and the program must
+    recognize and drop it.
+    What others do: OTP 24+ gen:call monitors with `{alias, demonitor}`, and on timeout deactivates
+    the alias and receives once more with no wait (lib/stdlib/src/gen.erl:250-278, OTP 27.2); the
+    `alias([reply])` example does the same (erts/preloaded/src/erlang.erl:2066-2072).
     Record: records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d, finding 8.
     """).
 }

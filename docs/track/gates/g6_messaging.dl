@@ -61,5 +61,27 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     receiveBy) meets section 11's rule for a gate that adds a due time: the worker whose unit it
     makes pending, its key in that worker's order, the account that pays; the restart decision's
     work is charged or counted in section 16's B.
+    Scope added by the owner's answers of 17 December 2026 (section 12): a monitor's end kind (one
+    word in the origin's Monitor constructor, kept by the detachment, written at the firing).
+    Scope added: one-shot reply targets as registrations a peer's send fills.
+    From the review of that revision (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5),
+    written into section 12, G6 settles: (C1) the reply serial, unique for the owner's incarnation
+    and a Quota fault at exhaustion before any reuse: its width (64 bits recommended) and how the
+    address holds it, weighed against widening every token instead, which widens every origin
+    (Monitor to a tag and three words, one more receiveFrom slot lost) and every registration slot;
+    the admission ledger carries the chosen width. (H2) a reply fires by the rule of every firing:
+    reuse a present marker, append only when absent. (H3) a firing is charged to the step that
+    produces it (reply: the replier's send; immediate AlreadyEnded: the registering; watched end:
+    the ending process's cleanup; timers, notifications, completions: their service source), and
+    counting tests check the account. (M3) the complete call bound of Reply.send beside the receive
+    bounds: address words plus message slots within twelve; the widest message Reply.send takes
+    follows from the address representation (receive_from_slot_limit if below ten). Security: the
+    opaque construction rule for replyTo (no constructor or conversion; the verifier does not
+    establish provenance) with the sendable check; Reply.send accepts only a waiting reply target of
+    the sender's app, never another registration kind; the route exclusion at every depth.
+    From the consultation on the receiveFrom shape (records:reviews/2026-12-17-opus-max-consult-receivefrom-shape.md):
+    the result is {message, origin} with Timer {token, missed}, Device {token, missed} and Monitor
+    {token, ended}; the token width G6 sets must keep every origin, tag included, within three
+    slots, so a receiveFrom result stays flat and allocation-free (receive_from_slot_limit).
     """).
 }

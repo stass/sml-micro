@@ -1,11 +1,29 @@
 item(id: :receive_from_slot_limit, title: "receiveFrom results cap a message at nine slots while sendable types allow ten", severity: :medium) {
+  idea(name: :sendable_cap_nine, claim: "Shape B plus a sendable cap of nine slots makes every receive form accept every sendable type; settled by tracing where the sendable limit of ten comes from (spec/layout, the call and result bounds of design 8 and 9, the receive forms' added words, Reply.send's address)",
+       verdict: :untested, evidence: "").
   body(text: """
     With the owner's answer to G6 question 1 (design section 12), receiveFrom, receiveFromIn,
-    receiveFromBy and serveFrom return {message, origin, missed}; a result has twelve words, so a
-    message type used with them has at most nine slots, while a sendable type may have ten. A
-    ten-slot message can be received only by the plain forms, which no longer give the origin.
-    Settle before M8.7: lower the sendable limit to nine, box the result for wide messages, or
-    accept the gap with a diagnostic naming it. Not a new decision yet: written into section 12 as
-    a consequence of the answer.
+    receiveFromBy and serveFrom return the message with its origin. A result has twelve words, and
+    a sendable type may have ten slots.
+    Decided 17 December 2026 by consultation (Opus and Astra converged;
+    records:reviews/2026-12-17-opus-max-consult-receivefrom-shape.md), refining the 16 December
+    answer, which did not ask where the count sits: shape B. The result is {message, origin}; a
+    registration kind that can fire again while pending carries its count in its origin
+    constructor: Timer {token, missed}, Device {token, missed}, Monitor {token, ended}. missed is
+    the firing count less one, saturating, distinct from the internal count. The origin is a tag
+    and at most two words, so a result is the message plus three words and a message used with
+    these forms has at most nine slots (a spec/layout figure, derived there). G6's token width
+    must keep every origin within three slots (g6_messaging).
+    Remains: the gap between nine and ten. Options: lower the sendable limit to nine (idea
+    sendable_cap_nine), box the result for wide messages, or accept the gap with a diagnostic
+    naming the figure. Changing the sendable limit is the owner's.
+    For the owner, with the same decision (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5,
+    M3): Reply.send takes the reply address and the message within the twelve argument words of a
+    call. With a two-word pid, send fits a ten-slot message exactly; a reply address of three or
+    more words (owner incarnation, slot, reply serial) leaves nine slots or fewer. G6 derives the
+    widest message Reply.send takes from the address representation; if it is below ten, the
+    language narrows for Reply.send as it does for the receiveFrom forms. If C1 were answered by
+    widening every token to two words instead of a separate reply serial, Timer, Device and
+    Monitor would carry a tag and three words and the receiveFrom limit would drop to eight.
     """).
 }

@@ -64,5 +64,13 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     reference).
     Record: records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2;
     records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors-round2.md@a3d3af7.
+    Reply addresses (design section 12, "Replies" and "Security";
+    records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5): spec/image gains
+    the wire form and canonical form of replyTo (owner incarnation, registration slot, reply serial
+    at the width G6 sets) and its descriptor entry, with the two sides' descriptors agreeing on it;
+    the exclusion that keeps pid, service and replyTo off a route at every depth (tuples, records,
+    datatypes, vector elements), a spawn argument allowed to hold one. Cases: a route whose
+    message type holds a replyTo in a vector element does not bind; a replyTo round-trips inside
+    one app.
     """).
 }
