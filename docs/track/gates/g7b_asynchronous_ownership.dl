@@ -49,5 +49,14 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     From G6's third revision: six requirements and eight traces for releasing a request by identity
     while hardware may own its block; whether a result can be observed before delivery (G6
     recommends); the bound on shared transfer records; the cost of a scope mark.
+    From design section 21 (POSIX hosts): a port thread takes the interrupt handler's place, so the
+    model's handler covers it; the discard of an unobserved result decides whether a console write
+    can be submitted without a completion message; a read canceled while it waits has consumed
+    nothing, and the model should let the next read of the stream take those bytes; a file handle
+    whose process ended keeps its slot until no transfer on its descriptor is outstanding. An open
+    acquires a native resource, not only a block: it takes its handle slot at submission, and the
+    descriptor belongs to that slot from success, so an open that completes after its requester
+    ended is closed at retirement; a failed or abandoned close still closes the descriptor. The
+    model should carry a successful acquisition awaiting delivery as owned state.
     """).
 }

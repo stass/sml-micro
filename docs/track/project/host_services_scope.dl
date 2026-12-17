@@ -1,0 +1,17 @@
+item(id: :host_services_scope, title: "Calendar time and the file operations of 0.1 on POSIX hosts", severity: :medium) {
+  serves(criterion: "inputs for H1").
+  tag(name: :question).
+  asks(question: "Does 'time' in 0.1 include calendar time, as one synchronous import that reads the system's real-time clock, and are files in 0.1 limited to open, sequential read and write, append, create and close, with seeking, directory listing, rename, delete and attributes after 0.1 (both recommended)?").
+  body(text: """
+    The owner's choice for host I/O was "Console, args, time, files": files opened, read and
+    written by path through design 13's handles. Design section 21 reads "time" as the engine's
+    real monotonic clock and timers, which every target has, plus calendar time as one import
+    whose result is an intake recorded at its crossing; the engine never reads calendar time, so
+    a change of the system date moves no deadline. It reads "files" as sequential byte streams
+    with at most one request in flight per direction, which keeps outcomes independent of
+    completion order and lets standard input and files share one driver. Seeking (positioned
+    reads and writes), listing, renaming, deleting and attributes would each add an operation,
+    an error case and refusals to the host manifest. Both readings are marked as awaiting the
+    owner in section 21. Blocks the calendar-time import of M9a.2 and the scope of H1.1.
+    """).
+}

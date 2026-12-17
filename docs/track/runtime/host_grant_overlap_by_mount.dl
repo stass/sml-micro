@@ -1,0 +1,13 @@
+item(id: :host_grant_overlap_by_mount, title: "A file system mounted twice can show the host's own files inside a program's grant", severity: :low) {
+  tag(name: :residual).
+  body(text: """
+    Design section 21: the host program refuses a policy in which a program's grant reaches the
+    store's directory or the trace file, comparing directories by identity, not by path, so
+    another path to the same directory does not evade the check. A file system mounted a second
+    time beneath a granted directory (a bind or null mount, which needs the administrator) shows
+    the same files under another identity, and the check cannot see it. Left open on purpose:
+    the mount is the system's configuration, made with privileges the program and smlm do not
+    have. Closing it would need the operating system's sandbox (host_os_sandbox) or a store kept
+    outside every file system a user can grant.
+    """).
+}

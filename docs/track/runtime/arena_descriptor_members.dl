@@ -7,7 +7,7 @@ item(id: :arena_descriptor_members, title: "The design names smlm_arena_t but no
     complete element type for an array parameter (clang and gcc both reject an incomplete one),
     so runtime/include/smlmicro.h defines the least an arena needs: base, bytes and
     memory_class (a tag, because count lets a host supply fewer arenas than there are classes,
-    for example none of class dma on the simulator). The memory class enumeration starts at 1
+    for example none of class fast on a POSIX host). The memory class enumeration starts at 1
     so that a zeroed descriptor names no class. Gate G2, which settles arena placement and
     alignment, confirms these members or replaces them, and writes them into section 14.
     """).

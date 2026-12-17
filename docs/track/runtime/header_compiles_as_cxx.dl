@@ -1,0 +1,13 @@
+item(id: :header_compiles_as_cxx, title: "smlmicro.h must also compile as C++ for host embedding", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :c99_asserts_valid_cxx, claim: "The header's compile-time layout asserts, written in a form a C99 compiler checks, also compile and check as C++11 and later, and its declarations need only C linkage guards; header_alone compiled as C++11 by each release platform's own C++ compiler settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design sections 14 and 21: a C or C++ program on a POSIX host embeds the runtime through
+    include/smlmicro.h, so the header compiles as C99, C11 and C++11 or later, with C linkage.
+    runtime/test/header_alone.c compiles it as C99 and C11 only. Plan H1.3 adds the C++ build and
+    the C and C++ embedding examples; a construct valid in C but not in C++ (designated
+    initializers in a macro, a compound literal, an unnamed struct trick in an assert) would fail
+    there first.
+    """).
+}

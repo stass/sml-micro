@@ -1,0 +1,15 @@
+item(id: :host_release_packaging, title: "Prebuilt host binaries: macOS signing and the oldest supported systems", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Should the macOS release binaries be signed and notarized under an Apple developer identity of the owner's (needs an Apple developer account), or shipped unsigned with instructions for clearing the download quarantine?").
+  body(text: """
+    Plan M10.4 builds the archives of the five release platforms of design section 21. Open with
+    it: macOS refuses to run a downloaded binary that is not signed and notarized until the user
+    overrides it (unverified how this applies to command-line tools installed from an archive);
+    signing needs an account and terms that are the owner's. Also to settle by M10.4, without the
+    owner unless an option needs an account: the oldest release of each operating system the
+    binaries support; how the Linux binaries stay independent of the distribution's C library
+    version (built on an old baseline, or linked statically); checksums published with each
+    archive. The runtime and POSIX port libraries are static libraries; a shared library is not
+    offered in 0.1, since nothing promises compatibility before the release.
+    """).
+}

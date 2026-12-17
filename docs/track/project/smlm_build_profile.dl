@@ -1,0 +1,16 @@
+item(id: :smlm_build_profile, title: "Which build profile smlm ships in", severity: :medium) {
+  tag(name: :question).
+  asks(question: "Should the released smlm be (a) one binary built in the trace profile, which runs programs, records traces and replays them (recommended unless the measurement in this item shows a large cost), or (b) a production-profile smlm beside a trace-profile build used for recording, replay and schedules?").
+  idea(name: :trace_profile_cheap_on_hosts, claim: "The trace profile with no trace sink attached costs host programs under 5% against the production profile on the bench/ workloads on each release platform; a run of both builds on the benchmark set settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 17 separates builds into production, trace and debug profiles because
+    diagnostics change timing; recording and replaying a trace need the trace profile. The owner
+    decided that logical time is a mode of smlm, not a separate tool, and replay runs in logical
+    time, so (a) keeps one command for every job. Its cost is the dormant diagnostics (the
+    recorder ring, import timing) on every host run, against the host speed goal of design
+    section 16. (b) keeps programs at production speed at the price of a second binary. Either
+    way the release carries the runtime library in both profiles for embedding programs.
+    Design section 21 writes (a) and marks it as awaiting the owner. Decided by M10.4.
+    """).
+}

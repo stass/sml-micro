@@ -1,0 +1,18 @@
+item(id: :host_ci_platforms, title: "Where continuous integration runs each release host platform", severity: :high) {
+  serves(criterion: "inputs for M2").
+  tag(name: :question).
+  tag(name: :tooling).
+  asks(question: "Where should continuous integration run the five release platforms: hosted machines of a CI service for macOS (arm64, x86-64) and Linux (x86-64, arm64), and FreeBSD amd64 in a virtual machine on a hosted Linux machine for every landing, with the project's FreeBSD build host running the full gate per landing batch and building the FreeBSD release (recommended)? Or the FreeBSD build host as a CI runner, or another arrangement?").
+  body(text: """
+    The owner decided that the release platforms are macOS on arm64 and x86-64, Linux on x86-64
+    and arm64 and FreeBSD on amd64, with prebuilt smlm, smlmc and runtime library tested in CI
+    (design section 21). smlmc is native OCaml, so each platform's binary is built and tested on
+    that platform; the runtime and port need their tests on each. Unverified: which CI service
+    and which of its machine types exist for each platform, macOS on x86-64 in particular, and
+    whether a FreeBSD virtual machine on a hosted Linux machine runs the host suites in
+    reasonable time. A self-hosted runner on the shared FreeBSD build host would run code from
+    every landing on a machine shared with other projects, which is the owner's call. Choosing a
+    CI service and pushing to it are the owner's (no push without the owner). Blocks M2.10 and
+    the CI part of M2's gate.
+    """).
+}

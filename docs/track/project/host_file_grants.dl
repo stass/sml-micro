@@ -1,0 +1,28 @@
+item(id: :host_file_grants, title: "The file authority model of POSIX hosts", severity: :high) {
+  serves(criterion: "inputs for H1").
+  tag(name: :question).
+  asks(question: "Which files may a program on a POSIX host reach: (a) directory and file grants named in the app manifest and bound by host policy, read or read-write, a file grant being its directory plus one name, opened at admission, no symbolic link followed, and the writers of a granted directory trusted with what it holds (recommended); (b) single-file grants only; (c) directory grants that also follow links staying beneath them?").
+  body(text: """
+    Design section 21, "Files and grants", writes reading (a) and marks it as awaiting the owner.
+    (a) An app manifest declares a name, a kind (directory or file) and rights for each grant;
+    host policy, which is smlm's command line or the embedding program, binds each name to a
+    path; the port opens the grant's directory once at admission, so the grant denotes that
+    directory, not its path. A file grant is that directory limited to one name, so it can name
+    an output file that does not exist yet and each open gets its own handle. A program opens
+    files beneath a directory grant by a relative path that can only descend and follows no
+    link; an object other than a regular file is refused without being opened for use.
+    What (a) does not prevent: another process that can write beneath the grant can move a
+    directory out of it while the port follows a path, or place a file in it, and so change what
+    a path reaches, but only to objects it could have moved beneath the grant itself (external
+    review of section 21, finding 1; no release platform is known to offer more, unverified,
+    host_os_facts_unverified). Granting a directory therefore trusts its writers.
+    (b) Single-file grants only: no path from a program at all, so nothing to resolve and no
+    writer of a directory to trust beyond the one entry; a program that writes several output
+    files or reads a data directory needs one grant per file, named on the command line.
+    (c) Directory grants that follow links staying beneath them: friendlier to trees that use
+    links, but needs a resolver that tracks each link's target and a beneath-check that not every
+    release platform offers in one call (unverified, host_os_facts_unverified).
+    Blocks H1.1 only. The store's directory and the trace file are the host program's own and no
+    program grant reaches them, so the store (M9c.6) and the console (M9b.7) do not depend on it.
+    """).
+}

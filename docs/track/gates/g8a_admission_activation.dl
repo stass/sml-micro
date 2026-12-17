@@ -32,5 +32,10 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     planning formula's inputs and wording, B and E, widths of build identifier and digest in a trace.
     From G6's third revision: admission checks, class and route descriptors, what a host start
     returns; an app with a retired started slot or an exhausted generation cannot start.
+    From design section 21 (POSIX hosts): admission reserves the native resources each host grant
+    can hold (threads, descriptors, those of abandoned requests) and checks their total against
+    the host process's limits, with rollback; a policy whose grant reaches the store's directory or
+    the trace file, compared by directory identity, is refused; on a host the catalog is the host
+    program's (smlm: the image files its command line names), distinct from verification.
     """).
 }

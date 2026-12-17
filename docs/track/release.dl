@@ -5,6 +5,7 @@
 
 criterion(id: "gates before M1", milestone: "M1").
 criterion(id: "gates before M2", milestone: "M2").
+criterion(id: "inputs for M2", milestone: "M2").
 criterion(id: "inputs for B1", milestone: "B1").
 criterion(id: "gates before M4", milestone: "M4").
 criterion(id: "gates before M5", milestone: "M5").
@@ -13,6 +14,7 @@ criterion(id: "gates before M8", milestone: "M8").
 criterion(id: "gates before M9a", milestone: "M9a").
 criterion(id: "gates before M9b", milestone: "M9b").
 criterion(id: "gates before M9c", milestone: "M9c").
+criterion(id: "inputs for H1", milestone: "H1").
 criterion(id: "release targets hold", milestone: "M10").
 
 # The kinds of open work this project names.

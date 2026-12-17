@@ -3,11 +3,11 @@ item(id: :runtime_memory_primitives, title: "Which memory primitives the portabl
   tag(name: :question).
   body(text: """
     The erXos style prefers the BSD primitives from strings.h, and its kernel provides its own
-    with the same contracts. docs/c-style.md keeps that preference for hosted C (simulator host
-    layer, tools) and departs from it for the portable runtime: the compiler emits calls to the
+    with the same contracts. docs/c-style.md keeps that preference for hosted C (the POSIX
+    port, tools) and departs from it for the portable runtime: the compiler emits calls to the
     four mem functions even in freestanding code, so they must exist anyway, while runtime-owned
     bzero, bcopy and bcmp would be global symbols outside the smlm_ prefix and would collide
-    with the host C library in simulator and host-test builds. Recommendation: the four mem
+    with the host C library in POSIX host and host-test builds. Recommendation: the four mem
     functions only.
     """).
 }

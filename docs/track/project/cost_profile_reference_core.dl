@@ -26,10 +26,10 @@ item(id: :cost_profile_reference_core, title: "A cost profile's R and cost floor
     float results themselves are the same on every core by construction (design section 9), so
     this is a question of prices only. fp_step_fits_maxstep holds the E8's measurement.
     Replay with a POLL per core: a board polling every 28 fuel records a stop at fuel 28 that a
-    simulator polling every 32 never meets, and replay requests a stop at the exact poll the
+    POSIX host polling every 32 never meets, and replay requests a stop at the exact poll the
     trace records (design section 17, "stop" record and "Replaying"). So under one profile with
     per-core POLL, the trace's configuration must name the recording engine's POLL and the
-    replaying simulator must poll at it; decide with the profile question. External review of
+    replaying host must poll at it; decide with the profile question. External review of
     the floating-point design, security pass
     (records:reviews/2026-12-16-gpt-6.3-astra-floating-point.md@b2f9883).
     """).

@@ -1,0 +1,12 @@
+item(id: :host_io_handoff_cost, title: "The thread handoffs of the POSIX port may dominate small console writes", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :handoff_small_against_syscall, claim: "Handing a console or file request to a port thread and back costs under twice the system call alone for writes of 1 to 64 bytes on each release platform; a bench/ workload writing lines to a pipe through smlm and the same writes from C settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 21 runs every system call that can wait on a port thread, so a request costs one
+    handoff to the thread and one back through the doorbell, beside the system call itself. For a
+    program that prints many short lines this may be most of the cost. If the idea is refuted, the
+    least change is to measure where the time goes first (wakeup latency, doorbell, scheduling),
+    then batch completions, before any change to the threading model.
+    """).
+}

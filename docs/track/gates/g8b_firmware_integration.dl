@@ -25,5 +25,9 @@ item(id: :g8b_firmware_integration, title: "G8b: firmware integration", severity
     smlm_health; smlm_event_t's size against a trace record.
     From G6's third revision: after a failed decode the process neither runs nor is collected; the
     health rules (an argument record counts as an item).
+    From design section 21 (POSIX hosts): the health report states how each process's last
+    incarnation ended (returned, a named fault, or from outside), which smlm's exit status reads;
+    smlm's orderly end stops every app and runs the engine until the halts are carried out and
+    nothing is outstanding, which the drain status of the host lifecycle calls must show.
     """).
 }

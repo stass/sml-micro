@@ -10,6 +10,8 @@ No SMLMicro code runs in an interrupt handler, so every driver is split into thr
 | Driver adapter, native | On the engine thread, as service work | Replenishes DMA descriptors, frames a stream into pool blocks, applies backpressure, fires registrations, retires transfers |
 | Process, SMLMicro | In its turns | Parses, decides, replies |
 
+On a POSIX host the first tier is a thread of the port, which makes the system calls that can wait and completes transfers as a handler does; the console streams and files are drivers of this kind (section 21).
+
 Anything with a deadline shorter than the engine demonstrates on the board stays in the first two tiers: motor and PWM updates, bus turnaround, radio timing windows, fault reactions. The board report (section 16) gives three separate latencies so that this decision can be made with numbers: interrupt to handler entry, handler entry to the doorbell, and doorbell to the first instruction of the handling process.
 
 The build generates the adapter skeleton, the completion record and the SMLMicro signature of a driver from its entry in the board manifest. Adding a device is then one interrupt handler and the bodies of a few adapter functions.

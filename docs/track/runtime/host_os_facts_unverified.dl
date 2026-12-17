@@ -1,0 +1,37 @@
+item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX port relies on are unverified", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design section 21 states obligations of the POSIX port and leaves to each platform how it
+    meets them. Each fact below is to be read from the operating system's own documentation or
+    source, pinned and cited, on macOS, Linux and FreeBSD, before the port code that relies on it
+    (M2.5a for the clock and alarm, M9b.7 for streams, H1.1 for files, M9c.6 for the store):
+    - a monotonic clock that keeps counting through a system suspend, and its resolution;
+    - how the alarm thread waits so that it fires promptly after a resume when its time passed
+      during the suspend (a wait on a clock that stops in suspend would fire late);
+    - a write to a pipe whose reader has gone returning an error without a signal ending the
+      process, with the signal blocked in the writing thread only or a per-descriptor setting,
+      and whether a blocked synchronous signal stays pending harmlessly;
+    - a wait for a descriptor to become readable or writable that another thread can interrupt,
+      so a read waiting for input is canceled without consuming a byte;
+    - opening a path component relative to an open directory without following a link and
+      requiring a directory, and opening the last component without waiting (named pipes);
+    - establishing an object's kind before any open that can act on it (a device's open can
+      have effects; truncation only after the check, on the held descriptor), and comparing the
+      object opened with the one checked;
+    - comparing directories by identity (device and file number), for the check that no grant
+      reaches the store's directory or the trace file;
+    - setting close-on-exec atomically at open, so no window leaks a descriptor to a child that
+      another thread starts;
+    - creating a thread with every signal already blocked, so no signal lands on it at start-up
+      (a new thread inherits its creator's mask on Linux, per the external review, unverified on
+      the others), and a doorbell that a signal handler can ring safely;
+    - whether a single call resolves a whole relative path beneath a directory with no link
+      followed, which would replace the per-component resolution (design section 21, Costs);
+    - what makes a store record durable (a flush of the file and of its directory, and whether
+      the plain flush reaches the medium on each platform) for the store's host backend;
+    - the default floating-point environment of a new thread, which the engine threads need at
+      IEEE defaults (design section 14).
+    A platform that lacks one gets a port-level answer recorded in section 21, never a weaker
+    contract.
+    """).
+}

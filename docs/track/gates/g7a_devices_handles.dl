@@ -8,5 +8,13 @@ item(id: :g7a_devices_handles, title: "G7a: device identity, handles and arbitra
     From the retired G2 note (fdda6c8:docs/gates/g2-engine-ports-scheduling.md): the cost floor (every cost at least worst cycles divided by R) applies to
     imports too.
     Revised G2: the cost floor applies to imports.
+    From design section 21 (POSIX hosts): a directory or file grant is a device instance that host
+    policy binds at admission; settle how policy binds an instance, how the generated grant value
+    names it, and how an embedding program's manifest takes devices from the host manifest.
+    Standard input is granted to one app at most, standard output and error are shared devices.
+    A host-only synchronous import (arguments, calendar time) runs on no board, so the cost floor's
+    board measurement does not exist for it: settle how a manifest prices such an import with a
+    fixed fuel cost that keeps replay deterministic. Each host import states the native resources
+    one grant of it can hold at once, which admission reserves.
     """).
 }

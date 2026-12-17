@@ -1,0 +1,16 @@
+item(id: :host_os_sandbox, title: "smlm runs with the user's full authority; the operating system's sandbox does not confine it", severity: :medium) {
+  tag(name: :residual).
+  idea(name: :confine_to_grants, claim: "After admission, smlm can restrict its own process to the descriptors it holds (the granted directories and files, the console, the trace file) with each operating system's sandbox, so an image that broke the runtime's memory safety would still reach nothing outside its grants; a test that plants an open of an ungranted path in the port after confinement settles it per platform",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 21, Security: 0.1 runs images from the trusted compiler on a host as on a
+    board, and the directory and file grants confine a program the compiler produced. An image
+    crafted to pass the structural verifier and break the rules the compiler enforces is outside
+    the trust model; on a host its reach is the smlm process with the user's account, as a native
+    program's is. Confining smlm with the operating system's own sandbox would make the grants
+    hold even then. Each release platform offers a different mechanism (unverified which, and
+    whether each can confine to a set of open directories after start-up). Later work (plan
+    section 7); this item records the gap left open on purpose, which the trust model of design
+    section 3 does not require closing before 0.1.
+    """).
+}

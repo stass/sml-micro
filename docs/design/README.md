@@ -3,7 +3,8 @@
 **A statically typed functional language, a small bytecode machine and a host-managed runtime for several independent applications on a microcontroller.**
 
 Draft 0.7 · 15 December 2026 · supersedes "Embedded ML for Cortex-M55", draft 0.1  
-First target · Arm Cortex-M55 · desktop simulator, bare metal, and Zephyr on the Alif E8 in 0.1; FreeRTOS later  
+First device target · Arm Cortex-M55 · bare metal and Zephyr on the Alif E8 in 0.1; FreeRTOS later  
+Host targets · macOS, Linux and FreeBSD on 64-bit processors in 0.1  
 Later targets · Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V)  
 Companion · [implementation plan](../implementation-plan.md)
 
@@ -30,13 +31,14 @@ Each section of the design is its own file; this file holds sections 1-3 and the
 - [18 Verification and conformance](18-verification-and-conformance.md)
 - [19 Walkthrough · receive to report](19-walkthrough.md)
 - [20 Risks and open questions](20-risks-and-open-questions.md)
+- [21 POSIX hosts](21-posix-hosts.md)
 - [Appendix A · Changes from draft 0.1](appendix-a-changes-from-draft-0-1.md)
 - [Appendix B · Prior art and source map](appendix-b-prior-art-and-source-map.md)
 - [Appendix C · References](appendix-c-references.md)
 
 ## 1 Summary
 
-Programs are compiled on a workstation. Type inference, module elaboration, pattern compilation, locality checking and bytecode verification all happen there. The device runs immutable bytecode directly from addressable storage. One C23 interpreter serves every application.
+Programs are compiled on a workstation. Type inference, module elaboration, pattern compilation, locality checking and bytecode verification all happen there. The device runs immutable bytecode directly from addressable storage. One C23 interpreter serves every application. The same runtime runs programs on macOS, Linux and FreeBSD, as the `smlm` command or inside a host program that embeds it, with console streams, arguments, time and files (section 21).
 
 An application (app) is a group of isolated processes in the Erlang style. Each process has its own fixed-size heap, its own garbage collector and a mailbox. Processes share no memory and interact only by sending copied messages. An app owns a fixed memory budget and a share of execution time measured in fuel.
 
@@ -65,6 +67,7 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | 14–15 | Firmware integration, Cortex-M55 |
 | 16–18 | Budgets and performance, diagnostics, verification |
 | 19–20 | Walkthrough, risks and open questions |
+| 21 | POSIX hosts |
 | A–C | Changes from draft 0.1, prior art, references |
 
 ## 2 Goals and scope
@@ -74,14 +77,14 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 1. **A typed functional language for device applications.** An SML-flavored dialect with sized integers, algebraic data, pattern matching, modules, explicit regions and a bit syntax for wire formats.
 2. **Isolated processes, several apps on one engine.** Processes share no memory and communicate by messages. A looping, leaking or crashing process cannot corrupt another process, and a misbehaving app cannot starve another app. Isolation is enforced by the language and the VM, not by hardware.
 3. **Explained allocation.** Every allocation has a stated destination: frame slot, region, heap or pool block. Annotations turn "this path does not touch the heap" into a build error when false.
-4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on the desktop simulator, on QEMU and on a board. A run on a board can be recorded and replayed (section 11).
+4. **Deterministic replay.** The same image and the same logical schedule of external occurrences produce the same results, fuel counts and scheduling decisions on a POSIX host, on QEMU and on a board. A run on a board or on a host can be recorded and replayed (section 11).
 5. **Small footprint.** Targets: at most 64 KiB of flash for the scalar engine and a 128 KiB RAM arena for four resident apps.
-6. **Speed.** Target: with the interpreter and the optimizing compiler, workloads run faster on the board than the same C compiled to WebAssembly and run by the wasm3 and WAMR interpreters (section 16). Speed on a development host, where the simulator, the test suites and host-run programs run, is a goal too: it is measured with the same workloads against the same baselines built for the host, reported beside the board's and never in place of them, and not given up for a gain on the board without both numbers stated.
+6. **Speed.** Target: with the interpreter and the optimizing compiler, workloads run faster on the board than the same C compiled to WebAssembly and run by the wasm3 and WAMR interpreters (section 16). Speed on a POSIX host, which is a release target and where the test suites run, is a goal too: it is measured with the same workloads against the same baselines built for the host, reported beside the board's and never in place of them, and not given up for a gain on the board without both numbers stated.
 
 ### Non-goals
 
 - Hard real-time guarantees for interpreted code. Time-critical work stays in native drivers.
-- Running hostile images. 0.1 accepts images from the trusted compiler only.
+- Running hostile images. 0.1 accepts images from the trusted compiler only, on a board and on a host.
 - Compiling arbitrary Standard ML '97 programs unchanged.
 - An on-device compiler, a JIT, or native code loaded by an app. A host-side native back end is later work, and the change to the trust model it needs is decided with it (section 20).
 - Hardware isolation between apps or from native code.
@@ -98,10 +101,10 @@ Short-lived data must be cheap and predictable. A packet handler can match a bor
 | Binary data | Patterns, builders with explicit destinations, generated prefix parser | UTF segments, variable-width integer codecs |
 | Concurrency | Isolated processes, typed bounded mailboxes, atomic copied messages, arrival-order `receive` with a timeout, services, monitors, spawn from declared process classes, restart policies in the manifest | Transfer of pool blocks between processes, selective receive, links, supervisors written in the language |
 | Scheduling | Fuel, weighted round robin across apps, period caps, rotation of processes inside an app | Priorities, deadline scheduling |
-| Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, service interfaces for DSP kernels and the NPU |
-| Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a simulator backend | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
-| Hosts | POSIX simulator, bare metal on QEMU `mps3-an547`, bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
-| Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, simulator with schedule replay, CMake integration | Automatic timing analysis, live host session |
+| Host I/O | Native imports from a board manifest over a small set of declaration forms, generated accessors for simple registers, asynchronous requests with separate transfer records, loans, timers, one complete reference driver with copying receive; on POSIX hosts, console streams, program arguments and exit status, calendar time, and files opened beneath granted directories (section 21) | The full import description language, a general register generator, direct loans of DMA spans, typed pin modules, service interfaces for DSP kernels and the NPU; sockets and further file operations on POSIX hosts |
+| Firmware integration | Arenas by memory class, typed C endpoints into services, health interface for the watchdog, next-wake and sleep information, crash record and snapshot decoder, typed store interface with a file backend on POSIX hosts; the same C interface embedding the runtime in a host program, with the POSIX port as a library | A flash backend for the store, sleep modes that lose memory, independent app update, VM-level breakpoints |
+| Hosts | macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64; bare metal on QEMU `mps3-an547`; bare metal and Zephyr on one measured M55 board | FreeRTOS, Zephyr on other boards, ports to the ESP32-S3 and the ESP32-P4 |
+| Tooling | `smlmc` compiler as a standalone binary, listings, placement and size reports, memory planning report, measured workload report, disassembler, `smlm` to run images on a host in real time or under a schedule and to replay traces, CMake integration, prebuilt for each host platform | Automatic timing analysis, live host session |
 | Trust | Trusted compiler, structural verifier run at build time, formal specifications of the rules and protocols | Device-side typed verifier, untrusted images, updates with rollback |
 | Performance | Three dispatch strategies (`switch`, computed goto, `musttail` tail calls) from one definition of each step, with a measured default per platform; block fuel charging; scalar C helpers | Superinstructions, DSP and MVE kernels, a native Thumb-2 back end from the typed SSA program |
 
@@ -127,9 +130,12 @@ The first device target is little-endian Thumb code on one Cortex-M55, with the 
 
 The Espressif ESP32-S3, whose cores are Xtensa LX7, and the ESP32-P4, whose high-performance cores are RISC-V, are later targets [H10] [H11]. The language, the compiler, the instruction set, the image format and the portable runtime stay portable to them: what depends on a core, a board or an operating system sits behind the port interface of section 14 or in a target's own section, as section 15 does for the M55. Their ports and their board evidence are outside 0.1.
 
+macOS, Linux and FreeBSD on 64-bit processors are targets of 0.1 as well, through the POSIX port (section 21). A host runs images of the same format under the same rules as a board, offers console streams, arguments, time and files as the drivers of its own board manifest, and makes no timing claim.
+
 | Host | Role | Release |
 |---|---|---|
-| POSIX simulator | Development, differential tests, sanitizers, deterministic trace replay. Builds as 64-bit and 32-bit. | 0.1 |
+| POSIX hosts: macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64 | Running programs with `smlm` or embedded in a host program, in real time; differential tests, sanitizers, schedules and trace replay in logical time. No timing claims. | 0.1 |
+| 32-bit Linux | A test build: the same behavior with 32-bit pointers and sizes, as on the M55 | Tests only |
 | Bare metal on QEMU `mps3-an547` | Architectural checks: integer execution, interrupt handoff, reset paths. No timing claims. [H2] | 0.1 |
 | Bare metal on a physical M55 board | All timing, memory and energy measurements. Reference: Alif E8 on the E8-AK board. | 0.1 |
 | Zephyr on the Alif E8 | Same engine behind the port interface of section 14, in one engine thread. Functional parity with bare metal; its timings are reported beside the bare-metal ones. | 0.1 |
@@ -141,5 +147,5 @@ At boot the host supplies an arena for each memory class it uses, a port and an 
 
 ### Trust model
 
-Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed.
+Release 0.1 accepts images produced by the trusted compiler, checked by the verifier at build time, and linked into trusted firmware or authenticated by the platform. A signature establishes provenance. It cannot fix a compiler bug. The VM, host C code, board support package and drivers are trusted. Separate process memory blocks contain ordinary exhaustion and language faults. A native memory error can cross all of them. Apps have no instruction for raw addresses, arbitrary C calls or self-modifying bytecode. Hostile downloads must not be admitted until the device-side typed verifier of section 18 exists and has been reviewed. On a POSIX host the same model holds: the host program authorizes each image, as firmware's catalog does, and for `smlm` that is the user who names the image file, as for any program they run; the verifier checks every image whole before it is loaded, which validates it and authorizes nothing; and a native memory error reaches whatever the user's account can (section 21).
 

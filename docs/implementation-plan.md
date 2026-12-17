@@ -36,7 +36,8 @@ smlmicro/
   compiler/        OCaml, dune: bin/smlmc, lib/{syntax,typing,eval,core,ssa,emit}, test/
   runtime/         C23, CMake: include/smlmicro.h, src/, ports/{posix,an547,e8,zephyr}, test/
   basis/           the Basis library in SMLMicro
-  examples/        telemetry, the four demo apps, board manifests, the reference driver
+  examples/        telemetry, the four demo apps, board manifests, the reference driver,
+                   host programs and embedding examples
   tools/           smlm, smlm-verify, smlm-inspect, generators, reports,
                    track, strata/ and strata-track/ (imported, with ORIGIN.md)
   bench/           benchmark sources and C baselines (results live elsewhere)
@@ -52,6 +53,8 @@ smlmicro/
 | Device | clang 20 or later targeting `thumbv8.1m.main-none-eabi` (`-mcpu=cortex-m55`) for the runtime and the bare-metal ports; a linker for bare-metal firmware (lld, or the GNU linker of another toolchain; unverified which); the Arm run-time ABI helper routines (`__aeabi_`) at the final link, from compiler-rt's builtins for the target or the linking toolchain's libgcc (unverified per port); QEMU with the `mps3-an547` machine; the Alif E8 board. Later targets: Espressif's esp-clang for Xtensa (ESP32-S3) and upstream clang for RISC-V (ESP32-P4), unverified | Everyone |
 | Zephyr port | Alif's Zephyr SDK (v2.4.0: Zephyr 4.1 with Zephyr SDK 0.17.0, GCC 12.2; the release to pin is an input below) builds Zephyr, the port's glue and the firmware, and links the runtime as a static library that the runtime's clang builds outside Zephyr's toolchain, for the same CPU and ABI (design §14 "Building the runtime") | Z1, and `make board` for the Zephyr build |
 | Speed baselines | A C compiler with the `wasm32` target; wasm3 and WAMR, built for the E8 and for each host platform from pinned sources | Board and host measurements, from B1 |
+| Host platforms | The release platforms of design §21: macOS on arm64 and x86-64, Linux on x86-64 and arm64, FreeBSD on amd64, each with clang 20 or later for the runtime and the POSIX port, and its own default C and C++ compilers for the embedding tests (GCC on Linux, Apple's clang on macOS, the base system's clang on FreeBSD; unverified which versions). The oldest release of each operating system the binaries support is chosen with packaging (M10.4) | M2.5, M2.10, H1, M10.4 |
+| Continuous integration | Machines of each release platform that run the host suites for every landing; which service and which machines wait on the owner (tracker `host_ci_platforms`) | M2.10 onward |
 | Orchestration | A top-level `Makefile` with the targets below | Everyone |
 
 Files generated from a specification are build outputs. The build runs the Ruby generators, regenerates a file when its specification or generator changes, and never commits one, so a build from a checkout needs Ruby. A release distribution carries the generated sources: a user who builds firmware from one needs clang 20 or later for the runtime, the C toolchain of their firmware for the rest, and the released `smlmc` binary, and neither OCaml, Ruby nor Java.
@@ -61,7 +64,7 @@ Files generated from a specification are build outputs. The build runs the Ruby 
 | `make check C=<component>` | Unit tests of one component, or one specification or model | While developing an item |
 | `make spec` | Every Strata specification with its cases and broken variants, and every TLA+ model with its passing and broken configurations | After changing one |
 | `make spec-deep` | The extended explorations: the opt-in ownership cases and the larger model configurations | At the gate of a milestone that implements a modeled protocol, and before a release |
-| `make gate` | Every suite that exists so far: both test suites, `make spec`, sanitizer builds, differential tests with fixed seeds, the QEMU suite, the size report | Once, before each commit |
+| `make gate` | Every suite that exists so far: both test suites, `make spec`, sanitizer builds, the POSIX port's suites under ThreadSanitizer on 64-bit hosts, differential tests with fixed seeds, the QEMU suite, the size report | Once, before each commit |
 | `make soak` | Long random differential and fuzz runs | Before a milestone gate |
 | `make board` | The hardware-in-the-loop suite on the reference board, unattended, with reset and power under script control, for the bare-metal build and from Z1 for the Zephyr build | At board checkpoints, in M9b to M9d and Z1, and before a release |
 
@@ -69,7 +72,7 @@ Each milestone adds its suites to `make gate` and `make soak`; the first item of
 
 Build output is out of tree and its location is configurable. Test logs are written there, and model-checker logs to a temporary directory. The model runner's cache of met expectations stays beside it and is ignored. External reviews, benchmark results and raw samples go to a separate records repository (`microml-records`, beside the checkout) and are cited from documents as `records:PATH@COMMIT`, that is by path and commit. Small files that a test reads as input are fixtures and stay in the source tree.
 
-A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host target, so on macOS the 32-bit coverage comes from the QEMU suite and from a Linux container.
+A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host target, so on macOS the 32-bit coverage comes from the QEMU suite and from a Linux container. The 32-bit build is a test build, which shows that behavior does not depend on the width of a pointer or a `size_t`; it is not a release target. From M2.10, continuous integration runs the host suites of `make gate` on each release platform for every landing (design §21).
 
 ## 3 Milestones
 
@@ -77,7 +80,7 @@ A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host targe
 |---|---|---|---|
 | M0 | Foundations | both | The repository builds. Generators produce the opcode tables from `spec/isa` and the container layout from `spec/image`. Design gate G1 is closed. |
 | M1 | Interpreter slice | runtime | The golden trace matches `spec/isa`. Committed execution prefixes are equal for every quantum schedule, with block fuel charging on and off and under each of the three dispatch strategies, and a quantum smaller than the next step changes nothing and reports the fuel needed. Invalid code is rejected, including bad prefixes. |
-| M2 | Engine, scheduler, hosts | runtime | G2 is closed. The scheduler, run over synthetic processes, follows the traces of its model. In scripted logical time on the simulator and on QEMU, a busy app cannot starve a second app, and the dispatch traces are identical. |
+| M2 | Engine, scheduler, hosts | runtime | G2 is closed. The scheduler, run over synthetic processes, follows the traces of its model. In logical time on a POSIX host and on QEMU, a busy app cannot starve a second app, and the dispatch traces are identical. In real time on each release host platform, a busy run returns through the alarm, and continuous integration runs the host suites there. |
 | B1 | First board contact | runtime | `make board` runs unattended. Cycles per dispatch, the longest poll-to-poll interval, interrupt to native dispatch, a synthetic process wake and one DMA transfer are measured on the E8, and the interpreter against wasm3 and WAMR under each dispatch strategy, on the E8 and on each host platform. The engine has run in a Zephyr thread on the E8. |
 | M3 | Front end and reference evaluator | compiler | The evaluator runs the core corpus. A generator of well-typed programs exists. |
 | M4 | First compiled programs | both | G3 is closed. Generated first-order programs agree between evaluator and VM, their float results bit for bit on the 64-bit and 32-bit hosts and on QEMU. A million tail calls use constant stack. |
@@ -86,21 +89,23 @@ A 32-bit host build is part of the gate on Linux. macOS has no 32-bit host targe
 | M6 | Regions, locality, effects | both | The compiler's verdicts equal those of `spec/locality` on the whole case matrix, and the emitted facts pass the completeness check. Region-to-heap references survive compaction. |
 | M7 | Binary data | both | G9 is closed. The named parser and builder corpus compiles. Every wire vector passes at every split point. The parser is `@noheap`. |
 | B3 | Parser on the board | both | Cycles per byte of the telemetry parser against the C baseline. The builder's chunk sizes are fixed here. |
-| M8 | Processes and messages | both | G8a and G6 are closed. Mailbox tests derived from the rewritten model pass. Encoders and decoders pass the byte corpus. A multi-process app survives faults and restarts on the simulator, and its resource outcomes equal those of the reference ledger. |
-| M9a | Imports, ports, service work | both | G7a is closed. Synchronous imports and handles work on the simulator and AN547. Timers and synthetic completions run as ordinary service work within their budget. |
+| M8 | Processes and messages | both | G8a and G6 are closed. Mailbox tests derived from the rewritten model pass. Encoders and decoders pass the byte corpus. A multi-process app survives faults and restarts on a POSIX host, and its resource outcomes equal those of the reference ledger. |
+| M9a | Imports, ports, service work | both | G7a is closed. Synchronous imports and handles work on a POSIX host and AN547. Timers and synthetic completions run as ordinary service work within their budget. |
 | M9b | Scoped calls, pools, one asynchronous driver | both | G7b is closed. Tests derived from the ownership model pass. The reference driver runs on the E8 with DMA through timeout, late completion and process restart. |
-| M9c | Routes, C endpoints, health, sleep, boot | both | G8b is closed. A C host enqueues to a service from a second task and takes the replies. The watchdog and sleep scenarios pass on the simulator and on the board. |
+| M9c | Routes, C endpoints, health, sleep, boot | both | G8b is closed. A C host enqueues to a service from a second task and takes the replies. The watchdog and sleep scenarios pass on a POSIX host and on the board. |
 | Z1 | Zephyr on the E8 | runtime | The board suite passes on the Zephyr build. The reference driver, over Zephyr's UART interface, survives the same failure tests as on bare metal. |
-| M9d | Diagnostics, replay, planning, demo | both | A crash record is decoded after a forced reset on the board. A replay trace from the board replays on the simulator. The four-app demo survives its failure scenarios on the simulator and in a rehearsal on the E8. |
-| M10 | Release | both | The release gates of design §16 pass on the candidate build. The measurement report is published. 0.1 is tagged. |
+| H1 | Host target | both | Host programs read their arguments, console and files under the grants of design §21 on each release platform, and every refusal of a path has its test. A C program and a C++ program, built by each platform's own compilers, embed the runtime. A trace recorded in real time on each platform replays on every other. |
+| M9d | Diagnostics, replay, planning, demo | both | A crash record is decoded after a forced reset on the board. A replay trace from the board replays on a POSIX host. The four-app demo survives its failure scenarios on a POSIX host and in a rehearsal on the E8. |
+| M10 | Release | both | The release gates of design §16 pass on the candidate build, those of the host platforms from each release archive installed on a clean machine. The measurement report is published. 0.1 is tagged. |
 
 ```text
 runtime    M0 ─ M1 ─ M2 ─ B1 ────┐                  B2          B3                       Z1 ──┐
-                                 ├─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9a ─ M9b ─ M9c ─ M9d ────────────┴─ M10
-compiler   M0 ─ M3 ──────────────┘
+                                 ├─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9a ─ M9b ─ M9c ─ M9d ────────────┼─ M10
+compiler   M0 ─ M3 ──────────────┘                                                             │
+                                                                                          H1 ──┘
 ```
 
-M1 to B1 and M3 run in parallel. From M4 on, each milestone has runtime items and compiler items that proceed side by side and meet in that milestone's differential tests. A board checkpoint is a few days of measurement by one person and does not block the compiler track. Z1 starts after M9c and runs beside M9d.
+M1 to B1 and M3 run in parallel. From M4 on, each milestone has runtime items and compiler items that proceed side by side and meet in that milestone's differential tests. A board checkpoint is a few days of measurement by one person and does not block the compiler track. Z1 and H1 start after M9c and run beside M9d. The POSIX host is a release target from the start: its port and `smlm` come with the engine (M2.5), continuous integration on every release platform follows at once (M2.10), the console is the host's form of the reference driver (M9b.7), `smlm`'s exit statuses come with routes and health (M9c.7), and H1 adds files, the remaining services and embedding.
 
 ## 4 Work items
 
@@ -163,11 +168,14 @@ The scheduler is written against a small process abstraction, so that it can be 
 | M2.2 | Scheduler over the process abstraction: weighted deficit round robin, carry, period caps, the `MAXSTEP` dispatch rule, turns saved across a host cutoff, rotation among the processes of an app. Synthetic processes are scripts of step costs, waits and ends. Tests replay the vectors of `spec/sched` and the traces of the G2 model. | L |
 | M2.3 | Service work skeleton: the three classes, the funding of mandatory work, the ordinary budget, rotation between sources, driven by synthetic service work. | M |
 | M2.4 | Container and loader, first version: header, directory, CRC, the seven required sections with empty tables allowed. `smlm_load` validates and reserves, the advances of design §9 included, with complete rollback on failure; `smlm_start` activates. A test descriptor makes a function of a hand-assembled image the body of a process. Tests use the fixtures of M0.6. | M |
-| M2.5 | POSIX port and `smlm`, the command that runs an image on a development host (the same runtime, hosted by the POSIX port): logical time, the clock and alarm contract of G2, schedule input, dispatch trace output (design §11, §14). | M |
+| M2.5 | POSIX port and `smlm`, the command that runs an image on a POSIX host, on macOS, Linux and FreeBSD (design §21). Split before work starts into M2.5a and M2.5b. | L |
+| M2.5a | The POSIX port: real time by default, with the operating system's monotonic clock and the alarm on a port thread, in the clock and alarm contract of G2; logical time, in which every intake comes from a schedule; the trace sink to a file; the idle wait on the doorbell. Its suites run under ThreadSanitizer, with design §21's seeded failures for the alarm. | M |
+| M2.5b | `smlm`: the image files its command line names, read once from regular files under a size bound into its own memory, checked by the verifier as M2.4 leaves it, and loaded; the host loop; schedule input and dispatch trace output in logical time, with no grant bound to anything real; ending on a refusal at load, on a signal that wakes the loop, and on an idle engine with nothing outstanding, with the port made quiet first (design §11, §14, §21). The exit statuses that need process outcomes come with M9c.7. | M |
 | M2.6 | Bare-metal AN547 port: startup code, vector table, linker script, UART, the clock and the one alarm of G2, a stop flag set from the alarm armed before the slice it limits, `smlm_post_isr` over a per-producer ring, quiescence at reset. A scripted logical-time mode, in which occurrences come from a schedule. A script runs an ELF under QEMU and captures its output. | L |
-| M2.7 | Two hand-assembled apps, a busy loop and a counter, and the starvation test on both hosts in scripted logical time. The dispatch traces must be identical. | S |
+| M2.7 | Two hand-assembled apps, a busy loop and a counter, and the starvation test on a POSIX host and on QEMU in logical time; the dispatch traces must be identical. The same test in real time on each release host platform. | S |
 | M2.8 | Size report from the linker map, tracked against the 64 KiB flash target from now on. | S |
 | M2.9 | Bounded checks with CBMC of pure arithmetic only: the checked-arithmetic wrappers, the scheduler's fuel and debt arithmetic, and the index arithmetic of the interrupt ring taken single-threaded (wrap, full against empty). Interleavings are checked by the G2 model and the tests that replay its traces. | S |
+| M2.10 | Continuous integration on the five release host platforms (design §21): the host suites of `make gate` for every landing, the 32-bit Linux build beside them, the QEMU suite on one platform, with logs kept outside the tree. Where each platform runs waits on the owner (tracker `host_ci_platforms`). | M |
 
 ### B1 · First board contact
 
@@ -296,7 +304,7 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 | ID | Item | Track | Size |
 |---|---|---|---|
 | M9a.1 | The evaluator models synchronous imports: their results are inputs of the schedule, observed at the crossing. | compiler | S |
-| M9a.2 | Board manifest and synchronous imports for the 0.1 declaration forms, with device identity as G7a decided: generated signature and C stubs, declared durations with timing in trace and debug builds, handles with generations. Tests of the generated ABI on every supported host, including an image and firmware pair that must be rejected as incompatible. | both | L |
+| M9a.2 | Board manifest and synchronous imports for the 0.1 declaration forms, with device identity as G7a decided: generated signature and C stubs, declared durations with timing in trace and debug builds, handles with generations. Tests of the generated ABI on every supported host, including an image and firmware pair that must be rejected as incompatible. The host manifest's synchronous imports, the arguments and calendar time, are the first imports on a POSIX host (design §21). | both | L |
 | M9a.3 | Generated accessors for simple registers. | both | S |
 | M9a.4 | Ordinary service work for real: timers and synthetic completions under the budget, rotation between sources, the overrun counter. Completions of real transfers arrive in M9b. | runtime | M |
 
@@ -310,7 +318,7 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 | M9b.4 | Requests and transfers: the two state machines, transfer records with durable status, the doorbell with the overflow exchange and rescan, identity and generation reuse, completion messages. Tests replay the traces of the G7b model. | runtime | L |
 | M9b.5 | Scope expiry as mandatory service work: identities and deadlines, the alarm, ending a paused borrower, discarding a stale expiry. | runtime | M |
 | M9b.6 | Output path: `Tx.send` with a writer whose length the VM owns, and `Buffer.buildInto`. Native `CRC`. | both | M |
-| M9b.7 | The reference driver on the simulator and AN547: UART with the three tiers, copying receive from a stable source, a stream adapter, backpressure and loss counting. | runtime | M |
+| M9b.7 | The reference driver on a POSIX host and AN547: UART with the three tiers on AN547, copying receive from a stable source, a stream adapter, backpressure and loss counting. On a POSIX host the driver is the console: standard input, output and error as byte streams on descriptors the host program names, whose system calls run on port threads with their native resources reserved at admission; cancellation of a waiting read that consumes nothing; whole-block writes with partial completion; a reader that has gone; and the stalled-input test of design §21, under ThreadSanitizer. | runtime | L |
 | M9b.8 | The reference driver on the E8 with DMA: continuous receive and transmit, DMA wrap during a copy, forced timeout, late completion, DMA error, device reset, exhausted pool class, repeated restarts with reuse of the same record (design §13). Added to `make board`. | runtime | L |
 
 ### M9c · Routes, C endpoints, health, sleep, boot
@@ -319,10 +327,11 @@ The corpus for this milestone's gate is the telemetry parser, the frame builder 
 |---|---|---|---|
 | M9c.1 | Routes between apps and to host endpoints: binding on schema and size, sender identity. | both | M |
 | M9c.2 | Generated C endpoints: `post` on the engine thread, `enqueue` from any task through the inbound queue, `take`. A test host with a second thread, run under ThreadSanitizer, with the interleavings of the inbound queue taken from the G8b note. | both | L |
-| M9c.3 | Health interface: mailbox ages, heartbeat bounds, progress counters, service ages, restart counters. A simulator scenario for each row of the situation table of design §14, including a busy sibling that hides a stalled process, and the stalled-process scenario on the board. | runtime | L |
+| M9c.3 | Health interface: mailbox ages, heartbeat bounds, progress counters, service ages, restart counters. A scenario in logical time on a POSIX host for each row of the situation table of design §14, including a busy sibling that hides a stalled process, and the stalled-process scenario on the board. | runtime | L |
 | M9c.4 | Sleep: the wake sources, driver sleep constraints, the rules for time across sleep. One retained low-power mode demonstrated on the E8. | runtime | L |
 | M9c.5 | Boot: recovery start with a subset of the catalog that satisfies the dependency rule, the boot report, production handling of an engine invariant failure. Host lifecycle calls for stopping an app and reading its drain status. Tests replace the firmware under an older catalog. | runtime | L |
-| M9c.6 | `Store`: the interface, the request protocol with its outcomes, and the simulator's file backend with interruption at every commit point and a record written by an older version. | both | L |
+| M9c.6 | `Store`: the interface, the request protocol with its outcomes, and the file backend of POSIX hosts, durable as design §14 requires on each release platform, in a directory that the host program gives it and that no program's grant reaches (design §21), with interruption at every commit point in tests and a record written by an older version. | both | L |
+| M9c.7 | `smlm`'s ends (design §21): the exit endpoint as the first host endpoint, granted to one app, the first message setting the status; the statuses from how each process last ended, which the health report gives; the orderly end, which stops every app, runs the engine until the halts are carried out and nothing is outstanding, then makes the port quiet, and reports a write that fails meanwhile. Needs M9c.1, M9c.3 and M9c.5. | runtime | M |
 
 ### Z1 · Zephyr on the E8
 
@@ -335,6 +344,17 @@ Runs beside M9d. The engine, the generated code and the images are the ones of t
 | Z1.3 | The reference driver over Zephyr's asynchronous UART interface on the E8, as the adapter for an asynchronous vendor HAL. It passes the failure tests of M9b.8. | L |
 | Z1.4 | `make board` builds, flashes and runs the board suite on the Zephyr build. Dispatch cost, stop interval and the driver latencies are recorded beside the bare-metal figures. | M |
 
+### H1 · Host target
+
+Runs beside M9d and Z1. The runtime, the images and the port interface are those of every target; H1 adds the host manifest's files, the services that remain, and embedding (design §21).
+
+| ID | Item | Track | Size |
+|---|---|---|---|
+| H1.1 | Files and grants: directory and file grants declared in the app manifest, bound by host policy and opened at admission, with their native resources reserved; the refusal of a policy that reaches the host's own files; resolution that only descends and follows no link, and refusal of an object without effect on it, with every refusal of design §21; open, read, write and close as requests, the open-file quota, a descriptor owned by its slot from submission to retirement. One test per refusal, with the seeded failures of design §21. Waits on the owner's answer on the authority model (tracker `host_file_grants`). | both | L |
+| H1.2 | The evaluator models the host manifest's services as it models any import and request (M9a.1, M9b.1), and the differential suite covers programs that read arguments, console and files. | compiler | M |
+| H1.3 | Embedding: the POSIX port as a library with its own header; a C example and a C++ example built by each platform's own compilers against the installed build of the libraries (M10.4 tests the release archives); the header alone compiled as C99, C11 and C++11; two engines on two threads under ThreadSanitizer, one handed between threads. With design §21's seeded failures. | runtime | M |
+| H1.4 | The host suite on each release platform in continuous integration, and replay of a trace recorded in real time on each platform on every other, compared on everything but the native build identifier. Needs M9d.2 and M9d.5. | both | M |
+
 ### M9d · Diagnostics, replay, planning, demo
 
 | ID | Item | Track | Size |
@@ -343,10 +363,10 @@ Runs beside M9d. The engine, the generated code and the images are the ones of t
 | M9d.2 | The diagnostic recorder, and the replay trace written from boot over a debug link. | runtime | L |
 | M9d.3 | `smlm_snapshot` and `smlm-inspect`: decoding of a snapshot and of a raw arena dump, tolerant of damage. The GDB script. | both | L |
 | M9d.4 | The crash record in retained memory, published as G8b decided so that a torn update keeps the previous record. A forced watchdog reset on the board at each phase of publication, and decoding on the next boot. | runtime | L |
-| M9d.5 | Replay: a trace recorded on the E8 replayed on the simulator, with scheduling decisions compared. | both | M |
+| M9d.5 | Replay: a trace recorded on the E8 replayed by `smlm` in logical time on a POSIX host, with scheduling decisions compared. | both | M |
 | M9d.6 | `smlmc plan`, memory part: the ledger from manifests, board description and structure sizes, each line marked with its source, compared with the link map and the initialized arena offsets, with native stacks and driver-owned buffers attributed. `spec/budget` completed on real sizes. The checks a product build runs are implemented in the compiler and tested against the specification. | compiler | L |
 | M9d.7 | `smlmc plan`, workload part: the report format, the unit of work, measured rates and costs from a recorded run, the checks that need no measurement, thresholds against an accepted build. Production figures and diagnostic attribution are labeled by build profile. | compiler | L |
-| M9d.8 | The four demo apps, their budget case, simulator scenarios for each failure, and the trace report: dispatches, peak memory by owner, bytes copied. | both | L |
+| M9d.8 | The four demo apps, their budget case, a scenario in logical time on a POSIX host for each failure, and the trace report: dispatches, peak memory by owner, bytes copied. | both | L |
 | M9d.9 | Rehearsal on the E8, bare metal and Zephyr: the demo with the largest frame, an exhausted mailbox, expiry of a paused loan, a late completion, reset, watchdog recovery and a lossless replay interval. First measurements of energy and of the three latencies per driver. Added to `make board`. | both | L |
 
 ### M10 · Release
@@ -358,9 +378,9 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 | M10.1 | The demo on the E8 under the combined conditions of the release gate (design §16), run from `make board` on both builds. The bare-metal build carries the release targets. | M |
 | M10.2 | The benchmark set of `bench/README.md` with its C baselines, the three latencies per driver, energy, native and VM stack peaks; the benchmark set also on each host platform against its own baselines. Results go to the records repository. | L |
 | M10.3 | Tuning inside the contracts already fixed: each platform's default dispatch strategy, measured again on compiled programs, and memory placement. Check the RAM and flash budgets against measured sizes. Freeze the port interface and the part of the native kernel interface that `CRC` and copy exercise. | L |
-| M10.4 | Packaging: standalone binaries of `smlmc`, `smlm-verify`, `smlm` and `smlm-inspect` for the supported hosts, offline installation, a runtime source distribution that carries the generated files, the CMake module and the Zephyr module, dependency files, machine-readable diagnostics, compatibility identifiers, retention of debug files with each released build. | L |
+| M10.4 | Packaging: for each release host platform of design §21, standalone binaries of `smlmc`, `smlm-verify`, `smlm` and `smlm-inspect`, the runtime library and the POSIX port library with their headers, built from a clean checkout in continuous integration; offline installation, tested by installing each archive on a clean machine of its platform and running the examples and the embedding examples; the oldest release of each operating system the binaries support; a runtime source distribution that carries the generated files, the CMake module and the Zephyr module, dependency files, machine-readable diagnostics, compatibility identifiers, retention of debug files with each released build. | L |
 | M10.5 | Hardening: fuzz corpus for the loader and verifier, the full sanitizer gate, `make spec-deep`, a soak run. | M |
-| M10.6 | Documents: the language reference, the embedding guide with the TrustZone reference deployment, the driver guide with the Zephyr adapter as its worked example. | L |
+| M10.6 | Documents: the language reference, the embedding guide for firmware, with the TrustZone reference deployment, and for host programs, with the POSIX port library and the threading rules of design §21; the `smlm` guide, with its command line, grants and exit statuses; the driver guide with the Zephyr adapter as its worked example. | L |
 | M10.7 | Freeze `spec/isa`, image version 1 and cost profile 1. | S |
 | M10.8 | Write the measurement report and review the evidence of every release gate against it. | M |
 | M10.9 | Tag 0.1. | S |
@@ -393,13 +413,18 @@ M10 repeats on the candidate build what M9d.9 and the board checkpoints already 
 
 ## 6 Decisions and remaining inputs
 
-Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1 (reversed on 16 December 2026, below); the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree; CBMC used for pure arithmetic only (M2.9), with interleavings and heap-shaped code left to the models, the tests derived from them, differential tests and fuzzing under sanitizers. On 16 December 2026: the Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V) are in scope as later targets, while the Cortex-M55 stays the first; the design keeps the runtime, image format, instruction set and compiler portable to them (design §3), and no milestone of this plan builds their ports. What a port to them still needs decided is in the tracker under the tag `portability`. Also on 16 December 2026: the runtime is C23 and is built with clang 20 or later and no other compiler, since GCC 12 is too old and the owner judges GCC too slow for the virtual machine (unmeasured: tracker `beats_wasm_interpreters`); Zephyr keeps its own GCC and links the runtime as a static library, so the interface header and the port's glue stay plain C that compiles as C99 and C11 (design §14 "Building the runtime"). The runtime is built with clang only; the interpreter has three dispatch strategies, `switch`, computed goto and `musttail` tail calls, from one definition of each step, with a default per platform chosen by measurement (design §9); speed on a development host is measured against its own baselines beside the board's (design §16). Also on 16 December 2026, reversing the decision of 15 December that kept `f32` out of 0.1: 0.1 has floating point, in `f32` and the 64-bit `real` (design §4, §9, §20); it lands as one vertical slice in M4 (M4.11 to M4.13), with its board costs in B2.2 and the library functions of design section 4 in M5.10. Also on 16 December 2026: MenhirLib, under the LGPL-2 with a static-linking exception, may be linked into the released `smlmc`. The command that runs an image on a development host is named `smlm`: it is the runtime hosted by the POSIX port, and logical time is one of its modes, not its identity. Also on 16 December 2026: `char` is SML's 8-bit character, represented as `u8`, with `Char` in the Basis and Unicode code points after 0.1; and `@noheap`, `@noalloc` and `@nosuspend` written with no blank after `@` are annotations whose names are reserved, while every other `@` is list append (design §4).
+Decided by the project owner on 15 December 2026: the name SMLMicro; the BSD-2-Clause license; the Alif E8 as reference board; `f32` out of 0.1 (reversed on 16 December 2026, below); the surface syntax of draft 0.2; Erlang-style processes in place of fibers; formal specifications in Strata; after the second review, the cuts to 0.1 and design gates in place of another complete draft; after the third review, TLA+ with TLC as the model checker, with the runner taken from the owner's OpenBDB project, and a Zephyr port on the Alif E8 in 0.1; Ruby as a build tool, with generated files not committed; C in the style of the owner's erXos project ([docs/c-style.md](c-style.md)); the Alif E8 on the E8-AK board in place of the E7; the first release numbered 0.1; third-party OCaml packages where they are of good quality; the file extensions `.smlm` and `.smlb`; external reviews kept in the records repository, not in the tree; CBMC used for pure arithmetic only (M2.9), with interleavings and heap-shaped code left to the models, the tests derived from them, differential tests and fuzzing under sanitizers. On 16 December 2026: the Espressif ESP32-S3 (Xtensa) and ESP32-P4 (RISC-V) are in scope as later targets, while the Cortex-M55 stays the first; the design keeps the runtime, image format, instruction set and compiler portable to them (design §3), and no milestone of this plan builds their ports. What a port to them still needs decided is in the tracker under the tag `portability`. Also on 16 December 2026: the runtime is C23 and is built with clang 20 or later and no other compiler, since GCC 12 is too old and the owner judges GCC too slow for the virtual machine (unmeasured: tracker `beats_wasm_interpreters`); Zephyr keeps its own GCC and links the runtime as a static library, so the interface header and the port's glue stay plain C that compiles as C99 and C11 (design §14 "Building the runtime"). The runtime is built with clang only; the interpreter has three dispatch strategies, `switch`, computed goto and `musttail` tail calls, from one definition of each step, with a default per platform chosen by measurement (design §9); speed on a POSIX host is measured against its own baselines beside the board's (design §16). Also on 16 December 2026, reversing the decision of 15 December that kept `f32` out of 0.1: 0.1 has floating point, in `f32` and the 64-bit `real` (design §4, §9, §20); it lands as one vertical slice in M4 (M4.11 to M4.13), with its board costs in B2.2 and the library functions of design section 4 in M5.10. Also on 16 December 2026: MenhirLib, under the LGPL-2 with a static-linking exception, may be linked into the released `smlmc`. The command that runs an image on a host is named `smlm`: it is the runtime hosted by the POSIX port, and logical time is one of its modes, not its identity. Also on 16 December 2026: `char` is SML's 8-bit character, represented as `u8`, with `Char` in the Basis and Unicode code points after 0.1; and `@noheap`, `@noalloc` and `@nosuspend` written with no blank after `@` are annotations whose names are reserved, while every other `@` is list append (design §4). On 16 December 2026: running programs on macOS, Linux and FreeBSD is a supported target of 0.1, not a development feature, with console streams, arguments and exit status, the real clock and timers, and files (sockets after 0.1); a C or C++ host program embeds the runtime through `include/smlmicro.h`, the interface firmware uses, with the POSIX port offered as a library and `smlm` a small program over it; and the release platforms are macOS on arm64 and x86-64, Linux on x86-64 and arm64 and FreeBSD on amd64, with prebuilt `smlm`, `smlmc` and runtime library tested in continuous integration, while the 32-bit Linux build stays a test build (design §21; items M2.5, M2.10, M9b.7, M9c.7, H1, M10.4).
 
 | Input still needed | By |
 |---|---|
 | The E8-AK board's revision, memory map and toolchain, read from the board and Alif's documents (tracker item `reference_board_details`) | B1.1 |
 | The release of Alif's Zephyr SDK for the E8 to pin (`alif_zephyr_sdk_version`) | B1.5 |
 | Whether the Zephyr build carries the release targets (`zephyr_build_release_targets`) | Z1 |
+| Where continuous integration runs each release host platform, FreeBSD and macOS on x86-64 in particular (`host_ci_platforms`) | M2.10 |
+| The file authority model of POSIX hosts (`host_file_grants`) | H1.1 |
+| Calendar time and the file operations of 0.1 (`host_services_scope`) | M9a.2, H1.1 |
+| The build profile `smlm` ships in (`smlm_build_profile`) | M10.4 |
+| Whether a program's output reaches a terminal unchanged (`host_terminal_output`) | M9b.7 |
 | Review of each gate's decisions in its design file | Each gate |
 
 ## 7 After 0.1
@@ -424,3 +449,5 @@ In suggested order. Each item needs a measurement or a use case from 0.1 before 
 16. Sleep modes that lose memory.
 17. A nonmoving collector, if the semispace cost justifies it.
 18. A host-side Thumb-2 back end from the typed SSA program, with the change to the trust model it needs (design §20).
+19. Sockets on POSIX hosts, through the same requests and grants as files, and the file operations that 0.1 leaves out (design §21).
+20. Confinement of `smlm` by each operating system's own sandbox (tracker `host_os_sandbox`).
