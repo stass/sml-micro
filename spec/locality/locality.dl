@@ -300,8 +300,7 @@ built(code: g, type: t) if ascribed(code: g, type: t).
 # A value reached from a closure of code `code` along argument, capture and
 # block-result edges. A closure of `code` is reached from such a value and
 # from no closure of other code: an environment slot that holds a captured
-# closure, or a parameter, one added by lifting among them, that receives
-# one.
+# closure, or a parameter (written or added by lifting) that receives one.
 relation reaches_code(value: value, code: fn).
 reaches_code(value: v, code: g) if closure(value: v, code: g).
 reaches_code(value: p, code: g) if

@@ -140,8 +140,8 @@ class TestLocality < Minitest::Test
     "reject_keep_pair_datatype" => [
       v(:block_result_borrows_block, b: :r, v: :a)
     ],
-    # The `fn` for the missing argument marks `x`; the inner heap closure
-    # captures it.
+    # The outer of the two `fn`s that stand for `lengthLater` marks `x`; the
+    # inner heap closure captures it.
     "reject_length_later_as_local_value" => [
       v(:heap_closure_captures_local, c: :k, v: :x, o: :x)
     ],
@@ -366,11 +366,12 @@ class TestLocality < Minitest::Test
     db.replace(old, old.with(index: 3))
   end
 
-  # A second definition of `tmp`, as a result of the call of `swap`, is a
-  # schema finding: the engine skips what reads `call_result`.
+  # `a` named by both results of the call of `swap` is a schema finding.
+  # No other constraint fires on that set either: `a` is no operand of the
+  # call, and both positions are results of `swap`.
   integrity("call_result_names_another_value", "accept_results_by_position",
-            [[:duplicate, :call_result, { value: :tmp }]]) do |db|
-    db.with(text: "call_result(call: :c_swap, index: 1, value: :tmp).")
+            [[:duplicate, :call_result, { value: :a }]]) do |db|
+    db.with(text: "call_result(call: :c_swap, index: 1, value: :a).")
   end
 
   # A joined leaf that lost its block: its source, which lies in the block,
@@ -619,8 +620,8 @@ class TestLocality < Minitest::Test
 
   # The lifted `loop` retains `banner`, which it stores; the placed closure
   # hands both captures on, so its code retains its environment and `f`
-  # retains both parameters it captured. No capture of itself makes `go`
-  # local.
+  # retains both parameters it captured. `go` is local by `r` alone: its
+  # captures hold no value of `r`.
   def test_region_closure_over_lifted_function_retains_its_captures
     m = model("accept_region_closure_over_recursive_function")
     assert_equal [3], column(m, :retains, :index, fn: :loop)

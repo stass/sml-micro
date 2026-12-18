@@ -24,7 +24,8 @@
 # A3), `g tmp` is a call through `bytes -> bytes`, which may retain its
 # argument: rejected by rule 3. Read as an alias of known code it would be
 # accepted as `id tmp` is. The closure of `id` captures nothing and is an
-# image constant; each use of it is a value of `f`.
+# image constant; each use of it, through `id` or through `g`, is a value
+# of `f` that is that closure (design section 8, "From value to constant").
 
 fntype(id: :copyIn_t) {
   type_region().
@@ -82,7 +83,7 @@ fn(id: :f) {
   }
   value(id: :v2).
   call(id: :c_len2) { direct(callee: :length). call_arg(index: 1, value: :v2). within(block: :r). }
-  value(id: :g) { function(type: :bb_t). standalone(). within(block: :r). }
+  value(id: :g) { closure(code: :id_code, type: :bb_t). standalone(). within(block: :r). }
   call(id: :c_g) {
     indirect(target: :g).
     call_arg(index: 1, value: :tmp).
@@ -90,5 +91,5 @@ fn(id: :f) {
     within(block: :r).
   }
   value(id: :v3).
-  call(id: :c_len3) { direct(callee: :length). call_arg(index: 1, value: :v3). within(block: :r). tail(). }
+  call(id: :c_len3) { direct(callee: :length). call_arg(index: 1, value: :v3). within(block: :r). }
 }

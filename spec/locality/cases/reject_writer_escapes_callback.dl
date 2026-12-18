@@ -12,10 +12,11 @@
 # 1. `cell := w`: rule 6. 2. `saved := SOME w`: rule 6, `SOME w` having the
 # provenance of `w`. 3. A heap closure that captures `w`: rule 2. 4. The
 # same heap closure inside the error, at the callback type `local writer ->
-# (unit, unit -> int) result`: rule 2 (the case gate G9 asks of gate G5). As in accept_writer_used_in_callback, `tx`, `done` and the
-# results of `Tx.send` are data leaves; so is `(unit, unit) result`.
+# (unit, unit -> int) result`: rule 2. As in
+# accept_writer_used_in_callback, `tx`, `done` and the results of `Tx.send`
+# are data leaves (README A5); so is `(unit, Buffer.buildError) result`.
 
-# local writer -> (unit, unit) result
+# local writer -> (unit, Buffer.buildError) result
 fntype(id: :cb_t) {
   scoped().
   type_param(index: 1, mark: :local).

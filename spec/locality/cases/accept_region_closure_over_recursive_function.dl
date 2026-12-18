@@ -4,8 +4,8 @@
 # parameters. The placed closure `go` captures them and passes them on, so
 # its code retains its environment, and every capture must be global. Both
 # are unmarked parameters of `f`, open origins, so `f` retains them and the
-# program is accepted. A closure that counted itself among its captures
-# would hold a value of `r` and be refused.
+# program is accepted. Were `loop` a closure in `r` that captured itself,
+# its captures would hold a value of `r` and it would be refused.
 #
 #   fun f (cell : bytes ref, banner : bytes) =
 #     region r limit 64 in

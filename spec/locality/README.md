@@ -15,7 +15,7 @@ The facts are a print of the **core program** (D5 "What the rules are checked on
 Three conventions decide what is printed.
 
 - A leaf of a data type (D5 "Borrowing types") is no value and appears in no row. Positions are numbered over all the leaves of a parameter tuple or result, so the positions of a function may have gaps. A region component of an argument tuple takes a number and is no position: a function's region is its `region_param`, a type's is `type_region`, a call's is `call_region`. `Bytes.copyIn (r, view)` has its view at position 2.
-- Every call and every block is printed, whether or not a value of a borrowing type takes part.
+- Every call and every block is printed, whether or not a value of a borrowing type takes part. A result leaf of a call of code that nothing binds, such as one matched by a wildcard, is no value and has no `call_result` (`keep` in `accept_results_by_position`).
 - A site is the definition of a value, a call, a store or a block. A site in a block has a `within` row; the result of a call lies where the call lies and the `out` of a block result where the block lies, so neither has one. A `return` lies in no block, and the use of the inner value of a `block_result` lies in that block.
 
 | Relation | Meaning |
@@ -62,7 +62,7 @@ A case is written the way the program is: each `fn` is a block holding its `valu
 
 ## Integrity
 
-D5 "What the rules are checked on": the specification checks the integrity of a set of facts before it gives a verdict. The constraints below are integrity findings; a set with any of them, or with a `Dangling` or `Duplicate` finding, has **no verdict**. Findings are not ordered: every constraint, of integrity and of the rules, is evaluated on every set, a case states every finding of both kinds, and no finding suppresses another.
+D5 "What the rules are checked on": the specification checks the integrity of a set of facts before it gives a verdict. The constraints below are integrity findings; a set with any of them, or with a `Dangling` or `Duplicate` finding, has **no verdict**. Findings are not ordered: every constraint, of integrity and of the rules, is evaluated on every set, a case states every finding of both kinds, and no finding suppresses another. The one exception is a schema finding: after a `Dangling` or `Duplicate` the engine skips what reads the refused relation, so a case with one states its findings and nothing more is asserted.
 
 | Constraint | Refuses | The wrong verdict it prevents |
 |---|---|---|
@@ -191,5 +191,6 @@ Where the design text was ambiguous, incomplete or wrong. Each is closed by a de
 - **A2. An array element write reports under rule 3.** Rule 6 names an array element, and the write is a native call whose element parameter is unmarked, so a local element is `local_argument_retained` at the write, not `local_in_mutable_field` (`reject_local_stored_in_array`). Same verdict, another label; the diagnostic of rule 6 is the front end's to word.
 - **A3. A top-level alias of a `val`-bound `fn`.** Rule 4 makes "a top-level `val g = f` whose value is a top-level `fun`" that function, and calls a name bound by `val` directly to a `fn` a known function; it does not say whether `val g = id` over `val id = fn x => x` is an alias of known code or a function value. Design section 8 ("From value to constant") writes a function value with an empty environment back as "that function at the type its position has", and draws the direct call only for an alias of a `fun`. *Choice until decided:* the more conservative reading, a function value called through its type, under which `g tmp` with a local `tmp` fails `local_argument_retained` (`reject_call_through_alias_of_val_bound_fn`); as an alias of known code it would be accepted. `reject_through_escape` has one verdict under both readings.
 - **A4. The position of a parameter added by lifting.** D5 "What the rules are checked on" adds the variables a nested `fun` uses as parameters "to its declaration and to every call", without saying where among its own. *Choice:* after its own parameters, in the order of the variables' first use (`skip`, `loop`). The verdict does not depend on it, only the agreement of printer and specification.
+- **A5. The types of a writer operation's other operands.** Sections 7 and 13 name `Tx.send (tx, done, fn w => ...)` and `Buffer.buildInto (w, ...)` without settling whether `tx`, `done`, the builder and the result of `Tx.send` borrow. *Choice:* data leaves, so they have no rows and the callback is position 3. If one borrows, the print gains rows and positions shift; the verdicts of the writer cases do not change, because each rests on the callback alone.
 
 Nothing in D5 was beyond Strata.
