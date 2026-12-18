@@ -1,6 +1,7 @@
 item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for the marker ring", severity: :critical) {
   serves(criterion: "gates before M8").
   needs(on: :message_codec_spec).
+  needs(on: :message_codec_spec_rest).
   needs(on: :mailbox_spec_lags_g6).
   needs(on: :lifecycle_spec).
   needs(on: :budget_spec_lags_g6).

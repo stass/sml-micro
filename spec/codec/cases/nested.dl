@@ -1,0 +1,45 @@
+# H1: a boxed constructor holding flat datatypes, followed by a scalar
+# (retired G6 note, "The schema"; round 3 of the G6 review, H1).
+#
+#   datatype inner = I of u8 | J of u8 * u8      flat, width 3
+#   datatype outer = A of inner | B of u8 * u16   flat, width 4
+#   datatype msg   = P of outer * u8              boxed, five payload words
+#
+# The end marks of I, J, A and B leave the cursor in P's object; that of P
+# returns behind P's reference. The last u8 is P's payload word 4 under
+# every choice of constructors.
+
+descriptor(id: :nested, root: :nested_root, slots: 1).
+
+entry(id: :msg, run: :nested_root, ord: 0, type: :datatype).
+datatype_entry(entry: :msg, repr: :boxed, ctors: 1, layout: "r").
+alternative(entry: :msg, ctor: 0, unused: 0).
+run_of(entry: :msg, ctor: 0, run: :p).
+end_mark(run: :p, leaves: :object).
+box(entry: :msg, ctor: 0, shape: :p_shape).
+shape(id: :p_shape, payload: "sssss").
+
+entry(id: :outer, run: :p, ord: 0, type: :datatype).
+entry(id: :p_u8, run: :p, ord: 1, type: :u8).
+datatype_entry(entry: :outer, repr: :flat, ctors: 2, layout: "ssss").
+alternative(entry: :outer, ctor: 0, unused: 0).
+run_of(entry: :outer, ctor: 0, run: :a).
+end_mark(run: :a, leaves: :inline).
+alternative(entry: :outer, ctor: 1, unused: 1).
+run_of(entry: :outer, ctor: 1, run: :b).
+end_mark(run: :b, leaves: :inline).
+
+entry(id: :inner, run: :a, ord: 0, type: :datatype).
+datatype_entry(entry: :inner, repr: :flat, ctors: 2, layout: "sss").
+alternative(entry: :inner, ctor: 0, unused: 1).
+run_of(entry: :inner, ctor: 0, run: :i).
+end_mark(run: :i, leaves: :inline).
+alternative(entry: :inner, ctor: 1, unused: 0).
+run_of(entry: :inner, ctor: 1, run: :j).
+end_mark(run: :j, leaves: :inline).
+
+entry(id: :i_u8, run: :i, ord: 0, type: :u8).
+entry(id: :j_u8a, run: :j, ord: 0, type: :u8).
+entry(id: :j_u8b, run: :j, ord: 1, type: :u8).
+entry(id: :b_u8, run: :b, ord: 0, type: :u8).
+entry(id: :b_u16, run: :b, ord: 1, type: :u16).

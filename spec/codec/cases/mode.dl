@@ -1,0 +1,52 @@
+# C1: every alternative writes exactly its representation's slots, a
+# nullary one too (round 3 of the G6 review, C1: "a positive case covering
+# a nullary constructor of a four-slot flat datatype inside an object").
+#
+#   datatype mode  = Idle | Run of u8 * u16 * u32      flat, width 4
+#   datatype state = On | Off                           scalar
+#   datatype m     = M of mode * state * u32 vector option
+#                                                       boxed, six payload words
+#   message type   m * state                            two slots
+#
+# Idle writes its tag and three zero slots; the option is a nullable
+# reference, null for NONE.
+
+descriptor(id: :mode, root: :mode_root, slots: 2).
+
+entry(id: :m, run: :mode_root, ord: 0, type: :datatype).
+entry(id: :state, run: :mode_root, ord: 1, type: :datatype).
+
+datatype_entry(entry: :m, repr: :boxed, ctors: 1, layout: "r").
+alternative(entry: :m, ctor: 0, unused: 0).
+run_of(entry: :m, ctor: 0, run: :m_run).
+end_mark(run: :m_run, leaves: :object).
+box(entry: :m, ctor: 0, shape: :m_shape).
+shape(id: :m_shape, payload: "sssssr").
+
+entry(id: :mode_field, run: :m_run, ord: 0, type: :datatype).
+entry(id: :state_field, run: :m_run, ord: 1, type: :datatype).
+entry(id: :option_field, run: :m_run, ord: 2, type: :datatype).
+
+datatype_entry(entry: :mode_field, repr: :flat, ctors: 2, layout: "ssss").
+alternative(entry: :mode_field, ctor: 0, unused: 3).
+alternative(entry: :mode_field, ctor: 1, unused: 0).
+run_of(entry: :mode_field, ctor: 1, run: :run_run).
+end_mark(run: :run_run, leaves: :inline).
+entry(id: :run_u8, run: :run_run, ord: 0, type: :u8).
+entry(id: :run_u16, run: :run_run, ord: 1, type: :u16).
+entry(id: :run_u32, run: :run_run, ord: 2, type: :u32).
+
+datatype_entry(entry: :state_field, repr: :scalar, ctors: 2, layout: "s").
+alternative(entry: :state_field, ctor: 0, unused: 0).
+alternative(entry: :state_field, ctor: 1, unused: 0).
+
+datatype_entry(entry: :option_field, repr: :nullable, ctors: 2, layout: "n").
+alternative(entry: :option_field, ctor: 0, unused: 0).
+alternative(entry: :option_field, ctor: 1, unused: 0).
+run_of(entry: :option_field, ctor: 1, run: :some_run).
+end_mark(run: :some_run, leaves: :inline).
+entry(id: :some_vector, run: :some_run, ord: 0, type: :vector).
+
+datatype_entry(entry: :state, repr: :scalar, ctors: 2, layout: "s").
+alternative(entry: :state, ctor: 0, unused: 0).
+alternative(entry: :state, ctor: 1, unused: 0).

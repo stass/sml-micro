@@ -1,0 +1,63 @@
+# Canonical forms and route binding (design 12, "One codec", "Sendable
+# types", "Routes between apps").
+
+# f32 against u32, and real against u64: the same bytes on the wire, other
+# forms, no binding.
+form(id: :temp_f32, version: 1, name: "sensor.temp", root: :tf).
+node(id: :tf, kind: :leaf, name: "f32").
+form(id: :temp_u32, version: 1, name: "sensor.temp", root: :tu).
+node(id: :tu, kind: :leaf, name: "u32").
+route(id: :float_against_int, sender: :temp_f32, receiver: :temp_u32).
+
+form(id: :wide_real, version: 1, name: "sensor.wide", root: :wr).
+node(id: :wr, kind: :leaf, name: "real").
+form(id: :wide_u64, version: 1, name: "sensor.wide", root: :wu).
+node(id: :wu, kind: :leaf, name: "u64").
+route(id: :real_against_u64, sender: :wide_real, receiver: :wide_u64).
+
+# datatype reply = Data of u16 vector | Missing, written by two images.
+form(id: :reply_a, version: 1, name: "store.reply", root: :ra).
+node(id: :ra, kind: :datatype, name: "store.reply").
+node(id: :ra_data, kind: :constructor, name: "Data").
+node(id: :ra_vec, kind: :vector, name: "").
+node(id: :ra_u16, kind: :leaf, name: "u16").
+node(id: :ra_missing, kind: :constructor, name: "Missing").
+child(parent: :ra, ord: 0, node: :ra_data, label: "").
+child(parent: :ra, ord: 1, node: :ra_missing, label: "").
+child(parent: :ra_data, ord: 0, node: :ra_vec, label: "").
+child(parent: :ra_vec, ord: 0, node: :ra_u16, label: "").
+
+form(id: :reply_b, version: 1, name: "store.reply", root: :rb).
+node(id: :rb, kind: :datatype, name: "store.reply").
+node(id: :rb_data, kind: :constructor, name: "Data").
+node(id: :rb_vec, kind: :vector, name: "").
+node(id: :rb_u16, kind: :leaf, name: "u16").
+node(id: :rb_missing, kind: :constructor, name: "Missing").
+child(parent: :rb, ord: 0, node: :rb_data, label: "").
+child(parent: :rb, ord: 1, node: :rb_missing, label: "").
+child(parent: :rb_data, ord: 0, node: :rb_vec, label: "").
+child(parent: :rb_vec, ord: 0, node: :rb_u16, label: "").
+route(id: :same_reply, sender: :reply_a, receiver: :reply_b).
+
+# The same datatype with a bytes payload: u16 vector against bytes.
+form(id: :reply_bytes, version: 1, name: "store.reply", root: :rc).
+node(id: :rc, kind: :datatype, name: "store.reply").
+node(id: :rc_data, kind: :constructor, name: "Data").
+node(id: :rc_bytes, kind: :leaf, name: "bytes").
+node(id: :rc_missing, kind: :constructor, name: "Missing").
+child(parent: :rc, ord: 0, node: :rc_data, label: "").
+child(parent: :rc, ord: 1, node: :rc_missing, label: "").
+child(parent: :rc_data, ord: 0, node: :rc_bytes, label: "").
+route(id: :vector_against_bytes, sender: :reply_a, receiver: :reply_bytes).
+
+# {n : u8, to : reply_to vector}: a reply address inside a vector element
+# keeps the type off every route.
+form(id: :fanout, version: 1, name: "hub.fanout", root: :fo).
+node(id: :fo, kind: :record, name: "").
+node(id: :fo_vec, kind: :vector, name: "").
+node(id: :fo_to, kind: :leaf, name: "reply_to").
+node(id: :fo_n, kind: :leaf, name: "u8").
+child(parent: :fo, ord: 0, node: :fo_n, label: "n").
+child(parent: :fo, ord: 1, node: :fo_vec, label: "to").
+child(parent: :fo_vec, ord: 0, node: :fo_to, label: "").
+route(id: :address_in_element, sender: :fanout, receiver: :fanout).

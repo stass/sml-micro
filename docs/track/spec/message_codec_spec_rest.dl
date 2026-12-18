@@ -1,0 +1,35 @@
+item(id: :message_codec_spec_rest, title: "spec/codec states the wire table, form and C1/H1 rules but not a descriptor's figures, entry grammar, vectors or null alternatives", severity: :high) {
+  tag(name: :spec).
+  tag(name: :security).
+  body(text: """
+    spec/codec (README, "Not yet stated") holds the first part of message_codec_spec. Still to
+    state there, each as Strata facts with cases and a forbidden sample per rule, from design 12
+    and the body of message_codec_spec: a descriptor's figures beyond its slots (the decoded
+    bound w, counting each vector element at its slot width, 64 u8 option elements as 129 words;
+    objects; words; the smallest encoding within the limit) and the bounds of eight objects and
+    128 words; the entry grammar (every entry reads or writes wire bytes or opens an object,
+    besides the end mark; a one-constructor flat datatype has no entry; a chain of
+    one-constructor wrappers around a u8 has no entry of its own) and the visit figures per byte
+    and per object; a vector's element run, its wire form (count, elements) and decode into one
+    object, a vector of an object-holding element refused, the cases u16 vector round trip and
+    unit vector of count 2^31 - 1 in constant work; the null and singleton alternatives (the null
+    one is the type's null constructor, not always constructor 0; a singleton only for another
+    nullary constructor; no constructor named twice; a nullable payload that is not itself
+    nullable, which spec/codec's slot_kind_differs admits today since a null fits a nullable
+    layout), with the reply, Eof | Comma | Word and packet option cases; the agreement of a table
+    with its canonical form (schema_wire_differs); the node codes and bytes of a form; the
+    malformed records a decoder refuses (a tag at or above the count, a length past the record,
+    a negative or 2^31 length, bytes left over); a replyTo descriptor entry agreeing across sides.
+    Design 12 should also state the width of a bytes count on the wire (spec/codec Findings 1:
+    taken as an i32) and name spec/codec as the home of the codec's facts instead of spec/image
+    and spec/layout (Findings 2), and carry in its Invariants the C1 rule (every alternative writes
+    exactly its representation slots) and the H1 rule (the admitted structure determines the owner
+    of every destination and where that ownership ends) (Findings 3).
+    From the review of the first part: a forbidden sample for each rule of table_malformed and
+    form_malformed, each with a name of its own (today several share one label); label order of a
+    record in a form; the H1 case the round-3 review asked for, a boxed object holding a flat
+    alternative, another boxed object and a trailing scalar, with each constructor choice; a
+    one-constructor flat or scalar entry refused; a negative receive slot or frame refused (or left
+    to spec/isa operand ranges, said so); owner keeps descriptor and run names apart.
+    """).
+}

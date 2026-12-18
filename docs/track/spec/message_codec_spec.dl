@@ -82,4 +82,16 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     determine which object owns every destination and where that ownership ends, inline
     alternatives never changing it. The runtime room check stays as an independent boundary.
     """).
+  closed(as: :done, note: """
+    spec/codec states the first part: the wire table of every leaf (widths, sign, zero or pattern
+    extension, the address leaves, the counted leaves), the tag widths, the canonical form as a tree
+    with its bound of 4,096 nodes and 32 levels and route binding (f32 against u32, u16 vector
+    against bytes, a reply address in a vector element), and the descriptor rules that settle
+    round-3 C1 (alternative_slots_differ: every alternative, a nullary one too, writes exactly its
+    representation layout; forbidden sample: the zero-width flat of two nullary constructors;
+    broken_c1.dl) and H1 (end_action_differs: an end mark leaves the object only at the end of a
+    boxed run, derived from the structure; forbidden samples both ways; broken_h1.dl), with the
+    nine-slot and thirteen-slot bounds checked against what they derive from and the receive
+    forbidden samples of design 12. The rest is message_codec_spec_rest.
+    """).
 }

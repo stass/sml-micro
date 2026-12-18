@@ -1,0 +1,21 @@
+# Design 12, Verification: each receive instruction's forbidden samples
+# whose message fits the frame while a word the instruction adds does not.
+# Loaded with nine.dl.
+
+descriptor(id: :one, root: :one_root, slots: 1).
+entry(id: :one_u32, run: :one_root, ord: 0, type: :u32).
+
+descriptor(id: :none, root: :none_root, slots: 0).
+
+# Accepted: the whole span ends at the frame's last slot.
+receive(id: :nine_by_243, form: :receive_by, descriptor: :nine, at: 243, frame: 256).
+receive(id: :none_by_252, form: :receive_by, descriptor: :none, at: 252, frame: 256).
+receive(id: :one_at_252, form: :receive, descriptor: :one, at: 252, frame: 256).
+
+# Refused: the origin of a one-word message received into the frame's last
+# slot; the outcome of a nine-slot message received by receiveBy at slot
+# 244, which would write slot 256; a zero-slot message received by
+# receiveFromBy at slot 255.
+receive(id: :one_last, form: :receive, descriptor: :one, at: 255, frame: 256).
+receive(id: :nine_by_244, form: :receive_by, descriptor: :nine, at: 244, frame: 256).
+receive(id: :none_by_255, form: :receive_by, descriptor: :none, at: 255, frame: 256).

@@ -1,0 +1,14 @@
+# Design 12, "Sendable types" and Verification: a record of nine u32
+# fields, the most slots a sendable type takes.
+
+descriptor(id: :nine, root: :nine_root, slots: 9).
+
+entry(id: :f0, run: :nine_root, ord: 0, type: :u32).
+entry(id: :f1, run: :nine_root, ord: 1, type: :u32).
+entry(id: :f2, run: :nine_root, ord: 2, type: :u32).
+entry(id: :f3, run: :nine_root, ord: 3, type: :u32).
+entry(id: :f4, run: :nine_root, ord: 4, type: :u32).
+entry(id: :f5, run: :nine_root, ord: 5, type: :u32).
+entry(id: :f6, run: :nine_root, ord: 6, type: :u32).
+entry(id: :f7, run: :nine_root, ord: 7, type: :u32).
+entry(id: :f8, run: :nine_root, ord: 8, type: :u32).

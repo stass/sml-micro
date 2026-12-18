@@ -1320,7 +1320,20 @@ M0 in progress (repo + skeletons). Today:
   `trace` (replay trace: header, kind codes, payload widths, derived
   offsets/lengths; reader grammar, limits, refusals by rank, readings;
   `load` payload open until G8a; cases = decoded records, refusal cases
-  derived from `cases/base.dl` by text edits in the test).
+  derived from `cases/base.dl` by text edits in the test),
+  `codec` (message codec, design 12: wire leaves `leaf` (bytes, slots),
+  `number` extension (sign/zero/pattern: floats never canonicalized), tag
+  widths; canonical form as `node`/`child` trees, `form_too_large` (4,096
+  nodes, 32 levels), route `binding` by tree comparison (`compared`/
+  `differs`, no rendered string: Strata strings stop at 64 KiB); descriptor
+  table = runs of entries, `datatype_entry` states its `layout` (s/r/n),
+  each `alternative` its unused count, `end_mark` its `leaves`
+  (inline/object); `writes` = what the codec writes per constructor, C1 =
+  `alternative_slots_differ` + `slot_kind_differs`, H1 = `owner`/`leaves`
+  vs `end_action_differs`; `destination` = owner + offset of every entry;
+  receive `span` from the root run, not the recorded figure; bounds 9 + 13
+  checked by `destination_bound_differs`; refusal samples = text edits of a
+  case in the test; broken variants `broken_c1.dl`, `broken_h1.dl`).
   `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames
   of design 7, empty 116-byte container, `trace_base.hex` = trace of
   `spec/trace/cases/base.dl`, decoded in `test_bytes.rb` from design 17's
