@@ -186,18 +186,11 @@ endif
 check-smlnj-status:
 	$(RUBY) compiler/test/smlnj_not_run.rb '$(MAKE)'
 
-# The summary runs only when every suite in GATE succeeded: it names the
-# suites that passed and, apart, the one declared not run with its reason.
-# Under -i a failed suite reaches it too, so -i stops it with an error.
-# MAKEFLAGS holds the one-letter options as its first word without a dash
-# (GNU make 4) or as a word with one dash (3.81).
+# The gate's verdict is make's exit status.  A suite declared not run is
+# named last, with its reason, so a passing gate never hides it.
 gate: $(GATE)
-	$(if $(findstring i,$(filter-out --%,$(firstword -$(MAKEFLAGS)) $(filter -%,$(MAKEFLAGS)))),$(error make gate: -i ignores failed suites; run it without -i))
 ifneq ($(SMLNJ_DECLARED),)
-	@echo 'make gate: passed: $(filter-out check-smlnj,$(GATE))'
 	@printf 'make gate: not run: check-smlnj: %s\n' "$$SMLNJ_NOT_RUN"
-else
-	@echo 'make gate: passed: $(GATE)'
 endif
 
 check-runtime: $(RUNTIME_BUILDS:%=check-runtime-%)

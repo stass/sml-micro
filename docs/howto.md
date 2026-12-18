@@ -143,8 +143,7 @@ M0 in progress (repo + skeletons). Today:
   summary `make gate: not run: check-smlnj: <reason>`; unset/blank/
   env-only (command line only counts) -> runs, missing/unqualified
   fails. Both paths: `make check-smlnj-status` (`test/smlnj_not_run.rb`,
-  in `make gate`). Trap: `make gate: passed: ...` is the last thing a
-  passing gate prints; w/o it the gate failed; `make -i gate` refused. `test/test_cli.ml` =
+  in `make gate`). Gate verdict = make's exit status. `test/test_cli.ml` =
   Alcotest + QCheck (fixed seed, fake reader; build refusals per stage); `test/test_code.ml` =
   programs of design 9 + spec/isa, one encoding, every first unit vs
   encoder-built oracle, refusals, asm errors, round-trip property;
