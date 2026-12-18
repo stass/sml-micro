@@ -191,16 +191,20 @@ struct smlm_sched_answer {
 
 /*
  * What the loop applies next.  A step's kind says what the state is when it
- * is decided: DISPATCH, ROUND and IDLE with no turn in flight; PASS with a
- * turn in flight whose worker is no longer ready; END with a turn in flight
- * or over; ASK, HAND_OUT and GRANT with either, pricing or running the next
- * unit: the mandatory queue's next tranche if it has work, else the
- * pending unit of the turn's worker, else the first unit of the worker the
- * dispatch would select, before any round starts or credit is lent.  A
- * pass of the loop ends the turn if it is over or judges it (END, PASS)
- * once the mandatory queue has no work, and asks the costs it needs, then
- * polls once, then returns, or starts a round, dispatches and hands out;
- * the hand-out's call ends the pass.
+ * is decided:
+ *
+ * - DISPATCH, ROUND and IDLE: no turn in flight.
+ * - PASS: a turn in flight whose worker is no longer ready.
+ * - END: a turn in flight or over.
+ * - ASK, HAND_OUT and GRANT: either, pricing or running the next unit,
+ *   which is the mandatory queue's next tranche if it has work, else the
+ *   pending unit of the turn's worker, else the first unit of the worker
+ *   the dispatch would select, before any round starts or credit is lent.
+ *
+ * A pass of the loop ends the turn if it is over, or judges it (END, PASS)
+ * once the mandatory queue has no work, and asks the costs it needs; then
+ * it polls once; then it returns, or starts a round, dispatches and hands
+ * out.  The hand-out's call ends the pass.
  */
 typedef enum smlm_sched_step_kind {
 	SMLM_SCHED_DISPATCH = 1,	/* lend an offer to a turn of worker */
@@ -225,10 +229,12 @@ struct smlm_sched_step {
 /*
  * The edge.  call runs a worker on a quantum under the contract of design
  * section 9: it commits units while each fits and spends at most the
- * quantum; a quantum of 0 commits nothing and answers
- * SMLM_SCHED_OUT_OF_FUEL with the cost; a cost it answers is 1 to MAXSTEP;
- * its answer is one its kind gives (smlm_sched_answer_kind_t); a call ends
- * after a unit that makes the mandatory queue ready.  The scheduler relies
+ * quantum; a quantum of 0, which the scheduler passes only to a ready
+ * worker, commits nothing and answers SMLM_SCHED_OUT_OF_FUEL with the
+ * cost; a cost it answers is 1 to MAXSTEP; its answer is one its kind
+ * gives (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED and
+ * SMLM_SCHED_ENDED follow a committed unit; a call ends after a unit that
+ * makes the mandatory queue ready.  The scheduler relies
  * on these and does not check them: a worker that spends more breaks the
  * books, and one that answers a cost above the credit of every turn is
  * dispatched again and again with no poll.  observe reads the clock and

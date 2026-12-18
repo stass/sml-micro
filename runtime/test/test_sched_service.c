@@ -403,6 +403,8 @@ run(rig_t *g, uint32_t grant)
 
 	g->left = grant;
 	g->polled = false;
+	/* A pass ends at a return too. */
+	memset(g->since, 0, sizeof(g->since));
 	return (smlm_sched_run(&g->sched, &env, smlm_fuel(grant)));
 }
 
@@ -553,6 +555,43 @@ test_service_cap(smlm_unit_t *unit)
 }
 
 /*
+ * "Service turns": a service turn's unspent credit returns to the service
+ * allowance, but only if the turn was dispatched in the current period
+ * ("A turn is charged to the period in which it was dispatched"), so the
+ * allowance never passes its cap.
+ */
+static void
+test_service_returns_unspent(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	rig_t g;
+
+	for (int mode = 0; mode < 2; mode++) {
+		/* Within a period: 32 lent, 4 spent, 28 back. */
+		setup(&g, mode == 1, 0, 2 * MAXSTEP);
+		g.period_len = 100;
+		g.sources[0].records = 1;
+		r = run(&g, 100);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
+		SMLM_CHECK_EQ(unit, g.service.allowance, 2 * MAXSTEP - 4);
+		/* Saved across a boundary: nothing returns to the new cap. */
+		setup(&g, mode == 1, 0, 2 * MAXSTEP);
+		g.period_len = 100;
+		g.sources[0].records = 2;
+		r = run(&g, 4);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		SMLM_CHECK_EQ(unit, g.sched.phase, SMLM_SCHED_RUNNING);
+		SMLM_CHECK_EQ(unit, g.service.allowance, 0);
+		g.clock = g.period_len;
+		r = run(&g, 100);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
+		SMLM_CHECK_EQ(unit, g.log_len, 2);
+		SMLM_CHECK_EQ(unit, g.service.allowance, 2 * MAXSTEP);
+		check_rig(unit, &g);
+	}
+}
+
+/*
  * "Every rotation is a cursor over a fixed order": three sources that stay
  * ready take the service turns in number order, so each commits a tranche
  * within as many service turns as there are sources ("Alternation").
@@ -651,6 +690,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_mandatory_waits_for_grant_only),
 	SMLM_UNIT_CASE(test_service_alternates),
 	SMLM_UNIT_CASE(test_service_cap),
+	SMLM_UNIT_CASE(test_service_returns_unspent),
 	SMLM_UNIT_CASE(test_sources_rotate),
 	SMLM_UNIT_CASE(test_service_remainder),
 	SMLM_UNIT_CASE(test_turn_judged_when_next),

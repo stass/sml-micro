@@ -1,0 +1,21 @@
+item(id: :sched_service_tidy, title: "The scheduler states its pricing rule three times, and its service tests use one app", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    From the review of M2.3 (runtime/src/sched.c, runtime/test/test_sched_service.c).
+    (1) The pricing rule (ask unless the ordinary mode has fuel enough; GRANT when the cost is
+    above what is left; else hand out) is written in mandatory_step(), turn_step() and the
+    dispatch branch of smlm_sched_next(); mandatory_step() clamps to POLL inline, so a change to
+    hand_out() (and SMLM_SCHED_SEED_NO_POLL) does not reach the mandatory queue's hand-outs. One
+    helper pricing a worker against an optional credit removes the copies.
+    (2) Every case of test_sched_service has one app, so "a service turn starts no round",
+    alternation when the app side needs a round, and a PASS to a source whose tranche does not
+    fit the remainder are not exercised.
+    (3) The file comment of sched.c lists every seeded fault, a third list beside the #ifdefs
+    and the seed list of runtime/test/CMakeLists.txt; describe each at its #ifdef instead (or
+    settle with sched_seeds_by_spec_variants).
+    (4) The worker contract in sched.h is trusted, not checked: a cost outside 1 to MAXSTEP or a
+    YIELDED or ENDED answer that committed nothing makes the loop run without end; one compare
+    at ask() and at the answer would turn that into a fault (with engine_runs_scheduler's call
+    helper).
+    """).
+}

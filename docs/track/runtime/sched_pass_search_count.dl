@@ -1,0 +1,14 @@
+item(id: :sched_pass_search_count, title: "A scheduler pass searches for a ready worker more often than design 11's two, and no counting test counts searches", severity: :medium) {
+  tag(name: :design).
+  idea(name: :carry_selection, claim: "Carrying the dispatch selection from the pricing step (ASK) through ROUND to DISPATCH, instead of select_dispatch() rerunning on each, brings a pass to design 11's two searches; settled by a search counter in the test rig that fails above two per pass", verdict: :untested, evidence: "").
+  body(text: """
+    Design 11, Costs, "A pass": at most two searches for a ready worker, one when settling and
+    one when dispatching. smlm_sched_next() (runtime/src/sched.c) reruns select_dispatch() at
+    each of ASK, ROUND and DISPATCH; each run scans the apps twice and, since M2.3, searches the
+    sources; turn_step() calls first_ready() on every call of next() for a worker that waited.
+    The rigs of test_sched and test_sched_service count steps per pass (asks, ends, dispatches,
+    rounds, passes), not searches, so neither can fail above the stated figure. Either carry the
+    selection or restate the cost in design 11, then count searches in the rig. Found by the
+    review of M2.3; the app-side reruns predate it.
+    """).
+}

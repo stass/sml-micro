@@ -1,0 +1,18 @@
+item(id: :sched_mandatory_ready_by_construction, title: "The scheduler's mandatory flag rests on every engine path that makes mandatory work calling its wake function", severity: :medium) {
+  needs(on: :engine_runs_scheduler).
+  body(text: """
+    smlm_sched_t's mandatory (runtime/src/sched.h) is a copy of whether the engine's mandatory
+    queue has work: smlm_sched_wake_mandatory() sets it and only the queue's WAITING answer
+    clears it. "Mandatory work is never overtaken" (design 11, "Service work"), and with it
+    "the holder of a scope an observation made due never runs again", therefore needs every
+    engine path that creates mandatory work to call the wake function (the observation that
+    finds a scope due; a process that ends with marks by its own step, an expiry or a halt
+    tranche; smlm_stop) and every slot or source unit that creates it to end its call. A path
+    added later that enqueues a mark removal without the wake lets app steps run ahead of it,
+    and no test sees that, because the test rig wakes on its own. Fix by construction when the
+    engine gets its mandatory queue (M2.4): one enqueue function in the queue's module that
+    does the wake, with a chokepoint build check that nothing else enqueues; or the scheduler
+    reads a mandatory_pending(ctx) predicate of the environment each pass instead of keeping a
+    copy. Found by the review of M2.3.
+    """).
+}

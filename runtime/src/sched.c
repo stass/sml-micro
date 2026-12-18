@@ -442,9 +442,8 @@ static smlm_sched_step_t
 mandatory_step(const smlm_sched_t *s, uint32_t left)
 {
 	uint32_t poll = s->config.poll;
-	bool single = s->config.single_step;
-
 	uint32_t most = poll < left ? poll : left;
+	bool single = s->config.single_step;
 
 	if (!known(s, mandatory_queue)) {
 		if (single || left < s->config.maxstep)
