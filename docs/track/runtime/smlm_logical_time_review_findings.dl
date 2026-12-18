@@ -1,0 +1,24 @@
+item(id: :smlm_logical_time_review_findings, title: "Findings of the review of smlm in logical time left open", severity: :medium) {
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    The deep review of M2.5c3d (tools/smlm/smlm.c, schedule.{h,c}) left these:
+    1. Design 21 "Ending" names smlm's endings in real time only; the logical-time endings
+       (followed: 0, departed: HOST_EXIT_DIVERGED 3, schedule refused or malformed: 2, and a
+       partial trace, smlm_partial_trace_unreported) belong in design 21 (MEDIUM).
+    2. Run boundaries are checked after each call (follow(): schedule_call_t.intakes and the
+       `at` expression) instead of enforced: the port holds every intake, so a run that
+       observes more often than its schedule posts the next run's records before smlm sees
+       the departure, and the trace after it holds records of the wrong run. Handing the port
+       each call's slice of intakes makes it depart at the moment a run reaches past its own
+       and deletes the check (correct by construction).
+    3. Failure paths without a test: a ring's refusal (exit 2 naming the admit's record,
+       checked by hand), a limit option reaching the reader (--limit-records 2 gives
+       limit_records), parse_limit's refusals, a run taking too many intakes, stop_app.
+    4. LIMIT_FUEL's default (2^40) states no basis; once loads land it allows about 1e12
+       fuel of a schedule's work. arena_classes bits other than 1 to 3 are ignored silently.
+       --limit-line is accepted with a binary schedule, which has no lines.
+    5. take() mixes counting and filling through `fill` and uses call.kind != 0 for "not a
+       call"; two functions (count, fill) or a clearer flag would read better.
+    """).
+}

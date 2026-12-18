@@ -1,0 +1,14 @@
+item(id: :trace_refused_init_unwritten, title: "An smlm_init that refuses writes no init or result record", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 17 states a trace whose init result is not SMLM_OK (the reader refuses any record
+    after it), and a replay reports the code of its own refused init. runtime/src/engine.c's
+    smlm_init writes init and its result only once every check has passed, so a refused init
+    leaves the trace empty, which the reader refuses (missing_init): smlm in logical time
+    with --trace and a schedule whose configuration the engine refuses (service_cap below
+    the largest step, for one) writes an empty file. Either the engine writes init and the
+    refusal's result on a port with a sink, or design 17 says a refused init writes nothing.
+    Settled by a test_run case that refuses an init on a port with a sink and reads the
+    trace back.
+    """).
+}

@@ -7,9 +7,19 @@
 /*
  * smlm: runs images on a POSIX host (design section 21, "smlm"), a small
  * program over the runtime (include/smlmicro.h) and the POSIX port
- * (smlm_posix.h), in real time:
+ * (smlm_posix.h), in real time or, under a schedule, in logical time:
  *
  *	smlm IMAGE...
+ *	smlm --schedule FILE | --schedule-text FILE [--trace FILE]
+ *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
+ *	    [--limit-memory N] [--limit-fuel N]
+ *
+ * Each option serves smlm's job of running images on a host, by the host
+ * policy its command line states (design section 21, "smlm"): a schedule
+ * (design section 17, binary or text form) is where a test or a replay
+ * takes every intake from, the trace is the record of the run, and each
+ * limit is the reading tool's bound on a schedule, which the schedule
+ * itself never sets (design section 17, "Reading a trace").
  *
  * Each IMAGE is a file holding an app's image.  The user who names one
  * vouches for it, as for a native program they run; nothing else makes an
@@ -43,8 +53,23 @@
  * quiet, at the first SIGINT or SIGTERM, so the shell that started smlm
  * sees how it ended.  This build's loader starts no process (loader.c), so
  * an image that loads runs nothing and the engine is idle from its first
- * run.  smlm offers no status from how each process ended, no exit route,
- * no orderly end and no logical time (tracker smlm_idle_end_stands_in).
+ * run.  smlm offers no status from how each process ended, no exit route
+ * and no orderly end (tracker smlm_idle_end_stands_in).
+ *
+ * In logical time smlm reads the schedule whole (schedule.h) before
+ * anything runs, makes the engine with the configuration and tick rate of
+ * its init on a logical-time port that answers every intake from it,
+ * writes the trace when asked to a new file only its user can read, and
+ * makes the schedule's host calls in order, each run with its recorded
+ * fuel and deadline.  After each call it checks that the run took exactly
+ * the schedule's intakes up to the next call.  It ends with HOST_EXIT_IDLE
+ * once the schedule is followed to its end; HOST_EXIT_DIVERGED at the
+ * first departure, named by its record's sequence number; and
+ * HOST_EXIT_REFUSED at a schedule the reader refuses (its rule and the
+ * sequence number of the record, never the record's text), one that loads
+ * an image or stops an app (not run by this build), a schedule a ring
+ * finds malformed, or a configuration the engine refuses.
+ * Images on the command line wait, with load, for gate G8a.
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
  * standard error only through put_untrusted(), the host tools' one escaping
@@ -66,6 +91,7 @@
 
 #include "engine.h"
 #include "host_loop.h"
+#include "schedule.h"
 #include "section_file.h"
 #include "smlm_isa.h"
 #include "smlm_posix.h"
@@ -81,6 +107,34 @@
  */
 #define	IMAGES_TOTAL_MAX	((size_t)256 << 20)
 
+/*
+ * The defaults of the reader's limits (design section 17): the bytes and
+ * the records of a schedule, which bound what smlm reads and the plan it
+ * allocates; a line of the text form; the arenas init's configuration
+ * needs, which smlm allocates; and the total fuel of the runs, which
+ * bounds the work a schedule makes smlm do.
+ */
+#define	LIMIT_BYTES	((uint64_t)64 << 20)
+#define	LIMIT_RECORDS	((uint64_t)1 << 20)
+#define	LIMIT_LINE	((uint64_t)4096)
+#define	LIMIT_MEMORY	((uint64_t)256 << 20)
+#define	LIMIT_FUEL	((uint64_t)1 << 40)
+
+/*
+ * The trace's buffer, which holds the records of one run between writes;
+ * a run that writes more ends its trace with overflow (partial).
+ */
+#define	TRACE_BUFFER	((size_t)1 << 20)
+
+/* What the command line asks for. */
+typedef struct options {
+	const char		*schedule;	/* NULL: real time */
+	const char		*trace;		/* NULL: no trace */
+	schedule_form_t		 form;
+	schedule_limits_t	 limits;
+	int			 first;		/* argv index of the images */
+} options_t;
+
 /* An image as read and judged: its bytes, which smlm keeps, and its path. */
 typedef struct image {
 	section_file_t	 file;
@@ -89,23 +143,36 @@ typedef struct image {
 } image_t;
 
 /*
- * What smlm acquires, in order: the images, whose bytes the engine borrows,
- * the arena the engine lives in, and the port.  A member not yet acquired is
- * NULL; release() gives back the rest, after run() returns.
+ * What smlm acquires, in order: in real time the images, whose bytes the
+ * engine borrows; in logical time the schedule's bytes and its plan, whose
+ * intakes the port borrows; then the arenas the engine lives in (in real
+ * time one, the NORMAL class's), and the port.  A member not yet acquired
+ * is NULL or empty; release() gives back the rest, after run() returns.
  */
 typedef struct held {
 	image_t		*images;
 	size_t		 count;
-	void		*arena;
+	section_file_t	 schedule;
+	schedule_t	 plan;
+	void		*arenas[3];	/* by memory class code - 1 */
 	smlm_posix_t	*port;
 } held_t;
 
 static bool		 add_room(uint32_t *share, size_t bytes);
+static int		 follow(const options_t *o, const schedule_t *plan,
+			    smlm_posix_t *p, smlm_engine_t *e);
 static bool		 hold_console(void);
 static const char	*load_refusal(smlm_err err);
+static bool		 parse_limit(const char *name, const char *text,
+			    uint64_t *out);
+static bool		 parse_options(int argc, char *argv[], options_t *o);
 static bool		 read_images(image_t images[], size_t count);
 static void		 release(held_t *h);
 static int		 run(held_t *h, int argc, char *argv[]);
+static int		 run_images(held_t *h, size_t count,
+			    char *const paths[]);
+static int		 run_schedule(held_t *h, const options_t *o);
+static bool		 say_schedule(const char *path, schedule_verdict_t v);
 static bool		 size_engine(const image_t images[], size_t count,
 			    smlm_config_t *cfg);
 static void		 say(const char *path, const char *what);
@@ -117,7 +184,12 @@ static void		 usage(void);
 static void
 usage(void)
 {
-	fputs("usage: smlm IMAGE...\n", stderr);
+	fputs("usage: smlm IMAGE...\n"
+	    "       smlm --schedule FILE | --schedule-text FILE "
+	    "[--trace FILE]\n"
+	    "            [--limit-bytes N] [--limit-records N] "
+	    "[--limit-line N]\n"
+	    "            [--limit-memory N] [--limit-fuel N]\n", stderr);
 }
 
 /* "smlm: PATH: ", or "smlm: " without a path. */
@@ -305,7 +377,10 @@ release(held_t *h)
 	host_release_signals();
 	if (h->port != NULL)
 		smlm_posix_destroy(h->port);
-	free(h->arena);
+	for (size_t i = 3; i > 0; i--)
+		free(h->arenas[i - 1]);
+	schedule_free(&h->plan);
+	free(h->schedule.bytes);
 	if (h->images != NULL) {
 		for (size_t i = h->count; i > 0; i--)
 			free(h->images[i - 1].file.bytes);
@@ -315,39 +390,351 @@ release(held_t *h)
 }
 
 /*
- * Steps 1 to 5: returns the exit status, with what it acquired left in h
- * for main() to release.
+ * Step 1 and the options, then real time (steps 2 to 5) or logical time:
+ * returns the exit status, with what it acquired left in h for main() to
+ * release.
  */
 static int
 run(held_t *h, int argc, char *argv[])
 {
-	smlm_config_t cfg;
-	smlm_engine_t *e;
-	smlm_posix_t *p;
-	smlm_arena_t arena;
-	size_t count, normal, fast;
-	smlm_err err;
-	int rc;
+	options_t o;
 
 	if (!hold_console()) {
 		/* Heard only if standard error is open. */
 		say(NULL, "cannot hold a closed standard descriptor");
 		return (HOST_EXIT_REFUSED);
 	}
-	if (argc < 2) {
+	if (!parse_options(argc, argv, &o))
+		return (HOST_EXIT_REFUSED);
+	if (o.schedule != NULL)
+		return (run_schedule(h, &o));
+	return (run_images(h, (size_t)(argc - o.first), argv + o.first));
+}
+
+/*
+ * A limit's value: decimal digits alone, at most UINT64_MAX; otherwise a
+ * diagnostic naming the option.
+ */
+static bool
+parse_limit(const char *name, const char *text, uint64_t *out)
+{
+	uint64_t v = 0;
+
+	for (const char *c = text; *c != '\0'; c++) {
+		if (*c < '0' || *c > '9' || ckd_mul(&v, v, 10) ||
+		    ckd_add(&v, v, (uint64_t)(*c - '0'))) {
+			say(name, "the limit is not a decimal number below "
+			    "2^64");
+			return (false);
+		}
+	}
+	if (*text == '\0') {
+		say(name, "the limit is empty");
+		return (false);
+	}
+	*out = v;
+	return (true);
+}
+
+/*
+ * The options before the images, each with its value in the next
+ * argument.  Options are reserved: an image whose name starts with '-' is
+ * named ./NAME.  A schedule takes no images (their loads wait for gate
+ * G8a); real time takes at least one, and neither a trace nor a limit,
+ * which only a schedule's run reads (tracker smlm_real_time_trace).
+ */
+static bool
+parse_options(int argc, char *argv[], options_t *o)
+{
+	static const char *const limit_names[] = { "--limit-bytes",
+	    "--limit-records", "--limit-line", "--limit-memory",
+	    "--limit-fuel" };
+	uint64_t *const limits[] = { &o->limits.trace.bytes,
+	    &o->limits.trace.records, &o->limits.line,
+	    &o->limits.trace.memory, &o->limits.trace.fuel };
+	bool given[5] = { false }, limited = false;
+	int i;
+
+	*o = (options_t){ .limits = { .trace = { .bytes = LIMIT_BYTES,
+	    .records = LIMIT_RECORDS, .memory = LIMIT_MEMORY,
+	    .fuel = LIMIT_FUEL }, .line = LIMIT_LINE } };
+	for (i = 1; i < argc && argv[i][0] == '-'; i += 2) {
+		const char *name = argv[i];
+		size_t k;
+
+		for (k = 0; k < 5 && strcmp(name, limit_names[k]) != 0; k++)
+			continue;
+		if (k == 5 && strcmp(name, "--schedule") != 0 &&
+		    strcmp(name, "--schedule-text") != 0 &&
+		    strcmp(name, "--trace") != 0) {
+			say(name, "no such option");
+			usage();
+			return (false);
+		}
+		if (i + 1 >= argc) {
+			say(name, "the option needs a value");
+			usage();
+			return (false);
+		}
+		if (k < 5) {
+			if (given[k]) {
+				say(name, "the option is given twice");
+				return (false);
+			}
+			if (!parse_limit(name, argv[i + 1], limits[k]))
+				return (false);
+			given[k] = limited = true;
+		} else if (strcmp(name, "--trace") == 0) {
+			if (o->trace != NULL) {
+				say(name, "the option is given twice");
+				return (false);
+			}
+			o->trace = argv[i + 1];
+		} else {
+			if (o->schedule != NULL) {
+				say(name, "a schedule is given twice");
+				return (false);
+			}
+			o->schedule = argv[i + 1];
+			o->form = strcmp(name, "--schedule") == 0 ?
+			    SCHEDULE_BINARY : SCHEDULE_TEXT;
+		}
+	}
+	o->first = i;
+	if (o->schedule != NULL && i < argc) {
+		say(argv[i], "an image with a schedule needs the schedule's "
+		    "load, which waits for gate G8a's load layout "
+		    "(unsupported)");
+		return (false);
+	}
+	if (o->schedule == NULL && (o->trace != NULL || limited)) {
+		say(NULL, "a trace and the limits are read only with a "
+		    "schedule");
 		usage();
+		return (false);
+	}
+	if (o->schedule == NULL && i >= argc) {
+		usage();
+		return (false);
+	}
+	return (true);
+}
+
+/*
+ * The reader's verdict on a schedule: true when it is a plan to run;
+ * otherwise false, said with the rule and the sequence number of the
+ * record, never with the record's bytes.
+ */
+static bool
+say_schedule(const char *path, schedule_verdict_t v)
+{
+	const char *rule;
+
+	switch (v.kind) {
+	case SCHEDULE_READ:
+		return (true);
+	case SCHEDULE_REFUSED:
+		rule = schedule_rule_name(v.rule);
+		say_prefix(path);
+		if (rule != NULL)
+			fprintf(stderr, "refused at record %lu: %s\n",
+			    (unsigned long)v.sequence, rule);
+		else
+			fprintf(stderr, "refused at record %lu: rule %ld\n",
+			    (unsigned long)v.sequence, (long)v.rule);
+		return (false);
+	case SCHEDULE_APPS:
+		say_prefix(path);
+		fprintf(stderr, "record %lu %s, which waits for gate G8a's "
+		    "load layout (unsupported)\n", (unsigned long)v.sequence,
+		    v.record == SMLM_TRACE_KIND_LOAD ? "loads an image" :
+		    "stops an app");
+		return (false);
+	case SCHEDULE_NO_MEMORY:
+	default:
+		say(NULL, "out of memory");
+		return (false);
+	}
+}
+
+/*
+ * Makes the schedule's host calls in order on e, each run with its
+ * recorded grant, and checks after each call that the port has given
+ * exactly the call's intakes, as the schedule states them: the first
+ * intake it gave out of turn, or did not give, is the departure.  A
+ * signal caught ends the calls; main() then ends by it.
+ */
+static int
+follow(const options_t *o, const schedule_t *plan, smlm_posix_t *p,
+    smlm_engine_t *e)
+{
+	smlm_result_t result;
+	size_t next, at;
+	uint64_t sequence;
+	uint32_t status;
+
+	for (size_t i = 0; i < plan->call_count; i++) {
+		const schedule_call_t *call = &plan->calls[i];
+
+		switch (call->kind) {
+		case SCHEDULE_START:
+			/* Its result is in the trace; a schedule has none. */
+			(void)smlm_start(e);
+			break;
+		case SCHEDULE_RUN:
+			/*
+			 * A failed write keeps the records for the next one;
+			 * the final flush reports a write that still fails.
+			 * No run follows a departure, so none is canceled.
+			 */
+			(void)smlm_posix_run(p, call->fuel, call->deadline,
+			    &result);
+			break;
+		}
+		if (host_signal() != 0)
+			return (HOST_EXIT_IDLE);
+		status = smlm_posix_schedule_status(p, &next);
+#ifdef SMLM_SMLM_SEED_STATUS_ONLY
+		if (status == SMLM_POSIX_FOLLOWED)
+#else
+		if (status == SMLM_POSIX_FOLLOWED && next == call->intakes)
+#endif
+			continue;
+		/*
+		 * The departure: the intake the port found out of turn,
+		 * or, when the run followed the schedule but took more or
+		 * fewer intakes than this call's, the first it should not
+		 * have taken or the first it did not take.
+		 */
+		at = status == SMLM_POSIX_FOLLOWED && next > call->intakes ?
+		    call->intakes : next;
+		sequence = at < plan->intake_count ?
+		    plan->origins[at].sequence : plan->records;
+		say_prefix(o->schedule);
+		if (status == SMLM_POSIX_REFUSED) {
+			/* The port refuses only at a POST, which exists. */
+			fprintf(stderr, "refused at record %llu: the ring has "
+			    "no room for the admission (malformed)\n",
+			    (unsigned long long)plan->origins[at].admit);
+			return (HOST_EXIT_REFUSED);
+		}
+		fprintf(stderr, "the run departed from the schedule at "
+		    "record %llu\n", (unsigned long long)sequence);
+		return (HOST_EXIT_DIVERGED);
+	}
+	return (HOST_EXIT_IDLE);
+}
+
+/*
+ * Logical time: reads the schedule whole under the limits, makes the
+ * engine of its init on a port that answers from it, and follows it.  The
+ * trace collected is written out on every path after the engine exists.
+ */
+static int
+run_schedule(held_t *h, const options_t *o)
+{
+	const schedule_t *plan = &h->plan;
+	smlm_arena_t arenas[3];
+	size_t bytes[3], count = 0, cap;
+	smlm_engine_t *e;
+	smlm_err err;
+	int rc, status;
+
+	/* One byte past the limit, so the reader refuses what passes it. */
+	cap = o->limits.trace.bytes < SIZE_MAX ?
+	    (size_t)o->limits.trace.bytes + 1 : SIZE_MAX;
+	if (!section_read(TOOL, (untrusted_text_t){ o->schedule }, cap,
+	    &h->schedule))
+		return (HOST_EXIT_REFUSED);
+	if (!say_schedule(o->schedule, schedule_read(h->schedule.bytes,
+	    h->schedule.size, o->form, &o->limits, &h->plan)))
+		return (HOST_EXIT_REFUSED);
+	/* The plan holds everything the run needs of the bytes. */
+	free(h->schedule.bytes);
+	h->schedule = (section_file_t){ .bytes = NULL };
+
+	/* The reader's memory limit bounded these arenas together. */
+	if (!schedule_arena_bytes(&plan->config, plan->arena_classes,
+	    bytes)) {
+		say(NULL, "the schedule's configuration needs more memory "
+		    "than one engine holds");
 		return (HOST_EXIT_REFUSED);
 	}
-	/* Options are reserved: an image whose name starts so is ./NAME. */
-	for (int i = 1; i < argc; i++) {
-		if (argv[i][0] == '-') {
-			say(argv[i], "no such option");
-			usage();
+	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA;
+	    c++) {
+		size_t size;
+
+		if ((plan->arena_classes & (1u << c)) == 0)
+			continue;
+		/* aligned_alloc() takes a multiple of the alignment. */
+		if (ckd_add(&size, bytes[c - 1], (size_t)SMLM_ARENA_ALIGN - 1))
+			size = SIZE_MAX;
+		size &= ~((size_t)SMLM_ARENA_ALIGN - 1);
+		h->arenas[c - 1] = aligned_alloc(SMLM_ARENA_ALIGN, size);
+		if (h->arenas[c - 1] == NULL) {
+			say(NULL, "out of memory");
+			return (HOST_EXIT_REFUSED);
+		}
+		arenas[count++] = (smlm_arena_t){ .base = h->arenas[c - 1],
+		    .bytes = size, .memory_class = c };
+	}
+
+	rc = smlm_posix_create_logical(&h->port, plan->tick_hz,
+	    plan->intakes, plan->intake_count);
+	if (rc != 0) {
+		fprintf(stderr, TOOL ": cannot create the port: %s\n",
+		    strerror(rc));
+		return (HOST_EXIT_REFUSED);
+	}
+	if (o->trace != NULL) {
+		rc = smlm_posix_trace_to(h->port, o->trace, TRACE_BUFFER);
+		if (rc != 0) {
+			say_prefix(o->trace);
+			fprintf(stderr, "cannot create the trace: %s\n",
+			    strerror(rc));
 			return (HOST_EXIT_REFUSED);
 		}
 	}
 
-	count = (size_t)argc - 1;
+	rc = smlm_posix_init(h->port, &e, arenas, count, &plan->config,
+	    &err);
+	if (err != SMLM_OK) {
+		/* The replay stops at a refused init (design section 17). */
+		fprintf(stderr, TOOL ": the engine refused the schedule's "
+		    "configuration (error %lu)\n", (unsigned long)err);
+		status = HOST_EXIT_REFUSED;
+	} else if (rc != 0) {
+		fprintf(stderr, TOOL ": cannot start the port's thread: %s\n",
+		    strerror(rc));
+		return (HOST_EXIT_REFUSED);
+	} else if ((rc = host_catch_signals(e, h->port)) != 0) {
+		fprintf(stderr, TOOL ": cannot catch signals: %s\n",
+		    strerror(rc));
+		status = HOST_EXIT_REFUSED;
+	} else {
+		status = follow(o, plan, h->port, e);
+	}
+	rc = smlm_posix_flush(h->port);
+	if (rc != 0) {
+		say_prefix(o->trace);
+		fprintf(stderr, "cannot write the trace: %s\n", strerror(rc));
+		return (HOST_EXIT_REFUSED);
+	}
+	return (status);
+}
+
+/* Real time: steps 2 to 5 on the count images at paths. */
+static int
+run_images(held_t *h, size_t count, char *const paths[])
+{
+	smlm_config_t cfg;
+	smlm_engine_t *e;
+	smlm_posix_t *p;
+	smlm_arena_t arena;
+	size_t normal, fast;
+	smlm_err err;
+	int rc;
+
 	h->images = calloc(count, sizeof(h->images[0]));
 	if (h->images == NULL) {
 		say(NULL, "out of memory");
@@ -355,7 +742,7 @@ run(held_t *h, int argc, char *argv[])
 	}
 	h->count = count;
 	for (size_t i = 0; i < count; i++)
-		h->images[i].path = argv[i + 1];
+		h->images[i].path = paths[i];
 	if (!read_images(h->images, count))
 		return (HOST_EXIT_REFUSED);
 
@@ -372,7 +759,8 @@ run(held_t *h, int argc, char *argv[])
 		return (HOST_EXIT_REFUSED);
 	}
 	arena.memory_class = SMLM_MEMORY_NORMAL;
-	arena.base = h->arena = aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
+	arena.base = h->arenas[SMLM_MEMORY_NORMAL - 1] =
+	    aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
 	if (arena.base == NULL) {
 		say(NULL, "out of memory");
 		return (HOST_EXIT_REFUSED);

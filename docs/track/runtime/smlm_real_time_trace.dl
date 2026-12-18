@@ -1,0 +1,12 @@
+item(id: :smlm_real_time_trace, title: "smlm writes a trace only in logical time", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design 21 ("Build profile and traces") has the installed smlm record a run and replay it:
+    smlm writes a replay trace when its command line asks for one. smlm takes --trace only
+    with a schedule (tools/smlm/smlm.c, parse_options): in real time the host loop
+    (host_loop.c) treats every error of smlm_posix_run as a bug and aborts, and a trace write
+    can fail. Offering --trace in real time needs the loop to end on a failed write with its
+    own diagnostic and status, and a test that records a real-time run and reads the trace
+    back complete.
+    """).
+}

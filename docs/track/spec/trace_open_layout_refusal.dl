@@ -1,0 +1,14 @@
+item(id: :trace_open_layout_refusal, title: "The trace readers refuse a load, a kind of spec/trace, as unknown_kind", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    load is a kind of spec/trace whose layout is open until gate G8a, and both readers
+    (runtime/src/trace_reader.c, trace_text.c) refuse it as unknown_kind, so a refusal does
+    not say whether a schedule is malformed or needs what this build lacks. smlm says a
+    schedule that loads is unsupported (design 21, Never fabricate) by looking at the refused
+    record itself (tools/smlm/schedule.c, is_load: the kind byte past the accepted records,
+    or the first word of the refused line). Either spec/trace names a refusal of its own for
+    a kind with an open layout (a rule, its rank, vectors), which smlm then reads, or G8a
+    closes load's layout and is_load goes; deleting is_load is the measure.
+    """).
+}

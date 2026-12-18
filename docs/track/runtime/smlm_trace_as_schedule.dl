@@ -1,0 +1,12 @@
+item(id: :smlm_trace_as_schedule, title: "smlm reads a schedule, not a recorded trace, as its schedule", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design 21 ("Logical time"): a trace recorded in real time is a schedule like any other.
+    smlm reads its --schedule in the readers' schedule mode (tools/smlm/schedule.c), which
+    refuses a trace's output records, so a recorded trace must first lose them and be
+    renumbered. Reading the file in trace mode and taking its input records, with the
+    replay's comparison of the trace written against the one read (design 17, "Replaying"),
+    belongs with the replay; settled by a test that records a run, runs smlm on that trace
+    and compares the two record for record.
+    """).
+}

@@ -1,0 +1,14 @@
+item(id: :smlm_partial_trace_unreported, title: "smlm ends with success when its trace ended with overflow", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design 17 has the tool report a partial trace as partial (Never fabricate). smlm's trace
+    buffer (tools/smlm/smlm.c, TRACE_BUFFER, 1 MiB) holds one run's records; a schedule whose
+    run admits more (queues x queue_records records an observation; 65536 in a queue gave a
+    1048556-byte trace ending in overflow) leaves the trace partial, and every later run's
+    records are dropped too, while smlm exits 0 silently. The port does not say whether its
+    sink overflowed (smlm_posix.h). Fix: the port states it (a status call or flush's
+    result), smlm says "the trace is partial (overflow)" and ends with a failure status;
+    test_smlm drives a run that overflows. Raising the buffer does not fix it: the engine's
+    output records are not bounded by the plan. Found by the deep review of M2.5c3d.
+    """).
+}

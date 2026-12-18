@@ -49,8 +49,12 @@
 #include "container_samples.h"
 #include "host_loop.h"
 #include "section_file.h"
+#include "smlm_image.h"
 #include "smlm_posix.h"
+#include "smlm_trace.h"
 #include "smlmicro.h"
+#include "trace_reader.h"
+#include "trace_text.h"
 #include "unit.h"
 #include "vectors.h"
 
@@ -179,14 +183,14 @@ static outcome_t
 run_smlm(smlm_unit_t *unit, const char *const args[], bool closed)
 {
 	posix_spawn_file_actions_t actions;
-	char out_path[128], err_path[128], store[4][160];
-	char *argv[5] = { NULL };
+	char out_path[128], err_path[128], store[6][160];
+	char *argv[7] = { NULL };
 	outcome_t o = { .status = -1 };
 	pid_t pid;
 	int rc;
 
 	/* posix_spawn() takes argv as writable strings: copies of args. */
-	for (size_t i = 0; i < 4 && args[i] != NULL; i++) {
+	for (size_t i = 0; i < 6 && args[i] != NULL; i++) {
 		snprintf(store[i], sizeof(store[i]), "%s", args[i]);
 		argv[i] = store[i];
 	}
@@ -421,6 +425,287 @@ smlm_usage(smlm_unit_t *unit)
 	dir_close(files, 6);
 }
 
+/*
+ * Schedules.  init's configuration is one app with one queue of two
+ * records; the engine runs nothing (no image is loaded), so each run
+ * observes on entry, takes its admissions and returns idle, or stopped at
+ * the stop the schedule records at the entry poll.
+ */
+#define	INIT_LINE							\
+	"init at=0 format_version=1 cost_profile=1 tick_hz=1000 "	\
+	"event_bytes=8 period=1000 fast_bytes=0 normal_bytes=4096 "	\
+	"dma_bytes=0 apps=1 queues=1 queue_records=2 service_cap=0 "	\
+	"options=0 arena_classes=4 build_id=0\n"
+
+/* Two runs: the first admits a record, the second is stopped. */
+static const char schedule_text[] =
+    INIT_LINE
+    "start at=0\n"
+    "run at=0 fuel=100 deadline=500\n"
+    "observe at=0 clock=3\n"
+    "admit at=0 queue=0 count=1\n"
+    "record at=0 queue=0 event=0100000002000000\n"
+    "run at=0 fuel=100 deadline=500\n"
+    "observe at=0 clock=7\n"
+    "stop at=0 spent=0\n";
+
+/* The trace of schedule_text's run: its records, and the engine's. */
+static const char schedule_trace[] =
+    INIT_LINE
+    "result at=0 code=0 app=0\n"
+    "start at=0\n"
+    "result at=0 code=0 app=0\n"
+    "run at=0 fuel=100 deadline=500\n"
+    "observe at=0 clock=3\n"
+    "admit at=0 queue=0 count=1\n"
+    "record at=0 queue=0 event=0100000002000000\n"
+    "return at=0 reason=4 spent=0 needed=0 wake=18446744073709551615\n"
+    "run at=0 fuel=100 deadline=500\n"
+    "observe at=0 clock=7\n"
+    "stop at=0 spent=0\n"
+    "return at=0 reason=2 spent=0 needed=0 wake=18446744073709551615\n";
+
+static const char *const schedule_files[] = { "schedule", "trace",
+    "again", "stdout", "stderr" };
+
+static uint64_t
+no_memory(void *ctx, const uint8_t *init)
+{
+	(void)ctx;
+	(void)init;
+	return (0);
+}
+
+static const smlm_trace_engine_t this_engine = {
+	.cost_profile = SMLM_IMAGE_COST_PROFILE,
+	.event_bytes = sizeof(smlm_event_t), .required = no_memory,
+};
+
+static const smlm_trace_limits_t open_limits = { .bytes = UINT64_MAX,
+    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX };
+
+/*
+ * The binary form of a schedule in the text form, which the text reader
+ * accepts: each record's header and payload.  Gives its size.
+ */
+static size_t
+binary_of(const char *text, uint8_t *out, size_t cap)
+{
+	static smlm_trace_text_reader_t t;
+	smlm_trace_record_t rec;
+	size_t size = 0;
+
+	smlm_trace_text_reader_init(&t, SMLM_TRACE_MODE_SCHEDULE,
+	    (const uint8_t *)text, strlen(text), &open_limits, 4096,
+	    &this_engine);
+	while (smlm_trace_text_next(&t, &rec) == SMLM_TRACE_STATUS_RECORD) {
+		if (size + SMLM_TRACE_HEADER_SIZE + rec.length > cap)
+			return (0);
+		smlm_trace_put_header(out + size,
+		    &(smlm_trace_header_fields_t){ .kind = (uint8_t)rec.kind,
+		    .length = rec.length, .sequence = rec.sequence,
+		    .fuel = rec.fuel });
+		memcpy(out + size + SMLM_TRACE_HEADER_SIZE, rec.payload,
+		    rec.length);
+		size += SMLM_TRACE_HEADER_SIZE + rec.length;
+	}
+	return (size);
+}
+
+/*
+ * The text of the binary trace at path, which must read complete, into
+ * out (NUL-terminated); an empty text when it does not.
+ */
+static void
+trace_text_of(smlm_unit_t *unit, const char *path, char *out, size_t cap)
+{
+	static uint8_t bytes[1u << 16];
+	smlm_trace_reader_t r;
+	smlm_trace_record_t rec;
+	smlm_trace_status_t status;
+	FILE *f = fopen(path, "rb");
+	size_t size = 0, at = 0;
+
+	out[0] = '\0';
+	SMLM_CHECK(unit, f != NULL);
+	if (f == NULL)
+		return;
+	size = fread(bytes, 1, sizeof(bytes), f);
+	fclose(f);
+	smlm_trace_reader_init(&r, SMLM_TRACE_MODE_TRACE, bytes, size,
+	    &open_limits, &this_engine);
+	while ((status = smlm_trace_next(&r, &rec)) ==
+	    SMLM_TRACE_STATUS_RECORD) {
+		const size_t n = smlm_trace_text_print(&rec,
+		    (uint8_t *)out + at, cap - at - 1);
+
+		if (n == 0 || n >= cap - at - 1)
+			break;
+		at += n;
+	}
+	out[at] = '\0';
+	SMLM_CHECK_EQ(unit, status, SMLM_TRACE_STATUS_COMPLETE);
+}
+
+/* Runs smlm on the schedule file with a trace to the file named trace. */
+static outcome_t
+run_schedule(smlm_unit_t *unit, const char *option, const char *trace)
+{
+	char schedule[128], path[128];
+
+	path_of(schedule, "schedule");
+	path_of(path, trace);
+	return (run_smlm(unit, (const char *const[]){ "smlm", option,
+	    schedule, "--trace", path, NULL }, false));
+}
+
+/*
+ * A text schedule drives two runs: the trace smlm writes holds the
+ * schedule's records, in order, with the engine's results and returns
+ * between them, record for record; the same schedule in the binary form
+ * gives the same trace byte for byte.
+ */
+static void
+smlm_follows_schedule(smlm_unit_t *unit)
+{
+	static char got[4096], first[1u << 16], second[1u << 16];
+	static uint8_t binary[4096];
+	char path[128];
+	outcome_t o;
+	size_t size;
+
+	dir_open(unit);
+	write_file(unit, "schedule", (const uint8_t *)schedule_text,
+	    strlen(schedule_text));
+	o = run_schedule(unit, "--schedule-text", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, o.err_bytes == 0);
+	path_of(path, "trace");
+	trace_text_of(unit, path, got, sizeof(got));
+	SMLM_CHECK(unit, strcmp(got, schedule_trace) == 0);
+
+	size = binary_of(schedule_text, binary, sizeof(binary));
+	write_file(unit, "schedule", binary, size);
+	o = run_schedule(unit, "--schedule", "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	size = slurp(path, first, sizeof(first));
+	path_of(path, "again");
+	SMLM_CHECK(unit, slurp(path, second, sizeof(second)) == size);
+	SMLM_CHECK(unit, size > 0 && memcmp(first, second, size) == 0);
+	dir_close(schedule_files, 5);
+}
+
+/* The same schedule, run twice, gives the same trace byte for byte. */
+static void
+smlm_schedule_repeats(smlm_unit_t *unit)
+{
+	static char first[1u << 16], second[1u << 16];
+	char path[128];
+	outcome_t o;
+	size_t size;
+
+	dir_open(unit);
+	write_file(unit, "schedule", (const uint8_t *)schedule_text,
+	    strlen(schedule_text));
+	o = run_schedule(unit, "--schedule-text", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	o = run_schedule(unit, "--schedule-text", "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	path_of(path, "trace");
+	size = slurp(path, first, sizeof(first));
+	path_of(path, "again");
+	SMLM_CHECK(unit, slurp(path, second, sizeof(second)) == size);
+	SMLM_CHECK(unit, size > 0 && memcmp(first, second, size) == 0);
+	/* The trace is a new file: an existing one is refused. */
+	o = run_schedule(unit, "--schedule-text", "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "again: cannot create the trace: ") !=
+	    NULL);
+	dir_close(schedule_files, 5);
+}
+
+/*
+ * A malformed schedule is refused with its rule and the sequence number of
+ * its record, before anything runs, and none of the line's bytes reach
+ * standard error; a stop the run never reaches is a departure, named by
+ * its record.
+ */
+static void
+smlm_refuses_schedule(smlm_unit_t *unit)
+{
+	static const char malformed[] = INIT_LINE "start at=0\n"
+	    "run at=0 fuel=\x1b[2J\n";
+	static const char unreached[] = INIT_LINE "start at=0\n"
+	    "run at=0 fuel=100 deadline=500\n"
+	    "observe at=0 clock=3\n"
+	    "stop at=0 spent=5\n";
+	char path[128], want[256];
+	outcome_t o;
+
+	dir_open(unit);
+	path_of(path, "schedule");
+	write_file(unit, "schedule", (const uint8_t *)malformed,
+	    strlen(malformed));
+	o = run_schedule(unit, "--schedule-text", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	snprintf(want, sizeof(want), "smlm: %s: refused at record 2: "
+	    "malformed_line\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	SMLM_CHECK(unit, strchr(o.err, '\x1b') == NULL);
+
+	write_file(unit, "schedule", (const uint8_t *)unreached,
+	    strlen(unreached));
+	o = run_schedule(unit, "--schedule-text", "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_DIVERGED));
+	snprintf(want, sizeof(want), "smlm: %s: the run departed from the "
+	    "schedule at record 4\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	dir_close(schedule_files, 5);
+}
+
+/*
+ * A schedule that loads an image is refused as unsupported, by its record,
+ * as is an image named beside a schedule, and a trace or a limit without
+ * one.
+ */
+static void
+smlm_refuses_load(smlm_unit_t *unit)
+{
+	static uint8_t binary[4096];
+	char path[128], want[256];
+	outcome_t o;
+	size_t size;
+
+	dir_open(unit);
+	path_of(path, "schedule");
+	size = binary_of(INIT_LINE, binary, sizeof(binary));
+	smlm_trace_put_header(binary + size, &(smlm_trace_header_fields_t){
+	    .kind = SMLM_TRACE_KIND_LOAD, .sequence = 1 });
+	write_file(unit, "schedule", binary, size + SMLM_TRACE_HEADER_SIZE);
+	o = run_schedule(unit, "--schedule", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	snprintf(want, sizeof(want), "smlm: %s: record 1 loads an image, "
+	    "which waits for gate G8a's load layout (unsupported)\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	/* The text form says the same of its load line. */
+	write_file(unit, "schedule", (const uint8_t *)INIT_LINE "load at=0\n",
+	    strlen(INIT_LINE "load at=0\n"));
+	o = run_schedule(unit, "--schedule-text", "again");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+
+	o = run_smlm(unit, (const char *const[]){ "smlm", "--schedule", path,
+	    path, NULL }, false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "(unsupported)\n") != NULL);
+	o = run_smlm(unit, (const char *const[]){ "smlm", "--limit-fuel", "1",
+	    path, NULL }, false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, "smlm: a trace and the limits are "
+	    "read only with a schedule\n") == o.err);
+	dir_close(schedule_files, 5);
+}
+
 /* The loop's decision after each kind of run. */
 static void
 loop_decides(smlm_unit_t *unit)
@@ -535,6 +820,10 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_refuses_unreadable),
 	SMLM_UNIT_CASE(smlm_refuses_large),
 	SMLM_UNIT_CASE(smlm_usage),
+	SMLM_UNIT_CASE(smlm_follows_schedule),
+	SMLM_UNIT_CASE(smlm_schedule_repeats),
+	SMLM_UNIT_CASE(smlm_refuses_schedule),
+	SMLM_UNIT_CASE(smlm_refuses_load),
 };
 
 int

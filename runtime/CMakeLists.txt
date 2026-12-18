@@ -242,7 +242,8 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_include_directories(smlm_host_loop PUBLIC ${smlm_root}/tools/smlm)
 	target_link_libraries(smlm_host_loop PUBLIC smlm_posix smlmicro)
 
-	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c)
+	add_executable(smlm ${smlm_root}/tools/smlm/smlm.c
+	    ${smlm_root}/tools/smlm/schedule.c)
 	target_include_directories(smlm PRIVATE src)
 	target_link_libraries(smlm PRIVATE smlm_host_loop smlm_section_file
 	    smlm_verdict smlm_posix smlmicro smlm_tables)
@@ -277,11 +278,13 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	# (SMLM_SMLM_SEED_*), the tests spawning that smlm, which pass only if
 	# the named case fails on the named check of test_smlm.c: no bound on an
 	# image file, a path printed past the escaping funnel, an idle run with
-	# a wake time taken for the end.
+	# a wake time taken for the end, a run that leaves intakes of its
+	# schedule untaken passed as followed.
 	foreach(seed_case IN ITEMS
 	    "no_image_bound|smlm_refuses_large|strcmp.o.err, want."
 	    "raw_path|smlm_usage|strncmp.o.err, .smlm: -x"
-	    "idle_wake_ends|loop_decides|host_loop_next.timer, false. is 2")
+	    "idle_wake_ends|loop_decides|host_loop_next.timer, false. is 2"
+	    "status_only|smlm_refuses_schedule|exited.&o, HOST_EXIT_DIVERGED.")
 		string(REPLACE "|" ";" seed_case "${seed_case}")
 		list(GET seed_case 0 seed)
 		list(GET seed_case 1 case)
@@ -290,6 +293,7 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		set(seeded smlm_seed_${seed})
 		set(name test_smlm_seed_${seed})
 		add_executable(${seeded} ${smlm_root}/tools/smlm/smlm.c
+		    ${smlm_root}/tools/smlm/schedule.c
 		    ${smlm_root}/tools/smlm/host_loop.c)
 		add_executable(${name} ${smlm_root}/tools/smlm/test/test_smlm.c
 		    ${smlm_root}/tools/smlm/host_loop.c)

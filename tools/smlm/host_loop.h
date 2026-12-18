@@ -37,10 +37,19 @@ enum {
 	HOST_EXIT_ENDED = 1,
 	/*
 	 * Nothing ran: a usage error, an image that cannot be read, that the
-	 * verifier refuses or the loader does not load, or an engine or port
-	 * that cannot be set up.
+	 * verifier refuses or the loader does not load, a schedule the reader
+	 * refuses or this build cannot run, or an engine or port that cannot
+	 * be set up.  In logical time also a schedule found malformed while it
+	 * runs (a ring refused its admission) and a trace that cannot be
+	 * written, after the runs before.
 	 */
 	HOST_EXIT_REFUSED = 2,
+	/*
+	 * In logical time, a run departed from its schedule (design section
+	 * 17, "Replaying"): it took an intake the schedule does not have
+	 * next, or not every intake the schedule gives it.
+	 */
+	HOST_EXIT_DIVERGED = 3,
 };
 
 /* What the loop does after a run. */

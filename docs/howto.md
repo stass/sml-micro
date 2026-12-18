@@ -1284,8 +1284,20 @@ M0 in progress (repo + skeletons). Today:
   committed. Every C enumeration has `<TYPE>_LIST(X)` (X(enumerator,
   name)): spell a member's spec name from it, never by hand; byte-keyed
   ones also `<TYPE>_BY_<KEY>(X, NONE)`.
-* `tools/smlm/smlm.c`: `smlm IMAGE...` (M2.5b; design 21), real time
-  only (logical time + trace = M2.5c), hosted C over `smlmicro.h` + POSIX
+* `tools/smlm/smlm.c`: `smlm IMAGE...` (M2.5b; design 21), real time;
+  `smlm --schedule F | --schedule-text F [--trace F] [--limit-{bytes,
+  records,line,memory,fuel} N]` = logical time (M2.5c3d), no images
+  (load waits for G8a), trace + limits only w/ a schedule
+  (`smlm_real_time_trace`). Logical time: `tools/smlm/schedule.{h,c}`
+  reads the schedule w/ the RT readers (`trace_reader.h`, schedule
+  mode; smlm includes `src/`) into a plan whole (two walks: count, fill)
+  = init's config + tick_hz + arena classes, calls (start, run w/ fuel +
+  deadline), `smlm_posix_intake_t` + each one's record sequence;
+  load/stop_app -> unsupported (readers refuse load as unknown_kind:
+  `is_load` peeks, `trace_open_layout_refusal`); `follow()` checks after
+  each call port took exactly its intakes; exits 0 followed, 2
+  refused (rule + record no., never line text), 3 diverged
+  (`HOST_EXIT_DIVERGED`). Limit defaults = `LIMIT_*` in smlm.c. Hosted C over `smlmicro.h` + POSIX
   port + `src/engine.h` (`smlm_load_demand()`, the loader's own statement
   of a load's room, sizes the config's shares). Built by the RT CMake as
   `$BUILD/runtime/<plain|sanitize>/smlm`. Order: hold closed fds 0-2 on
@@ -1308,8 +1320,10 @@ M0 in progress (repo + skeletons). Today:
   `tools/smlm/test/test_smlm.c` (built in `runtime/CMakeLists.txt`, not
   TSan): decision table, in-process signal end, forked second signal,
   spawned smlm on images from `smlm_sample_image()` + a sparse file one
-  byte past `image_cap()`. Seeds `test_smlm_seed_{no_image_bound,raw_path,
-  idle_wake_ends}` (`SMLM_SMLM_SEED_*` in smlm.c / host_loop.c; each builds
+  byte past `image_cap()`; schedules end to end (`INIT_LINE`, trace read
+  back + printed as text, binary form via `binary_of`, run twice =
+  same bytes). Seeds `test_smlm_seed_{no_image_bound,raw_path,
+  idle_wake_ends,status_only}` (`SMLM_SMLM_SEED_*` in smlm.c / host_loop.c; each builds
   its own `smlm_seed_*` + test from source, `SMLM_BINARY` = the seeded
   smlm) pass only on their case's FAIL line.
 * `tools/smlm-verify/smlm-verify.c`: verifier host tool, hosted C, built

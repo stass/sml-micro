@@ -157,6 +157,13 @@ section_read(const char *tool, untrusted_text_t path, size_t cap,
 	 * One byte more than wanted: for a file of at most cap bytes, to see
 	 * it grow; for a longer one, to see it is still longer than cap.
 	 */
+	if (want == SIZE_MAX) {
+		complain_about(tool, path);
+		fputs("the file is larger than the most this host can read\n",
+		    stderr);
+		(void)close(fd);
+		return (false);
+	}
 	capacity = want + 1;
 	bytes = malloc(capacity);
 	if (bytes == NULL) {
