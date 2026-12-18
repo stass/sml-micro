@@ -29,4 +29,5 @@ item(id: :runtime_32bit_host_build, title: "The 32-bit host build of the runtime
     control to 53 bits (from memory), which would make the counterexample live on a FreeBSD
     -m32 build without the runtime's routine.
     """).
+  closed(as: :done, note: "make check C=runtime passed on the FreeBSD gate host (FreeBSD 16-CURRENT amd64, clang23) at the M4.12e commit: host32 41 of 41, test_process_seed_x87 and test_process_seed_cast among the passes, float_x87_refused and float_sse_without_sse2_refused passing, the link check passing on i386 ELF; plain 37 of 37, sanitize 34 of 34.").
 }
