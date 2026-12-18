@@ -251,14 +251,24 @@ typedef struct smlm_app_id smlm_app_id;
 typedef struct smlm_health_report smlm_health_report_t;
 
 /*
- * Bytes the arena of class cls must hold for configuration cfg, a multiple
- * of SMLM_ARENA_ALIGN.  Without a FAST arena the NORMAL arena holds the sum
- * of both figures.  SIZE_MAX for a null cfg, a class that is not defined, a
+ * Bytes the engine places in class cls for configuration cfg, a multiple of
+ * SMLM_ARENA_ALIGN.  SIZE_MAX for a null cfg, a class that is not defined, a
  * configuration whose size or sum of sizes overflows.  The NORMAL figure
  * holds the engine's tables, a ring of queue_records events for each queue
- * among them.
+ * among them.  smlm_size_arenas() gives what each arena must hold.
  */
 size_t		smlm_required(const smlm_config_t *cfg, smlm_memory_class cls);
+
+/*
+ * Sets the bytes of each of the count arenas to what smlm_init() requires
+ * of it for configuration cfg when the host supplies exactly these arenas:
+ * without a FAST arena the NORMAL arena holds FAST's figure too.  Reads each
+ * arena's memory_class only and leaves its base alone.  Refuses, changing
+ * nothing, a configuration smlm_init() refuses with SMLM_ERR_CONFIG and a set
+ * of classes it refuses with SMLM_ERR_ARENA_CLASS, with that code.
+ */
+smlm_err	smlm_size_arenas(smlm_arena_t arenas[], size_t count,
+    const smlm_config_t *cfg);
 
 /*
  * Initializes an engine in the given arenas and stores it in *out.  Checks

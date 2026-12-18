@@ -210,6 +210,83 @@ test_required_refusals(smlm_unit_t *unit)
 }
 
 /*
+ * smlm_size_arenas() gives each arena of a set of classes exactly what
+ * smlm_init() accepts: one byte less in any arena is refused, and without a
+ * FAST arena NORMAL holds FAST's figure too.
+ */
+static void
+test_size_arenas(smlm_unit_t *unit)
+{
+	static const uint32_t sets[] = {
+		1u << SMLM_MEMORY_NORMAL,
+		1u << SMLM_MEMORY_NORMAL | 1u << SMLM_MEMORY_FAST,
+		1u << SMLM_MEMORY_NORMAL | 1u << SMLM_MEMORY_DMA,
+		1u << SMLM_MEMORY_NORMAL | 1u << SMLM_MEMORY_FAST |
+		    1u << SMLM_MEMORY_DMA,
+	};
+	smlm_arena_t arenas[3];
+	smlm_config_t cfg;
+	smlm_engine_t *e;
+	size_t count, want;
+	fixture_t f;
+
+	fixture_init(&f, base_config());
+	for (size_t s = 0; s < sizeof(sets) / sizeof(sets[0]); s++) {
+		cfg = base_config();
+		if ((sets[s] & 1u << SMLM_MEMORY_DMA) == 0)
+			cfg.dma_bytes = 0;
+		count = 0;
+		for (smlm_memory_class c = SMLM_MEMORY_FAST;
+		    c <= SMLM_MEMORY_DMA; c++)
+			if ((sets[s] & 1u << c) != 0)
+				arenas[count++] = (smlm_arena_t){
+				    .memory_class = c };
+		SMLM_CHECK_EQ(unit, smlm_size_arenas(arenas, count, &cfg),
+		    SMLM_OK);
+		for (size_t i = 0; i < count; i++) {
+			want = smlm_required(&cfg, arenas[i].memory_class);
+			if (arenas[i].memory_class == SMLM_MEMORY_NORMAL &&
+			    (sets[s] & 1u << SMLM_MEMORY_FAST) == 0)
+				want += smlm_required(&cfg, SMLM_MEMORY_FAST);
+			SMLM_CHECK(unit, arenas[i].bytes == want);
+			arenas[i].base = smlm_unit_alloc(arenas[i].bytes);
+		}
+		for (size_t i = 0; i < count; i++) {
+			arenas[i].bytes--;
+			SMLM_CHECK_EQ(unit, smlm_init(&e, arenas, count, &cfg,
+			    &f.port), SMLM_ERR_ARENA_SIZE);
+			arenas[i].bytes++;
+		}
+		SMLM_CHECK_EQ(unit, smlm_init(&e, arenas, count, &cfg, &f.port),
+		    SMLM_OK);
+		for (size_t i = 0; i < count; i++)
+			free(arenas[i].base);
+	}
+	free(f.pool);
+}
+
+/* What smlm_size_arenas() refuses, as smlm_init() would, changing nothing. */
+static void
+test_size_arenas_refusals(smlm_unit_t *unit)
+{
+	smlm_arena_t arenas[2] = { { .memory_class = SMLM_MEMORY_FAST },
+	    { .memory_class = SMLM_MEMORY_NORMAL, .bytes = 5 } };
+	smlm_config_t cfg = base_config();
+
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(arenas, 2, NULL), SMLM_ERR_CONFIG);
+	/* No DMA arena while the configuration reserves in DMA. */
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(arenas, 2, &cfg),
+	    SMLM_ERR_ARENA_CLASS);
+	/* No NORMAL arena. */
+	cfg.dma_bytes = 0;
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(arenas, 1, &cfg),
+	    SMLM_ERR_ARENA_CLASS);
+	SMLM_CHECK_EQ(unit, smlm_size_arenas(NULL, 0, &cfg),
+	    SMLM_ERR_ARENA_CLASS);
+	SMLM_CHECK(unit, arenas[0].bytes == 0 && arenas[1].bytes == 5);
+}
+
+/*
  * The arithmetic of a target whose sizes reach 2^32 - 1, checked on any
  * host: a size, the app table and the sum of NORMAL and FAST each overflow
  * alone, and a limit of exactly the largest figure is enough.
@@ -886,6 +963,8 @@ test_post_isr(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_required_figures),
 	SMLM_UNIT_CASE(test_required_refusals),
+	SMLM_UNIT_CASE(test_size_arenas),
+	SMLM_UNIT_CASE(test_size_arenas_refusals),
 	SMLM_UNIT_CASE(test_layout_overflow),
 	SMLM_UNIT_CASE(test_init_refuses_overflow),
 	SMLM_UNIT_CASE(test_init_refuses_config),

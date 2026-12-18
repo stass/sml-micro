@@ -634,7 +634,7 @@ run_schedule(held_t *h, const options_t *o)
 {
 	const schedule_t *plan = &h->plan;
 	smlm_arena_t arenas[3];
-	size_t bytes[3], count = 0, cap;
+	size_t count, cap;
 	smlm_engine_t *e;
 	smlm_err err;
 	int rc, status;
@@ -653,29 +653,21 @@ run_schedule(held_t *h, const options_t *o)
 	h->schedule = (section_file_t){ .bytes = NULL };
 
 	/* The reader's memory limit bounded these arenas together. */
-	if (!schedule_arena_bytes(&plan->config, plan->arena_classes,
-	    bytes)) {
+	if (!schedule_arenas(&plan->config, plan->arena_classes, arenas,
+	    &count)) {
 		say(NULL, "the schedule's configuration needs more memory "
 		    "than one engine holds");
 		return (HOST_EXIT_REFUSED);
 	}
-	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA;
-	    c++) {
-		size_t size;
-
-		if ((plan->arena_classes & (1u << c)) == 0)
-			continue;
-		/* aligned_alloc() takes a multiple of the alignment. */
-		if (ckd_add(&size, bytes[c - 1], (size_t)SMLM_ARENA_ALIGN - 1))
-			size = SIZE_MAX;
-		size &= ~((size_t)SMLM_ARENA_ALIGN - 1);
-		h->arenas[c - 1] = aligned_alloc(SMLM_ARENA_ALIGN, size);
-		if (h->arenas[c - 1] == NULL) {
+	for (size_t i = 0; i < count; i++) {
+		/* A multiple of the alignment, as aligned_alloc() takes. */
+		arenas[i].base = aligned_alloc(SMLM_ARENA_ALIGN,
+		    arenas[i].bytes);
+		h->arenas[arenas[i].memory_class - 1] = arenas[i].base;
+		if (arenas[i].base == NULL) {
 			say(NULL, "out of memory");
 			return (HOST_EXIT_REFUSED);
 		}
-		arenas[count++] = (smlm_arena_t){ .base = h->arenas[c - 1],
-		    .bytes = size, .memory_class = c };
 	}
 
 	rc = smlm_posix_create_logical(&h->port, plan->tick_hz,
@@ -740,7 +732,6 @@ run_images(held_t *h, size_t count, char *const paths[])
 	smlm_engine_t *e;
 	smlm_posix_t *p;
 	smlm_arena_t arena;
-	size_t normal, fast;
 	smlm_err err;
 	int rc;
 
@@ -759,15 +750,11 @@ run_images(held_t *h, size_t count, char *const paths[])
 		say(NULL, "the images need more memory than one engine holds");
 		return (HOST_EXIT_REFUSED);
 	}
-	normal = smlm_required(&cfg, SMLM_MEMORY_NORMAL);
-	fast = smlm_required(&cfg, SMLM_MEMORY_FAST);
-	/* Without a FAST arena, the NORMAL arena holds both figures. */
-	if (normal == SIZE_MAX || fast == SIZE_MAX ||
-	    ckd_add(&arena.bytes, normal, fast)) {
+	arena.memory_class = SMLM_MEMORY_NORMAL;
+	if (smlm_size_arenas(&arena, 1, &cfg) != SMLM_OK) {
 		say(NULL, "the images need more memory than one engine holds");
 		return (HOST_EXIT_REFUSED);
 	}
-	arena.memory_class = SMLM_MEMORY_NORMAL;
 	arena.base = h->arenas[SMLM_MEMORY_NORMAL - 1] =
 	    aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
 	if (arena.base == NULL) {

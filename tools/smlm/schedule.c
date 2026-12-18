@@ -111,25 +111,14 @@ static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
 #undef CONFIG
 
 bool
-schedule_arena_bytes(const smlm_config_t *cfg, uint32_t classes,
-    size_t bytes[3])
+schedule_arenas(const smlm_config_t *cfg, uint32_t classes,
+    smlm_arena_t arenas[3], size_t *count)
 {
-	const size_t fast = smlm_required(cfg, SMLM_MEMORY_FAST);
-	const size_t dma = smlm_required(cfg, SMLM_MEMORY_DMA);
-	size_t normal = smlm_required(cfg, SMLM_MEMORY_NORMAL);
-
-	bytes[0] = bytes[1] = bytes[2] = 0;
-	if (normal == SIZE_MAX || fast == SIZE_MAX || dma == SIZE_MAX)
-		return (false);
-	if ((classes & (1u << SMLM_MEMORY_FAST)) != 0)
-		bytes[SMLM_MEMORY_FAST - 1] = fast;
-	else if (ckd_add(&normal, normal, fast))
-		return (false);
-	if ((classes & (1u << SMLM_MEMORY_NORMAL)) != 0)
-		bytes[SMLM_MEMORY_NORMAL - 1] = normal;
-	if ((classes & (1u << SMLM_MEMORY_DMA)) != 0)
-		bytes[SMLM_MEMORY_DMA - 1] = dma;
-	return (true);
+	*count = 0;
+	for (smlm_memory_class c = SMLM_MEMORY_FAST; c <= SMLM_MEMORY_DMA; c++)
+		if ((classes & (1u << c)) != 0)
+			arenas[(*count)++] = (smlm_arena_t){ .memory_class = c };
+	return (smlm_size_arenas(arenas, *count, cfg) == SMLM_OK);
 }
 
 /*
@@ -141,15 +130,18 @@ required(void *ctx, const uint8_t *init)
 {
 	smlm_config_t cfg;
 	uint32_t tick_hz, classes;
-	size_t bytes[3];
+	smlm_arena_t arenas[3];
+	size_t count;
 	uint64_t sum;
 
 	(void)ctx;
 	config_of(init, &cfg, &tick_hz, &classes);
-	if (!schedule_arena_bytes(&cfg, classes, bytes) ||
-	    ckd_add(&sum, (uint64_t)bytes[0], (uint64_t)bytes[1]) ||
-	    ckd_add(&sum, sum, (uint64_t)bytes[2]))
+	if (!schedule_arenas(&cfg, classes, arenas, &count))
 		return (UINT64_MAX);
+	sum = 0;
+	for (size_t i = 0; i < count; i++)
+		if (ckd_add(&sum, sum, (uint64_t)arenas[i].bytes))
+			return (UINT64_MAX);
 	return (sum);
 }
 

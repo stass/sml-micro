@@ -154,7 +154,7 @@ typedef struct {
 
 static bool		 grow(uint64_t *acc, uint64_t bytes, uint64_t limit);
 static smlm_err		 check_config(const smlm_config_t *cfg,
-    smlm_engine_t **out, smlm_layout_t *layout);
+    smlm_layout_t *layout);
 static smlm_err		 check_port(const smlm_port_t *port);
 static smlm_err		 classify(const smlm_arena_t arenas[], size_t count,
     const smlm_config_t *cfg, const smlm_arena_t *by_class[CLASSES]);
@@ -164,6 +164,8 @@ static smlm_err		 check_overlap(const smlm_arena_t *by_class[CLASSES],
     const smlm_port_t *port, const void *ctx, smlm_engine_t **out);
 static smlm_err		 check_size(const smlm_arena_t *by_class[CLASSES],
     const smlm_layout_t *layout);
+static size_t		 arena_need(const smlm_arena_t *by_class[CLASSES],
+    const smlm_layout_t *layout, smlm_memory_class cls);
 static bool		 shares_byte(range_t a, range_t b);
 static range_t		 object_range(const void *object, size_t bytes);
 static void		 init_sched(smlm_engine_t *e, smlm_sched_app_t *books);
@@ -260,16 +262,15 @@ smlm_required(const smlm_config_t *cfg, smlm_memory_class cls)
 }
 
 /*
- * The first row of the refusals of smlm_init(), and the layout of cfg.
- * queue_records is not checked while no queue is configured.
+ * The first row of the refusals of smlm_init() but its null out, and the
+ * layout of cfg.  queue_records is not checked while no queue is configured.
  */
 static smlm_err
-check_config(const smlm_config_t *cfg, smlm_engine_t **out,
-    smlm_layout_t *layout)
+check_config(const smlm_config_t *cfg, smlm_layout_t *layout)
 {
 	uint32_t records;
 
-	if (out == NULL || cfg == NULL || cfg->apps == 0)
+	if (cfg == NULL || cfg->apps == 0)
 		return (SMLM_ERR_CONFIG);
 	records = cfg->queue_records;
 	if (cfg->queues != 0 && (records == 0 || (records & (records - 1))))
@@ -400,22 +401,55 @@ check_overlap(const smlm_arena_t *by_class[CLASSES],
 	return (SMLM_OK);
 }
 
-/* Without a FAST arena, NORMAL holds what FAST would. */
+/*
+ * The bytes the arena of class cls must hold when the host supplies the
+ * arenas in by_class, a set classify() admitted: without a FAST arena,
+ * NORMAL holds what FAST would.
+ */
+static size_t
+arena_need(const smlm_arena_t *by_class[CLASSES], const smlm_layout_t *layout,
+    smlm_memory_class cls)
+{
+	switch (cls) {
+	case SMLM_MEMORY_FAST:
+		return (layout->fast);
+	case SMLM_MEMORY_NORMAL:
+		return (by_class[SMLM_MEMORY_FAST - 1] != NULL ? layout->normal :
+		    layout->normal_and_fast);
+	default:
+		return (layout->dma);
+	}
+}
+
 static smlm_err
 check_size(const smlm_arena_t *by_class[CLASSES], const smlm_layout_t *layout)
 {
-	const smlm_arena_t *dma, *fast, *normal;
+	for (size_t i = 0; i < CLASSES; i++)
+		if (by_class[i] != NULL && by_class[i]->bytes <
+		    arena_need(by_class, layout, (smlm_memory_class)(i + 1)))
+			return (SMLM_ERR_ARENA_SIZE);
+	return (SMLM_OK);
+}
 
-	fast = by_class[SMLM_MEMORY_FAST - 1];
-	normal = by_class[SMLM_MEMORY_NORMAL - 1];
-	dma = by_class[SMLM_MEMORY_DMA - 1];
-	if (normal->bytes <
-	    (fast != NULL ? layout->normal : layout->normal_and_fast))
-		return (SMLM_ERR_ARENA_SIZE);
-	if (fast != NULL && fast->bytes < layout->fast)
-		return (SMLM_ERR_ARENA_SIZE);
-	if (dma != NULL && dma->bytes < layout->dma)
-		return (SMLM_ERR_ARENA_SIZE);
+/*
+ * Sizes the arenas from the same checks and figures smlm_init() uses, so
+ * an arena of the size given passes ARENA_SIZE.
+ */
+smlm_err
+smlm_size_arenas(smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg)
+{
+	const smlm_arena_t *by_class[CLASSES] = { NULL, NULL, NULL };
+	smlm_layout_t layout;
+	smlm_err err;
+
+	err = check_config(cfg, &layout);
+	if (err == SMLM_OK)
+		err = classify(arenas, count, cfg, by_class);
+	if (err != SMLM_OK)
+		return (err);
+	for (size_t i = 0; i < count; i++)
+		arenas[i].bytes = arena_need(by_class, &layout,
+		    arenas[i].memory_class);
 	return (SMLM_OK);
 }
 
@@ -445,7 +479,8 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 		for (size_t i = 0; i < count; i++)
 			descriptors[i] = arenas[i];
 
-	err = check_config(cfg != NULL ? &config : NULL, out, &layout);
+	err = out == NULL ? SMLM_ERR_CONFIG :
+	    check_config(cfg != NULL ? &config : NULL, &layout);
 	if (err == SMLM_OK)
 		err = check_port(port != NULL ? &ports : NULL);
 	if (err == SMLM_OK)

@@ -776,7 +776,8 @@ M0 in progress (repo + skeletons). Today:
   C99-form layout asserts `SMLM_LAYOUT_CHECK` (new interface struct -> add
   its size + offsets; no target-dependent padding, explicit `unused`
   member instead); `engine.{h,c}` = M2.1 engine core: `smlm_required`,
-  `smlm_init` (pure checks in design 14 table order, then one write: engine
+  `smlm_size_arenas` (each arena for the host's class set; the one home of
+  "no FAST -> NORMAL holds FAST's share"; hosts never re-add), `smlm_init` (pure checks in design 14 table order, then one write: engine
   struct at NORMAL base + zeroed app table + scheduler books table +
   queue rings),
   `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->

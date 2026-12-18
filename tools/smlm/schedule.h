@@ -120,13 +120,12 @@ void	schedule_free(schedule_t *s);
 const char	*schedule_rule_name(smlm_trace_refusal_rule_t rule);
 
 /*
- * The bytes of the arena of each memory class (indexed by class code - 1)
- * that an engine of cfg needs on this host, for the classes the set names
- * (bit c for class code c; the others get 0): without a FAST arena the
- * NORMAL arena holds FAST's figure too (design section 14, "Reservation").
- * False when smlm_required() cannot size cfg or a sum overflows.
+ * The arenas, with null bases, of the classes an init record's set names
+ * (bit c for class code c, for each class code), sized for cfg by
+ * smlm_size_arenas(); their count in *count.  False when the engine refuses
+ * cfg or the set.
  */
-bool	schedule_arena_bytes(const smlm_config_t *cfg, uint32_t classes,
-	    size_t bytes[3]);
+bool	schedule_arenas(const smlm_config_t *cfg, uint32_t classes,
+	    smlm_arena_t arenas[3], size_t *count);
 
 #endif /* !SMLM_SCHEDULE_H */
