@@ -4,10 +4,14 @@
 ; the dumped results to be exactly what it derives (design 6,
 ; "Representation of datatypes": spec/layout is the normative form).
 
-(executable
- (name dump)
- (modules dump layout_facts)
- (libraries syntax typing core eval lower basis_testing))
+; The shape images: shape_image.exe writes the image of each program here
+; with its shape section, and a copy with a fault seeded in it, for
+; admitted.rb, which `make check-end-to-end` runs beside smlm-verify.
+
+(executables
+ (names dump shape_image)
+ (modules dump shape_image layout_facts program_shapes)
+ (libraries syntax typing core eval lower basis_testing code emit tables))
 
 (rule
  (alias runtest)

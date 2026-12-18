@@ -85,8 +85,8 @@ let validated_core program =
            ^ Core_check.invariant_name failure.invariant
            ^ ": " ^ failure.what))
 
-(* The core program of design 5, validated, and its verdict on the limits
-   of a call, which no later stage changes. *)
+(* The core program of design 5, validated, its verdict on the limits of a
+   call, which no later stage changes, and the shapes of its objects. *)
 let lowered mono =
   match Lower.program mono with
   | Error error -> refuse (at error.span (Lower.describe_error error))
@@ -95,9 +95,13 @@ let lowered mono =
       match Call_limits.check (Mono.layout mono) checked with
       | Error error -> refuse (at error.span (Call_limits.describe_error error))
       | Ok () -> (
-          match Objects_not_compiled.check checked with
-          | Ok () -> checked
-          | Error span -> refuse (at span Objects_not_compiled.message)))
+          match Layout.shapes (Mono.layout mono) (Core_check.program checked) with
+          | Error cell ->
+              refuse (at cell.span (Layout.describe_too_large_cell cell))
+          | Ok shapes -> (
+              match Objects_not_compiled.check checked with
+              | Ok () -> (checked, shapes)
+              | Error span -> refuse (at span Objects_not_compiled.message))))
 
 let decided names checked =
   match
@@ -144,20 +148,38 @@ let sections (functions : Emit.func list) =
         ((Image.form_rule_info rule).name
         ^ ": the program's code does not fit an image")
 
+(* Every field of Layout's shapes fits once the count does, so an argument
+   error of the writer is the compiler's. *)
+let shape_section shapes =
+  match Shape_section.write (Shape_entries.entries shapes) with
+  | exception Invalid_argument what -> Internal_error.unlocated what
+  | Ok section -> section
+  | Error rule ->
+      refuse
+        ((Image.shape_rule_info rule).name
+        ^ ": the program's shapes do not fit an image")
+
 type t = {
   assigned : Slots_check.t;
   functions : Emit.func list;
   sections : Code_sections.t;
+  shapes : Shape_section.t;
 }
 
 let compiled search ~path text =
   let names = Core_name.supply () in
   let mono = settled names (written (checked (typed (parsed ~path text)))) in
   let layout = Mono.layout mono in
-  let decided = decided names (lowered mono) in
+  let checked, shapes = lowered mono in
+  let decided = decided names checked in
   let assigned = assigned layout (ssa decided) in
   let functions = emitted search layout assigned in
-  { assigned; functions; sections = sections functions }
+  {
+    assigned;
+    functions;
+    sections = sections functions;
+    shapes = shape_section shapes;
+  }
 
 (* The module's one exit: a refusal or the internal-error funnel's stop as
    its [refusal]. *)
@@ -175,6 +197,6 @@ let program search ~path text =
 
 let sections t = t.sections
 
-let image t = caught (fun () -> Container.write t.sections)
+let image t = caught (fun () -> Container.write t.sections t.shapes)
 
 let listing t = caught (fun () -> Listing.text t.assigned t.functions t.sections)

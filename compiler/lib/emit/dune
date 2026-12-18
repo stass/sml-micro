@@ -1,7 +1,8 @@
 ; Emission (design 8, "SSA and slots", "Emission"), design 8 step 5: the
 ; code of each function from its checked slot assignment and the
 ; selection, through the generated encoder, for the writer of the code
-; section and the function table (Code_sections).  Pure: no I/O.
+; section and the function table (Code_sections), and the shapes of the
+; program as the shape section's entries (Shape_entries).  Pure: no I/O.
 
 (library
  (name emit)

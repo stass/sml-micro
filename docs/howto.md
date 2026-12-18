@@ -29,10 +29,15 @@ M0 in progress (repo + skeletons). Today:
   "Development loop"), `Dis` (code -> text; spelling in its header),
   `Code_sections` (one writer of code section + function table, the bytes
   `smlm_admit` takes: functions (code + last slot) -> entries tile by
-  construction; `Code_sections.t` private, made only by `write`), `Container`
+  construction; `Code_sections.t` private, made only by `write`),
+  `Shape_section` (one writer of the shape section: per-kind `entry`
+  carries only the fields spec/image `kind_uses` gives it, so unused
+  fields are 0 by construction; entry x = shape ID x + builtins; equal
+  bitmaps share words; no shape = no bytes; test `test_shape_section`
+  states the words independently), `Container`
   (one writer of header + directory + CRC around them: version 1
   values + layouts from `Image`; kinds 1-7 in ID order, sections packed
-  4-aligned after the directory, kinds 3-7 empty, no debug section, 0
+  4-aligned after the directory, kinds 4-7 empty, no debug section, 0
   process classes; empty image = `spec/bytes/empty_image.hex`, checked by
   `test/test_container.ml`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
@@ -530,10 +535,15 @@ M0 in progress (repo + skeletons). Today:
   for the dump + shape emission): `shapes t program` = every shape
   (boxed constructors other than null, then refs/arrays/vectors the
   core program names, via `Leaf_uses.iter`, closed under elements +
-  each vector's array); `Error
-  too_large_cell` for a ref past 256 words. Answers per shape:
-  `description` (`Bitmap` words / `Element` (`Packed` bytes | `Run`
-  words) / `Named_array`), `bitmap`, `object_bytes`, `count_word`,
+  each vector's array), numbered: `Layout.shapes` is abstract, the one
+  subject -> shape ID map (`shape_list` in ID order from
+  `Image.builtin_shapes`, `shape_id`, `shape_of_id`); never rebuild it.
+  `Error too_large_cell` (span = where the program names it; text
+  `describe_too_large_cell`) for a ref past 256 words; the driver
+  refuses it right after Call_limits, before Objects_not_compiled.
+  Answers per shape:
+  `description` (`Bitmap` words / `Element` (`Packed` `One_byte` |
+  `Two_bytes` | `Run` words) / `Named_array` (array's shape ID)), `bitmap`, `object_bytes`, `count_word`,
   `element_slots`, `capacity`; per constructor `number_role`,
   `singleton`. Trap: never restate a bound object.dl gives (use
   `Image.*`). Tests: `test/layout_facts/` (dune runtest: `dump.exe`
@@ -545,7 +555,13 @@ M0 in progress (repo + skeletons). Today:
   rows minus the built-in shapes' (`builtin_shape`); add a program there
   for a new layout case; name an object type w/o operating on it
   (`fun u (x : u8 array) = 1` called on `any ()`); `obj` = 4-word boxed
-  datatype);
+  datatype). Same programs = shape-section admission test: `shape_image.exe`
+  (beside, shares `Program_shapes` w/ the dump) writes each one's image
+  (shapes + one `RET` function) + a `.faulted.img` (vectors name
+  themselves); `admitted.rb` (in `make check-end-to-end`) writes twice,
+  compares bytes, needs smlm-verify `admitted` / `refused:
+  vector_names_no_array`. `Shape_entries` (lib/emit) = Layout shapes ->
+  `Shape_section.entry`;
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and

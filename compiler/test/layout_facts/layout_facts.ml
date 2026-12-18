@@ -108,7 +108,8 @@ let shape_name naming (shape : Layout.shape) =
 
 let kind_name kind = (Image.shape_kind_info kind).name
 
-let declarations layout shapes =
+let declarations layout table =
+  let shapes = Layout.shape_list table in
   let naming = naming layout shapes in
   let buffer = Buffer.create 1024 in
   Buffer.add_string buffer "scalar(id: :bool).\n";
@@ -206,10 +207,12 @@ let datatype_results buffer layout naming
 
 let element_results buffer name (element : Layout.element) =
   match element with
-  | Packed bytes -> Printf.bprintf buffer "packed(shape: :%s, bytes: %d).\n" name bytes
+  | Packed width ->
+      Printf.bprintf buffer "packed(shape: :%s, bytes: %d).\n" name
+        (Layout.packed_bytes width)
   | Run words -> Printf.bprintf buffer "run(shape: :%s, slots: \"%s\").\n" name (letters words)
 
-let shape_results buffer naming (shape : Layout.shape) =
+let shape_results buffer table naming (shape : Layout.shape) =
   let name = shape_name naming shape in
   Printf.bprintf buffer "shape(id: :%s, kind: :%s).\n" name (kind_name shape.kind);
   (match shape.description with
@@ -226,19 +229,20 @@ let shape_results buffer naming (shape : Layout.shape) =
       if Layout.count_word element then
         Printf.bprintf buffer "count_word(shape: :%s, word: %d).\n" name
           Image.count_word
-  | Named_array { array; _ } ->
+  | Named_array { array } ->
       Printf.bprintf buffer "freezes(vector: :%s, array: :%s).\n" name
-        (Leaf_map.find array naming.objects));
+        (shape_name naming (Layout.shape_of_id table array)));
   Option.iter
     (Printf.bprintf buffer "element_slots(shape: :%s, slots: %d).\n" name)
-    (Layout.element_slots shape.description);
+    (Layout.element_slots table shape.description);
   Option.iter
     (Printf.bprintf buffer "capacity(shape: :%s, count: %d).\n" name)
     (Layout.capacity shape.description)
 
-let results layout shapes =
+let results layout table =
+  let shapes = Layout.shape_list table in
   let naming = naming layout shapes in
   let buffer = Buffer.create 1024 in
   List.iter (datatype_results buffer layout naming) (Layout.declarations layout);
-  List.iter (shape_results buffer naming) shapes;
+  List.iter (shape_results buffer table naming) shapes;
   Buffer.contents buffer

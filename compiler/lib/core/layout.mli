@@ -116,28 +116,44 @@ val singleton : t -> Core_type.datatype -> int -> bool
     its null constructor, by number, or a ref, array or vector type. *)
 type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
 
-(** An element description ("Object layout"): elements packed this many
-    bytes wide (an 8- or 16-bit integer or a [char]) after a count word,
-    or a run of each element's words, with a count word only when an
-    element has none. *)
-type element = Packed of int | Run of word list
+(** The width of a packed element ("Object layout"): an 8-bit integer or a
+    [char] takes one byte, a 16-bit integer two. *)
+type packed_width = One_byte | Two_bytes
+
+(** [packed_bytes width] is the bytes of one packed element. *)
+val packed_bytes : packed_width -> int
+
+(** An element description ("Object layout"): elements packed this wide
+    after a count word, or a run of each element's words, with a count word
+    only when an element has none. *)
+type element = Packed of packed_width | Run of word list
 
 (** How the payload of a shape's objects is read, one case for each of
     [spec/layout/object.dl]'s descriptions: a reference bitmap of these
     payload words (a constructor, a ref holding one value of its contents);
-    an element description (an array); or a vector's, which names the
-    array type of its element and takes that array's description
-    ("Vectors"). *)
+    an element description (an array); or a vector's, which names by its
+    shape ID the array type of its element and takes that array's
+    description ("Vectors"), holding none of its own. *)
 type description =
   | Bitmap of word list
   | Element of element
-  | Named_array of { array : Core_type.leaf; element : element }
+  | Named_array of { array : int }
 
 type shape = { subject : subject; kind : Image.shape_kind; description : description }
 
 (** A ref whose cell would need [words] payload words, more than
-    [max_object_payload_words]. *)
-type too_large_cell = { cell : Core_type.leaf; words : int }
+    [max_object_payload_words], and a position that names it: where the
+    program names the ref type or an object type holding it. *)
+type too_large_cell = { cell : Core_type.leaf; words : int; span : Span.t }
+
+(** [describe_too_large_cell cell] is the refusal as one line, without its
+    span, naming the ref type. *)
+val describe_too_large_cell : too_large_cell -> string
+
+(** The shapes of one program, numbered: the one map between a shape's
+    subject and its shape ID (spec/image part 4), which the shape section
+    and every instruction naming a shape read. *)
+type shapes
 
 (** [shapes t program] is every shape of [program], whose datatype
     instances [t] lays out: the constructors of boxed datatypes in the
@@ -145,9 +161,23 @@ type too_large_cell = { cell : Core_type.leaf; words : int }
     each ref, array and vector type the program names (every leaf
     [Leaf_uses] visits), every object type inside one, and the array type
     of each vector's element, each once, in the order first reached, a
-    type before the types inside it.  A ref whose cell exceeds the limit
-    of a shape with a reference bitmap gives the first such. *)
-val shapes : t -> Core_ir.program -> (shape list, too_large_cell) result
+    type before the types inside it.  The shapes take the IDs after the
+    built-in shapes ([Image.builtin_shapes]) in that order.  A ref whose
+    cell exceeds the limit of a shape with a reference bitmap gives the
+    first such. *)
+val shapes : t -> Core_ir.program -> (shapes, too_large_cell) result
+
+(** [shape_list shapes] is the shapes in the order of their IDs, the first
+    of ID [Image.builtin_shapes]. *)
+val shape_list : shapes -> shape list
+
+(** [shape_id shapes subject] is the shape ID of [subject]; a subject the
+    program has no shape for stops as an internal error. *)
+val shape_id : shapes -> subject -> int
+
+(** [shape_of_id shapes id] is the shape of ID [id]; an ID outside the
+    program's shapes stops as an internal error. *)
+val shape_of_id : shapes -> int -> shape
 
 (** [bitmap words] is the reference bitmap of a payload, bitmap word 0
     first: bit i mod 32 of word i div 32 set where payload word i holds a
@@ -165,9 +195,9 @@ val count_word : element -> bool
 
 (** [element_slots description] is the slots of one element that an
     element instruction moves (design 9, "Shape operands"), the run's
-    words or one for a packed element, for an array and a vector; none for
-    a bitmap shape. *)
-val element_slots : description -> int option
+    words or one for a packed element, for an array and for a vector
+    through the array it names; none for a bitmap shape. *)
+val element_slots : shapes -> description -> int option
 
 (** [capacity description] is the largest count an array's element payload
     holds (Limits): bytes over the packed width, words over the run's, the

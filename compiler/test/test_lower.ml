@@ -578,20 +578,35 @@ let wide_elements () =
 
 (* Layout.shapes refuses a ref whose cell exceeds the limit of a shape
    with a reference bitmap, 256 payload words (design 6, "Limits"): 128
-   reals are 256 words and accepted, 129 are 258. *)
+   reals are 256 words and accepted, 129 are 258.  The refusal names the
+   ref type where the program names it, there or in an object type
+   holding it. *)
 let ref_cell_too_large () =
-  let shapes count =
-    let ty = "(" ^ reals count ^ ") ref" in
+  let ty count = "(" ^ reals count ^ ") ref" in
+  let shapes ty =
     match lower (checked_exn (with_main "f ()" (named_at ty))) with
     | Error message -> Alcotest.fail message
     | Ok (mono, program) -> Layout.shapes (Mono.layout mono) program
   in
-  (match shapes 128 with
+  (match shapes (ty 128) with
   | Ok _ -> ()
   | Error _ -> Alcotest.fail "a ref of 256 words refused");
-  match shapes 129 with
-  | Error { words; _ } -> Alcotest.(check int) "cell words" 258 words
-  | Ok _ -> Alcotest.fail "a ref of 258 words accepted"
+  let refused named =
+    match shapes named with
+    | Error cell ->
+        Alcotest.(check string)
+          "message"
+          ("the type " ^ ty 129
+         ^ " needs a cell of 258 payload words, more than the 256 a ref's \
+            cell may hold")
+          (Layout.describe_too_large_cell cell);
+        Alcotest.(check (pair int int))
+          "start" (2, make_column named)
+          (cell.span.start.line, cell.span.start.column)
+    | Ok _ -> Alcotest.fail "a ref of 258 words accepted"
+  in
+  refused (ty 129);
+  refused (ty 129 ^ " array")
 
 (* Lowering refuses each operation on an object and each top-level value
    holding one, which the core program cannot express yet. *)

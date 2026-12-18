@@ -10,4 +10,5 @@ item(id: :shape_table_identity, title: "Layout.shapes names a shape by its leaf,
     subject (or a Named_array carrying the array's index), a closed packed width, and a vector's
     element slots read through its array.
     """).
+  closed(as: :done, note: "Layout owns the one subject-to-ID map: Layout.shapes is an abstract table (shape_list in ID order from Image.builtin_shapes, shape_id, shape_of_id); Named_array carries the array shape ID and no element; Packed takes a closed packed_width (One_byte, Two_bytes); element_slots reads a vector through its array. The shape section writer (Shape_section) and Shape_entries read the IDs from it.").
 }

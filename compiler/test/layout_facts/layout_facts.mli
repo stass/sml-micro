@@ -21,7 +21,7 @@
     their [arg]s; a [product] for each element of two or more leaves; and
     an [object_type] for each ref, array and vector shape of [shapes],
     which are [Layout.shapes] of the layout. *)
-val declarations : Layout.t -> Layout.shape list -> string
+val declarations : Layout.t -> Layout.shapes -> string
 
 (** The result relations the compiler decides: for every instance,
     [repr], [layout] where it is not boxed, [scalar_only] where its words
@@ -31,4 +31,4 @@ val declarations : Layout.t -> Layout.shape list -> string
     a boxed datatype, a ref), [packed] or [run] with [count_word] and
     [capacity] for an array, [freezes] for a vector, and [element_slots]
     for both. *)
-val results : Layout.t -> Layout.shape list -> string
+val results : Layout.t -> Layout.shapes -> string

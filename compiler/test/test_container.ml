@@ -15,6 +15,9 @@
    - The largest sections Code_sections.write makes fit the container.
    - The CRC is the IEEE CRC-32 of its check value. *)
 
+(* The shape section of a program with no shape: no bytes. *)
+let no_shapes = Result.get_ok (Shape_section.write [])
+
 let written functions =
   match Code_sections.write functions with
   | Ok sections -> sections
@@ -64,7 +67,7 @@ let empty_is_the_fixture () =
   Alcotest.(check int) "fixture size" 116 (String.length expected);
   Alcotest.(check string)
     "the empty container" expected
-    (Container.write (written []))
+    (Container.write (written []) no_shapes)
 
 let image_with_code () =
   (* Five units of code and two words of table: the code ends off the
@@ -74,7 +77,7 @@ let image_with_code () =
       [ { code = units "LI r0,3\nNOP\n"; last_slot = 0 };
         { code = units "LI r1,1\n"; last_slot = 1 } ]
   in
-  let image = Container.write sections in
+  let image = Container.write sections no_shapes in
   let code = sections.code_section and table = sections.function_table in
   let directory_end = header_bytes + (7 * record_bytes) in
   let table_at = (directory_end + String.length code + 3) / 4 * 4 in
@@ -115,7 +118,7 @@ let largest_sections_fit () =
     |> Option.get
   in
   let sections = written [ { code = full; last_slot = 255 } ] in
-  let image = Container.write sections in
+  let image = Container.write sections no_shapes in
   Alcotest.(check int) "total" (String.length image) (u32 image 8)
 
 let crc_check_value () =

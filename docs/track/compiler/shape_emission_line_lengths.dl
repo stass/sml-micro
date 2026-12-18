@@ -1,0 +1,10 @@
+item(id: :shape_emission_line_lengths, title: "Lines past 80 columns in the shape emission files", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Review of M5.3c2b (readability, low). Some lines of compiler/lib/code/shape_section.ml{,i},
+    container.mli, compiler/lib/core/layout.ml{,i}, compiler/lib/emit/shape_entries.ml,
+    compiler/lib/driver/driver.ml and compiler/test/layout_facts/shape_image.ml run past 80
+    columns, as many lines of the compiler's tests do. Rewrap them in the next change that
+    touches these files, or settle the column limit in docs/ocaml-style.md.
+    """).
+}

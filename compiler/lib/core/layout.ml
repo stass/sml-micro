@@ -16,7 +16,9 @@
    [shapes] then answers, on request, the shape of every object: the
    constructors' and those of the ref, array and vector types it is
    given, read from the words above and from object.dl's bounds as the
-   generated Image module carries them.
+   generated Image module carries them, and numbers them: a shape's ID is
+   its position after the built-in shapes, the one map from subject to ID
+   ([shapes], [shape_id]), so a vector names its array by that ID.
 
    Invariants.  Once step 1's instances are taken out, the graph of
    payloads has no cycle, since every cycle holds an instance of a
@@ -340,16 +342,19 @@ let expansion t datatype number =
 (* ---------------------------------------------------------------- shapes *)
 
 type subject = Constructor of Core_type.datatype * int | Object of Core_type.leaf
-type element = Packed of int | Run of word list
+type packed_width = One_byte | Two_bytes
+type element = Packed of packed_width | Run of word list
 
 type description =
   | Bitmap of word list
   | Element of element
-  | Named_array of { array : Core_type.leaf; element : element }
+  | Named_array of { array : int }
 
 type shape = { subject : subject; kind : Image.shape_kind; description : description }
-type too_large_cell = { cell : Core_type.leaf; words : int }
+type too_large_cell = { cell : Core_type.leaf; words : int; span : Span.t }
 type number_role = Tag | Value | Shape
+
+let packed_bytes = function One_byte -> 1 | Two_bytes -> 2
 
 (* Step 6 and "Object layout": the shape of constructor [number] of a
    boxed datatype, other than its null constructor, whose payload is its
@@ -473,8 +478,8 @@ let singleton t datatype number =
    a run of its words, none for an element of no slot. *)
 let element t leaves =
   match (leaves : Core_type.leaf list) with
-  | [ (Integer (U8 | I8) | Char) ] -> Packed 1
-  | [ Integer (U16 | I16) ] -> Packed 2
+  | [ (Integer (U8 | I8) | Char) ] -> Packed One_byte
+  | [ Integer (U16 | I16) ] -> Packed Two_bytes
   | [
       ( Integer (I32 | U32 | I64 | U64)
       | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ );
@@ -482,7 +487,28 @@ let element t leaves =
   | [] | _ :: _ :: _ ->
       Run (List.concat_map (words t) leaves)
 
-let object_shape t (leaf : Core_type.leaf) =
+module Subject_map = Map.Make (struct
+  type t = subject
+
+  let compare a b =
+    match (a, b) with
+    | Constructor (d, n), Constructor (e, m) ->
+        let order = Core_type.compare_datatype d e in
+        if order <> 0 then order else Int.compare n m
+    | Object a, Object b -> Core_type.compare a b
+    | Constructor _, Object _ -> -1
+    | Object _, Constructor _ -> 1
+end)
+
+module Leaf_set = Set.Make (struct
+  type t = Core_type.leaf
+
+  let compare = Core_type.compare
+end)
+
+(* The shape of object type [leaf]; a vector's names its array type by the
+   shape ID [id] gives it. *)
+let object_shape t id (leaf : Core_type.leaf) =
   let (kind : Image.shape_kind), leaves =
     match leaf with
     | Ref leaves -> (Shape_kind_cell, leaves)
@@ -497,37 +523,40 @@ let object_shape t (leaf : Core_type.leaf) =
     | Bitmap -> Bitmap (List.concat_map (words t) leaves)
     | Element -> Element (element t leaves)
     | Named_array ->
-        Named_array { array = Core_type.Array leaves; element = element t leaves }
+        Named_array { array = id (Object (Core_type.Array leaves)) }
   in
   { subject = Object leaf; kind; description }
-
-module Leaf_set = Set.Make (struct
-  type t = Core_type.leaf
-
-  let compare = Core_type.compare
-end)
 
 (* The object types [roots] name, each before the object types inside it,
    closed under elements and under the array a vector freezes ("Vectors":
    the vector shape names the array shape it freezes), each once, in the
-   order first reached. *)
+   order first reached, with the position of the root that reached it
+   first. *)
 let object_types roots =
   let inside : Core_type.leaf -> Core_type.leaf list = function
     | Ref leaves | Array leaves -> leaves
     | Vector leaves -> leaves @ [ Core_type.Array leaves ]
     | Integer _ | Float _ | Bool | Char | Datatype _ -> []
   in
-  let rec visit (seen, order) (leaf : Core_type.leaf) =
+  let rec visit span (seen, order) (leaf : Core_type.leaf) =
     match leaf with
     | Integer _ | Float _ | Bool | Char | Datatype _ -> (seen, order)
     | Ref _ | Array _ | Vector _ ->
         if Leaf_set.mem leaf seen then (seen, order)
         else
-          List.fold_left visit
-            (Leaf_set.add leaf seen, leaf :: order)
+          List.fold_left (visit span)
+            (Leaf_set.add leaf seen, (leaf, span) :: order)
             (inside leaf)
   in
-  List.rev (snd (List.fold_left visit (Leaf_set.empty, []) roots))
+  List.rev
+    (snd
+       (List.fold_left
+          (fun found (leaf, span) -> visit span found leaf)
+          (Leaf_set.empty, []) roots))
+
+(* The shape of ID i is [by_index.(i - Image.builtin_shapes)], and [ids]
+   maps its subject back to i: the one numbering of the program's shapes. *)
+type shapes = { by_index : shape array; ids : int Subject_map.t }
 
 let shapes t program =
   let constructors =
@@ -539,21 +568,56 @@ let shapes t program =
       t.declarations
   in
   let named = ref [] in
-  Leaf_uses.iter program (fun leaf _ -> named := leaf :: !named);
-  let objects = List.map (object_shape t) (object_types (List.rev !named)) in
+  Leaf_uses.iter program (fun leaf span -> named := (leaf, span) :: !named);
+  let objects = object_types (List.rev !named) in
+  (* The one numbering: the constructors, then the object types, from the
+     first ID after the built-in shapes. *)
+  let ids =
+    Subject_map.of_seq
+      (List.to_seq
+         (List.mapi
+            (fun index subject -> (subject, Image.builtin_shapes + index))
+            (List.map (fun shape -> shape.subject) constructors
+            @ List.map (fun (leaf, _) -> Object leaf) objects)))
+  in
+  let object_shapes =
+    List.map
+      (fun (leaf, _) ->
+        object_shape t (fun subject -> Subject_map.find subject ids) leaf)
+      objects
+  in
   match
     List.find_map
-      (fun shape ->
+      (fun ((_, span), shape) ->
         match (shape.subject, shape.description) with
         | Object cell, Bitmap words
           when List.length words > max_object_payload_words ->
-            Some { cell; words = List.length words }
+            Some { cell; words = List.length words; span }
         | (Object _ | Constructor _), (Bitmap _ | Element _ | Named_array _) ->
             None)
-      objects
+      (List.combine objects object_shapes)
   with
   | Some too_large -> Error too_large
-  | None -> Ok (constructors @ objects)
+  | None -> Ok { by_index = Array.of_list (constructors @ object_shapes); ids }
+
+let shape_list shapes = Array.to_list shapes.by_index
+
+let shape_id shapes subject =
+  match Subject_map.find_opt subject shapes.ids with
+  | Some id -> id
+  | None -> Internal_error.unlocated "a shape ID asked of a subject with no shape"
+
+let shape_of_id shapes id =
+  let index = id - Image.builtin_shapes in
+  if index < 0 || index >= Array.length shapes.by_index then
+    Internal_error.unlocated "a shape asked of an ID the table does not hold";
+  shapes.by_index.(index)
+
+let describe_too_large_cell { cell; words; _ } =
+  Printf.sprintf
+    "the type %s needs a cell of %d payload words, more than the %d a ref's \
+     cell may hold"
+    (Core_type.text cell) words max_object_payload_words
 
 (* "Object layout": bit i mod 32 of bitmap word i div 32 is set where
    payload word i holds a reference; one bitmap word for each 32 payload
@@ -580,16 +644,19 @@ let count_word = function
   | Packed _ | Run [] -> true
   | Run (_ :: _) -> false
 
-let element_slots = function
+let rec element_slots shapes = function
   | Bitmap _ -> None
-  | Element element | Named_array { element; _ } -> (
-      match element with Packed _ -> Some 1 | Run words -> Some (List.length words))
+  | Element (Packed _) -> Some 1
+  | Element (Run words) -> Some (List.length words)
+  | Named_array { array } ->
+      element_slots shapes (shape_of_id shapes array).description
 
 (* Limits: the largest count that fits in the element payload: bytes over
    the packed width, words over the run's, the count of an int where an
    element takes no storage. *)
 let capacity = function
   | Bitmap _ | Named_array _ -> None
-  | Element (Packed bytes) -> Some (Image.element_payload_bytes / bytes)
+  | Element (Packed width) ->
+      Some (Image.element_payload_bytes / packed_bytes width)
   | Element (Run []) -> Some Image.max_count
   | Element (Run words) -> Some (Image.element_payload_words / List.length words)

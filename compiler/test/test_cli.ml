@@ -82,7 +82,8 @@ let sections text =
     let sections = Driver.sections compiled in
     Alcotest.(check string)
       "the image is the sections in their container"
-      (Container.write sections) (image (build_text text));
+      (Container.write sections (Result.get_ok (Shape_section.write [])))
+      (image (build_text text));
     (sections.function_table, sections.code_section)
 
 let build_writes_the_image () =
