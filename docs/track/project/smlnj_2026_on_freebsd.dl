@@ -1,17 +1,12 @@
-item(id: :smlnj_2026_on_freebsd, title: "The FreeBSD gate host has no SML/NJ at the floor 2026.3, so its gate reports the SML/NJ comparison as not run", severity: :medium) {
+item(id: :smlnj_2026_on_freebsd, title: "The FreeBSD gate host has no SML/NJ at the floor 2026.3", severity: :medium) {
   tag(name: :tooling).
   body(text: """
     Plan 2's floor is 2026.3, the first SML/NJ release whose PackReal64Big and
     PackReal64Little keep their byte orders on a little-endian host (smlnj_floor_2026_3).
-    2026.3 is not supported on FreeBSD as shipped: its README lists macOS and Linux, its LLVM
-    build script accepts Darwin and Linux only, and config/_arch-n-opsys mishandles amd64;
-    whether it builds there is unverified. FreeBSD's port lang/smlnj is 110.99.6.1, below the
-    floor. The FreeBSD gate host therefore passes SMLNJ_NOT_RUN on make's command line and
-    reports level 1 of design 18 as not run; the macOS gate runs it for
-    every landing. Building a locally patched 2026.3 (its LLVM 21.1 included) on that host
-    would give FreeBSD the comparison again; the patched installation then qualifies by the
-    oracle's own step, and the host drops SMLNJ_NOT_RUN. Research with sources and hashes:
+    2026.3 is not supported on FreeBSD as shipped, and FreeBSD's port lang/smlnj is
+    110.99.6.1, below the floor. Research with sources and hashes:
     records:research/2026-12-17-smlnj-packreal64-byte-order.md@2912323.
     """).
-  idea(name: :patched_2026_3_on_freebsd, claim: "SML/NJ 2026.3 builds and passes the oracle's probes on FreeBSD amd64 with local patches to build-llvm.sh and config/_arch-n-opsys only; settled by a build on the FreeBSD gate host under its job lock, recording the patches and the build time", verdict: :untested, evidence: "").
+  idea(name: :patched_2026_3_on_freebsd, claim: "SML/NJ 2026.3 builds and passes the oracle's probes on FreeBSD amd64 with local patches to build-llvm.sh and config/_arch-n-opsys only; settled by a build on the FreeBSD gate host under its job lock, recording the patches and the build time", verdict: :confirmed, evidence: "Built from the 2026.3 source release (SHA-256 fc6e3ff8...2630) on FreeBSD 16-CURRENT amd64 with the base clang 19.1.7 in about 7 minutes of wall time on 64 CPUs; it needed five patches, not two: _arch-n-opsys, build-llvm.sh, mk.amd64-freebsd (gmake), the LLVM code generator's CMakeLists/config.h.cmake/target-info.cpp (an SMLNJ_OPSYS_FREEBSD case), tools/asdl/build.sh (gmake). Probes: precision 53; PackReal64Big ~1.5 = 191,248,0,0,0,0,0,0; Int32/Int64/Word64 32 64 64. records:tools/smlnj-2026.3-freebsd/RECORD.md@11bf977.").
+  closed(as: :done, note: "The FreeBSD gate host runs a locally patched SML/NJ 2026.3 as SML= on its gate command line; the comparison runs there as on macOS. Sending the patches upstream: smlnj_freebsd_patches_upstream.").
 }

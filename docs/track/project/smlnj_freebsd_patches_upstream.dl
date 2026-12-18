@@ -1,0 +1,14 @@
+item(id: :smlnj_freebsd_patches_upstream, title: "Offer SML/NJ the five FreeBSD build patches for 2026.3", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :portability).
+  body(text: """
+    The FreeBSD gate host's SML/NJ 2026.3 carries five local patches to build files
+    (config/_arch-n-opsys, build-llvm.sh, runtime/objs/mk.amd64-freebsd, the LLVM code
+    generator's FreeBSD case, tools/asdl/build.sh), kept with the build record at
+    records:tools/smlnj-2026.3-freebsd/@11bf977. Each later SML/NJ release must be rebuilt with
+    them until upstream carries them. Offering them upstream is an outward-facing act: it needs
+    the owner's OK (CLAUDE.md, pushes). Also left as shipped: asdl's libasdl.a is not built on
+    FreeBSD (its configure leaves the archiver empty), which the oracle does not use.
+    """).
+  asks(question: "May the five FreeBSD build patches for SML/NJ 2026.3 (records:tools/smlnj-2026.3-freebsd/) be offered to the SML/NJ project upstream, as an issue or pull request you file, or should they stay local?").
+}
