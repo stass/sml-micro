@@ -22,6 +22,11 @@ bound(id: :bitmap_word_bits, n: 32).        # payload word i is bit i mod 32 of 
 # below a frontier are the runtime's").
 bound(id: :header_size_bits, n: 16).
 bound(id: :header_shape_bits, n: 15).
+# Where each part sits: the size from bit 0, the shape above it, and the
+# clear bit above both, so the generated tables carry every position.
+bound(id: :header_shape_shift, n: s) if bound(id: :header_size_bits, n: s).
+bound(id: :header_clear_bit, n: s + h) if
+  bound(id: :header_size_bits, n: s), bound(id: :header_shape_bits, n: h).
 
 # The two fields and the clear top bit fill the header word exactly.
 forbid header_not_one_word if
@@ -61,11 +66,12 @@ forbid bitmap_limit_above_element_limit if
 
 # Object layout: a shape reads its payload by a reference bitmap of a fixed
 # payload (:bitmap), by an element description (:element), or, for a
-# vector, by the element description of the array shape it names (:array):
+# vector, by the element description of the array shape it names
+# (:named_array):
 # a vector holds no description of its own. `writable` is 1 where a store may
 # name the shape. `id` is the kind's number in a shape entry (spec/image).
 relation description(name: symbol).
-description(name: :bitmap). description(name: :element). description(name: :array).
+description(name: :bitmap). description(name: :element). description(name: :named_array).
 
 relation shape_kind(name: symbol, id: 0..7, described: description, writable: 0..1)
   lone per name, lone per id.
@@ -73,7 +79,7 @@ shape_kind(name: :record,  id: 0, described: :bitmap,  writable: 0).  # a constr
 shape_kind(name: :cell,    id: 1, described: :bitmap,  writable: 1).  # a ref
 shape_kind(name: :closure, id: 2, described: :bitmap,  writable: 0).  # names its function
 shape_kind(name: :array,   id: 3, described: :element, writable: 1).
-shape_kind(name: :vector,  id: 4, described: :array,   writable: 0).  # Vectors: a frozen array
+shape_kind(name: :vector,  id: 4, described: :named_array, writable: 0).  # Vectors: a frozen array
 
 # Vectors: a vector differs from its array only in being immutable.
 forbid vector_not_frozen_array if

@@ -119,7 +119,7 @@ module ImageSamples
   # that object.dl does not have, its number.
   def entry(kind, width: 0, slots: 0, bitmap_index: 0, link: 0)
     k = kind.is_a?(Integer) ? kind : kind_id(kind)
-    [pack(:shape_form, kind: k, width:, slots:), pack(:shape_names, bitmap_index:, link:)]
+    [pack(:shape_form, kind: k, width:, bitmap_index:), pack(:shape_names, slots:, link:)]
   end
 
   # The shape ID of the entry at index x.
@@ -167,8 +167,6 @@ module ImageSamples
       bitmap_without_slots: shapes(bitmap_words: 2, entries: [entry(:record, bitmap_index: 1)]),
       record_too_large: shapes(bitmap_words: 9, entries: [entry(:record, slots: bound(:object_payload_words) + 1)]),
       record_at_limit: shapes(bitmap_words: 8, entries: [entry(:record, slots: bound(:object_payload_words))]),
-      run_too_large: shapes(bitmap_words: 2049,
-                            entries: [entry(:array, slots: bound(:element_payload_words) + 1)]),
       run_at_limit: shapes(bitmap_words: 2048, entries: [entry(:array, slots: bound(:element_payload_words))]),
       bitmap_outside: shapes(bitmap_words: 1, entries: [entry(:record, slots: 33)]),
       bitmap_index_outside: shapes(bitmap_words: 1, entries: [entry(:cell, slots: 1, bitmap_index: 1)]),

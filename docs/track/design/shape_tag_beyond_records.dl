@@ -1,0 +1,16 @@
+item(id: :shape_tag_beyond_records, title: "Design 6 gives every shape a tag, but only a record has one", severity: :low) {
+  needs(on: :g4_memory_abi_allocation).
+  tag(name: :design).
+  tag(name: :simplify).
+  body(text: """
+    Design 6 "Object layout" says every shape states its tag, and the resolver table lets a tag
+    load accept any shape but the records of a scope. Only the constructor of a boxed datatype
+    has a tag; a ref, a closure, an array, a vector and the built-in shapes have none. spec/image
+    (README finding 4) gives every other kind the tag 0 and stores a record's tag in the link
+    field, which a closure and a vector use for other things. Simpler: the tag load names a record
+    shape, as every other payload access names its shape, and only a record states a tag; then
+    a tag load of anything else faults with Bounds, and no reader has to know that link is a tag
+    for one kind only. Decide in design 6 before M5.1c states the tag load's row.
+    Review of M5.1a (deep reviewer, finding M2).
+    """).
+}

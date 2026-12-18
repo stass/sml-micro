@@ -38,6 +38,13 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     element description and which shape each type gets (an array or vector per element kind,
     a closure's capture bitmap), the sizes of the records of a scope, the layout.dl comment and
     README lines that call 256 words the limit of a heap object, and the region and heap byte
-    string cases at 262,136 and 262,137 bytes.
+    string cases at 262,136 and 262,137 bytes. Also, as facts rather than comments (review of
+    M5.1a, M3): which element descriptions carry a count word (a packed width and a run of no
+    slot do, a run of slots does not, its count being size / slots); the f32 and real arrays as
+    runs of one and two scalar slots, which design 6 "Slots" calls packed four or eight bytes
+    wide (a design passage to align); the built-in shapes' facts (immutable, packed a byte wide,
+    count in bytes or bits, pointer-free; the records of a scope's sizes); one derived relation
+    giving an element instruction its width, a vector's through its array, for M5.1c; and a
+    named limit on the constructors of a datatype, which a record's 16-bit tag bounds (L6).
     """).
 }

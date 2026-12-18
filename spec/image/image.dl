@@ -360,30 +360,32 @@ layout(name: :shape_head, bytes: 4) {
   field(name: :shape_count, offset: 0, size: 4, type: :u32, meaning: "The number of shapes in the table.").
 }
 
-# An entry is two words: its form, then the bitmap, shape or function it names.
+# An entry is two words: its form, with the index of its first bitmap word,
+# then its slots and the tag, shape or function it names.
 word(name: :shape_form, bytes: 4).
 word_field(name: :kind, word: :shape_form, shift: 0, width: 3,
            meaning: "The kind of the shape: the id of a shape_kind.").
 word_field(name: :width, word: :shape_form, shift: 3, width: 2,
            meaning: "The packed width of an array in bytes, or 0 for a run of slots.").
-word_field(name: :slots, word: :shape_form, shift: 5, width: 27,
-           meaning: "The payload words of a bitmap shape, or the slots of one element of an array of a run of slots.").
-word(name: :shape_names, bytes: 4).
-word_field(name: :bitmap_index, word: :shape_names, shift: 0, width: 16,
+word_field(name: :bitmap_index, word: :shape_form, shift: 5, width: 27,
            meaning: "The index of the first bitmap word of the shape.").
+word(name: :shape_names, bytes: 4).
+word_field(name: :slots, word: :shape_names, shift: 0, width: 16,
+           meaning: "The payload words of a bitmap shape, or the slots of one element of an array of a run of slots.").
 word_field(name: :link, word: :shape_names, shift: 16, width: 16,
-           meaning: "The tag of a record or a cell, the function ID of a closure, the shape ID of the array of a vector.").
+           meaning: "The tag of a record, the function ID of a closure, the shape ID of the array of a vector.").
 
 relation entry_bytes(bytes: integer).
 entry_bytes(bytes: a + b) if word(name: :shape_form, bytes: a), word(name: :shape_names, bytes: b).
 
 # The fields each kind uses; every other field but the kind is zero, so a
 # shape has one encoding. A packed array uses no slot and no bitmap (below).
+# Only a record has a tag: the tag of a shape of any other kind is 0
+# (README, finding 4).
 relation kind_uses(kind: shape_kind, field: word_field).
 kind_uses(kind: :record,  field: :slots). kind_uses(kind: :record,  field: :bitmap_index).
 kind_uses(kind: :record,  field: :link).
 kind_uses(kind: :cell,    field: :slots). kind_uses(kind: :cell,    field: :bitmap_index).
-kind_uses(kind: :cell,    field: :link).
 kind_uses(kind: :closure, field: :slots). kind_uses(kind: :closure, field: :bitmap_index).
 kind_uses(kind: :closure, field: :link).
 kind_uses(kind: :array,   field: :width). kind_uses(kind: :array,   field: :slots).
@@ -398,6 +400,10 @@ forbid link_cannot_hold_shape if
   bound(id: :max_shapes, n: m), word_field(name: :link, width: w), shl(1, w) < m.
 forbid link_cannot_hold_function if
   constant(name: :max_functions, value: m), word_field(name: :link, width: w), shl(1, w) < m.
+# The slots field holds the run of an element that fills the largest
+# object, so no run can exceed what a header states.
+forbid slots_cannot_hold_run if
+  bound(id: :element_payload_words, n: m), word_field(name: :slots, width: w), shl(1, w) - 1 < m.
 
 # The table holds every shape but the built-in ones. The bounds of object.dl
 # reach the generated tables as constants of this specification.
@@ -429,11 +435,14 @@ relation shape_section(image: image, bytes: integer).
 shape_section(image: i, bytes: b) if
   record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Shapes").
 
-# Where the entries end, and the bitmap words after them when the section
-# holds its entries.
+# Where the entries end, for a count within the table's bound only, and the
+# bitmap words after them when the section holds its entries. A reader
+# tests the count against max_table_shapes before it computes the end, so
+# the end fits 32 bits.
 relation entries_end(image: image, offset: integer).
 entries_end(image: i, offset: h + n * e) if
-  shape_count(image: i, count: n), layout(name: :shape_head, bytes: h), entry_bytes(bytes: e).
+  shape_count(image: i, count: n), constant(name: :max_table_shapes, value: m), n <= m,
+  layout(name: :shape_head, bytes: h), entry_bytes(bytes: e).
 relation bitmap_words(image: image, count: integer).
 bitmap_words(image: i, count: (b - x) / z) if
   shape_section(image: i, bytes: b), entries_end(image: i, offset: x), x <= b,
@@ -503,16 +512,12 @@ shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
   shape_is(image: i, shape: x),
   shape_field(image: i, shape: x, field: :slots, value: 0),
   shape_field(image: i, shape: x, field: :bitmap_index, value: p), p != 0.
-# Above the limit of the kind's description: a bitmap shape's payload, or a
-# run whose one element would not fit the size field of a header.
+# Above the limit of a bitmap shape's payload. A run of an array's element
+# is bounded by the width of its field (slots_cannot_hold_run).
 shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
   shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
   shape_field(image: i, shape: x, field: :slots, value: n),
   bound(id: :object_payload_words, n: m), n > m.
-shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
-  shape_is(image: i, shape: x, kind: :array),
-  shape_field(image: i, shape: x, field: :slots, value: n),
-  bound(id: :element_payload_words, n: m), n > m.
 # A bitmap that runs past the bitmap words.
 shape_breach_at(image: i, rule: :shape_bitmap_outside, shape: x) if
   shape_is(image: i, shape: x),

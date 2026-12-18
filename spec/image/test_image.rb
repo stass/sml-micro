@@ -527,7 +527,12 @@ class TestImage < Minitest::Test
   # entries are not read, so the case states none.
   def test_too_many_shapes
     m = form_db(code_bytes: 2, words: [[0, 0]], shapes: { count: 32_765, bytes: 4 + 8 * 32_765 }).check!
-    assert_equal [:shape_section_size], m.rows(:first_shape_refusal).map(&:rule)
+    assert_equal [[:shape_section_size], [:shape_section_size], []],
+                 [m.rows(:first_shape_refusal).map(&:rule), m.rows(:shape_breach).map(&:rule),
+                  m.rows(:shape_breach_at).to_a]
+    full = Array.new(32_764) { ImageSamples.entry(:array) }
+    m = form_db(code_bytes: 2, words: [[0, 0]], shapes: { entries: full }).check!
+    assert_equal [:f], m.rows(:shapes_admitted).map(&:image)
   end
 
   def test_kind_and_width_unknown
@@ -541,12 +546,12 @@ class TestImage < Minitest::Test
     end
   end
 
-  # 256 payload words and a run of 65,535 slots are admitted; one more is refused.
+  # 256 payload words and a run of 65,535 slots are admitted; one more word is
+  # refused, and the slots field holds no longer run (slots_cannot_hold_run).
   def test_limits
     assert_shapes_admitted(:record_at_limit)
     assert_shapes_admitted(:run_at_limit)
     assert_refused_at(:shape_too_large, 4, :record_too_large)
-    assert_refused_at(:shape_too_large, 4, :run_too_large)
   end
 
   def test_bitmap_outside
@@ -589,15 +594,20 @@ class TestImage < Minitest::Test
                  image.call(count: 1, entries: [ImageSamples.entry(:array), ImageSamples.entry(:array)], bytes: 12)
     assert_equal [[:violation, :shape_entries_not_stated, { i: :f, n: 1, c: 0 }]],
                  image.call(count: 1, bytes: 12)
+    assert_equal [[:violation, :shape_entry_without_count, { i: :f }]],
+                 image.call(count: nil, entries: [ImageSamples.entry(:array)], bytes: 8)
+    assert_equal [[:violation, :shape_count_without_head, { i: :f }]],
+                 image.call(count: 0, bytes: 0)
   end
 
   # The constraints on object.dl's facts and the encoding of an entry, each
   # with the one edit that breaks it.
-  def object_findings(object_edit: nil, image_edit: nil)
+  def object_findings(object_edit: nil, image_edit: nil, image_edit2: nil)
     object = File.read(ImageSamples::OBJECT)
     object = object.sub(*object_edit) if object_edit
     image = File.read(RULES)
     image = image.sub(*image_edit) if image_edit
+    image = image.sub(*image_edit2) if image_edit2
     Strata.program(files: [CODE_UNIT], text: "#{object}\n#{image}").database.check.findings.map { summary(_1) }
   end
 
@@ -608,19 +618,23 @@ class TestImage < Minitest::Test
                  object_findings(object_edit: ["object_payload_words, n: 256", "object_payload_words, n: 70000"])
                    .map { _1[1] }
     assert_equal [:vector_not_frozen_array],
-                 object_findings(object_edit: ["id: 4, described: :array,   writable: 0",
-                                               "id: 4, described: :array,   writable: 1"]).map { _1[1] }
+                 object_findings(object_edit: ["id: 4, described: :named_array, writable: 0",
+                                               "id: 4, described: :named_array, writable: 1"]).map { _1[1] }
     assert_equal [:builtins_not_from_zero],
                  object_findings(object_edit: ["writer_record,   id: 3", "writer_record,   id: 4"]).map { _1[1] }
   end
 
-  # Each narrowed field also leaves a bit of its word uncovered.
+  # Each sample narrows one field and widens its neighbor, so the word stays covered.
   def test_entry_constraints
-    assert_equal %i[kind_field_too_narrow word_bits_not_covered],
-                 object_findings(image_edit: ["shift: 0, width: 3,\n", "shift: 0, width: 2,\n"])
+    assert_equal %i[kind_field_too_narrow],
+                 object_findings(image_edit: ["shift: 0, width: 3,\n", "shift: 0, width: 2,\n"],
+                                 image_edit2: ["shift: 3, width: 2,\n", "shift: 2, width: 3,\n"]).map { _1[1] }
+    assert_equal %i[link_cannot_hold_function link_cannot_hold_shape],
+                 object_findings(image_edit: ["shift: 16, width: 16,\n", "shift: 18, width: 14,\n"],
+                                 image_edit2: ["shift: 0, width: 16,\n", "shift: 0, width: 18,\n"])
                    .map { _1[1] }.sort
-    assert_equal %i[link_cannot_hold_function link_cannot_hold_shape word_bits_not_covered],
-                 object_findings(image_edit: ["shift: 16, width: 16,\n", "shift: 16, width: 14,\n"])
-                   .map { _1[1] }.sort
+    assert_equal %i[slots_cannot_hold_run],
+                 object_findings(image_edit: ["shift: 0, width: 16,\n", "shift: 0, width: 15,\n"],
+                                 image_edit2: ["shift: 16, width: 16,\n", "shift: 15, width: 17,\n"]).map { _1[1] }
   end
 end

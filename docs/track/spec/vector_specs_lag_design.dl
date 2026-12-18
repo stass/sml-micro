@@ -25,5 +25,10 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     array shape (rule and samples: a vector naming a vector, a closure shape). The store rows'
     refusal of an immutable shape is an admission rule on the shape a store names; at run time the
     resolver accepts only that exact shape.
+    M5.1a: spec/layout/object.dl states the vector kind, immutable and described by the array it
+    names; spec/image admits a vector shape only when it names an array shape of the table
+    (vector_names_no_array, with samples naming a byte string, a vector, a closure and a shape
+    past the table). What remains: spec/layout's vector beside ref and array among the opaque
+    reference types with its cases, and spec/isa's freeze and store rows (M5.1c).
     """).
 }
