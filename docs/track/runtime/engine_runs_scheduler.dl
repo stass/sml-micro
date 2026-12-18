@@ -3,7 +3,12 @@ item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app sch
     M2.2a builds the app scheduler (runtime/src/sched.{h,c}) with a run loop over an environment
     of worker calls, an observation that reports the period and a poll, and tests it over
     synthetic processes. smlm_run still runs an engine with no worker, because no process
-    exists before the loader (M2.4). The item that first starts a process connects the two:
+    exists before the loader (M2.4). The plan names the work: the M2.1 row states what
+    landed (smlm_run without the scheduler) and the M2.4 row, the first that starts a process,
+    names wiring the scheduler into smlm_run (a plan item is not a tracker item, so this
+    item has no needs(on:); drift review 3,
+    records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744, found that
+    no row owned it: runtime/src/engine.c:441-466 ignores the grant). M2.4 connects the two:
     the engine keeps the scheduler state and its apps in the NORMAL arena (placement open in
     scheduler_state_placement), smlm_run's entry observation maps the clock to the period
     (smlm_config_t's period length), its poll is the stop flag, DEADLINE is tested at the

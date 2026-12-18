@@ -18,6 +18,11 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     Simplicity cuts of G4: the construction record and the collector's state are one pending
     operation in the saved state (none, a construction or a collection carrying its request), one
     line of the process block.
+    Status: spec/budget is a draft on stand-in structure sizes (design section 18) and its
+    control lines are illustrative until measured sizes exist; design 16 states the target
+    only, and this item carries the status (drift review 3,
+    records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744: the design's
+    sentence "Today spec/budget is a draft" removed).
     heap_object_cap (owner: no cap on heap objects): design_constant max_object_words (256) and
     the size max_object (1,024) no longer describe the largest heap object; heap_object_ledger
     reports the space less heap_reserve, at most the largest element-described object with its

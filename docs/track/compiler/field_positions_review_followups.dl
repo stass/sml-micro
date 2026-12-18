@@ -28,5 +28,9 @@ item(id: :field_positions_review_followups, title: "Field positions: unchecked p
     (low) test_typing wide_record bounds processor time (2 s, about 0.5 s on a dev host, 7 s
     unfixed), Basis included; a host 4x slower would flake: a counting test or a ratio between
     widths n and 2n would not.
+    (low) Types.field_position (types.ml:415-422) and Types.field_positions answer the same
+    lookup (used at decide.ml:93, :110, :113); delete field_position and take the position from
+    field_positions (drift review 3, records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 4). It also removes the scan of the selection item above.
     """).
 }

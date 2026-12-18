@@ -23,5 +23,10 @@ item(id: :overload_policy_module, title: "The overload policy is one table insid
     holding the policy as the closed types, with admission computed from them. Then
     `Absolute of number` should not admit the unsigned types the policy refuses (a signed-only
     type), and `Primitive.refused` should take the span Decide holds (low).
+
+    Drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 5) found the unsigned case still open: Primitive.resolve maps `abs` to any number
+    domain (primitive.ml:151-152) while Types.admitted (types.ml:566) allows abs only for
+    signed integers and floats, so the overload policy has a third statement.
     """).
 }

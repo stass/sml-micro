@@ -1,0 +1,9 @@
+item(id: :sched_cap_sweep_one_source, title: "The cap sweep span 16 is defined twice and kept in step by a comment", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744).
+    The span is defined in tools/gen/sched_vectors.rb:41-45, :67-75 and again in
+    spec/sched/test_sched.rb:347-355; a comment says to change both. Fix: one definition both
+    read (the generator exposes it, or the spec test takes it from the generator).
+    """).
+}

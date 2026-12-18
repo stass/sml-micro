@@ -1,0 +1,12 @@
+item(id: :build_output_overlap_one_check, title: "smlmc build decides whether outputs overlap in four places", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :tooling).
+  body(text: """
+    Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 3), after build_output_may_replace_source. The decision is spelled in
+    Cli.spelled_twice (compiler/bin/cli.ml:227-237) and in Smlmc.named_twice
+    (compiler/bin/smlmc.ml:177), which is called again at :206, :269 and :273. Fix: one
+    predicate over file identities, evaluated after the outputs are created with O_EXCL, plus
+    the source check; Cli keeps only the message.
+    """).
+}

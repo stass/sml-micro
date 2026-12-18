@@ -1,0 +1,11 @@
+item(id: :diagnostic_count_unstated, title: "No design states how many diagnostics a build gives", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 9). Match_check reports every refusal in source order up to max_refusals = 100
+    (compiler/lib/typing/match_check.ml:49) and Driver.refusal is `Refused of string list`,
+    while typing stops at the first type error and design 17 is silent on the count. Add one
+    sentence to design 17 (diagnostics of a build) with the bound as a named fact: which stages
+    report all their refusals, which stop at the first, and the cap.
+    """).
+}

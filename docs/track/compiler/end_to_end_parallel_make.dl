@@ -1,9 +1,16 @@
-item(id: :end_to_end_parallel_make, title: "check-end-to-end shares build directories with check-compiler and check-runtime-plain", severity: :low) {
+item(id: :end_to_end_parallel_make, title: "check-end-to-end and check-differential share build directories with check-compiler and check-runtime-plain", severity: :low) {
   body(text: """
     Found by the deep review of M4.6c (L8). Under `make -j gate`, check-end-to-end runs dune in
     $(BUILD)/compiler and Ninja in $(BUILD)/runtime/plain while check-compiler and
     check-runtime-plain run in the same directories. Fix: order it after them (a prerequisite
     on targets that build without testing), or state that the gate runs one suite at a time.
+    Drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744)
+    found the same for three suites: Makefile:102-104 (check-end-to-end), :120-123
+    (check-differential) and :133-135 (check-runtime-plain, through the per-build pattern rule)
+    each configure and build $(BUILD)/runtime/plain independently, so under `make -j` they
+    race (inferred; use of -j is not checked). One fix covers all: a single build target of
+    the plain runtime that the three suites take as a prerequisite, or the same statement that
+    the gate runs one suite at a time.
     """).
   tag(name: :tooling).
 }

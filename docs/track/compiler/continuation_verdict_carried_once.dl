@@ -1,0 +1,13 @@
+item(id: :continuation_verdict_carried_once, title: "One_continuation is computed twice, so Call_limits and Ssa_build can disagree once an inliner lands", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 2). compiler/lib/core/call_limits.ml:109 and compiler/lib/ssa/ssa_build.ml:529
+    each call One_continuation.derive; the interface (one_continuation.mli:23-28) says the two
+    agree only if match compilation leaves calls alone (design 8 ~9, ~212). Once an inliner
+    (design 8 step 3) lands, a function In_place at Call_limits can become Own in Ssa_build,
+    and an accepted program stops with an internal error. Fix: compute the verdict once and
+    pass it to both (one funnel), or design 8 states that each step-3 pass keeps the call
+    graph. Prefer the first: it removes the condition instead of stating it.
+    """).
+}

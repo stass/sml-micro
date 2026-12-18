@@ -1,0 +1,11 @@
+item(id: :tla_jar_default_path, title: "spec/tla/run.sh defaults TLA_TOOLS_JAR to the Toolbox jar, which its own floor refuses", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :tooling).
+  body(text: """
+    Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744).
+    spec/tla/run.sh:21 and :30 default to the TLA+ Toolbox install path (jar 1.7.4), which
+    run.sh's 1.8.0 floor (plan section 2) rejects, so the default can only fail. Delete the
+    default: an unset TLA_TOOLS_JAR is a diagnostic naming the variable and the minimum
+    release. Follows tla_tools_jar_unpinned.
+    """).
+}

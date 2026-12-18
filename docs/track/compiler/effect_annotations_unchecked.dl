@@ -1,11 +1,22 @@
-item(id: :effect_annotations_unchecked, title: "Effect annotations are accepted and ignored: the build seems to keep a promise it does not check", severity: :medium) {
+item(id: :effect_annotations_unchecked, title: "The refusal of an effect annotation names plan milestone M6.10 in a user diagnostic", severity: :low) {
   body(text: """
     @noheap, @noalloc and @nosuspend parse and reach Typed_tree.Fun.annotations (infer.ml
     ~1049-1055, typed_tree.mli ~88); Mono, Lower and Eval match them with `_`, so `smlmc build`
     emits an image for an annotated function with no check. Until M6.10's effect summaries,
     typing refuses an annotation as unsupported (naming the milestone) with a negative test that
     fails when the refusal is removed; parsing stays. Found by drift review 2
-    (records:reviews/2026-12-17-opus-drift-review-2.md).
+    (records:reviews/2026-12-17-opus-drift-review-2.md). Done: typing refuses an annotation
+    (Type_error.Unsupported (Effect_annotation a), at the annotation, Infer's Fun case), with
+    a test per annotation in test_typing that fails if the refusal is removed; parsing and the
+    lexical rule stay; M6.10 replaces the refusal with the check, and Typed_tree.Fun.annotations
+    is the seam it uses.
+    Open, from drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-compiler.md@d49fb11,
+    finding 8): the diagnostic (type_error.ml:116-119: "which is checked from M6.10 on"), its
+    declaration in type_error.mli:38 and the test strings (test_typing.ml:707-713) carry a plan
+    milestone, which the review reads as a campaign mark in text users read. CLAUDE.md's
+    language-scope rule lets a rejection name a milestone as its reason, so either keep the
+    wording on that ground or say "is not checked in this release" (or the like), which
+    stays true when the plan renumbers; decide and make the diagnostic, the .mli and the tests
+    agree.
     """).
-  closed(as: :done, note: "Typing refuses an effect annotation: Type_error.Unsupported (Effect_annotation a), `typing does not support the annotation `@noheap`, which is checked from M6.10 on`, at the annotation (Infer, Fun case); test_typing error cases cover each of the three, and fail if the refusal is removed. Parsing and the lexical rule stay. M6.10 replaces the refusal with the check; Typed_tree.Fun.annotations is the seam it uses.").
 }

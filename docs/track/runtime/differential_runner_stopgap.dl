@@ -17,5 +17,12 @@ item(id: :differential_runner_stopgap, title: "The differential harness runs pro
     grant sweep and the QEMU subset; the runner is deleted once smlm gives the same verdicts
     over the harness's corpus (parity). Reading smlm's trace from the harness needs the
     process model of M8.4, which the plan puts there.
+
+    Until then the runner's output protocol (exit statuses and the one result line,
+    runtime/test/differential_runner.c:~30-45) is kept in step with its reader by a comment
+    only: compiler/test/differential.ml:61 restates the statuses. Residual of this stopgap, not
+    engineered (drift review 3,
+    records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744); smlm's
+    output replaces the protocol at M4.8b, so no shared definition is built.
     """).
 }
