@@ -1,2 +1,2 @@
 # Negative: opcode number 0x03 is defined twice (ADD and ADD2).
-opcode(number: 0x03, mnemonic: "ADD2", trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x03, mnemonic: "ADD2", trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).

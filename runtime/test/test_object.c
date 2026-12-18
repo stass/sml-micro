@@ -39,6 +39,7 @@ enum {
 	FROZEN,					/* vector of RUN */
 	UNITS,					/* array of elements of no slot */
 	HALVES,					/* array of two-byte elements */
+	BIG,					/* a cell of BIG_WORDS words, word 1 a reference */
 	SHAPES_END
 };
 
@@ -46,6 +47,9 @@ enum {
 #define	HEAP_AT		1
 #define	HEAP_WORDS	64
 #define	HEAP_MAP_AT	(HEAP_AT + HEAP_WORDS)
+#define	BIG_WORDS	30
+#define	STEP_SLOTS	32
+#define	PROGRAM_UNITS	64
 #define	SCRATCH_AT	(HEAP_MAP_AT + 2)
 #define	SCRATCH_WORDS	32
 #define	SCRATCH_MAP_AT	(SCRATCH_AT + SCRATCH_WORDS)
@@ -67,7 +71,7 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[80];
+	uint8_t			 shapes[88];
 	uint8_t			 constants[8 * 4];
 	/*
 	 * The storage of the process run_steps starts, whose copy of the code
@@ -75,6 +79,8 @@ struct fixture {
 	 */
 	smlm_process_storage_t	 process;
 	uint32_t		 starts[1];
+	/* Block charging on for the step programs, which fit (fixture_of). */
+	smlm_advance_t		 advances[PROGRAM_UNITS];
 	uint32_t		 block[BLOCK_WORDS];
 };
 
@@ -125,6 +131,7 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_VECTOR, 0, 0, RUN);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 0, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 2, 0, 0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, BIG_WORDS, 0);
 	put_le(s + (at += 8), 1u << 1);
 	return (at + 4);
 }
@@ -164,6 +171,7 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 {
 	smlm_sections_t sections;
 	smlm_constants_t constants;
+	size_t advances = smlm_admission_advance_count(code_bytes);
 	fixture_t *f;
 
 	f = smlm_unit_alloc(sizeof(*f));
@@ -178,7 +186,9 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	f->scratch = smlm_unit_alloc(smlm_admission_scratch_bytes(
 	    code_bytes) + 1);
 	if (smlm_admit(role, &sections, f->scratch,
-	    smlm_admission_scratch_bytes(code_bytes), NULL, 0,
+	    smlm_admission_scratch_bytes(code_bytes),
+	    advances <= PROGRAM_UNITS ? f->advances : NULL,
+	    advances <= PROGRAM_UNITS ? advances : 0,
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	constant_section(f);
@@ -684,8 +694,6 @@ test_held_object_refused(smlm_unit_t *unit)
  */
 
 /* The frame of a program: slots 0 to 3. */
-#define	STEP_SLOTS	4
-#define	PROGRAM_UNITS	32
 /* The reference word of the first object of the heap. */
 #define	FIRST_REF	(4 * HEAP_AT)
 
@@ -1157,7 +1165,176 @@ test_start_objects_of_other_code(smlm_unit_t *unit)
 	release(f);
 }
 
+/* RESERVE k: a count of words in its trailing unit. */
+static void
+emit_reserve(program_t *p, uint32_t words)
+{
+	emit_word(p, SMLM_ISA_OPCODE_RESERVE, 0, 0);
+	emit_unit(p, words);
+}
+
+/* ALLOC A,B,s. */
+static void
+emit_alloc(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
+{
+	emit_word(p, SMLM_ISA_OPCODE_ALLOC, a, b);
+	emit_unit(p, shape);
+}
+
+static bool
+faulted(smlm_call_t call, smlm_isa_fault_t fault)
+{
+	return (call.result == SMLM_ISA_RESULT_FAULTED && call.fault == fault);
+}
+
+/*
+ * RESERVE of the whole heap commits and one word more faults with
+ * HeapLimit; a small ALLOC after it writes its payload from the slots and
+ * gives the object's reference, which a field load then reads.
+ */
+static void
+test_step_reserve_and_alloc(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	program_t over = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, 7);
+	emit_reserve(&p, HEAP_WORDS);
+	emit_alloc(&p, 0, 1, PAIR);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 3);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 0,
+	    &value) && value == 7);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 1,
+	    &value) && value == 0);
+	release(f);
+
+	emit_reserve(&over, HEAP_WORDS + 1);
+	f = step_fixture(unit, &over);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_HEAP_LIMIT));
+	release(f);
+}
+
+/*
+ * An ALLOC with no room faults with HeapLimit before it writes: the
+ * frontier stays, and the word past it keeps its contents.  So does a
+ * RESERVE that the room cannot cover, which collects nothing (the
+ * stopgap until the collector).
+ */
+static void
+test_step_alloc_heap_limit(smlm_unit_t *unit)
+{
+	for (int op = 0; op < 2; op++) {
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS];
+		uint32_t frontier, past;
+		smlm_object_t o;
+		smlm_call_t call;
+		fixture_t *f;
+
+		if (op == 0)
+			emit_alloc(&p, 0, 1, PAIR);
+		else
+			emit_reserve(&p, 3);
+		f = step_fixture(unit, &p);
+		/* An array of units of count 0 fills all but two words. */
+		SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, BYTES,
+		    (HEAP_WORDS - 4) * 4, NULL, 0, &o) > 0);
+		frontier = smlm_frontier(f->objects, SMLM_SPACE_HEAP);
+		SMLM_CHECK(unit, frontier == HEAP_AT + HEAP_WORDS - 2);
+		past = f->block[frontier];
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_HEAP_LIMIT));
+		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+		    frontier && f->block[frontier] == past);
+		release(f);
+	}
+}
+
+/*
+ * An ALLOC of BIG_WORDS + 1 words takes three steps of the creation chunk
+ * (12, 12, 7) at one price each.  Stopped after every step, with a query
+ * of a quantum of zero between them: the PC stays at the ALLOC, the pending
+ * step's price is the row's, the frontier has not moved and the resolver
+ * finds no object at the new reference, until the step that writes the last
+ * word publishes it and writes A.
+ */
+static void
+test_step_alloc_stopped_after_every_step(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value, alloc_pc;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(BIG) };
+	smlm_process_t *process;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+	smlm_start_t request = { .stack = stack,
+	    .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS) };
+	uint32_t price = smlm_price(SMLM_ISA_OPCODE_ALLOC, 0);
+
+	static_assert(BIG_WORDS + 1 > 2 * SMLM_CREATION_CHUNK &&
+	    BIG_WORDS + 1 <= 3 * SMLM_CREATION_CHUNK, "three chunks");
+	emit_li(&p, 3, 0x1234);
+	emit_li(&p, 15, 0x5678);	/* payload word 14 */
+	emit_reserve(&p, BIG_WORDS + 1);
+	alloc_pc = p.units;
+	emit_alloc(&p, 0, 1, BIG);
+	f = step_fixture(unit, &p);
+	request.code = f->code;
+	request.objects = f->objects;
+	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+	    &process).started);
+	/* LI, LI, RESERVE and the first step of ALLOC. */
+	call = smlm_interpret(process, smlm_fuel(2 * 1 + 2 + price));
+	for (int step = 1; step < 3; step++) {
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price);
+		SMLM_CHECK(unit, smlm_process_pc(process).raw == alloc_pc);
+		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+		    HEAP_AT);
+		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
+		    &o));
+		call = smlm_interpret(process, smlm_fuel(0));
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price);
+		call = smlm_interpret(process, smlm_fuel(price));
+	}
+	/* The last step published the object; HALT is still to run. */
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+	    smlm_process_pc(process).raw == alloc_pc + 2);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + BIG_WORDS + 1);
+	call = smlm_interpret(process, smlm_fuel(1));
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 2,
+	    &value) && value == 0x1234);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access,
+	    14, &value) && value == 0x5678);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, FIRST_REF, &access, 0,
+	    &value) && value == 0);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_reserve_and_alloc),
+	SMLM_UNIT_CASE(test_step_alloc_heap_limit),
+	SMLM_UNIT_CASE(test_step_alloc_stopped_after_every_step),
 	SMLM_UNIT_CASE(test_held_object_refused),
 	SMLM_UNIT_CASE(test_headers),
 	SMLM_UNIT_CASE(test_layout_refused),

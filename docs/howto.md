@@ -867,10 +867,16 @@ M0 in progress (repo + skeletons). Today:
   spec/isa programs w/ a shape table (`shape` facts) = `smlm_shaped_programs[]`,
   section laid out by `vectors.rb` `isa_shapes`, read by test_admission +
   the admission fuzz seeds, never smlm-verify's test). A process reaches
-  its object memory via `smlm_start_t.objects` (NULL = no object: every
+  its object memory via `smlm_start_t.objects` (NULL = no object: RESERVE k>0 + ALLOC fault HeapLimit, every other
   object-family step faults Bounds); steps TAG/LDF/STF/LEN in `steps.h`
-  call the `smlm_object_*` functions, never the resolver's parts. Step
-  tests over created objects: `test_object.c` `test_step_*`;
+  call the `smlm_object_*` functions, never the resolver's parts.
+  RESERVE/ALLOC: `smlm_heap_has_room`; ALLOC's pending construction =
+  the object memory's one creation (`smlm_creating`), PC stays at the
+  ALLOC until the last chunk; spec/isa column `resumes` makes it not plain
+  (ends its run). Balance = spec/isa `balance_effect` + verifier rule
+  `allocation_exceeds_reservation` (spec only; tracker
+  `balance_check_in_verifier`). Step tests over created objects:
+  `test_object.c` `test_step_*` (fixture admits w/ advances);
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section + shape
   section (`shapes`, may be empty) as bytes ->

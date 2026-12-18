@@ -197,6 +197,17 @@ uint32_t	smlm_frontier(const smlm_objects_t *objects,
 
 /* ------------------------------------------------------------ allocation */
 
+/*
+ * True when words words are free beyond the frontier of the heap, before
+ * its end: the test of RESERVE (design section 6, "Reservations"), in one
+ * checked addition.  It writes nothing and reserves nothing; each
+ * allocation tests its own room again (smlm_create_begin).
+ */
+bool		smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words);
+
+/* True when a creation is under way: the process's pending construction. */
+bool		smlm_creating(const smlm_objects_t *objects);
+
 typedef enum smlm_create_outcome {
 	/* The creation is under way: step it until it is done. */
 	SMLM_CREATE_STARTED = 1,

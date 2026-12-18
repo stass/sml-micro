@@ -153,7 +153,8 @@ static smlm_image_shape_rule_t shape_breach(const smlm_code_t *code,
     uint32_t x);
 static uint32_t	shape_entry_bytes(void);
 static void	shape_operand_breach(smlm_isa_reason_t *least,
-    const smlm_code_t *code, const smlm_decoded_t *decoded);
+    const smlm_code_t *code, const smlm_decoded_t *decoded,
+    uint32_t last_slot);
 static uint32_t	shape_field(uint32_t word, smlm_image_word_field_t field);
 static uint32_t	shape_word_bytes(smlm_image_word_t word);
 static bool	shapes_admitted(const smlm_sections_t *sections,
@@ -675,7 +676,7 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
 	    (uint32_t)decoded->imm >= code->functions)
 		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
-	shape_operand_breach(&least, code, decoded);
+	shape_operand_breach(&least, code, decoded, last_slot);
 
 	if (decoded->opcode.test_only && code->role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);
@@ -690,7 +691,10 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * shape of the table of a kind its row accepts (shape_not_accepted), a
  * built-in shape and an ID past the table being of none; then, for a field,
  * the words the row moves, the span of its value operand A, lie from the
- * field's word index inside the shape's payload (field_outside_shape).  A
+ * field's word index inside the shape's payload (field_outside_shape); and
+ * an allocation's payload operand B spans the shape's payload words, each a
+ * slot of the frame (slot_out_of_frame; its first slot field_breach judges
+ * as any read's), so the step reads no word past the frame.  A
  * row names a shape exactly when it accepts a kind, which spec/isa checks
  * both ways, so the generated mask of accepted kinds decides it.  The mask
  * has bit n for the kind numbered n in a shape entry, as the decoded kind
@@ -698,7 +702,10 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * The seeded faults of the admission tests (test/CMakeLists.txt) drop one
  * rule each: SMLM_ADMISSION_SEED_ANY_KIND skips the row's kinds,
  * SMLM_ADMISSION_SEED_NO_FIELD_RULE the field's extent, and
- * SMLM_ADMISSION_SEED_NARROW_SUM sums the extent in 16 bits.
+ * SMLM_ADMISSION_SEED_NARROW_SUM sums the extent in 16 bits, and
+ * SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE drops the payload's span.  B is below
+ * SMLM_ISA_B_VALUES and a payload at most the header's size field, so the
+ * sum is exact.
  */
 static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
     8 * sizeof(((smlm_isa_opcode_info_t *)0)->accepts),
@@ -706,7 +713,7 @@ static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
 
 static void
 shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
-    const smlm_decoded_t *decoded)
+    const smlm_decoded_t *decoded, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t value = { .reads = 0 };
 	smlm_shape_t shape;
@@ -723,6 +730,13 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
 		return;
 	}
+#ifndef SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE
+	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && shape.slots > 0 &&
+	    decoded->b + shape.slots - 1 > last_slot)
+		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+#else
+	(void)last_slot;
+#endif
 	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_FIELD)
 		return;
 	(void)smlm_isa_operand_lookup(decoded->opcode.a, &value);

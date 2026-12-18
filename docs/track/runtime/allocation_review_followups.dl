@@ -1,0 +1,24 @@
+item(id: :allocation_review_followups, title: "Follow-ups of the static allocation review: pending-operation ownership, check point, off-switch coverage", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Deep review of M5.1d2b. (M1) ALLOC continues any creation under way in the object memory
+    (steps.h meaning_alloc, smlm_creating), so its correctness rests on ALLOC being the only
+    runtime caller of smlm_create_begin, the start's bind abandoning a creation, and the PC
+    never leaving a pending ALLOC; the M5.1d3 allocations and the builder runs break the first.
+    Keep the pending operation as a tagged value with its owner (kind and the PC that began it)
+    and continue only one that names this step. (M2) check_point reads the advance at the PC
+    even while an operation is pending; right only because a resuming row ends its run, so its
+    advance equals its one price. Have check_point take the per-step path whenever an operation
+    is pending, before the collector, whose steps are priced apart. (M4) test_object's fixture
+    admits with advances, so the step tests no longer run per step; run them both ways. (L1)
+    the abandon in smlm_objects_bind has no test (begin a creation, start, ALLOC, check shape
+    and payload). (L2) smlm_heap_has_room and smlm_create_begin each write the room test: one
+    static function. (L3) steps.h's hot-state comment says no step calls a helper that can
+    allocate; ALLOC does (it reads no PC or fuel), so move the obligation of
+    hot_state_write_back to the collector. (L4) balance_effect derives :takes from the payload
+    role and :passes by default: base :takes on the space allocated in, constrain :passes rows
+    to intake 0, and add broken variants for its one per mnemonic and balance's lone per. (L5)
+    no test of RESERVE 0 and RESERVE k>0 or ALLOC with no object memory, nor of RESERVE 65535.
+    (L6) name smlm_creating smlm_creation_pending; the smlm_plain comment should list resumes.
+    """).
+}

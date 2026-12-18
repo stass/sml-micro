@@ -636,6 +636,88 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	return (SMLM_STEP_GO_ON);
 }
 
+/*
+ * Static allocation (design section 6, "Reservations", "Objects come into
+ * existence at the frontier", "One pending operation").  Neither step is
+ * plain, so each moves its own PC.
+ *
+ * RESERVE k: k words are free beyond the frontier of the heap, or the
+ * process faults with HeapLimit.  It is a collection point, and until the
+ * collector it collects nothing, so it faults also where a collection would
+ * have made room (tracker reserve_before_collector_stopgap).  A process
+ * with no object memory has no heap: only RESERVE 0 commits there.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	const smlm_objects_t *objects = r->process->objects;
+	uint32_t words = trailing(r, o);
+
+	if (words != 0 &&
+	    (objects == NULL || !smlm_heap_has_room(objects, words)))
+		return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+	r->pc = end;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * ALLOC A,B,s: a new heap object of shape s, its payload the shape's words
+ * from slot B, its reference in A.  The step at the instruction's entry
+ * begins the construction, which tests the room in one checked addition
+ * before it writes (HeapLimit where there is none); every step, that one
+ * included, writes the next chunk of at most SMLM_CREATION_CHUNK words.
+ * While the construction is pending the PC stays here, so the next step of
+ * the process is its next chunk at the row's one price, and no other
+ * instruction of the process runs; the step that writes the last word moves
+ * the frontier past the object, writes A and moves the PC.  The construction
+ * is held in the process's object memory and only this step writes it.  A
+ * stop between two steps leaves the frontier before the object, so nothing
+ * reads the words written.  The payload is read from the slots in the step
+ * that writes it: no other instruction runs between the steps, so the slots
+ * are those of the first.  Admission has checked that s is a bitmap shape of
+ * the table and that its payload lies in the frame, so the outcomes other
+ * than room cannot arise for an admitted program; each still ends the
+ * process with the fault the allocation interface names.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	smlm_objects_t *objects = r->process->objects;
+	smlm_object_t object;
+	smlm_shape_t shape = { .slots = 0 };
+	smlm_shape_id_t id = smlm_shape_id(trailing(r, o));
+
+	if (objects == NULL)
+		return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+	if (!smlm_creating(objects)) {
+		(void)smlm_code_shape(r->process->code, id, &shape);
+		switch (smlm_create_begin(objects, SMLM_SPACE_HEAP, id, 0,
+		    shape.slots)) {
+		case SMLM_CREATE_STARTED:
+			break;
+		case SMLM_CREATE_NO_ROOM:
+			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+		case SMLM_CREATE_TOO_LARGE:
+			return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
+		case SMLM_CREATE_BUSY:
+		case SMLM_CREATE_REFUSED:
+		case SMLM_CREATE_NEGATIVE:
+			return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+		}
+	}
+	switch (smlm_create_step(objects, &r->slots[o->b], &object)) {
+	case SMLM_CREATE_MORE:
+		return (SMLM_STEP_GO_ON);
+	case SMLM_CREATE_DONE:
+		r->slots[o->a] = smlm_object_word(&object);
+		r->pc = end;
+		return (SMLM_STEP_GO_ON);
+	case SMLM_CREATE_IDLE:
+		break;
+	}
+	return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+}
+
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_eq(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)

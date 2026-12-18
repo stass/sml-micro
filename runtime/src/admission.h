@@ -295,7 +295,7 @@ smlm_plain(smlm_isa_opcode_t op)
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	return (info.flow == SMLM_ISA_FLOW_SEQ && !info.intake &&
-	    !info.collection_point);
+	    !info.collection_point && !info.resumes);
 }
 
 /*

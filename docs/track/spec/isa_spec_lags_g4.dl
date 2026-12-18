@@ -92,5 +92,16 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     load as GET8 is, so spec/isa prices each 2 (:table), unmeasured until the E8's cycles.
     Their admission samples reach the admission fuzzer's corpus through the shaped programs
     (smlm_fuzz_seed_vector), the input's byte 3 giving the shape section's length.
+    Static allocation (M5.1d2b): RESERVE (0x34, a :k count of words, collection point, 2) and
+    ALLOC A,B,s (0x35, one :shape unit, B of the new operand role :payload whose span is the
+    named shape's words, accepting the bitmap kinds; every step priced 4, provisional, unmeasured).
+    The column resumes marks a row whose step can leave a pending operation and continue at the
+    same PC (ALLOC), so it is not plain. balance_effect states each row's effect (derived:
+    RESERVE sets, a :payload row takes, a call, a non-falling-through row or another collection
+    point ends, every other passes); the verifier rule allocation_exceeds_reservation is a
+    verifier_breach over an admitted program, with the loop, branch-target, short and zero
+    samples. The receive sample waits for the receive row; the C pass waits in
+    balance_check_in_verifier. Allocations of element shapes of static count and region
+    allocations are not rows yet (M5.1d3).
     """).
 }

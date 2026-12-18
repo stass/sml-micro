@@ -1,0 +1,58 @@
+# Static allocation over a table of five shapes (IDs from 4, after the
+# built-in shapes): a constructor of two words, a cell of one word, a cell
+# of no words, an array and a closure of one word. One RESERVE covers the
+# three allocations after it to the last word (3 + 2 + 1), each with its
+# payload in the frame, so the program is admitted and verified; the
+# samples of samples.rb break one rule each.
+program(id: :allocation, role: :test) {
+  shape(id: 4, kind: :constructor, words: 2).
+  shape(id: 5, kind: :cell, words: 1).
+  shape(id: 6, kind: :cell, words: 0).
+  shape(id: 7, kind: :array, words: 0).
+  shape(id: 8, kind: :closure, words: 1).
+  function(id: 0, last_slot: 3) {
+    code(at: 0, value: 0x3400).  # RESERVE 6
+    code(at: 1, value: 0x0006).
+    code(at: 2, value: 0x3501).  # ALLOC r0,r1,4
+    code(at: 3, value: 0x0004).
+    code(at: 4, value: 0x3523).  # ALLOC r2,r3,5
+    code(at: 5, value: 0x0005).
+    code(at: 6, value: 0x3500).  # ALLOC r0,r0,6
+    code(at: 7, value: 0x0006).
+    code(at: 8, value: 0x0700).  # HALT r0
+  }
+}
+
+# The loop of design 6 "The balance": RESERVE 8 before a loop that
+# allocates 4 words on each pass. The back edge reaches the allocation, so
+# its balance is zero: admitted, and refused by the verifier at PC 2.
+program(id: :reservation_loop, role: :test) {
+  shape(id: 4, kind: :constructor, words: 3).
+  function(id: 0, last_slot: 3) {
+    code(at: 0, value: 0x3400).  # RESERVE 8
+    code(at: 1, value: 0x0008).
+    code(at: 2, value: 0x3501).  # ALLOC r0,r1,4
+    code(at: 3, value: 0x0004).
+    code(at: 4, value: 0x0500).  # JNZ r0,-4 (to PC 2)
+    code(at: 5, value: 0xFFFC).
+    code(at: 6, value: 0x0700).  # HALT r0
+  }
+}
+
+# A conditional branch after a RESERVE: the allocation on its fall-through
+# takes from the reservation; the one at its target has a balance of zero,
+# so the verifier refuses it at PC 6 alone.
+program(id: :reservation_branch, role: :test) {
+  shape(id: 4, kind: :cell, words: 1).
+  function(id: 0, last_slot: 1) {
+    code(at: 0, value: 0x3400).  # RESERVE 4
+    code(at: 1, value: 0x0004).
+    code(at: 2, value: 0x0500).  # JNZ r0,+2 (to PC 6)
+    code(at: 3, value: 0x0002).
+    code(at: 4, value: 0x3501).  # ALLOC r0,r1,4
+    code(at: 5, value: 0x0004).
+    code(at: 6, value: 0x3501).  # ALLOC r0,r1,4
+    code(at: 7, value: 0x0004).
+    code(at: 8, value: 0x0700).  # HALT r0
+  }
+}

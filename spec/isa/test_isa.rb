@@ -115,18 +115,19 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, *0x30..0x33, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0x30..0x35, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
-    assert_equal [], m.rows(:opcode, collection_point: 1).to_a
+    assert_equal ["RESERVE"], m.rows(:opcode, collection_point: 1).map(&:mnemonic)
+    assert_equal ["ALLOC"], m.rows(:opcode, resumes: 1).map(&:mnemonic)
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x33, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
-    assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x35, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDD], m.rows(:family_of, family: :integers).map(&:number).sort
@@ -146,16 +147,16 @@ class TestIsa < Minitest::Test
     assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
                    view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
-                   moved: [0, 0, 0, 1] },
+                   moved: [0, 0, 0, 1], payload: [1, 0, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ALLOC CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDF LEAVE LEN MOD MOD64 MULO
-                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 STF SUBO SUBO64 TAG TAILCALL],
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STF SUBO SUBO64 TAG TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -200,9 +201,9 @@ class TestIsa < Minitest::Test
   # advances") does not build, so no later row can be summed into an advance
   # for want of one.
   def test_a_row_must_state_every_fact_of_its_step
-    %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point:].each do |column|
+    %w[trailing: a: b: low: high: flow: faults: cost: pricing: intake: collection_point: resumes:].each do |column|
       row = 'opcode(number: 0x00, mnemonic: "NOP",   trailing: :none, a: :none, b: :none, low: 0, ' \
-            "high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0)."
+            "high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0)."
       cut = row.sub(/ #{column} [^,]+,/, "")
       refute_equal row, cut
       error = assert_raises(Strata::ProgramError) { patched(row => cut) }
@@ -286,8 +287,8 @@ class TestIsa < Minitest::Test
   end
 
   def test_halt_must_be_test_only
-    rules = patched('intake: 0, collection_point: 0, test_only: 1' =>
-                    'intake: 0, collection_point: 0, test_only: 0')
+    rules = patched('intake: 0, collection_point: 0, resumes: 0, test_only: 1' =>
+                    'intake: 0, collection_point: 0, resumes: 0, test_only: 0')
     assert_equal [[:violation, :halt_not_test_only, { n: 7 }]], findings(db(rules: rules))
   end
 
@@ -772,6 +773,65 @@ class TestIsa < Minitest::Test
     assert_refused(sample(:fields_cut_in_field), :fields,
                    [[0, 1, 1, :truncated_instruction], [0, 2, 1, :runs_off_end]],
                    [0, 1, :truncated_instruction])
+  end
+
+  # ---- static allocation and the reservation balance (design 6
+  # "Reservations", "The balance") ---------------------------------------------
+
+  def balances(m, prog) = m.rows(:balance, prog: prog).map { [_1.pc, _1.words] }.sort
+
+  def verifier_breaches(m, prog) = m.rows(:verifier_breach, prog: prog).map { [_1.fn, _1.pc, _1.rule] }.sort
+
+  # RESERVE 6 covers 3 + 2 + 1 words to the last word; each instruction has
+  # one balance, and HALT, which does not fall through, follows the last
+  # allocation at zero.
+  def test_allocation_admitted_and_verified
+    m = model("allocation")
+    assert_equal [], refusals(m, :allocation)
+    assert_equal [[0, 0], [2, 6], [4, 3], [6, 1], [8, 0]], balances(m, :allocation)
+    assert_equal [[2, 3], [4, 2], [6, 1]], m.rows(:figure, prog: :allocation).map { [_1.pc, _1.words] }.sort
+    assert_equal [], verifier_breaches(m, :allocation)
+    assert_equal %i[allocation], m.rows(:verified).map(&:prog).select { _1 == :allocation }
+  end
+
+  # The verifier's forbidden samples: the loop of design 6 (the back edge
+  # makes the allocation's balance zero), an allocation at the target of a
+  # conditional branch after a RESERVE (the one on the fall-through
+  # admitted), a RESERVE one word short and a RESERVE of zero. Each is
+  # admitted by admission and refused by the verifier; past a refusal the
+  # pass carries zero, so after RESERVE 0 every allocation is refused.
+  def test_allocation_exceeds_reservation
+    m = model("allocation")
+    assert_equal [[0, 2, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_loop)
+    assert_equal [[0, 0], [2, 0], [4, 0], [6, 0]], balances(m, :reservation_loop)
+    assert_equal [[0, 6, :allocation_exceeds_reservation]], verifier_breaches(m, :reservation_branch)
+    assert_equal [[0, 0], [2, 4], [4, 4], [6, 0], [8, 0]], balances(m, :reservation_branch)
+    { allocation_short_reserve: [6], allocation_unreserved: [2, 4, 6] }.each do |name, pcs|
+      s = sample(name).check!
+      assert_equal [], refusals(s, :allocation), name
+      assert_equal(pcs.map { [0, _1, :allocation_exceeds_reservation] }, verifier_breaches(s, :allocation), name)
+      assert_equal [], s.rows(:verified).select { _1.prog == :allocation }, name
+    end
+  end
+
+  # Admission's samples: an allocation naming an array shape, and a payload
+  # whose second word lies past the frame (its first slot in it).
+  def test_allocation_refused
+    assert_refused(sample(:allocation_array), :allocation, [[0, 1, 2, :shape_not_accepted]], [0, 2, :shape_not_accepted])
+    assert_refused(sample(:allocation_payload_past_frame), :allocation,
+                   [[0, 1, 2, :slot_out_of_frame]], [0, 2, :slot_out_of_frame])
+    assert_equal [], verifier_breaches(sample(:allocation_array).check!, :allocation)
+  end
+
+  # Seeded failures: an allocation row accepting the array; a payload
+  # operand on a row that names no shape.
+  def test_allocation_variants
+    row = 'accepts(mnemonic: "ALLOC", kind: :closure).'
+    assert_equal [%i[violation payload_of_unsized_kind]],
+                 kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :array).")))
+    tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read,'
+    assert_equal [%i[violation payload_without_shape]],
+                 kinds(db("allocation", rules: patched(tag => tag.sub("b: :read", "b: :payload"))))
   end
 
   # Seeded failures, each breaking one constraint on the rows or the table:

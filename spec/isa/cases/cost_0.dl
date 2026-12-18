@@ -1,2 +1,2 @@
 # Negative: a step must cost at least 1.
-opcode(number: 0x2F, mnemonic: "FREE", trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 0, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x2F, mnemonic: "FREE", trailing: :none, a: :update, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 0, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).

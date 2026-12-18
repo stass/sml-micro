@@ -1,0 +1,15 @@
+item(id: :allocation_ends_run_cost, title: "Every ALLOC ends its run of block charging", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    ALLOC can leave a pending construction and continue at the same PC (spec/isa column
+    resumes), so it is not plain: it ends its run, a check point follows every allocation, and
+    an object larger than one creation chunk whose ALLOC has no advance kept at its PC runs the
+    rest of its call on the per-step path. Almost every allocation of compiled code is one
+    chunk (12 words with the header), so a row that is plain when its creation finishes in one
+    step would keep the run going.
+    """).
+  idea(name: :plain_single_chunk_alloc,
+       claim: "Making a one-chunk ALLOC plain saves measurable fuel work on an allocation-heavy bench/ workload",
+       verdict: :untested,
+       evidence: "Settled by a bench/ run of an allocation loop with block charging on, counting check points (SMLM_COUNT_FUEL_WORK) and host cycles, before and after.").
+}

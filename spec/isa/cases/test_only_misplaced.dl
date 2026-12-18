@@ -1,4 +1,4 @@
 # Negative: a test-only opcode other than HALT outside 70-7F (0xDF is in the
 # range of the integers). The row at 0x7F is allowed.
-opcode(number: 0xDF, mnemonic: "XDF", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
-opcode(number: 0x7F, mnemonic: "X7F", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 1).
+opcode(number: 0xDF, mnemonic: "XDF", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 1).
+opcode(number: 0x7F, mnemonic: "X7F", trailing: :none, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 1).

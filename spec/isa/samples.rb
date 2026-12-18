@@ -20,7 +20,7 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    alu calls checked classes division division_edges edges enter_first faults fields get8 golden jump_forward_after_jmp leave_unopened
+    allocation alu calls checked classes division division_edges edges enter_first faults fields get8 golden jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
@@ -178,7 +178,11 @@ module IsaSamples
     fields_store_index_1: ["fields", :fields, [[:recode, 6, 0x0001]]],
     fields_store_empty_cell: ["fields", :fields, [[:recode, 5, 0x0006]]],
     # The code ends after LDF's shape ID, before its word index.
-    fields_cut_in_field: ["fields", :fields, [[:cut, *3..18]]]
+    fields_cut_in_field: ["fields", :fields, [[:cut, *3..18]]],
+    allocation_array: ["allocation", :allocation, [[:recode, 3, 0x0007]]],
+    allocation_payload_past_frame: ["allocation", :allocation, [[:recode, 2, 0x3503]]],
+    allocation_short_reserve: ["allocation", :allocation, [[:recode, 1, 0x0005]]],
+    allocation_unreserved: ["allocation", :allocation, [[:recode, 1, 0x0000]]]
   }.freeze
 
   module_function

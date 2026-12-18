@@ -152,6 +152,11 @@ void
 smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy)
 {
 	objects->code = copy;
+	/*
+	 * The process's pending construction is the one creation under way, so
+	 * none begun before its start may be taken for it.
+	 */
+	smlm_create_abandon(objects);
 }
 
 bool
@@ -222,6 +227,21 @@ smlm_frontier(const smlm_objects_t *objects, smlm_space_kind_t space)
 	if (space == SMLM_SPACE_SCRATCH)
 		return (objects->scratch.frontier);
 	return (objects->constants.words);
+}
+
+bool
+smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words)
+{
+	const space_t *s = &objects->heap;
+	uint32_t end;
+
+	return (!ckd_add(&end, s->frontier, words) && end <= s->at + s->words);
+}
+
+bool
+smlm_creating(const smlm_objects_t *objects)
+{
+	return (objects->creation.active);
 }
 
 smlm_create_outcome_t

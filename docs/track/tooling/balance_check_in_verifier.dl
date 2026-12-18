@@ -1,0 +1,17 @@
+item(id: :balance_check_in_verifier, title: "smlm-verify does not run allocation_exceeds_reservation", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    spec/isa states the reservation balance and its verifier rule allocation_exceeds_reservation
+    (design 6 "Reservations", "The balance"), with forbidden samples (cases/allocation.dl: the
+    loop after RESERVE 8, an allocation at a conditional branch's target, a RESERVE one word
+    short and a RESERVE of zero). smlm-verify runs admission only (runtime/src/verifier.c offers
+    none of the verifier's own rules), so an image whose RESERVE does not cover its allocations
+    passes it; the runtime still faults such an allocation with HeapLimit before it writes, so
+    memory safety does not depend on it. Wanted: the one pass in code order over each admitted
+    function, with the edge targets marked first, in the verifier, run by smlm-verify after
+    admission, and the spec samples run through it (an independent check of spec/isa's rule).
+    Landing condition: before smlmc emits RESERVE or an allocation, smlm-verify runs the check,
+    or refuses an image holding either as unsupported until it does (as
+    constant_references_unverified for the constant rule).
+    """).
+}
