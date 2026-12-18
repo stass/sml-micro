@@ -49,11 +49,11 @@ relation field(layout: layout, index: 0..255, name: symbol, type: symbol,
   lone per (layout, index), lone per (layout, name).
 
 layout(name: :header) {
-  field(index: 0, name: :kind, type: :u8, meaning: "The code of the record's kind.").
+  field(index: 0, name: :kind, type: :u8, meaning: "The code of the kind of the record.").
   field(index: 1, name: :zero, type: :u8, meaning: "Zero.").
   field(index: 2, name: :length, type: :u16, meaning: "The length of the payload in bytes.").
-  field(index: 3, name: :sequence, type: :u32, meaning: "The position of the record in the trace from zero, wrapping at the field's width.").
-  field(index: 4, name: :fuel, type: :u64, meaning: "The engine's fuel count when the record was written.").
+  field(index: 3, name: :sequence, type: :u32, meaning: "The position of the record in the trace from zero, wrapping at the width of the field.").
+  field(index: 4, name: :fuel, type: :u64, meaning: "The fuel count of the engine when the record was written.").
 }
 
 # Roles (17, the table's second column).
@@ -93,9 +93,9 @@ kind(name: :overflow, code: 19, role: :end).
 # declaration at their declared widths (14, "Types": struct smlm_config),
 # the set of arena classes the host supplied and the build identifier.
 layout(name: :init) {
-  field(index: 0, name: :format_version, type: :u32, meaning: "The trace format's version.").
-  field(index: 1, name: :cost_profile, type: :u32, meaning: "The engine's cost profile.").
-  field(index: 2, name: :tick_hz, type: :u32, meaning: "The port's tick_hz.").
+  field(index: 0, name: :format_version, type: :u32, meaning: "The version of the trace format.").
+  field(index: 1, name: :cost_profile, type: :u32, meaning: "The cost profile of the engine.").
+  field(index: 2, name: :tick_hz, type: :u32, meaning: "The tick_hz of the port.").
   field(index: 3, name: :event_bytes, type: :u32, meaning: "The size of an event record.").
   field(index: 4, name: :period, type: :u64, meaning: "smlm_config.period.").
   field(index: 5, name: :fast_bytes, type: :u32, meaning: "smlm_config.fast_bytes.").
@@ -150,14 +150,14 @@ layout(name: :period) {
   field(index: 0, name: :period, type: :u64, meaning: "The period entered.").
 }
 layout(name: :round) {
-  field(index: 0, name: :first, type: :u32, meaning: "The round's first position.").
+  field(index: 0, name: :first, type: :u32, meaning: "The first position of the round.").
 }
 layout(name: :verdict) {
   field(index: 0, name: :app, type: :u32, meaning: "The app.").
   field(index: 1, name: :verdict, type: :u32, meaning: "Why the app is no longer eligible.").
 }
 layout(name: :dispatch) {
-  field(index: 0, name: :owner, type: :u32, meaning: "The turn's owner.").
+  field(index: 0, name: :owner, type: :u32, meaning: "The owner of the turn.").
   field(index: 1, name: :worker, type: :u32, meaning: "The worker.").
   field(index: 2, name: :credit, type: :u32, meaning: "The credit.").
 }

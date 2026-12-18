@@ -90,12 +90,18 @@ module Gen
              "val #{name}_of_#{key} : int -> #{name} option\n"]
     end
 
+    # A field of no fixed size (the bytes a record carries) has an offset
+    # alone.
     def layout_vals(layout)
       name = layout.name.snake
+      carry = layout.max_carry &&
+              doc("The most bytes a #{name} record carries.") +
+              "val #{name}_max_carry : int\n"
       [doc("Size in bytes of a #{name} record.") + "val #{name}_size : int\n",
+       *carry,
        *layout.fields.map do
          doc("#{_1.type}: #{_1.meaning}") +
-           "val #{(layout.name + _1.name).snake} : field\n"
+           "val #{(layout.name + _1.name).snake}#{_1.size ? ' : field' : '_offset : int'}\n"
        end]
     end
 
@@ -113,10 +119,15 @@ module Gen
       end
       layouts = tables.layouts.map do |layout|
         fields = layout.fields.map do |field|
-          "let #{(layout.name + field.name).snake} : field =\n" \
+          name = (layout.name + field.name).snake
+          next "let #{name}_offset = #{field.offset}\n" unless field.size
+
+          "let #{name} : field =\n" \
             "  { offset = #{field.offset}; size = #{field.size} }\n"
         end
-        "let #{layout.name.snake}_size = #{layout.size}\n#{fields.join}"
+        carry = layout.max_carry &&
+                "let #{layout.name.snake}_max_carry = #{layout.max_carry}\n"
+        "let #{layout.name.snake}_size = #{layout.size}\n#{carry}#{fields.join}"
       end
       [banner(tables),
        comment("The tables of #{tables.path}, as #{tables.spec.snake}.mli " \

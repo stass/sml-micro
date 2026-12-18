@@ -201,18 +201,28 @@ module Gen
       name = prefix + layout.name
       macros = layout.fields.map do |field|
         macro = (name + field.name).upper
-        [field, [["#{macro}_OFFSET", field.offset.to_s],
-                 ["#{macro}_SIZE", field.size.to_s]]]
+        pairs = [["#{macro}_OFFSET", field.offset.to_s]]
+        pairs << ["#{macro}_SIZE", field.size.to_s] if field.size
+        [field, pairs]
       end
-      stop = define_stop(macros.flat_map { |_, pairs| pairs.map(&:first) })
+      names = macros.flat_map { |_, pairs| pairs.map(&:first) }
+      stop = names.empty? ? 0 : define_stop(names)
       fields = macros.map do |field, pairs|
         text = "#{field.name.snake}, #{field.type}: #{field.meaning}"
         comment([text]) + defines(pairs, stop)
       end
-      comment(["The #{layout.name.snake} record: its size, then the " \
-               "offset and size of each field."]) +
-        defines([["#{name.upper}_SIZE", layout.size.to_s]]) + "\n" +
-        fields.join("\n")
+      sizes = [["#{name.upper}_SIZE", layout.size.to_s]]
+      sizes << ["#{name.upper}_MAX_CARRY", layout.max_carry.to_s] if layout.max_carry
+      what = "The #{layout.name.snake} record: its size, "
+      what += "the most bytes it carries after it, " if layout.max_carry
+      what += if layout.fields.all?(&:size)
+                "then the offset and size of each field."
+              else
+                "then the offset of each field and the size of each field " \
+                  "of fixed size."
+              end
+      comment([what]) +
+        defines(sizes) + "\n" + fields.join("\n")
     end
 
     def c_type(type, prefix)

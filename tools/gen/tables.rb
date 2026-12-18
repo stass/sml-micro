@@ -3,7 +3,7 @@
 
 require "strata"
 
-# The tables of spec/isa and spec/image, read from the checked Strata model
+# The tables of spec/isa, spec/image and spec/trace, read from the checked Strata model
 # into a value both renderers (c.rb, ocaml.rb) share. Every name, number and
 # type comes from the model and the declarations of its relations; SOURCES
 # says only which relations are tables and what shape each has. gen.rb is
@@ -70,18 +70,24 @@ module Gen
   # (an opcode's number), or nil when members are only distinct.
   Enum = Data.define(:name, :key, :columns, :members)
   Constant = Data.define(:name, :value, :hex)
+  # size is nil for the bytes a record carries, whose count the record
+  # gives; max_carry is the most such bytes a layout's record holds, or nil
+  # when it carries none.
   Field = Data.define(:name, :offset, :size, :type, :meaning)
-  Layout = Data.define(:name, :size, :fields)
+  Layout = Data.define(:name, :size, :fields, :max_carry)
   Tables = Data.define(:spec, :path, :constants, :enums, :layouts)
 
   # Where a specification's tables are. path: its file; uses: files of
   # facts it shares with another specification, which its program loads
   # before path; constants: a relation of (name, value) rows; enums:
   # relations whose rows become an enumeration, named by the `name` column
-  # and encoded by the `key` column; layouts: whether the spec has `layout`
-  # and `field` relations of fixed-size records.
-  EnumSource = Data.define(:relation, :name, :key) do
-    def initialize(relation:, name:, key: nil)
+  # and encoded by the `key` column, and, with of_layouts, whose members name
+  # layouts; layouts: the shape of the spec's `layout` and `field` relations,
+  # :sized (each layout states its bytes and each field its offset and size),
+  # :indexed (fields are numbered and typed, and the spec derives `offset`,
+  # `fixed_bytes`, `carry` and `max_carry`, as spec/trace does), or false.
+  EnumSource = Data.define(:relation, :name, :key, :of_layouts) do
+    def initialize(relation:, name:, key: nil, of_layouts: false)
       super
     end
   end
@@ -129,7 +135,16 @@ module Gen
               EnumSource.new(relation: :shape_rule, name: :name, key: :rank),
               EnumSource.new(relation: :checker, name: :name),
               EnumSource.new(relation: :constant_rule, name: :name, key: :rank)],
-      layouts: true
+      layouts: :sized
+    ),
+    Source.new(
+      spec: :trace, path: "spec/trace/trace.dl", uses: [],
+      constants: :constant,
+      enums: [EnumSource.new(relation: :role, name: :name),
+              EnumSource.new(relation: :kind, name: :name, key: :code,
+                             of_layouts: true),
+              EnumSource.new(relation: :refusal_rule, name: :name, key: :rank)],
+      layouts: :indexed
     )
   ].freeze
 
@@ -145,7 +160,11 @@ module Gen
         spec: Name.of(source.spec), path: source.path,
         constants: constants(source, program, model),
         enums: source.enums.map { enum(_1, program, model, enum_relations) },
-        layouts: source.layouts ? layouts(model) : []
+        layouts: case source.layouts
+                 in :sized then layouts(model)
+                 in :indexed then indexed_layouts(model)
+                 in false then []
+                 end
       )
     end
 
@@ -165,6 +184,10 @@ module Gen
       end
       rows = model.rows(source.relation).map(&:to_h)
       rows = rows.sort_by { _1.fetch(source.key) } if source.key
+      if source.of_layouts
+        columns += LAYOUT_COLUMNS
+        rows = rows.map { _1.merge(layout_cells(model, _1.fetch(source.name))) }
+      end
       members = rows.map do |row|
         origin = "#{source.relation} #{row}"
         Member.new(name: Name.of(row.fetch(source.name)),
@@ -173,6 +196,23 @@ module Gen
       end
       key = source.key && columns[names.index(source.key)]
       Enum.new(name: Name.of(source.relation), key:, columns:, members:)
+    end
+
+    # The columns an enumeration whose members name layouts gains: the
+    # layout's fixed bytes (zero for an open layout), whether its record
+    # carries bytes after them, and whether a gate has yet to state its
+    # fields, so that no reader or writer handles the member's records.
+    LAYOUT_COLUMNS = [
+      Column.new(name: Name.of(:fixed_bytes), type: Int.new(low: 0, high: 65_535, hex: false)),
+      Column.new(name: Name.of(:carries), type: Flag.new),
+      Column.new(name: Name.of(:open_layout), type: Flag.new)
+    ].freeze
+
+    def layout_cells(model, layout)
+      fixed = model.rows(:fixed_bytes, layout:).first&.bytes || 0
+      { fixed_bytes: fixed,
+        carries: model.rows(:carry, layout:).none? ? 0 : 1,
+        open_layout: model.rows(:open_layout, layout:).none? ? 0 : 1 }
     end
 
     def type(column, enum_relations)
@@ -184,6 +224,9 @@ module Gen
       in :string | :symbol then Text.new
       in Strata::Domain[relation:] if enum_relations.include?(relation)
         Ref.new(enum: Name.of(relation))
+      # A reference into a relation that is no enumeration here, such as a
+      # kind's layout, is its name.
+      in Strata::Domain then Text.new
       else
         raise Error, "column #{column.name} has type #{column.type.inspect}, " \
                      "which the generator does not render"
@@ -200,7 +243,28 @@ module Gen
       model.rows(:layout).map do |layout|
         fields = model.rows(:field, layout: layout.name).sort_by(&:offset)
         Layout.new(name: Name.of(layout.name), size: layout.bytes,
-                   fields: fields.map { field(layout, _1) })
+                   fields: fields.map { field(layout, _1) }, max_carry: nil)
+      end
+    end
+
+    # Layouts whose fields are numbered, with their offsets and sizes from
+    # the spec's derivation. An open layout has no fields yet, so it gets
+    # no layout: nothing may read or write its records.
+    def indexed_layouts(model)
+      model.rows(:layout).reject { model.rows(:open_layout, layout: _1.name).any? }
+           .map do |layout|
+        name = layout.name
+        fields = model.rows(:field, layout: name).sort_by(&:index).map do |f|
+          offset = model.rows(:offset, layout: name, index: f.index).first.offset
+          size = f.type == :bytes ? nil : model.rows(:scalar, type: f.type).first.bytes
+          origin = "field #{name} #{f.name}"
+          Field.new(name: Name.of(f.name), offset:, size:,
+                    type: Gen.plain(f.type.to_s, origin:),
+                    meaning: Gen.plain(f.meaning, origin:))
+        end
+        Layout.new(name: Name.of(name),
+                   size: model.rows(:fixed_bytes, layout: name).first.bytes,
+                   fields:, max_carry: model.rows(:max_carry, layout: name).first&.bytes)
       end
     end
 

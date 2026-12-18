@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The table generator: renders the tables of spec/isa and spec/image
-# (SOURCES in tables.rb) for one language into a directory it owns.
+# The table generator: renders the tables of spec/isa, spec/image and
+# spec/trace (SOURCES in tables.rb) for one language into a directory it
+# owns.
 #
-#   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h
+#   ruby tools/gen/gen.rb c DIR       smlm_isa.h, smlm_image.h, smlm_trace.h
 #   ruby tools/gen/gen.rb ocaml DIR   isa_types.mli, isa.mli, isa.ml and
-#                                     image_types.mli, image.mli, image.ml
+#                                     image_types.mli, image.mli, image.ml and
+#                                     trace_types.mli, trace.mli, trace.ml
 #
 # Afterwards DIR holds exactly those files and a .gitignore (`*`, after a
 # line naming this generator, which marks DIR as its own): a file whose

@@ -57,15 +57,14 @@ class TestGen < Minitest::Test
       s = spec.source.spec
       m = spec.model
       constants = m.rows(spec.source.constants).map(&:to_h)
-      layouts = spec.source.layouts ? m.rows(:layout).to_a : []
       [*constants.map { "#{s} constant #{_1[:name]} #{_1[:value]}" },
        *spec.source.enums.flat_map { enum_lines(spec, _1) },
-       *layouts.flat_map { layout_lines(s, m, _1) }]
+       *layout_names(spec).flat_map { layout_lines(spec, _1) }]
     end.sort
   end
 
   def enum_lines(spec, enum)
-    rows = spec.model.rows(enum.relation).map(&:to_h)
+    rows = enum_rows(spec, enum)
     prefix = "#{spec.source.spec} #{enum.relation}"
     ["#{spec.source.spec} count #{enum.relation} #{rows.size}",
      *rows.map { |row| "#{prefix} #{row.map { "#{_1}=#{_2}" }.join(' ')}" }]
@@ -103,11 +102,70 @@ class TestGen < Minitest::Test
       Strata::Interval[low: 0, high: 255]
   end
 
-  def layout_lines(s, m, layout)
-    fields = m.rows(:field, layout: layout.name).map do
-      "#{s} field #{layout.name} #{_1.name} #{_1.offset} #{_1.size}"
+  # The rows of an enumeration, with the columns the generator adds to one
+  # whose members name layouts: the layout's fixed bytes (0 when open), and
+  # whether it carries bytes and whether it is open, as 0 or 1.
+  def enum_rows(spec, enum)
+    m = spec.model
+    m.rows(enum.relation).map(&:to_h).map do |row|
+      next row unless enum.of_layouts
+
+      layout = row.fetch(enum.name)
+      row.merge(fixed_bytes: m.rows(:fixed_bytes, layout:).first&.bytes || 0,
+                carries: m.rows(:carry, layout:).count,
+                open_layout: m.rows(:open_layout, layout:).count)
     end
-    ["#{s} layout #{layout.name} #{layout.bytes}", *fields]
+  end
+
+  Extra = Data.define(:name, :type)
+  LAYOUT_EXTRAS = [Extra.new(name: :fixed_bytes, type: :integer),
+                   Extra.new(name: :carries, type: :flag),
+                   Extra.new(name: :open_layout, type: :flag)].freeze
+
+  def enum_columns(spec, enum)
+    [*spec.program[enum.relation].columns, *(LAYOUT_EXTRAS if enum.of_layouts)]
+  end
+
+  def enum_relation?(spec, relation)
+    spec.source.enums.any? { _1.relation == relation }
+  end
+
+  # The layouts a specification's tables hold: none, or every layout but an
+  # open one, which the generator leaves out.
+  def layout_names(spec)
+    m = spec.model
+    case spec.source.layouts
+    in false then []
+    in :sized then m.rows(:layout).map(&:name)
+    in :indexed
+      m.rows(:layout).map(&:name).reject { m.rows(:open_layout, layout: _1).any? }
+    end
+  end
+
+  # A layout's fixed size, the most bytes it carries (nil if none), and its
+  # fields as [name, offset, size], size nil for carried bytes.
+  def layout_facts(spec, name)
+    m = spec.model
+    if spec.source.layouts == :sized
+      layout = m.rows(:layout, name:).first
+      fields = m.rows(:field, layout: name).map { [_1.name, _1.offset, _1.size] }
+      return [layout.bytes, nil, fields]
+    end
+
+    fields = m.rows(:field, layout: name).map do |f|
+      size = f.type == :bytes ? nil : m.rows(:scalar, type: f.type).first.bytes
+      [f.name, m.rows(:offset, layout: name, index: f.index).first.offset, size]
+    end
+    [m.rows(:fixed_bytes, layout: name).first.bytes,
+     m.rows(:max_carry, layout: name).first&.bytes, fields]
+  end
+
+  def layout_lines(spec, name)
+    s = spec.source.spec
+    size, carry, fields = layout_facts(spec, name)
+    ["#{s} layout #{name} #{size}",
+     *("#{s} max_carry #{name} #{carry}" if carry),
+     *fields.map { |f, o, z| "#{s} field #{name} #{f} #{o} #{z || 'carried'}" }]
   end
 
   # ---- determinism and the owned directory --------------------------------
@@ -131,7 +189,7 @@ class TestGen < Minitest::Test
       File.utime(Time.at(0), Time.at(0), header)
       File.write(File.join(dir, "stale.h"), "")
       generate("c", dir)
-      assert_equal %w[.gitignore smlm_image.h smlm_isa.h],
+      assert_equal %w[.gitignore smlm_image.h smlm_isa.h smlm_trace.h],
                    Dir.children(dir).sort
       assert_equal Gen::OWNED, File.read(File.join(dir, ".gitignore"))
       assert_equal Time.at(0), File.mtime(header),
@@ -177,10 +235,9 @@ class TestGen < Minitest::Test
     body = specs.flat_map do |spec|
       p = "smlm_#{spec.source.spec}"
       constants = spec.model.rows(spec.source.constants).map(&:name)
-      layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
       [*constants.map { c_constant_line(spec, _1, p) },
        *spec.source.enums.map { c_enum_lines(spec, _1, p) },
-       *layouts.map { c_layout_lines(spec, _1, p) }]
+       *layout_names(spec).map { c_layout_lines(spec, _1, p) }]
     end
     <<~C
       #include <stdio.h>
@@ -230,7 +287,7 @@ class TestGen < Minitest::Test
   def c_enum_lines(spec, enum, p)
     rel = enum.relation
     low, high, arg = c_key_range(spec, enum, p)
-    fields = spec.program[enum.relation].columns.map do |column|
+    fields = enum_columns(spec, enum).map do |column|
       expr = column.name == enum.key ? "k" : "info.#{column.name}"
       c_field(spec, column, expr)
     end
@@ -300,6 +357,8 @@ class TestGen < Minitest::Test
   def c_field(spec, column, expr)
     case column.type
     in :string | :symbol then ["#{column.name}=%s", expr]
+    in Strata::Domain[relation:] unless enum_relation?(spec, relation)
+      ["#{column.name}=%s", expr]
     in Strata::Domain[relation:]
       first = spec.program[relation].columns.first
       format = text?(first) ? "%s" : "%lld"
@@ -317,14 +376,18 @@ class TestGen < Minitest::Test
 
   def c_layout_lines(spec, layout, p)
     s = spec.source.spec
-    name = "#{p.upcase}_#{layout.name.upcase}"
-    fields = spec.model.rows(:field, layout: layout.name).map do |field|
-      macro = "#{name}_#{field.name.upcase}"
-      "\tprintf(\"#{s} field #{layout.name} #{field.name} %d %d\\n\", " \
+    name = "#{p.upcase}_#{layout.upcase}"
+    _, carry, facts = layout_facts(spec, layout)
+    fields = facts.map do |field, _, size|
+      macro = "#{name}_#{field.upcase}"
+      next "\tprintf(\"#{s} field #{layout} #{field} %d carried\\n\", #{macro}_OFFSET);\n" unless size
+
+      "\tprintf(\"#{s} field #{layout} #{field} %d %d\\n\", " \
         "#{macro}_OFFSET, #{macro}_SIZE);\n"
     end
-    "\tprintf(\"#{s} layout #{layout.name} %d\\n\", #{name}_SIZE);\n" \
-      "#{fields.join}"
+    carried = carry ? "\tprintf(\"#{s} max_carry #{layout} %d\\n\", #{name}_MAX_CARRY);\n" : ""
+    "\tprintf(\"#{s} layout #{layout} %d\\n\", #{name}_SIZE);\n" \
+      "#{carried}#{fields.join}"
   end
 
   # ---- OCaml --------------------------------------------------------------
@@ -353,12 +416,11 @@ class TestGen < Minitest::Test
       s = spec.source.spec
       m = s.to_s.capitalize
       constants = spec.model.rows(spec.source.constants).map(&:name)
-      layouts = spec.source.layouts ? spec.model.rows(:layout).to_a : []
       [*constants.map do
          "  Printf.printf \"#{s} constant #{_1} %d\\n\" #{m}.#{_1};\n"
        end,
        *spec.source.enums.map { ocaml_enum_lines(spec, _1, m) },
-       *layouts.map { ocaml_layout_lines(spec, _1, m) }]
+       *layout_names(spec).map { ocaml_layout_lines(spec, _1, m) }]
     end
     "let () =\n#{body.join}  ()\n"
   end
@@ -366,7 +428,7 @@ class TestGen < Minitest::Test
   def ocaml_enum_lines(spec, enum, m)
     s = spec.source.spec
     rel = enum.relation
-    fields = spec.program[enum.relation].columns.map do
+    fields = enum_columns(spec, enum).map do
       ocaml_field(spec, _1, "i.#{_1.name}", m)
     end
     inverse = ""
@@ -408,8 +470,10 @@ class TestGen < Minitest::Test
   def ocaml_field(spec, column, expr, m)
     case column.type
     in :string | :symbol then ["#{column.name}=%s", expr]
-    in Strata::Interval[low: 0, high: 1]
+    in Strata::Interval[low: 0, high: 1] | :flag
       ["#{column.name}=%d", "Bool.to_int #{expr}"]
+    in Strata::Domain[relation:] unless enum_relation?(spec, relation)
+      ["#{column.name}=%s", expr]
     in Strata::Domain[relation:]
       first = spec.program[relation].columns.first
       target = "(#{m}.#{relation}_info #{expr}).#{first.name}"
@@ -421,13 +485,17 @@ class TestGen < Minitest::Test
 
   def ocaml_layout_lines(spec, layout, m)
     s = spec.source.spec
-    fields = spec.model.rows(:field, layout: layout.name).map do |field|
-      value = "#{m}.#{layout.name}_#{field.name}"
-      "  Printf.printf \"#{s} field #{layout.name} #{field.name} %d %d\\n\"" \
+    _, carry, facts = layout_facts(spec, layout)
+    fields = facts.map do |field, _, size|
+      value = "#{m}.#{layout}_#{field}"
+      next "  Printf.printf \"#{s} field #{layout} #{field} %d carried\\n\" #{value}_offset;\n" unless size
+
+      "  Printf.printf \"#{s} field #{layout} #{field} %d %d\\n\"" \
         " #{value}.offset #{value}.size;\n"
     end
-    "  Printf.printf \"#{s} layout #{layout.name} %d\\n\" " \
-      "#{m}.#{layout.name}_size;\n#{fields.join}"
+    carried = carry ? "  Printf.printf \"#{s} max_carry #{layout} %d\\n\" #{m}.#{layout}_max_carry;\n" : ""
+    "  Printf.printf \"#{s} layout #{layout} %d\\n\" " \
+      "#{m}.#{layout}_size;\n#{carried}#{fields.join}"
   end
 
   # ---- generator-side checks ----------------------------------------------
