@@ -707,6 +707,15 @@ class TestLayout < Minitest::Test
        [:violation, :shape_without_description, { x: :constant, k: :closure }],
        [:violation, :shape_without_description, { x: :even_value, k: :closure }],
        [:violation, :shape_without_description, { x: :reader, k: :closure }]
+     ]],
+    # The capacity of a packed shape taken from all the words the size field
+    # states, the count word forgotten: a request one element above the true
+    # capacity is created one word beyond the field.
+    [RULES, "not bit_count(shape: x), bound(id: :element_payload_bytes, n: m).",
+     "not bit_count(shape: x), bound(id: :element_payload_words, n: w), bound(id: :word_bytes, n: z), m = w * z.",
+     "requests", [
+       [:violation, :created_beyond_size_field, { r: :bytes_over, w: 65536, m: 65535 }],
+       [:violation, :created_beyond_size_field, { r: :u16_over, w: 65536, m: 65535 }]
      ]]
   ].freeze
 

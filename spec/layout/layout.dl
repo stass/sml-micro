@@ -863,3 +863,10 @@ forbid shape_without_description if
 # rejected at compile time", and so is a ref or a closure that would.
 forbid object_too_large if
   box(shape: x, words: w), bound(id: :object_payload_words, n: b), w > b.
+
+# Object layout: the header's size field states the payload words of every
+# object, so an object created at any count its capacity admits, the count
+# word included, has no more payload words than the field holds. A capacity
+# that forgot the count word would create objects one word too large.
+forbid created_beyond_size_field if
+  created(request: r, words: w), bound(id: :element_payload_words, n: m), w > m.
