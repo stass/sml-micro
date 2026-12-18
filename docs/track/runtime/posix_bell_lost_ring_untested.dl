@@ -1,0 +1,14 @@
+item(id: :posix_bell_lost_ring_untested, title: "No test or seed catches an intermittent lost ring in the POSIX alarm thread", severity: :low) {
+  body(text: """
+    The POSIX port's suite (runtime/ports/posix/test/test_posix.c) arms the alarm before every
+    smlm_run in run_until_stop, because every return consumes the stop flag and a firing that
+    lands between a run's last poll and its exchange is otherwise lost. A re-arming rings the
+    alarm bell again about every millisecond, so a port that loses one ring now and then (for
+    example alarm_main reading the armed time before it clears its bell, or the idea
+    ring_only_earlier_arming of posix_alarm_wake_cost getting the order wrong) still passes.
+    Faults that lose every ring, or ignore a re-arming, are still caught. Options: a TLA+ model
+    of the bell and the alarm thread with a broken variant that reads before it clears, or a
+    seed SMLM_POSIX_SEED_ALARM_READ_BEFORE_CLEAR with a port-internal case that arms once and
+    forces the interleaving. Found by the deep review of the run_until_stop change.
+    """).
+}

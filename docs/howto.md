@@ -953,8 +953,11 @@ M0 in progress (repo + skeletons). Today:
   = buffer + `flush` from host loop; tests `ports/posix/test/test_posix.c`,
   seeds `SMLM_POSIX_SEED_ALARM_{NEVER,EARLY}` (tests match the failing case
   + check by regex, plain
-  build only); third runtime build `tsan` (`SMLM_TSAN=ON`: port suite
-  alone under TSan; `test/` not added); `sanitizer_env` set in
+  build only); trap: a firing = one stop request, every `smlm_run` return
+  consumes it (STOP or not) -> test arming alarm outside a run re-arms
+  before each run (`run_until_stop`), else a firing landing between a
+  run's poll + return is lost; third runtime build `tsan` (`SMLM_TSAN=ON`:
+  port suite alone under TSan; `test/` not added); `sanitizer_env` set in
   `runtime/CMakeLists.txt` for every sanitized dir; `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
   flags, for negative compile tests); `CMakeLists.txt` runs

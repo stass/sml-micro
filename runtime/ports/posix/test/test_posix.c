@@ -103,16 +103,24 @@ sleep_ms(unsigned ms)
 }
 
 /*
- * Run the engine until a run returns STOP, or until GIVE_UP_NS have passed.
- * Returns whether a run stopped.
+ * Arm the alarm for at and run the engine until a run returns STOP, or until
+ * GIVE_UP_NS have passed.  Returns whether a run stopped.
+ *
+ * These runs hand out nothing, so the engine never arms; the case arms before
+ * each run in its place.  Every return consumes the stop flag, STOP or not
+ * (design section 11, "The stop flag"), and a firing is one request: one the
+ * alarm thread stores after a run's last poll and before its exchange is
+ * consumed by a run that returns IDLE.  Arming again makes the port fire
+ * again, at once if at has passed.
  */
 static bool
-run_until_stop(rig_t *r)
+run_until_stop(rig_t *r, uint64_t at)
 {
 	uint64_t give_up = port_now(r->port) + GIVE_UP_NS;
 	smlm_result_t result;
 
 	while (port_now(r->port) < give_up) {
+		port_alarm(r->port, at);
 		result = smlm_run(r->engine, 0, SMLM_NEVER);
 		if (result.reason == SMLM_RUN_STOP)
 			return (true);
@@ -146,8 +154,7 @@ alarm_past_fires(smlm_unit_t *unit)
 
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
 	SMLM_CHECK(unit, rig_open(&r, p));
-	port_alarm(p, 1);
-	SMLM_CHECK(unit, run_until_stop(&r));
+	SMLM_CHECK(unit, run_until_stop(&r, 1));
 	rig_close(&r);
 }
 
@@ -166,8 +173,7 @@ alarm_waits_for_its_time(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
 	SMLM_CHECK(unit, rig_open(&r, p));
 	at = port_now(p) + 50 * MS;
-	port_alarm(p, at);
-	SMLM_CHECK(unit, run_until_stop(&r));
+	SMLM_CHECK(unit, run_until_stop(&r, at));
 	SMLM_CHECK(unit, port_now(p) >= at);
 	rig_close(&r);
 }
@@ -217,8 +223,7 @@ alarm_rearm_replaces(smlm_unit_t *unit)
 	if (!late)
 		SMLM_CHECK_EQ(unit, result.reason, SMLM_RUN_IDLE);
 	port_alarm(p, port_now(p) + 3600000u * MS);
-	port_alarm(p, port_now(p) + 10 * MS);
-	SMLM_CHECK(unit, run_until_stop(&r));
+	SMLM_CHECK(unit, run_until_stop(&r, port_now(p) + 10 * MS));
 	rig_close(&r);
 }
 
