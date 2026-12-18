@@ -1,0 +1,14 @@
+item(id: :region_vector_through_native_marks, title: "A region vector of local values is expressible once native marks borrow from every marked argument", severity: :low) {
+  tag(name: :hypothesis).
+  idea(name: :vector_holds_local_values, claim: "A native Vector.fromListIn whose marked result borrows from the region and from its marked argument, with Vector.sub marked on its vector and on its result, lets a region vector hold local values such as views into a loan with no new rule; a spec case pair (a vector of loaned views read inside the callback accepted, the vector returned from it rejected) settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Section 5 (Alternatives considered, Vectors) rejected a native vector constructor because
+    marks could not say that a result borrows from the region and from an argument at once. With
+    the region-alone reading dropped (sixth revision of G5) marks say exactly that, so the
+    reason given there is the cost: a second, native way to build a vector beside the array that
+    Basis code fills and freezes, and a Vector.sub whose result is local. The decision stands
+    for 0.1, where a vector's elements are global (rule 6). Reconsider if vectors of local
+    values are missed.
+    """).
+}

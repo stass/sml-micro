@@ -1,6 +1,8 @@
 item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness argument", severity: :critical) {
   serves(criterion: "gates before M5").
   tag(name: :gate).
+  needs(on: :recursive_region_closure_lifting).
+  asks(question: "G5, confirm two regroupings of answered rules: answer (4)'s region identity, extent and frame replacement are checked as one region stack inside the SSA checker of section 8, none dropped; answer (3) iii's data means a type that does not borrow by the one predicate of section 5.").
   body(text: """
     Gate G5, before closure conversion (M5.4). A hole here is a dangling reference. Settles the
     intermediate language that flow facts come from, the check that emitted facts are complete,
@@ -68,5 +70,55 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     gains the closure layout beside the three properties of answer (4); the accumulation warning
     on a while; the plan's G5 row makes aligning spec/locality part of the gate, so closing with
     locality_spec_lags_g5 open needs the owner's OK or a reworded row.
+    Simplicity review (records:reviews/2026-12-17-gpt-6.3-astra-g5-simplicity.md@d2fd5aa and
+    records:reviews/2026-12-17-opus-g5-simplicity.md@d2fd5aa): both keep the architecture and find
+    no accepted program that leaves a dangling reference, Astra with one hole in the written
+    native contract, Opus qualified by rule 4's list of data types.
+    Sixth revision of section 5, applying what both reviewers agree on, or one raised and the
+    other did not contest. (1) Lowering: region identity, extent and frame replacement are one
+    region stack (a stack of open regions at each point; edges agree; a region operand names the
+    top; only named results pass an exit; a return or tail call needs the function's own entries
+    popped), stated as invariants of section 8's one SSA checker with no validator beside it.
+    Contents: each fn of the validated core program owns its ordered capture list, closure
+    construction, environment reads and layout are made from it, and the operands of a closure
+    allocation are checked against it. Effects stays tested. The check stays after lowering.
+    Section 8 step 4 names section 5's list and does not restate it. (2) Exact captures are kept
+    for 0.1, at the cost of no dead-capture removal; arity raising clones for full applications.
+    (3) The walk at region exit is dropped; the collector's marking asserts Older in test builds
+    and under collection at every reservation (region_exit_check_in_test_vm). (4) Natives: the
+    declaration check (no function type in a result or callback parameter) and its negative test
+    are replaced by the premise the argument uses, the typed value relation with nested marks on
+    every result, callback argument and mutable write, and no closure built; the reading under
+    which a region-taking native's marked result borrows from the region alone is dropped with
+    the restriction it brought. (5) Rule 4's list of data types is replaced by the one predicate.
+    (6) The combinator rule is stated on the fully expanded body. (7) A top-level alias of a fun
+    is that fun (section 8, From value to constant); a local alias stays a function value.
+    (8) Accumulation is a line of the memory report (section 16), only where an iteration's
+    allocations are dead at the next. (9) One type-formation rule for region
+    (region_in_aggregate_typing_rule closed).
+    Two owner-answered rules of section 20 (Decisions recorded) are touched and wait for the
+    owner's confirmation; the text of section 20 is unchanged and still true. Answer (4): the
+    three validated properties are regrouped as the one region stack inside the SSA checker, none
+    dropped, with the closure operands beside them. Answer (3) iii: a position the type checker
+    sees to be data is defined as a type that does not borrow by the one predicate; a type
+    variable and an abstract type of another structure count as borrowing, as before.
+    For the owner. (a) A recursive closure placed in a region, val rec walk = (fn () => Walker
+    walk) at r. Astra (high): section 5 carries two models of recursion; restrict val rec to a
+    bare fn, write placement on a separate closure over the lifted code, and drop self and sibling
+    captures from provenance; this adds a rejection and changes the spec case
+    reject_recursive_region_closure_returns_itself. Opus: closures and self-capture checked
+    clean, no change asked. The design writer recommends the restriction: under lifting the at of
+    such a binding has nothing to place, and a written at never silently does nothing. Section 5
+    is unchanged on this point and lists it under Risks and open questions (asked on
+    recursive_region_closure_lifting). (b) Whether a release
+    build also asserts Older in marking (asked on region_exit_check_in_test_vm). (c) After 0.1: a
+    property rule for combinators in place of the list (combinator_list_enumeration). (d) The two
+    confirmations above.
+    Both reviewers: honor the plan's G5 row, so the gate closes with spec/locality aligned
+    (locality_spec_lags_g5 stays open) and after the answers above.
+    Tests owed with M5.4 beside those named earlier: the four seeded region-stack faults, the
+    arity-raising wrapper case, Option.bind and Result.bind under @noheap with the expansion
+    seeded shallow, and the top-level alias case; with M6.2 the negative test of region type
+    formation; with the memory report the accumulation cases.
     """).
 }

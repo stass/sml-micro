@@ -3,6 +3,9 @@ item(id: :region_exit_check_in_test_vm, title: "A region-exit check in the test 
   tag(name: :design).
   idea(name: :exit_check_observes_contents, claim: "A check in the host-test VM, when a region is left by LEAVE or by a closing instruction, that no heap object, no object of a region still open and no root of a suspended frame refers into it catches a lowering that puts one reference in the place of another of the same type (a region copy forwarded for a heap copy), which the closure layout comparison and scratch poisoning both miss when nothing reads through the reference; seeding that fault with and without the check settles it",
        verdict: :untested, evidence: "").
+  idea(name: :marking_asserts_older, claim: "The Older assertion in collector marking, under collection at every reservation, ends a program whose closure conversion is seeded to capture a region copy in place of a heap copy of the same bytes and keeps the closure live after the region is left, where the SSA checker, scratch poisoning and the comparison of results all pass it; running the seeded program with and without the assertion settles it",
+       verdict: :untested, evidence: "").
+  asks(question: "Does a release build of the VM also assert Older in collector marking? Cost: one comparison at each reference marking meets, not measured on a device. Gain: a compiler defect that leaves a heap object or a mutable field pointing into scratch becomes a fault at the next collection that visits it. Recommended: test and stress builds only until bench measures marking with it.").
   body(text: """
     Candidate mechanism named in section 5 (Risks and open questions), not adopted. Its consumer is
     the half of the lowering property Contents that validation cannot read: a field holds the very
@@ -10,5 +13,19 @@ item(id: :region_exit_check_in_test_vm, title: "A region-exit check in the test 
     section 8 replaces one reference by another, so the recommendation is to add the check with
     the first pass that does (copy forwarding, value numbering over allocations). The simplicity
     review of G5 and then the owner decide.
+    Simplicity review of G5 (records:reviews/2026-12-17-gpt-6.3-astra-g5-simplicity.md@d2fd5aa
+    finding 7, records:reviews/2026-12-17-opus-g5-simplicity.md@d2fd5aa finding 4): the walk at
+    region exit is dropped, since it reads the roots a second way for what a collection already
+    visits. Adopted in section 5 instead (sixth revision of G5): the collector's marking asserts
+    Older on every object it visits, in test builds and under collection at every reservation. A
+    heap object and a mutable field hold no scratch reference, and a scratch object refers within
+    scratch only to what was allocated before it. Consumers: the half of Contents the SSA checker
+    cannot read (a copyHeap moved into the closure that captures its result makes the closure
+    capture the region bytes at the same type, so no reference-replacing pass is needed to get
+    there), parts (1) and (2) of the native obligation, and Effects. Not covered: a live frame
+    slot into recycled scratch, which the region stack refuses.
+    Remaining: build the assertion with the collector's stress mode and its seeded case (section
+    5, Verification); section 6 states it in the collector's contract and section 18 lists it
+    with the stress modes, neither edited by the sixth revision.
     """).
 }

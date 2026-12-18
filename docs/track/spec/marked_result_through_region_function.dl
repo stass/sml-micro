@@ -5,5 +5,8 @@ item(id: :marked_result_through_region_function, title: "A marked result through
        verdict: :untested, evidence: "").
   body(text: """
     Raised by the retired G5 note (fdda6c8:docs/gates/g5-locality.md): the region reading applies to natives only.
+    Sixth revision of section 5: the region reading is dropped for natives too, so the
+    hypothesis is the general one, a marked result that borrows from the region argument alone,
+    for natives and function types alike (section 5, Risks, precision losses).
     """).
 }

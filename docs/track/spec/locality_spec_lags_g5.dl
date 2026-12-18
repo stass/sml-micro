@@ -18,5 +18,14 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     value_defined_by_itself; call_env by closure-of-code; scoped(type) with three constraints; the
     contract of n arrows on ascribed; no rows for data operands; integrity cases with base, edit and
     complete findings.
+    Sixth revision of section 5 (simplicity review of G5) adds to the alignment: a native's
+    marked result borrows from every marked argument and the region, with no region-alone reading
+    (native_region_reading_optional); known calls are read after top-level aliases are written
+    back; the combinator rule is on the fully expanded body; the accumulation condition (an
+    iteration's allocations dead at the next) replaces the plain recursive-cycle warning; a mark
+    is compared where the type borrows by the one predicate; region type formation. The
+    recursive-capture facts and reject_recursive_region_closure_returns_itself wait on the
+    owner's answer (g5_locality). Both reviewers: the plan's G5 row keeps this alignment inside
+    the gate.
     """).
 }

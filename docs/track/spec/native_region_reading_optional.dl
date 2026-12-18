@@ -1,5 +1,6 @@
 item(id: :native_region_reading_optional, title: "The region reading for natives changes diagnostics only", severity: :low) {
   needs(on: :locality_spec_lags_g5).
+  closed(as: :done, note: "Section 5 drops the region reading for natives (sixth revision of G5; records:reviews/2026-12-17-opus-g5-simplicity.md@d2fd5aa finding 8): a native's marked result borrows from every marked argument and the region, and a diagnostic may name two origins. spec/locality follows under locality_spec_lags_g5.").
   tag(name: :simplify).
   idea(name: :drop_region_reading, claim: "Dropping G5's region reading for natives (a marked result borrows from the region alone) changes no verdict on the case matrix, at the cost of a false second origin in rejected cases; a run of the locality cases with and without it settles it",
        verdict: :confirmed, evidence: "the retired G5 note (fdda6c8:docs/gates/g5-locality.md), round-2 answers: with the copied view added as a part of every Bytes.copyIn (20 of 46 cases) no accepted case gains a finding and nine rejected cases report a second, false origin").

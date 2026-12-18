@@ -1,5 +1,6 @@
 item(id: :region_in_aggregate_typing_rule, title: "A region inside a tuple or record has no typing rule", severity: :medium) {
   needs(on: :g5_locality).
+  closed(as: :done, note: "Section 5, A region is not a value, states one rule of type formation: region stands only as the type of a region name and, in a function type, as the argument or one component of the argument tuple (a tuple only, not a record). It covers type variables, datatype fields and a variable bound to a whole argument tuple; the negative test is named in section 5's Verification and lands with M6.2.").
   tag(name: :design).
   body(text: """
     Section 5 says a region name is used only after at and as an argument of a call, and that no

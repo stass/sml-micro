@@ -1,0 +1,10 @@
+item(id: :receive_region_warning_channel, title: "Section 5's warning about receive with a region open has no channel in section 4", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Section 5 (Waiting, preemption and retention) says the compiler warns when a receive can be
+    reached with a region open that holds heap references; section 4 says the compiler has no
+    warnings. The accumulation finding moved to the memory report of section 16 for the same
+    reason (sixth revision of G5). Decide the same way here: a line of the memory report beside
+    the heap bytes retained through each region, or a build error, and reword section 5.
+    """).
+}

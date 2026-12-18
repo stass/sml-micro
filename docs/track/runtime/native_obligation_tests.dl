@@ -12,5 +12,15 @@ item(id: :native_obligation_tests, title: "Test each native function against the
     the declaration check covers the first. A primitive that takes a region is tested for a result
     that holds nothing of an argument at a marked parameter; Array.newIn (r, 1, cell) holds the
     global cell (round-3 L1).
+    Sixth revision of section 5 (simplicity review of G5, Astra finding 1, Opus findings 7 and 8):
+    the declaration check and its negative test are dropped, and so is the region reading with
+    the test of a region-taking primitive's result. Part (3) of the obligation is the typed value
+    relation: every result, callback argument and mutable write is a value of the type declared
+    for its position, marks at every depth included, and a function value is handed on unchanged
+    at the type it was checked at; a native builds no closure. Tests to add: a primitive that
+    writes a mutable field (:=, Array.update) at a function type stores the value it was given.
+    Astra's counterexample, install : (bytes -> bytes) * (local bytes -> bytes) ref -> unit
+    writing its first argument into the cell, is the shape no primitive may have. The collector's
+    marking assertion (region_exit_check_in_test_vm) stands behind parts (1) and (2).
     """).
 }

@@ -1,0 +1,12 @@
+item(id: :combinator_list_enumeration, title: "The combinator rule names a list of functions where a property would do", severity: :low) {
+  tag(name: :question).
+  body(text: """
+    Section 5 (What the rules are checked on) expands the combinators of Result and Option that
+    section 4 lists, so a fn given to one builds no closure where the expanded body only applies
+    it. The list is an enumeration (records:reviews/2026-12-17-opus-g5-simplicity.md@d2fd5aa
+    finding 10). A property rule would cover user code as well: a fn literal given at a
+    parameter that a known function only applies is specialized into the call. It changes the
+    cost model (which fn allocates) and what @noheap accepts, so it is the owner's fork, after
+    0.1. Not applied in the sixth revision of G5.
+    """).
+}

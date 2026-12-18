@@ -1,0 +1,24 @@
+item(id: :recursive_region_closure_lifting, title: "A recursive closure placed in a region against lifting of val rec", severity: :high) {
+  tag(name: :question).
+  asks(question: "A recursive closure placed in a region, val rec walk = (fn () => Walker walk) at r: (a) restrict val rec to a bare fn and drop self and sibling captures from provenance (Astra; adds a rejection; the design writer's recommendation), or (b) keep recursive placed closures as rule 2 of section 5 states them (Opus found them sound)?").
+  body(text: """
+    records:reviews/2026-12-17-gpt-6.3-astra-g5-simplicity.md@d2fd5aa finding 2 (high, blocks
+    M5.4): section 5 carries two models of recursion. Every val rec group is lifted as a fun
+    group is, its members call one another directly and a use as a value builds an ordinary
+    closure; rule 2 also counts a recursive closure, one explicitly placed in a region included,
+    among its own captures. For val rec walk = (fn () => Walker walk) at r, lifting leaves the
+    declaration nothing to place, or the lifting rule must say what later uses of walk denote.
+    records:reviews/2026-12-17-opus-g5-simplicity.md@d2fd5aa checked closures and self-capture
+    clean and asks for no change.
+    (a) Restrict val rec to a bare fn; placement is written on a separate ordinary closure over
+    the lifted code; self and sibling capture edges leave provenance, and captures are derived
+    from the closure actually built. Removes a class of special facts and conservative
+    rejections; adds a rejection (a scope fork) and changes the spec case
+    reject_recursive_region_closure_returns_itself. (b) Keep section 5 as it stands; it then owes
+    a statement of what a later use of the name denotes.
+    Recommended (a): under lifting the at of such a binding has nothing to place, and section 5's
+    own rule is that a written at never silently does nothing. Section 5 is unchanged until the
+    answer (sixth revision of G5); spec/locality's recursive-capture facts wait on it
+    (locality_spec_lags_g5).
+    """).
+}

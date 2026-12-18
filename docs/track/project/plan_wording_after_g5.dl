@@ -20,5 +20,14 @@ item(id: :plan_wording_after_g5, title: "Plan items M5.4, M6.2 and M6.6 need rew
     identity of its fn kept through lowering, and substitutes a fn given to a combinator only where
     the combinator applies it; M6.4 the check of native declarations; M6.6 the validation also
     compares closure fields with captures, seeded with sizeLater.
+    Sixth revision of section 5 (simplicity review of G5): M5.4 builds, reads and lays out each
+    closure from the capture list its core fn owns, clones in arity raising for full
+    applications, and expands combinators fully before deciding which fn builds a closure; M6.2
+    adds the type-formation rule for region and compares marks where the type borrows by the one
+    predicate; M6.6 is the region stack and the closure operands as invariants of the SSA
+    checker, run again after tail calls are selected, with no validator beside it and no rerun of
+    the rules on SSA; the accumulation finding joins the memory report; the collector's marking
+    assertion joins the stress modes. The G5 row keeps spec/locality aligned as part of the gate
+    (both reviewers) and says integrity of the facts where it says complete.
     """).
 }
