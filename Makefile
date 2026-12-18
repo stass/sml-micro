@@ -31,9 +31,11 @@ SMLNJ_DECLARED := $(if $(filter command line,$(origin SMLNJ_NOT_RUN)),$(strip $(
 export SMLNJ_NOT_RUN
 
 # The runtime's host builds, one CMake build directory each.
-RUNTIME_BUILDS = plain sanitize
+RUNTIME_BUILDS = plain sanitize tsan
 RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
+# The POSIX port's suite alone, under ThreadSanitizer (design section 21).
+RUNTIME_FLAGS_tsan = -DCMAKE_BUILD_TYPE=Debug -DSMLM_TSAN=ON
 # The 32-bit host build (plan section 2): size_t, pointers and long as wide as
 # on the 32-bit device, and floats computed with SSE2 under the x87 seeded
 # faults (runtime/CMakeLists.txt).  On x86-64 Linux and FreeBSD, whose

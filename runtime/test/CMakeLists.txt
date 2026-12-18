@@ -148,21 +148,6 @@ target_include_directories(smlm_support PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_support PRIVATE smlm_unit smlmicro_counting
     smlm_tables)
 
-if(SMLM_SANITIZE)
-	# Strict: stack use after return and initialization order are errors,
-	# and so are leaks where LeakSanitizer exists (Linux).
-	set(asan_options "detect_stack_use_after_return=1")
-	string(APPEND asan_options ":check_initialization_order=1")
-	string(APPEND asan_options ":strict_init_order=1")
-	string(APPEND asan_options ":strict_string_checks=1")
-	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		string(APPEND asan_options ":detect_leaks=1")
-	endif()
-	set(sanitizer_env
-	    "ASAN_OPTIONS=${asan_options}"
-	    "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
-endif()
-
 # The admission vectors (smlm_admission_vectors.h): every program and image
 # of the samples of spec/isa and spec/image, with the verdict each
 # specification derives; and the process vectors (smlm_process_vectors.h):

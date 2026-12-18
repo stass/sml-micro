@@ -1,0 +1,19 @@
+item(id: :posix_port_host_sequence, title: "The POSIX port leaves the order of its host calls to the caller", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    runtime/ports/posix/smlm_posix.h asks the host for an order: create, trace_to, smlm_init,
+    attach, smlm_start; then clear, smlm_run, flush, idle on every pass of the loop. The port
+    refuses a second attach, guards a logical port that was never attached, and destroy makes
+    the port quiet itself, but the rest is silent when broken: a real-time port never attached
+    has no alarm thread, so no deadline cuts a run off; trace_to after smlm_init leaves the run
+    untraced, because the engine copied the port; a loop that never clears spins in idle. In
+    logical time a departure stops one run and then returns the frozen reading, so a host
+    that does not read smlm_posix_schedule_status spins too (returning the end of the clock's
+    range after a departure would end the engine's time instead, a change to design 17's
+    replay contract). Found by the deep review of M2.5a. The decision belongs with smlm
+    (M2.5b), the port's first caller: an smlm_posix_init wrapping smlm_init and attach, and an
+    smlm_posix_run wrapping clear, smlm_run and flush, would leave idle as the loop's one other
+    call (CLAUDE.md "Decisions are pure; effects at the edge": a caller stringing helpers in
+    order is the sequencing-bug shape).
+    """).
+}

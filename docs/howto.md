@@ -922,7 +922,21 @@ M0 in progress (repo + skeletons). Today:
   defines `SMLM_EVERY_DISPATCH`, list at its end), plain build adds
   `smlmicro_<s>` per other offered strategy for the link check)
   + readers `smlm_process_*`; tests
-  reach `src/*.h`); `cmake/warnings.cmake` =
+  reach `src/*.h`); `ports/posix/` = POSIX port (M2.5a; design 21), lib
+  `smlm_posix`, plain C11 + pthreads (host glue, built `-std=c11`), header
+  `smlm_posix.h` (lifetime: create, `smlm_init`, `attach`, run loop
+  `clear`/`smlm_run`/`flush`/`idle`, `quiet`, `destroy`); one wait
+  primitive = bell (atomic flag + own non-blocking pipe; ring
+  signal-safe); real time = boottime-class clock in ns + alarm thread
+  (stores armed time, rings; thread CASes it to NEVER, then
+  `smlm_request_stop`); logical time = `smlm_posix_intake_t` array
+  (OBSERVE/POST/STOP), departures -> stop + `schedule_status`; trace sink
+  = buffer + `flush` from host loop; tests `ports/posix/test/test_posix.c`,
+  seeds `SMLM_POSIX_SEED_ALARM_{NEVER,EARLY}` (tests match the failing case
+  + check by regex, plain
+  build only); third runtime build `tsan` (`SMLM_TSAN=ON`: port suite
+  alone under TSan; `test/` not added); `sanitizer_env` set in
+  `runtime/CMakeLists.txt` for every sanitized dir; `cmake/warnings.cmake` =
   the warning set (c-style "Compiler warnings"; list `SMLM_WARNINGS`, plain
   flags, for negative compile tests); `CMakeLists.txt` runs
   `gen.rb c` into `<build>/gen/c` (custom command, inputs globbed;

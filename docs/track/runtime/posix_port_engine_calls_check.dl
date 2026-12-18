@@ -1,0 +1,15 @@
+item(id: :posix_port_engine_calls_check, title: "No build check yet holds the POSIX port's engine-called code to an allow-list of system calls", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design section 21's invariant "Nothing the engine calls makes a system call that can wait"
+    is checked by a build check of the code the engine calls (the port's functions, the driver
+    adapters and the host manifest's imports) against an allow-list of the system calls it may
+    make. The POSIX port of M2.5a (runtime/ports/posix/port.c) keeps the rule by reading: its
+    port functions call clock_gettime, write on a non-blocking pipe, smlm_request_stop and
+    smlm_post_isr, and memcpy; the alarm thread and the host's calls (idle, flush) are not
+    engine-called. The check needs the engine-called functions in a translation unit of their
+    own, whose undefined symbols a script compares with the allow-list, as runtime/test/link_check.rb
+    does for the runtime; it lands with the first driver adapter (M9b), when the set grows past
+    four functions, together with the stalled-input test.
+    """).
+}

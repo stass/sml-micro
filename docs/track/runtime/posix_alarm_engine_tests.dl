@@ -1,0 +1,13 @@
+item(id: :posix_alarm_engine_tests, title: "Design 21's alarm tests with running apps wait for an engine that arms", severity: :medium) {
+  body(text: """
+    Design section 21 "Verification, The alarm" asks for a busy app under a run deadline, and
+    one holding a loan past its deadline, to make the run return through the alarm on each
+    platform no later than the first poll that the alarm thread's request happens before,
+    established by a synchronization between the alarm thread and the engine thread before a
+    chosen poll; the seed is an alarm that never fires. The POSIX port's suite
+    (runtime/ports/posix/test/test_posix.c) tests the alarm through smlm_run's entry check of
+    the stop flag only, because the engine does not yet arm the port or run processes. The
+    item that has smlm_run call arm and run a started app adds these two cases to that suite,
+    with the never-firing seed (SMLM_POSIX_SEED_ALARM_NEVER) failing them.
+    """).
+}

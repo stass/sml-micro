@@ -22,5 +22,15 @@ item(id: :trace_spec_for_evaluator, title: "A spec/trace holds the replay trace 
     record holds, refusals by name, partial and complete readings) and names the spec for header,
     widths and layouts. The spec also states that every byte of a record is written, so no
     uninitialized or padding byte enters a trace.
+    The POSIX port of M2.5a keeps TRACE_RESERVE bytes (runtime/ports/posix/port.c) of its trace
+    buffer for the overflow record, a figure the spec's overflow size must not exceed: the
+    generated header lets the port assert it. The port's logical time takes its schedule as
+    decoded intakes (smlm_posix_intake_t in runtime/ports/posix/smlm_posix.h); the reader that
+    decodes a trace file into them is generated from this spec, so it waits for it.
+    Design 17 has a replay refuse a schedule "with the sequence number of the admit" when an
+    admission is larger than the ring's free space; the port's flat intake list has no admit
+    grouping, posts an admission's records one by one and reports the refused record's index,
+    so a refused admission may be partly posted. The spec and the decoder settle whether the
+    port receives admissions whole and checks their size first.
     """).
 }

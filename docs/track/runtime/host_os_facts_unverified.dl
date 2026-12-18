@@ -45,6 +45,18 @@ item(id: :host_os_facts_unverified, title: "Operating-system facts the POSIX por
       the plain flush reaches the medium on each platform) for the store's host backend;
     - the default floating-point environment of a new thread, which the engine threads need at
       IEEE defaults (design section 14).
+    The POSIX port of M2.5a (runtime/ports/posix/port.c) relies on four of these. The clock
+    that counts through suspend: macOS CLOCK_MONOTONIC ("will continue to increment while the
+    system is asleep", the installed clock_gettime(3) of macOS 26.6.2) and FreeBSD CLOCK_BOOTTIME
+    ("Increments in SI seconds, even while the system is suspended", the installed
+    clock_gettime(2) of FreeBSD 16.0-CURRENT, where it is an alias of CLOCK_MONOTONIC), both read
+    from the local manuals and not yet from pinned sources; Linux CLOCK_BOOTTIME is assumed. The
+    wait after a resume: the port's waits use poll() in slices of at most one second and reread
+    that clock after each, so a time that passed in a suspend fires within a slice of the resume
+    whatever clock poll() measures, at the cost of one wakeup a second while idle. Close-on-exec
+    at creation: pipe2 on Linux and FreeBSD, none on macOS (posix_port_pipe_cloexec_window). The
+    thread mask: the alarm thread is created while its creator blocks every signal, so it starts
+    with all blocked if a new thread inherits the creator's mask.
     A platform that lacks one gets a port-level answer recorded in section 21, never a weaker
     contract. The file facts are read and cited for every release platform before H1.1 starts.
     """).

@@ -1,0 +1,11 @@
+item(id: :posix_header_standards, title: "smlm_posix.h is not compiled alone under the host standards", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Design section 14 has the host compile include/smlmicro.h and its port's glue as plain C
+    that builds as C99 and C11, the header also as C++11, and a test compiles smlmicro.h alone
+    under each (runtime/test/CMakeLists.txt, header_alone.c). The POSIX port's own header,
+    runtime/ports/posix/smlm_posix.h, which smlm and embedding programs include, is compiled only
+    as C11 (port.c) and C23 (its test). The header test should compile it alone as C99, C11
+    and C++11 with the same seed.
+    """).
+}

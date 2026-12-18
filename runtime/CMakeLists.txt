@@ -14,6 +14,7 @@ project(smlmicro LANGUAGES C)
 option(SMLM_HOST_TESTS "Build the host tests (needs a hosted C library and objdump)" OFF)
 option(SMLM_SANITIZE "Build everything with ASan and UBSan" OFF)
 option(SMLM_FUZZER "Build the libFuzzer binary and the soak run" OFF)
+option(SMLM_TSAN "Build the POSIX port's suite alone, under ThreadSanitizer" OFF)
 
 # The runtime is C23, built with clang 20 or later and with no other compiler
 # (docs/c-style.md "Language and compiler"): the owner chose clang for the
@@ -44,6 +45,33 @@ if(SMLM_SANITIZE)
 	add_compile_options(-fsanitize=address,undefined
 	    -fno-sanitize-recover=all -fno-omit-frame-pointer)
 	add_link_options(-fsanitize=address,undefined)
+endif()
+
+# The suites that run threads, the POSIX port's (design section 21), also
+# run under ThreadSanitizer, which no other sanitizer accompanies.
+if(SMLM_TSAN)
+	if(SMLM_SANITIZE OR SMLM_FUZZER)
+		message(FATAL_ERROR "SMLM_TSAN excludes SMLM_SANITIZE and "
+			"SMLM_FUZZER: ThreadSanitizer runs alone")
+	endif()
+	add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+	add_link_options(-fsanitize=thread)
+endif()
+
+# The environment of every sanitized test.
+if(SMLM_SANITIZE)
+	# Strict: stack use after return and initialization order are errors,
+	# and so are leaks where LeakSanitizer exists (Linux).
+	set(asan_options "detect_stack_use_after_return=1")
+	string(APPEND asan_options ":check_initialization_order=1")
+	string(APPEND asan_options ":strict_init_order=1")
+	string(APPEND asan_options ":strict_string_checks=1")
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		string(APPEND asan_options ":detect_leaks=1")
+	endif()
+	set(sanitizer_env
+	    "ASAN_OPTIONS=${asan_options}"
+	    "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 endif()
 
 # The fuzzing build, which make soak alone configures: the host tests'
@@ -197,5 +225,11 @@ endif()
 
 if(SMLM_HOST_TESTS)
 	enable_testing()
+endif()
+# The POSIX port, for the machine the build runs on.
+if(NOT CMAKE_CROSSCOMPILING)
+	add_subdirectory(ports/posix)
+endif()
+if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	add_subdirectory(test)
 endif()

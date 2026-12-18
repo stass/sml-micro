@@ -1,0 +1,19 @@
+item(id: :posix_port_pipe_cloexec_window, title: "On macOS the POSIX port's bell pipes are not close-on-exec from the moment they exist", severity: :low) {
+  tag(name: :security).
+  tag(name: :residual).
+  tag(name: :portability).
+  body(text: """
+    Design section 21 requires every descriptor the port opens to be closed on exec from the
+    moment it exists. The port's bells (runtime/ports/posix/port.c, bell_open) are pipes: Linux
+    and FreeBSD create them with pipe2(O_CLOEXEC | O_NONBLOCK), but the macOS SDK has no pipe2
+    (macOS 26.6.2 SDK headers), so the port calls pipe() and then fcntl(FD_CLOEXEC), and an
+    exec in another thread of an embedding program between the two inherits the pipe. The pipes
+    are created in smlm_posix_create_*, before any engine runs; smlm starts no child, so only an
+    embedding program that starts children while it creates a port is exposed. A child holding
+    the pipe can write spurious wake bytes or read them; neither loses a ring, because the flag
+    is set before the byte and every wait tests the flag first, but a byte the child reads can
+    delay the parent's wake by up to one wait slice (a second).
+    """).
+  idea(name: :kqueue_user_event_bell, claim: "a bell on macOS built from a kqueue with an EVFILT_USER event has no window, since a kqueue is not inherited by a child; settled by reading kqueue(2) of the pinned macOS release and a test that a child started during port creation holds no port descriptor",
+       verdict: :untested, evidence: "").
+}

@@ -1,0 +1,11 @@
+item(id: :posix_alarm_wake_cost, title: "The POSIX port's alarm thread wakes on every arming and once a second while idle", severity: :low) {
+  body(text: """
+    runtime/ports/posix/port.c rings the alarm thread's bell on every arming and disarming,
+    about two thread switches for each run that hands out fuel, and every wait, the alarm
+    thread's and the host loop's idle wait with no wake time included, wakes at least once a
+    second (WAIT_SLICE_MS) to reread the clock that counts through a suspend. Found by the deep
+    review of M2.5a; unmeasured.
+    """).
+  idea(name: :ring_only_earlier_arming, claim: "ringing only when the new time is earlier than the one the thread waits for, and waiting without a slice when nothing is armed, removes most alarm wakeups with no lost firing; settled by counting alarm-thread wakeups per run in bench/ before and after, and by the port's suite with the seeds",
+       verdict: :untested, evidence: "").
+}

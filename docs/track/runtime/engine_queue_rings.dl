@@ -10,6 +10,10 @@ item(id: :engine_queue_rings, title: "The engine core places no queue rings: a c
     returns false for every queue, and smlm_engine_layout leaves rings out. The item that first
     posts a record (M2.5a or M2.6) adds the rings to the layout, the observation's read of each
     published index, smlm_post_isr, and their tests, and lifts the refusal.
+    The POSIX port of M2.5a posts a schedule's records through smlm_post_isr in logical time
+    and reports a refused post as a malformed schedule (runtime/ports/posix/test/test_posix.c,
+    logical_post_refused); the rings themselves are left to the engine's items, so no record
+    of a schedule reaches an app yet.
     """).
   closed(as: :done, note: """
     runtime/src/ring.{h,c} hold a producer's ring (published, released and loss words, the
