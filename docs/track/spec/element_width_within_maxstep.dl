@@ -8,7 +8,9 @@ item(id: :element_width_within_maxstep, title: "What the language does with an a
     cost, so a price change never changes data layout or which programs compile. spec/isa refuses
     a profile where an element row's cost plus the bound exceeds MAXSTEP; spec/image's
     shape_too_large is extended to an array's element run (today only the 16-bit slots field
-    bounds it, up to 65,535 words), so no admitted shape prices an element step above MAXSTEP.
+    bounds it, up to 65,535 words). The two refusals have separate jobs (Astra's review of the M5.1d3
+    design revision, LOW): the 13-word shape sample establishes the layout boundary, which at row
+    cost 2 still prices at 15, within MAXSTEP 16; the broken profile establishes the fuel boundary.
     Open: an array of a tuple or record of more than 12 words. Costs below at element row cost
     c = 2, LDF 2, for a k-word element (k = 20 where a figure is given).
     (c) Refuse at compile time, a diagnostic beside the call limit's whose fix is the same (a
@@ -23,7 +25,9 @@ item(id: :element_width_within_maxstep, title: "What the language does with an a
     (b) Per-word rows for wide elements only (Opus-max's fallback): k steps, 2k fuel, 3k units, k
     resolutions (k = 20: 20 steps, 40 fuel, 60 units); 2 rows with fixture, decoder, corpus entry.
     Under (b') or (b) the refusal moves from the shape table to the whole-element rows, and
-    spec/layout gains a layout for wide runs.
+    spec/layout gains a layout for wide runs. Neither lifts the allocation's limit: the initial
+    value and its length come from consecutive slots of one frame, so an element of 256 words plus
+    its length does not fit a 256-slot frame, and a wide allocation would need its own form.
     Boxing (one reference per element) is rejected in design 9 Alternatives: every wide store
     allocates (a collection point in a non-allocating row, refused under @noalloc and @noheap),
     one array becomes n + 1 objects, codec and sendability must handle boxes, and the compiler

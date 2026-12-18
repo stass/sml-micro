@@ -104,8 +104,8 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     verifier_breach over an admitted program, with the loop, branch-target, short and zero
     samples. The receive sample waits for the receive row; the C pass is
     runtime/src/verifier.c (M5.1d2c), reading balance_effect as a column of the generated
-    opcode table (enum balance_action). Allocations of element shapes of static count and region
-    allocations are not rows yet (M5.1d3).
+    opcode table (enum balance_action). Region allocations are not rows yet (M5.1d3); no array
+    allocation is static (M5.1d3 design revision, below).
     Price scope (Astra's review of the M5.1d2b design revision,
     records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): the creation pricing
     kind and the payload from consecutive slots serve only allocations of fixed payload (a
@@ -134,5 +134,14 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     changes with it. Forbidden samples: an element row naming a shape one slot over the bound,
     an allocation whose request span ends one slot past the frame. Only the wide case (rows for
     elements over the bound, if the owner chooses them) waits on element_width_within_maxstep.
+    M5.1d3 design revision (Astra's review, records:reviews/2026-12-18-gpt-6.3-astra-m51d3-design-revision.md):
+    static size is the row's form, not the program's numbers. An array allocation is always of
+    computed length, its count in a slot even for Array.array (4, x), so no reservation counts it
+    and every heap array allocation is a collection point with its root map; no row of static
+    count (design 6 "Reservations", design 9 "Alternatives considered"). A packed element load
+    zero-extends the element's bits, as GET8 does, and the compiler sign-extends after it for a
+    signed element (design 9 "Shape operands"), with a differential case of 0xFF in an i8 and a
+    u8 array. The zero-slot element's cost prose is qualified: an array of such elements is two
+    words at any length, and the row still charges it a whole chunk.
     """).
 }

@@ -60,5 +60,9 @@ item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its repres
     - Merging: two functions with the same code, last slot, layout and maps (a class entry and a
       closure function) merged; two with different parameter words kept apart.
     - A process started in a block that an earlier process filled reads only words it wrote.
+    - Arrays (Astra, M5.1d3 design revision): an element index of 0x40000000 into a four-slot run
+      faults with Bounds (the product wraps to 0 in 32 bits); an allocation of length zero writes
+      its header and count and publishes once; an array of an element of no slot at the largest
+      count is two words, created in one step.
     """).
 }
