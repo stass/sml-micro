@@ -730,15 +730,15 @@ let floats () =
       "RET r2,6";
     ]
 
-(* The steps of a float's sign operations (design 9, "Floating point":
-   one integer step on the word that holds the sign).  Each count is the
-   instructions a function computing the operation has beyond the same
-   function returning its operand unchanged, so the moves of the call and
-   the return cancel; it fails above its figure.  The absolute value is
-   ZEXT 31 on the sign word.  The negation is the exclusive or on the sign
-   word with its mask loaded at each use, into the result's place for an
-   f32 and a scratch word for a real: two steps above design 9's figure
-   (tracker float_negation_mask_loads).  An f32 operand that stays live
+(* The steps of a float's sign operations (design 9, "Floating point").
+   Each count is the instructions a function computing the operation has
+   beyond the same function returning its operand unchanged, so the moves
+   of the call and the return cancel; it fails above its figure.  The
+   absolute value is ZEXT 31 on the sign word.  The negation is the
+   exclusive or on the sign word with its mask's two loads at each use,
+   into the result's place for an f32 and a scratch word for a real (design
+   8, "SSA and slots": a constant is loaded where its instruction reads
+   it; tracker constant_operand_steps weighs hoisting).  An f32 operand that stays live
    costs one more, the copy that toBits makes of it (tracker
    same_bits_conversion_copies); a real's is the copy the unchanged
    function makes too. *)
@@ -776,6 +776,30 @@ let sign_operation_steps () =
          ("real", "~", (3, 3, 3));
          ("real", "abs", (1, 1, 1));
        ])
+
+(* The steps of an integer negation (design 9, "Integers": zero loaded
+   into the result's place and a subtraction, one more on a 64-bit or a
+   narrow type).  [~x] is [0 - x], its zero loaded where the subtraction
+   reads it (design 8, "SSA and slots").  Counted as the float sign
+   operations are, beyond the same function returning its operand
+   unchanged; each fails above its figure. *)
+let integer_negation_steps () =
+  let count source =
+    let emitted =
+      emitted_exn ~basis:true (source ^ "fun main () = let val _ = f 1 in f 2 end\n")
+    in
+    let text = text_of (function_named emitted "f") in
+    List.length (String.split_on_char '\n' (String.trim text))
+  in
+  let above_figure (ty, figure) =
+    let source body = Printf.sprintf "fun f (x : %s) = %s\n" ty body in
+    let steps = count (source "~x") - count (source "x") in
+    if steps <= figure then None
+    else Some (Printf.sprintf "~x at %s: %d steps, figure %d" ty steps figure)
+  in
+  Alcotest.(check (list string))
+    "negations above their figure" []
+    (List.filter_map above_figure [ ("int", 2); ("i64", 3); ("i8", 3) ])
 
 (* A language fault (design 9, "A named language fault").  No source
    program reaches one: only Basis list code applies
@@ -1029,6 +1053,8 @@ let () =
           Alcotest.test_case "floats" `Quick floats;
           Alcotest.test_case "the steps of a float's sign operations" `Quick
             sign_operation_steps;
+          Alcotest.test_case "the steps of an integer negation" `Quick
+            integer_negation_steps;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;
