@@ -1,0 +1,11 @@
+item(id: :negation_absorbed_by_addition, title: "An addition or subtraction could absorb a negated operand, a + ~b as a - b", severity: :low) {
+  body(text: """
+    An integer negation costs its zero's load and a subtraction (design 9, "Integers").
+    Where its result is only added or subtracted, a + ~b is a - b and a - ~b is a + b,
+    which keep every bit pattern and remove both steps at a modular type. A checked type
+    keeps the rewrite only where the rewritten operation faults exactly where the pair did:
+    ~b faults on the most negative value, a - b not always. Source: consultation,
+    records:reviews/2026-12-17-opus-max-consult-float-negation-mask.md@6e73862.
+    """).
+  idea(name: :negated_operand_share, claim: "Additions and subtractions of a negated operand are a measurable share of integer steps in the corpus; settled by the static and dynamic count of ADD or SUB whose operand is a negation's only use", verdict: :untested, evidence: "").
+}

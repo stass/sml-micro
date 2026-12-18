@@ -399,12 +399,12 @@ The program is one function of eleven units, 22 bytes, whose last slot is 2. Thr
 | A conversion that faults | 1, the fit, and a move with a shift or a load where it widens |
 | `truncate`, `toBits`, `fromBits` | 0 or 1 |
 | A constant word | 1 below 2¹⁶, otherwise 2 |
-| Negation | 1: a subtraction from a slot that holds zero; 2 on a narrow type |
+| Negation | 2: zero loaded into the result's place and a subtraction; 3 on a 64-bit or a narrow type |
 | A bitwise operation on a 64-bit value | 2, less one for each word of a constant operand that is the operation's identity |
 | An and with the low bits of a word, or with zero | 1, an extension or a load in place |
 | Allocation | None, in every step of the family |
 
-The least that an operation needs is the operation on its operand words. A narrow type adds one step, the price of four types without opcodes at each width, and a constant of 2¹⁶ or more one step, the price of keeping every form to one trailing unit.
+The least that an operation needs is the operation on its operand words. A narrow type adds one step, the price of four types without opcodes at each width; a constant operand adds its load at each use, negation's zero among them, the price of loading a constant where its instruction reads it (section 8, "SSA and slots"); and a constant of 2¹⁶ or more one step more, the price of keeping every form to one trailing unit.
 
 **Tests.** Each passing case has a seeded failure that it must catch. The suites run under ASan and UBSan.
 
@@ -460,14 +460,14 @@ The runtime's C computes each arithmetic step in its declared type and rounds on
 | An arithmetic step on `real` | The same, with two words read per operand and two written; on a core with double-precision registers they move by register transfer, with no conversion |
 | A step whose format the core has no hardware for | A call of a qualified helper routine or of the runtime's own routine in place of the instruction, which costs more cycles (unmeasured) and the same fuel |
 | A conversion between a float and a 64-bit integer | The runtime's integer routine, on every build, in place of the helper call or instruction sequence a compiler would emit (cycles unmeasured) |
-| Negation | One integer step on the word that holds the sign, with its mask in a slot that the function loads once |
+| Negation | Three integer steps: the exclusive or on the word that holds the sign and the two loads of its mask, a wide constant loaded at each use where the step reads it (section 8, "SSA and slots") |
 | Absolute value | One extension in place on the word that holds the sign, with no mask |
-| Copying a sign | Three integer steps and a scratch slot |
+| Copying a sign | Four integer steps; five, with a scratch word, where the operand that gives the sign stays live |
 | A float constant | The integer family's constants ("Integers" above): one or two steps for each word, one word for `f32` and two for `real` |
 | `toBits`, `fromBits` | Nothing |
 | Allocation | None, in every step of the family |
 
-The least a float operation needs is the operation itself and its operand words. The family adds the NaN test and nothing else, and a sign operation costs the one step an instruction of its own would, copying a sign excepted.
+The least a float operation needs is the operation itself and its operand words. The family adds the NaN test and nothing else. The absolute value costs the one step an instruction of its own would; negation costs two steps more, the loads of its mask, which a constant costs where its instruction reads it ("Integers" above), and copying a sign three more.
 
 **Tests.** Each passing case has a seeded failure that it must catch.
 
@@ -492,7 +492,7 @@ The least a float operation needs is the operation itself and its operand words.
 - *NaN patterns as the hardware makes them.* Rejected: cores and the helper routines choose different patterns for the same NaN result, and `toBits`, a message and copying a sign expose them.
 - *Canonical NaN only where a pattern becomes visible*: `toBits`, the codec and the sign operations. Rejected: a list of observers that every new operation would have to join. Making the canonical NaN where it is produced leaves nothing to list.
 - *Every NaN result canonical, the sign operations' included.* Rejected: IEEE 754 defines them on the sign bit, and SML's `~` and `abs` are those operations, so a negated NaN would lose a payload that a moved one keeps.
-- *Sign operations as instructions of the family.* Rejected: six opcodes, each with its row, verifier samples and fixture, for what the integer family's bit operations compute in one step, and an implementation that computed them as floats would change a signaling NaN: an OCaml float does (widening the `f32` `7f800001` and narrowing it back gives `7fc00001`), and so does a load into the x87 unit.
+- *Sign operations as instructions of the family.* Rejected: six opcodes, each with its row, verifier samples and fixture, for what the integer family's bit operations compute in one step for the absolute value, three for negation and four for copying a sign, and an implementation that computed them as floats would change a signaling NaN: an OCaml float does (widening the `f32` `7f800001` and narrowing it back gives `7fc00001`), and so does a load into the x87 unit. An instruction that gives negation in one step would be an integer one, which waits for a measured share ("Instructions that a sequence already gives" below).
 - *Trusting a helper that conforms to the platform's run-time ABI.* Rejected: the ABI permits flushing subnormals and recognizing a NaN from part of its pattern [H12], and a test after the step cannot repair either.
 - *The runtime's own routine for every operation the core lacks, and no floating-point helper ever linked.* Not chosen for 0.1: a core with both formats in hardware links no helper once the 64-bit conversions are the runtime's own, and a correctly rounded software library in the runtime waits for a supported build whose helpers fail their qualification.
 - *The M55's default-NaN mode in place of the test.* Rejected as the mechanism: it covers one core and leaves the hosts and the helper routines; a port may still set it, since the test makes the result canonical either way.
