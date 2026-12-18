@@ -10,7 +10,8 @@
  * taken, the slots across many laps of the ring, and the index arithmetic
  * at the wrap of 2^32.  Single-threaded: each case interleaves the
  * producer's posts and the engine's observations and takes in a fixed
- * order.  Interleavings of a handler with the engine are the G2 model's.
+ * order.  Interleavings of a handler with the engine are left to the ring's
+ * TLA+ model (tracker ring_tla_model), which does not exist yet.
  *
  * A ring is placed in a buffer filled with a pattern, with GUARD bytes
  * after it, so a write past its last slot shows as a changed byte.

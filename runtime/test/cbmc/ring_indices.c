@@ -19,7 +19,8 @@
  *
  * Taken single-threaded, as plan M2.9 says: what one side loads is any
  * value the other side's contract lets it store.  The interleavings of a
- * producer with the engine are the G2 model's.
+ * producer with the engine are left to the ring's TLA+ model (tracker
+ * ring_tla_model), which does not exist yet.
  *
  * The indices are free-running and their differences wrap by design, so
  * CBMC's unsigned overflow check is off for the arithmetic under test and

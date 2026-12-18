@@ -856,6 +856,7 @@ test_post_isr(smlm_unit_t *unit)
 	fixture_init(&f, cfg);
 	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
 	e = f.out;
+	SMLM_CHECK(unit, smlm_engine_ring(e, 2) == NULL);
 	SMLM_CHECK(unit, !post(e, 2, 0));
 	SMLM_CHECK(unit, !post(e, UINT32_MAX, 0));
 	SMLM_CHECK(unit, post(e, 0, 10));

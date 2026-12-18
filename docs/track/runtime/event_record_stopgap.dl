@@ -10,7 +10,8 @@ item(id: :event_record_stopgap, title: "smlm_event_t is a stopgap record of two 
     No source serves a queue either: every observation admits what each producer published
     (runtime/src/ring.h), but nothing in the engine takes an admitted record, so a ring takes
     queue_records posts over the engine's life and then counts every further post as lost.
-    smlm_ring_take is the engine's side of the release that the source G8b defines will call,
-    with its tranche, order and charge (design section 11, "Each source has one order").
+    smlm_ring_take (copy out, release at once) serves the tests; its release point is provisional:
+    the source G8b defines may instead release when its tranche finishes with the slot's bytes
+    (design 14, released index; design 11, "Each source has one order").
     """).
 }

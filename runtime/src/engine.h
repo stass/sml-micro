@@ -137,8 +137,8 @@ bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
     size_t size);
 
 /*
- * The ring of queue, below the configuration's queues; its capacity is
- * the configuration's queue_records.  Every observation admits what its
+ * The ring of queue, or NULL when queue is not below the configuration's
+ * queues; its capacity is the configuration's queue_records.  Every observation admits what its
  * producer has published (ring.h); no source of this build takes from it,
  * so the source that serves a queue (gate G8b) and the tests do.
  */

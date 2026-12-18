@@ -287,9 +287,10 @@ smlm_result_t	smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 void		smlm_request_stop(smlm_engine_t *e);
 
 /*
- * Copies one event into the ring of queue and publishes it; false, with
- * nothing written, when the ring is full, which counts a loss, or when queue
- * is not below the configuration's queues.  The calls for one queue must
+ * Copies the record event points to into the ring of queue and publishes
+ * it; false, with no record written, when the ring is full, which counts a
+ * loss, or when queue is not below the configuration's queues.  event must
+ * point to a record.  The calls for one queue must
  * never overlap: one producer at a time, which the port serializes across
  * cores and interrupt priorities.  An engine's next observation admits
  * what was published before it.

@@ -832,6 +832,8 @@ smlm_request_stop(smlm_engine_t *e)
 smlm_ring_t *
 smlm_engine_ring(smlm_engine_t *e, uint32_t queue)
 {
+	if (queue >= e->config.queues)
+		return (NULL);
 	return ((smlm_ring_t *)(void *)(e->rings + (size_t)queue *
 	    e->ring_bytes));
 }
@@ -844,8 +846,9 @@ smlm_engine_ring(smlm_engine_t *e, uint32_t queue)
 bool
 smlm_post_isr(smlm_engine_t *e, uint32_t queue, const smlm_event_t *event)
 {
-	if (queue >= e->config.queues)
+	smlm_ring_t *ring = smlm_engine_ring(e, queue);
+
+	if (ring == NULL)
 		return (false);
-	return (smlm_ring_post(smlm_engine_ring(e, queue),
-	    e->config.queue_records, event));
+	return (smlm_ring_post(ring, e->config.queue_records, event));
 }

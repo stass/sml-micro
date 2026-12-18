@@ -8,5 +8,8 @@ item(id: :ring_tla_model, title: "A TLA+ model of the inbound ring's publication
     Third G2 revision: wrapping indices (occupancy one unsigned subtraction modulo 2^32), FullExact,
     NoReuse on what the engine still reads, a loss count that stops at 2^32 - 1, the alarm in quiet;
     seven broken configurations.
+    The ring is implemented (runtime/src/ring.{h,c}): the model must match ring.c's orders and
+    its admission rule (smlm_ring_admissible), and runtime/test/test_ring.c should replay its
+    traces. Until then the producer/engine interleavings are checked by review alone.
     """).
 }

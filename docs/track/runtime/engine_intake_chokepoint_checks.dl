@@ -1,0 +1,16 @@
+item(id: :engine_intake_chokepoint_checks, title: "Design 11's intake chokepoints have no build check", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    Design section 11 ("Chokepoints are build checks") states that only the observation calls
+    the port's clock and loads a published index, that smlm_request_stop is the only store of the
+    stop flag, the poll its only load and the return path its only exchange, and that only arm
+    and the return path call the port's alarm. Only the image-header chokepoint
+    (runtime/test/chokepoint_check.rb) is checked. With the rings in runtime/src/ring.{h,c} the
+    published index is private to ring.c, so its rule becomes "only observe() in
+    runtime/src/engine.c calls smlm_ring_admit"; a G8b source that calls it elsewhere would
+    break the snapshot rule (a record published later waits for the next observation) with every
+    test still passing. The check lands with a seed tree that calls each guarded function from
+    a second place. The design's wording should also say "on the engine side": the producer's
+    own relaxed load of published in smlm_ring_post is not an intake.
+    """).
+}

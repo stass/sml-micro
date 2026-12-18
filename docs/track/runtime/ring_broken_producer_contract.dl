@@ -1,0 +1,17 @@
+item(id: :ring_broken_producer_contract, title: "A published index outside the ring's contract wedges the queue and reads as ordinary losses", severity: :medium) {
+  tag(name: :residual).
+  tag(name: :design).
+  body(text: """
+    smlm_ring_admit (runtime/src/ring.c) admits a loaded published index only when
+    smlm_ring_admissible holds: at or past the admitted index and at most capacity past the
+    released one. A port that breaks the one-producer rule (two overlapping posts, a stray store)
+    can leave published outside that range; the observation then admits nothing, and from then
+    on the producer finds no room, so every post is refused and counted as lost for the engine's
+    life. Memory stays safe (every slot is masked by the engine's own capacity). Open: design 14
+    "The queues" does not name this rule; it should state what an observation admits from a broken
+    producer and how that is reported apart from losses (a health fact or engine fault class,
+    G8b). No test drives an inadmissible value through smlm_ring_admit, because the ring is
+    opaque and only a broken producer makes one; a seed that drops the check, or a test hook,
+    comes with the design text.
+    """).
+}
