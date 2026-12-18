@@ -8,6 +8,6 @@ item(id: :design10_restates_container_layout, title: "Design 10 restates the con
     spec, never restates it). Keep in the design what each field is for and the rules a reader
     applies (little-endian, checked loads, unknown feature bits reject, sections aligned and
     disjoint, the CRC detects accidental corruption only); drop the offsets and widths and name
-    spec/image for them. Found while answering the owner's question on CBOR, 18 December 2026.
+    spec/image for them. Found while answering the owner's question on CBOR, 17 December 2026.
     """).
 }

@@ -10,7 +10,7 @@ item(id: :load_writable_image_storage, title: "Bind admitted images to host-desi
     runtime/src/loader.c takes a bare pointer and size today: there is no catalog yet (G8a), so
     nothing binds an image to its designated storage. Until G8a the bring-up path (host tests,
     smlm, QEMU at M2.7, the E8 at B1) designates its fixture storage explicitly. Evidence before
-    closing (records:reviews/2026-12-18-image-storage-consult.md): an identical image at an
+    closing (records:reviews/2026-12-17-image-storage-consult.md): an identical image at an
     undesignated address refused even though its digest matches; an overlapping or shortened range
     refused before reading or reserving anything; a designated private copy runs unchanged after its
     source is changed; the counting test that smlm_load copies no image byte kept; each shipped

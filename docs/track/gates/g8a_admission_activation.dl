@@ -23,7 +23,7 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     arena-class set stay 32 bits in a trace record.
     From host_learns_app_end: how a host learns that an app ended and what it computed (the
     runtime-internal smlm_engine_ended() of the test descriptor stands in until then).
-    From the image-storage decision (design 10, 14; records:reviews/2026-12-18-image-storage-consult.md): how a catalog
+    From the image-storage decision (design 10, 14; records:reviews/2026-12-17-image-storage-consult.md): how a catalog
     entry binds image identity, storage range and length so smlm_load takes the entry and an authorized
     image cannot be loaded from other storage; how firmware-generated and POSIX catalogs give the same
     authority without a second registry; the storage refusal and its place among argument, overlap,
