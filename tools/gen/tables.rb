@@ -126,7 +126,9 @@ module Gen
               EnumSource.new(relation: :description, name: :name),
               EnumSource.new(relation: :shape_kind, name: :name, key: :id),
               EnumSource.new(relation: :builtin_shape, name: :name, key: :id),
-              EnumSource.new(relation: :shape_rule, name: :name, key: :rank)],
+              EnumSource.new(relation: :shape_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :checker, name: :name),
+              EnumSource.new(relation: :constant_rule, name: :name, key: :rank)],
       layouts: true
     )
   ].freeze

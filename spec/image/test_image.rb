@@ -637,4 +637,144 @@ class TestImage < Minitest::Test
                  object_findings(image_edit: ["shift: 0, width: 16,\n", "shift: 0, width: 15,\n"],
                                  image_edit2: ["shift: 16, width: 16,\n", "shift: 15, width: 17,\n"]).map { _1[1] }
   end
+
+  # ---- part 5: the constant section -----------------------------------------
+
+  def constant_model(name) = form_db(**ImageSamples.constant_samples.fetch(name)).check!
+
+  # [the first constant refusal: its rule, then its offset if it names one;
+  #  every constant rule the image breaks; every [rule, offset] broken at a
+  #  constant; admitted by admission; admitted by the verifier].
+  def constant_verdict(name)
+    m = constant_model(name)
+    [m.rows(:first_constant_refusal).map(&:rule) + m.rows(:first_constant_refusal_at).map(&:offset),
+     m.rows(:constant_breach).map(&:rule).sort, m.rows(:constant_breach_at).map { [_1.rule, _1.offset] }.sort,
+     m.rows(:constants_admitted).any?, m.rows(:constants_verified).any?]
+  end
+
+  def assert_constants_admitted(name)
+    assert_equal [[], [], [], true, true], constant_verdict(name), name
+  end
+
+  # Refused by admission, and so by the verifier, for one rule at one place.
+  def assert_constant_refused(rule, offset, name)
+    at = offset ? [[rule, offset]] : []
+    assert_equal [[rule, offset].compact, [rule], at, false, false], constant_verdict(name), name
+  end
+
+  def test_constant_rules
+    assert_equal [[1, :constant_section_size, :section, :admission],
+                  [2, :constant_incomplete, :constant, :admission],
+                  [3, :constant_shape_unknown, :constant, :admission],
+                  [4, :constant_shape_mutable, :constant, :admission],
+                  [5, :constant_count_out_of_range, :constant, :admission],
+                  [6, :constant_size_mismatch, :constant, :admission],
+                  [7, :constant_reference_not_start, :constant, :verifier]],
+                 db.check!.rows(:constant_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place, _1.checked_by] }
+  end
+
+  def test_constant_bounds
+    assert_equal({ image_reference_bit: 31, max_constant_bytes: 2_147_483_644, count_word: 0 },
+                 db.check!.rows(:constant).to_h { [_1.name, _1.value] }
+                   .slice(:image_reference_bit, :max_constant_bytes, :count_word))
+  end
+
+  # The walk finds every constant, and the start map is its starts.
+  def test_every_constant_admitted
+    assert_constants_admitted(:every_constant)
+    m = constant_model(:every_constant)
+    assert_equal [0, 12, 28, 32, 44, 52, 68, 88, 96, 112], m.rows(:constant_start).map(&:offset).sort
+    assert_equal [[32, 36], [44, 48], [68, 72], [68, 80]],
+                 m.rows(:reference_word).map { [_1.holder, _1.offset] }.sort
+  end
+
+  # Design 10 "Constants": several references may name one object, and
+  # nothing needs the objects to form a tree.
+  def test_shared_and_cyclic_constants
+    assert_constants_admitted(:shared)
+    assert_equal [0, 0, 0, 0], constant_model(:shared).rows(:reference_word).map { _1.value - ImageSamples.ref(0) }
+    assert_constants_admitted(:cycle)
+    assert_constants_admitted(:no_constant)
+  end
+
+  def test_constant_section_size
+    assert_constant_refused(:constant_section_size, nil, :partial_word)
+    assert_constant_refused(:constant_section_size, nil, :past_bound)
+  end
+
+  # A section of max_constant_bytes is admitted beside the refusal of one
+  # word more.
+  def test_constant_section_at_bound
+    m = form_db(**ImageSamples.constants_at_bound).check!
+    assert_equal [[:f], 8192], [m.rows(:constants_verified).map(&:image), m.rows(:constant_start).count]
+  end
+
+  def test_constant_incomplete
+    assert_constant_refused(:constant_incomplete, 0, :incomplete)
+  end
+
+  def test_constant_shape_unknown
+    assert_constant_refused(:constant_shape_unknown, 0, :shape_past_table)
+    assert_constant_refused(:constant_shape_unknown, 0, :header_clear_bit_set)
+  end
+
+  def test_constant_shape_mutable
+    %i[cell array loan_descriptor writer_record].each do |name|
+      assert_constant_refused(:constant_shape_mutable, 0, name)
+    end
+  end
+
+  # Structural words: a unit vector of count 2^31, the size of the admitted
+  # one of count 2^31 - 1.
+  def test_constant_count_out_of_range
+    assert_constant_refused(:constant_count_out_of_range, 0, :count_past_int)
+  end
+
+  def test_constant_size_mismatch
+    %i[record_size byte_string_size bit_string_size no_count_word part_of_element].each do |name|
+      assert_constant_refused(:constant_size_mismatch, 0, name)
+    end
+  end
+
+  # A verifier rule: admission admits the section, the verifier refuses it.
+  def test_constant_reference_not_start
+    { reference_inside: 12, reference_to_process: 0, reference_past_section: 0, reference_in_element: 8 }
+      .each do |name, offset|
+        rule = :constant_reference_not_start
+        assert_equal [[rule, offset], [rule], [[rule, offset]], true, false], constant_verdict(name), name
+      end
+  end
+
+  # Rank order: the incomplete constant at 4 is reported before the unknown
+  # shape at 0.
+  def test_order_of_constant_rules
+    assert_equal [[:constant_incomplete, 4], %i[constant_incomplete constant_shape_unknown],
+                  [[:constant_incomplete, 4], [:constant_shape_unknown, 0]], false, false],
+                 constant_verdict(:two_rules)
+  end
+
+  # A refusal of the shape rules, a closure shape naming no function among
+  # them, leaves no constant refusal to report.
+  def test_constant_rules_after_shape_rules
+    m = constant_model(:closure_function_missing)
+    assert_equal [[:closure_function_missing], [], []],
+                 [m.rows(:first_shape_refusal).map(&:rule), m.rows(:first_constant_refusal).map(&:rule),
+                  m.rows(:constants_admitted).to_a]
+  end
+
+  def test_constant_case_rules
+    image = ->(text) { PROGRAM.database(text:, name: "c").check.findings.map { summary(_1) } }
+    sample = ImageSamples.form_image(:c, **ImageSamples.constant_samples.fetch(:shared))
+    assert_equal [[:violation, :constant_word_outside_section, { i: :c, x: 14, b: 56, z: 4 }]],
+                 image.call(sample.sub(/\}\n\z/, "  constant_word(index: 14, value: 1).\n}\n"))
+    assert_equal [[:violation, :shape_bitmap_outside_section, { i: :c, x: 3, c: 3 }]],
+                 image.call(sample.sub(/\}\n\z/, "  shape_bitmap(index: 3, value: 1).\n}\n"))
+  end
+
+  def test_verifier_rule_before_admission_rule
+    assert_equal %i[verifier_rule_before_admission_rule],
+                 object_findings(image_edit: ["rank: 1, place: :section,  checked_by: :admission",
+                                              "rank: 1, place: :section,  checked_by: :verifier"])
+                   .map { _1[1] }
+  end
 end

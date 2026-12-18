@@ -1,0 +1,18 @@
+item(id: :constant_padding_unchecked, title: "Design 10 does not say whether admission checks a constant string's padding", severity: :medium) {
+  tag(name: :design).
+  tag(name: :security).
+  body(text: """
+    Design 6 "References and views" says only an independently owned bit string has zero padding
+    in its last byte, and that every consumer masks the bits around a view. A byte or bit string
+    constant is independently owned, but design 10 "Constants" lists what admission establishes
+    for a constant (complete, an admissible shape, a count matching the size and a non-negative
+    int) without its padding, so an image that no compiler produced can hold a bit string constant
+    with nonzero bits past its count, or a byte string or packed vector with nonzero bytes past
+    its count in its last word. spec/image checks neither (README finding 9 of the constant
+    section). Either admission refuses such a constant (one more constant rule, with its
+    forbidden sample), or design 6 states that no step relies on the padding of any object, as
+    for null in a reference field, and the sentence about independently owned bit strings names
+    who relies on it. Decide in design 6 or 10 before M5.1e admits constants on the runtime.
+    Found while writing the constant section (M5.1b).
+    """).
+}

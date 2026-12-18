@@ -26,4 +26,5 @@ item(id: :image_spec_constant_section, title: "spec/image states only the kind o
     which for an element that occupies no slot is the only bound. Forbidden sample: a unit vector
     constant of count 2^31, the same size as the admitted one of count 2^31 - 1.
     """).
+  closed(as: :done, note: "spec/image part 5 states the constant section: the walk from offset 0 that is its start map, six admission rules and the verifier's constant_reference_not_start, each with forbidden samples, a constant of every admissible shape, objects shared by several references, a cycle and a section at max_constant_bytes admitted; the unit vector of count 2^31 refused beside the admitted 2^31 - 1. Open in the design: the padding of a constant string (constant_padding_unchecked).").
 }

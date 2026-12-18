@@ -69,33 +69,38 @@ module ImageSamples
   # holds them unless table_bytes says otherwise. The directory holds a
   # record of every section that is not optional: the empty ones in the
   # order of their kinds, then the function table, then the code section,
-  # then the shape section when shapes gives one (shape_rows).
-  def form_image(id, code_bytes:, words: [], table_bytes: word_bytes * words.size, shapes: nil)
-    table, code, shape_kind = kind("Functions"), kind("Code"), kind("Shapes")
-    placed = shapes ? [table, code, shape_kind] : [table, code]
+  # then the shape section when shapes gives one (shape_rows), then the
+  # constant section when constants gives one (constant_rows).
+  def form_image(id, code_bytes:, words: [], table_bytes: word_bytes * words.size, shapes: nil,
+                 constants: nil)
+    table, code = kind("Functions"), kind("Code")
+    after = []
+    after << [kind("Shapes"), *shape_rows(**shapes)] if shapes
+    after << [kind("Constants"), *constant_rows(**constants)] if constants
+    placed = [table, code] + after.map(&:first)
     empty = facts.rows(:section_kind, optional: 0).map(&:id).sort - placed
     header = layout_bytes(:header)
     dir_end = header + (empty.size + placed.size) * layout_bytes(:directory_record)
     code_at = dir_end + align(table_bytes)
-    shapes_at = code_at + align(code_bytes)
-    shape_bytes, shape_text = shapes ? shape_rows(**shapes) : [0, ""]
+    at = code_at + align(code_bytes)
     records = empty.each_with_index.map do |k, x|
       "  record(index: #{x}, kind: #{k}, flags: 0, offset: #{dir_end}, bytes: 0).\n"
     end
-    if shapes
-      records << "  record(index: #{empty.size + 2}, kind: #{shape_kind}, flags: 0, " \
-                 "offset: #{shapes_at}, bytes: #{shape_bytes}).\n"
+    texts = after.each_with_index.map do |(k, bytes, text), x|
+      records << "  record(index: #{empty.size + 2 + x}, kind: #{k}, flags: 0, offset: #{at}, bytes: #{bytes}).\n"
+      at += align(bytes)
+      text
     end
     rows = words.each_with_index.map do |(entry, last_slot), f|
       "  function_word(fn: #{f}, value: #{function_word(entry, last_slot)}).\n"
     end
     "image(id: :#{id}) {\n" \
-      "  image_header(header_bytes: #{header}, total_bytes: #{shapes_at + align(shape_bytes)}, " \
+      "  image_header(header_bytes: #{header}, total_bytes: #{at}, " \
       "directory_offset: #{header}, section_count: #{empty.size + placed.size}).\n" \
       "#{records.join}" \
       "  record(index: #{empty.size}, kind: #{table}, flags: 0, offset: #{dir_end}, bytes: #{table_bytes}).\n" \
       "  record(index: #{empty.size + 1}, kind: #{code}, flags: 0, offset: #{code_at}, bytes: #{code_bytes}).\n" \
-      "#{rows.join}#{shape_text}}\n"
+      "#{rows.join}#{texts.join}}\n"
   end
 
   # The database of one image of the form rules, whose id is :f.
@@ -127,15 +132,19 @@ module ImageSamples
 
   # The section's size and facts: the count in its head (count: nil for a
   # section without one), the entries the case states, and bitmap_words
-  # words after them, unless bytes says otherwise.
-  def shape_rows(entries: [], count: entries.size, bitmap_words: 0, bytes: nil)
+  # words after them, the first of them the values in bitmap, unless bytes
+  # says otherwise.
+  def shape_rows(entries: [], count: entries.size, bitmap_words: 0, bitmap: [], bytes: nil)
     head = layout_bytes(:shape_head)
     entry_size = facts.fetch(:entry_bytes).bytes
-    bytes ||= head + entry_size * entries.size + bound(:word_bytes) * bitmap_words
+    bytes ||= head + entry_size * entries.size + bound(:word_bytes) * [bitmap_words, bitmap.size].max
     rows = entries.each_with_index.map do |(form, names), x|
       "  shape_entry(index: #{x}, form: #{form}, names: #{names}).\n"
     end
-    [bytes, "#{"  shape_count(count: #{count}).\n" if count}#{rows.join}"]
+    bits = bitmap.each_with_index.reject { |v, _| v.zero? }.map do |v, x|
+      "  shape_bitmap(index: #{x}, value: #{v}).\n"
+    end
+    [bytes, "#{"  shape_count(count: #{count}).\n" if count}#{rows.join}#{bits.join}"]
   end
 
   # The images of the shape rules, by name: an image of one function and
@@ -179,6 +188,116 @@ module ImageSamples
       # Two rules, the later one at the lesser shape: the first by rank is
       # reported.
       two_rules: shapes(entries: [entry(:record, slots: bound(:object_payload_words) + 1), entry(6)])
+    }
+  end
+
+  # ---- part 5: the constant section ---------------------------------------
+
+  # A header and an image reference, packed by object.dl's bounds.
+  def header(shape, size) = (shape << bound(:header_shape_shift)) | size
+  def ref(offset) = (1 << bound(:image_reference_bit)) | offset
+
+  # One constant as [header, size, payload words]: size is the payload's
+  # unless given, for a large object whose words past the payload given are
+  # zero.
+  def object(shape, payload = [], size: payload.size) = [header(shape, size), size, payload]
+  def builtin(name) = facts.fetch(:builtin_shape, name:).id
+
+  # The section's size and facts: the objects one after the other, unless
+  # bytes says otherwise. Only the words that are not zero are stated.
+  def constant_rows(objects: [], bytes: nil)
+    at = 0
+    rows = []
+    objects.each do |head, size, payload|
+      [head, *payload].each_with_index do |v, x|
+        rows << "  constant_word(index: #{at + x}, value: #{v}).\n" unless v.zero?
+      end
+      at += 1 + size
+    end
+    [bytes || bound(:word_bytes) * at, rows.join]
+  end
+
+  # The shape table of every constant sample, by shape ID: a record of two
+  # words whose first is a reference (4), a closure of function 0 with one
+  # captured reference (5), an array of bytes (6) and its vector (7), an
+  # array of a run of two slots whose first is a reference (8) and its vector
+  # (9), an array of elements of no slot (10) and its vector (11), a cell
+  # (12), a record of no word with tag 2, as the singleton of a nullary
+  # constructor (13), and an array of two-byte elements (14) and its vector
+  # (15).
+  def constant_shapes
+    { bitmap: [0b01, 0b1, 0b01], entries: [
+      entry(:record, slots: 2, bitmap_index: 0, link: 1), entry(:closure, slots: 1, bitmap_index: 1),
+      entry(:array, width: 1), entry(:vector, link: 6),
+      entry(:array, slots: 2, bitmap_index: 2), entry(:vector, link: 8),
+      entry(:array), entry(:vector, link: 10),
+      entry(:cell, slots: 1, bitmap_index: 1), entry(:record, link: 2),
+      entry(:array, width: 2), entry(:vector, link: 14)
+    ] }
+  end
+
+  def with_constants(*objects, bytes: nil, shapes: constant_shapes)
+    { code_bytes: 2, words: [[0, 0]], shapes:, constants: { objects:, bytes: } }
+  end
+
+  # The constant section at its bound: byte strings of the largest size,
+  # then one a word shorter, filling max_constant_bytes exactly.
+  def constants_at_bound
+    words = bound(:max_constant_bytes) / bound(:word_bytes)
+    largest = bound(:element_payload_words)
+    full, rest = words.divmod(1 + largest)
+    bytes = ->(size) { object(builtin(:byte_string), [bound(:word_bytes) * (size - 1)], size:) }
+    with_constants(*Array.new(full) { bytes.(largest) }, bytes.(rest - 1))
+  end
+
+  def constant_samples
+    bytes, bits = builtin(:byte_string), builtin(:bit_string)
+    @constant_samples ||= {
+      # One constant of every shape a constant may have; the byte string at
+      # 0 and the record at 32 each have two references.
+      every_constant: with_constants(
+        object(bytes, [3, 0x636261]),                 # 0: "abc"
+        object(bits, [33, 0xffffffff, 1]),            # 12: 33 bits
+        object(13),                                   # 28: a nullary constructor
+        object(4, [ref(0), ref(4)]),                  # 32: the second word is no reference
+        object(5, [ref(32)]),                         # 44: a closure
+        object(7, [5, 0x04030201, 5]),                # 52: five bytes
+        object(9, [ref(0), 7, ref(32), 0]),           # 68: two elements
+        object(11, [bound(:max_count)]),              # 88: a unit vector of the largest count
+        object(15, [3, 0x00020001, 3]),               # 96: three u16
+        object(bytes, [0])                            # 112: no byte
+      ),
+      # Several references name one object, and a constant names itself or
+      # one that names it back.
+      shared: with_constants(object(bytes, [1, 0x41]), object(4, [ref(0), 0]), object(4, [ref(0), 0]),
+                        object(9, [ref(0), 0, ref(0), 0])),
+      cycle: with_constants(object(4, [ref(0), 0]), object(4, [ref(24), 0]), object(4, [ref(12), 0])),
+      no_constant: with_constants,
+      partial_word: with_constants(bytes: 6),
+      past_bound: with_constants(bytes: bound(:max_constant_bytes) + bound(:word_bytes)),
+      incomplete: with_constants(object(bytes, [8], size: 3), bytes: 12),
+      shape_past_table: with_constants(object(16)),
+      header_clear_bit_set: with_constants([1 << bound(:header_clear_bit), 0, []]),
+      cell: with_constants(object(12, [0])),
+      array: with_constants(object(6, [1, 0x41])),
+      loan_descriptor: with_constants(object(builtin(:loan_descriptor))),
+      writer_record: with_constants(object(builtin(:writer_record))),
+      # The count past max_count, in the size of the admitted unit vector.
+      count_past_int: with_constants(object(11, [bound(:max_count) + 1])),
+      record_size: with_constants(object(4, [0])),
+      byte_string_size: with_constants(object(bytes, [9, 0])),
+      bit_string_size: with_constants(object(bits, [33, 0])),
+      no_count_word: with_constants(object(7)),
+      part_of_element: with_constants(object(9, [0, 0, 0])),
+      reference_inside: with_constants(object(bytes, [3, 0x636261]), object(4, [ref(4), 0])),
+      reference_to_process: with_constants(object(4, [8, 0])),
+      reference_past_section: with_constants(object(4, [ref(12), 0])),
+      reference_in_element: with_constants(object(bytes, [0]), object(9, [ref(0), 0, ref(4), 0])),
+      # Two rules, the later one at the lesser offset: the first by rank is
+      # reported.
+      two_rules: with_constants(object(16), object(bytes, [16], size: 5), bytes: 12),
+      # A closure shape that names no function is the shape rules' refusal.
+      closure_function_missing: with_constants(object(4, [0, 0]), shapes: { entries: [entry(:closure, link: 1)] })
     }
   end
 end

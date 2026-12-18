@@ -4,7 +4,8 @@
 # image as a list of directory records and checks the rules of the text;
 # part 3 is the form of the code section and the function table (the
 # function word, their bounds, and the three rules on their form); part 4
-# is the shape section and the rules on it. Gate
+# is the shape section and the rules on it; part 5 is the constant section
+# and the rules on it. Gate
 # note: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
 # design 9, "Execution contract", for the place a refusal names.
 # The program is spec/isa/code_unit.dl, spec/layout/object.dl, then this file.
@@ -233,9 +234,10 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 # Design 9 "Execution contract": the place a refusal names is fixed by its rule.
 # :section is the section the rule itself names; :function is a function,
 # or none where there is none (code and no function); :shape is a shape ID
-# of the table (part 4).
+# of the table (part 4); :constant is the byte offset of a constant in the
+# constant section (part 5).
 relation place(name: symbol).
-place(name: :section). place(name: :function). place(name: :shape).
+place(name: :section). place(name: :function). place(name: :shape). place(name: :constant).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -557,3 +559,228 @@ first_shape_refusal_shape(image: i, shape: s) if
 # them, and its functions go on to admission (spec/isa).
 relation shapes_admitted(image: image).
 shapes_admitted(image: i) if well_formed(image: i), not shape_breach(image: i).
+
+# ---------------------------------------------------------------------------
+# Part 5: the constant section (design 10 "Constants"; 6 "References and
+# views", "Object layout", "Structural words", "What admission binds"). The
+# section is a run of objects from its start to its end, each a header and
+# the payload words its size states, as object.dl lays them out; a reference
+# to a constant is an image reference, whose offset is the byte offset of
+# the constant's header in the section. Admission walks the run from offset
+# 0, each object's size giving the start of the next, and the starts of that
+# walk are the section's start map once every rule has passed.
+# ---------------------------------------------------------------------------
+
+# Who runs a rule: admission at every load, on a device too, or only the
+# verifier, for a rule of the compiler's output that no step relies on
+# (design 6 "What admission binds").
+relation checker(name: symbol).
+checker(name: :admission). checker(name: :verifier).
+
+# 10 "Constants": the constant rules, tried in the order of `rank` once the
+# shapes are admitted, since they read the shapes, and before any function.
+relation constant_rule(name: symbol, rank: 1..7, place: place, checked_by: checker)
+  lone per name, lone per rank.
+constant_rule(name: :constant_section_size,        rank: 1, place: :section,  checked_by: :admission).
+constant_rule(name: :constant_incomplete,          rank: 2, place: :constant, checked_by: :admission).
+constant_rule(name: :constant_shape_unknown,       rank: 3, place: :constant, checked_by: :admission).
+constant_rule(name: :constant_shape_mutable,       rank: 4, place: :constant, checked_by: :admission).
+constant_rule(name: :constant_count_out_of_range,  rank: 5, place: :constant, checked_by: :admission).
+constant_rule(name: :constant_size_mismatch,       rank: 6, place: :constant, checked_by: :admission).
+constant_rule(name: :constant_reference_not_start, rank: 7, place: :constant, checked_by: :verifier).
+
+# The verifier tries every rule and admission the rules it runs, both in
+# rank order; with every verifier rule after every admission rule, the two
+# report the same first refusal whenever admission refuses.
+forbid verifier_rule_before_admission_rule if
+  constant_rule(checked_by: :verifier, rank: a),
+  b = max(r) { constant_rule(checked_by: :admission, rank: r) }, a < b.
+
+# What a case states: the words of the section that are not zero, by index,
+# and the bitmap words of the shape section that are not zero, by index
+# after the entries. A word a case does not state is zero.
+relation constant_word(image: image, index: 0..4294967295, value: 0..4294967295)
+  lone per (image, index).
+relation shape_bitmap(image: image, index: 0..4294967295, value: 0..4294967295)
+  lone per (image, index).
+
+relation constant_section(image: image, bytes: integer).
+constant_section(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Constants").
+
+# Part of a word, or an offset that an image reference cannot hold.
+relation constant_section_breach(image: image).
+constant_section_breach(image: i) if
+  constant_section(image: i, bytes: b), bound(id: :word_bytes, n: z), b mod z != 0.
+constant_section_breach(image: i) if
+  constant_section(image: i, bytes: b), bound(id: :max_constant_bytes, n: m), b > m.
+
+# A word of the section by its byte offset, as stated.
+relation stated_at(image: image, offset: integer, value: integer) lone per (image, offset).
+stated_at(image: i, offset: x * z, value: v) if
+  constant_word(image: i, index: x, value: v), bound(id: :word_bytes, n: z).
+
+# The walk: a header at offset 0 of a section of whole words, and after
+# each object, while the section goes on, the header of the next. The
+# shape is every bit above the size, the clear bit included, so a header
+# whose clear bit is set names a shape past every shape ID.
+relation constant_start(image: image, offset: integer).
+relation constant_header(image: image, offset: integer, value: integer) lone per (image, offset).
+relation constant_object(image: image, offset: integer, size: integer, shape: integer)
+  lone per (image, offset).
+constant_start(image: i, offset: 0) if
+  constant_section(image: i, bytes: b), b > 0, not constant_section_breach(image: i).
+constant_start(image: i, offset: n) if
+  constant_object(image: i, offset: o, size: s), bound(id: :word_bytes, n: z),
+  constant_section(image: i, bytes: b), n = o + z * (1 + s), n < b.
+constant_header(image: i, offset: o, value: h) if
+  constant_start(image: i, offset: o), stated_at(image: i, offset: o, value: h).
+constant_header(image: i, offset: o, value: 0) if
+  constant_start(image: i, offset: o), not stated_at(image: i, offset: o).
+constant_object(image: i, offset: o, size: band(h, shl(1, s) - 1), shape: shr(h, t)) if
+  constant_header(image: i, offset: o, value: h), bound(id: :header_size_bits, n: s),
+  bound(id: :header_shape_shift, n: t).
+
+# The element of every element-described shape: its bits when packed (0
+# for a run of slots), the slots of one element and the index of their
+# bitmap. An array's are its entry's, a vector's those of the array it names,
+# a built-in string's object.dl's.
+relation element_of(image: image, shape: integer, bits: integer, slots: integer,
+                    bitmap_index: integer)
+  lone per (image, shape).
+element_of(image: i, shape: x, bits: 8 * w, slots: n, bitmap_index: p) if
+  shape_is(image: i, shape: x, kind: :array),
+  shape_field(image: i, shape: x, field: :width, value: w),
+  shape_field(image: i, shape: x, field: :slots, value: n),
+  shape_field(image: i, shape: x, field: :bitmap_index, value: p).
+element_of(image: i, shape: x, bits: e, slots: n, bitmap_index: p) if
+  shape_is(image: i, shape: x, kind: :vector), shape_field(image: i, shape: x, field: :link, value: a),
+  shape_is(image: i, shape: a, kind: :array), element_of(image: i, shape: a, bits: e, slots: n, bitmap_index: p).
+element_of(image: i, shape: x, bits: e, slots: 0, bitmap_index: 0) if
+  image(id: i), builtin_string(name: n, element_bits: e), builtin_shape(name: n, id: x).
+
+# Structural words: an element that occupies no slot, packed or of no
+# slot, gives its object a count word; a run of slots gives none, its count
+# being the size over the slots.
+relation count_offset(image: image, offset: integer, at: integer) lone per (image, offset).
+count_offset(image: i, offset: o, at: o + z * (1 + c)) if
+  constant_object(image: i, offset: o, size: s, shape: x), s > 0,
+  element_of(image: i, shape: x, slots: 0), bound(id: :word_bytes, n: z),
+  bound(id: :count_word, n: c).
+relation constant_count(image: image, offset: integer, count: integer) lone per (image, offset).
+constant_count(image: i, offset: o, count: v) if
+  count_offset(image: i, offset: o, at: q), stated_at(image: i, offset: q, value: v).
+constant_count(image: i, offset: o, count: 0) if
+  count_offset(image: i, offset: o, at: q), not stated_at(image: i, offset: q).
+
+# Where references lie: a run of `slots` words, the bitmap words from
+# `bitmap_index` on marking the references among them. A bitmap shape is
+# one such run; an element of a run of slots repeats it over the payload.
+relation slot_layout(image: image, shape: integer, slots: integer, bitmap_index: integer)
+  lone per (image, shape).
+slot_layout(image: i, shape: x, slots: n, bitmap_index: p) if
+  shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
+  shape_field(image: i, shape: x, field: :slots, value: n), n > 0,
+  shape_field(image: i, shape: x, field: :bitmap_index, value: p).
+slot_layout(image: i, shape: x, slots: n, bitmap_index: p) if
+  element_of(image: i, shape: x, slots: n, bitmap_index: p), n > 0.
+
+# Every word of a constant's payload that its shape marks as a reference
+# and that is not null, with the constant that holds it.
+relation reference_word(image: image, holder: integer, offset: integer, value: integer).
+reference_word(image: i, holder: o, offset: q, value: v) if
+  constant_object(image: i, offset: o, size: s, shape: x),
+  slot_layout(image: i, shape: x, slots: n, bitmap_index: p),
+  bound(id: :word_bytes, n: z), bound(id: :bitmap_word_bits, n: d),
+  stated_at(image: i, offset: q, value: v), v != 0, q > o, q <= o + z * s,
+  j = ((q - o) / z - 1) mod n, w = p + j / d,
+  shape_bitmap(image: i, index: w, value: m), band(shr(m, j mod d), 1) = 1.
+
+# A case states no word outside its section and no bitmap word past the
+# shape section's bitmap words.
+forbid constant_word_outside_section if
+  constant_word(image: i, index: x), constant_section(image: i, bytes: b),
+  bound(id: :word_bytes, n: z), x * z >= b.
+forbid shape_bitmap_outside_section if
+  shape_bitmap(image: i, index: x), bitmap_words(image: i, count: c), x >= c.
+
+relation constant_breach(image: image, rule: constant_rule).
+relation constant_breach_at(image: image, rule: constant_rule, offset: integer).
+constant_breach(image: i, rule: r) if
+  constant_breach_at(image: i, rule: r), constant_rule(name: r, place: :constant).
+constant_breach(image: i, rule: :constant_section_size) if constant_section_breach(image: i).
+
+# An object whose payload runs past the end of the section.
+constant_breach_at(image: i, rule: :constant_incomplete, offset: o) if
+  constant_object(image: i, offset: o, size: s), constant_section(image: i, bytes: b),
+  bound(id: :word_bytes, n: z), o + z * (1 + s) > b.
+# A shape that is neither a built-in shape nor one of the table.
+constant_breach_at(image: i, rule: :constant_shape_unknown, offset: o) if
+  constant_object(image: i, offset: o, shape: x),
+  not builtin_shape(id: x), not shape_is(image: i, shape: x).
+# A shape that a store or a scope writes: a writable kind of the table, or
+# a record of a scope, the built-in shapes that object.dl's builtin_string
+# does not list.
+constant_breach_at(image: i, rule: :constant_shape_mutable, offset: o) if
+  constant_object(image: i, offset: o, shape: x),
+  shape_is(image: i, shape: x, kind: k), shape_kind(name: k, writable: 1).
+constant_breach_at(image: i, rule: :constant_shape_mutable, offset: o) if
+  constant_object(image: i, offset: o, shape: x),
+  builtin_shape(name: n, id: x), not builtin_string(name: n).
+# Structural words: a count that is not a non-negative int.
+constant_breach_at(image: i, rule: :constant_count_out_of_range, offset: o) if
+  constant_count(image: i, offset: o, count: c), bound(id: :max_count, n: m), c > m.
+# A size other than the shape's: a bitmap shape's payload, a count word
+# and the whole words that the count's elements fill, or whole elements of
+# a run of slots. count * bits can exceed 32 bits, so a reader computes it
+# with checked arithmetic.
+constant_breach_at(image: i, rule: :constant_size_mismatch, offset: o) if
+  constant_object(image: i, offset: o, size: s, shape: x),
+  shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
+  shape_field(image: i, shape: x, field: :slots, value: n), s != n.
+constant_breach_at(image: i, rule: :constant_size_mismatch, offset: o) if
+  constant_object(image: i, offset: o, size: 0, shape: x), element_of(image: i, shape: x, slots: 0).
+constant_breach_at(image: i, rule: :constant_size_mismatch, offset: o) if
+  constant_object(image: i, offset: o, size: s, shape: x),
+  element_of(image: i, shape: x, bits: e, slots: 0), constant_count(image: i, offset: o, count: c),
+  bound(id: :word_bytes, n: z), d = 8 * z, s != 1 + (c * e + d - 1) / d.
+constant_breach_at(image: i, rule: :constant_size_mismatch, offset: o) if
+  constant_object(image: i, offset: o, size: s, shape: x),
+  element_of(image: i, shape: x, slots: n), n > 0, s mod n != 0.
+# A reference that is neither null nor an image reference to the start of
+# a constant: a process block word, or an image offset inside an object, at
+# no word, or past the section.
+constant_breach_at(image: i, rule: :constant_reference_not_start, offset: o) if
+  reference_word(image: i, holder: o, value: v), bound(id: :image_reference_bit, n: r),
+  band(v, shl(1, r)) = 0.
+constant_breach_at(image: i, rule: :constant_reference_not_start, offset: o) if
+  reference_word(image: i, holder: o, value: v), bound(id: :image_reference_bit, n: r),
+  band(v, shl(1, r)) != 0, t = v - shl(1, r), not constant_start(image: i, offset: t).
+
+relation constant_refusal(image: image, rank: integer, rule: constant_rule).
+constant_refusal(image: i, rank: r, rule: n) if
+  constant_breach(image: i, rule: n), constant_rule(name: n, rank: r).
+relation constant_breach_by(image: image, checked_by: checker).
+constant_breach_by(image: i, checked_by: c) if
+  constant_breach(image: i, rule: n), constant_rule(name: n, checked_by: c).
+
+# The verifier's verdict once the shapes are admitted: the first constant
+# rule broken, by rank, and for a rule whose place is a constant the least
+# offset that breaks it. Admission reports the same refusal for an image
+# that breaks an admission rule (verifier_rule_before_admission_rule).
+relation first_constant_refusal(image: image, rule: constant_rule) lone per image.
+first_constant_refusal(image: i, rule: n) if
+  shapes_admitted(image: i), r = min(x) { constant_refusal(image: i, rank: x) },
+  constant_rule(name: n, rank: r).
+relation first_constant_refusal_at(image: image, offset: integer) lone per image.
+first_constant_refusal_at(image: i, offset: s) if
+  first_constant_refusal(image: i, rule: n), constant_rule(name: n, place: :constant),
+  s = min(g) { constant_breach_at(image: i, rule: n, offset: g) }.
+
+# Admission admits the constants when no rule it runs refuses them, and
+# then derives the start map from the walk; the verifier when no rule does.
+relation constants_admitted(image: image).
+constants_admitted(image: i) if
+  shapes_admitted(image: i), not constant_breach_by(image: i, checked_by: :admission).
+relation constants_verified(image: image).
+constants_verified(image: i) if shapes_admitted(image: i), not constant_breach(image: i).

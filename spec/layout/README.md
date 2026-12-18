@@ -8,7 +8,7 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 
 | File | Content |
 |---|---|
-| `object.dl` | The facts of an object that this specification and `spec/image` share, loaded before `layout.dl` by both: the words of an object, the header, the limit of each kind of shape (in words, bytes and bits), the range of a count, the kinds of shape and the four built-in shapes. |
+| `object.dl` | The facts of an object that this specification and `spec/image` share, loaded before `layout.dl` by both: the words of an object, the header, the limit of each kind of shape (in words, bytes and bits), the range of a count, the kinds of shape and the four built-in shapes; for the constant section, the image reference bit, the place of the count word and the elements of the byte and bit string shapes. |
 | `layout.dl` | The specification. |
 | `cases/*.dl` | 37 well-formed cases (the vectors) and 13 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
 | `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. The test also edits `object.dl` or `layout.dl` in place (`EDITED`), where an addition cannot show a check: a kind of shape given another description in `object.dl`, and a capacity rule that forgets the count word. |

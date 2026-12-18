@@ -105,3 +105,28 @@ bound(id: :builtin_shapes, n: c) if c = count { builtin_shape() }.
 
 forbid builtins_not_from_zero if
   builtin_shape(id: k), k > 0, j = k - 1, not builtin_shape(id: j).
+
+# ------------------------------------------------------------ values in the image
+# The facts the constant section of spec/image reads (design 6 "References
+# and views", "Object layout", "Structural words"; 10 "Constants").
+
+# References and views: a reference word with this bit set is an image
+# reference, whose other bits are a byte offset in the constant section;
+# the all-zero word is null. So the section is smaller than shl(1, bit)
+# bytes.
+bound(id: :image_reference_bit, n: 31).
+bound(id: :max_constant_bytes, n: shl(1, r) - z) if
+  bound(id: :image_reference_bit, n: r), bound(id: :word_bytes, n: z).
+
+# Structural words: the count word of an object that has one is its first
+# payload word.
+bound(id: :count_word, n: 0).
+
+# Object layout: the two built-in shapes of values of bytes and bits, the
+# only built-in shapes a constant may have. Each is immutable and packed a
+# byte wide, holds no reference, and counts its elements of element_bits
+# bits: bytes for the byte string, bits for the bit string. The records of
+# a scope have no row: they exist only in the region their scope opens.
+relation builtin_string(name: builtin_shape, element_bits: 1..8) lone per name.
+builtin_string(name: :byte_string, element_bits: 8).
+builtin_string(name: :bit_string,  element_bits: 1).

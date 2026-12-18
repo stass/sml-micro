@@ -1130,7 +1130,8 @@ M0 in progress (repo + skeletons). Today:
 * `tools/strata/`, `tools/strata-track/`: imported, `ORIGIN.md` each;
   `tools/track` = tracker command.
 * `spec/layout/object.dl`: object header, limits, shape kinds, built-in
-  shapes (shared by `layout` + `image` programs, loaded before each; the
+  shapes + string elements, image reference bit, count word place
+  (shared by `layout` + `image` programs, loaded before each; the
   generator reaches them through `spec/image`).
 * `spec/isa/code_unit.dl`: code-unit size + PC width (the facts both
   specs share; a cross-spec fact goes here), loaded first by both `isa`
