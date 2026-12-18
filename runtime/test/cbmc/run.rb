@@ -62,7 +62,7 @@ module CbmcChecks
   ].freeze
 
   # A check under way: its process, log, and when it started.
-  Run = Struct.new(:check, :pid, :log, :started, :status, :took)
+  Run = Struct.new(:check, :pid, :log, :started, :status, :signal, :took)
 
   module_function
 
@@ -102,6 +102,7 @@ module CbmcChecks
         _, status = Process.wait2(run.pid, Process::WNOHANG)
         if status
           run.status = status.exitstatus
+          run.signal = status.termsig
         elsif now - run.started > run.check.deadline
           kill(run)
         else
@@ -125,6 +126,7 @@ module CbmcChecks
   # the property the seed breaks.
   def verdict(run)
     check = run.check
+    return "ended by signal #{run.signal}" if run.signal
     return "killed at its #{check.deadline} s deadline" if run.status.nil?
 
     text = File.read(run.log)
@@ -147,6 +149,9 @@ module CbmcChecks
     FileUtils.mkdir_p(dir)
     check_version
     runs = []
+    # A wrapper's deadline sends TERM (or HUP); raise, so ensure kills the
+    # runs, each in its own process group.
+    %w[TERM HUP].each { |name| trap(name) { raise Interrupt } }
     begin
       CHECKS.each { |check| runs << start(check, dir) }
       wait_all(runs)
