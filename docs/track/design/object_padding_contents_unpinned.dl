@@ -1,0 +1,22 @@
+item(id: :object_padding_contents_unpinned, title: "Nothing states or tests what a creation or the compiler writes in an object's padding", severity: :medium) {
+  tag(name: :design).
+  tag(name: :security).
+  body(text: """
+    Design 6 "References and views" says no step's result depends on the bytes of an object's
+    last payload word beyond its last element or the bits of a bit string's last byte beyond its
+    length, and that the compiler writes them as zero in a constant. Two gaps remain. (1) No
+    creation path states what it writes there: design 7 zeroes only the rest of the last byte
+    of a built bit string, and an allocation, a build or a decoded message (section 12) that
+    copies a last word whole can carry an earlier process's or the sender's bytes into it,
+    unobservable to programs but present in memory and in a dump. Wanted: the zero write in the
+    one allocation interface every creation goes through (design 6 "Objects come into
+    existence at the frontier"), with a test that creates over storage filled with ones and
+    finds the tail zero; this is a new commitment of design 6 for the owner's OK. (2) The
+    compiler's zero padding has no test naming it: an emitter that filled a constant's tail
+    from uninitialized storage would put build-host memory into a valid image, and the
+    build-twice determinism test misses leftover memory that repeats. Wanted: an emit test for
+    a 3-byte string, a 33-bit string and a 3-element u16 vector checking their padding is zero
+    (design 8 or design 6 Verification). Review of the design commit recording the padding
+    decision (deep reviewer, findings 2 and 3).
+    """).
+}

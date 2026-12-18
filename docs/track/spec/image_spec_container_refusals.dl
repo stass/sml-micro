@@ -1,5 +1,8 @@
 item(id: :image_spec_container_refusals, title: "spec/image states the container rules as findings over a model without bytes, so the reader's refusals and their order are not facts of the spec", severity: :medium) {
   tag(name: :spec).
+  tag(name: :simplify).
+  idea(name: :container_padding_consumer, claim: "The container reader's padding_not_zero rule (design 10 Container version 1, 'with zero padding'; runtime/src/container.c) guards bytes between sections that no step reads, as a constant's padding is unchecked because no step reads it; either its consumer is stated in design 10 or the rule is dropped with its sample. Naming a reader of the padding between sections, or finding none, settles it",
+       verdict: :untested, evidence: "").
   body(text: """
     runtime/src/container.c reads the header, the directory and the CRC of design 10 "Container
     version 1" and refuses an image for one rule, in the order container.h states. spec/image

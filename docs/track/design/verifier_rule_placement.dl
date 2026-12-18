@@ -1,5 +1,6 @@
 item(id: :verifier_rule_placement, title: "Where the verifier tries its own rules is not stated, so it and admission can refuse one image differently", severity: :low) {
   tag(name: :design).
+  closed(as: :done, note: "The verifier's own rules run last, only on an image that every admission rule has passed, on the admitted code: the constant section's references, then each function's balance in function-table order (design 10 Verification, design 6 What admission binds and The balance); interleaving is in design 6 Alternatives. Consultation records:reviews/2026-12-17-opus-max-m51e-rule-order-padding.md@27ae071 and records:reviews/2026-12-17-gpt-6.3-astra-m51e-rule-order-padding.md@27ae071.").
   body(text: """
     Design 10 "Verification" has the verifier check the form of the constant section before the
     functions, and design 6 "What admission binds" makes constant_reference_not_start a rule of

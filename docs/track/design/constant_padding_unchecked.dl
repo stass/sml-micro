@@ -1,6 +1,7 @@
 item(id: :constant_padding_unchecked, title: "Design 10 does not say whether admission checks a constant string's padding", severity: :medium) {
   tag(name: :design).
   tag(name: :security).
+  closed(as: :done, note: "No step reads a constant's padding and neither admission nor the verifier checks it; the compiler writes it as zero (design 6 References and views, design 10 Constants, design 6 Alternatives). The security tag does not apply: every byte of a constant comes from its own image. Consultation records:reviews/2026-12-17-opus-max-m51e-rule-order-padding.md@27ae071 and records:reviews/2026-12-17-gpt-6.3-astra-m51e-rule-order-padding.md@27ae071.").
   body(text: """
     Design 6 "References and views" says only an independently owned bit string has zero padding
     in its last byte, and that every consumer masks the bits around a view. A byte or bit string

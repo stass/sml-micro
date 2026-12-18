@@ -1,0 +1,14 @@
+item(id: :constant_references_unverified, title: "smlm-verify must not report an image with constants as passing before constant_reference_not_start runs", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    smlm-verify prints that an image is admitted once admission passes. Design 10 "Verification"
+    has the verifier's own checks run after admission, on the admitted code, and a catalog entry
+    stands for them on a device (design 6 "What admission binds"). If M5.1e lands constant
+    admission before the verifier's constant_reference_not_start check, an image with a
+    non-empty constant section would pass smlm-verify with a check never made, and a catalog
+    entry would stand for it. Landing condition for M5.1e: either the reference check lands in
+    the same change as constant admission, or smlm-verify refuses an image with constants as
+    unsupported until it does. Closes when smlm-verify runs the check. Consultation
+    records:reviews/2026-12-17-opus-max-m51e-rule-order-padding.md@27ae071 (Q1).
+    """).
+}
