@@ -1,10 +1,10 @@
 item(id: :layout_constructor_limit, title: "No named limit on the constructors of a boxed datatype", severity: :low) {
   tag(name: :spec).
   body(text: """
-    A record shape keeps its constructor's tag in a 16-bit field of its shape entry (spec/image),
+    A constructor shape keeps its constructor's tag in a 16-bit field of its shape entry (spec/image),
     so a boxed datatype has at most 65,536 constructors, and spec/layout's step 7 numbers them
     without a bound. The limit should be a named bound derived from that field, with a forbid in
     spec/layout and a case past it, and a compile-time refusal in the compiler. Review of M5.1a,
-    L6; waits on shape_tag_beyond_records, which may move where the tag lives.
+    L6.
     """).
 }

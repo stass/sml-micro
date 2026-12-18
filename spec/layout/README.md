@@ -79,7 +79,7 @@ Results:
 | `boxed(datatype, why)` | Why a datatype is boxed: `:recursive`, `:wide` or `:mixed`. |
 | `wide(ctor, width)` | A constructor whose payload has more than three slots. |
 | `mixed(datatype, pos)` | A position that is a scalar under one constructor and a reference under another. |
-| `shape(id, kind)` | A shape and its class: one of `object.dl`'s kinds of table shape (`:record`, `:cell`, `:closure`, `:array`, `:vector`), which says whether it has a reference bitmap or an element description and whether a store may name it, or `:builtin`. A shape is named by what it describes: a constructor of a boxed datatype other than its null constructor (image singletons included), an object type, a closure, or one of the four built-in shapes, which every program has. |
+| `shape(id, kind)` | A shape and its class: one of `object.dl`'s kinds of table shape (`:constructor`, `:cell`, `:closure`, `:array`, `:vector`), which says whether it has a reference bitmap or an element description and whether a store may name it, or `:builtin`. A shape is named by what it describes: a constructor of a boxed datatype other than its null constructor (image singletons included), an object type, a closure, or one of the four built-in shapes, which every program has. |
 | `box(shape, words, bytes)` | The object of a shape with a reference bitmap: payload words, and bytes with the header. The writer record has none (see above). |
 | `box_ref(shape, word)` | The payload words, from 0, that hold a reference. |
 | `bitmap(shape, index, bits)` | Bitmap word `index` of the shape as an integer: bit `i mod 32` of word `i div 32` is set when payload word i holds a reference. One row for each 32 payload words or part of them; none for a shape without payload. |

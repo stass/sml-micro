@@ -375,18 +375,18 @@ word(name: :shape_names, bytes: 4).
 word_field(name: :slots, word: :shape_names, shift: 0, width: 16,
            meaning: "The payload words of a bitmap shape, or the slots of one element of an array of a run of slots.").
 word_field(name: :link, word: :shape_names, shift: 16, width: 16,
-           meaning: "The tag of a record, the function ID of a closure, the shape ID of the array of a vector.").
+           meaning: "The tag of a constructor shape, the function ID of a closure, the shape ID of the array of a vector.").
 
 relation entry_bytes(bytes: integer).
 entry_bytes(bytes: a + b) if word(name: :shape_form, bytes: a), word(name: :shape_names, bytes: b).
 
 # The fields each kind uses; every other field but the kind is zero, so a
 # shape has one encoding. A packed array uses no slot and no bitmap (below).
-# Only a record has a tag: the tag of a shape of any other kind is 0
-# (README, finding 4).
+# Only a constructor shape states a tag, in its link; no other kind states
+# a tag (README, finding 4).
 relation kind_uses(kind: shape_kind, field: word_field).
-kind_uses(kind: :record,  field: :slots). kind_uses(kind: :record,  field: :bitmap_index).
-kind_uses(kind: :record,  field: :link).
+kind_uses(kind: :constructor, field: :slots). kind_uses(kind: :constructor, field: :bitmap_index).
+kind_uses(kind: :constructor, field: :link).
 kind_uses(kind: :cell,    field: :slots). kind_uses(kind: :cell,    field: :bitmap_index).
 kind_uses(kind: :closure, field: :slots). kind_uses(kind: :closure, field: :bitmap_index).
 kind_uses(kind: :closure, field: :link).

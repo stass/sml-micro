@@ -16,4 +16,5 @@ item(id: :constructor_shape_kind_name, title: "The shape specs name a boxed cons
     spec/image's README on tags beyond that kind closes as "only a constructor shape has a tag;
     the tag load accepts only that kind"; and the tag load's row in spec/isa has no shape operand.
     """).
+  closed(as: :done, note: "spec/layout/object.dl names the kind :constructor, spec/image's kind_uses rows and samples follow, image.dl says no other kind states a tag, and spec/image README finding 4 closes. The tag load's row without a shape operand is isa_spec_lags_g4's.").
 }

@@ -75,7 +75,7 @@ description(name: :bitmap). description(name: :element). description(name: :name
 
 relation shape_kind(name: symbol, id: 0..7, described: description, writable: 0..1)
   lone per name, lone per id.
-shape_kind(name: :record,  id: 0, described: :bitmap,  writable: 0).  # a constructor of a boxed datatype
+shape_kind(name: :constructor, id: 0, described: :bitmap, writable: 0).  # a constructor of a boxed datatype; states its tag
 shape_kind(name: :cell,    id: 1, described: :bitmap,  writable: 1).  # a ref
 shape_kind(name: :closure, id: 2, described: :bitmap,  writable: 0).  # names its function
 shape_kind(name: :array,   id: 3, described: :element, writable: 1).

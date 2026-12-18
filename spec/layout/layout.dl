@@ -602,7 +602,7 @@ singleton(ctor: c) if
 # header alone; the null constructor builds nothing.
 relation shape(id: symbol, kind: shape_class) lone per id.
 
-shape(id: c, kind: :record) if
+shape(id: c, kind: :constructor) if
   repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d),
   not null_constructor(ctor: c).
 shape(id: t, kind: k) if object_type(id: t, kind: k).
@@ -610,7 +610,7 @@ shape(id: c, kind: :closure) if closure(id: c).
 shape(id: b, kind: :builtin) if builtin_shape(name: b).
 
 # The payload of a shape whose kind object.dl describes by a reference
-# bitmap. A record's is its constructor's expanded slots, the tag being in
+# bitmap. A constructor shape's is its constructor's expanded slots, the tag being in
 # the shape (step 7), and a closure's its captures in order: each the
 # sequence of its owner. An object type's (a ref's) holds one value of its
 # element. The loan descriptor holds "the block index, its generation and its

@@ -504,7 +504,7 @@ class TestImage < Minitest::Test
   def test_every_kind_admitted
     assert_shapes_admitted(:every_kind)
     m = form_db(**shape_sample(:every_kind)).check!
-    assert_equal [[4, :record], [5, :cell], [6, :closure], [7, :array], [8, :array], [9, :array],
+    assert_equal [[4, :constructor], [5, :cell], [6, :closure], [7, :array], [8, :array], [9, :array],
                   [10, :array], [11, :vector]],
                  m.rows(:shape_is).map { [_1.shape, _1.kind] }.sort
     assert_equal [[:bitmap_index, 0], [:link, 1], [:slots, 3], [:width, 0]],
@@ -541,7 +541,7 @@ class TestImage < Minitest::Test
   end
 
   def test_field_unused
-    %i[width_on_record link_on_array slots_on_packed_array bitmap_without_slots].each do |name|
+    %i[width_on_constructor link_on_array slots_on_packed_array bitmap_without_slots].each do |name|
       assert_refused_at(:shape_field_unused, 4, name)
     end
   end
@@ -549,9 +549,9 @@ class TestImage < Minitest::Test
   # 256 payload words and a run of 65,535 slots are admitted; one more word is
   # refused, and the slots field holds no longer run (slots_cannot_hold_run).
   def test_limits
-    assert_shapes_admitted(:record_at_limit)
+    assert_shapes_admitted(:constructor_at_limit)
     assert_shapes_admitted(:run_at_limit)
-    assert_refused_at(:shape_too_large, 4, :record_too_large)
+    assert_refused_at(:shape_too_large, 4, :constructor_too_large)
   end
 
   def test_bitmap_outside

@@ -154,12 +154,12 @@ module ImageSamples
 
   def shape_samples
     @shape_samples ||= {
-      # A record of three words and a cell of one share bitmap word 0; a
+      # A constructor shape of three words and a cell of one share bitmap word 0; a
       # closure of function 0 with two captures reads word 1; arrays of a
       # run of two slots, of bytes, and of elements of no slot; the vector
       # of the byte array (shape ID 8).
       every_kind: shapes(bitmap_words: 2, entries: [
-        entry(:record, slots: 3, link: 1), entry(:cell, slots: 1),
+        entry(:constructor, slots: 3, link: 1), entry(:cell, slots: 1),
         entry(:closure, slots: 2, bitmap_index: 1, link: 0), entry(:array, slots: 2),
         entry(:array, width: 1), entry(:array, width: 2), entry(:array),
         entry(:vector, link: shape_id(4))
@@ -170,14 +170,14 @@ module ImageSamples
       entries_past_end: shapes(count: 2, entries: [entry(:array)]),
       kind_unknown: shapes(entries: [entry(5)]),
       width_unknown: shapes(entries: [entry(:array, width: 3)]),
-      width_on_record: shapes(entries: [entry(:record, width: 1)]),
+      width_on_constructor: shapes(entries: [entry(:constructor, width: 1)]),
       link_on_array: shapes(entries: [entry(:array, link: 1)]),
       slots_on_packed_array: shapes(bitmap_words: 1, entries: [entry(:array, width: 2, slots: 1)]),
-      bitmap_without_slots: shapes(bitmap_words: 2, entries: [entry(:record, bitmap_index: 1)]),
-      record_too_large: shapes(bitmap_words: 9, entries: [entry(:record, slots: bound(:object_payload_words) + 1)]),
-      record_at_limit: shapes(bitmap_words: 8, entries: [entry(:record, slots: bound(:object_payload_words))]),
+      bitmap_without_slots: shapes(bitmap_words: 2, entries: [entry(:constructor, bitmap_index: 1)]),
+      constructor_too_large: shapes(bitmap_words: 9, entries: [entry(:constructor, slots: bound(:object_payload_words) + 1)]),
+      constructor_at_limit: shapes(bitmap_words: 8, entries: [entry(:constructor, slots: bound(:object_payload_words))]),
       run_at_limit: shapes(bitmap_words: 2048, entries: [entry(:array, slots: bound(:element_payload_words))]),
-      bitmap_outside: shapes(bitmap_words: 1, entries: [entry(:record, slots: 33)]),
+      bitmap_outside: shapes(bitmap_words: 1, entries: [entry(:constructor, slots: 33)]),
       bitmap_index_outside: shapes(bitmap_words: 1, entries: [entry(:cell, slots: 1, bitmap_index: 1)]),
       closure_function_missing: shapes(entries: [entry(:closure, link: 1)]),
       vector_of_byte_string: shapes(entries: [entry(:vector, link: facts.fetch(:builtin_shape, name: :byte_string).id)]),
@@ -187,7 +187,7 @@ module ImageSamples
       vector_past_table: shapes(entries: [entry(:vector, link: shape_id(1))]),
       # Two rules, the later one at the lesser shape: the first by rank is
       # reported.
-      two_rules: shapes(entries: [entry(:record, slots: bound(:object_payload_words) + 1), entry(6)])
+      two_rules: shapes(entries: [entry(:constructor, slots: bound(:object_payload_words) + 1), entry(6)])
     }
   end
 
@@ -217,21 +217,21 @@ module ImageSamples
     [bytes || bound(:word_bytes) * at, rows.join]
   end
 
-  # The shape table of every constant sample, by shape ID: a record of two
+  # The shape table of every constant sample, by shape ID: a constructor shape of two
   # words whose first is a reference (4), a closure of function 0 with one
   # captured reference (5), an array of bytes (6) and its vector (7), an
   # array of a run of two slots whose first is a reference (8) and its vector
   # (9), an array of elements of no slot (10) and its vector (11), a cell
-  # (12), a record of no word with tag 2, as the singleton of a nullary
+  # (12), a constructor shape of no word with tag 2, as the singleton of a nullary
   # constructor (13), and an array of two-byte elements (14) and its vector
   # (15).
   def constant_shapes
     { bitmap: [0b01, 0b1, 0b01], entries: [
-      entry(:record, slots: 2, bitmap_index: 0, link: 1), entry(:closure, slots: 1, bitmap_index: 1),
+      entry(:constructor, slots: 2, bitmap_index: 0, link: 1), entry(:closure, slots: 1, bitmap_index: 1),
       entry(:array, width: 1), entry(:vector, link: 6),
       entry(:array, slots: 2, bitmap_index: 2), entry(:vector, link: 8),
       entry(:array), entry(:vector, link: 10),
-      entry(:cell, slots: 1, bitmap_index: 1), entry(:record, link: 2),
+      entry(:cell, slots: 1, bitmap_index: 1), entry(:constructor, link: 2),
       entry(:array, width: 2), entry(:vector, link: 14)
     ] }
   end
@@ -254,7 +254,7 @@ module ImageSamples
     bytes, bits = builtin(:byte_string), builtin(:bit_string)
     @constant_samples ||= {
       # One constant of every shape a constant may have; the byte string at
-      # 0 and the record at 32 are each named by two references.
+      # 0 and the constructor object at 32 are each named by two references.
       every_constant: with_constants(
         object(bytes, [3, 0x636261]),                 # 0: "abc"
         object(bits, [33, 0xffffffff, 1]),            # 12: 33 bits
