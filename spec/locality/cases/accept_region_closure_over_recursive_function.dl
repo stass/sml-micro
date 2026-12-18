@@ -19,7 +19,7 @@
 #     end
 #
 # `n` is a data leaf at position 1 of `loop`; the lifted `cell` and
-# `banner` are positions 2 and 3 (README A4).
+# `banner` are positions 2 and 3, in the order they were bound (README A4).
 
 # unit -> unit: no position of a borrowing type.
 fntype(id: :go_t) {}

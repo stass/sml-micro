@@ -1,0 +1,113 @@
+# D5 "What the rules are checked on": "A direct call of closure code takes
+# its environment from the known binding it calls, and every parameter
+# added by lifting and every capture that stands for that binding preserves
+# the identity of its code on every incoming edge."
+#
+#   fun f (input : bytes) =
+#     region r limit 64 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val pick : unit -> local bytes = (fn () => tmp) at r
+#         fun count n =
+#           if n = 0 then Bytes.length (pick ()) else count (n - 1)
+#         val show = (fn () => count 3) at r
+#       in
+#         count 3 + show ()
+#       end
+#     end
+#
+# `pick` is a known function, a region closure over `tmp`. The nested
+# `count` uses it, so lifting adds it as the parameter `pick_p` at position
+# 2, after `n` (design section 8, "Nested code is closed"), and `pick ()` in
+# `count` is a direct call of `pick_code` with `pick_p` as its environment.
+# `count` forwards `pick_p` to itself, and the placed closure `show`
+# captures `pick` and hands its slot `pick_e` to `count`: each stands for
+# `pick`, and every edge into them hands on a value that holds `pick_code`.
+# The result of `pick ()` borrows from the environment and is read by
+# `Bytes.length`, which marks its parameter; nothing is retained: accepted.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Bytes.length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :length) { native(type: :length_t). }
+
+# unit -> local bytes
+fntype(id: :pick_t) {
+  type_result(index: 1, mark: :local).
+}
+
+# unit -> int: no position of a borrowing type.
+fntype(id: :show_t) {}
+
+fn(id: :pick_code) {
+  value(id: :tmp_e) { env(index: 1). return(index: 1). }
+}
+
+# `n` is a data leaf at position 1.
+fn(id: :count) {
+  value(id: :pick_p) { param(index: 2, mark: :plain). function(type: :pick_t). known_code(code: :pick_code). }
+  call(id: :c_pick) {
+    direct(callee: :pick_code).
+    call_env(value: :pick_p).
+    call_result(index: 1, value: :picked).
+  }
+  value(id: :picked).
+  call(id: :c_len) { direct(callee: :length). call_arg(index: 1, value: :picked). }
+  call(id: :c_again) {
+    direct(callee: :count).
+    call_arg(index: 2, value: :pick_p).
+    tail().
+  }
+}
+
+fn(id: :show_code) {
+  value(id: :pick_e) { env(index: 1). function(type: :pick_t). known_code(code: :pick_code). }
+  call(id: :c_count_e) {
+    direct(callee: :count).
+    call_arg(index: 2, value: :pick_e).
+    tail().
+  }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) { tail(). }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  value(id: :pick) {
+    closure(code: :pick_code, type: :pick_t).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(index: 1, value: :tmp).
+  }
+  value(id: :show) {
+    closure(code: :show_code, type: :show_t).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(index: 1, value: :pick).
+  }
+  call(id: :c_count) {
+    direct(callee: :count).
+    call_arg(index: 2, value: :pick).
+    within(block: :r).
+  }
+  call(id: :c_show) {
+    direct(callee: :show_code).
+    call_env(value: :show).
+    within(block: :r).
+  }
+}

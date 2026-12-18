@@ -6,13 +6,13 @@
 #   val id : local bytes -> local bytes = fn x => x
 #   val pass : (local bytes -> local bytes) -> (local bytes -> local bytes) =
 #     fn f => f
-#   val through = pass
 #   val other : local bytes -> bytes = fn x => Bytes.copyHeap x
 #
 #   fun escape input =
 #     region r limit 128 in
 #       let
 #         val tmp = Bytes.copyIn (r, input)
+#         val through = pass
 #         val f = through id
 #         val h = other tmp
 #       in
@@ -20,8 +20,8 @@
 #       end
 #     end
 #
-# `through` is an alias of a `val`-bound `fn`, a function value (README
-# A3), so `through id` is a call through its type; its one result position
+# `through` is an alias bound inside a function, a function value (D5 rule
+# 4), so `through id` is a call through its type; its one result position
 # holds a function value, unmarked, of type `local bytes -> local bytes`.
 # `f tmp` borrows from `tmp`, and the block's result borrows from the block:
 # rejected by rule 5. Read as a direct call of `pass`, `f` would borrow from
@@ -91,7 +91,8 @@ fn(id: :escape) {
     within(block: :r).
   }
   value(id: :tmp).
-  value(id: :through) { closure(code: :pass_code, type: :pass_t). standalone(). within(block: :r). }
+  value(id: :pass) { closure(code: :pass_code, type: :pass_t). standalone(). within(block: :r). }
+  value(id: :through) { function(type: :pass_t). flow(from: :pass). within(block: :r). }
   value(id: :id) { closure(code: :id_code, type: :ll_t). standalone(). within(block: :r). }
   value(id: :other) { closure(code: :other_code, type: :other_t). standalone(). within(block: :r). }
   call(id: :c_through) {

@@ -178,8 +178,9 @@ class TestLocality < Minitest::Test
     "reject_region_closure_stores_one_capture_reads_another" => [
       v(:closure_retains_local_capture, c: :k, v: :tmp, g: :k_code, o: :r)
     ],
-    # README A3: `g` read as a function value.
-    "reject_call_through_alias_of_val_bound_fn" => [
+    "accept_call_through_alias_of_val_bound_fn" => [],
+    "accept_known_closure_through_lifted_parameter" => [],
+    "reject_call_through_local_alias_of_known_fn" => [
       v(:local_argument_retained, c: :c_g, i: 1, a: :tmp, o: :r)
     ],
     "reject_tail_call_in_region" => [
@@ -320,6 +321,87 @@ class TestLocality < Minitest::Test
              v(:block_result_borrows_block, b: :r, v: :chosen)]) do |db|
     old = db.fetch(:call_env, call: :c_choose)
     db.replace(old, old.with(value: :younger))
+  end
+
+  # The identity of a known closure (D5 "What the rules are checked on"):
+  # only the closure row and a lifted parameter or slot that stands for it
+  # hold it, and every edge into one of those must hand on a value that does.
+  # `other` is a closure of other code at the same type over the same capture,
+  # so only identity tells the two apart.
+  OTHER_PICK = <<~FACTS
+    fn(id: :other_code) { value(id: :other_e) { env(index: 1). return(index: 1). } }
+    value(id: :other, fn: :f).
+    closure(value: :other, code: :other_code, type: :pick_t).
+    region_alloc(value: :other, region: :r).
+    within(site: :other, block: :r).
+    capture(closure: :other, index: 1, value: :tmp).
+  FACTS
+
+  def self.count_arg(db, value)
+    old = db.fetch(:call_arg, call: :c_count)
+    db.replace(old, old.with(value: value))
+  end
+
+  integrity("lifted_parameter_given_another_closure", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, p: :pick_p, g: :pick_code, a: :other)]) do |db|
+    count_arg(db.with(text: OTHER_PICK), :other)
+  end
+
+  integrity("slot_given_another_closure", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, p: :pick_e, g: :pick_code, a: :other)]) do |db|
+    old = db.fetch(:capture, closure: :show)
+    db.with(text: OTHER_PICK).replace(old, old.with(value: :other))
+  end
+
+  # A join of the closure of `pick` with `other`.
+  integrity("lifted_parameter_from_a_join", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, p: :pick_p, g: :pick_code, a: :either)]) do |db|
+    count_arg(db.with(text: OTHER_PICK + <<~FACTS), :either)
+      value(id: :either, fn: :f) { function(type: :pick_t). flow(from: :pick). flow(from: :other). }
+      within(site: :either, block: :r).
+    FACTS
+  end
+
+  # The closure of `pick` handed back by a call of known code: the result
+  # holds no identity, even when it is the same closure.
+  integrity("lifted_parameter_from_a_call_result", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, p: :pick_p, g: :pick_code, a: :passed)]) do |db|
+    count_arg(db.with(text: <<~FACTS), :passed)
+      fn(id: :pass) {
+        value(id: :pass_x) { param(index: 1, mark: :plain). function(type: :pick_t). return(index: 1). }
+      }
+      call(id: :c_pass, fn: :f) {
+        direct(callee: :pass).
+        call_arg(index: 1, value: :pick).
+        call_result(index: 1, value: :passed).
+        within(block: :r).
+      }
+      value(id: :passed, fn: :f) { function(type: :pick_t). }
+    FACTS
+  end
+
+  # A `fn` built at a type, whose parameter claims to stand for `pick` and is
+  # handed to `count`: a call through the type may pass any closure.
+  integrity("lifted_parameter_from_built_code", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, p: :pick_p, g: :pick_code, a: :given)]) do |db|
+    db.with(text: <<~FACTS)
+      fntype(id: :use_t) {
+        type_param(index: 1, mark: :plain).
+        type_param_function(index: 1, of: :pick_t).
+      }
+      fn(id: :use_code) {
+        value(id: :given) { param(index: 1, mark: :plain). function(type: :pick_t). known_code(code: :pick_code). }
+        call(id: :c_given) { direct(callee: :count). call_arg(index: 2, value: :given). tail(). }
+      }
+      value(id: :use, fn: :f) { closure(code: :use_code, type: :use_t). standalone(). }
+      within(site: :use, block: :r).
+    FACTS
+  end
+
+  # The lifted parameter that no longer says what it stands for.
+  integrity("lifted_parameter_known_code_removed", "accept_known_closure_through_lifted_parameter",
+            [v(:call_env_operand, c: :c_pick, v: :pick_p, g: :pick_code)]) do |db|
+    db.without(db.fetch(:known_code, value: :pick_p))
   end
 
   integrity("capture_removed", "reject_r1_closure_returns_capture",

@@ -179,6 +179,11 @@ relation call_arg(call: call, index: integer, value: value) lone per (call, inde
 relation call_env(call: call, value: value) lone per call.
 relation call_region(call: call, region: region) lone per call.
 
+# D5 "What the rules are checked on", design section 8 "Nested code is
+# closed": the parameter added by lifting, or the environment slot, stands
+# for a known binding of the enclosing code, a closure of `code`.
+relation known_code(value: value, code: fn) lone per value.
+
 # D5 rule 5: a value of result position `index` of the function.
 relation return(fn: fn, index: integer, value: value) in value(value, fn).
 
@@ -297,35 +302,22 @@ relation built(code: fn, type: fntype).
 built(code: g, type: t) if closure(code: g, type: t).
 built(code: g, type: t) if ascribed(code: g, type: t).
 
-# A value reached from a closure of code `code` along argument, capture and
-# block-result edges. A closure of `code` is reached from such a value and
-# from no closure of other code: an environment slot that holds a captured
-# closure, or a parameter (written or added by lifting) that receives one.
-relation reaches_code(value: value, code: fn).
-reaches_code(value: v, code: g) if closure(value: v, code: g).
-reaches_code(value: p, code: g) if
-  call_arg(call: c, index: i, value: a), reaches_code(value: a, code: g),
-  calls_code(call: c, code: h), param(fn: h, index: i, value: p).
-reaches_code(value: e, code: g) if
-  capture(closure: k, index: i, value: a), reaches_code(value: a, code: g),
-  closure(value: k, code: h), env(fn: h, index: i, value: e).
-reaches_code(value: o, code: g) if
-  block_result(value: v, out: o), reaches_code(value: v, code: g).
-
-relation closure_of(value: value, code: fn).
-closure_of(value: v, code: g) if
-  reaches_code(value: v, code: g), not reaches_other_code(value: v, code: g).
-
-relation reaches_other_code(value: value, code: fn).
-reaches_other_code(value: v, code: g) if
-  reaches_code(value: v, code: g), reaches_code(value: v, code: h), g != h.
+# A value that is a closure of `code` by identity (D5 "What the rules are
+# checked on"): the closure itself, or an environment slot or a parameter
+# added by lifting that stands for the known binding of one. A parameter of
+# code built or ascribed at a type also receives what calls through the type
+# pass, so it holds no identity; nor does a copy, a join or a call result.
+relation holds_code(value: value, code: fn).
+holds_code(value: v, code: g) if closure(value: v, code: g).
+holds_code(value: e, code: g) if known_code(value: e, code: g), env(value: e).
+holds_code(value: p, code: g) if known_code(value: p, code: g), param(fn: h, value: p), not built(code: h).
 
 # Edges hand a value on unchanged; both ends must agree on the function
-# type. `edge` joins two values, `arg_edge` and `result_edge` a value and a
-# parameter or result position of a type.
+# type. `edge` hands `a` on to `b`, `arg_edge` and `result_edge` join a
+# value and a parameter or result position of a type.
 relation edge(a: value, b: value).
 edge(a: a, b: p) if call_arg(call: c, index: i, value: a), calls_code(call: c, code: g), param(fn: g, index: i, value: p).
-edge(a: x, b: r) if call_result(call: c, index: j, value: x), calls_code(call: c, code: g), return(fn: g, index: j, value: r).
+edge(a: r, b: x) if call_result(call: c, index: j, value: x), calls_code(call: c, code: g), return(fn: g, index: j, value: r).
 edge(a: v, b: e) if capture(closure: k, index: i, value: v), closure(value: k, code: g), env(fn: g, index: i, value: e).
 edge(a: v, b: o) if block_result(value: v, out: o).
 edge(a: v, b: w) if flow(from: v, to: w), fn_type(value: v), fn_type(value: w).
@@ -405,13 +397,16 @@ forbid call_args if call_arg(call: c, index: i), one_target(call: c), not expect
 
 # The result of a closure call that does not borrow from what the closure
 # captured; a call checked with the summary of one closure and the captures
-# of another.
+# of another. The environment of a direct call holds its code's identity,
+# and every edge into a value that stands for a known binding hands it a
+# value holding the same identity, so recursive forwarding keeps it.
 relation closure_code(code: fn).
 closure_code(code: g) if closure(code: g).
 
 forbid call_env_operand if calls_code(call: c, code: g), closure_code(code: g), not call_env(call: c).
 forbid call_env_operand if call_env(call: c), not calls_closure_code(call: c).
-forbid call_env_operand if call_env(call: c, value: v), calls_code(call: c, code: g), not closure_of(value: v, code: g).
+forbid call_env_operand if call_env(call: c, value: v), calls_code(call: c, code: g), not holds_code(value: v, code: g).
+forbid call_env_operand if known_code(value: p, code: g), edge(a: a, b: p), not holds_code(value: a, code: g).
 
 relation calls_closure_code(call: call).
 calls_closure_code(call: c) if calls_code(call: c, code: g), closure_code(code: g).
