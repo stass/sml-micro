@@ -8,13 +8,16 @@
  * Reset and exception entry of the AN547 firmware.  The core takes its
  * initial stack pointer and the address of every handler from the vector
  * table, and stacks the caller-saved registers itself on exception entry,
- * so every handler is a C function.  Two operations here have no C form
- * and are this file's only assembly: setting the stack limit register and
- * the semihosting call that ends a run.
+ * so every handler is a C function.  Three operations here have no C form
+ * and are this file's only assembly: setting the stack limit register,
+ * masking interrupts while reset quiets the machine, and the semihosting
+ * call that ends a run.
  *
  * Reset brings the core to the environment the runtime assumes before any
  * of the firmware's code runs: the stack limit set, so an overflow faults
- * instead of writing below the stack; the FPU enabled with IEEE 754's
+ * instead of writing below the stack; every interrupt source the port
+ * knows disabled and no engine held (smlm_an547_quiesce()), before any
+ * static is reset; the FPU enabled with IEEE 754's
  * modes (design sections 14 and 15, "Floating point"); the system counter
  * running, the engine's clock (clock.c); initialized data
  * copied and zeroed data cleared, so a warm reset starts as power-on does.
@@ -125,6 +128,15 @@ smlm_an547_reset(void)
 	 */
 	__asm__ volatile ("msr msplim, %0" : : "r"(smlm_an547_stack_limit));
 
+	/*
+	 * Quiet before any static is reset (design section 14,
+	 * "Quiescence"): a warm reset can leave devices running and lines
+	 * enabled, whose handlers would read statics being rewritten.  Masked
+	 * until then; the mask is lifted after, as power-on leaves it.
+	 */
+	__asm__ volatile ("cpsid i" : : : "memory");
+	smlm_an547_quiesce();
+
 	smlm_an547_uart_init();
 	smlm_an547_fpu_enable();
 	smlm_an547_clock_start();
@@ -135,6 +147,7 @@ smlm_an547_reset(void)
 	for (uint32_t *to = smlm_an547_bss_start; to < smlm_an547_bss_end; )
 		*to++ = 0;
 
+	__asm__ volatile ("cpsie i" : : : "memory");
 	smlm_an547_exit(smlm_an547_main());
 }
 

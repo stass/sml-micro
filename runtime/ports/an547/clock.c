@@ -35,6 +35,15 @@
  * which costs that run its remaining hand-outs, as design section 14
  * allows.  The handler writes nothing but the timer's control and the
  * engine's stop flag.
+ *
+ * The engine pointer here is the only one the port hands to a handler: the
+ * alarm's handler stops that engine and smlm_an547_post() posts to it, so
+ * no handler keeps a copy, and forgetting this one forgets them all (design
+ * section 14, "Quiescence", the fourth sense).  Initialization stores it
+ * before any source can be enabled, and smlm_an547_quiesce() clears it only
+ * after every source the port knows is disabled at the device and at the
+ * NVIC, so a handler that loads it finds either the engine or null, never a
+ * stale one.  Reset quiets the same sources before it touches a static.
  */
 
 #include <stdatomic.h>
@@ -44,11 +53,12 @@
 #include "an547.h"
 
 /*
- * The engine the alarm's handler stops: set before the alarm's interrupt is
- * enabled and cleared after it is disabled, so the handler never reads it
- * null.  A port's static, because a handler takes no argument.
+ * The engine the port's handlers serve: set before the alarm's interrupt is
+ * enabled and cleared after it is disabled, so the alarm's handler never
+ * reads it null; a device's handler that runs without an engine reads null
+ * and posts nothing.  A port's static, because a handler takes no argument.
  */
-static smlm_engine_t *_Atomic alarm_engine;
+static smlm_engine_t *_Atomic served;
 
 /*
  * A setting that has fired: enabled, and its condition met.  ISTATUS alone
@@ -112,10 +122,48 @@ smlm_an547_alarm_irq(void)
 	if ((timer->ctl & CTL_FIRED) != CTL_FIRED)
 		return;
 	timer->ctl = 0;
-	smlm_request_stop(atomic_load_explicit(&alarm_engine,
-	    memory_order_acquire));
+	smlm_request_stop(atomic_load_explicit(&served, memory_order_acquire));
 	/* The line is low before the return, so the handler is not reentered. */
 	__builtin_arm_dsb(0xf);
+}
+
+bool
+smlm_an547_post(uint32_t queue, const smlm_event_t *event)
+{
+	smlm_engine_t *engine = atomic_load_explicit(&served,
+	    memory_order_acquire);
+
+	if (engine == NULL)
+		return false;
+	return smlm_post_isr(engine, queue, event);
+}
+
+/*
+ * The NVIC's words of enable and pending bits that the core implements, 32
+ * lines each (ICTR.INTLINESNUM + 1).
+ */
+static uint32_t
+nvic_words(void)
+{
+	return (*smlm_an547_ictr & SMLM_AN547_ICTR_INTLINESNUM) + 1;
+}
+
+/*
+ * Whether every interrupt source the port knows is off: each system timer
+ * disabled at the device and every NVIC line disabled.  This is what
+ * smlm_an547_quiesce() leaves; the port cannot see a source it does not
+ * know, such as a transfer still running.
+ */
+static bool
+quiet(void)
+{
+	for (uint32_t n = 0; n < SMLM_AN547_TIMERS; n++)
+		if ((smlm_an547_timer(n)->ctl & SMLM_AN547_TIMER_CTL_ENABLE) != 0)
+			return false;
+	for (uint32_t w = 0; w < nvic_words(); w++)
+		if (smlm_an547_nvic_iser[w] != 0)
+			return false;
+	return true;
 }
 
 smlm_err
@@ -130,13 +178,13 @@ smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 	smlm_engine_t *engine;
 	smlm_err err;
 
-	if (atomic_load_explicit(&alarm_engine, memory_order_relaxed) != NULL)
+	if (atomic_load_explicit(&served, memory_order_relaxed) != NULL ||
+	    !quiet())
 		return SMLM_ERR_PORT;
 	err = smlm_init(&engine, arenas, count, cfg, &port);
 	if (err != SMLM_OK)
 		return err;
-	smlm_an547_alarm(SMLM_NEVER);
-	atomic_store_explicit(&alarm_engine, engine, memory_order_release);
+	atomic_store_explicit(&served, engine, memory_order_release);
 	/* The handler runs on this core: the store comes before the enable. */
 	atomic_signal_fence(memory_order_seq_cst);
 	*smlm_an547_nvic_icpr = 1u << SMLM_AN547_IRQ_ALARM;
@@ -149,17 +197,27 @@ smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 
 /*
  * The port's share of making the arenas quiet (design section 14,
- * "Quiescence"): the alarm disarmed, its interrupt disabled so its handler
- * cannot run, and the engine forgotten.  The firmware's own interrupt
- * sources are its own to quiet.
+ * "Quiescence"): every system timer, the alarm, the idle's wake and the
+ * device left to the firmware, disabled at the device, so none fires again
+ * when a line is next enabled; every NVIC line disabled, after which no
+ * handler can start on this core; what is pending cleared; and only then
+ * the engine forgotten.  A handler that preempted this code has returned
+ * before it goes on, so none still holds the engine.  Transfers and
+ * sources the port does not know are the firmware's to quiet first.
  */
 void
 smlm_an547_quiesce(void)
 {
-	*smlm_an547_nvic_icer = 1u << SMLM_AN547_IRQ_ALARM;
-	smlm_an547_alarm(SMLM_NEVER);
+	uint32_t words = nvic_words();
+
+	for (uint32_t n = 0; n < SMLM_AN547_TIMERS; n++)
+		smlm_an547_timer(n)->ctl = 0;
+	for (uint32_t w = 0; w < words; w++)
+		smlm_an547_nvic_icer[w] = 0xffffffffu;
+	__builtin_arm_dsb(0xf);
 	__builtin_arm_isb(0xf);
-	*smlm_an547_nvic_icpr = 1u << SMLM_AN547_IRQ_ALARM;
+	for (uint32_t w = 0; w < words; w++)
+		smlm_an547_nvic_icpr[w] = 0xffffffffu;
 	atomic_signal_fence(memory_order_seq_cst);
-	atomic_store_explicit(&alarm_engine, NULL, memory_order_relaxed);
+	atomic_store_explicit(&served, NULL, memory_order_relaxed);
 }

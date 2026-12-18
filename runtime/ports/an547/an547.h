@@ -158,6 +158,7 @@ enum {
 	((smlm_an547_timer_t *)(0x58000000u + 0x1000u * (n)))
 
 enum {
+	SMLM_AN547_TIMERS = 3,
 	SMLM_AN547_IRQ_ALARM = 3,
 	SMLM_AN547_IRQ_WAKE = 4,
 	SMLM_AN547_IRQ_DEVICE = 5,
@@ -167,12 +168,19 @@ enum {
 
 /*
  * The NVIC's enable, disable, set-pending and clear-pending registers, one
- * bit per interrupt; the port's interrupts all sit in the first word.
+ * bit per interrupt, each an array of words; the port's interrupts all sit
+ * in the first word.  The Interrupt Controller Type Register's INTLINESNUM
+ * is the number of words the core implements, less one.
  */
 #define smlm_an547_nvic_iser	((volatile uint32_t *)0xE000E100u)
 #define smlm_an547_nvic_icer	((volatile uint32_t *)0xE000E180u)
 #define smlm_an547_nvic_ispr	((volatile uint32_t *)0xE000E200u)
 #define smlm_an547_nvic_icpr	((volatile uint32_t *)0xE000E280u)
+#define smlm_an547_ictr		((volatile uint32_t *)0xE000E004u)
+
+enum {
+	SMLM_AN547_ICTR_INTLINESNUM = 0xfu,
+};
 
 /* Semihosting's exit call (startup.c). */
 enum {
@@ -206,14 +214,25 @@ void	smlm_an547_put_hex(uint32_t value);
 /*
  * The engine's clock and alarm (clock.c).  smlm_an547_init() is the one way
  * to an engine on this port: it initializes the engine with the port's
- * clock, which reset started, and alarm, stores the engine for the alarm's
- * handler and only then enables the alarm's interrupt.  One engine at a
+ * clock, which reset started, and alarm, stores the engine for the port's
+ * handlers and only then enables the alarm's interrupt.  One engine at a
  * time, because there is one alarm: a second is SMLM_ERR_PORT until
- * smlm_an547_quiesce() has disabled the alarm and forgotten the first.
+ * smlm_an547_quiesce() has forgotten the first.  So is an engine over a
+ * machine that is not quiet (design section 14, "Quiescence"): a system
+ * timer enabled or an NVIC line enabled; a firmware enables its sources
+ * only after smlm_an547_init() has returned.
+ *
+ * smlm_an547_quiesce(), from the thread, disables every system timer at the
+ * device and every NVIC line, clears what is pending and forgets the
+ * engine; reset calls it before anything else.  smlm_an547_post(), from a
+ * handler that is the one producer of queue, posts to the engine the
+ * port's handlers serve through smlm_post_isr(); false, posting nothing,
+ * with no engine, before smlm_an547_init() or after smlm_an547_quiesce().
  */
 smlm_err	smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg);
 void		smlm_an547_quiesce(void);
+bool		smlm_an547_post(uint32_t queue, const smlm_event_t *event);
 uint64_t	smlm_an547_now(void);
 void		smlm_an547_alarm(uint64_t at);
 

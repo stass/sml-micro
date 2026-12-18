@@ -10,9 +10,9 @@ interrupt handoff, reset paths. It establishes no timing (design section 15).
 | `toolchain.cmake` | The CMake toolchain file of the M55 build: target, `-mcpu=cortex-m55+nomve`, hard-float ABI |
 | `CMakeLists.txt` | The port library, the firmware, their QEMU tests, the link check of the archive as built for the core |
 | `an547.ld` | Memory map, vector table placement, stack, arenas; asserts the runtime's writable sections empty |
-| `startup.c` | Vector table, reset (stack limit, FPU, counter, data), fault handlers, the semihosting exit |
+| `startup.c` | Vector table, reset (stack limit, quiet machine, FPU, counter, data), fault handlers, the semihosting exit |
 | `uart.c` | The console on UART0, transmit by polling |
-| `clock.c` | The engine's clock (the system counter), its alarm (system timer 0) and handler, `smlm_an547_init` and `smlm_an547_quiesce` |
+| `clock.c` | The engine's clock (the system counter), its alarm (system timer 0) and handler, the one engine pointer the port's handlers use: `smlm_an547_init`, `smlm_an547_quiesce`, `smlm_an547_post` |
 | `idle.c` | The host loop's doorbell and race-free idle (system timer 1 wakes it) |
 | `an547.h` | The port's private interface and the device registers it touches |
 | `qemu_run.rb` | Runs one ELF under QEMU with a deadline, relays its output escaped, returns its status |
@@ -64,6 +64,7 @@ Each fact the port relies on, with where it was read. The files are under
 | System timers 0, 1, 2 at 0x58000000, 0x58001000, 0x58002000 on IRQs 3, 4, 5, fed by the counter | QEMU `hw/arm/armsse.c:361-389, 1272-1280` |
 | Timer registers CNTPCT, CVAL (0x20, 0x24), CTL (0x2c: ENABLE, IMASK, ISTATUS); the line is high while enabled, unmasked and the count is at or past CVAL; ISTATUS is 0 while disabled (the handler does not rely on it); each write recomputes the line | QEMU `hw/timer/sse-timer.c:9-30, 51-60, 107-133, 285-320` |
 | NVIC ISER, ICER, ISPR, ICPR at 0xE000E100, 0xE000E180, 0xE000E200, 0xE000E280 | CMSIS `core_cm55.h:497-503, 3581` |
+| Each is an array of 16 words; ICTR at 0xE000E004, INTLINESNUM (bits 3:0) = implemented words less one | CMSIS `core_cm55.h:497-503, 1046, 1108-1109, 3567`; QEMU `hw/intc/armv7m_nvic.c:1018-1022` |
 | A pending interrupt ends WFI whatever PRIMASK says | QEMU `hw/intc/armv7m_nvic.c:505-511`, `target/arm/cpu.c:163-166` |
 | BKPT 0xAB is the M-profile semihosting trap; SYS_EXIT_EXTENDED (0x20) with {0x20026, status} exits QEMU with status | Arm semihosting specification (abi-aa 2026Q3) `semihosting.rst:318-333, 835-857`; QEMU `semihosting/arm-compat-semi.c:751-772` |
 

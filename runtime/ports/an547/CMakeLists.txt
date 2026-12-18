@@ -66,6 +66,13 @@ smlm_an547_firmware(an547_clock test_clock.c)
 smlm_an547_test(an547_clock 0)
 smlm_an547_firmware(an547_loop test_loop.c)
 smlm_an547_test(an547_loop 0)
+# The post test reads the engine's ring, as the runtime's host tests do.
+smlm_an547_firmware(an547_post test_post.c)
+target_include_directories(an547_post PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(an547_post PRIVATE smlm_tables)
+smlm_an547_test(an547_post 0)
+smlm_an547_firmware(an547_reset test_reset.c)
+smlm_an547_test(an547_reset 0)
 
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)

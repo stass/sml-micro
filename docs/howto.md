@@ -1247,8 +1247,14 @@ Run from repo root.
   timer 0 (`clock.c`), idle wake = timer 1, doorbell + idle in `idle.c`;
   timer 2 = firmware's device: a firmware enabling it defines
   `smlm_an547_device_irq` (weak default = unexpected-exception fault).
-  Engine on this port only via `smlm_an547_init` (stores engine for the
-  alarm handler, then enables its IRQ). ATfE ships as a macOS `.dmg`:
+  Engine on this port only via `smlm_an547_init` (refuses unless quiet:
+  timers 0-2 + every NVIC line off; stores engine for the handlers,
+  then enables alarm IRQ). Handlers post via `smlm_an547_post` (null
+  engine -> false), never hold the engine. `smlm_an547_quiesce` = all
+  timers + lines off, then forget engine; reset calls it masked first.
+  Warm-reset test: `.noinit` keeps state, re-enter reset by `msr msp`
+  + `bx` (`test_reset.c`). Tests reading engine internals: add
+  `src` + `smlm_tables` to the firmware (`CMakeLists.txt`, an547_post). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo

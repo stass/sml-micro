@@ -43,13 +43,15 @@ test_report(const char *name, bool ok)
 	return ok;
 }
 
-/* An engine for one app slot, through smlm_an547_init; null on failure. */
+/*
+ * An engine of configuration config in the port's arenas, through
+ * smlm_an547_init; null on failure.
+ */
 static inline smlm_engine_t *
-test_engine(void)
+test_engine(const smlm_config_t *config)
 {
-	const smlm_config_t config = { .apps = 1 };
-	size_t fast = smlm_required(&config, SMLM_MEMORY_FAST);
-	size_t normal = smlm_required(&config, SMLM_MEMORY_NORMAL);
+	size_t fast = smlm_required(config, SMLM_MEMORY_FAST);
+	size_t normal = smlm_required(config, SMLM_MEMORY_NORMAL);
 	smlm_an547_arena_t place = smlm_an547_arenas();
 	const smlm_arena_t arenas[] = {
 		{ place.fast, fast, SMLM_MEMORY_FAST },
@@ -62,7 +64,7 @@ test_engine(void)
 		test_fail("engine", "arenas too small", 0);
 		return NULL;
 	}
-	err = smlm_an547_init(&engine, arenas, 2, &config);
+	err = smlm_an547_init(&engine, arenas, 2, config);
 	if (err != SMLM_OK) {
 		test_fail("engine", "smlm_an547_init", (uint32_t)err);
 		return NULL;

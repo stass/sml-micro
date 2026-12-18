@@ -291,7 +291,7 @@ smlm_an547_main(void)
 {
 	bool ok = true;
 
-	engine = test_engine();
+	engine = test_engine(&(const smlm_config_t){ .apps = 1 });
 	if (engine == NULL)
 		return SMLM_AN547_EXIT_FAIL;
 	ok &= test_report("one_engine", test_one_engine());

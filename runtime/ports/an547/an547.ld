@@ -48,7 +48,7 @@ SECTIONS
 	 * also covers data without a symbol.
 	 */
 	.smlm_runtime_writable (NOLOAD) : {
-		*libsmlmicro.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.*)
+		*libsmlmicro.a:*(.data .data.* .bss .bss.* COMMON .tdata .tdata.* .tbss .tbss.* .noinit .noinit.*)
 	} > ITCM
 	ASSERT(SIZEOF(.smlm_runtime_writable) == 0,
 	    "the runtime archive holds writable static data")
@@ -66,6 +66,15 @@ SECTIONS
 		*(.bss .bss.* COMMON)
 		. = ALIGN(4);
 		smlm_an547_bss_end = .;
+	} > DTCM
+
+	/*
+	 * What reset neither copies nor clears, so it survives a reset that
+	 * does not reload the ELF and holds garbage at power-on: a firmware
+	 * marks what it keeps there.
+	 */
+	.noinit (NOLOAD) : ALIGN(4) {
+		*(.noinit .noinit.*)
 	} > DTCM
 
 	.normal (NOLOAD) : ALIGN(8) {
