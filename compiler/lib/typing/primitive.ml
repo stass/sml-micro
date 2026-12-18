@@ -255,11 +255,7 @@ let float_name : Types.float_format -> string = function
   | F32 -> "F32"
   | F64 -> "F64"
 
-let rounding_name : Float_rounding.rounding -> string = function
-  | Floor -> "Floor"
-  | Ceiling -> "Ceil"
-  | Truncate -> "Trunc"
-  | Nearest -> "Round"
+let rounding_name rounding = String.capitalize_ascii (Float_rounding.name rounding)
 
 let bitwise_name = function And -> "andb" | Or -> "orb" | Xor -> "xorb"
 

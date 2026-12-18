@@ -541,14 +541,34 @@ let constant_too_large () =
   in
   check_refusal ~call:"f 1" twice ~line:18 ~column:25 refused_text
 
-(* The float conversions, negation and absolute value are refused, each
-   at the span of its primitive, until they are compiled (plan M4.13b). *)
-let float_primitives_refused () =
-  let refused = "a float conversion, negation or absolute value is not compiled yet" in
-  check_refusal ~call:"f 1.0" "fun f (x : real) = x + ~x\n" ~line:1 ~column:24 refused;
-  check_refusal ~call:"f 1.0" "fun f (x : f32) = abs x\n" ~line:1 ~column:19 refused;
-  check_refusal ~basis:true ~call:"f 1" "fun f (n : int) = Real.fromInt n\n" ~line:1 ~column:19
-    refused
+(* A float conversion is one conversion; a float's [~] and [abs] are
+   its pattern's sign bit flipped or cleared by one integer operation
+   between [toBits] and [fromBits] (design 8, "Lowering"). *)
+let float_primitives () =
+  check_listing ~basis:true ~call:"f (1.5, 2)"
+    "fun f (x : real, n : int) =\n\
+    \  (~x, abs (F32.fromReal x), Real.fromInt n, Real.floor x,\n\
+    \   F32.toLarge (F32.fromLargeInt (Int.toLarge n)))\n"
+    [
+      "fun main.0 () : (real, f32, real, int, real) =";
+      "  let t.2 : real, t.3 : f32, t.4 : real, t.5 : int, t.6 : real = call \
+       f.1 (0x3ff8000000000000:real, 2:int)";
+      "  in (t.2, t.3, t.4, t.5, t.6)";
+      "fun f.1 (x.7 : real, n.8 : int) : (real, f32, real, int, real) =";
+      "  let bits.9 : u64 = bits@real>u64 x.7";
+      "  let masked.10 : u64 = xorb@u64 bits.9 9223372036854775808:u64";
+      "  let t.11 : real = bits@u64>real masked.10";
+      "  let t.12 : f32 = convert@real>f32 x.7";
+      "  let bits.13 : u32 = bits@f32>u32 t.12";
+      "  let masked.14 : u32 = andb@u32 bits.13 2147483647:u32";
+      "  let t.15 : f32 = bits@u32>f32 masked.14";
+      "  let t.16 : real = convert@int>real n.8";
+      "  let t.17 : int = floor@real>int x.7";
+      "  let t.18 : i64 = convert@int>i64 n.8";
+      "  let t.19 : f32 = convert@i64>f32 t.18";
+      "  let t.20 : real = convert@f32>real t.19";
+      "  in (t.11, t.15, t.16, t.17, t.20)";
+    ]
 
 (* Constructs the generator does not write, each accepted by Core_check;
    their results are checked only once M4.8 runs them (tracker
@@ -1253,7 +1273,7 @@ let () =
       ( "constructs",
         [
           Alcotest.test_case "operations" `Quick operations;
-          Alcotest.test_case "float primitives refused" `Quick float_primitives_refused;
+          Alcotest.test_case "float primitives" `Quick float_primitives;
           Alcotest.test_case "tuples and records" `Quick tuples_and_records;
           Alcotest.test_case "let and sequence" `Quick let_and_sequence;
           Alcotest.test_case "if, andalso, orelse" `Quick if_andalso_orelse;

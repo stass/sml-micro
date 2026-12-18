@@ -154,6 +154,12 @@ let of_integer format n =
 
 type rounding = Floor | Ceiling | Truncate | Nearest
 
+let name = function
+  | Floor -> "floor"
+  | Ceiling -> "ceil"
+  | Truncate -> "trunc"
+  | Nearest -> "round"
+
 (* A finite pattern as its number, (-1)^negative * significand *
    2^exponent (header); [None] for an infinity or a NaN. *)
 let decode pattern =

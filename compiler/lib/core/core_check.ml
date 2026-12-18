@@ -275,21 +275,38 @@ let check_total cx span ~subject cases default =
         "the switch has no default and its cases do not name every value"
 
 (* [conversion_defined ~from ~into misfit]: design 4 converts between two
-   different integer types, and between [char] and [u8], where every
-   value fits; a float's [toBits] and [fromBits] keep every bit, between
-   the float and the unsigned integer of its width.  So only those and an
-   integer conversion keep the low bits. *)
+   different integer types, faulting or keeping the low bits, and between
+   [char] and [u8], where every value fits; a float's [toBits] and
+   [fromBits] keep every bit, between the float and the unsigned integer
+   of its width; and design 9's float family converts between the two
+   formats and from [i32], [i64] and [u64] to the nearest float, and from
+   a float to [i32] or [i64] under a rounding.  Selection has an opcode
+   for each conversion defined here and for no other. *)
 let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
     (misfit : Core_ir.misfit) =
+  let integer_misfit =
+    match misfit with
+    | Fault_overflow | Keep_low_bits -> true
+    | Same_bits | Nearest_float | Rounded _ -> false
+  in
   match (from, into) with
-  | Integer _, Integer _ -> not (Core_type.equal from into)
-  | Float format, Integer integer | Integer integer, Float format ->
-      misfit = Keep_low_bits && integer = Primitive.bits_type format
+  | Integer _, Integer _ -> integer_misfit && not (Core_type.equal from into)
+  | Float format, Integer integer | Integer integer, Float format
+    when misfit = Same_bits ->
+      integer = Primitive.bits_type format
+  | Float source, Float target -> misfit = Nearest_float && source <> target
+  | Integer (I32 | I64 | U64), Float _ -> misfit = Nearest_float
+  | Float _, Integer (I32 | I64) -> (
+      match misfit with
+      | Rounded _ -> true
+      | Fault_overflow | Keep_low_bits | Same_bits | Nearest_float -> false)
   | Char, Integer U8 | Integer U8, Char -> misfit = Fault_overflow
   | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
   | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
   | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
-  | Float _, (Float _ | Bool | Char | Datatype _)
+  | Integer (I8 | I16 | U8 | U16 | U32), Float _
+  | Float _, Integer (I8 | I16 | U8 | U16 | U32 | U64)
+  | Float _, (Bool | Char | Datatype _)
   | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
   | (Bool | Datatype _), Integer _ ->
@@ -328,7 +345,11 @@ let scalar_signature ~nullary (computation : Core_ir.computation) =
                 (Core_type.text from) (Core_type.text into)
                 (match misfit with
                 | Fault_overflow -> ""
-                | Keep_low_bits -> " that keeps the low bits")))
+                | Keep_low_bits -> " that keeps the low bits"
+                | Same_bits -> " that keeps every bit"
+                | Nearest_float -> " to the nearest float"
+                | Rounded rounding ->
+                    " by " ^ Float_rounding.name rounding)))
   | Fault _ | Call _ | Construct _ | Match _ | Decide _ -> None
 
 let operand_and_result_types datatypes computation =

@@ -415,8 +415,64 @@ let conversion ~from ~into (misfit : Core_ir.misfit) operand =
           in
           ( min (words_of source) (words_of target),
             extension @ widening ~negative:(signed source) )
+      | Same_bits | Nearest_float | Rounded _ ->
+          Internal_error.unlocated "selection met a float conversion between integers"
   in
   { parts = [ { operand; words } ]; scratch = []; steps }
+
+let no_float_opcode () = Internal_error.unlocated "selection met a float conversion with no opcode"
+
+(* A conversion of design 9's float family, [A <- op B], one opcode for
+   each source, target and rounding (spec/isa's float_conversion and
+   integer_conversion): A is the result's place at the target's width, B
+   the operand at the source's, so the step needs no part.  A conversion
+   to an integer faults with Overflow in the step itself. *)
+let into_float (source : Core_type.leaf) (target : Types.float_format) : Isa.opcode =
+  match (source, target) with
+  | Float F32, F64 -> Opcode_f2d
+  | Float F64, F32 -> Opcode_d2f
+  | Integer I32, F32 -> Opcode_i2f
+  | Integer I32, F64 -> Opcode_i2d
+  | Integer I64, F32 -> Opcode_l2f
+  | Integer I64, F64 -> Opcode_l2d
+  | Integer U64, F32 -> Opcode_ul2f
+  | Integer U64, F64 -> Opcode_ul2d
+  | (Float F32, F32 | Float F64, F64)
+  | Integer (I8 | I16 | U8 | U16 | U32), (F32 | F64)
+  | (Bool | Char | Datatype _), (F32 | F64) ->
+      no_float_opcode ()
+
+let into_integer (source : Types.float_format) (target : Types.integer)
+    (rounding : Float_rounding.rounding) : Isa.opcode =
+  match (source, target, rounding) with
+  | F32, I32, Floor -> Opcode_f2im
+  | F32, I32, Ceiling -> Opcode_f2ip
+  | F32, I32, Truncate -> Opcode_f2iz
+  | F32, I32, Nearest -> Opcode_f2in
+  | F64, I32, Floor -> Opcode_d2im
+  | F64, I32, Ceiling -> Opcode_d2ip
+  | F64, I32, Truncate -> Opcode_d2iz
+  | F64, I32, Nearest -> Opcode_d2in
+  | F32, I64, Floor -> Opcode_f2lm
+  | F32, I64, Ceiling -> Opcode_f2lp
+  | F32, I64, Truncate -> Opcode_f2lz
+  | F32, I64, Nearest -> Opcode_f2ln
+  | F64, I64, Floor -> Opcode_d2lm
+  | F64, I64, Ceiling -> Opcode_d2lp
+  | F64, I64, Truncate -> Opcode_d2lz
+  | F64, I64, Nearest -> Opcode_d2ln
+  | (F32 | F64), (I8 | I16 | U8 | U16 | U32 | U64), (Floor | Ceiling | Truncate | Nearest) ->
+      no_float_opcode ()
+
+let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
+    (misfit : Core_ir.misfit) =
+  match (misfit, from, into) with
+  | Nearest_float, _, Float target -> into_float from target
+  | Rounded rounding, Float source, Integer target -> into_integer source target rounding
+  | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Same_bits),
+    (Integer _ | Float _ | Bool | Char | Datatype _),
+    (Integer _ | Float _ | Bool | Char | Datatype _) ->
+      no_float_opcode ()
 
 (* Whether [constructor] is its datatype's null constructor, as layout
    names it: never inferred from its payload's leaves. *)
@@ -460,17 +516,16 @@ let computation layout (computation : Core_ir.computation) =
   | Integer_operation { operation; at; left; right } ->
       Selected (integer_operation scratch operation at ~left ~right)
   | Convert { from; into; misfit; operand } -> (
-      match (from, into) with
-      | Float format, Integer integer | Integer integer, Float format
-        when integer = Primitive.bits_type format ->
+      match misfit with
+      | Same_bits ->
           (* [toBits] and [fromBits] keep every word: they compile to
              nothing (design 9, "Floating point"). *)
           Selected { parts = [ whole layout operand ]; scratch = []; steps = [] }
-      | Float _, _ | _, Float _ ->
-          Internal_error.unlocated
-            "selection met a float conversion other than toBits and fromBits"
-      | (Integer _ | Bool | Char | Datatype _), (Integer _ | Bool | Char | Datatype _) ->
-          Selected (conversion ~from ~into misfit operand))
+      | Nearest_float | Rounded _ ->
+          let opcode = float_conversion_opcode ~from ~into misfit in
+          let step = { opcode; word = 0; second = second scratch opcode operand 0 } in
+          Selected { parts = []; scratch = List.rev scratch.constants; steps = [ step ] }
+      | Fault_overflow | Keep_low_bits -> Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; payload } -> construction layout constructor payload
   | Call _ -> By_convention
   | Fault _ | Match _ | Decide _ ->

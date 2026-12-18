@@ -16,7 +16,11 @@ type form =
     }
   | Convert_option of { from : Types.integer; into : Types.integer }
   | Fault of Core_ir.fault
-  | Float_primitive
+  | Float_sign of {
+      format : Types.float_format;
+      operation : Core_ir.integer_operation;
+      mask : Exact.t;
+    }
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
   | And -> And
@@ -48,12 +52,23 @@ let operator (operator : Primitive.operator) =
   | Ordering { at = Ordered_number (Float_number at); _ } ->
       Operation { operation; at = Float at }
 
+(* A float's sign operation on its pattern (design 9, "Floating point"):
+   negation flips the sign bit, the highest of the format's bits; the
+   absolute value clears it and keeps every other. *)
+let float_sign (format : Types.float_format) ~negate =
+  let sign_position = match format with F32 -> 31 | F64 -> 63 in
+  let sign = Exact.shift_left (Exact.of_int 1) sign_position in
+  if negate then Float_sign { format; operation = Xor; mask = sign }
+  else
+    Float_sign
+      { format; operation = And; mask = Exact.subtract sign (Exact.of_int 1) }
+
 let form : Primitive.t -> form = function
   | Overloaded (Operator operation) -> operator operation
   | Overloaded (Negate (Integer_number at)) -> Negate at
   | Overloaded (Absolute (Integer_number at)) -> Absolute at
-  | Overloaded (Negate (Float_number _) | Absolute (Float_number _)) ->
-      Float_primitive
+  | Overloaded (Negate (Float_number format)) -> float_sign format ~negate:true
+  | Overloaded (Absolute (Float_number format)) -> float_sign format ~negate:false
   | Named (Quotient at) -> Integer_operation { operation = Quotient; at }
   | Named (Remainder at) -> Integer_operation { operation = Remainder; at }
   | Named (Bitwise { operation; at }) ->
@@ -79,8 +94,13 @@ let form : Primitive.t -> form = function
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert
-        { from = Float format; into = Integer (Primitive.bits_type format); misfit = Keep_low_bits }
+        { from = Float format; into = Integer (Primitive.bits_type format); misfit = Same_bits }
   | Named (Float_of_bits format) ->
       Convert
-        { from = Integer (Primitive.bits_type format); into = Float format; misfit = Keep_low_bits }
-  | Named (Float_convert _ | Integer_to_float _ | Float_to_integer _) -> Float_primitive
+        { from = Integer (Primitive.bits_type format); into = Float format; misfit = Same_bits }
+  | Named (Float_convert { from; into }) ->
+      Convert { from = Float from; into = Float into; misfit = Nearest_float }
+  | Named (Integer_to_float { from; into }) ->
+      Convert { from = Integer from; into = Float into; misfit = Nearest_float }
+  | Named (Float_to_integer { from; into; rounding }) ->
+      Convert { from = Float from; into = Integer into; misfit = Rounded rounding }

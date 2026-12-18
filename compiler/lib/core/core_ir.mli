@@ -57,11 +57,22 @@ type integer_operation =
     faults come from the operations that raise them. *)
 type fault = Isa.fault
 
-(** What a conversion between two integer types does with a value the
-    target type does not hold (design 4's naming rule): [fromInt] faults
+(** What a conversion gives for a value the target type does not hold.
+    Between two integer types (design 4's naming rule): [fromInt] faults
     with [Overflow], and [truncate] keeps the low bits of its
-    two's-complement pattern, read with the target's signedness. *)
-type misfit = Fault_overflow | Keep_low_bits
+    two's-complement pattern, read with the target's signedness.  A
+    float's [toBits] and [fromBits] keep every bit ([Same_bits]).  A
+    conversion into a float gives the nearest float of the target format,
+    ties to even ([Nearest_float]); one from a float to an integer gives
+    the integer its rounding names, and faults with [Overflow] for a NaN,
+    an infinity or a rounded value the target does not hold ([Rounded];
+    design 9, "Floating point"). *)
+type misfit =
+  | Fault_overflow
+  | Keep_low_bits
+  | Same_bits
+  | Nearest_float
+  | Rounded of Float_rounding.rounding
 
 type computation =
   | Operation of {
@@ -91,13 +102,18 @@ type computation =
       operand : operand;
     }
       (** the same number at the type [into], from an operand of type
-          [from]: between two different integer types, where [misfit]
-          says what a value [into] does not hold gives ([Keep_low_bits]
-          is defined for any such pair, though lowering makes it only
-          from [i64] or [u64], or between the signed and the unsigned
-          type of one width), or between
-          [char] and [u8], where every value fits and [misfit] is
-          [Fault_overflow]; it defines one leaf of type [into] *)
+          [from], [misfit] saying what a value [into] does not hold
+          gives: between two different integer types, faulting or keeping
+          the low bits ([Keep_low_bits] is defined for any such pair,
+          though lowering makes it only from [i64] or [u64], or between
+          the signed and the unsigned type of one width); between [char]
+          and [u8], where every value fits and [misfit] is
+          [Fault_overflow]; between a float and the unsigned integer of
+          its width, [Same_bits]; between the two float formats, or from
+          an integer type with a float conversion opcode in spec/isa
+          ([i32], [i64], [u64]) to a float, [Nearest_float]; from a float
+          to [i32] or [i64], [Rounded].  It defines one leaf of type
+          [into]. *)
   | Fault of fault
       (** ends the process with the language fault; it never gives the
           leaves it defines, which may be of any type *)

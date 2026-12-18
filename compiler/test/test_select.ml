@@ -333,6 +333,43 @@ let float_operations () =
          "float:1 /  / FLE a.0");
       ])
 
+(* Each float conversion of spec/isa is one step with no part: A the
+   result's place, B the operand's slot, or its scratch words for a
+   constant; [toBits] and [fromBits] are their operand placed alone. *)
+let float_conversions () =
+  let row ~from ~into misfit mnemonic =
+    ( convert ~from ~into misfit (var "x" from),
+      Printf.sprintf " /  / %s x.0" mnemonic )
+  in
+  let rounded ~from ~into stem =
+    List.map2
+      (fun rounding suffix -> row ~from ~into (Rounded rounding) (stem ^ suffix))
+      [ Float_rounding.Floor; Ceiling; Truncate; Nearest ]
+      [ "M"; "P"; "Z"; "N" ]
+  in
+  check_rows "float conversion"
+    ([
+       row ~from:(Float F32) ~into:(Float F64) Nearest_float "F2D";
+       row ~from:(Float F64) ~into:(Float F32) Nearest_float "D2F";
+       row ~from:(Integer I32) ~into:(Float F32) Nearest_float "I2F";
+       row ~from:(Integer I32) ~into:(Float F64) Nearest_float "I2D";
+       row ~from:(Integer I64) ~into:(Float F32) Nearest_float "L2F";
+       row ~from:(Integer I64) ~into:(Float F64) Nearest_float "L2D";
+       row ~from:(Integer U64) ~into:(Float F32) Nearest_float "UL2F";
+       row ~from:(Integer U64) ~into:(Float F64) Nearest_float "UL2D";
+       ( convert ~from:(Float F64) ~into:(Integer U64) Same_bits (var "x" (Float F64)),
+         "x:2 /  / " );
+       ( convert ~from:(Integer U32) ~into:(Float F32) Same_bits (var "x" (Integer U32)),
+         "x:1 /  / " );
+       ( convert ~from:(Integer I64) ~into:(Float F64) Nearest_float
+           (Constant (Integer { integer = I64; value = Exact.of_int 3 })),
+         " / 3:2 / L2D s0" );
+     ]
+    @ rounded ~from:(Float F32) ~into:(Integer I32) "F2I"
+    @ rounded ~from:(Float F64) ~into:(Integer I32) "D2I"
+    @ rounded ~from:(Float F32) ~into:(Integer I64) "F2L"
+    @ rounded ~from:(Float F64) ~into:(Integer I64) "D2L")
+
 (* Switches compare by the subject's representation; a datatype with a
    null constructor and one other branches, unless a case reads a boxed
    payload. *)
@@ -388,6 +425,7 @@ let () =
           Alcotest.test_case "constructors" `Quick constructions;
           Alcotest.test_case "operations" `Quick operations;
           Alcotest.test_case "float operations" `Quick float_operations;
+          Alcotest.test_case "float conversions" `Quick float_conversions;
           Alcotest.test_case "switches" `Quick switches;
         ] );
     ]

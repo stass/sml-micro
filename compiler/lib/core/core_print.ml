@@ -138,8 +138,10 @@ let leaf_text cx (computation : Core_ir.computation) =
   | Convert { from; into; misfit; operand } ->
       let name =
         match misfit with
-        | Fault_overflow -> "convert"
+        | Fault_overflow | Nearest_float -> "convert"
         | Keep_low_bits -> "truncate"
+        | Same_bits -> "bits"
+        | Rounded rounding -> Float_rounding.name rounding
       in
       Printf.sprintf "%s@%s>%s %s" name (Core_type.text from)
         (Core_type.text into) (operand_text cx operand)

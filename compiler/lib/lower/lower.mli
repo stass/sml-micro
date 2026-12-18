@@ -32,9 +32,6 @@ type reason =
           such uses, their shared parts unfolded, number more than
           [max_constant_nodes] (tracker
           [lowering_value_constants_stopgap]) *)
-  | Float_primitive_not_compiled
-      (** a conversion into or out of a float, or a float's [~] or
-          [abs] (plan M4.13b) *)
 
 (** A refusal at the construct [span] covers, the use.  What Mono
     refuses, a function value among them, never reaches lowering: a call that answers a function value,

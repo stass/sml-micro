@@ -24,7 +24,6 @@
 type reason =
   | Hidden_value
   | Constant_too_large
-  | Float_primitive_not_compiled
 
 type error = { reason : reason; span : Span.t }
 
@@ -44,8 +43,6 @@ let describe_error error =
          %d constants; values that large, or ones that share their parts, \
          are not compiled yet"
         max_constant_nodes
-  | Float_primitive_not_compiled ->
-      "a float conversion, negation or absolute value is not compiled yet"
 
 module Var_map = Map.Make (Value_var)
 module Var_set = Set.Make (Value_var)
@@ -839,10 +836,27 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Convert_option { from; into }, [ x ] ->
       lower_convert_option ~name cx builder exp result ~from ~into x
   | Fault fault, _ -> compute builder (Fault fault)
-  | Float_primitive, _ -> refuse Float_primitive_not_compiled exp.span
+  | Float_sign { format; operation; mask }, [ x ] ->
+      let bits = Primitive.bits_type format in
+      let reinterpret ~from ~into operand =
+        Core_ir.Convert { from; into; misfit = Same_bits; operand }
+      in
+      let one name computation =
+        match define cx builder name exp.span [ Integer bits ] computation with
+        | [ operand ] -> operand
+        | [] | _ :: _ :: _ ->
+            Internal_error.at exp.span "a leaf defined as other than one"
+      in
+      let pattern = one "bits" (reinterpret ~from:(Float format) ~into:(Integer bits) x) in
+      let masked =
+        one "masked"
+          (Integer_operation
+             { operation; at = bits; left = pattern; right = integer_constant bits mask })
+      in
+      compute builder (reinterpret ~from:(Integer bits) ~into:(Float format) masked)
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
-      | Convert_option _ ),
+      | Convert_option _ | Float_sign _ ),
       _ ) ->
       Internal_error.at exp.span "a primitive's operand of another shape"
 

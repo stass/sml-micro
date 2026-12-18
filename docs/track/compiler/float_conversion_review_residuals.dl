@@ -1,0 +1,22 @@
+item(id: :float_conversion_review_residuals, title: "Residual findings of the deep review of the float conversions and sign operations", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    Deep review of M4.13b, findings not fixed in it. (1) The opcode of each float
+    conversion (select.ml into_float, into_integer) and the set Core_check admits
+    (core_check.ml conversion_defined) restate spec/isa's float_conversion and
+    integer_conversion relations by hand, kept in step by a comment: have the generator
+    emit a lookup by source, target and rounding into the OCaml Isa module and derive
+    both from it. F2L*, D2L*, UL2F and UL2D have no source path (the Basis offers no
+    float to i64 and no u64 to float), so a swapped row there is caught only by
+    test_select's restated table. (2) No refused sample in test_core for the float
+    clauses of conversion_defined: Rounded into u32, Nearest_float from u32 or between
+    one format, Same_bits between f32 and u64, an integer misfit on a float pair.
+    (3) Which misfits fault (Fault_overflow, Rounded) and which never do is not one
+    exhaustive fact on Core_ir.misfit; a dead-code pass would need it. (4) Readability:
+    the Convert case of Select.computation matches on the misfit and
+    float_conversion_opcode matches again with an unreachable arm (pass the rounding or
+    format instead); Primitive_lowering.Float_sign's operation field admits shifts and
+    quot, and float_sign picks by a flag. (5) The faulting programs of the differential
+    suite check the VM's fault equals the evaluator's, not that it is Overflow.
+    """).
+}

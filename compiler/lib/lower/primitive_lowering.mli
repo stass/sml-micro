@@ -27,8 +27,7 @@ type form =
     }  (** one integer operation on the pair, at [at] *)
   | Negate of Types.integer
       (** at its integer type, [0 - x], which faults where [~x] does; a
-          float's sign operation is a [Float_primitive] (design 8,
-          "Lowering") *)
+          float's is a [Float_sign] *)
   | Absolute of Types.integer
       (** at its integer type, a match on [x < 0] whose [true] rule
           computes [0 - x] *)
@@ -46,9 +45,15 @@ type form =
           pass, tested; [SOME] of the conversion when every test passes,
           [NONE] otherwise *)
   | Fault of Core_ir.fault  (** the fault, after its [unit] operand *)
-  | Float_primitive
-      (** a primitive whose operand or result is a float: never built,
-          since Mono refuses every float value first (floats are not
-          compiled yet) *)
+  | Float_sign of {
+      format : Types.float_format;
+      operation : Core_ir.integer_operation;
+      mask : Exact.t;
+    }
+      (** a float's negation or absolute value, which design 9 defines on
+          the sign bit alone: [toBits], then [operation] ([xorb] or
+          [andb]) with [mask] at the unsigned integer of [format]'s width,
+          then [fromBits], so every other bit of the pattern, a NaN's
+          payload included, is kept *)
 
 val form : Primitive.t -> form

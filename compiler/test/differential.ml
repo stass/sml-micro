@@ -772,7 +772,76 @@ fun pick (x : real) =
   if x < 0.0 then B else A (F32.fromBits 0wx7FC00001, x * 2.0)
 fun main () =
   (F32.fromBits 0wx00000001, pick (Real.fromBits 0wx000FFFFFFFFFFFFF),
-   Real.fromBits 0wxFFF0000000000001)|} ) ]
+   Real.fromBits 0wxFFF0000000000001)|} );
+    (* The sign operations keep every other bit: a NaN's payload, a
+       signaling NaN's included, and both zeros. *)
+    ( "real sign operations",
+      tuple 6 real,
+      real_operands
+      ^ {|fun main () =
+  (~nan, abs negNan, ~negZero, abs negZero, ~(quotient (0.0, 0.0)),
+   abs (~inf))|} );
+    ( "f32 sign operations",
+      tuple 6 f32,
+      f32_operands
+      ^ {|fun main () =
+  (~nan, abs negNan, ~negZero, abs negZero, ~(F32.fromBits 0wx7FC00042),
+   abs (F32.fromBits 0wxFFC00042))|} );
+    (* Narrowing at the overflow boundary of f32 and below its least
+       subnormal; NaNs of both formats made canonical. *)
+    ( "conversions between the formats",
+      Tuple [ f32; f32; f32; f32; real; real ],
+      {|fun narrow (x : real) = F32.fromReal x
+fun main () =
+  (narrow (Real.fromBits 0wx47EFFFFFE8000000),
+   F32.fromReal (Real.fromBits 0wx47EFFFFFF0000000),
+   narrow (Real.fromBits 0wxFFF0000000000ABC),
+   narrow (Real.fromBits 0wx3690000000000001),
+   F32.toLarge (F32.fromBits 0wx7F800001), F32.toLarge (F32.fromBits 0wx80000001))|}
+    );
+    (* Integers rounded once to the nearest float, a constant operand and
+       a variable one; [2^62 + 2^38 + 1] at f32 rounds up, as it would
+       not through a binary64 intermediate. *)
+    ( "conversions from integers",
+      Tuple [ real; real; f32; f32; real; f32 ],
+      {|fun wide (n : int) = Real.fromInt n
+fun large (n : i64) = F32.fromLargeInt n
+fun main () =
+  (wide 2147483647, Real.fromInt ~2147483648, F32.fromInt 16777217,
+   F32.fromInt ~2147483647, Real.fromLargeInt (9223372036854775807 : i64),
+   large 4611686293305294849)|} );
+    (* Each rounding at ties, at negative fractions and at each side of
+       the edges of int that it admits. *)
+    ( "conversions to int",
+      tuple 12 (Integer I32),
+      {|fun round (x : real) = Real.round x
+fun main () =
+  (round 0.5, round 2.5, Real.round ~2.5, Real.trunc ~0.75, Real.floor ~0.75,
+   Real.ceil ~0.75, Real.floor 2147483647.0, Real.ceil ~2147483648.9,
+   Real.trunc ~2147483648.9, F32.ceil (~0.5 : f32),
+   F32.floor (F32.fromBits 0wxCF000000), F32.trunc (F32.fromBits 0wx80000000))|}
+    ) ]
+
+(* Programs whose [main] must fault: a conversion to an integer of a NaN,
+   an infinity or a value its rounding takes outside [int], faulting with
+   [Overflow] (design 9, "Faults and prices"), its result used or not; and
+   a truncation to [int] that [U32.fromInt] refuses. *)
+let faulting_programs : (string * string) list =
+  [ ("floor of a NaN", "fun main () = Real.floor (Real.fromBits 0wx7FF8000000000001)");
+    ("trunc of an infinity", "fun main () = F32.trunc (F32.fromBits 0wxFF800000)");
+    ("ceil above int", "fun main () = Real.ceil (Real.fromBits 0wx41E0000000000000)");
+    ("floor below int", "fun main () = Real.floor ~2147483648.5");
+    ("round to a tie above int", "fun main () = Real.round 2147483647.5");
+    ("f32 at 2^31", "fun main () = F32.trunc (F32.fromBits 0wx4F000000)");
+    ("ceil of an f32 NaN", "fun main () = F32.ceil (F32.fromBits 0wxFFC00001)");
+    ("round of an f32 above int", "fun main () = F32.round (F32.fromBits 0wx4F000000)");
+    ("round of a NaN", "fun main () = Real.round (Real.fromBits 0wxFFF0000000000001)");
+    ("trunc of a NaN", "fun main () = Real.trunc (Real.fromBits 0wx7FF8000000000000)");
+    ("ceil of an infinity", "fun main () = Real.ceil (Real.fromBits 0wxFFF0000000000000)");
+    ("floor of an f32 infinity", "fun main () = F32.floor (F32.fromBits 0wx7F800000)");
+    ( "an unused conversion",
+      "fun main () = let val _ = Real.trunc (Real.fromBits 0wx7FF0000000000000) in 1 end" );
+    ("floor of a negative fraction to u32", "fun main () = (U32.fromInt (Real.floor ~0.75); 1)") ]
 
 (* Each written program gives a value, equal on both sides. *)
 let written_programs_agree runner =
@@ -786,7 +855,21 @@ let written_programs_agree runner =
       | exception Failed why ->
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
-    written_programs
+    written_programs;
+  List.iter
+    (fun (name, text) ->
+      match check runner ~basis:true (Integer I32) text with
+      | Agreed "fault" -> ()
+      | Agreed kind ->
+          prerr_endline (Printf.sprintf "differential: %s gives %s, not a fault" name kind);
+          exit 1
+      | No_verdict why ->
+          prerr_endline (Printf.sprintf "differential: %s gives no verdict: %s" name why);
+          exit 1
+      | exception Failed why ->
+          prerr_endline (Printf.sprintf "differential: %s: %s" name why);
+          exit 1)
+    faulting_programs
 
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)

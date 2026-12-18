@@ -1,0 +1,16 @@
+item(id: :float_sign_operation_steps, title: "A float's negation and absolute value cost more steps than design 9 states", severity: :medium) {
+  body(text: """
+    Design 9's cost table gives negation and absolute value one integer step on the word
+    that holds the sign, its mask in a slot the function loads once. Lowering builds them
+    as toBits, xorb or andb with the mask at u32 or u64, then fromBits. Selection puts the
+    constant mask of a commutative opcode in A, so the mask is loaded into the result's
+    place at every use (LI and the high-half load for a word of 2^16 or more), and a
+    bitwise operation on a pair is one step for each word. Counted: an f32's ~x is 3 steps
+    (mask load, XOR), a real's ~x 5 (3 to load the mask, 2 XOR), a real's abs x 6 (4 and
+    2 AND), plus a MOV for toBits where x stays live. No counting test pins the figure.
+    Fix: the mask loaded once per function into a slot, one step on the sign word (the
+    other word's step is the operation's identity), and a counting test of design 9's
+    figure; or design 9 states the cost selection gives.
+    """).
+  idea(name: :identity_words_skipped, claim: "Skipping the identity word of a bitwise operation on a pair with a constant, and loading a function's masks once, brings a real's sign operation to one step per use; settled by the step count of a compiled ~x and abs x at real and f32 in test_select", verdict: :untested, evidence: "").
+}

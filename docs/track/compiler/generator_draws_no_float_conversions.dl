@@ -1,0 +1,11 @@
+item(id: :generator_draws_no_float_conversions, title: "The differential suite's generated programs draw no float conversion", severity: :low) {
+  body(text: """
+    Program_gen draws ~ and abs on floats, which the generated programs reach, but no
+    conversion between the formats, from an integer or to one under a rounding: those
+    are Basis names (Real.fromInt, F32.fromReal, Real.floor and the others), and the
+    generated programs are checked without the Basis (differential.ml, property). The
+    conversions are covered by the suite's written programs at their edges only. Fix:
+    a conversion form in Program_gen for float and int results, and the Basis for the
+    programs that draw one, once its cost per program is measured.
+    """).
+}

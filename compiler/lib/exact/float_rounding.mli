@@ -28,6 +28,10 @@ val of_integer : Float_pattern.format -> Exact.t -> Float_pattern.t
     [trunc] and [round], the last to nearest with ties to even. *)
 type rounding = Floor | Ceiling | Truncate | Nearest
 
+(** The SML function that names [rounding]: [floor], [ceil], [trunc] or
+    [round]. *)
+val name : rounding -> string
+
 (** [to_integer rounding pattern] is the integer [rounding] gives for the
     number [pattern] holds, exactly; [None] for a NaN or an infinity.
     Both zeros give 0. *)
