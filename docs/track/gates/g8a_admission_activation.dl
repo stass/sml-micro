@@ -17,6 +17,10 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     where they are rechecked if host policy lowers a stack.
     From the revised G6: sender identity numbering (at most 65,535), the admission checks, and an
     app starts only when every slot is empty.
+    From spec/trace (branch of trace_spec_for_evaluator): the payload of the load trace record
+    (design 17: the image digest, the policy member by member; its form and widths), which spec/trace
+    refuses as unknown_kind until G8a states it; and whether smlm_app_id, the build identifier and the
+    arena-class set stay 32 bits in a trace record.
     From host_learns_app_end: how a host learns that an app ended and what it computed (the
     runtime-internal smlm_engine_ended() of the test descriptor stands in until then).
     From the image-storage decision (design 10, 14; records:reviews/2026-12-18-image-storage-consult.md): how a catalog
