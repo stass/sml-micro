@@ -752,9 +752,10 @@ M0 in progress (repo + skeletons). Today:
   its size + offsets; no target-dependent padding, explicit `unused`
   member instead); `engine.{h,c}` = M2.1 engine core: `smlm_required`,
   `smlm_init` (pure checks in design 14 table order, then one write: engine
-  struct at NORMAL base + zeroed app table + scheduler books table),
+  struct at NORMAL base + zeroed app table + scheduler books table +
+  queue rings),
   `smlm_run` = `smlm_sched_run` w/ engine as env (observe = clock ->
-  period; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
+  period, then `smlm_ring_admit` per queue in order; poll = ENDED/STOP/DEADLINE; call = `smlm_interpret` on slot's
   process, sched.h contract checked + trap; first hand-out arms alarm,
   return disarms; wake 0 iff `smlm_sched_next` not IDLE; mandatory
   predicate always false), `smlm_start` wakes started processes (cannot
@@ -776,8 +777,17 @@ M0 in progress (repo + skeletons). Today:
   (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
   when charging) as fill; code borrowed from image (no copy); `*out` not
   written (G8a); test `test_load.c` (images: `smlm_sample_program` in
-  `container_samples.c`); queues unsupported
-  (`engine_queue_rings`); other unoffered calls return
+  `container_samples.c`); `ring.{h,c}` = a queue's ring (design 14 "The
+  queues"): shared words published/released/lost (C11 atomics, no RMW in
+  a handler) + engine-only `admitted`; index arithmetic = pure inline
+  `smlm_ring_has_room`/`_slot`/`_admissible` in ring.h (CBMC harness
+  `test/cbmc/ring_indices.c`); `smlm_ring_post` (producer),
+  `smlm_ring_admit` (observation only: one acquire load of published),
+  `smlm_ring_take` (engine consumer; no caller in RT until G8b serves a
+  queue), `smlm_ring_lost`; rings after the books in NORMAL,
+  `smlm_engine_ring(e, q)`; `smlm_event_t` = stopgap {kind, value}
+  (`event_record_stopgap`); seeds `SMLM_RING_SEED_*` -> `test_ring_seed_*`
+  (test/CMakeLists.txt); other unoffered calls return
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
   scheduler: pure `smlm_sched_next(s, left, polled, mandatory)` -> step (DISPATCH, ROUND,
   IDLE, ASK, HAND_OUT, GRANT, END, PASS, POLL; pass = judge turn, POLL,

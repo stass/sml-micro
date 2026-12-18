@@ -130,7 +130,7 @@ struct smlm_config {
 	uint32_t	normal_bytes;	/* ... in NORMAL */
 	uint32_t	dma_bytes;	/* ... in DMA */
 	uint32_t	apps;		/* app slots, at least 1 */
-	uint32_t	queues;		/* producer rings; this build offers none */
+	uint32_t	queues;		/* producer rings */
 	uint32_t	queue_records;	/* records in each ring, a power of two */
 	uint32_t	service_cap;	/* fuel per period for service turns; 0: none */
 	uint32_t	options;	/* SMLM_OPTION_ bits */
@@ -174,6 +174,18 @@ struct smlm_image {
 };
 
 /*
+ * A fixed-size event record that an interrupt handler posts with
+ * smlm_post_isr().  Gate G8b defines the event; until then it is a stopgap
+ * of two words, a kind and a value, with no padding on any target.
+ */
+typedef struct smlm_event smlm_event_t;
+
+struct smlm_event {
+	uint32_t	kind;
+	uint32_t	value;
+};
+
+/*
  * The layouts above, for the target the header is compiled for, in a form
  * C99 checks: a false condition gives an array of negative size.  A function
  * pointer is assumed as wide as an object pointer, and that is asserted too.
@@ -203,15 +215,14 @@ SMLM_LAYOUT_CHECK(result_unused, offsetof(smlm_result_t, unused) == 20);
 SMLM_LAYOUT_CHECK(result_size, sizeof(smlm_result_t) == 24);
 SMLM_LAYOUT_CHECK(image_size, offsetof(smlm_image_t, size) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(image, sizeof(smlm_image_t) == 2 * SMLM_PTR);
+SMLM_LAYOUT_CHECK(event_value, offsetof(smlm_event_t, value) == 4);
+SMLM_LAYOUT_CHECK(event_size, sizeof(smlm_event_t) == 8);
 
 #undef SMLM_PTR
 #undef SMLM_LAYOUT_CHECK
 
 /* An engine; it lives in the NORMAL arena, and the host holds a pointer. */
 typedef struct smlm_engine smlm_engine_t;
-
-/* A fixed-size event record posted from an interrupt handler: gate G8b. */
-typedef struct smlm_event smlm_event_t;
 
 /* The imports and limits the host grants an app: gate G8a. */
 typedef struct smlm_policy smlm_policy_t;
@@ -226,8 +237,9 @@ typedef struct smlm_health_report smlm_health_report_t;
  * Bytes the arena of class cls must hold for configuration cfg, a multiple
  * of SMLM_ARENA_ALIGN.  Without a FAST arena the NORMAL arena holds the sum
  * of both figures.  SIZE_MAX for a null cfg, a class that is not defined, a
- * configuration whose size or sum of sizes overflows, and for the NORMAL
- * class of a configuration with queues, which this build does not offer.
+ * configuration whose size or sum of sizes overflows.  The NORMAL figure
+ * holds the engine's tables, a ring of queue_records events for each queue
+ * among them.
  */
 size_t		smlm_required(const smlm_config_t *cfg, smlm_memory_class cls);
 
@@ -236,8 +248,8 @@ size_t		smlm_required(const smlm_config_t *cfg, smlm_memory_class cls);
  * in the order of design section 14 "Initialization" (CONFIG, PORT,
  * ARENA_CLASS, ARENA_ALIGN, ARENA_OVERLAP, ARENA_SIZE) and returns the
  * first refusal, having written nothing to the arenas and left *out
- * unchanged; a configuration with queues is SMLM_ERR_UNSUPPORTED, after the
- * configuration checks.  The arenas must be quiet: nothing but the calling
+ * unchanged.  With queues, queue_records is a power of two.  The arenas
+ * must be quiet: nothing but the calling
  * thread can read or write them.  From the return the engine owns them.
  */
 smlm_err	smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[],
@@ -274,7 +286,14 @@ smlm_result_t	smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline);
 /* Sets the stop flag: a run in progress returns at its next poll. */
 void		smlm_request_stop(smlm_engine_t *e);
 
-/* Copies one event into the ring of queue; false when it is full. */
+/*
+ * Copies one event into the ring of queue and publishes it; false, with
+ * nothing written, when the ring is full, which counts a loss, or when queue
+ * is not below the configuration's queues.  The calls for one queue must
+ * never overlap: one producer at a time, which the port serializes across
+ * cores and interrupt priorities.  An engine's next observation admits
+ * what was published before it.
+ */
 bool		smlm_post_isr(smlm_engine_t *e, uint32_t queue,
     const smlm_event_t *event);
 

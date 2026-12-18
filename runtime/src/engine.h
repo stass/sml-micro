@@ -9,7 +9,8 @@
  * tests (design section 14, "Memory classes and arenas").
  *
  * The engine structure sits at the base of the NORMAL arena, followed by
- * the app table and the scheduler's books of the apps; every later
+ * the app table, the scheduler's books of the apps and the queues' rings
+ * (ring.h), one after another in queue order; every later
  * reservation is taken from the front of what is free in the arena of its
  * class, and nothing is moved or reused for the life of the engine.  A FAST
  * reservation without a FAST arena comes from NORMAL.  Placement is
@@ -31,6 +32,7 @@
 
 #include "admission.h"
 #include "interp.h"
+#include "ring.h"
 #include "smlmicro.h"
 #include "units.h"
 
@@ -43,6 +45,8 @@ typedef struct smlm_layout smlm_layout_t;
 struct smlm_layout {
 	size_t	apps_at;	/* offset of the app table in NORMAL */
 	size_t	books_at;	/* offset of the apps' books in NORMAL */
+	size_t	rings_at;	/* offset of the first queue's ring in NORMAL */
+	size_t	ring_bytes;	/* the bytes of each ring; 0 without queues */
 	size_t	tables_end;	/* offset of NORMAL's first free byte */
 	size_t	fast;		/* the FAST arena's size */
 	size_t	normal;		/* the NORMAL arena's size beside a FAST arena */
@@ -54,7 +58,7 @@ struct smlm_layout {
  * Lays out cfg for a target whose sizes reach at most limit, which is
  * SIZE_MAX for this one; false when a size, or the sum of NORMAL and FAST,
  * passes limit.  A smaller limit lets a host test check the arithmetic of a
- * narrower target.  Queues are left out: this build offers none.
+ * narrower target.  Without queues, queue_records is not looked at.
  */
 bool		smlm_engine_layout(const smlm_config_t *cfg, size_t limit,
     smlm_layout_t *out);
@@ -131,6 +135,14 @@ bool		smlm_engine_charges_blocks(const smlm_engine_t *e);
  */
 bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
     size_t size);
+
+/*
+ * The ring of queue, below the configuration's queues; its capacity is
+ * the configuration's queue_records.  Every observation admits what its
+ * producer has published (ring.h); no source of this build takes from it,
+ * so the source that serves a queue (gate G8b) and the tests do.
+ */
+smlm_ring_t	*smlm_engine_ring(smlm_engine_t *e, uint32_t queue);
 
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);

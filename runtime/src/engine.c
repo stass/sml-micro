@@ -31,8 +31,11 @@
  * descriptor (engine.h), with weight 1 and no cap, since gate G8a decides
  * what an image's processes and an app's policy are; an ended process has
  * no cleanup, so its end is its slot's last unit; nothing makes mandatory
- * work and no service source exists, because no scope, halt or queue does.
- * Queues are not offered.
+ * work and no service source exists, because no scope or halt does and
+ * gate G8b decides how a queue is served.  Each queue has its ring
+ * (ring.h), into which smlm_post_isr() posts and whose published records
+ * every observation admits, in queue order; nothing in this build takes
+ * them, so a ring takes queue_records posts and then counts losses.
  */
 
 #include <stdatomic.h>
@@ -101,6 +104,9 @@ struct smlm_engine {
 	 */
 	size_t			 room[CLASSES];
 	smlm_app_slot_t		*apps;
+	/* The rings of the config.queues queues, ring_bytes apart. */
+	uint8_t			*rings;
+	size_t			 ring_bytes;
 	/* The scheduler over the apps, whose books are a table in NORMAL. */
 	smlm_sched_t		 sched;
 	/* No service source exists in this build: the rotation is empty. */
@@ -166,7 +172,7 @@ bool
 smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 {
 	uint64_t apps_at, books, books_at, dma, fast, normal, normal_and_fast;
-	uint64_t table, tables_end;
+	uint64_t ring_bytes, rings, rings_at, table, tables_end;
 
 	apps_at = 0;
 	fast = 0;
@@ -183,6 +189,14 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	books_at = tables_end;
 	if (!grow(&tables_end, books, limit))
 		return (false);
+	ring_bytes = 0;
+	if (cfg->queues != 0)
+		ring_bytes = smlm_ring_bytes(cfg->queue_records);
+	if (ckd_mul(&rings, (uint64_t)cfg->queues, ring_bytes))
+		return (false);
+	rings_at = tables_end;
+	if (!grow(&tables_end, rings, limit))
+		return (false);
 	normal = tables_end;
 	if (!grow(&normal, cfg->normal_bytes, limit) ||
 	    !grow(&fast, cfg->fast_bytes, limit) ||
@@ -194,6 +208,8 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	*out = (smlm_layout_t){
 		.apps_at = (size_t)apps_at,
 		.books_at = (size_t)books_at,
+		.rings_at = (size_t)rings_at,
+		.ring_bytes = (size_t)ring_bytes,
 		.tables_end = (size_t)tables_end,
 		.fast = (size_t)fast,
 		.normal = (size_t)normal,
@@ -214,7 +230,7 @@ smlm_required(const smlm_config_t *cfg, smlm_memory_class cls)
 	case SMLM_MEMORY_FAST:
 		return (layout.fast);
 	case SMLM_MEMORY_NORMAL:
-		return (cfg->queues == 0 ? layout.normal : SIZE_MAX);
+		return (layout.normal);
 	case SMLM_MEMORY_DMA:
 		return (layout.dma);
 	default:
@@ -224,7 +240,7 @@ smlm_required(const smlm_config_t *cfg, smlm_memory_class cls)
 
 /*
  * The first row of the refusals of smlm_init(), and the layout of cfg.
- * The size of a ring's record is not checked while no queue is configured.
+ * queue_records is not checked while no queue is configured.
  */
 static smlm_err
 check_config(const smlm_config_t *cfg, smlm_engine_t **out,
@@ -409,8 +425,6 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 			descriptors[i] = arenas[i];
 
 	err = check_config(cfg != NULL ? &config : NULL, out, &layout);
-	if (err == SMLM_OK && config.queues != 0)
-		err = SMLM_ERR_UNSUPPORTED;
 	if (err == SMLM_OK)
 		err = check_port(port != NULL ? &ports : NULL);
 	if (err == SMLM_OK)
@@ -447,6 +461,9 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	e->room[SMLM_MEMORY_NORMAL - 1] = config.normal_bytes;
 	e->room[SMLM_MEMORY_DMA - 1] = config.dma_bytes;
 	e->apps = (void *)(base + layout.apps_at);
+	/* Zeroed with the tables above, so every ring is empty. */
+	e->rings = base + layout.rings_at;
+	e->ring_bytes = layout.ring_bytes;
 	init_sched(e, (void *)(base + layout.books_at));
 	*out = e;
 	return (SMLM_OK);
@@ -637,8 +654,9 @@ typedef struct {
  * An observation (design section 11).  It reads the port's clock once,
  * keeps the larger of the reading and the clock value, at most CLOCK_END,
  * and returns the period of that value; the scheduler restores the
- * allowances when the period is a later one.  With no queue there is no
- * publication to read.
+ * allowances when the period is a later one.  Then it admits, in queue
+ * order, what each queue's producer has published, by one load of the
+ * ring's published index; it processes nothing.
  */
 static uint64_t
 observe(void *ctx)
@@ -652,6 +670,9 @@ observe(void *ctx)
 		reading = CLOCK_END;
 	if (reading > e->clock)
 		e->clock = reading;
+	for (uint32_t q = 0; q < e->config.queues; q++)
+		(void)smlm_ring_admit(smlm_engine_ring(e, q),
+		    e->config.queue_records);
 	return (e->config.period != 0 ? e->clock / e->config.period : 0);
 }
 
@@ -808,10 +829,23 @@ smlm_request_stop(smlm_engine_t *e)
 	atomic_store_explicit(&e->stop, 1, memory_order_relaxed);
 }
 
-/* No queue is offered, so every queue number is outside the configuration. */
-bool
-smlm_post_isr(smlm_engine_t *e SMLM_UNUSED, uint32_t queue SMLM_UNUSED,
-    const smlm_event_t *event SMLM_UNUSED)
+smlm_ring_t *
+smlm_engine_ring(smlm_engine_t *e, uint32_t queue)
 {
-	return (false);
+	return ((smlm_ring_t *)(void *)(e->rings + (size_t)queue *
+	    e->ring_bytes));
+}
+
+/*
+ * From an interrupt handler.  It reads only the configuration and the
+ * place of the rings, which smlm_init() wrote before any producer could
+ * run and which never change, and the ring of queue.
+ */
+bool
+smlm_post_isr(smlm_engine_t *e, uint32_t queue, const smlm_event_t *event)
+{
+	if (queue >= e->config.queues)
+		return (false);
+	return (smlm_ring_post(smlm_engine_ring(e, queue),
+	    e->config.queue_records, event));
 }

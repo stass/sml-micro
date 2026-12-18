@@ -335,6 +335,34 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The seeded faults of a queue ring (src/ring.h): test_ring built over a
+# ring compiled with one fault, which passes only if the named case fails
+# on a check of test_ring.c: a full ring that takes one more record, a slot
+# masked by the capacity, a post that publishes nothing.
+foreach(seed_case IN ITEMS
+    "full_late|test_full_against_empty"
+    "mask_capacity|test_laps"
+    "lost_publish|test_full_against_empty")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_ring_seed_${seed})
+	add_executable(${name} test_ring.c ${PROJECT_SOURCE_DIR}/src/ring.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit)
+	target_compile_definitions(${name} PRIVATE SMLM_RING_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_ring\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The 32-bit x86 build and the x87 (design section 9, "Floating point",
 # "Tests").  steps.h refuses a build whose arithmetic is the x87's, all of it
 # (-mno-sse) or that of reals (-mno-sse2).  test_process runs the float

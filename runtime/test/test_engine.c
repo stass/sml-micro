@@ -23,6 +23,7 @@
 
 #include "defs.h"
 #include "engine.h"
+#include "ring.h"
 #include "smlm_isa.h"
 #include "smlmicro.h"
 #include "unit.h"
@@ -189,6 +190,12 @@ test_required_figures(smlm_unit_t *unit)
 	    tables_alone(1) + 8);
 	SMLM_CHECK(unit, smlm_required(&b, SMLM_MEMORY_FAST) == 104);
 	SMLM_CHECK(unit, smlm_required(&b, SMLM_MEMORY_DMA) == 64);
+	/* Each queue adds a ring of queue_records events to NORMAL. */
+	a.queues = 2;
+	a.queue_records = 4;
+	SMLM_CHECK(unit, smlm_required(&a, SMLM_MEMORY_NORMAL) ==
+	    tables_alone(3) + 2 * smlm_ring_bytes(4) + 104);
+	SMLM_CHECK(unit, smlm_required(&a, SMLM_MEMORY_FAST) == 0);
 }
 
 /* What smlm_required() cannot give a size for. */
@@ -200,10 +207,6 @@ test_required_refusals(smlm_unit_t *unit)
 	SMLM_CHECK(unit, smlm_required(NULL, SMLM_MEMORY_NORMAL) == SIZE_MAX);
 	SMLM_CHECK(unit, smlm_required(&cfg, 0) == SIZE_MAX);
 	SMLM_CHECK(unit, smlm_required(&cfg, SMLM_MEMORY_DMA + 1) == SIZE_MAX);
-	cfg.queues = 1;
-	cfg.queue_records = 4;
-	SMLM_CHECK(unit, smlm_required(&cfg, SMLM_MEMORY_NORMAL) == SIZE_MAX);
-	SMLM_CHECK(unit, smlm_required(&cfg, SMLM_MEMORY_FAST) == 32);
 }
 
 /*
@@ -225,6 +228,15 @@ test_layout_overflow(smlm_unit_t *unit)
 	SMLM_CHECK(unit, !smlm_engine_layout(&cfg, UINT32_MAX, &layout));
 	cfg = (smlm_config_t){ .apps = UINT32_MAX };
 	SMLM_CHECK(unit, !smlm_engine_layout(&cfg, UINT32_MAX, &layout));
+	cfg = (smlm_config_t){ .apps = 1, .queues = 1,
+	    .queue_records = (uint32_t)1 << 31 };
+	SMLM_CHECK(unit, !smlm_engine_layout(&cfg, UINT32_MAX, &layout));
+	cfg = (smlm_config_t){ .apps = 1, .queues = UINT32_MAX,
+	    .queue_records = 1 };
+	SMLM_CHECK(unit, !smlm_engine_layout(&cfg, UINT32_MAX, &layout));
+	/* Without queues, queue_records is not looked at. */
+	cfg = (smlm_config_t){ .apps = 1, .queue_records = UINT32_MAX };
+	SMLM_CHECK(unit, smlm_engine_layout(&cfg, UINT32_MAX, &layout));
 
 	cfg = base_config();
 	SMLM_CHECK(unit, smlm_engine_layout(&cfg, SIZE_MAX, &layout));
@@ -295,17 +307,39 @@ test_init_refuses_config(smlm_unit_t *unit)
 	free(f.pool);
 }
 
-/* Queues come after the configuration's checks and before the port's. */
+/*
+ * With queues, the rings follow the apps' books in NORMAL, one after
+ * another, zeroed, which is empty, and nothing past them is written.
+ */
 static void
-test_init_refuses_queues(smlm_unit_t *unit)
+test_init_places_rings(smlm_unit_t *unit)
 {
+	smlm_config_t cfg = base_config();
+	smlm_layout_t layout;
+	uint8_t *normal;
 	fixture_t f;
 
-	fixture_init(&f, base_config());
-	f.cfg.queues = 1;
-	f.cfg.queue_records = 4;
-	f.port.now = NULL;
-	check_refused(unit, &f, SMLM_ERR_UNSUPPORTED);
+	cfg.queues = 2;
+	cfg.queue_records = 4;
+	fixture_init(&f, cfg);
+	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
+	normal = f.arenas[0].base;
+	SMLM_CHECK(unit, smlm_engine_layout(&f.cfg, SIZE_MAX, &layout));
+	SMLM_CHECK(unit, layout.rings_at > layout.books_at);
+	SMLM_CHECK(unit, layout.tables_end ==
+	    layout.rings_at + 2 * smlm_ring_bytes(4));
+	SMLM_CHECK(unit, (uint8_t *)smlm_engine_ring(f.out, 0) ==
+	    normal + layout.rings_at);
+	SMLM_CHECK(unit, (uint8_t *)smlm_engine_ring(f.out, 1) ==
+	    normal + layout.rings_at + smlm_ring_bytes(4));
+	for (size_t i = 0; i < POOL; i++) {
+		uint8_t *at = &f.pool[i];
+
+		if (at < normal || at >= normal + layout.tables_end)
+			SMLM_CHECK_EQ(unit, *at, PATTERN);
+		else if (at >= normal + layout.rings_at)
+			SMLM_CHECK_EQ(unit, *at, 0);
+	}
 	free(f.pool);
 }
 
@@ -783,16 +817,68 @@ test_two_engines(smlm_unit_t *unit)
 	free(fb.pool);
 }
 
-/* No queue is offered, so no post is taken. */
-static void
-test_unoffered(smlm_unit_t *unit)
+/* Takes one admitted record of queue, which must be there and hold value. */
+#define CHECK_TAKE(unit, e, queue, v) do {				\
+	smlm_event_t event_ = { 0, 0 };					\
+									\
+	SMLM_CHECK(unit, smlm_ring_take(smlm_engine_ring(e, queue), 2,	\
+	    &event_));							\
+	SMLM_CHECK_EQ(unit, event_.kind, (queue));			\
+	SMLM_CHECK_EQ(unit, event_.value, (v));				\
+} while (0)
+
+/* Posts value to queue as an event of kind queue. */
+static bool
+post(smlm_engine_t *e, uint32_t queue, uint32_t value)
 {
+	const smlm_event_t event = { .kind = queue, .value = value };
+
+	return (smlm_post_isr(e, queue, &event));
+}
+
+/*
+ * smlm_post_isr() over two queues of two records, interleaved with runs: a
+ * queue number outside the configuration is refused without a loss, a full
+ * ring refuses and counts the loss, each run's observation admits what
+ * was published before it and nothing posted later, and each queue gives
+ * back its own records in the order they were posted.
+ */
+static void
+test_post_isr(smlm_unit_t *unit)
+{
+	smlm_config_t cfg = base_config();
+	smlm_event_t event;
 	smlm_engine_t *e;
 	fixture_t f;
 
-	if ((e = started(unit, &f)) == NULL)
-		return;
-	SMLM_CHECK(unit, !smlm_post_isr(e, 0, NULL));
+	cfg.queues = 2;
+	cfg.queue_records = 2;
+	fixture_init(&f, cfg);
+	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
+	e = f.out;
+	SMLM_CHECK(unit, !post(e, 2, 0));
+	SMLM_CHECK(unit, !post(e, UINT32_MAX, 0));
+	SMLM_CHECK(unit, post(e, 0, 10));
+	SMLM_CHECK(unit, post(e, 1, 20));
+	SMLM_CHECK(unit, post(e, 0, 11));
+	SMLM_CHECK(unit, !post(e, 0, 12));
+	SMLM_CHECK_EQ(unit, smlm_ring_lost(smlm_engine_ring(e, 0)), 1);
+	SMLM_CHECK_EQ(unit, smlm_ring_lost(smlm_engine_ring(e, 1)), 0);
+	/* Nothing is admitted before an observation. */
+	SMLM_CHECK(unit, !smlm_ring_take(smlm_engine_ring(e, 0), 2, &event));
+	CHECK_RESULT(unit, smlm_run(e, 1000, SMLM_NEVER), SMLM_RUN_IDLE);
+	SMLM_CHECK(unit, post(e, 1, 21));
+	CHECK_TAKE(unit, e, 0, 10);
+	CHECK_TAKE(unit, e, 1, 20);
+	CHECK_TAKE(unit, e, 0, 11);
+	SMLM_CHECK(unit, !smlm_ring_take(smlm_engine_ring(e, 0), 2, &event));
+	/* The post after the observation waits for the next one. */
+	SMLM_CHECK(unit, !smlm_ring_take(smlm_engine_ring(e, 1), 2, &event));
+	SMLM_CHECK(unit, post(e, 0, 12));
+	CHECK_RESULT(unit, smlm_run(e, 1000, SMLM_NEVER), SMLM_RUN_IDLE);
+	CHECK_TAKE(unit, e, 1, 21);
+	CHECK_TAKE(unit, e, 0, 12);
+	SMLM_CHECK_EQ(unit, f.fake.now_calls, 2);
 	free(f.pool);
 }
 
@@ -802,7 +888,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_layout_overflow),
 	SMLM_UNIT_CASE(test_init_refuses_overflow),
 	SMLM_UNIT_CASE(test_init_refuses_config),
-	SMLM_UNIT_CASE(test_init_refuses_queues),
+	SMLM_UNIT_CASE(test_init_places_rings),
 	SMLM_UNIT_CASE(test_init_refuses_port),
 	SMLM_UNIT_CASE(test_init_refuses_classes),
 	SMLM_UNIT_CASE(test_init_refuses_alignment),
@@ -815,7 +901,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_run_empty),
 	SMLM_UNIT_CASE(test_run_ended),
 	SMLM_UNIT_CASE(test_two_engines),
-	SMLM_UNIT_CASE(test_unoffered),
+	SMLM_UNIT_CASE(test_post_isr),
 };
 
 int

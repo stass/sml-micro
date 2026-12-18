@@ -160,6 +160,7 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/engine.c
 		${PROJECT_SOURCE_DIR}/src/interp.c
 		${PROJECT_SOURCE_DIR}/src/loader.c
+		${PROJECT_SOURCE_DIR}/src/ring.c
 		${PROJECT_SOURCE_DIR}/src/sched.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c
 	)

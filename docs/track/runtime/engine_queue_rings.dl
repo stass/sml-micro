@@ -11,4 +11,13 @@ item(id: :engine_queue_rings, title: "The engine core places no queue rings: a c
     posts a record (M2.5a or M2.6) adds the rings to the layout, the observation's read of each
     published index, smlm_post_isr, and their tests, and lifts the refusal.
     """).
+  closed(as: :done, note: """
+    runtime/src/ring.{h,c} hold a producer's ring (published, released and loss words, the
+    engine's admitted index, queue_records slots of the stopgap smlm_event_t); smlm_engine_layout
+    places one ring per queue after the books, smlm_init accepts queues, smlm_post_isr posts
+    into the queue's ring, and every observation admits each queue's published index in queue
+    order. Tests: test_ring (full against empty, laps, order per producer, the wrap
+    arithmetic; three seeded faults) and test_engine (placement, posts interleaved with runs).
+    Serving admitted records waits for G8b (event_record_stopgap).
+    """).
 }
