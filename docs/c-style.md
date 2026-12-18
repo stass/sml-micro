@@ -264,8 +264,9 @@ smlm_ring_has_space(const smlm_ring_t *ring, size_t record_bytes)
   (an x87 load quiets a signaling NaN). `-ffp-contract=off`; no
   fast-math; `-fno-math-errno` (`__builtin_sqrt`/`__builtin_sqrtf` =
   the core's instruction, not a `sqrt` call: clang 23 on M55 + i386);
-  `FLT_EVAL_METHOD == 0` static-asserted (32-bit x86 host: `-msse2
-  -mfpmath=sse`), which covers arithmetic only. Float <-> 64-bit integer
+  `FLT_EVAL_METHOD == 0` static-asserted; 32-bit x86 host: `-msse2
+  -mfpmath=sse` + `__SSE2_MATH__` asserted (SSE w/o SSE2 keeps method 0
+  but adds reals on x87); both cover arithmetic only. Float <-> 64-bit integer
   conversions = RT's own integer routine on every build, never a C cast
   (a cast calls `__aeabi_` helpers on the M55 even w/ its FPU, x87 code
   on i386). No `<math.h>` calls (no libm); a float helper links only if
