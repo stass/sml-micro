@@ -12,19 +12,22 @@
      drop_last      qualifies, then answers all but the last frame
      stop_in_basis  qualifies, then answers up to the load mark of the
                     Basis file list.sml and exits 1, as SML/NJ does at a
-                    file that does not type-check *)
+                    file that does not type-check
+     no_int64       answers the probe of Int64 "no", as an installation
+                    without Int64 would *)
 
 let banner = "Standard ML of New Jersey [Version 2026.3; 64-bit]\n"
 
-(* Each label in [text] after one of the [openings], in order. *)
+(* Each label in [text] after one of the [openings], in order; a stem
+   after Oracle.both stands for its two labels. *)
 let labels text =
-  let openings = [ "Frame.write (\""; "Oracle.observe \"" ] in
+  let openings = [ "Frame.write (\""; "Oracle.both \"" ] in
   let next position =
     let found =
       List.filter_map
         (fun opening ->
           Option.map
-            (fun at -> (at, at + String.length opening))
+            (fun at -> (at, at + String.length opening, opening))
             (Smlnj_oracle.find_from text opening position))
         openings
     in
@@ -33,16 +36,25 @@ let labels text =
   let rec from position found =
     match next position with
     | None -> List.rev found
-    | Some (_, start) -> (
+    | Some (_, start, opening) -> (
         match String.index_from_opt text start '"' with
         | None -> List.rev found
-        | Some stop -> from stop (String.sub text start (stop - start) :: found))
+        | Some stop ->
+            let label = String.sub text start (stop - start) in
+            let asked =
+              if opening = "Oracle.both \"" then
+                [ label ^ "/smlnj"; label ^ "/basis" ]
+              else [ label ]
+            in
+            from stop (asked @ found))
   in
   from 0 []
 
 let answer label =
   let answer =
-    if String.starts_with ~prefix:"probe-" label then "yes"
+    if label = "probe-Int64" && Sys.getenv_opt "SMLNJ_STUB" = Some "no_int64"
+    then "no"
+    else if String.starts_with ~prefix:"probe-" label then "yes"
     else if String.starts_with ~prefix:"load/" label then "loaded"
     else "x"
   in
@@ -65,7 +77,8 @@ let () =
   | Some "old" ->
       print_string
         "Standard ML of New Jersey (64-bit) v110.98.1 [built: Mon Jan 1]\n"
-  | Some ("silent" | "drop_last" | "stop_in_basis") when probing -> qualify ()
+  | Some ("silent" | "drop_last" | "stop_in_basis" | "no_int64") when probing ->
+      qualify ()
   | Some "silent" -> ()
   | Some "drop_last" -> (
       print_string banner;

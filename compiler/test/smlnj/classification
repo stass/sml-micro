@@ -2,9 +2,14 @@
 # Basis"): every public binding, as Smlnj_oracle.public_bindings lists
 # them, either paired with an SML/NJ expression of its type, adapted, or
 # excluded with its reason.  NAME VERDICT TEXT, one per line; VERDICT is
-# pair, same (an alias of the binding named), added, differs, outside,
+# pair (pair_no_nan: never a NaN input, for a binding that reads a
+# float's sign or bits, design 18 "Floats"; pair_small_ints: ints of a
+# few units, for a binding whose int is a count it allocates), same (an
+# alias of the binding named), added, differs, outside,
 # unspecified or smlnj_bug.  NJ holds SML/NJ's own structures (shim.sml).
 # test_smlnj fails naming each binding left out and each stray entry.
+# The toInt pairings convert to SML/NJ's own int, never through
+# Int32.fromLarge or Int32.fromInt: tracker smlnj_word_to_int32_unchecked.
 
 app pair NJ.List.app
 Bool.not pair NJ.Bool.not
@@ -169,7 +174,7 @@ I64.toBits added a conversion of the bit pattern, SMLMicro's naming rule (design
 I64.toI16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I64.toI32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 I64.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
-I64.toInt pair fn x => NJ.Int32.toInt (NJ.Int32.fromLarge (NJ.Int64.toLarge x))
+I64.toInt pair NJ.Int64.toInt
 I64.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
 I64.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 I64.toU32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
@@ -254,7 +259,7 @@ List.partition pair NJ.List.partition
 List.rev pair NJ.List.rev
 List.revAppend pair NJ.List.revAppend
 List.sort added SML's List has no sort
-List.tabulate pair NJ.List.tabulate
+List.tabulate pair_small_ints NJ.List.tabulate
 List.take pair NJ.List.take
 List.tl pair NJ.List.tl
 List.tryNth added a form returning option, SMLMicro's naming rule (design 4, Numbers)
@@ -312,7 +317,7 @@ Real.posInf pair NJ.Real.posInf
 Real.precision pair NJ.Real.precision
 Real.radix pair NJ.Real.radix
 Real.round pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.round r)))
-Real.signBit pair NJ.Real.signBit
+Real.signBit pair_no_nan NJ.Real.signBit
 Real.toBits added a conversion of the bit pattern, SMLMicro's naming rule (design 4, Numbers)
 Real.toLarge pair NJ.Real.toLarge
 Real.trunc pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.trunc r)))
@@ -366,7 +371,7 @@ U32.toI16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stan
 U32.toI32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U32.toI64 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U32.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
-U32.toInt pair fn x => NJ.Int32.toInt (NJ.Int32.fromLarge (NJ.Word32.toLargeInt x))
+U32.toInt pair NJ.Word32.toInt
 U32.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
 U32.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U32.toU64 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
@@ -389,7 +394,7 @@ U64.toI16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stan
 U64.toI32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U64.toI64 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U64.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
-U64.toInt pair fn x => NJ.Int32.toInt (NJ.Int32.fromLarge (NJ.Word64.toLargeInt x))
+U64.toInt pair NJ.Word64.toInt
 U64.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
 U64.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U64.toU32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
@@ -412,7 +417,7 @@ U8.toI16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand
 U8.toI32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U8.toI64 added a form returning option, SMLMicro's naming rule (design 4, Numbers)
 U8.toI8 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
-U8.toInt pair fn x => NJ.Int32.toInt (NJ.Int32.fromLarge (NJ.Word8.toLargeInt x))
+U8.toInt pair NJ.Word8.toInt
 U8.toLarge differs its large type is i64 or u64, where SML's LargeInt.int is unbounded and LargeWord.word is the widest word
 U8.toU16 outside its type holds i8, i16, u16 or f32, which SML/NJ lacks: a stand-in in the shim
 U8.toU32 added a form returning option, SMLMicro's naming rule (design 4, Numbers)

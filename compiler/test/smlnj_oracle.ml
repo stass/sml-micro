@@ -24,8 +24,8 @@ let rec walk ~initial prefix env =
   List.concat_map
     (fun (b : Env.binding) ->
       match b with
-      | Value_name { entry = Constructor _; _ } | Type_name _ -> []
-      | Value_name { name; entry = (Value _ | Primitive _) as entry } ->
+      | Type_name _ -> []
+      | Value_name { name; entry } ->
           if inherited name entry then [] else [ (qualified name, entry) ]
       | Structure_name { name; structure } ->
           let own =
@@ -39,32 +39,67 @@ let rec walk ~initial prefix env =
       | Opened structure -> walk ~initial prefix structure)
     (Env.bindings env)
 
-let entries basis =
+(* Every value and constructor the Basis [basis] binds, qualified, with
+   its entry. *)
+let all_entries basis =
   match Infer.program ~basis [] with
   | Error error -> Error (Type_error.describe error)
   | Ok closed -> Ok (walk ~initial:Initial.environment [] closed.environment)
 
-let describe_scheme (scheme : Types.scheme) =
-  String.concat "" (Types.describe [ scheme.body ])
+let is_constructor = function
+  | (_, Env.Constructor _) -> true
+  | (_, (Env.Value _ | Env.Primitive _)) -> false
 
-let entry_type (entry : Env.entry) =
+(* The values alone: the public bindings. *)
+let entries basis =
+  Result.map (List.filter (fun e -> not (is_constructor e))) (all_entries basis)
+
+(* The type of [entry]; [None] for an overloaded operator, which has
+   none of its own. *)
+let entry_body (entry : Env.entry) =
   match entry with
-  | Value { scheme; _ } | Constructor { scheme; _ } -> describe_scheme scheme
+  | Value { scheme; _ } | Constructor { scheme; _ } -> Some scheme.body
   | Primitive (Named_reference named) ->
-      describe_scheme (Initial.primitive_scheme named)
-  | Primitive (Overload_reference _) -> "an overloaded operator"
+      Some (Initial.primitive_scheme named).body
+  | Primitive (Overload_reference _) -> None
+
+let entry_type entry =
+  match entry_body entry with
+  | Some body -> String.concat "" (Types.describe [ body ])
+  | None -> "an overloaded operator"
 
 let public_bindings basis =
   Result.map
     (List.map (fun (name, entry) -> { name; ty = entry_type entry }))
     (entries basis)
 
+type typed = {
+  values : (string * Types.t option) list;
+  constructors : (string * Types.t) list;
+}
+
+let typed_bindings basis =
+  Result.map
+    (fun all ->
+      let values, constructors = List.partition (fun e -> not (is_constructor e)) all in
+      {
+        values = List.map (fun (name, entry) -> (name, entry_body entry)) values;
+        constructors =
+          List.filter_map
+            (fun (name, entry) ->
+              Option.map (fun body -> (name, body)) (entry_body entry))
+            constructors;
+      })
+    (all_entries basis)
+
 (* The classification *)
 
 type exclusion = Added | Differs | Outside | Unspecified | Smlnj_bug
 
+type inputs = All | No_nan | Small_ints
+
 type verdict =
-  | Pair of string
+  | Pair of { expression : string; inputs : inputs }
   | Same of string
   | Excluded of exclusion * string
 
@@ -72,7 +107,9 @@ type entry = { binding : string; verdict : verdict }
 
 let verdict_of word text =
   match word with
-  | "pair" -> Some (Pair text)
+  | "pair" -> Some (Pair { expression = text; inputs = All })
+  | "pair_no_nan" -> Some (Pair { expression = text; inputs = No_nan })
+  | "pair_small_ints" -> Some (Pair { expression = text; inputs = Small_ints })
   | "same" -> Some (Same text)
   | "added" -> Some (Excluded (Added, text))
   | "differs" -> Some (Excluded (Differs, text))
@@ -143,8 +180,24 @@ let check basis classified =
             match (entry_of binding, verdict) with
             | None, _ -> Some ("classifies no binding: " ^ binding)
             | Some entry, Same other -> (
+                (* The binding named must be compared or excluded itself:
+                   two [same] entries naming each other would leave both
+                   unseen. *)
+                let target_classified =
+                  List.exists
+                    (fun e ->
+                      e.binding = other
+                      && match e.verdict with
+                         | Pair _ | Excluded _ -> true
+                         | Same _ -> false)
+                    classified
+                in
                 match entry_of other with
-                | Some e when e == entry -> None
+                | Some e when e == entry && target_classified -> None
+                | Some e when e == entry ->
+                    Some
+                      (Printf.sprintf "%s names %s, which is neither paired nor excluded"
+                         binding other)
                 | _ ->
                     Some
                       (Printf.sprintf "%s is not the same binding as %s"
@@ -246,12 +299,15 @@ let frame label status answer =
 
 let find_from text pattern from =
   let length = String.length pattern in
+  let rec matches i j =
+    j = length || (text.[i + j] = pattern.[j] && matches i (j + 1))
+  in
   let rec at i =
     if i + length > String.length text then None
-    else if String.sub text i length = pattern then Some i
+    else if matches i 0 then Some i
     else at (i + 1)
   in
-  at from
+  at (max from 0)
 
 (* The digits of a length: at most 9, so the number cannot overflow. *)
 let read_length text =
@@ -425,8 +481,8 @@ let primitive_structure () =
 
 (* Running SML/NJ *)
 
-let output_limit = 4 * 1024 * 1024
-let seconds = 120.0
+let output_limit = 32 * 1024 * 1024
+let seconds = 300.0
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
@@ -440,18 +496,19 @@ let run installation files =
   let directory = Filename.temp_dir "smlnj-oracle" "" in
   let paths =
     List.map
-      (fun (name, text) ->
-        let path = Filename.concat directory (Filename.basename name) in
-        write_file path text;
-        path)
+      (fun (name, _) -> Filename.concat directory (Filename.basename name))
       files
   in
-  let finished =
-    Spawn.run ~program:installation.program ~arguments:paths
-      ~environment:installation.environment ~output_limit ~seconds
+  let remove () =
+    List.iter (fun path -> if Sys.file_exists path then Sys.remove path) paths;
+    Sys.rmdir directory
   in
-  List.iter Sys.remove paths;
-  Sys.rmdir directory;
+  let finished =
+    Fun.protect ~finally:remove (fun () ->
+        List.iter2 (fun path (_, text) -> write_file path text) paths files;
+        Spawn.run ~program:installation.program ~arguments:paths
+          ~environment:installation.environment ~output_limit ~seconds)
+  in
   match finished with
   | Error reason -> Error (Cannot_start reason)
   | Ok { ending = Timed_out; _ } -> Error Timed_out
@@ -551,99 +608,142 @@ let qualify installation =
 
 (* The comparison *)
 
-
 type case = { binding : string; printer : string; arguments : string list }
 type outcome = { case : case; basis : untrusted; smlnj : untrusted }
 
 let same_answer (a : untrusted) (b : untrusted) = String.equal a b
-let shim_file name = read_file (Filename.concat "smlnj" name)
 
-(* The labels of the [n]th case's two answers. *)
-let labels_of n (case : case) =
-  [
-    Printf.sprintf "%s/%d/basis" case.binding n;
-    Printf.sprintf "%s/%d/smlnj" case.binding n;
-  ]
+type sources = { shim : string; oracle : string; basis : (string * string) list }
 
-(* The driver: each pairing bound as "pairingI" and checked against its
-   binding by a list of the two, whose fresh instances SML/NJ must unify:
-   the adaptation has the binding's type, up to instantiation; then each
-   case observed on the Basis's binding and on its pairing.  A case whose
-   binding is not paired is the caller's error. *)
-let driver entries cases =
-  let paired =
-    List.filter_map
-      (fun e ->
-        match e.verdict with
-        | Pair expression -> Some (e.binding, expression)
-        | Same _ | Excluded _ -> None)
-      entries
-  in
-  let pairing i (binding, expression) =
-    Printf.sprintf "val pairing%d = %s\nval _ = [pairing%d, %s]\n" i
-      expression i binding
-  in
+let sources ~directory ~basis =
+  let read name = read_file (Filename.concat directory name) in
+  { shim = read "shim.sml"; oracle = read "oracle.sml"; basis }
+
+(* [text] as an SML string literal: a quote, a backslash and every byte
+   outside printable ASCII escaped. *)
+let sml_string text =
+  let buffer = Buffer.create (String.length text + 2) in
+  Buffer.add_char buffer '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' | '\\' -> Buffer.add_char buffer '\\'; Buffer.add_char buffer c
+      | ' ' .. '~' -> Buffer.add_char buffer c
+      | _ -> Buffer.add_string buffer (Printf.sprintf "\\%03d" (Char.code c)))
+    text;
+  Buffer.add_char buffer '"';
+  Buffer.contents buffer
+
+(* The labels of the [n]th case's two answers: its stem, then /basis and
+   /smlnj, as Oracle.both writes them. *)
+let label_stem n (case : case) = Printf.sprintf "%s/%d" case.binding n
+let labels_of n case = (label_stem n case ^ "/basis", label_stem n case ^ "/smlnj")
+
+(* SML/NJ's own value for each unqualified name the classification
+   names, shadowed by Oracle.Unbound before the Basis loads, so that only
+   a Basis file can give the name a value of its type: a name the Basis
+   leaves to SML/NJ fails the pairings' check. *)
+let unbound_file (entries : entry list) =
+  String.concat ""
+    (List.filter_map
+       (fun (e : entry) ->
+         if String.contains e.binding '.' then None
+         else Some (Printf.sprintf "val op %s = Oracle.Unbound\n" e.binding))
+       entries)
+
+let paired (entries : entry list) =
+  List.filter_map
+    (fun (e : entry) ->
+      match e.verdict with
+      | Pair { expression; _ } -> Some (e.binding, expression)
+      | Same _ | Excluded _ -> None)
+    entries
+
+(* Each pairing bound as "pairingI" and checked against its binding by a
+   list of the two, whose fresh instances SML/NJ must unify: the
+   adaptation has the binding's type, up to instantiation. *)
+let pairings_file entries =
+  String.concat ""
+    (List.mapi
+       (fun i (binding, expression) ->
+         Printf.sprintf "val pairing%d = %s\nval _ = [pairing%d, %s]\n" i
+           expression i binding)
+       (paired entries))
+
+(* Each case observed on the Basis's binding and on its pairing, each
+   side applying its own copy of the argument text, so that neither sees
+   the values the other builds.  Consecutive cases of one binding share
+   one declaration.  A case whose binding is not paired is the caller's
+   error. *)
+let cases_file entries cases =
+  let paired = paired entries in
   let index binding =
     match List.find_index (fun (b, _) -> b = binding) paired with
     | Some i -> i
     | None -> invalid_arg ("Smlnj_oracle: unpaired binding " ^ binding)
   in
-  let observe label printer applied =
-    Printf.sprintf "val () = Oracle.observe \"%s\" (%s) (fn () => %s)\n"
-      label printer applied
-  in
   let case_text n case =
-    let applied f =
-      String.concat " " (f :: List.map (fun a -> "(" ^ a ^ ")") case.arguments)
-    in
-    match labels_of n case with
-    | [ basis; smlnj ] ->
-        observe basis case.printer (applied case.binding)
-        ^ observe smlnj case.printer
-            (applied (Printf.sprintf "pairing%d" (index case.binding)))
-    | _ -> assert false
+    Printf.sprintf "Oracle.both %s show (%s, pairing%d) (fn f => %s)"
+      (sml_string (label_stem n case))
+      case.binding (index case.binding)
+      (String.concat " " ("f" :: List.map (fun a -> "(" ^ a ^ ")") case.arguments))
   in
-  String.concat "" (List.mapi pairing paired)
-  ^ String.concat "" (List.mapi case_text cases)
+  let rec declarations n = function
+    | [] -> []
+    | (first : case) :: _ as cases ->
+        let group =
+          List.take_while
+            (fun (c : case) -> c.binding = first.binding && c.printer = first.printer)
+            cases
+        in
+        let count = List.length group in
+        Printf.sprintf "val () = let val show = %s in\n  %s end\n" first.printer
+          (String.concat ";\n  " (List.mapi (fun i c -> case_text (n + i) c) group))
+        :: declarations (n + count) (List.drop count cases)
+  in
+  String.concat "" (declarations 0 cases)
 
-(* The files of a comparison, in the order SML/NJ loads them: Frame,
-   the shim, the Basis [basis], the driver; and the names of the marked
-   files, in that order.  Each file between Frame and the driver ends
-   with its load mark, which SML/NJ writes only once every declaration
-   before it has loaded, since it stops at a file's first error; the
-   driver's cases are answers of their own. *)
-let comparison_files ~basis entries cases =
+(* The files of a comparison, in the order SML/NJ loads them, and the
+   answers they must give, in order.  Every file but the last ends with
+   its load mark, which SML/NJ writes only once every declaration before
+   it has loaded, since it stops at a file's first error; the last
+   file's cases are answers of their own. *)
+let comparison_files sources entries cases =
   let marked =
     [
-      ("shim.sml", shim_file "shim.sml");
+      ("frame.sml", frame_structure);
+      ("shim.sml", sources.shim);
       ("primitive.sml", primitive_structure ());
-      ("oracle.sml", shim_file "oracle.sml");
+      ("oracle.sml", sources.oracle);
+      ("unbound.sml", unbound_file entries);
     ]
     @ List.mapi
         (fun i (path, text) ->
           (Printf.sprintf "basis%02d-%s" i (Filename.basename path), text))
-        basis
+        sources.basis
+    @ [ ("pairings.sml", pairings_file entries) ]
   in
   let mark (name, text) =
     ( name,
       text
-      ^ Printf.sprintf "\nval () = Frame.write (\"%s\", \"complete\", \"loaded\")\n"
-          (label_of (Load_mark name)) )
+      ^ Printf.sprintf "\nval () = Frame.write (%s, \"complete\", \"loaded\")\n"
+          (sml_string (label_of (Load_mark name))) )
   in
-  ( (("frame.sml", frame_structure) :: List.map mark marked)
-    @ [ ("driver.sml", driver entries cases) ],
-    List.map fst marked )
+  let expected =
+    List.map (fun (name, _) -> Load_mark name) marked
+    @ List.concat
+        (List.mapi
+           (fun n case ->
+             let basis, smlnj = labels_of n case in
+             [ Case_answer basis; Case_answer smlnj ])
+           cases)
+  in
+  (List.map mark marked @ [ ("cases.sml", cases_file entries cases) ], expected)
 
-let compare_cases { installation } ~basis entries cases =
+let compare_cases { installation } sources entries cases =
   if cases = [] then Error No_cases
   else
-    let files, marked = comparison_files ~basis entries cases in
-    let expected =
-      List.map (fun name -> Load_mark name) marked
-      @ List.map
-          (fun label -> Case_answer label)
-          (List.concat (List.mapi labels_of cases))
-    in
+    let files, expected = comparison_files sources entries cases in
     match run installation files with
     | Error failure -> Error failure
     | Ok (status, output) -> (

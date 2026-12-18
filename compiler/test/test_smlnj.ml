@@ -69,7 +69,7 @@ let test_planted () =
 let test_stray_entry () =
   let entries =
     classification ()
-    @ [ { Smlnj_oracle.binding = "List.nowhere"; verdict = Pair "NJ.List.hd" } ]
+    @ [ { Smlnj_oracle.binding = "List.nowhere"; verdict = Pair { expression = "NJ.List.hd"; inputs = All } } ]
   in
   Alcotest.(check (list string))
     "findings"
@@ -165,7 +165,8 @@ let compared ?(cases = cases) mode =
   | Error failure -> "not qualified: " ^ Smlnj_oracle.describe_failure failure
   | Ok qualified -> (
       match
-        Smlnj_oracle.compare_cases qualified ~basis:Basis_text.files
+        Smlnj_oracle.compare_cases qualified
+          (Smlnj_oracle.sources ~directory:"smlnj" ~basis:Basis_text.files)
           (classification ()) cases
       with
       | Ok _ -> "agreed"
@@ -178,7 +179,7 @@ let qualified mode =
 
 let test_silent () =
   Alcotest.(check string)
-    "comparison" "SML/NJ did not finish loading shim.sml; its output ends: "
+    "comparison" "SML/NJ did not finish loading frame.sml; its output ends: "
     (compared "silent");
   Alcotest.(check string)
     "qualifying" "SML/NJ reported no version: " (qualified "no_banner")
@@ -208,14 +209,97 @@ let test_below_floor () =
     "qualifying" "SML/NJ 110.98.1 is below the floor 110.99.6"
     (qualified "old")
 
+(* An installation whose probe finds no Int64 fails the qualifying step,
+   naming the capability (design 18, "Tests"). *)
+let test_no_int64 () =
+  Alcotest.(check string)
+    "qualifying"
+    "SML/NJ lacks the capability Int64; its output ends: "
+    (String.sub (qualified "no_int64") 0
+       (String.length "SML/NJ lacks the capability Int64; its output ends: "))
+
+(* Two [same] entries naming each other leave both bindings uncompared
+   and unexcluded: each is a finding. *)
+let test_same_cycle () =
+  let entries =
+    List.map
+      (fun (e : Smlnj_oracle.entry) ->
+        match e.binding with
+        | "Int.abs" -> { e with verdict = Same "I32.abs" }
+        | "I32.abs" -> { e with verdict = Same "Int.abs" }
+        | _ -> e)
+      (classification ())
+  in
+  Alcotest.(check (list string))
+    "findings"
+    [
+      "I32.abs names Int.abs, which is neither paired nor excluded";
+      "Int.abs names I32.abs, which is neither paired nor excluded";
+    ]
+    (Smlnj_oracle.check (Basis.declarations ()) entries)
+
+let generated () =
+  match Smlnj_inputs.cases (Basis.declarations ()) (classification ()) with
+  | Ok cases -> cases
+  | Error errors -> Alcotest.fail (String.concat "\n" errors)
+
+(* Every paired binding has cases, the same on every run, and no i32
+   argument lies outside 32 bits: SML/NJ's int would carry it where
+   SMLMicro cannot (tracker smlnj_oracle_review_followups). *)
+let test_generated () =
+  let cases = generated () in
+  let paired =
+    List.filter_map
+      (fun (e : Smlnj_oracle.entry) ->
+        match e.verdict with
+        | Pair _ -> Some e.binding
+        | Same _ | Excluded _ -> None)
+      (classification ())
+  in
+  let covered =
+    List.sort_uniq compare
+      (List.map (fun (c : Smlnj_oracle.case) -> c.binding) cases)
+  in
+  Alcotest.(check (list string)) "covered" (List.sort compare paired) covered;
+  Alcotest.(check bool) "the same on a second run" true (cases = generated ());
+  let outside text =
+    (* Each decimal literal of the arguments, read as an int. *)
+    let numbers =
+      String.split_on_char ' '
+        (String.map
+           (fun c -> match c with '0' .. '9' | '~' -> c | _ -> ' ')
+           text)
+    in
+    List.exists
+      (fun word ->
+        match int_of_string_opt (String.map (fun c -> if c = '~' then '-' else c) word) with
+        | Some n -> n < -2147483648 || n > 2147483647
+        | None -> false)
+      numbers
+  in
+  let i32_only (c : Smlnj_oracle.case) =
+    List.for_all
+      (fun a -> not (String.contains a ':' || String.contains a '"'))
+      c.arguments
+  in
+  List.iter
+    (fun (c : Smlnj_oracle.case) ->
+      if i32_only c && List.exists outside c.arguments then
+        Alcotest.failf "%s has an int argument outside 32 bits: %s" c.binding
+          (String.concat " " c.arguments))
+    cases
+
 let () =
   Alcotest.run "smlnj"
     [
+      ( "inputs",
+        [ Alcotest.test_case "every paired binding" `Quick test_generated ] );
       ( "classification",
         [
           Alcotest.test_case "complete" `Quick test_complete;
           Alcotest.test_case "a planted binding" `Quick test_planted;
           Alcotest.test_case "a stray entry" `Quick test_stray_entry;
+          Alcotest.test_case "same entries in a cycle" `Quick test_same_cycle;
           Alcotest.test_case "an unreadable line" `Quick test_unreadable_line;
         ] );
       ("answers", [ Alcotest.test_case "reader" `Quick test_reader ]);
@@ -226,5 +310,6 @@ let () =
           Alcotest.test_case "stops in a Basis file" `Quick test_stop_in_basis;
           Alcotest.test_case "no cases" `Quick test_no_cases;
           Alcotest.test_case "below the floor" `Quick test_below_floor;
+          Alcotest.test_case "no Int64" `Quick test_no_int64;
         ] );
     ]

@@ -62,7 +62,7 @@
 (library
  (name smlnj_oracle)
  (wrapped false)
- (modules smlnj_oracle)
+ (modules smlnj_oracle smlnj_inputs)
  (libraries syntax typing basis host))
 
 (executable
@@ -86,9 +86,10 @@
 (rule
  (alias smlnj)
  (deps
+  (universe)
   (glob_files smlnj/*))
  (action
-  (run %{exe:smlnj_level1.exe})))
+  (run %{exe:smlnj_level1.exe} smlnj)))
 
 ; A test program with the Basis around it (Basis_fixture).
 

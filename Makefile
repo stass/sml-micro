@@ -17,7 +17,7 @@ CTEST ?= ctest
 
 # Suites that make gate runs: every suite that exists so far.
 GATE = spec check-gen check-compiler check-runtime check-end-to-end \
-	check-differential
+	check-differential check-smlnj
 
 # The runtime's host builds, one CMake build directory each.
 RUNTIME_BUILDS = plain sanitize
@@ -37,7 +37,7 @@ endif
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
-	check-end-to-end check-differential
+	check-end-to-end check-differential check-smlnj
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -49,7 +49,8 @@ help:
 	@echo '                           gen for the table generator,'
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
 	@echo '                           differential for compiled programs against'
-	@echo '                           the evaluator)'
+	@echo '                           the evaluator, smlnj for the Basis against'
+	@echo '                           SML/NJ, which needs sml in PATH or SML=)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -137,6 +138,18 @@ check-differential:
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
 	    '$(abspath $(BUILD))/differential'
+
+# The Basis against SML/NJ's, level 1 of design 18 (plan M4.14b): every
+# paired binding on generated inputs, and design 18's seeded faults
+# (compiler/test/smlnj_level1.ml).  SML/NJ is sml in PATH or $(SML); a
+# missing SML/NJ fails the target, never passes it.  The executable runs
+# outside dune, so a result dune memoized never stands for a run.
+check-smlnj:
+	mkdir -p '$(abspath $(BUILD))'
+	RUBY='$(RUBY)' $(DUNE) build --root . \
+	  --build-dir '$(abspath $(BUILD))/compiler' compiler/test/smlnj_level1.exe
+	'$(abspath $(BUILD))/compiler/default/compiler/test/smlnj_level1.exe' \
+	  compiler/test/smlnj
 
 gate: $(GATE)
 

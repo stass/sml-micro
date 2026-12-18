@@ -1,11 +1,15 @@
 (* Smlnj_level1: the Basis against SML/NJ's, level 1 of design 18, run by
-   the dune alias smlnj.  It finds [sml] (the variable SML, else the first
-   [sml] in PATH), qualifies the installation, then compares the cases
-   below, a smoke run of List bindings on fixed inputs, and exits 0 only
-   when every case's two answers are the same bytes and a Basis with a
-   file planted that does not type-check fails to load, naming that
-   file.  Every failure of the run, SML/NJ's own included, exits 1
-   naming its cause. *)
+   the dune alias smlnj and by make check-smlnj.  Its argument is the
+   directory of the oracle's SML files (smlnj/).  It finds [sml] (the
+   variable SML, else the first [sml] in PATH), qualifies the
+   installation, then compares every paired binding on the cases
+   Smlnj_inputs generates, and exits 0 only when every case's two answers
+   are the same bytes and each seeded fault of design 18 ("Tests") makes
+   the comparison fail the way it should: a Basis file that does not
+   type-check, List.partition applying its predicate from right to left,
+   List.nth answering at the length, and a fault mapping without
+   Subscript.  Every failure of the run, a missing SML/NJ and SML/NJ's own
+   failures included, exits 1 naming its cause: nothing passes unrun. *)
 
 let fail message =
   prerr_endline ("smlnj_level1: " ^ message);
@@ -27,54 +31,12 @@ let installed () =
           directories
       with
       | Some d -> Filename.concat d "sml"
-      | None -> fail "SML/NJ is not installed: no sml in PATH and SML unset")
+      | None ->
+          fail "not run: SML/NJ missing (no sml in PATH and SML unset)")
 
-(* The fixed inputs: the empty list, one element, several, an index at
-   -1, 0, the last element and the length, and predicates that record
-   their arguments, so the order of callbacks is compared too. *)
-let cases =
-  let case binding printer arguments =
-    { Smlnj_oracle.binding; printer; arguments }
-  in
-  let ints = "Oracle.list Oracle.int" in
-  let even = "Oracle.callback Oracle.int (fn x => x mod 2 = 0)" in
-  let minus =
-    "Oracle.callback (Oracle.pair (Oracle.int, Oracle.int)) (fn (x, a) => x - a)"
-  in
-  [
-    case "List.length" "Oracle.int" [ "[]" ];
-    case "List.length" "Oracle.int" [ "[1, 2, 3]" ];
-    case "List.rev" ints [ "[1, 2, 3]" ];
-    case "List.nth" "Oracle.int" [ "([7, 8, 9], ~1)" ];
-    case "List.nth" "Oracle.int" [ "([7, 8, 9], 0)" ];
-    case "List.nth" "Oracle.int" [ "([7, 8, 9], 2)" ];
-    case "List.nth" "Oracle.int" [ "([7, 8, 9], 3)" ];
-    case "List.hd" "Oracle.int" [ "[]" ];
-    case "List.filter" ints [ even; "[1, 2, 3, 4]" ];
-    case "List.partition" ("Oracle.pair (" ^ ints ^ ", " ^ ints ^ ")")
-      [ even; "[1, 2, 3, 4]" ];
-    case "List.foldl" "Oracle.int" [ minus; "0"; "[1, 2, 3]" ];
-    case "List.foldr" "Oracle.int" [ minus; "0"; "[1, 2, 3]" ];
-    (* SML/NJ runs the Basis's Int.~ and Int.abs at its 63-bit int: at
-       minInt only the observation's range check gives SMLMicro's
-       Overflow (design 18, "Level 1"). *)
-    case "Int.~" "Oracle.int" [ "~2147483648" ];
-    case "Int.~" "Oracle.int" [ "~2147483647" ];
-    case "Int.abs" "Oracle.int" [ "~2147483648" ];
-    case "Int.abs" "Oracle.int" [ "2147483647" ];
-    (* SML raises Domain on a NaN, a fault only from a conversion. *)
-    case "Real.floor" "Oracle.int" [ "0.0 / 0.0" ];
-    case "Real.floor" "Oracle.int" [ "~2.5" ];
-  ]
-
-(* The Basis with List's file followed by a declaration that does not
-   type-check, and that file's name as the comparison loads it. *)
-let planted =
-  let plant (path, text) =
-    if Filename.basename path = "list.sml" then
-      (path, text ^ "\nstructure Planted = struct val x : int = \"x\" end\n")
-    else (path, text)
-  in
+(* The Basis with [extra] appended to list.sml, and that file's name as
+   the comparison loads it. *)
+let planted extra =
   let index =
     match
       List.find_index
@@ -84,9 +46,34 @@ let planted =
     | Some i -> i
     | None -> fail "the Basis has no list.sml to plant a fault in"
   in
-  (List.map plant Basis_text.files, Printf.sprintf "basis%02d-list.sml" index)
+  ( List.mapi
+      (fun i (path, text) -> if i = index then (path, text ^ "\n" ^ extra ^ "\n") else (path, text))
+      Basis_text.files,
+    Printf.sprintf "basis%02d-list.sml" index )
+
+(* An answer's value line and calls line, as shown. *)
+let parts answer =
+  let text = Smlnj_oracle.shown answer in
+  match Smlnj_oracle.find_from text "\\ncalls " 0 with
+  | Some at -> (String.sub text 0 at, String.sub text at (String.length text - at))
+  | None -> (text, "")
+
+let differing outcomes =
+  List.filter
+    (fun (o : Smlnj_oracle.outcome) ->
+      not (Smlnj_oracle.same_answer o.basis o.smlnj))
+    outcomes
+
+let describe (o : Smlnj_oracle.outcome) =
+  Printf.sprintf "%s %s: the Basis answers %s, SML/NJ %s" o.case.binding
+    (String.concat " " o.case.arguments)
+    (Smlnj_oracle.shown o.basis) (Smlnj_oracle.shown o.smlnj)
 
 let () =
+  let directory =
+    if Array.length Sys.argv = 2 then Sys.argv.(1)
+    else fail "usage: smlnj_level1 DIRECTORY-OF-THE-ORACLE'S-SML-FILES"
+  in
   let installation =
     { Smlnj_oracle.program = installed (); environment = [ "PATH=/usr/bin:/bin" ] }
   in
@@ -98,13 +85,38 @@ let () =
   let entries =
     match
       Smlnj_oracle.read_classification
-        (In_channel.with_open_bin "smlnj/classification" In_channel.input_all)
+        (In_channel.with_open_bin
+           (Filename.concat directory "classification")
+           In_channel.input_all)
     with
     | Ok entries -> entries
     | Error errors -> fail (String.concat "; " errors)
   in
-  (let basis, file = planted in
-   match Smlnj_oracle.compare_cases qualified ~basis entries cases with
+  let cases =
+    match Smlnj_inputs.cases (Basis.declarations ()) entries with
+    | Ok cases -> cases
+    | Error errors -> fail (String.concat "; " errors)
+  in
+  let cases_of binding =
+    List.filter (fun (c : Smlnj_oracle.case) -> c.binding = binding) cases
+  in
+  let sources = Smlnj_oracle.sources ~directory ~basis:Basis_text.files in
+  let run_cases ?(sources = sources) cases =
+    Smlnj_oracle.compare_cases qualified sources entries cases
+  in
+  let seeded name check = function
+    | Ok outcomes -> (
+        match check (differing outcomes) with
+        | None -> ()
+        | Some what -> fail (Printf.sprintf "the seeded fault %s %s" name what))
+    | Error failure ->
+        fail
+          (Printf.sprintf "the seeded fault %s failed the run otherwise: %s" name
+             (Smlnj_oracle.describe_failure failure))
+  in
+  (* A Basis file that does not type-check fails to load, by name. *)
+  (let basis, file = planted "structure Planted = struct val x : int = \"x\" end" in
+   match run_cases ~sources:{ sources with basis } (cases_of "List.length") with
    | Ok _ -> fail ("the planted Basis loaded: " ^ file)
    | Error failure ->
        let described = Smlnj_oracle.describe_failure failure in
@@ -113,26 +125,73 @@ let () =
          fail
            ("the planted Basis failed otherwise than by not loading " ^ file
           ^ ": " ^ described));
-  match
-    Smlnj_oracle.compare_cases qualified ~basis:Basis_text.files entries cases
-  with
+  (* List.partition from right to left: every value agrees, the order of
+     the callbacks does not. *)
+  (let basis, _ =
+     planted
+       "structure List = struct open List fun partition p xs = List.foldr \
+        (fn (x, (ys, ns)) => if p x then (x :: ys, ns) else (ys, x :: ns)) \
+        ([], []) xs end"
+   in
+   seeded "partition right to left"
+     (fun differ ->
+       if differ = [] then Some "was not caught"
+       else
+         match
+           List.find_opt
+             (fun (o : Smlnj_oracle.outcome) ->
+               fst (parts o.basis) <> fst (parts o.smlnj))
+             differ
+         with
+         | Some o -> Some ("differs in a value: " ^ describe o)
+         | None -> None)
+     (run_cases ~sources:{ sources with basis } (cases_of "List.partition")));
+  (* List.nth at the length: a value against SML/NJ's Bounds. *)
+  (let basis, _ =
+     planted
+       "structure List = struct open List fun nth (xs, i) = if i > 0 andalso \
+        i = length xs then List.last xs else List.nth (xs, i) end"
+   in
+   seeded "nth at the length"
+     (fun differ ->
+       if
+         List.exists
+           (fun (o : Smlnj_oracle.outcome) ->
+             String.starts_with ~prefix:"value " (fst (parts o.basis))
+             && fst (parts o.smlnj) = "fault Bounds")
+           differ
+       then None
+       else Some "was not caught as a value against Bounds")
+     (run_cases ~sources:{ sources with basis } (cases_of "List.nth")));
+  (* A fault mapping without Subscript: SML/NJ's List.nth raises an
+     exception no fault maps, which fails the run. *)
+  (let line = "    | fault Subscript = SOME \"Bounds\"\n" in
+   let oracle =
+     match Smlnj_oracle.find_from sources.oracle line 0 with
+     | Some at ->
+         String.sub sources.oracle 0 at
+         ^ String.sub sources.oracle (at + String.length line)
+             (String.length sources.oracle - at - String.length line)
+     | None -> fail "oracle.sml maps no Subscript to remove"
+   in
+   match run_cases ~sources:{ sources with oracle } (cases_of "List.nth") with
+   | Ok _ -> fail "the seeded fault Subscript unmapped was not caught"
+   | Error failure ->
+       let described = Smlnj_oracle.describe_failure failure in
+       let has text = Option.is_some (Smlnj_oracle.find_from described text 0) in
+       if
+         not
+           (String.starts_with ~prefix:"case List.nth/" described
+           && has "/smlnj raised exception Subscript")
+       then
+         fail ("the seeded fault Subscript unmapped failed otherwise: " ^ described));
+  match run_cases cases with
   | Error failure -> fail (Smlnj_oracle.describe_failure failure)
   | Ok outcomes ->
-      let differing =
-        List.filter
-          (fun (o : Smlnj_oracle.outcome) ->
-            not (Smlnj_oracle.same_answer o.basis o.smlnj))
-          outcomes
-      in
-      List.iter
-        (fun (o : Smlnj_oracle.outcome) ->
-          prerr_endline
-            (Printf.sprintf
-               "smlnj_level1: %s %s differs: the Basis answers %s, SML/NJ %s"
-               o.case.binding
-               (String.concat " " o.case.arguments)
-               (Smlnj_oracle.shown o.basis)
-               (Smlnj_oracle.shown o.smlnj)))
-        differing;
-      if differing <> [] then exit 1;
-      Printf.printf "smlnj_level1: %d cases agree\n" (List.length outcomes)
+      let differ = differing outcomes in
+      List.iter (fun o -> prerr_endline ("smlnj_level1: differs: " ^ describe o)) differ;
+      if differ <> [] then
+        fail (Printf.sprintf "%d of %d cases differ" (List.length differ) (List.length outcomes));
+      Printf.printf "smlnj_level1: %d cases of %d bindings agree\n"
+        (List.length outcomes)
+        (List.length (List.sort_uniq compare (List.map (fun (c : Smlnj_oracle.case) -> c.binding) cases)))

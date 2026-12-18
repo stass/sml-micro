@@ -45,17 +45,63 @@ structure Oracle = struct
     if n < ~2147483648 orelse 2147483647 < n then raise Narrowed
     else if n < 0 then "-" ^ Int.toString (~ n)
     else Int.toString n
+  fun i64 n = String.map (fn #"~" => #"-" | c => c) (Int64.toString n)
+  fun word8 w = "0x" ^ Word8.toString w
+  fun word32 w = "0x" ^ Word32.toString w
+  fun word64 w = "0x" ^ Word64.toString w
   fun bool b = if b then "true" else "false"
+  fun char c = "#" ^ Int.toString (Char.ord c)
+  fun string s = "\"" ^ String.toString s ^ "\""
+  fun unit () = "()"
   fun list show xs = "[" ^ String.concatWith "," (List.map show xs) ^ "]"
   fun option _ NONE = "NONE"
     | option show (SOME x) = "SOME " ^ show x
-  fun pair (left, right) (x, y) = "(" ^ left x ^ "," ^ right y ^ ")"
+
+  (* A real by its exact binary64 encoding, sixteen hex digits, most
+     significant byte first; every NaN alike (design 18, "Floats"). *)
+  fun hexByte b =
+    StringCvt.padLeft #"0" 2 (Word8.fmt StringCvt.HEX b)
+  fun real r =
+    if Real.isNan r then "nan"
+    else
+      Word8Vector.foldr (fn (b, s) => hexByte b ^ s) ""
+        (PackReal64Big.toBytes r)
+
+  (* [bits hex] is the real whose encoding is the sixteen hex digits
+     [hex], most significant first: how a case writes a real, NaN
+     payloads and signed zeros included. *)
+  fun bits hex =
+    let
+      fun byte i =
+        case StringCvt.scanString (Word8.scan StringCvt.HEX)
+               (String.substring (hex, 2 * i, 2)) of
+          SOME b => b
+        | NONE => raise Fail ("Oracle.bits: " ^ hex)
+    in
+      PackReal64Big.fromBytes (Word8Vector.tabulate (8, byte))
+    end
+
+  (* What an unqualified name the Basis must define has before it does:
+     no binding's type, so a pairing checked against it fails to load. *)
+  datatype unbound = Unbound
 
   (* The arguments the current case's callbacks saw, latest first. *)
   val calls : string list ref = ref []
 
   (* [callback show f] is [f], recording each argument it is applied to. *)
   fun callback show f x = (calls := show x :: !calls; f x)
+
+  (* [pick key show choices x] is the choice of [choices] that a hash of
+     [key] and [x] as [show] writes it selects: a generated callback's
+     answer, a function of its argument alone, so both sides' callbacks
+     answer alike for alike arguments. *)
+  fun pick key show choices x =
+    let
+      fun step (c, h) = (h * 31 + Char.ord c) mod 1000003
+      val h = List.foldl step 7 (String.explode (key ^ show x))
+    in
+      List.nth (choices, h mod List.length choices)
+    end
 
   datatype 'a result = Value of 'a | Raised of exn
 
@@ -81,4 +127,18 @@ structure Oracle = struct
     in
       Frame.write (label, status, answer)
     end
+
+  (* [both label show (basis, smlnj) apply] observes [apply basis] as
+     the answer [label]/basis and then [apply smlnj] as [label]/smlnj.
+     [apply] builds its arguments anew on each call, so each side runs on
+     its own copy of equal initial state. *)
+  fun both label show (basis, smlnj) apply =
+    (observe (label ^ "/basis") show (fn () => apply basis);
+     observe (label ^ "/smlnj") show (fn () => apply smlnj))
+
+  (* A generated callback: [pick] over thunks of its answers, each call
+     recorded with the callback's key, so which callback ran is observed
+     as well as its argument. *)
+  fun cb key show choices x =
+    (calls := (key ^ " " ^ show x) :: !calls; pick key show choices x ())
 end

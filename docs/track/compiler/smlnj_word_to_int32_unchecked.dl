@@ -1,0 +1,18 @@
+item(id: :smlnj_word_to_int32_unchecked, title: "SML/NJ 2026.3 drops the Overflow check of a word converted to Int32 inside a function", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    A bug of SML/NJ's (design 18, "Disagreements"), found by level 1 (M4.14b). The SML Basis
+    (INTEGER.fromLarge, INTEGER.fromInt) raises Overflow when the value does not fit
+    Int32.int. SML/NJ 2026.3 (Homebrew, macOS x86-64) does at top level on a constant, but
+    inside a function the composed conversion loses the check: `fun f x = Int32.fromLarge
+    (Word32.toLargeInt x)` gives `f 0wxFFFFFFFF = ~1`; `fun f x = Int32.fromInt (Word32.toInt
+    x)` gives ~1 at 0wxFFFFFFFF and ~2147483648 at 0wx80000000; `fun h x = Int32.fromLarge
+    (Word64.toLargeInt x)` gives ~1 at 0wxFFFFFFFFFFFFFFFF. SMLMicro's U32.toInt and
+    U64.toInt fault with Overflow there, as SML says. The classification pairs U8/U32/U64/
+    I64.toInt with SML/NJ's conversion to its own int (Word32.toInt and the like, which keep
+    their check), and level 1's observation of the i32 result supplies the 32-bit range
+    check (Oracle.int); level 1's cases at 0wxFFFFFFFF and 0wx80000000 state SMLMicro's
+    answer. Level 2's prelude (M4.15) must keep to the same adaptation. Report upstream when
+    the owner wishes.
+    """).
+}

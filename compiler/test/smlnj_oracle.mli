@@ -35,8 +35,18 @@ type exclusion =
   | Unspecified  (** a tie SML's Basis leaves unspecified *)
   | Smlnj_bug  (** SML/NJ's answer is wrong, the tracker item named *)
 
+(** Which inputs a paired binding gets. *)
+type inputs =
+  | All
+  | No_nan
+      (** never a NaN: the binding reads the sign or the bits of a float
+          (design 18, "Floats") *)
+  | Small_ints
+      (** ints of a few units only: an int is a count the call allocates *)
+
 type verdict =
-  | Pair of string  (** the adapted SML/NJ expression *)
+  | Pair of { expression : string; inputs : inputs }
+      (** the adapted SML/NJ expression *)
   | Same of string
       (** the same binding as the one named, through a structure alias
           ([I32 = Int]), compared there *)
@@ -45,18 +55,28 @@ type verdict =
 type entry = { binding : string; verdict : verdict }
 
 (** [read_classification text] is the entries of a classification file:
-    one per line, [NAME VERDICT TEXT], VERDICT one of [pair], [same],
-    [added], [differs], [outside], [unspecified], [smlnj_bug], and blank
+    one per line, [NAME VERDICT TEXT], VERDICT one of [pair],
+    [pair_no_nan], [pair_small_ints], [same], [added], [differs], [outside], [unspecified], [smlnj_bug], and blank
     lines and lines starting with [#] ignored.  [Error] lists each line
     that does not read, by number. *)
 val read_classification : string -> (entry list, string list) result
 
 (** [check basis entries] is each way [entries] fail to classify the
     Basis [basis] exactly: a binding without an entry, an entry naming no
-    binding, a binding with two entries, and a [same] entry whose binding
-    is not that of the binding it names; empty when the classification
+    binding, a binding with two entries, a [same] entry whose binding
+    is not that of the binding it names, and a [same] entry naming a
+    binding that is neither paired nor excluded; empty when the classification
     is complete. *)
 val check : Ast.program -> entry list -> string list
+
+(** The Basis's public values, each with its type ([None] for an
+    overloaded operator), and its constructors with theirs. *)
+type typed = {
+  values : (string * Types.t option) list;
+  constructors : (string * Types.t) list;
+}
+
+val typed_bindings : Ast.program -> (typed, string) result
 
 (** {1 Running SML/NJ} *)
 
@@ -119,16 +139,26 @@ type outcome = { case : case; basis : untrusted; smlnj : untrusted }
 (** [same_answer a b]: the two answers are the same bytes. *)
 val same_answer : untrusted -> untrusted -> bool
 
-(** [compare_cases installation ~basis entries cases] runs SML/NJ once:
-    it loads the shim, the Basis files [basis] (each path and text, as
-    [Basis_text.files] holds them), every pairing of [entries] checked
+(** What a comparison loads: the texts of smlnj/shim.sml and
+    smlnj/oracle.sml, and the Basis files (each path and text, as
+    [Basis_text.files] holds them). *)
+type sources = { shim : string; oracle : string; basis : (string * string) list }
+
+(** [sources ~directory ~basis] reads the shim and the oracle from
+    [directory]. *)
+val sources : directory:string -> basis:(string * string) list -> sources
+
+(** [compare_cases installation sources entries cases] runs SML/NJ once:
+    it loads the shim, SML/NJ's own value of every unqualified name
+    [entries] classify shadowed so that only the Basis can define it,
+    the Basis files, every pairing of [entries] checked
     against the type of its binding, and the cases, each answered on both
     sides.  A file that does not load fails it as [Not_loaded], so none
     of SML/NJ's own structures answers for one of ours; no cases fail it
     as [No_cases].  Each case's binding must be paired in [entries]. *)
 val compare_cases :
   qualified ->
-  basis:(string * string) list ->
+  sources ->
   entry list ->
   case list ->
   (outcome list, failure) result
@@ -138,6 +168,9 @@ val compare_cases :
 (** [primitive_structure ()] is the SML text of the structure Primitive:
     one value for each named primitive of the compiler. *)
 val primitive_structure : unit -> string
+
+(** [sml_string text] is [text] as an SML string literal. *)
+val sml_string : string -> string
 
 (** [frame_structure] is the SML text of the structure Frame, which
     writes one answer in the frame [read_answers] reads. *)
