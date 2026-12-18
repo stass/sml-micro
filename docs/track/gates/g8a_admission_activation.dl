@@ -63,5 +63,12 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     app is one change with no work per slot, and a restart's cleanup prepares the slot the same way.
     Section 11's H counts no host start because a second smlm_start does nothing (smlmicro.h); G8a
     keeps that premise or adds its starts to H.
+
+    From the review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05, finding 2): G6 adopts this item's start
+    condition for every start, a restart included: every slot of the app empty, a spawned slot's
+    cleanup included; a restart that would need a retired started slot is an escalation (the app
+    stops, reported). A retirement is recorded on its app when it happens, so neither the restart
+    decision nor the start change visits the slots; G8a states where that fact lives and that
+    smlm_start reads the same condition.
     """).
 }

@@ -1,5 +1,4 @@
 item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite for the record ring", severity: :high) {
-  needs(on: :g6_messaging).
   tag(name: :spec).
   body(text: """
     Rewrite spec/mailbox per the section Changes to spec/mailbox of the retired G6 note (669bcae:docs/gates/g6-messaging.md): 16

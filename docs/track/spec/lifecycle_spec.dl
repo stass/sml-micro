@@ -1,5 +1,4 @@
 item(id: :lifecycle_spec, title: "spec/lifecycle: the process slot and registration state machines", severity: :high) {
-  needs(on: :g6_messaging).
   tag(name: :spec).
   body(text: """
     the retired G6 note (669bcae:docs/gates/g6-messaging.md) proposes a Strata spec of the slot states (empty, live, ending, backoff), app waits
@@ -20,5 +19,18 @@ item(id: :lifecycle_spec, title: "spec/lifecycle: the process slot and registrat
     retired started slot, a second fault in backoff, a host stop during the start and during a
     restart. If spec/sched models a starting app (a live slot of a starting app not ready), that
     case gives way to the one start change.
+
+    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05, two highs), settled in section 12 ("A stop
+    overrides a restart"; Failure and supervision): one start condition, every slot empty (spawned
+    slots' cleanups included), for the first start and each app restart, as G8a states; a restart
+    needing a retired started slot, retired before the decision or by a halt tranche while the
+    restart waits, is an escalation, read from a fact the retirement records on the app; a host
+    stop cancels a pending restart for good and the traversal continues where it is; a detachment
+    while halted (halt tranche or scope expiry) makes no restart decision and charges no history.
+    Cases with broken variants: a host stop during the cleanup or the wait of an app restart
+    (broken: the restart stays armed and the stopped app runs); a sibling's scope expiry during the
+    traversal (broken: it makes a restart decision); a spawned slot still in cleanup after the wait
+    (broken: activation once the started slots are prepared); a retired started slot (broken: the
+    restart skips it). H keeps the traversal carried into a period and one per host stop (section 11).
     """).
 }

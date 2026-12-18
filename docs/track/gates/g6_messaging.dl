@@ -1,5 +1,9 @@
 item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for the marker ring", severity: :critical) {
   serves(criterion: "gates before M8").
+  needs(on: :message_codec_spec).
+  needs(on: :mailbox_spec_lags_g6).
+  needs(on: :lifecycle_spec).
+  needs(on: :budget_spec_lags_g6).
   tag(name: :gate).
   idea(name: :destructive_skip, claim: "A dead marker at the head is removed physically, and its slot loses the marker, before the next item is selected; then no arrival changes a selected head. The reviewer reports this from a 1,292-state exploration; the rewritten spec/mailbox reproduces or refutes it",
        verdict: :untested, evidence: "").
@@ -106,5 +110,17 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     capacity (budget_spec_lags_g6); and the due times this section adds (receiveBy, a restart's wait,
     an app restart's), each with its worker, key and account under section 11's rule, which section
     12 does not yet state (Astra finding 4; the G2 model keys receiveBy at 256 and backoff at 257).
+
+    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05), settled in sections 11, 12 and 20: one start
+    condition, every slot empty, for the first start and each app restart (G8a's), and a restart
+    that would need a retired started slot is an escalation; a host stop cancels a pending app
+    restart for good without beginning the traversal again, and a detachment while halted starts no
+    restart decision; a halt follows an escalation after a return too; a receive's room has three
+    parties (admission: span and descriptor figures; the process: a heap receive's reservation, with
+    the build-time balance; a region receive: its ceiling at delivery), and memory safety rests on
+    the step's test (receive_room_check_role closed); the receiveBy forbidden sample isolates the
+    outcome word. The evidence that blocks closing G6 is what G6 needs, not the reverse, so
+    message_codec_spec, mailbox_spec_lags_g6, lifecycle_spec and budget_spec_lags_g6 are ready
+    while the gate waits on them.
     """).
 }

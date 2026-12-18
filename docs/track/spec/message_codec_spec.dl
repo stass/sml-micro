@@ -1,5 +1,4 @@
 item(id: :message_codec_spec, title: "The message codec's precise facts have no spec: wire table, canonical form, descriptor figures", severity: :critical) {
-  needs(on: :mailbox_spec_lags_g6).
   body(text: """
     Design section 12 names spec/image as the home of the message wire table (widths, tags, the
     bytes length, the pid and service forms, sign extension, what a malformed record is, the

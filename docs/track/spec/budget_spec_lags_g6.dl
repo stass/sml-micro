@@ -1,6 +1,6 @@
 item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: :high) {
-  needs(on: :g6_messaging).
   tag(name: :spec).
+  tag(name: :security).
   body(text: """
     spec/budget still uses 8-byte message framing and digest-based schema comparison. Per
     the retired G6 note (669bcae:docs/gates/g6-messaging.md): framing of 12 bytes with rounding to words, at most 256
@@ -24,5 +24,12 @@ item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: 
     sum of an app's slots is unbounded today; registrations allow 65,535); the halt figure H times
     S tranches at the price of one slot (halt_tranche_one_slot replaces S + ceil(S/8)); H from the
     restart histories of started slots whose policy restarts the app, plus one escalation.
+
+    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05): H also keeps a traversal begun in an earlier
+    period and carried into it, and a figure per host stop (section 11). Security remainder: the
+    recursive exclusion of pid, service and replyTo from a route's message type at any depth, and
+    the agreement of a route's two descriptors, need executable enforcement; the model compares
+    only schema names, digests and sizes (spec/budget/budget.dl:642-657), which establishes
+    neither. Schema equality by canonical form, with cases where a nested replyTo is refused.
     """).
 }

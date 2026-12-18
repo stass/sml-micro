@@ -11,7 +11,7 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
     form's row adds: the outcome of a form with a deadline, the origin and count of a receiveFrom
     form. spec/isa gains, with the messaging rows, the words each form adds, and forbidden samples
     refused by slot_out_of_frame alone: a one-word message received by receiveFrom into the last
-    slot of a frame; a message that fills the frame from its slot, received by receiveBy; a
+    slot of a frame; a nine-slot message received by receiveBy at slot 244 of a 256-slot frame; a
     zero-slot message received by receiveFromBy at slot 255 of a 256-slot frame. Related:
     receive_from_slot_limit (the nine-slot limit is a source rule and bounds nothing in the frame).
 
@@ -22,8 +22,14 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
     One receive family (the owner, 18 December 2026; design 12): each plain form shares its
     instruction with its receiveFrom form, so the rows are one receive instruction per heap or
     region and with or without a deadline, each delivering the three origin words and, with a
-    deadline, the outcome: up to thirteen slots beside a message of at most nine. The first
+    deadline, the outcome: thirteen slots in total at most (a message of at most nine, three
+    origin words, the outcome). The first
     forbidden sample becomes a one-word message received by the plain receive into the last slot of
     a frame. The nine-slot limit replaces neither the span check nor the reservation.
+
+    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05): a message that fills the frame alone is already
+    refused for its origin, so a span that leaves out the deadline outcome passed that sample.
+    The receiveBy sample is a nine-slot message at slot 244 of a 256-slot frame: message and
+    origin fit exactly and the outcome would write slot 256 (design 12, Verification).
     """).
 }

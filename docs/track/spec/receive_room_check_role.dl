@@ -1,6 +1,7 @@
-item(id: :receive_room_check_role, title: "Design 12 names two guarantees for a receive's room and does not say which the security argument rests on", severity: :low) {
+item(id: :receive_room_check_role, title: "Design 12 names two guarantees for a receive's room and does not say which the security argument rests on", severity: :medium) {
   needs(on: :g6_messaging).
   tag(name: :design).
+  closed(as: :done, note: "Design 12 and 20 follow design 6's three parties: admission checks the operand span and descriptor figures, the process reserves a heap receive's room under the build-time balance, a region receive tests its ceiling when it takes the message and may fault there; memory safety rests on the step's test, and the balance makes it unable to fail in a verified image.").
   body(text: """
     Opus L-C (records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be): section 12 says the receive checks its own room although the
     reservation establishes it, so that a short reservation in a hand-built image is a fault, and
@@ -8,5 +9,10 @@ item(id: :receive_room_check_role, title: "Design 12 names two guarantees for a 
     which one the security argument rests on and call the other defense in depth; Astra
     (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, finding 1) keeps the run-time check as an independent memory-safety boundary.
     Keep the compare either way: one comparison per receive.
+
+    Review of the simplicity revision (records:reviews/2026-12-18-gpt-6.3-astra-g6-revision4.md@4701d05): raised to medium; sections 12 and 20 promised
+    that admission reserves and that every receive has its room before it waits, which a region
+    receive does not (section 6), so the observable failure contract disagreed, not only the
+    wording.
     """).
 }
