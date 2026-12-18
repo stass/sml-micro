@@ -95,6 +95,7 @@ module Gen
   end
 
   CODE_UNIT = "spec/isa/code_unit.dl"
+  OBJECT = "spec/layout/object.dl"
 
   SOURCES = [
     Source.new(
@@ -115,13 +116,17 @@ module Gen
       layouts: false
     ),
     Source.new(
-      spec: :image, path: "spec/image/image.dl", uses: [CODE_UNIT],
+      spec: :image, path: "spec/image/image.dl", uses: [CODE_UNIT, OBJECT],
       constants: :constant,
       enums: [EnumSource.new(relation: :section_kind, name: :name, key: :id),
               EnumSource.new(relation: :word, name: :name),
               EnumSource.new(relation: :word_field, name: :name),
               EnumSource.new(relation: :place, name: :name),
-              EnumSource.new(relation: :form_rule, name: :name, key: :rank)],
+              EnumSource.new(relation: :form_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :description, name: :name),
+              EnumSource.new(relation: :shape_kind, name: :name, key: :id),
+              EnumSource.new(relation: :builtin_shape, name: :name, key: :id),
+              EnumSource.new(relation: :shape_rule, name: :name, key: :rank)],
       layouts: true
     )
   ].freeze

@@ -31,5 +31,13 @@ item(id: :layout_spec_lags_g4, title: "spec/layout lacks the shapes and limits t
     comment at layout.dl that calls 256 words the limit of a heap object and README lines 20 and
     100 name the bitmap shape instead, and a case accepts a heap byte string of 262,136 bytes and
     refuses 262,137 with ObjectTooLarge, as the region case does.
+    M5.1a: spec/layout/object.dl, which spec/layout and spec/image both load, states the header
+    (size and shape widths), the bitmap numbering, the limits by kind of shape in words, bytes and
+    bits, the range of a count, the five kinds of table shape and the four built-in shapes; the
+    shape section of spec/image lays out and admits shapes by them. What remains here: which
+    element description and which shape each type gets (an array or vector per element kind,
+    a closure's capture bitmap), the sizes of the records of a scope, the layout.dl comment and
+    README lines that call 256 words the limit of a heap object, and the region and heap byte
+    string cases at 262,136 and 262,137 bytes.
     """).
 }

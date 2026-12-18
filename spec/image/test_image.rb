@@ -17,7 +17,7 @@ class TestImage < Minitest::Test
   # Cases state image, image_header, record and function_word, which image.dl
   # does not state, so they are loaded as facts sources.
   def db(*names, patch: nil)
-    program = patch ? Strata.program(files: [CODE_UNIT], text: patch.call(File.read(RULES))) : PROGRAM
+    program = patch ? Strata.program(files: [CODE_UNIT, ImageSamples::OBJECT], text: patch.call(File.read(RULES))) : PROGRAM
     program.database(files: names.map { case_file(_1) })
   end
 
@@ -291,7 +291,7 @@ class TestImage < Minitest::Test
 
   def test_function_word
     m = db.check!
-    assert_equal [[:function, 4]], m.rows(:word).map { [_1.name, _1.bytes] }
+    assert_equal [[:function, 4]], m.rows(:word, name: :function).map { [_1.name, _1.bytes] }
     assert_equal [[:entry, 0, 24], [:last_slot, 24, 8]],
                  m.rows(:word_field, word: :function).sort_by(&:shift).map { [_1.name, _1.shift, _1.width] }
   end
@@ -457,5 +457,170 @@ class TestImage < Minitest::Test
   def test_function_words_not_stated
     assert_equal [[:violation, :function_words_not_stated, { i: :f, n: 2, c: 1 }]],
                  form_db(code_bytes: 4, words: [[0, 0]], table_bytes: 8).check.findings.map { summary(_1) }
+  end
+
+  # ---- part 4: the shape section --------------------------------------------
+
+  def shape_sample(name) = ImageSamples.shape_samples.fetch(name)
+
+  # [the first shape refusal: its rule, then its shape if it names one;
+  #  every shape rule the image breaks; every [rule, shape] broken at a shape].
+  def shape_verdict(name)
+    m = form_db(**shape_sample(name)).check!
+    [m.rows(:first_shape_refusal).map(&:rule) + m.rows(:first_shape_refusal_shape).map(&:shape),
+     m.rows(:shape_breach).map(&:rule).sort, m.rows(:shape_breach_at).map { [_1.rule, _1.shape] }.sort]
+  end
+
+  def assert_shapes_admitted(name)
+    m = form_db(**shape_sample(name)).check!
+    assert_equal [[], [], []], shape_verdict(name)
+    assert_equal [:f], m.rows(:shapes_admitted).map(&:image)
+  end
+
+  def assert_refused_at(rule, shape, name)
+    assert_equal [[rule, shape], [rule], [[rule, shape]]], shape_verdict(name)
+  end
+
+  def test_shape_rules
+    assert_equal [[1, :shape_section_size, :section], [2, :shape_kind_unknown, :shape],
+                  [3, :shape_width_unknown, :shape], [4, :shape_field_unused, :shape],
+                  [5, :shape_too_large, :shape], [6, :shape_bitmap_outside, :shape],
+                  [7, :closure_function_missing, :shape], [8, :vector_names_no_array, :shape]],
+                 db.check!.rows(:shape_rule).sort_by(&:rank).map { [_1.rank, _1.name, _1.place] }
+  end
+
+  # object.dl's limits and the table's, in words, bytes and bits.
+  def test_object_bounds
+    assert_equal({ object_payload_words: 256, bitmap_words: 8, element_payload_words: 65_535,
+                   element_payload_bytes: 262_136, element_payload_bits: 2_097_088,
+                   max_count: 2_147_483_647, max_shapes: 32_768, builtin_shapes: 4,
+                   max_table_shapes: 32_764 },
+                 db.check!.rows(:constant).to_h { [_1.name, _1.value] }
+                   .slice(:object_payload_words, :bitmap_words, :element_payload_words,
+                          :element_payload_bytes, :element_payload_bits, :max_count, :max_shapes,
+                          :builtin_shapes, :max_table_shapes))
+  end
+
+  def test_every_kind_admitted
+    assert_shapes_admitted(:every_kind)
+    m = form_db(**shape_sample(:every_kind)).check!
+    assert_equal [[4, :record], [5, :cell], [6, :closure], [7, :array], [8, :array], [9, :array],
+                  [10, :array], [11, :vector]],
+                 m.rows(:shape_is).map { [_1.shape, _1.kind] }.sort
+    assert_equal [[:bitmap, 0], [:link, 1], [:slots, 3], [:width, 0]],
+                 m.rows(:shape_field, shape: 4).reject { _1.field == :kind }.map { [_1.field, _1.value] }.sort
+  end
+
+  # A section of no bytes and one of a head that counts no shape hold none.
+  def test_no_shape
+    assert_shapes_admitted(:no_shape)
+    assert_equal [[], [], []], form(code_bytes: 2, words: [[0, 0]])
+  end
+
+  def test_shape_section_size
+    %i[partial_head partial_word entries_past_end].each do |name|
+      assert_equal [[:shape_section_size], [:shape_section_size], []], shape_verdict(name), name
+    end
+  end
+
+  # One more shape than a header can name beside the built-in ones; the
+  # entries are not read, so the case states none.
+  def test_too_many_shapes
+    m = form_db(code_bytes: 2, words: [[0, 0]], shapes: { count: 32_765, bytes: 4 + 8 * 32_765 }).check!
+    assert_equal [:shape_section_size], m.rows(:first_shape_refusal).map(&:rule)
+  end
+
+  def test_kind_and_width_unknown
+    assert_refused_at(:shape_kind_unknown, 4, :kind_unknown)
+    assert_refused_at(:shape_width_unknown, 4, :width_unknown)
+  end
+
+  def test_field_unused
+    %i[width_on_record link_on_array slots_on_packed_array bitmap_without_slots].each do |name|
+      assert_refused_at(:shape_field_unused, 4, name)
+    end
+  end
+
+  # 256 payload words and a run of 65,535 slots are admitted; one more is refused.
+  def test_limits
+    assert_shapes_admitted(:record_at_limit)
+    assert_shapes_admitted(:run_at_limit)
+    assert_refused_at(:shape_too_large, 4, :record_too_large)
+    assert_refused_at(:shape_too_large, 4, :run_too_large)
+  end
+
+  def test_bitmap_outside
+    assert_refused_at(:shape_bitmap_outside, 4, :bitmap_outside)
+    assert_refused_at(:shape_bitmap_outside, 4, :bitmap_index_outside)
+  end
+
+  def test_closure_function_missing
+    assert_refused_at(:closure_function_missing, 4, :closure_function_missing)
+  end
+
+  # Design 6 "Object layout": a vector names a mutable array shape of the
+  # table and nothing else.
+  def test_vector_names_no_array
+    assert_refused_at(:vector_names_no_array, 4, :vector_of_byte_string)
+    assert_refused_at(:vector_names_no_array, 6, :vector_of_vector)
+    assert_refused_at(:vector_names_no_array, 5, :vector_of_closure)
+    assert_refused_at(:vector_names_no_array, 4, :vector_past_table)
+  end
+
+  # The rules are tried in rank order: shape 5's kind is reported before
+  # shape 4's size.
+  def test_order_of_shape_rules
+    assert_equal [[:shape_kind_unknown, 5], %i[shape_bitmap_outside shape_kind_unknown shape_too_large],
+                  [[:shape_bitmap_outside, 4], [:shape_kind_unknown, 5], [:shape_too_large, 4]]],
+                 shape_verdict(:two_rules)
+  end
+
+  # A refusal of the form rules leaves no shape refusal to report.
+  def test_shape_rules_after_form_rules
+    m = form_db(code_bytes: 3, words: [[0, 0]], shapes: { entries: [ImageSamples.entry(5)] }).check!
+    assert_equal [[:code_section_size], []],
+                 [m.rows(:first_refusal).map(&:rule), m.rows(:first_shape_refusal).map(&:rule)]
+  end
+
+  def test_shape_case_rules
+    image = ->(**s) { form_db(code_bytes: 2, words: [[0, 0]], shapes: s).check.findings.map { summary(_1) } }
+    assert_equal [[:violation, :shape_entry_outside_table, { i: :f, x: 1, n: 1 }],
+                  [:violation, :shape_entries_not_stated, { i: :f, n: 1, c: 2 }]],
+                 image.call(count: 1, entries: [ImageSamples.entry(:array), ImageSamples.entry(:array)], bytes: 12)
+    assert_equal [[:violation, :shape_entries_not_stated, { i: :f, n: 1, c: 0 }]],
+                 image.call(count: 1, bytes: 12)
+  end
+
+  # The constraints on object.dl's facts and the encoding of an entry, each
+  # with the one edit that breaks it.
+  def object_findings(object_edit: nil, image_edit: nil)
+    object = File.read(ImageSamples::OBJECT)
+    object = object.sub(*object_edit) if object_edit
+    image = File.read(RULES)
+    image = image.sub(*image_edit) if image_edit
+    Strata.program(files: [CODE_UNIT], text: "#{object}\n#{image}").database.check.findings.map { summary(_1) }
+  end
+
+  def test_object_constraints
+    assert_equal [:header_not_one_word],
+                 object_findings(object_edit: ["header_shape_bits, n: 15", "header_shape_bits, n: 14"]).map { _1[1] }
+    assert_equal [:bitmap_limit_above_element_limit],
+                 object_findings(object_edit: ["object_payload_words, n: 256", "object_payload_words, n: 70000"])
+                   .map { _1[1] }
+    assert_equal [:vector_not_frozen_array],
+                 object_findings(object_edit: ["id: 4, described: :array,   writable: 0",
+                                               "id: 4, described: :array,   writable: 1"]).map { _1[1] }
+    assert_equal [:builtins_not_from_zero],
+                 object_findings(object_edit: ["writer_record,   id: 3", "writer_record,   id: 4"]).map { _1[1] }
+  end
+
+  # Each narrowed field also leaves a bit of its word uncovered.
+  def test_entry_constraints
+    assert_equal %i[kind_field_too_narrow word_bits_not_covered],
+                 object_findings(image_edit: ["shift: 0, width: 3,\n", "shift: 0, width: 2,\n"])
+                   .map { _1[1] }.sort
+    assert_equal %i[link_cannot_hold_function link_cannot_hold_shape word_bits_not_covered],
+                 object_findings(image_edit: ["shift: 16, width: 16,\n", "shift: 16, width: 14,\n"])
+                   .map { _1[1] }.sort
   end
 end

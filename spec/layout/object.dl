@@ -1,0 +1,101 @@
+# spec/layout/object.dl: the facts of an object that spec/layout and
+# spec/image both rest on: the words of an object, its header, the limit of
+# each kind of shape, the range of a count, the kinds of shape an image's
+# table holds and the built-in shapes that no table holds. Design 6 "Object
+# layout", "Vectors", "Records of a scope". Each of the two programs loads
+# this file before its own, so neither states any of these facts again:
+# spec/layout bounds a boxed datatype's payload and indexes its bitmap by
+# them, and spec/image lays out and admits the shape section by them.
+# The ASCII-only rule of spec/README.md applies to this file.
+
+relation bound(id: symbol, n: integer) lone per id.
+
+# ------------------------------------------------------------ object words
+
+bound(id: :word_bytes, n: 4).               # Slots: 32-bit slots; Object layout: four-byte alignment
+bound(id: :header_words, n: 1).             # Object layout: one header word
+bound(id: :bitmap_word_bits, n: 32).        # payload word i is bit i mod 32 of bitmap word i div 32
+
+# The header: the payload size in words in its low `header_size_bits`
+# bits, the shape ID in the `header_shape_bits` bits above them, and the top
+# bit clear. Only the allocation interface writes a header (design 6 "Headers
+# below a frontier are the runtime's").
+bound(id: :header_size_bits, n: 16).
+bound(id: :header_shape_bits, n: 15).
+
+# The two fields and the clear top bit fill the header word exactly.
+forbid header_not_one_word if
+  bound(id: :header_size_bits, n: s), bound(id: :header_shape_bits, n: h),
+  bound(id: :word_bytes, n: z), s + h + 1 != 8 * z.
+
+# ------------------------------------------------------------ limits
+
+# Object layout, "Limits": one limit per kind of shape, the same on the
+# heap, in a region and in the image. A shape with a reference bitmap has at
+# most 256 payload words, so its bitmap at most eight bitmap words.
+bound(id: :object_payload_words, n: 256).
+bound(id: :bitmap_words, n: (w + b - 1) / b) if
+  bound(id: :object_payload_words, n: w), bound(id: :bitmap_word_bits, n: b).
+
+# An element-described object has what the size field states, a count word
+# included: 65,535 payload words, so a byte string of 262,136 bytes and a
+# bit string of 2,097,088 bits.
+bound(id: :element_payload_words, n: shl(1, s) - 1) if bound(id: :header_size_bits, n: s).
+bound(id: :element_payload_bytes, n: (w - 1) * z) if
+  bound(id: :element_payload_words, n: w), bound(id: :word_bytes, n: z).
+bound(id: :element_payload_bits, n: 8 * b) if bound(id: :element_payload_bytes, n: b).
+
+# Object layout, "Structural words": every count is a non-negative int, a
+# word of a slot read as signed.
+bound(id: :max_count, n: shl(1, 8 * z - 1) - 1) if bound(id: :word_bytes, n: z).
+
+# Object layout, "Limits": an image holds at most 2^15 shapes, the built-in
+# ones included: as many as the shape field of a header numbers.
+bound(id: :max_shapes, n: shl(1, h)) if bound(id: :header_shape_bits, n: h).
+
+# A bitmap shape fits under the size field, so the two limits are ordered.
+forbid bitmap_limit_above_element_limit if
+  bound(id: :object_payload_words, n: w), bound(id: :element_payload_words, n: e), w > e.
+
+# ------------------------------------------------------------ shapes
+
+# Object layout: a shape reads its payload by a reference bitmap of a fixed
+# payload (:bitmap), by an element description (:element), or, for a
+# vector, by the element description of the array shape it names (:array):
+# a vector holds no description of its own. `writable` is 1 where a store may
+# name the shape. `id` is the kind's number in a shape entry (spec/image).
+relation description(name: symbol).
+description(name: :bitmap). description(name: :element). description(name: :array).
+
+relation shape_kind(name: symbol, id: 0..7, described: description, writable: 0..1)
+  lone per name, lone per id.
+shape_kind(name: :record,  id: 0, described: :bitmap,  writable: 0).  # a constructor of a boxed datatype
+shape_kind(name: :cell,    id: 1, described: :bitmap,  writable: 1).  # a ref
+shape_kind(name: :closure, id: 2, described: :bitmap,  writable: 0).  # names its function
+shape_kind(name: :array,   id: 3, described: :element, writable: 1).
+shape_kind(name: :vector,  id: 4, described: :array,   writable: 0).  # Vectors: a frozen array
+
+# Vectors: a vector differs from its array only in being immutable.
+forbid vector_not_frozen_array if
+  shape_kind(name: :array, writable: m), shape_kind(name: :vector, writable: n), m <= n.
+
+# An element description is a packed width of one or two bytes, or (width
+# 0) a run of slots with the kinds of its words.
+relation packed_width(bytes: 0..3).
+packed_width(bytes: 0). packed_width(bytes: 1). packed_width(bytes: 2).
+
+# Object layout: the four built-in shapes, the same in every image and in no
+# image's table, numbered from 0; the shapes of a table follow them. The
+# byte and bit string shapes are immutable and packed a byte wide, their
+# counts in bytes and in bits; the loan descriptor and the writer record are
+# the records of a scope (design 6 "Records of a scope").
+relation builtin_shape(name: symbol, id: 0..255) lone per name, lone per id.
+builtin_shape(name: :byte_string,     id: 0).
+builtin_shape(name: :bit_string,      id: 1).
+builtin_shape(name: :loan_descriptor, id: 2).
+builtin_shape(name: :writer_record,   id: 3).
+
+bound(id: :builtin_shapes, n: c) if c = count { builtin_shape() }.
+
+forbid builtins_not_from_zero if
+  builtin_shape(id: k), k > 0, j = k - 1, not builtin_shape(id: j).

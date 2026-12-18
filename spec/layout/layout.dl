@@ -26,14 +26,9 @@
 
 # ---------------------------------------------------------------- bounds
 
-relation bound(id: symbol, n: integer) lone per id.
-
+# The words of an object, its header and the limit of a bitmap shape are
+# object.dl's, which the program loads first (README).
 bound(id: :flat_payload_slots, n: 3).       # step 3: "no payload needs more than three slots"
-bound(id: :object_payload_words, n: 256).   # Object layout: "at most 256 payload words"
-bound(id: :header_words, n: 1).             # Object layout: one header word
-bound(id: :word_bytes, n: 4).               # Slots: 32-bit slots; Object layout: four-byte alignment
-bound(id: :bitmap_word_bits, n: 32).        # Object layout: "bit i mod 32 of bitmap word i div 32"
-bound(id: :bitmap_words, n: 8).             # Object layout: "The largest object needs eight bitmap words"
 
 # Positions 1 .. object_payload_words. Step 4: "The tag is slot 0 and the
 # payload starts at slot 1", so position 1 is the first payload slot.

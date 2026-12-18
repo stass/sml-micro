@@ -3,10 +3,11 @@
 # fields, directory record, section kinds); part 2 describes one concrete
 # image as a list of directory records and checks the rules of the text;
 # part 3 is the form of the code section and the function table (the
-# function word, their bounds, and the three rules on their form). Gate
+# function word, their bounds, and the three rules on their form); part 4
+# is the shape section and the rules on it. Gate
 # note: docs/gates/g3-memory-abi-calls.md, "Functions and the code section";
 # design 9, "Execution contract", for the place a refusal names.
-# The program is spec/isa/code_unit.dl, then this file.
+# The program is spec/isa/code_unit.dl, spec/layout/object.dl, then this file.
 
 # ---------------------------------------------------------------------------
 # Part 1: the format
@@ -231,9 +232,10 @@ constant(name: :max_frame_slots, value: shl(1, n)) if
 
 # Design 9 "Execution contract": the place a refusal names is fixed by its rule.
 # :section is the section the rule itself names; :function is a function,
-# or none where there is none (code and no function).
+# or none where there is none (code and no function); :shape is a shape ID
+# of the table (part 4).
 relation place(name: symbol).
-place(name: :section). place(name: :function).
+place(name: :section). place(name: :function). place(name: :shape).
 
 # 10: the three rules on the form of the code section and the function
 # table, tried in the order of `rank` before any function is admitted
@@ -336,6 +338,217 @@ first_refusal_function(image: i, fn: f) if
   first_refusal(image: i, rule: n), form_rule(name: n, place: :function),
   f = min(g) { breach_at(image: i, rule: n, fn: g) }.
 
-# The functions of a well-formed image go on to admission, one by one.
+# A well-formed image goes on to the shape rules of part 4.
 relation well_formed(image: image).
 well_formed(image: i) if image(id: i), not breach(image: i).
+
+# ---------------------------------------------------------------------------
+# Part 4: the shape section (design 6 "Object layout", "Vectors", "What
+# admission binds"; 10). The program loads spec/layout/object.dl before this
+# file: the kinds of shape, the built-in shapes, the header and the limits
+# are its, and this part states how the table holds them.
+# A section of no bytes holds no shape. Any other is a head holding the
+# count of shapes, one entry for each shape, and then the bitmap words, to
+# the end of the section. The entry at index x describes shape ID x plus the
+# count of built-in shapes, which no table holds. A reference bitmap, of a
+# bitmap shape or of an array's run of slots, is the bitmap words from the
+# entry's `bitmap` index on, one bit per slot as object.dl numbers them, so
+# shapes may share bitmap words and no rule reads a bit beyond the slots.
+# ---------------------------------------------------------------------------
+
+layout(name: :shape_head, bytes: 4) {
+  field(name: :shape_count, offset: 0, size: 4, type: :u32, meaning: "The number of shapes in the table.").
+}
+
+# An entry is two words: its form, then the bitmap, shape or function it names.
+word(name: :shape_form, bytes: 4).
+word_field(name: :kind, word: :shape_form, shift: 0, width: 3,
+           meaning: "The kind of the shape: the id of a shape_kind.").
+word_field(name: :width, word: :shape_form, shift: 3, width: 2,
+           meaning: "The packed width of an array in bytes, or 0 for a run of slots.").
+word_field(name: :slots, word: :shape_form, shift: 5, width: 27,
+           meaning: "The payload words of a bitmap shape, or the slots of one element of an array of a run of slots.").
+word(name: :shape_names, bytes: 4).
+word_field(name: :bitmap, word: :shape_names, shift: 0, width: 16,
+           meaning: "The index of the first bitmap word of the shape.").
+word_field(name: :link, word: :shape_names, shift: 16, width: 16,
+           meaning: "The tag of a record or a cell, the function ID of a closure, the shape ID of the array of a vector.").
+
+relation entry_bytes(bytes: integer).
+entry_bytes(bytes: a + b) if word(name: :shape_form, bytes: a), word(name: :shape_names, bytes: b).
+
+# The fields each kind uses; every other field but the kind is zero, so a
+# shape has one encoding. A packed array uses no slot and no bitmap (below).
+relation kind_uses(kind: shape_kind, field: word_field).
+kind_uses(kind: :record,  field: :slots). kind_uses(kind: :record,  field: :bitmap).
+kind_uses(kind: :record,  field: :link).
+kind_uses(kind: :cell,    field: :slots). kind_uses(kind: :cell,    field: :bitmap).
+kind_uses(kind: :cell,    field: :link).
+kind_uses(kind: :closure, field: :slots). kind_uses(kind: :closure, field: :bitmap).
+kind_uses(kind: :closure, field: :link).
+kind_uses(kind: :array,   field: :width). kind_uses(kind: :array,   field: :slots).
+kind_uses(kind: :array,   field: :bitmap).
+kind_uses(kind: :vector,  field: :link).
+
+# The kind field holds the id of every kind of object.dl, and a link holds
+# every shape ID and every function ID.
+forbid kind_field_too_narrow if
+  shape_kind(name: k, id: v), word_field(name: :kind, width: w), v >= shl(1, w).
+forbid link_cannot_hold_shape if
+  bound(id: :max_shapes, n: m), word_field(name: :link, width: w), shl(1, w) < m.
+forbid link_cannot_hold_function if
+  constant(name: :max_functions, value: m), word_field(name: :link, width: w), shl(1, w) < m.
+
+# The table holds every shape but the built-in ones. The bounds of object.dl
+# reach the generated tables as constants of this specification.
+constant(name: :max_table_shapes, value: m - b) if
+  bound(id: :max_shapes, n: m), bound(id: :builtin_shapes, n: b).
+constant(name: x, value: v) if bound(id: x, n: v).
+
+# 10: the shape rules, tried in the order of `rank` once the form rules of
+# part 3 admit the image and before any function is admitted, since the
+# rules of a function read the shapes (design 6 "What admission binds").
+relation shape_rule(name: symbol, rank: 1..8, place: place)
+  lone per name, lone per rank.
+shape_rule(name: :shape_section_size,       rank: 1, place: :section).
+shape_rule(name: :shape_kind_unknown,       rank: 2, place: :shape).
+shape_rule(name: :shape_width_unknown,      rank: 3, place: :shape).
+shape_rule(name: :shape_field_unused,       rank: 4, place: :shape).
+shape_rule(name: :shape_too_large,          rank: 5, place: :shape).
+shape_rule(name: :shape_bitmap_outside,     rank: 6, place: :shape).
+shape_rule(name: :closure_function_missing, rank: 7, place: :shape).
+shape_rule(name: :vector_names_no_array,    rank: 8, place: :shape).
+
+# What a case states: the count in the head, and the two words of each entry.
+relation shape_count(image: image, count: 0..4294967295) lone per image.
+relation shape_entry(image: image, index: 0..4294967295, form: 0..4294967295,
+                     names: 0..4294967295)
+  lone per (image, index).
+
+relation shape_section(image: image, bytes: integer).
+shape_section(image: i, bytes: b) if
+  record(image: i, kind: k, bytes: b), section_kind(id: k, name: "Shapes").
+
+# Where the entries end, and the bitmap words after them when the section
+# holds its entries.
+relation entries_end(image: image, offset: integer).
+entries_end(image: i, offset: h + n * e) if
+  shape_count(image: i, count: n), layout(name: :shape_head, bytes: h), entry_bytes(bytes: e).
+relation bitmap_words(image: image, count: integer).
+bitmap_words(image: i, count: (b - x) / z) if
+  shape_section(image: i, bytes: b), entries_end(image: i, offset: x), x <= b,
+  bound(id: :word_bytes, n: z).
+
+# Every field of every entry, by shape ID. The `field` column is typed by
+# `word_field`, so a misspelled field does not build.
+relation shape_field(image: image, shape: integer, field: word_field, value: integer).
+shape_field(image: i, shape: x + b, field: f, value: band(shr(v, s), shl(1, w) - 1)) if
+  shape_entry(image: i, index: x, form: v), bound(id: :builtin_shapes, n: b),
+  word_field(word: :shape_form, name: f, shift: s, width: w).
+shape_field(image: i, shape: x + b, field: f, value: band(shr(v, s), shl(1, w) - 1)) if
+  shape_entry(image: i, index: x, names: v), bound(id: :builtin_shapes, n: b),
+  word_field(word: :shape_names, name: f, shift: s, width: w).
+
+relation shape_is(image: image, shape: integer, kind: shape_kind) lone per (image, shape).
+shape_is(image: i, shape: x, kind: k) if
+  shape_field(image: i, shape: x, field: :kind, value: v), shape_kind(name: k, id: v).
+
+# A case of the shape rules states the count when the section has a head
+# (the cases of part 2 state none, and no shape rule but the size of the
+# section judges them), and then the entries of its table: none past the
+# count and, when shape_section_size admits the table, one for each.
+forbid shape_entry_without_count if
+  shape_entry(image: i), not shape_count(image: i).
+forbid shape_count_without_head if
+  shape_count(image: i), shape_section(image: i, bytes: 0).
+forbid shape_entry_outside_table if
+  shape_entry(image: i, index: x), shape_count(image: i, count: n), x >= n.
+forbid shape_entries_not_stated if
+  shape_count(image: i, count: n), not shape_breach(image: i, rule: :shape_section_size),
+  c = count { shape_entry(image: i) }, c != n.
+
+relation shape_breach(image: image, rule: shape_rule).
+relation shape_breach_at(image: image, rule: shape_rule, shape: integer).
+shape_breach(image: i, rule: r) if
+  shape_breach_at(image: i, rule: r), shape_rule(name: r, place: :shape).
+
+# Part of a head or of a word, more shapes than a header can name, or
+# entries past the end of the section.
+shape_breach(image: i, rule: :shape_section_size) if
+  shape_section(image: i, bytes: b), layout(name: :shape_head, bytes: h), b > 0, b < h.
+shape_breach(image: i, rule: :shape_section_size) if
+  shape_section(image: i, bytes: b), bound(id: :word_bytes, n: z), b mod z != 0.
+shape_breach(image: i, rule: :shape_section_size) if
+  shape_count(image: i, count: n), constant(name: :max_table_shapes, value: m), n > m.
+shape_breach(image: i, rule: :shape_section_size) if
+  shape_section(image: i, bytes: b), entries_end(image: i, offset: x), x > b.
+
+# A kind that object.dl does not have.
+shape_breach_at(image: i, rule: :shape_kind_unknown, shape: x) if
+  shape_field(image: i, shape: x, field: :kind, value: v), not shape_kind(id: v).
+# A packed width that object.dl does not have.
+shape_breach_at(image: i, rule: :shape_width_unknown, shape: x) if
+  shape_is(image: i, shape: x, kind: :array),
+  shape_field(image: i, shape: x, field: :width, value: w), not packed_width(bytes: w).
+# A field the kind does not use, slots of a packed array, or a bitmap index
+# where no bitmap is read.
+shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
+  shape_is(image: i, shape: x, kind: k), shape_field(image: i, shape: x, field: f, value: v),
+  v != 0, f != :kind, not kind_uses(kind: k, field: f).
+shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
+  shape_is(image: i, shape: x, kind: :array),
+  shape_field(image: i, shape: x, field: :width, value: w), w > 0,
+  shape_field(image: i, shape: x, field: :slots, value: n), n != 0.
+shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
+  shape_is(image: i, shape: x),
+  shape_field(image: i, shape: x, field: :slots, value: 0),
+  shape_field(image: i, shape: x, field: :bitmap, value: p), p != 0.
+# Above the limit of the kind's description: a bitmap shape's payload, or a
+# run whose one element would not fit the size field of a header.
+shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
+  shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
+  shape_field(image: i, shape: x, field: :slots, value: n),
+  bound(id: :object_payload_words, n: m), n > m.
+shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
+  shape_is(image: i, shape: x, kind: :array),
+  shape_field(image: i, shape: x, field: :slots, value: n),
+  bound(id: :element_payload_words, n: m), n > m.
+# A bitmap that runs past the bitmap words.
+shape_breach_at(image: i, rule: :shape_bitmap_outside, shape: x) if
+  shape_is(image: i, shape: x),
+  shape_field(image: i, shape: x, field: :slots, value: n), n > 0,
+  shape_field(image: i, shape: x, field: :bitmap, value: p),
+  bound(id: :bitmap_word_bits, n: z), bitmap_words(image: i, count: c),
+  p + (n + z - 1) / z > c.
+# A closure that names no function of the image.
+shape_breach_at(image: i, rule: :closure_function_missing, shape: x) if
+  shape_is(image: i, shape: x, kind: :closure),
+  shape_field(image: i, shape: x, field: :link, value: f),
+  function_count(image: i, count: n), f >= n.
+# Object layout: a vector shape names a mutable array shape of the table
+# and nothing else: not a built-in shape, a vector or a closure.
+shape_breach_at(image: i, rule: :vector_names_no_array, shape: x) if
+  shape_is(image: i, shape: x, kind: :vector),
+  shape_field(image: i, shape: x, field: :link, value: a),
+  not shape_is(image: i, shape: a, kind: :array).
+
+relation shape_refusal(image: image, rank: integer, rule: shape_rule).
+shape_refusal(image: i, rank: r, rule: n) if
+  shape_breach(image: i, rule: n), shape_rule(name: n, rank: r).
+
+# What admission reports once the form rules pass: the first shape rule
+# broken, by rank, and for a rule whose place is a shape the least shape ID
+# that breaks it.
+relation first_shape_refusal(image: image, rule: shape_rule) lone per image.
+first_shape_refusal(image: i, rule: n) if
+  well_formed(image: i), r = min(x) { shape_refusal(image: i, rank: x) },
+  shape_rule(name: n, rank: r).
+relation first_shape_refusal_shape(image: image, shape: integer) lone per image.
+first_shape_refusal_shape(image: i, shape: s) if
+  first_shape_refusal(image: i, rule: n), shape_rule(name: n, place: :shape),
+  s = min(g) { shape_breach_at(image: i, rule: n, shape: g) }.
+
+# The shapes of a well-formed image are admitted when no shape rule refuses
+# them, and its functions go on to admission (spec/isa).
+relation shapes_admitted(image: image).
+shapes_admitted(image: i) if well_formed(image: i), not shape_breach(image: i).

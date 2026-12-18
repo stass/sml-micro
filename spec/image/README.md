@@ -2,7 +2,7 @@
 
 The image container version 1: header fields, directory record, section kinds, and the rules for one concrete image; and the form of the code section and the function table: the function word, the bounds of the two sections, and the three rules on their form with their order and the place each refusal names. Run with `ruby -I tools/strata/lib spec/image/test_image.rb`.
 
-The program is [`spec/isa/code_unit.dl`](../isa/code_unit.dl), then `image.dl`. The size of a code unit and the width of a PC are facts of both this specification and `spec/isa`, and that file states them once for both.
+The program is [`spec/isa/code_unit.dl`](../isa/code_unit.dl), [`spec/layout/object.dl`](../layout/object.dl), then `image.dl`. `object.dl` holds the facts of an object that this specification and `spec/layout` share: the header, the limits, the kinds of shape and the built-in shapes. The size of a code unit and the width of a PC are facts of both this specification and `spec/isa`, and that file states them once for both.
 
 ## Relations and the design they come from
 
@@ -23,6 +23,13 @@ All from section 10 "Container version 1". Part 3 also from the G3 note, "Functi
 | `function_word` | One concrete image's function table: its words in table order, keyed by function ID (0 to 65,535). |
 | `code_section`, `function_table`, `code_units`, `function_count`, `function_field`, `entry_before` | Derived: the two sections' sizes in bytes from the directory, their counts of whole entries, every field of every function word, and the entry of the function before each. |
 | `breach`, `breach_at`, `refusal`, `first_refusal`, `first_refusal_function`, `well_formed` | Admission of the form: each rule an image breaks, and for the tiling rule each function that breaks it; the first rule by rank and, for a rule whose place is a function, the least such function; an image that breaks none. |
+| `layout` `shape_head`, `word` `shape_form` and `shape_names`, `entry_bytes` | Part 4, the shape section (design 6 "Object layout", "Vectors", "What admission binds"): a head of 4 bytes with the count of shapes, then one entry of two words per shape (form: `kind` 3 bits, packed `width` 2 bits, `slots` 27 bits; names: `bitmap` index 16 bits, `link` 16 bits), then the bitmap words to the end of the section. The entry at index x is shape ID x + 4, after the built-in shapes. A section of no bytes holds no shape and has no head. |
+| `kind_uses` | The fields each kind of shape uses; every other field but the kind is zero. |
+| `constant` (part 4) | `max_table_shapes` (32,764), and every `bound` of `object.dl` as a constant, so the generated tables carry the header widths and the limits. |
+| `shape_rule` | `shape_section_size`, `shape_kind_unknown`, `shape_width_unknown`, `shape_field_unused`, `shape_too_large`, `shape_bitmap_outside`, `closure_function_missing`, `vector_names_no_array`, each with its rank and place (`:section` or `:shape`). Tried once the form rules pass and before any function. |
+| `shape_count`, `shape_entry` | One concrete image's shape section: the count in its head and the two words of each entry, keyed by index. |
+| `shape_section`, `entries_end`, `bitmap_words`, `shape_field`, `shape_is` | Derived: the section's size, where the entries end, the bitmap words after them, every field of every entry by shape ID, and the kind of each shape whose kind `object.dl` has. |
+| `shape_breach`, `shape_breach_at`, `shape_refusal`, `first_shape_refusal`, `first_shape_refusal_shape`, `shapes_admitted` | Admission of the shape section, as for the form rules: the first rule by rank, and the least shape ID for a rule whose place is a shape. Case constraints keep a case's entries in step with its count (`shape_entry_without_count`, `shape_count_without_head`, `shape_entry_outside_table`, `shape_entries_not_stated`). |
 
 Format constraints: fields of a layout have scalar sizes, start at 0, have no gap or overlap and total the layout size; kinds start at 1 and are contiguous; exactly one optional kind, and it is debug metadata; kinds and field names and offsets are unique (`lone per`); a word field lies inside its word (`word_field_outside_word`), no two share a bit (`word_fields_overlap`), and every bit of a word belongs to a field (`word_bits_not_covered`: a bit no field holds is read by no rule, so one function would have two words). The entry of a function word holds every PC (`entry_cannot_hold_pc`). Image constraints: header bytes and directory offset are 32, at most 32 sections, header count equals record count, record indexes contiguous, one record per kind, every required kind (1 to 7) present, flags zero, four-byte aligned, outside the header and directory, ascending, disjoint, inside the total, no trailing data, total aligned. `header_bytes_not_header_size` and `total_unaligned` have cases. Two constraints keep a case's words in step with its table's bytes, so the tiling it is judged by is the one its bytes hold: no word past the end of the table (`function_word_outside_table`) and, when `function_table_size` admits the table, a word for each of its words (`function_words_not_stated`).
 
@@ -30,7 +37,7 @@ The form rules are not constraints. As in `spec/isa`, a refusal is data: a refus
 
 ## What generators should read
 
-`field` (with `layout`), `layout`, `section_kind`, `word`, `word_field`, `place`, `form_rule` (keyed by rank) and `constant` from the checked model. The `image`, `image_header`, `record` and `function_word` relations are test material.
+`field` (with `layout`), `layout`, `section_kind`, `word`, `word_field`, `place`, `form_rule` (keyed by rank), `description`, `shape_kind` (keyed by id), `builtin_shape` (keyed by id), `shape_rule` (keyed by rank) and `constant` from the checked model. The `image`, `image_header`, `record` and `function_word`, `shape_count` and `shape_entry` relations are test material.
 
 ## Cases
 
@@ -68,6 +75,13 @@ The images of the form rules are built from [`samples.rb`](samples.rb) (`form_im
 4. **Padding and "no trailing data".** Decision: total = end of the last section (or of the directory) rounded up to four, and the header says exactly that. Design: "The image ends at the end of its last section rounded up to four bytes, and the total size in the header says exactly that, so there is no trailing data." A total below that is either `section_past_end` or, if unaligned, `total_unaligned` (see the comment in `image.dl`), so `total_unaligned` is not redundant and fires alone in `total_unaligned`.
 5. **Required kinds.** Decision: kinds 1 to 7 must have a record, kind 8 may be absent; `missing_required_kind` and case `missing_kind`. `valid_empty` now has seven zero-size records. Design: "Kinds 1 to 7 are always present, with a zero count in an empty table. Kind 8 is optional."
 6. **Constraints with no case.** `header_bytes_not_header_size` (case `header_bytes`) and `total_unaligned` (case `total_unaligned`) now fire. `header_without_image` could never fire: the typed `image` column makes an undeclared image a `Dangling` finding first, so the constraint is removed and the case asserts the `Dangling`.
+
+### The shape section (G4)
+
+1. **The form of the table.** Design 6 and 10 name the shape table and what each shape states, but not the table's form. The spec settles it: fixed entries of two words, so a shape ID finds its entry by one multiplication, and reference bitmaps in shared words after the entries, so a shape without slots spends no bitmap word. The head's count separates the two. A section of no bytes holds no shape and needs no head, so an image without objects keeps the empty section the container's cases have.
+2. **The run of an element.** A run of slots in an array's element is bounded by the size field of a header (65,535 slots: one element fills the largest object), not by the 256 words of a bitmap shape; design 6 gives the run no limit of its own, and none is added.
+3. **One encoding.** Every field a kind does not use is zero (`shape_field_unused`), so a shape has one encoding; bits of a shared bitmap word beyond a shape's slots are neither read nor checked, since another shape may use them.
+4. **The link.** The tag of a record lives in the `link` field, which also holds a closure's function and a vector's array: each kind uses `link` for one thing (`kind_uses`), and 16 bits hold every tag, function ID and shape ID (`link_cannot_hold_shape`, `link_cannot_hold_function`).
 
 ### Open
 

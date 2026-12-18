@@ -14,8 +14,9 @@ require "strata"
 
 class TestLayout < Minitest::Test
   DIR = __dir__
+  OBJECT = File.join(DIR, "object.dl")
   RULES = File.join(DIR, "layout.dl")
-  PROGRAM = Strata.program(files: [RULES])
+  PROGRAM = Strata.program(files: [OBJECT, RULES])
 
   # The relations a vector lists, besides scalar_only.
   RESULTS = %i[
@@ -653,7 +654,7 @@ class TestLayout < Minitest::Test
 
   BROKEN.each do |rules, name, expected|
     define_method("test_#{rules}_on_#{name}") do
-      program = Strata.program(files: [RULES, File.join(DIR, "#{rules}.dl")])
+      program = Strata.program(files: [OBJECT, RULES, File.join(DIR, "#{rules}.dl")])
       assert_equal expected, findings(database(name, program))
     end
   end
