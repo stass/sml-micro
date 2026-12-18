@@ -116,7 +116,7 @@ Precise facts that several parties must agree on live in specifications, never h
 | Record framing and padding, the message limit, ring sizing, the admission checks of a class against its message and argument types, the manifest format with its keys, defaults, ranges and example | `spec/budget` |
 | Arrival-order rules, registration slot states (a reply target's included), merging and counts, the end kind a monitor's firing carries, the token layout, the reply serial and its exhaustion, the closing of a target by a timeout, timer ticks, the order of `send`'s and `Reply.send`'s refusals | `spec/mailbox` |
 | The numbering of end kinds beside the faults | `spec/isa` |
-| Process slot states and app states, the policy decision and its order, the start condition, a stop's precedence over a pending restart, the restart history and backoff | `spec/lifecycle` (planned) |
+| Process slot states and app states, the policy decision and its order, the start condition, a stop's precedence over a pending restart, the restart history and backoff | `spec/lifecycle` |
 
 ## Failure handling
 

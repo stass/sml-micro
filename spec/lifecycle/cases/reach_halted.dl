@@ -1,0 +1,5 @@
+# a send to s2 after s1 has halted the app, before the tranche ends s2:
+# refused, so step 3 is not taken.
+script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 3, kind: :reach, slot: :s2, how: :none, retires: 0).

@@ -33,4 +33,5 @@ item(id: :lifecycle_spec, title: "spec/lifecycle: the process slot and registrat
     (broken: activation once the started slots are prepared); a retired started slot (broken: the
     restart skips it). H keeps the traversal carried into a period and one per host stop (section 11).
     """).
+  closed(as: :done, note: "spec/lifecycle: three slots (two started, one spawned) and the app explored exhaustively (2,471 states), fifteen constraints each with a broken variant that fires it alone (one per clause where a constraint has two, except halted_end_decides), fourteen scenarios with the cases listed here. spec/mailbox had no restart cases to replace. Open: three design findings (lifecycle_design_findings) and the time-alive abstraction (lifecycle_time_alive).").
 }

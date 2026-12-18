@@ -1,0 +1,12 @@
+# Broken variant: the start condition looks at the started slots alone, so
+# an app restart starts while a spawned slot is live, ending or waiting.
+#
+# Loaded after lifecycle.dl. It widens what the start condition admits
+# for the spawned slot.
+#
+# Expected: start_before_empty (case spawned_cleanup_pending, and the
+# exploration).
+
+start_finds(name: :live).
+start_finds(name: :ending).
+start_finds(name: :backoff).

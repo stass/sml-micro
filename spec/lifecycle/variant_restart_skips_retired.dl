@@ -1,0 +1,11 @@
+# Broken variant: a restart that needs a retired started slot is not turned
+# into an escalation: the decision makes it, and a tranche that retires a
+# started slot leaves it waiting.
+#
+# Loaded after lifecycle.dl. It replaces the rule that a restart needing a
+# retired started slot escalates.
+#
+# Expected: restart_waits_on_retired (cases retired_before_decision and
+# retired_during_halt, and the exploration).
+
+replaced(rule: :retired_escalates).

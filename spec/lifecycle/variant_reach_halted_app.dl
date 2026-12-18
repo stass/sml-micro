@@ -1,0 +1,10 @@
+# Broken variant: a path into a process tests its slot alone, so a live
+# process of a halted app is reached until the tranche of the halt ends it.
+#
+# Loaded after lifecycle.dl. It replaces the rule of what a path reaches.
+#
+# Expected: reached_after_end (case reach_halted, and the exploration).
+
+replaced(rule: :reach).
+
+reaches(id: s, pos: i) if view(id: s, pos: i, k: :live).

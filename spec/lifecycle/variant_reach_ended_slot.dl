@@ -1,0 +1,11 @@
+# Broken variant: a path into a process tests its app alone, as ending by
+# generation only would, so a service still resolves to a slot whose process
+# has ended.
+#
+# Loaded after lifecycle.dl. It replaces the rule of what a path reaches.
+#
+# Expected: reached_after_end (case reach_ended, and the exploration).
+
+replaced(rule: :reach).
+
+reaches(id: s, pos: i) if view(id: s, pos: i), app_view(id: s, app: :running).

@@ -1,0 +1,13 @@
+# a spawned process is live when s1 restarts the app: the halt ends it, and
+# the start waits for its cleanup.
+script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :spawn, slot: :p, how: :none, retires: 0).
+script(at: 3, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 4, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 5, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 6, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 7, kind: :app_wait, slot: :app, how: :none, retires: 0).
+script(at: 8, kind: :cleanup, slot: :s1, how: :none, retires: 0).
+script(at: 9, kind: :cleanup, slot: :s2, how: :none, retires: 0).
+script(at: 10, kind: :cleanup, slot: :p, how: :none, retires: 0).
+script(at: 11, kind: :start, slot: :app, how: :none, retires: 0).

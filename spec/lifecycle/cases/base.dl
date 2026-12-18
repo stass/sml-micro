@@ -1,0 +1,13 @@
+# The configuration every test loads: the started slot s1 restarts the app
+# after a fault, s2 restarts its process after a fault, and both stop after a
+# return (the manifest default); the spawned slot p stops after either. A
+# limit of 1 each makes the second restart of a slot an escalation within a
+# few steps.
+on(slot: :s1, how: :fault, does: :restart_app).
+on(slot: :s2, how: :fault, does: :restart).
+restart_limit(slot: :s1, n: 1).
+restart_limit(slot: :s2, n: 1).
+
+# At most three halts on a path: the allowance of s1, the escalation and one
+# host stop.
+halt_bound(n: 3).

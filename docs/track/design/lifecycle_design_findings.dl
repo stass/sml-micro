@@ -1,0 +1,13 @@
+item(id: :lifecycle_design_findings, title: "Design 12: three lifecycle cases spec/lifecycle had to choose", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    spec/lifecycle README, Findings 1 to 3: design 12 "Failure and supervision" does not state
+    (1) what the end of a cleanup leaves when a process restart was pending as the app halted
+    (the model: empty in a halted app; waiting would hold the start condition back for good);
+    (2) whether a retired spawned slot meets the start condition "every slot of the app is
+    empty" (the model: yes, its cleanup is done; read literally, an app with one never restarts);
+    (3) whether a retirement by a scope expiry while an app restart waits stops the app as the
+    halt tranche's does (the model: yes). Each is closed by a sentence in design 12 that states
+    the model's choice or another, with spec/lifecycle aligned.
+    """).
+}

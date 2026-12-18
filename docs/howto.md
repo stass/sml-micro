@@ -1287,6 +1287,9 @@ M0 in progress (repo + skeletons). Today:
   `SMLM_FUZZ_MAX_TABLE` = 63 functions)),
   `image` (container), `layout` (datatype representation), `locality`
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
+  `lifecycle` (slot + app states, restart rule, halt traversal, start change;
+  state exploration, one variant per constraint; scenarios = full scripts,
+  test asserts the step each ends at; README Findings = design 12 gaps),
   `ownership` (requests, transfers, loans; state exploration), `sched`
   (turn/round/period accounting), `budget` (manifests, routes, ledger),
   `trace` (replay trace: header, kind codes, payload widths, derived

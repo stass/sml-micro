@@ -1,0 +1,22 @@
+# Broken variant: the app starts slot by slot. The start change leaves each
+# started slot waiting for its own start unit, which makes it live; a halt
+# empties a slot that still waits, as it does a slot waiting to restart.
+#
+# Loaded after lifecycle.dl. It replaces the one start change.
+#
+# Expected: ready_lost (case stop_after_start, and the exploration).
+
+replaced(rule: :one_start).
+
+slot_state(name: :starting).
+ready_state(name: :starting).
+waiting(name: :starting).
+kind(name: :begin, own: 1).
+start_map(k: :empty, becomes: :starting, r: 0).
+
+move(from: s, kind: :begin, label: z, pos: i, how: :none, retires: 0,
+     app: :running, cur: c, w:, lost: l, hn:,
+     k: :live, r: 1, p:, x:, h:, q:, v:, g:) if
+  view(id: s, pos: i, k: :starting, p:, x:, h:, q:, v:, g:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:),
+  slot(name: z, pos: i).

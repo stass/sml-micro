@@ -1,0 +1,12 @@
+# s2 returns and stops; s1 faults and restarts the app, which starts s2 again;
+# the restart is charged to s1 alone.
+script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :end, slot: :s2, how: :return, retires: 0).
+script(at: 3, kind: :cleanup, slot: :s2, how: :none, retires: 0).
+script(at: 4, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 5, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 6, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 7, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 8, kind: :cleanup, slot: :s1, how: :none, retires: 0).
+script(at: 9, kind: :app_wait, slot: :app, how: :none, retires: 0).
+script(at: 10, kind: :start, slot: :app, how: :none, retires: 0).

@@ -1,0 +1,14 @@
+# Broken variant: the end of a cleanup ignores that the detachment exhausted
+# the slot, which becomes empty or waits to restart as any other.
+#
+# Loaded after lifecycle.dl. It replaces the retirement at the end of a
+# cleanup.
+#
+# Expected: retired_slot_used (cases retired_before_decision and
+# retired_during_halt, and the exploration).
+
+replaced(rule: :retirement).
+
+cleanup_ends(app: :running, p: 1, x: 1, becomes: :backoff).
+cleanup_ends(app: a, p: 1, x: 1, becomes: :empty) if halted(name: a).
+cleanup_ends(app: a, p: 0, x: 1, becomes: :empty) if app_state(name: a).

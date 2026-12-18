@@ -1,0 +1,39 @@
+# Broken variant: an app restart is charged to every started slot. The
+# charge moves from the decision to the start change, which charges each
+# started slot once.
+#
+# Loaded after lifecycle.dl. It replaces the app restart and the start
+# change.
+#
+# Expected: charged_for_sibling (cases stopped_sibling and
+# backoff_sibling, and the exploration).
+
+replaced(rule: :app_restart).
+replaced(rule: :start).
+
+move(from: s, kind: kd, label: z, pos: i, how: hw, retires: t,
+     app: :restarting, cur: 1, w: 0, lost: max(l, t * sd), hn: hn + 1,
+     k: :ending, r:, p: 0, x: t, h:, q: q + 1, v:, g: max(g, t)) if
+  view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
+  app_view(id: s, app: :running, w:, lost: l, hn:),
+  running_end(kind: kd, how: hw), may_retire(id: s, retires: t),
+  slot(name: z, pos: i, started: sd), asks(slot: z, how: hw, does: :restart_app),
+  allowed(slot: z, h:), not needs_retired(does: :restart_app, retires: t, lost: l),
+  halt_bound(n: b), hn < b, w = 0.
+
+relation restart_charge(app: app_state, add: 0..1).
+restart_charge(app: :admitted, add: 0).
+restart_charge(app: :restarting, add: 1).
+
+next(from: s, kind: :start, slot: :app, how: :none, retires: 0, n: n2,
+     app: :running, cur: 0, w: 0, lost:, hn:, hs:,
+     k1: j1, r1: m1, p1:, x1:, h1: h1 + d, q1:, v1: 0, g1:,
+     k2: j2, r2: m2, p2:, x2:, h2: h2 + d, q2:, v2: 0, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3: 0, g3:) if
+  st(id: s, n:, app: a, cur: c, w:, lost:, hn:, hs:,
+     k1:, p1:, x1:, h1:, q1:, g1:,
+     k2:, p2:, x2:, h2:, q2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, g3:),
+  may_start(app: a, w:), idle_cur(c:), restart_charge(app: a, add: d),
+  start_map(k: k1, becomes: j1, r: m1), start_map(k: k2, becomes: j2, r: m2), start_finds(name: k3),
+  go(n:, kind: :start, slot: :app, how: :none, retires: 0, next: n2).

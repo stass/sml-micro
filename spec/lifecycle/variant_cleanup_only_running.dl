@@ -1,0 +1,16 @@
+# Broken variant: a cleanup runs only in a running app, so a halted app is
+# not dispatched for the cleanups of its ended slots.
+#
+# Loaded after lifecycle.dl. It replaces the cleanup.
+#
+# Expected: halted_cleanup_withheld (case stop_after_start, and the
+# exploration).
+
+replaced(rule: :cleanup).
+
+move(from: s, kind: :cleanup, label: z, pos: i, how: :none, retires: 0,
+     app: :running, cur: c, w:, lost: l, hn:,
+     k: k2, r: 0, p: 0, x: 0, h:, q:, v:, g:) if
+  view(id: s, pos: i, k: :ending, p:, x:, h:, q:, v:, g:),
+  app_view(id: s, app: :running, cur: c, w:, lost: l, hn:), idle_cur(c:),
+  cleanup_ends(app: :running, p:, x:, becomes: k2), slot(name: z, pos: i).

@@ -1,0 +1,16 @@
+item(id: :lifecycle_review_lows, title: "spec/lifecycle: low findings of its first review", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Deep review of the spec/lifecycle commit, lows not fixed there. (1) An escalation that leaves a
+    restart pending is caught only by the halt bound (halts_over_allowance); a ghost "halted for
+    good" read by stopped_app_starts would name it. (2) replaced(rule:) is an open symbol column, so
+    a misspelt rule name in a variant replaces nothing (spec/mailbox has the same); a rule_name
+    table closes it. (3) on(how:, does:) admits on_exit restart_app, which design 12 excludes; and
+    base.dl explores no on_exit restart, so the charge after a return is unexplored. (4)
+    halted_end_decides has two clauses and one variant that breaks both. (5) restart_loop catches
+    no variant; one more cycle would catch app_restart_uncharged. (6) The per-slot one-letter
+    columns make rules hard to read cold (cleanup_ends, needs_retired); and
+    variant_app_restart_charged_to_all copies the whole start rule, which goes stale when the
+    design's changes.
+    """).
+}

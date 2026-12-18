@@ -206,7 +206,7 @@ Precise facts that several parties must agree on live in specifications, never h
 | The costs and step sizes of engine work: collection, clearing, cleanup, expiry, mark removal, the price of a halt tranche | `spec/sched` |
 | Turn, round and period accounting, the books, the rotations | `spec/sched` |
 | Weights, app caps, the service cap and the period of a configuration; the mandatory figure per period and the planning test | `spec/budget` |
-| The restart allowance from which H follows | `spec/lifecycle` (planned) |
+| The restart allowance from which H follows | `spec/lifecycle` |
 | The engine's transition system, its properties and exported traces | Scheduler model and pair module, `spec/tla` |
 | A queue's three words, their orders and arithmetic, and quiet | Ring model, `spec/tla` (planned) |
 | The record kinds of the replay trace and their byte layouts, the reader's refusals and their order, which the writer, the reader, the independent decoder and the evaluator share | `spec/trace`; section 17 states what each record holds |

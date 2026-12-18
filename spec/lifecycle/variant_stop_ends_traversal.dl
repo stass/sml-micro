@@ -1,0 +1,22 @@
+# Broken variant: a host stop of an app waiting to restart cancels the
+# restart and abandons the traversal, so a slot it had not reached keeps its
+# live process in a stopped app.
+#
+# Loaded after lifecycle.dl. It replaces the stop of a halted app.
+#
+# Expected: traversal_incomplete (case stop_during_traversal, and the
+# exploration).
+
+replaced(rule: :stop_cancels).
+
+next(from: s, kind: :stop, slot: :app, how: :none, retires: 0, n: n2,
+     app: :stopped, cur: c, w:, lost:, hn:, hs: 1,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:) if
+  st(id: s, n:, app: :restarting, w:, lost:, hn:,
+     k1:, r1:, p1:, x1:, h1:, q1:, v1:, g1:,
+     k2:, r2:, p2:, x2:, h2:, q2:, v2:, g2:,
+     k3:, r3:, p3:, x3:, h3:, q3:, v3:, g3:),
+  past_last(c:),
+  go(n:, kind: :stop, slot: :app, how: :none, retires: 0, next: n2).

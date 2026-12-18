@@ -1,0 +1,16 @@
+# Broken variant: the expiry of a scope held by a process of a halted app
+# makes a restart decision: its slot's policy asks for a process restart,
+# which is charged to its history and armed.
+#
+# Loaded after lifecycle.dl. It adds the deciding expiry beside the
+# design's.
+#
+# Expected: halted_end_decides (case sibling_expiry, and the exploration).
+
+move(from: s, kind: :expire, label: z, pos: i, how: :fault, retires: 0,
+     app: a, cur: c, w:, lost: l, hn:,
+     k: :ending, r:, p: 1, x: 0, h: h + 1, q: q + 1, v:, g:) if
+  view(id: s, pos: i, k: :live, r:, h:, q:, v:, g:),
+  app_view(id: s, app: a, cur: c, w:, lost: l, hn:), halted(name: a),
+  slot(name: z, pos: i), asks(slot: z, how: :fault, does: :restart),
+  allowed(slot: z, h:).

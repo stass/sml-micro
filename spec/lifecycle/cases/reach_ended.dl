@@ -1,0 +1,5 @@
+# a send to s2 after s2 has returned, before its cleanup: refused, so step 3
+# is not taken.
+script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :end, slot: :s2, how: :return, retires: 0).
+script(at: 3, kind: :reach, slot: :s2, how: :none, retires: 0).
