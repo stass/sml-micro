@@ -53,7 +53,7 @@ let leaf_name names (leaf : Core_type.leaf) =
 let declarations layout =
   let names = names layout in
   let buffer = Buffer.create 1024 in
-  Buffer.add_string buffer "scalar(id: :bool).\nscalar(id: :char).\n";
+  Buffer.add_string buffer "scalar(id: :bool).\n";
   List.iter
     (fun (declaration : Core_ir.datatype_declaration) ->
       let name = Datatype_map.find declaration.declared names in
@@ -88,6 +88,18 @@ let bitmap words =
     words;
   Array.to_list bits
 
+(* A shape object: its payload words, its byte size with the header, and its
+   bitmap words. *)
+let box buffer ~shape words =
+  let count = List.length words in
+  Printf.bprintf buffer "box(shape: :%s, words: %d, bytes: %d).\n" shape count
+    ((header_words + count) * word_bytes);
+  List.iteri
+    (fun index bits ->
+      Printf.bprintf buffer "bitmap(shape: :%s, index: %d, bits: %d).\n" shape
+        index bits)
+    (bitmap words)
+
 let repr_and_layout : Layout.representation -> string * (int * string) option =
   function
   | Enumeration -> ("scalar", Some (1, ""))
@@ -110,8 +122,9 @@ let datatype_results buffer layout names (declaration : Core_ir.datatype_declara
   let name = Datatype_map.find datatype names in
   let representation = Layout.representation layout datatype in
   let null = Layout.null_constructor layout datatype in
-  let shape, laid_out = repr_and_layout representation in
-  Printf.bprintf buffer "repr(datatype: :%s, shape: :%s).\n" name shape;
+  let repr, laid_out = repr_and_layout representation in
+  Printf.bprintf buffer "repr(datatype: :%s, representation: :%s).\n" name
+    repr;
   Option.iter
     (fun (tag, kinds) ->
       Printf.bprintf buffer
@@ -137,22 +150,15 @@ let datatype_results buffer layout names (declaration : Core_ir.datatype_declara
         Printf.bprintf buffer "null_constructor(ctor: :%s, datatype: :%s).\n"
           ctor name;
       match representation with
-      | Boxed _ -> (
+      | Boxed _ when null <> Some number -> (
+          (* A constructor names its shape; an image singleton is a header
+             alone, a shape with no payload. *)
           match Layout.object_words layout datatype number with
           | None ->
-              if null <> Some number then
-                Printf.bprintf buffer "singleton(ctor: :%s).\n" ctor
-          | Some words ->
-              let count = List.length words in
-              Printf.bprintf buffer "box(ctor: :%s, words: %d, bytes: %d).\n"
-                ctor count
-                ((header_words + count) * word_bytes);
-              List.iteri
-                (fun index bits ->
-                  Printf.bprintf buffer
-                    "bitmap(ctor: :%s, index: %d, bits: %d).\n" ctor index bits)
-                (bitmap words))
-      | Enumeration | Nullable _ | Flat _ -> ())
+              Printf.bprintf buffer "singleton(ctor: :%s).\n" ctor;
+              box buffer ~shape:ctor []
+          | Some words -> box buffer ~shape:ctor words)
+      | Boxed _ | Enumeration | Nullable _ | Flat _ -> ())
     declaration.constructors
 
 let results layout =

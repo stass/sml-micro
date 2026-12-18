@@ -2,7 +2,10 @@
 
 # The comparison of the layout dump: the compiler's layouts equal spec/layout's.
 #
-#   ruby -I tools/strata/lib check.rb LAYOUT_DL DUMP_DIR
+#   ruby -I tools/strata/lib check.rb SPEC_DIR DUMP_DIR
+#
+# SPEC_DIR is spec/layout: object.dl is loaded before layout.dl, as
+# spec/layout's own test loads them.
 #
 # For each NAME.declarations.dl that dump.exe wrote, spec/layout is run over
 # the compiler's declarations, which must give no finding, and the rows it
@@ -11,7 +14,9 @@
 # the derived rows removed again, as spec/layout's own test states its
 # vectors. Removing a row that is not stated raises, so every derived row
 # is among the compiler's; and the rows left number those of the
-# declarations only if every row of the compiler's was derived.
+# declarations only if every row of the compiler's was derived. The rows of
+# the built-in shapes are in every program and the compiler states none, so
+# they are left out, as spec/layout's vectors leave them out.
 
 require "strata"
 
@@ -23,7 +28,11 @@ module LayoutFacts
 
   def self.derived(model)
     datatypes = model.rows(:datatype).map(&:id)
-    rows = RESULTS.flat_map { model.rows(_1).to_a }
+    # Of the compared relations only box and bitmap have a shape, their
+    # first column; the compiler's names (d<i>, d<i>_<k>) never are a
+    # built-in shape's, so the filter drops built-in rows alone.
+    builtin = model.rows(:builtin_shape).map(&:name)
+    rows = RESULTS.flat_map { model.rows(_1).to_a }.reject { builtin.include?(_1.to_h.values.first) }
     rows + model.rows(:scalar_only).select { datatypes.include?(_1.type) }
   end
 
@@ -42,8 +51,8 @@ module LayoutFacts
     ["#{results}: a row spec/layout derives is missing (#{e.message})"]
   end
 
-  def self.main(layout, directory)
-    program = Strata.program(files: [layout])
+  def self.main(spec, directory)
+    program = Strata.program(files: %w[object.dl layout.dl].map { File.join(spec, _1) })
     dumps = Dir[File.join(directory, "*.declarations.dl")].sort
     abort "#{directory}: no dump" if dumps.empty?
     problems = dumps.flat_map do |declarations|

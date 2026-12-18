@@ -522,8 +522,9 @@ M0 in progress (repo + skeletons). Today:
   the layout as spec/layout facts (`declarations`, `results`; instances
   `d<i>`, constructors `d<i>_<k>`). Tests: `test/layout_facts/` (dune
   runtest: `dump.exe` compiles each `*.sml` there w/ Basis through Mono,
-  `check.rb` runs spec/layout over the dumped declarations, results must
-  equal derived rows; add a program there for a new layout case; `obj` =
+  `check.rb` runs spec/layout (object.dl, then layout.dl) over the dumped
+  declarations, results must equal derived rows minus the built-in
+  shapes' (`builtin_shape`); add a program there for a new layout case; `obj` =
   4-word boxed stand-in for a reference until M5.3c);
   `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).

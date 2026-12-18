@@ -15,6 +15,7 @@
   dump.exe
   check.rb
   (glob_files *.sml)
+  %{workspace_root}/spec/layout/object.dl
   %{workspace_root}/spec/layout/layout.dl
   (source_tree %{workspace_root}/tools/strata/lib))
  (action
@@ -27,5 +28,5 @@
     -I
     %{workspace_root}/tools/strata/lib
     check.rb
-    %{workspace_root}/spec/layout/layout.dl
+    %{workspace_root}/spec/layout
     facts))))
