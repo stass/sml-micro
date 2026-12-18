@@ -1,0 +1,11 @@
+item(id: :core_call_env_identity, title: "The core validator refuses a direct call whose environment is not a closure of the code it runs", severity: :medium) {
+  body(text: """
+    Design 5 "What the rules are checked on": a direct call of closure code takes its
+    environment from the known binding it calls, and every lifted parameter and capture that
+    stands for that binding preserves the identity of its code on every incoming edge; a copy,
+    a join or a call result never establishes it. The core validator's "exact call operands"
+    check owes that property when it is built (M5.4), with a forbidden sample: a lifted argument
+    that is a join of two closures of the same function type, refused as a compiler error.
+    spec/locality checks the same property on printed facts (locality_spec_review_round1, H1).
+    """).
+}

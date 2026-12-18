@@ -1,0 +1,14 @@
+item(id: :val_fn_alias_not_written_back, title: "A top-level alias of a val-bound fn is not written back as that function", severity: :medium) {
+  body(text: """
+    Design 5 rule 4 and design 8 "From value to constant": a top-level `val g = f` whose value is
+    a known function bound at top level, by `fun` or by `val` directly to a `fn`, is that
+    function wherever `g` is used, so a call of `g` is a direct call of `f` with one verdict.
+    Write_back.uses_of (compiler/lib/lower/write_back.ml:30-43) resolves only a value that is
+    `Recursive { supplied = [] }` naming a top-level `fun` group member (which covers `val rec`)
+    and leaves a `Closure` alone (:40-42), so an alias of `val id = fn x => x` stays a function
+    value. Resolve it by the identity of the `fn` that is the right side of the top-level `val`,
+    never by structural equality, and stop at an opaque ascription (opaque_val_type_equality).
+    Function values are refused by monomorphization today, so this is owed by the closure
+    work (M5), with a differential test and a locality case.
+    """).
+}
