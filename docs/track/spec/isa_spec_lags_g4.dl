@@ -110,8 +110,13 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     kind and the payload from consecutive slots serve only allocations of fixed payload (a
     shape with a reference bitmap). An array allocation's length can come from a slot, so two
     executions at one PC create objects of one and of a hundred elements and the shape cannot
-    give their price. Before M5.1d3's rows, design 9 "Prices" settles the pricing rule of an
-    allocation of computed length; Astra's suggestion is a fixed worst-chunk price per step
-    (row cost plus a whole creation chunk), which keeps the price a function of row and operands.
+    give their price. Settled in design 9 "Prices": the creation kind prices a step at the row's
+    cost plus the most words one step can write as the operands fix them, so every step of an
+    allocation of computed length pays the row's cost plus the whole creation chunk, whatever the
+    length (Astra's worst-chunk price; no new kind; the creation-chunk MAXSTEP rule covers its rows).
+    Element loads and stores take the new :element kind, the row's cost plus the element's words
+    derived from the shape (its MAXSTEP bound: element_width_within_maxstep); LEN and the freeze
+    are :table. M5.1d3's rows follow these; collection_point 1 for the heap allocation of computed
+    length, 0 for the region one.
     """).
 }

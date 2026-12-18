@@ -1,0 +1,21 @@
+item(id: :element_width_within_maxstep, title: "Nothing bounds an array element's slots, so an element load or store can exceed MAXSTEP", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 9 "Prices": an element load or store moves one whole element in one step, its width
+    derived from the shape, so its price (the :element kind) is the row's cost plus the element's
+    words, and every price must lie within MAXSTEP. Design 6 step 2 and spec/layout make an array
+    of a tuple or record a run of all its slots, with no bound short of the frame's 256 slots, so
+    an element of more than MAXSTEP less the row's cost slots (14 under cost profile 1 with a row
+    cost of 2) has no price. Admission must refuse such an instruction in any case (images are
+    untrusted); what is open is the bound and the compiler's answer for a wider element.
+    Options: (a) spec/layout boxes an element wider than the bound: the array holds one reference
+    per element to an object of the tuple's bitmap shape; no language rejection, one more
+    resolution only for wide elements; the bound derived from MAXSTEP and the element rows' cost.
+    (b) element instructions name a word within the element, as the field kind does, and move
+    one or two words at a table price; a k-word element costs k resolutions on every access, and
+    the element rows gain a second trailing unit. (c) refuse such arrays at compile time: a
+    language rejection, a scope fork for the owner.
+    Recommendation: (a), decided in design 6 and spec/layout before M5.1d3's element rows, with
+    a negative sample of an element shape one slot over the bound.
+    """).
+}
