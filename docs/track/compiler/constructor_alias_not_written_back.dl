@@ -1,0 +1,14 @@
+item(id: :constructor_alias_not_written_back, title: "A top-level value whose value is a constructor is refused as a function value", severity: :low) {
+  body(text: """
+    Design 8 ("From value to constant") says a function value with an empty environment
+    becomes that function at the type its position has. Write_back
+    (compiler/lib/lower/write_back.ml, uses_of) writes a use of a top-level alias of a
+    primitive or of a top-level fun as that primitive or fun, but leaves an evaluated
+    Constructor_function alone, so `val some = SOME` then `some 1` is refused with "a
+    function value is not compiled yet" (safe, not a miscompile). Fix: map
+    Constructor_function c to Typed_tree.Con c in uses_of (Mono's walk_head already takes
+    Con in call position), after checking that a constructor of a datatype or exception
+    declared inside a let in the value's definition cannot reach a use outside its scope
+    (local_datatype_escape); test it in test_mono alias_of_function.
+    """).
+}

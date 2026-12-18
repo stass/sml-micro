@@ -1060,21 +1060,6 @@ let float_seeds_caught runner ~seeded_nan ~vectors =
   in
   nan_test @ negation
 
-(* [awaiting_failures runner program]: a program of
-   [Float_programs.awaiting_function_values] must give its results on the
-   evaluator and be refused by the build for a function value, nothing
-   else. *)
-let awaiting_failures runner (program : Float_programs.program) =
-  let mark = "a function value is not compiled yet" in
-  let rec found failure i =
-    i + String.length mark <= String.length failure
-    && (String.sub failure i (String.length mark) = mark || found failure (i + 1))
-  in
-  match float_program_failures runner ~basis:(Basis.declarations ()) program with
-  | [ failure ] when found failure 0 -> []
-  | [] -> [ program.program_name ^ ": compiled; move it to Float_programs.basis_members" ]
-  | failures -> failures
-
 (* Every float program gives its vectors' results, every overflowing
    vector faults, and each seeded fault is caught; then a line of counts. *)
 let float_programs_hold runner ~seeded_nan ~vectors_file =
@@ -1092,8 +1077,6 @@ let float_programs_hold runner ~seeded_nan ~vectors_file =
   let failures =
     List.concat_map (float_program_failures runner ~basis:(Basis.declarations ())) programs
     @ List.concat_map (faulting_failures runner) overflowing
-    @ List.concat_map (awaiting_failures runner)
-        (Float_programs.programs Float_programs.awaiting_function_values)
     @ float_seeds_caught runner ~seeded_nan ~vectors
   in
   List.iter (fun failure -> prerr_endline ("differential: " ^ failure)) failures;

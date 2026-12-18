@@ -13,4 +13,5 @@ item(id: :basis_not_function_value, title: "The top-level not is a function valu
     vectors to Float_programs.basis_members. Changing the Basis to `fun not x = ...` would
     work around the compiler, not fix it.
     """).
+  closed(as: :done, note: "Write_back (compiler/lib/lower/write_back.ml) writes each use of a top-level binder whose evaluated value is a top-level fun other than its own as a use of that fun, at the type of the use (design 8, From value to constant): `not b` is a direct call of Bool.not, through any chain of aliases and across structures; used as a value it is refused as the fun itself is, until M5.4. Real and F32 !=, isNan, min and max compile and pass the differential; test_mono alias_of_function.").
 }

@@ -309,23 +309,6 @@ let basis_members =
     written "trunc ~1.75" r1 "trunc x" (operand F64 "bffc000000000000") int_ty (int (-1));
     written "round 2.5" r1 "round x" (operand F64 "4004000000000000") int_ty (int 2) ]
 
-(* The members whose Basis code calls the top-level [not], which is a
-   function value ([val not = Bool.not]) that the build refuses until
-   closures are compiled (plan M5.4; tracker basis_not_function_value). *)
-let reaches_not vector =
-  match String.index_opt vector.body '.' with
-  | None -> false
-  | Some dot -> (
-      match String.index_from_opt vector.body dot ' ' with
-      | None -> false
-      | Some space ->
-          List.mem
-            (String.sub vector.body (dot + 1) (space - dot - 1))
-            [ "!="; "isNan"; "min"; "max" ])
-
-let awaiting_function_values, basis_members =
-  List.partition reaches_not basis_members
-
 (* Programs *)
 
 type program = {

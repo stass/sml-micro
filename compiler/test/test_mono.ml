@@ -572,6 +572,48 @@ let function_in_value () =
   ignore (settled_exn "val v = ((fn x => x + 1) o (fn x => x * 2)) 3\n\
                        fun main () = v\n")
 
+(* A top-level value whose value is a top-level [fun] is that function
+   wherever it is used (design 8, "From value to constant"): applied, it
+   is a call of the function, at the type of the use, through any chain
+   of such values and across structures, the Basis's [not] among them;
+   as a value, it is refused as the function itself is.  A partial
+   application is no such value. *)
+let alias_of_function () =
+  check_listing "fun inc x = x + 1\nval f = inc\nfun main () = f 1\n"
+    [ "function main.0 = main"; "function inc.1 = inc" ];
+  check_listing
+    "fun id x = x\nval a = id\nval b : int -> int = a\n\
+     fun main () = (b 1, a true)\n"
+    [
+      "function main.0 = main";
+      "function id.1 = id [int]";
+      "function id.2 = id [bool]";
+    ];
+  check_listing
+    "structure S = struct fun twice x = 2 * x end\nval t = S.twice\n\
+     fun main () = t 3\n"
+    [ "function main.0 = main"; "function twice.1 = twice" ];
+  check_listing "fun main () = not true\n"
+    [ "function main.0 = main"; "function not.1 = not" ];
+  check_listing "local fun g x = x + 1 in val f = g end\nfun main () = f 1\n"
+    [ "function main.0 = main"; "function g.1 = g" ];
+  check_listing
+    "val rec g = fn x => x + 1\nval f = g\nfun main () = f 1\n"
+    [ "function main.0 = main"; "function g.1 = g" ];
+  check_refusal "fun inc x = x + 1\nval f = inc\nfun main () = (f; 1)\n"
+    ~line:3 ~column:16
+    "a function value is not compiled yet; instantiation path: main.0";
+  check_refusal "fun add x y = x + y\nval f = add 1\nfun main () = f 2\n"
+    ~line:3 ~column:15
+    "a function value is not compiled yet; instantiation path: main.0";
+  (* The evaluator lists no binder of a [local]'s hidden part, so an alias
+     there is not written back and stays refused (tracker
+     eval_hidden_local_values). *)
+  check_refusal
+    "fun inc x = x + 1\nlocal val h = inc in fun main () = h 1 end\n"
+    ~line:2 ~column:36
+    "a function value is not compiled yet; instantiation path: main.0"
+
 (* Lowering's questions *)
 
 let main_instance t =
@@ -658,6 +700,7 @@ let () =
             cap_names_declarations;
           Alcotest.test_case "unsupported" `Quick unsupported;
           Alcotest.test_case "function in a value" `Quick function_in_value;
+          Alcotest.test_case "alias of a function" `Quick alias_of_function;
           Alcotest.test_case "captured value" `Quick captured_value;
           Alcotest.test_case "variable nodes" `Quick variable_nodes;
         ] );

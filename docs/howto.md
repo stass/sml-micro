@@ -653,7 +653,12 @@ M0 in progress (repo + skeletons). Today:
   from it + the env its elaboration left) or `Error
   stopped` (stops the build); in the tree every use of a top-level binder
   whose value is a primitive (`val toInt = Primitive.u8ToI32`, the app's
-  own aliases too) is `Operation p`. The one way in: `Mono.program names
+  own aliases too) is `Operation p`, and every use of one whose value is
+  another top-level `fun` (`val not = Bool.not`, chains too) is `Var` of
+  that fun (direct call; first-class use refused as the fun's). Aliases
+  in a `local`'s hidden part: not listed by Eval, not written back
+  (tracker `eval_hidden_local_values`).
+  The one way in: `Mono.program names
   written entries` takes only a `Write_back.t` and entry names, so no
   caller can skip the write-back, pair values w/ another tree, or pass an
   entry binder of another elaboration (binder ids are numbered per

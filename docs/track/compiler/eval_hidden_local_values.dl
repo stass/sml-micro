@@ -17,5 +17,10 @@ item(id: :eval_hidden_local_values, title: "A function cannot use a value of the
     value of every top-level binder, hidden ones included (they are needed by the code that
     uses them, not by the program's interface), or M4.10's write-back of values into the
     typed tree covers them; then remove the refusal and its test.
+
+    The same gap leaves an alias of a top-level fun in a hidden part (`local val h = inc in
+    fun main () = h 1 end`) unwritten by Write_back, so the use is refused as a function
+    value (test `alias of a function` in compiler/test/test_mono.ml pins it): listing hidden
+    binders lets Write_back write it as `inc`, as it does a visible alias.
     """).
 }

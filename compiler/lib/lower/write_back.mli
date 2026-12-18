@@ -5,7 +5,12 @@
     Each use of a top-level binder whose value the evaluator computed as a
     primitive becomes that primitive ([Typed_tree.Operation]) at the type
     and span of the use, so [U8.toInt x] is the primitive applied
-    (design 8, "How the Basis names a primitive").  Every other value
+    (design 8, "How the Basis names a primitive").  Each use of a
+    top-level binder whose value is a top-level [fun] other than its own,
+    such as [not] of [val not = Bool.not], becomes a use of that function
+    at the type of the use, so [not b] is a direct call of [Bool.not] and
+    [not] as a value is the function value [Bool.not] is (design 8, "From
+    value to constant").  Every other value
     stays a use of its binder, which lowering reads as the evaluator's
     constants (tracker [lowering_value_constants_stopgap]). *)
 

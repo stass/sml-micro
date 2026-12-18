@@ -51,13 +51,6 @@ val computed_twice : vector list
     and the top-level conversions. *)
 val basis_members : vector list
 
-(** The members of [Real] and [F32] whose Basis code calls the top-level
-    [not], a function value ([val not = Bool.not]), which the build refuses
-    until closures are compiled (plan M5.4; tracker
-    basis_not_function_value): the evaluator must give their results, and
-    the build must refuse them. *)
-val awaiting_function_values : vector list
-
 (** A program of vectors that give results: each vector's [step] applied
     once by a top-level [val], which the build evaluates (design 8,
     "Top-level values"), and once in [main] at run time; [main] returns

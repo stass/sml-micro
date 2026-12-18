@@ -15,9 +15,8 @@ item(id: :float_programs_review_followups, title: "The float programs' evaluator
     (x86-64 SSE; AArch64 with FPCR.DN clear, unverified on an arm64 host); a host with the
     default NaN fails the run loudly. State it in the comment or condition it on the host.
     (4) Low, readability: isa_vector selects by character positions of the mnemonic, where
-    a table from base mnemonic to operation reads better; reaches_not parses the body text,
-    where a literal list would show intent; two hand-written substring searches in
-    differential.ml want one helper; about 60 added lines exceed 80 columns.
+    a table from base mnemonic to operation reads better; about 60 added lines
+    exceed 80 columns.
     """).
   tag(name: :simplify).
 }
