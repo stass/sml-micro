@@ -517,9 +517,10 @@ target_compile_definitions(test_trace_reader PRIVATE
 # built over a writer compiled with one fault, which passes only if the named
 # case fails on a check of test_trace_writer.c: a field stored at a narrower
 # width (turn_end's credit), one stored at another offset (run's deadline),
-# and records written after the overflow record.
+# records written after the overflow record, and an overflow record written
+# as the first.
 foreach(seed_case IN ITEMS "width|test_round_trip" "offset|test_round_trip"
-    "go_on|test_overflow")
+    "go_on|test_overflow" "first|test_overflow_first")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

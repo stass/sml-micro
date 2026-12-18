@@ -108,6 +108,15 @@ enum {
 /* Every arena's base is a multiple of this; every smlm_required() too. */
 #define SMLM_ARENA_ALIGN	8
 
+/*
+ * The bytes a port's trace sink keeps for the one record the engine hands
+ * it after the sink refuses one: the overflow record of design section 17,
+ * whose size spec/trace gives and the runtime asserts equals this.  A sink
+ * refuses a record that would leave less than the reserve, takes the one
+ * record that follows into it, and refuses every record after that.
+ */
+#define SMLM_TRACE_SINK_RESERVE	16
+
 typedef struct smlm_arena smlm_arena_t;
 typedef struct smlm_config smlm_config_t;
 typedef struct smlm_port smlm_port_t;
@@ -140,8 +149,9 @@ struct smlm_config {
  * How the engine reaches its host.  now() returns a tick count that never
  * decreases; alarm(at) arranges for smlm_request_stop() once the clock
  * reaches at, and SMLM_NEVER disarms it.  trace() and poll() serve trace
- * builds and may be null.  The engine copies the structure at smlm_init()
- * and keeps ctx without ever following it.
+ * builds and may be null; trace() keeps SMLM_TRACE_SINK_RESERVE bytes.
+ * The engine copies the structure at smlm_init() and keeps ctx without ever
+ * following it.
  */
 struct smlm_port {
 	void		*ctx;

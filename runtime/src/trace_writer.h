@@ -15,8 +15,10 @@
  * offset and width smlm_trace.h gives, and hands the whole record to the
  * port's sink.  When the sink refuses a record, the writer hands it one
  * overflow record in its place, with the refused record's sequence number,
- * and writes nothing more, so a trace never overwrites.  A writer with no
- * sink writes nothing.
+ * and writes nothing more, so a trace never overwrites.  When the refused
+ * record is the first, the writer hands it nothing more, not even the
+ * overflow, which spec/trace refuses as a first record: the trace is empty.
+ * A writer with no sink writes nothing.
  *
  * Every byte of a record is written and none comes from the memory of a C
  * object: the header and each payload are stored field by field by the
@@ -43,8 +45,8 @@
 #include "smlm_trace.h"
 #include "smlmicro.h"
 
-/* The port's trace sink (smlm_port_t, trace). */
-typedef bool smlm_trace_sink_fn(void *ctx, const void *bytes, size_t count);
+/* The port's trace sink: the function type of smlm_port_t's trace. */
+typedef typeof(*((smlm_port_t *)0)->trace) smlm_trace_sink_fn;
 
 typedef struct smlm_trace_writer smlm_trace_writer_t;
 
@@ -52,6 +54,7 @@ struct smlm_trace_writer {
 	smlm_trace_sink_fn	*sink;		/* null: no trace */
 	void			*ctx;
 	uint32_t		 sequence;	/* the next record's */
+	bool			 taken;		/* the sink took a record */
 	bool			 ended;		/* the sink refused a record */
 };
 

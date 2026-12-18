@@ -950,8 +950,8 @@ M0 in progress (repo + skeletons). Today:
   (stores armed time, rings; thread CASes it to NEVER, then
   `smlm_request_stop`); logical time = `smlm_posix_intake_t` array
   (OBSERVE/POST/STOP), departures -> stop + `schedule_status`; trace sink
-  = buffer + `flush` from host loop, reserve = generated overflow size
-  (port links `smlm_tables` for `smlm_trace.h`); tests `ports/posix/test/test_posix.c`,
+  = buffer + `flush` from host loop, reserve = `SMLM_TRACE_SINK_RESERVE`
+  (`smlmicro.h`; writer asserts = spec/trace overflow size; port sees no generated header); tests `ports/posix/test/test_posix.c`,
   seeds `SMLM_POSIX_SEED_ALARM_{NEVER,EARLY}` (tests match the failing case
   + check by regex, plain
   build only); trap: a firing = one stop request, every `smlm_run` return

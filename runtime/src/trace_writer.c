@@ -32,6 +32,10 @@ static_assert(sizeof(((smlm_trace_header_fields_t *)0)->sequence) ==
     sizeof(((smlm_trace_writer_t *)0)->sequence), "sequence wraps alike");
 static_assert(sizeof(smlm_event_t) <= SMLM_TRACE_RECORD_MAX_CARRY,
     "an event record fits a record's length");
+/* The reserve smlmicro.h states for a port's sink holds an overflow record. */
+static_assert(SMLM_TRACE_SINK_RESERVE ==
+    SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_OVERFLOW_SIZE,
+    "the sink's reserve is the overflow record's size");
 
 /*
  * dst->member = src->member, a member of a host structure copied into the
@@ -46,8 +50,10 @@ static_assert(sizeof(smlm_event_t) <= SMLM_TRACE_RECORD_MAX_CARRY,
 
 /*
  * rec holds count bytes, the header's and then the payload's, which the
- * caller has filled.  Stores the header and hands the record to the sink; once the sink refuses
- * one, hands it an overflow record in its place and nothing after it.
+ * caller has filled.  Stores the header and hands the record to the sink;
+ * once the sink refuses one, hands it an overflow record in its place,
+ * unless it took none before (spec/trace refuses overflow as the first
+ * record), and nothing after it.
  */
 static void
 emit(smlm_trace_writer_t *w, smlm_trace_kind_t kind, uint64_t fuel,
@@ -85,11 +91,17 @@ emit(smlm_trace_writer_t *w, smlm_trace_kind_t kind, uint64_t fuel,
 	});
 	if (w->sink(w->ctx, rec, count)) {
 		w->sequence++;
+		w->taken = true;
 		return;
 	}
 #if !defined(SMLM_TRACE_WRITER_SEED_GO_ON)
 	/* Seeded fault: without this, records follow the overflow. */
 	w->ended = true;
+#endif
+#if !defined(SMLM_TRACE_WRITER_SEED_FIRST)
+	/* Seeded fault: without this, overflow can be the first record. */
+	if (!w->taken)
+		return;
 #endif
 	smlm_trace_put_header(overflow, &(smlm_trace_header_fields_t){
 		.kind = SMLM_TRACE_KIND_OVERFLOW,

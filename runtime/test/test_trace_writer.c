@@ -11,9 +11,11 @@
  * the kind, sequence number, fuel, length and every field the script wrote,
  * and the event of a record byte for byte.  A sink that fills takes one
  * overflow record with the refused record's sequence number, and nothing
- * after it, and the trace reads back partial.  The writer's seeded faults
- * (a field stored at the wrong width or offset, records written after the
- * overflow) each fail a case here.
+ * after it, and the trace reads back partial; a sink that refuses the first
+ * record or the overflow record is handed nothing after it.  The writer's
+ * seeded faults (a field stored at the wrong width or offset, records
+ * written after the overflow, an overflow as the first record) each fail a
+ * case here.
  */
 
 #include <stdbool.h>
@@ -393,6 +395,50 @@ test_overflow(smlm_unit_t *unit)
 	CHECK_U(unit, rec.length, 0);
 }
 
+/*
+ * A sink that refuses the first record, the init, is handed nothing after
+ * it, not even an overflow record, which spec/trace refuses as a first
+ * record: the trace is empty, and the reader refuses it.
+ */
+static void
+test_overflow_first(smlm_unit_t *unit)
+{
+	static sink_t s;
+	smlm_trace_writer_t w;
+
+	/* Room for an overflow record but not for the init. */
+	s.cap = SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_OVERFLOW_SIZE;
+	smlm_trace_writer_init(&w, take, &s);
+	for (size_t i = 0; i < NSTEPS; i++)
+		write_step(&w, &script[i]);
+	CHECK_U(unit, s.calls, 1);
+	CHECK_U(unit, s.used, 0);
+}
+
+/*
+ * A sink that refuses the overflow record too is handed nothing after it:
+ * what it took before the refusal stays as it was.
+ */
+static void
+test_overflow_refused(smlm_unit_t *unit)
+{
+	enum { REFUSED = 10 };
+	static sink_t s;
+	smlm_trace_writer_t w;
+	size_t used;
+
+	smlm_trace_writer_init(&w, take, &s);
+	s.cap = sizeof(s.bytes);
+	for (size_t i = 0; i < REFUSED; i++)
+		write_step(&w, &script[i]);
+	used = s.used;
+	s.cap = used;
+	for (size_t i = REFUSED; i < NSTEPS; i++)
+		write_step(&w, &script[i]);
+	CHECK_U(unit, s.calls, REFUSED + 2);
+	CHECK_U(unit, s.used, used);
+}
+
 /* A writer with no sink writes nothing and fails nothing. */
 static void
 test_no_sink(smlm_unit_t *unit)
@@ -409,6 +455,8 @@ test_no_sink(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_round_trip),
 	SMLM_UNIT_CASE(test_overflow),
+	SMLM_UNIT_CASE(test_overflow_first),
+	SMLM_UNIT_CASE(test_overflow_refused),
 	SMLM_UNIT_CASE(test_no_sink),
 };
 

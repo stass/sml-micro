@@ -1,10 +1,8 @@
 item(id: :trace_writer_review_findings, title: "Trace writer: overflow as a first record, the sink reserve outside include/, untested paths", severity: :medium) {
   tag(name: :design).
-  tag(name: :question).
   body(text: """
     Found by the deep review of M2.5c2 (runtime/src/trace_writer.c, tools/gen, the POSIX
-    sink); no CRITICAL or HIGH. Fixed in the change: the POSIX sink refuses a capacity that
-    cannot hold the init record beside the reserve; the layouts the writer fills by hand
+    sink); no CRITICAL or HIGH. Fixed in the change: the layouts the writer fills by hand
     (init, return, record, start, overflow) are asserted to hold exactly what it fills, so a
     field spec/trace adds fails the build instead of reaching a trace unwritten or as zero;
     return's fields start zeroed; comments; the generator test's byte pattern past 16 fields.
@@ -24,6 +22,11 @@ item(id: :trace_writer_review_findings, title: "Trace writer: overflow as a firs
     (3) LOW: smlm_trace_sink_fn restates smlm_port_t.trace's signature (typeof would make
     one source); no case pins a sink that refuses the overflow record too; with no sink the
     writer still builds each payload before emit() drops it.
+    Decided: (1) the writer writes no overflow until the sink took a record (spec/trace stays
+    as it is; design 17 states that a refused first record leaves the trace empty); (2)
+    option (a). The POSIX port then refuses only a capacity no larger than the reserve: one
+    too small for init leaves an empty trace, which the reader refuses (missing_init), and
+    an earlier refusal would need init's size in smlmicro.h too.
     """).
-  asks(question: "Trace sink reserve: may smlmicro.h state the reserve a port's trace sink keeps (SMLM_TRACE_SINK_RESERVE, asserted by the writer against spec/trace's overflow size), so ports stop including the generated smlm_trace.h (option a, recommended), or should the generator write a public header into include/ (option b)?").
+  closed(as: :done, note: "Decided and fixed: (1) the writer hands the sink no overflow record until it took one (a flag), so a refused first record leaves the trace empty, which spec/trace refuses; test_overflow_first, seed first. (2) smlmicro.h states SMLM_TRACE_SINK_RESERVE, which the writer asserts equals spec/trace's header and overflow size; the POSIX port no longer includes smlm_trace.h or links smlm_tables, and refuses only a capacity no larger than the reserve. (3) smlm_trace_sink_fn is the typeof of smlm_port_t's trace; test_overflow_refused covers a sink refusing the overflow too; payloads built with no sink moved to trace_writer_payload_without_sink.").
 }
