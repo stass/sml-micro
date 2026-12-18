@@ -1,0 +1,7 @@
+item(id: :sched_c_brace_indentation, title: "runtime/src/sched.c indents 38 closing braces by three tabs", severity: :low) {
+  body(text: """
+    `grep -c '^\t\t\t}' runtime/src/sched.c` gives 38 closing braces at three tabs where the
+    style guide (docs/c-style.md) puts a block's closing brace at the indentation of the line that
+    opened it. Formatting only; fix in the next change that edits sched.c, or alone.
+    """).
+}
