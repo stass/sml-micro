@@ -8,7 +8,7 @@
  * The engine core (design section 14, "C interface"; section 11, "Results"):
  * the sizes smlm_required() reports, every refusal of smlm_init() with
  * nothing written, where the engine and its reservations are placed, and
- * smlm_run() on an engine that has no worker.
+ * smlm_run() on an engine that has no app.
  *
  * Arenas are carved from one pool filled with a pattern, so a write the
  * engine should not have made shows as a changed byte; the sanitizer build
@@ -457,8 +457,8 @@ test_init_refuses_size(smlm_unit_t *unit)
 
 /*
  * Arenas of exactly the required sizes that touch: the engine sits at the
- * base of NORMAL, its app table follows zeroed, and no byte past the table
- * is written.
+ * base of NORMAL, its app table follows zeroed, then the scheduler's books
+ * of the apps, and no byte past the tables is written.
  */
 static void
 test_init_writes_only_tables(smlm_unit_t *unit)
@@ -483,7 +483,8 @@ test_init_writes_only_tables(smlm_unit_t *unit)
 
 		if (at < normal || at >= normal + layout.tables_end)
 			SMLM_CHECK_EQ(unit, *at, PATTERN);
-		else if (at >= normal + layout.apps_at)
+		else if (at >= normal + layout.apps_at &&
+		    at < normal + layout.books_at)
 			SMLM_CHECK_EQ(unit, *at, 0);
 	}
 	f.port.tick_hz = 1000000000;
@@ -520,7 +521,7 @@ all_zero(const void *block, size_t bytes)
 }
 
 static smlm_err
-fake_fill(void *ctx, const smlm_grant_t *grant, const smlm_code_t **code)
+fake_fill(void *ctx, const smlm_grant_t *grant, smlm_admitted_t *out)
 {
 	work_t *w = ctx;
 
@@ -533,7 +534,7 @@ fake_fill(void *ctx, const smlm_grant_t *grant, const smlm_code_t **code)
 	memset(grant->scratch, 0xEE, w->demand.scratch);
 	if (w->fail != SMLM_OK || w->no_code)
 		return (w->fail);
-	*code = (const smlm_code_t *)(const void *)&fake_code;
+	out->code = (const smlm_code_t *)(const void *)&fake_code;
 	return (SMLM_OK);
 }
 
@@ -782,7 +783,7 @@ test_two_engines(smlm_unit_t *unit)
 	free(fb.pool);
 }
 
-/* No queue is offered, so no post is taken; smlm_start is not offered. */
+/* No queue is offered, so no post is taken. */
 static void
 test_unoffered(smlm_unit_t *unit)
 {
@@ -792,7 +793,6 @@ test_unoffered(smlm_unit_t *unit)
 	if ((e = started(unit, &f)) == NULL)
 		return;
 	SMLM_CHECK(unit, !smlm_post_isr(e, 0, NULL));
-	SMLM_CHECK_EQ(unit, smlm_start(e), SMLM_ERR_UNSUPPORTED);
 	free(f.pool);
 }
 

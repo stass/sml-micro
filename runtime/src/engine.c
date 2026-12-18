@@ -7,8 +7,8 @@
 /*
  * The engine core (design sections 11 and 14): the checks of smlm_init()
  * on what the host passes, the placement of the engine in its arenas, the
- * funnel through which a load reserves, and smlm_run() over an engine with
- * no worker.
+ * funnel through which a load reserves, smlm_start(), and smlm_run(),
+ * which drives the scheduler (sched.h) over the started processes.
  *
  * Everything the host passes is checked before anything is written: each
  * check is a pure function of the arguments that returns its refusal, and
@@ -17,10 +17,22 @@
  * computed with checked arithmetic against the largest size of the target,
  * so nothing wraps on a 32-bit target either.
  *
- * This build loads apps but starts none, so no worker ever becomes ready:
- * smlm_start() is unsupported, a run finds nothing runnable, and a run's
- * grant is never handed out, so the alarm is never armed.  Queues are not
- * offered either.
+ * A run is the scheduler's loop (smlm_sched_run) with the engine as its
+ * environment: the observation reads the port's clock and maps it to the
+ * period, the poll reads the stop flag and the run's other reasons to
+ * return, and the worker call is the interpreter on the slot's process,
+ * whose answer is checked against the scheduler's contract before the
+ * scheduler sees it.  The decisions are the scheduler's; this file applies
+ * them and is the edge where the clock, the alarm and the stop flag are
+ * read and written.
+ *
+ * This build is a stopgap behind the interfaces of sections 11 and 14
+ * (plan item M2.4c): an app has at most one process, from a test
+ * descriptor (engine.h), with weight 1 and no cap, since gate G8a decides
+ * what an image's processes and an app's policy are; an ended process has
+ * no cleanup, so its end is its slot's last unit; nothing makes mandatory
+ * work and no service source exists, because no scope, halt or queue does.
+ * Queues are not offered.
  */
 
 #include <stdatomic.h>
@@ -29,6 +41,8 @@
 
 #include "defs.h"
 #include "engine.h"
+#include "interp.h"
+#include "sched.h"
 #include "smlmicro.h"
 #include "smlm_isa.h"
 
@@ -47,9 +61,20 @@
 typedef struct smlm_app_slot smlm_app_slot_t;
 typedef struct smlm_space smlm_space_t;
 
-/* An app slot.  A zeroed slot holds no app; smlm_engine_load() fills one. */
+/*
+ * An app slot.  A zeroed slot holds no app; smlm_engine_load() fills one,
+ * and smlm_start() activates it.  The scheduler's books of the app are in
+ * the engine's books table at the same index; ready is the one word of
+ * its rotation over its one process slot.
+ */
 struct smlm_app_slot {
 	const smlm_code_t	*code;
+	smlm_process_t		*process;	/* NULL: the app has none */
+	const uint32_t		*stack;		/* the process's */
+	bool			 active;	/* smlm_start() has activated it */
+	bool			 ended;		/* its process has ended, by end */
+	smlm_call_t		 end;
+	uint32_t		 ready;
 };
 
 /* One arena as the engine takes from it: bytes [0, used) are taken. */
@@ -76,6 +101,10 @@ struct smlm_engine {
 	 */
 	size_t			 room[CLASSES];
 	smlm_app_slot_t		*apps;
+	/* The scheduler over the apps, whose books are a table in NORMAL. */
+	smlm_sched_t		 sched;
+	/* No service source exists in this build: the rotation is empty. */
+	smlm_sched_service_t	 service;
 	/* The largest clock reading so far, at most CLOCK_END. */
 	uint64_t		 clock;
 	/* Nonzero: return to the host.  Set from any context. */
@@ -86,6 +115,8 @@ static_assert(alignof(smlm_engine_t) <= SMLM_ARENA_ALIGN,
     "the engine sits at an arena's base");
 static_assert(alignof(smlm_app_slot_t) <= SMLM_ARENA_ALIGN,
     "the app table follows the engine at an aligned offset");
+static_assert(alignof(smlm_sched_app_t) <= SMLM_ARENA_ALIGN,
+    "the books follow the app table at an aligned offset");
 static_assert(__atomic_always_lock_free(sizeof(uint32_t), 0),
     "an interrupt handler stores the stop flag");
 
@@ -109,6 +140,7 @@ static smlm_err		 check_size(const smlm_arena_t *by_class[CLASSES],
     const smlm_layout_t *layout);
 static bool		 shares_byte(range_t a, range_t b);
 static range_t		 object_range(const void *object, size_t bytes);
+static void		 init_sched(smlm_engine_t *e, smlm_sched_app_t *books);
 
 /*
  * Adds bytes, rounded up to SMLM_ARENA_ALIGN, to *acc; false, leaving *acc
@@ -131,7 +163,8 @@ grow(uint64_t *acc, uint64_t bytes, uint64_t limit)
 bool
 smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 {
-	uint64_t apps_at, dma, fast, normal, normal_and_fast, table, tables_end;
+	uint64_t apps_at, books, books_at, dma, fast, normal, normal_and_fast;
+	uint64_t table, tables_end;
 
 	apps_at = 0;
 	fast = 0;
@@ -143,6 +176,11 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 	tables_end = apps_at;
 	if (!grow(&tables_end, table, limit))
 		return (false);
+	if (ckd_mul(&books, (uint64_t)cfg->apps, sizeof(smlm_sched_app_t)))
+		return (false);
+	books_at = tables_end;
+	if (!grow(&tables_end, books, limit))
+		return (false);
 	normal = tables_end;
 	if (!grow(&normal, cfg->normal_bytes, limit) ||
 	    !grow(&fast, cfg->fast_bytes, limit) ||
@@ -153,6 +191,7 @@ smlm_engine_layout(const smlm_config_t *cfg, size_t limit, smlm_layout_t *out)
 		return (false);
 	*out = (smlm_layout_t){
 		.apps_at = (size_t)apps_at,
+		.books_at = (size_t)books_at,
 		.tables_end = (size_t)tables_end,
 		.fast = (size_t)fast,
 		.normal = (size_t)normal,
@@ -406,8 +445,36 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	e->room[SMLM_MEMORY_NORMAL - 1] = layout.normal - layout.tables_end;
 	e->room[SMLM_MEMORY_DMA - 1] = layout.dma;
 	e->apps = (void *)(base + layout.apps_at);
+	init_sched(e, (void *)(base + layout.books_at));
 	*out = e;
 	return (SMLM_OK);
+}
+
+/*
+ * Sets up the scheduler over every app slot, in slot order, with cost
+ * profile 1's constants: each app of weight 1 and no cap with one process
+ * slot, and no service source.  check_config() has checked the service cap
+ * against the rules smlm_sched_init() applies and the other values are
+ * constants, so it cannot refuse.
+ */
+static void
+init_sched(smlm_engine_t *e, smlm_sched_app_t *books)
+{
+	const smlm_sched_config_t cfg = {
+		.quantum = SMLM_ISA_TURN_SIZE,
+		.maxstep = SMLM_ISA_MAXSTEP,
+		.poll = SMLM_ISA_POLL,
+		.single_step =
+		    (e->config.options & SMLM_OPTION_SINGLE_STEP) != 0,
+	};
+
+	for (uint32_t i = 0; i < e->config.apps; i++)
+		books[i] = (smlm_sched_app_t){ .weight = 1,
+		    .slots = { .count = 1, .ready = &e->apps[i].ready } };
+	e->service = (smlm_sched_service_t){ .cap = e->config.service_cap };
+	if (!smlm_sched_init(&e->sched, &cfg, books, e->config.apps,
+	    &e->service))
+		__builtin_trap();
 }
 
 /* The space that holds class cls: NORMAL's for FAST without a FAST arena. */
@@ -439,8 +506,8 @@ smlm_err
 smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
     smlm_fill_t *fill, void *ctx)
 {
-	const smlm_code_t *code;
 	smlm_space_t *fast_space, *normal_space;
+	smlm_admitted_t admitted;
 	uint64_t fast, kept, scratch;
 	size_t fast_mark, normal_mark, slot;
 	smlm_grant_t grant;
@@ -475,10 +542,10 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	grant.normal = take(normal_space, (size_t)kept);
 	grant.fast = take(fast_space, (size_t)fast);
 	grant.scratch = take(normal_space, (size_t)scratch);
-	code = NULL;
-	err = fill(ctx, &grant, &code);
+	admitted = (smlm_admitted_t){ .code = NULL };
+	err = fill(ctx, &grant, &admitted);
 	/* A fill that names no code has loaded nothing: the slot shows it. */
-	if (err == SMLM_OK && code == NULL)
+	if (err == SMLM_OK && admitted.code == NULL)
 		err = SMLM_ERR_IMAGE;
 	if (err != SMLM_OK) {
 		fast_space->used = fast_mark;
@@ -488,7 +555,9 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	normal_space->used -= (size_t)scratch;
 	e->room[SMLM_MEMORY_FAST - 1] -= (size_t)fast;
 	e->room[SMLM_MEMORY_NORMAL - 1] -= (size_t)kept;
-	e->apps[slot].code = code;
+	e->apps[slot].code = admitted.code;
+	e->apps[slot].process = admitted.process;
+	e->apps[slot].stack = admitted.stack;
 	return (SMLM_OK);
 }
 
@@ -519,15 +588,61 @@ smlm_engine_app(const smlm_engine_t *e, uint32_t slot)
 	return (slot < e->config.apps ? e->apps[slot].code : NULL);
 }
 
+bool
+smlm_engine_ended(const smlm_engine_t *e, uint32_t slot, smlm_call_t *end,
+    const uint32_t **stack)
+{
+	if (slot >= e->config.apps || !e->apps[slot].ended)
+		return (false);
+	*end = e->apps[slot].end;
+	*stack = e->apps[slot].stack;
+	return (true);
+}
+
 /*
- * An observation (design section 11).  It reads the port's clock once and
- * keeps the larger of the reading and the clock value, at most CLOCK_END.
- * With no app there is no allowance to restore, and with no queue no
+ * Activates every loaded app that is not active yet (design section 14,
+ * "Boot and update"): its process, if it has one, becomes ready.  The load
+ * reserved and started everything the app needs, so nothing here can fail
+ * and no app is half started.
+ */
+smlm_err
+smlm_start(smlm_engine_t *e)
+{
+	for (uint32_t i = 0; i < e->config.apps; i++) {
+		smlm_app_slot_t *slot = &e->apps[i];
+
+		if (slot->code == NULL || slot->active)
+			continue;
+		slot->active = true;
+		if (slot->process != NULL)
+			(void)smlm_sched_wake(&e->sched, i, 0);
+	}
+	return (SMLM_OK);
+}
+
+/*
+ * A run in progress, the scheduler's environment: the reason its poll
+ * found, and whether its first hand-out has armed the alarm.
+ */
+typedef struct {
+	smlm_engine_t	*e;
+	uint64_t	 deadline;
+	uint32_t	 reason;	/* ENDED, STOP or DEADLINE */
+	bool		 armed;
+} run_t;
+
+/*
+ * An observation (design section 11).  It reads the port's clock once,
+ * keeps the larger of the reading and the clock value, at most CLOCK_END,
+ * and returns the period of that value; the scheduler restores the
+ * allowances when the period is a later one.  With no queue there is no
  * publication to read.
  */
-static void
-observe(smlm_engine_t *e)
+static uint64_t
+observe(void *ctx)
 {
+	run_t *run = ctx;
+	smlm_engine_t *e = run->e;
 	uint64_t reading;
 
 	reading = e->port.now(e->port.ctx);
@@ -535,31 +650,150 @@ observe(smlm_engine_t *e)
 		reading = CLOCK_END;
 	if (reading > e->clock)
 		e->clock = reading;
+	return (e->config.period != 0 ? e->clock / e->config.period : 0);
 }
 
 /*
- * The loop of design section 11 over an engine with no worker: the entry
- * observation, then the reasons in their order.  ENDED takes precedence;
- * STOP comes from the poll that precedes the first hand-out; nothing is
- * ever runnable, so with no deadline reached the run is IDLE, and nothing
- * outstanding gives a wake time.  Nothing is handed out, so the alarm is
- * left alone and nothing is spent.  The return consumes the stop flag,
- * whatever the reason.
+ * A poll: the reasons a poll returns for, in their order (design section
+ * 11, "Results").  The end of the engine's time and the deadline are those
+ * of the clock value of the last observation, and no unit lies between
+ * the two: an observation is made at the entry and at the end of a turn,
+ * and the scheduler polls before the next step that hands anything out.
+ */
+static bool
+poll(void *ctx)
+{
+	run_t *run = ctx;
+	smlm_engine_t *e = run->e;
+
+	if (e->clock == CLOCK_END)
+		run->reason = SMLM_RUN_ENDED;
+	else if (atomic_load_explicit(&e->stop, memory_order_relaxed) != 0)
+		run->reason = SMLM_RUN_STOP;
+	else if (e->clock >= run->deadline)
+		run->reason = SMLM_RUN_DEADLINE;
+	else
+		return (false);
+	return (true);
+}
+
+/* Nothing in this build makes mandatory work (the file comment). */
+static bool
+no_mandatory(void *ctx SMLM_UNUSED)
+{
+	return (false);
+}
+
+/*
+ * The worker call: the interpreter on the slot's process, with its answer
+ * checked against what the scheduler trusts and does not check (sched.h),
+ * so that a break of that contract stops the engine instead of
+ * overdrawing the books.  The only workers ever ready are the process
+ * slots that smlm_start() woke, and a slot stops being ready when its
+ * process ends.  The first hand-out of the run arms the alarm for its
+ * deadline.  An end answers WAITING: with no cleanup, the step that ends
+ * the process is its slot's last unit, and the slot keeps the call that
+ * ended it.
+ */
+static smlm_sched_answer_t
+call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
+{
+	run_t *run = ctx;
+	smlm_engine_t *e = run->e;
+	smlm_app_slot_t *slot;
+	smlm_call_t c;
+	uint32_t spent;
+
+	if (worker.kind != SMLM_SCHED_SLOT || worker.app >= e->config.apps ||
+	    worker.index != 0 || e->apps[worker.app].process == NULL ||
+	    e->apps[worker.app].ended)
+		__builtin_trap();
+	slot = &e->apps[worker.app];
+	if (quantum.raw != 0 && !run->armed && run->deadline != SMLM_NEVER) {
+		e->port.alarm(e->port.ctx, run->deadline);
+		run->armed = true;
+	}
+	c = smlm_interpret(slot->process, quantum);
+	if (c.left.raw > quantum.raw)
+		__builtin_trap();
+	spent = quantum.raw - c.left.raw;
+	switch (c.result) {
+	case SMLM_ISA_RESULT_OUT_OF_FUEL:
+		if (c.needed.raw <= c.left.raw ||
+		    c.needed.raw > SMLM_ISA_MAXSTEP)
+			__builtin_trap();
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
+		    .spent = smlm_fuel(spent), .cost = c.needed });
+	case SMLM_ISA_RESULT_YIELDED:
+		if (spent == 0)
+			__builtin_trap();
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_YIELDED,
+		    .spent = smlm_fuel(spent) });
+	case SMLM_ISA_RESULT_HALTED:
+	case SMLM_ISA_RESULT_RETURNED:
+	case SMLM_ISA_RESULT_FAULTED:
+		if (spent == 0)
+			__builtin_trap();
+		slot->ended = true;
+		slot->end = c;
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
+		    .spent = smlm_fuel(spent) });
+	}
+	__builtin_trap();
+}
+
+/*
+ * Whether anything is runnable at a return (design section 11, "Results"):
+ * a turn in flight, which the pass judged before its poll, so that its
+ * worker is ready, or a turn that can be dispatched.  The scheduler's next
+ * step from the state is IDLE exactly when neither holds.
+ */
+static bool
+runnable(const smlm_engine_t *e)
+{
+	return (smlm_sched_next(&e->sched, UINT32_MAX, true, false).kind !=
+	    SMLM_SCHED_IDLE);
+}
+
+/*
+ * The loop of design section 11, which is the scheduler's (sched.h), over
+ * the engine as its environment.  Once the engine's time has ended a run
+ * does nothing else.  Every return disarms the alarm if the run armed it
+ * and consumes the stop flag, whatever the reason.  Nothing outstanding
+ * gives a later wake time in this build: a return is runnable now or
+ * never.
  */
 smlm_result_t
-smlm_run(smlm_engine_t *e, uint32_t fuel SMLM_UNUSED, uint64_t deadline)
+smlm_run(smlm_engine_t *e, uint32_t fuel, uint64_t deadline)
 {
+	run_t run = { .e = e, .deadline = deadline };
+	const smlm_sched_env_t env = { .ctx = &run, .call = call,
+	    .observe = observe, .poll = poll, .mandatory = no_mandatory };
 	smlm_result_t result = { .wake = SMLM_NEVER };
+	smlm_sched_result_t r;
 
-	observe(e);
-	if (e->clock == CLOCK_END)
+	if (e->clock == CLOCK_END) {
 		result.reason = SMLM_RUN_ENDED;
-	else if (atomic_load_explicit(&e->stop, memory_order_relaxed) != 0)
-		result.reason = SMLM_RUN_STOP;
-	else if (e->clock >= deadline)
-		result.reason = SMLM_RUN_DEADLINE;
-	else
-		result.reason = SMLM_RUN_IDLE;
+	} else {
+		r = smlm_sched_run(&e->sched, &env, smlm_fuel(fuel));
+		result.spent = r.spent.raw;
+		switch (r.reason) {
+		case SMLM_SCHED_RETURN_STOP:
+			result.reason = run.reason;
+			break;
+		case SMLM_SCHED_RETURN_IDLE:
+			result.reason = SMLM_RUN_IDLE;
+			break;
+		case SMLM_SCHED_RETURN_GRANT:
+			result.reason = SMLM_RUN_GRANT;
+			result.needed = r.needed.raw;
+			break;
+		}
+		if (result.reason != SMLM_RUN_ENDED && runnable(e))
+			result.wake = 0;
+	}
+	if (run.armed)
+		e->port.alarm(e->port.ctx, SMLM_NEVER);
 	atomic_exchange_explicit(&e->stop, 0, memory_order_relaxed);
 	return (result);
 }
@@ -576,10 +810,4 @@ smlm_post_isr(smlm_engine_t *e SMLM_UNUSED, uint32_t queue SMLM_UNUSED,
     const smlm_event_t *event SMLM_UNUSED)
 {
 	return (false);
-}
-
-smlm_err
-smlm_start(smlm_engine_t *e SMLM_UNUSED)
-{
-	return (SMLM_ERR_UNSUPPORTED);
 }

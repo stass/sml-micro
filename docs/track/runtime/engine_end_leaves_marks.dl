@@ -1,0 +1,15 @@
+item(id: :engine_end_leaves_marks, title: "A process that ends with region marks leaves their removal undone: the engine makes no mandatory work", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    Design 12 ("Failure and supervision") removes an ended process's region and scope marks
+    first, as mandatory work (design 11, "Service work"), before its cleanup. The engine of
+    M2.4c (runtime/src/engine.c) gives the scheduler a mandatory predicate that is always
+    false and answers an end as its slot's last unit: no scope exists, no app halts
+    (smlm_stop takes an app identity, gate G8a), and region marks hold no memory while a
+    scratch reservation is a number with nothing behind it (interp.h), so nothing is left
+    undone that anything reads. Once regions own memory (M5) or scopes exist (G7b), a process
+    that ends inside a region needs the engine's mandatory queue: one queue that the
+    predicate reads, the removal tranches priced by spec/sched (G7b sets the costs), and the
+    slot's cleanup after them.
+    """).
+}

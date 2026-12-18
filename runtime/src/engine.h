@@ -9,7 +9,7 @@
  * tests (design section 14, "Memory classes and arenas").
  *
  * The engine structure sits at the base of the NORMAL arena, followed by
- * the app table; every later reservation is taken from the front of what is
+ * the app table and the scheduler's books of the apps; every later reservation is taken from the front of what is
  * free in the arena of its class, and nothing is moved or reused for the
  * life of the engine.  A FAST reservation without a FAST arena comes from
  * NORMAL.  Placement is therefore a function of the configuration and the
@@ -30,7 +30,9 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "interp.h"
 #include "smlmicro.h"
+#include "units.h"
 
 typedef struct smlm_layout smlm_layout_t;
 
@@ -40,6 +42,7 @@ typedef struct smlm_layout smlm_layout_t;
  */
 struct smlm_layout {
 	size_t	apps_at;	/* offset of the app table in NORMAL */
+	size_t	books_at;	/* offset of the apps' books in NORMAL */
 	size_t	tables_end;	/* offset of NORMAL's first free byte */
 	size_t	fast;		/* the FAST arena's size */
 	size_t	normal;		/* the NORMAL arena's size beside a FAST arena */
@@ -83,12 +86,25 @@ struct smlm_grant {
 };
 
 /*
- * A load's work in the blocks of its grant: SMLM_OK with *code set to the
- * admitted code its app slot keeps, which lies in the blocks or in the
- * image, or the error that fails the load.  ctx is the load's own.
+ * What a load admits into its app slot: the admitted code, which lies in
+ * the blocks of its grant or in the image, and the app's process and its
+ * stack, in the blocks, or NULL for an app without one.
+ */
+typedef struct smlm_admitted smlm_admitted_t;
+
+struct smlm_admitted {
+	const smlm_code_t	*code;
+	smlm_process_t		*process;
+	const uint32_t		*stack;
+};
+
+/*
+ * A load's work in the blocks of its grant: SMLM_OK with *out set to what
+ * its app slot keeps, or the error that fails the load.  ctx is the load's
+ * own.
  */
 typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
-    const smlm_code_t **code);
+    smlm_admitted_t *out);
 
 /*
  * The one funnel of reservation.  Refuses with SMLM_ERR_APPS when every
@@ -96,10 +112,11 @@ typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
  * what a class has left of its share of the configuration; then takes the
  * whole demand, clears it, and calls fill on it.  When fill fails it gives
  * back everything it took, fills no slot and returns fill's error, and a
- * fill that succeeds without setting *code fails the same way, as
- * SMLM_ERR_IMAGE; otherwise it keeps the two blocks, gives back the working memory and
- * puts the code in the first empty slot.  A failed call leaves the engine
- * as it found it.
+ * fill that succeeds without setting the code fails the same way, as
+ * SMLM_ERR_IMAGE; otherwise it keeps the two blocks, gives back the
+ * working memory and puts what fill admitted in the first empty slot, where
+ * nothing runs before smlm_start() activates it.  A failed call leaves the
+ * engine as it found it.
  */
 smlm_err	smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
     smlm_fill_t *fill, void *ctx);
@@ -116,5 +133,35 @@ bool		smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes,
 
 /* The admitted code of the app in slot, or NULL when the slot holds none. */
 const smlm_code_t *smlm_engine_app(const smlm_engine_t *e, uint32_t slot);
+
+/*
+ * The test descriptor (plan item M2.4c), the stopgap until gate G8a's
+ * process classes say which processes an image starts: a function of the
+ * image that becomes the body of the app's one process, with a stack of
+ * stack_words words.  smlm_load() gives an app no process; the loader's
+ * smlm_load_body() is smlm_load() with a body, whose process storage and
+ * stack the load reserves with the rest, and whose start, the class rules
+ * of the entry function and its frame included, the load makes: a body
+ * that breaks one fails the load as SMLM_ERR_IMAGE.
+ */
+typedef struct smlm_body smlm_body_t;
+
+struct smlm_body {
+	smlm_function_id_t	entry;
+	smlm_words_t		stack_words;
+};
+
+smlm_err	smlm_load_body(smlm_engine_t *e, const smlm_image_t *image,
+    const smlm_body_t *body);
+
+/*
+ * Whether the process of the app in slot has ended, and if so the call of
+ * the interpreter that ended it in *end and its stack in *stack, whose
+ * first end->words words a RET of the entry frame returned: the stopgap
+ * through which a host test reads what a body computed until gate G8a
+ * says how a host learns of an app's end.
+ */
+bool		smlm_engine_ended(const smlm_engine_t *e, uint32_t slot,
+    smlm_call_t *end, const uint32_t **stack);
 
 #endif

@@ -32,4 +32,5 @@ item(id: :engine_runs_scheduler, title: "smlm_run does not yet drive the app sch
     inside the END step, so a trace hook told END sees the books before the period changes
     them (an OBSERVE step from smlm_sched_next would show it).
     """).
+  closed(as: :done, note: "smlm_run is smlm_sched_run over the engine as its environment (runtime/src/engine.c): the observation reads the clock and returns its period, the poll returns for the end of the clock, the stop flag and the deadline in that order, the worker call is smlm_interpret on the slot process with every obligation of sched.h checked (spent within the quantum, a cost of 1 to MAXSTEP above what is left, an answer of the four kinds) and a trap on a break, and the app slots are a fixed table whose one ready word each bounds the bitmaps. smlm_start wakes the processes that loads with a test descriptor started; runtime/test/test_run.c runs one to its RET on one grant and across grants, and returns for a stop and a deadline.").
 }
