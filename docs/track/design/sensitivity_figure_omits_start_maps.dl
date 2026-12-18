@@ -8,4 +8,5 @@ item(id: :sensitivity_figure_omits_start_maps, title: "Design 16's Sensitivity f
     single_process, README Open 1). Amend the sentence to say the figure counts the tables' lines,
     or give the figure with the maps; then Open 1 closes.
     """).
+  closed(as: :done, note: "Design 16's Sensitivity sentence counts the start maps: 15,520 bytes, its lines 15,232; spec/budget README records it as a decision.").
 }
