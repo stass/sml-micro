@@ -30,7 +30,7 @@ item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent de
     faults; the POSIX sink's reserve is the generated size of overflow. The engine does not
     call the writer yet. Left: the engine's calls of the writer at each intake and decision
     and the text form's reader and its fuzz target, and the port's intakes from the reader
-    (M2.5c3); the OCaml encoder and the C reader over its output, with the evaluator (M8.4).
+    (M2.5c3); the OCaml encoder and the C reader over its output, with the evaluator (M8.4). The engine also never calls port.poll (runtime/src/engine.c copies it and nothing reads it), so no schedule's stop is requested: the poll call belongs with the engine's intakes. The POSIX port sees only include/ (CLAUDE.md, Port neutrality), not the reader's private header, so smlm reads the schedule and hands the port its intakes as smlm_posix_intake_t; the plan's "in place of its decoded intake records" means the schedule becomes their source. A schedule that loads images waits for G8a's load layout, so M2.7's two-app starvation test in logical time does too.
     """).
   idea(name: :ocaml_trace_tables_deferred, claim: "The OCaml Trace modules generated from spec/trace (trace_types.mli, trace.mli, trace.ml in compiler/lib/tables, and tools/gen/ocaml.rb's carry, codes and offset-only paths) have no reader before the evaluator's (M8.4); generating them with M8.4 removes a module and its test_gen cases from about five milestones of builds, unless test_gen's OCaml rendering is the cheapest place to pin the layout for M8.4; settled by the owner's call at M8.4 planning", verdict: :untested, evidence: "").
 }

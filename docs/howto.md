@@ -965,8 +965,13 @@ M0 in progress (repo + skeletons). Today:
   + readers `smlm_process_*`; tests
   reach `src/*.h`); `ports/posix/` = POSIX port (M2.5a; design 21), lib
   `smlm_posix`, plain C11 + pthreads (host glue, built `-std=c11`), header
-  `smlm_posix.h` (lifetime: create, `smlm_init`, `attach`, run loop
-  `clear`/`smlm_run`/`flush`/`idle`, `quiet`, `destroy`); one wait
+  `smlm_posix.h` (lifetime: create, `trace_to`, `smlm_posix_init` =
+  `smlm_init` + alarm thread, one per port; loop `smlm_posix_run` = clear +
+  `smlm_run` + flush, then `idle`; final `flush`, `quiet`, `destroy`; the
+  port owns the order: `trace_to` after init EINVAL, run w/o engine EINVAL,
+  run after a schedule departure ECANCELED; `smlm_posix_port` only in
+  `port_test.h`, for the port's tests, so no host makes an engine outside
+  `smlm_posix_init`); one wait
   primitive = bell (atomic flag + own non-blocking pipe; ring
   signal-safe); real time = boottime-class clock in ns + alarm thread
   (stores armed time, rings; thread CASes it to NEVER, then
@@ -1241,7 +1246,7 @@ M0 in progress (repo + skeletons). Today:
   `$BUILD/runtime/<plain|sanitize>/smlm`. Order: hold closed fds 0-2 on
   `/dev/null`; read each file via `section_read` under min(`image_cap`,
   total left of 256 MiB) + 1; judge w/ `image_judge` (role app); one NORMAL
-  arena (NORMAL + FAST figures); create real port, `smlm_init`, `attach`,
+  arena (NORMAL + FAST figures); create real port, `smlm_posix_init`,
   `smlm_load` each, `smlm_start`, catch SIGINT/SIGTERM, loop. Exit 0 idle
   (`SMLM_RUN_IDLE`, wake `SMLM_NEVER`; this loader starts no process, so
   every image ends idle at once), 1 `SMLM_RUN_ENDED`, 2 refused (usage,

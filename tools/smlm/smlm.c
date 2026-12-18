@@ -25,8 +25,8 @@
  *     first image it does not admit;
  *  4. sizes one engine for the images it admitted, from the loader's own
  *     statement of what a load takes (engine.h, smlm_load_demand), creates
- *     the port, initializes and attaches the engine, loads every image and
- *     starts the engine;
+ *     the port, makes the engine on it (smlm_posix_init), loads every
+ *     image and starts the engine;
  *  5. runs the host loop (host_loop.h) with SIGINT and SIGTERM caught;
  *  6. releases what it holds, in reverse order of acquisition, and ends.
  *
@@ -385,14 +385,13 @@ run(held_t *h, int argc, char *argv[])
 		return (HOST_EXIT_REFUSED);
 	}
 	h->port = p;
-	err = smlm_init(&e, &arena, 1, &cfg, smlm_posix_port(p));
+	rc = smlm_posix_init(p, &e, &arena, 1, &cfg, &err);
 	if (err != SMLM_OK) {
 		/* The configuration and arena are smlm's own: a bug. */
 		fprintf(stderr, TOOL ": the engine refused its configuration "
 		    "(error %lu)\n", (unsigned long)err);
 		return (HOST_EXIT_REFUSED);
 	}
-	rc = smlm_posix_attach(p, e);
 	if (rc != 0) {
 		fprintf(stderr, TOOL ": cannot start the port's thread: %s\n",
 		    strerror(rc));
@@ -422,7 +421,7 @@ run(held_t *h, int argc, char *argv[])
 		return (HOST_EXIT_REFUSED);
 	}
 
-	return (host_loop(e, p) == HOST_END_IDLE ? HOST_EXIT_IDLE :
+	return (host_loop(p) == HOST_END_IDLE ? HOST_EXIT_IDLE :
 	    HOST_EXIT_ENDED);
 }
 

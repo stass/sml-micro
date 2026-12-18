@@ -452,6 +452,7 @@ engine_open(smlm_posix_t **p, smlm_engine_t **e, void **arena)
 {
 	smlm_config_t cfg = { .apps = 1 };
 	smlm_arena_t a;
+	smlm_err refused;
 	size_t bytes;
 
 	if (smlm_posix_create_real(p) != 0)
@@ -461,8 +462,8 @@ engine_open(smlm_posix_t **p, smlm_engine_t **e, void **arena)
 	if (*arena == NULL)
 		return (false);
 	a = (smlm_arena_t){ *arena, bytes, SMLM_MEMORY_NORMAL };
-	return (smlm_init(e, &a, 1, &cfg, smlm_posix_port(*p)) == SMLM_OK &&
-	    smlm_posix_attach(*p, *e) == 0 && smlm_start(*e) == SMLM_OK);
+	return (smlm_posix_init(*p, e, &a, 1, &cfg, &refused) == 0 &&
+	    smlm_start(*e) == SMLM_OK);
 }
 
 /*
@@ -482,7 +483,7 @@ signal_ends_loop(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, host_signal(), 0);
 	SMLM_CHECK_EQ(unit, raise(SIGTERM), 0);
 	SMLM_CHECK_EQ(unit, host_signal(), SIGTERM);
-	SMLM_CHECK_EQ(unit, host_loop(e, p), HOST_END_SIGNALED);
+	SMLM_CHECK_EQ(unit, host_loop(p), HOST_END_SIGNALED);
 	/* The handler must not reach the engine once it is gone. */
 	host_release_signals();
 	smlm_posix_destroy(p);

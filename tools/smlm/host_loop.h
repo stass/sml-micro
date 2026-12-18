@@ -68,7 +68,7 @@ host_step_t	host_loop_next(smlm_result_t result, bool signaled);
  * Catches SIGINT and SIGTERM for engine e on port p, which must stay valid
  * until the process ends; a signal ignored on entry stays ignored, as the
  * shell that started a background job asked.  Called once, after
- * smlm_posix_attach().  Returns 0 or the errno value of sigaction().
+ * smlm_posix_init().  Returns 0 or the errno value of sigaction().
  */
 int		host_catch_signals(smlm_engine_t *e, smlm_posix_t *p);
 
@@ -78,7 +78,7 @@ void		host_release_signals(void);
 /* The first signal caught, or 0. */
 int		host_signal(void);
 
-/* Runs the engine until host_loop_next() ends it; returns that end. */
-host_step_t	host_loop(smlm_engine_t *e, smlm_posix_t *p);
+/* Runs p's engine until host_loop_next() ends it; returns that end. */
+host_step_t	host_loop(smlm_posix_t *p);
 
 #endif /* !SMLM_HOST_LOOP_H */

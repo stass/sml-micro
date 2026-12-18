@@ -37,6 +37,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "port_test.h"
 #include "smlm_posix.h"
 #include "unit.h"
 
@@ -55,6 +56,7 @@ rig_open(rig_t *r, smlm_posix_t *p)
 {
 	smlm_config_t cfg = { .apps = 1 };
 	smlm_arena_t arena;
+	smlm_err refused;
 	size_t bytes;
 
 	r->port = p;
@@ -63,10 +65,7 @@ rig_open(rig_t *r, smlm_posix_t *p)
 	if (r->arena == NULL)
 		return (false);
 	arena = (smlm_arena_t){ r->arena, bytes, SMLM_MEMORY_NORMAL };
-	if (smlm_init(&r->engine, &arena, 1, &cfg, smlm_posix_port(p)) !=
-	    SMLM_OK)
-		return (false);
-	return (smlm_posix_attach(p, r->engine) == 0);
+	return (smlm_posix_init(p, &r->engine, &arena, 1, &cfg, &refused) == 0);
 }
 
 static void
@@ -243,24 +242,29 @@ alarm_quiet_while_armed(smlm_unit_t *unit)
 	rig_close(&r);
 }
 
-/* An idle wait returns at once after a ring, and at its wake time without. */
+/*
+ * An idle wait returns at once after a ring, and at its wake time once a
+ * run has cleared the ring.
+ */
 static void
 doorbell_ring_before_wait(smlm_unit_t *unit)
 {
+	smlm_result_t result;
 	smlm_posix_t *p;
 	uint64_t wake;
+	rig_t r;
 
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
-	smlm_posix_clear(p);
+	SMLM_CHECK(unit, rig_open(&r, p));
 	smlm_posix_ring(p);
 	wake = port_now(p) + GIVE_UP_NS;
 	smlm_posix_idle(p, wake);
 	SMLM_CHECK(unit, port_now(p) < wake);
-	smlm_posix_clear(p);
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result), 0);
 	wake = port_now(p) + 30 * MS;
 	smlm_posix_idle(p, wake);
 	SMLM_CHECK(unit, port_now(p) >= wake);
-	smlm_posix_destroy(p);
+	rig_close(&r);
 }
 
 static void *
@@ -280,7 +284,6 @@ doorbell_ring_from_thread(smlm_unit_t *unit)
 	pthread_t t;
 
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
-	smlm_posix_clear(p);
 	SMLM_CHECK_EQ(unit, pthread_create(&t, NULL, ring_later, p), 0);
 	give_up = port_now(p) + GIVE_UP_NS;
 	smlm_posix_idle(p, give_up);
@@ -320,7 +323,6 @@ doorbell_ring_from_signal(smlm_unit_t *unit)
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = ring_on_signal;
 	SMLM_CHECK_EQ(unit, sigaction(SIGUSR1, &sa, &old), 0);
-	smlm_posix_clear(p);
 	self = pthread_self();
 	SMLM_CHECK_EQ(unit, pthread_create(&t, NULL, signal_later, &self), 0);
 	give_up = port_now(p) + GIVE_UP_NS;
@@ -397,6 +399,82 @@ trace_sink_to_file(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, rmdir(dir), 0);
 }
 
+/*
+ * The port keeps the order of the host's calls: it makes one engine, takes
+ * no sink once the engine has copied the port, runs nothing without an
+ * engine, before its init or once quiet, and writes out a run's trace
+ * records when the run returns.
+ */
+static void
+host_sequence_wrappers(smlm_unit_t *unit)
+{
+	enum { RESERVE = SMLM_TRACE_SINK_RESERVE };
+	static const unsigned char rec[24];
+	char dir[512], path[600], other[640];
+	const smlm_port_t *port;
+	smlm_result_t result;
+	smlm_engine_t *e;
+	smlm_arena_t arena;
+	smlm_err refused;
+	struct stat st;
+	smlm_posix_t *p;
+	rig_t r;
+
+	SMLM_CHECK(unit, scratch_path(dir, sizeof(dir), path, sizeof(path)));
+	SMLM_CHECK(unit, (size_t)snprintf(other, sizeof(other), "%s.late", path) <
+	    sizeof(other));
+	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result), EINVAL);
+	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, path, RESERVE + 64), 0);
+	SMLM_CHECK(unit, rig_open(&r, p));
+	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, other, RESERVE + 64),
+	    EINVAL);
+	arena = (smlm_arena_t){ r.arena, 1, SMLM_MEMORY_NORMAL };
+	SMLM_CHECK_EQ(unit, smlm_posix_init(p, &e, &arena, 1,
+	    &(smlm_config_t){ .apps = 1 }, &refused), EBUSY);
+	SMLM_CHECK_EQ(unit, refused, SMLM_OK);
+
+	port = smlm_posix_port(p);
+	SMLM_CHECK(unit, port->trace(port->ctx, rec, sizeof(rec)));
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result), 0);
+	SMLM_CHECK_EQ(unit, result.reason, SMLM_RUN_IDLE);
+	SMLM_CHECK_EQ(unit, stat(path, &st), 0);
+	SMLM_CHECK_EQ(unit, st.st_size, sizeof(rec));
+	smlm_posix_quiet(p);
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result), EINVAL);
+	rig_close(&r);
+	SMLM_CHECK(unit, stat(other, &st) != 0);
+	SMLM_CHECK_EQ(unit, unlink(path), 0);
+	SMLM_CHECK_EQ(unit, rmdir(dir), 0);
+}
+
+/*
+ * smlm_init()'s refusal is the engine's code, and the port makes no other
+ * engine and takes no sink after it: the path is never opened, so a port
+ * that took it would answer ENOENT.
+ */
+static void
+host_sequence_init_refused(smlm_unit_t *unit)
+{
+	smlm_engine_t *e = NULL;
+	smlm_arena_t arena = { NULL, 0, SMLM_MEMORY_NORMAL };
+	smlm_result_t result;
+	smlm_err refused;
+	smlm_posix_t *p;
+
+	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
+	SMLM_CHECK_EQ(unit, smlm_posix_init(p, &e, &arena, 1,
+	    &(smlm_config_t){ .apps = 0 }, &refused), EINVAL);
+	SMLM_CHECK(unit, refused != SMLM_OK);
+	SMLM_CHECK(unit, e == NULL);
+	SMLM_CHECK_EQ(unit, smlm_posix_init(p, &e, &arena, 1,
+	    &(smlm_config_t){ .apps = 1 }, &refused), EBUSY);
+	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, "/nonexistent/smlm-trace",
+	    SMLM_TRACE_SINK_RESERVE + 64), EINVAL);
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result), EINVAL);
+	smlm_posix_destroy(p);
+}
+
 #define	OBSERVE(t)	{ .kind = SMLM_POSIX_OBSERVE, .value = (t) }
 #define	STOP(s)		{ .kind = SMLM_POSIX_STOP, .value = (s) }
 
@@ -445,6 +523,7 @@ logical_departures(smlm_unit_t *unit)
 		OBSERVE(100), STOP(7), OBSERVE(250),
 	};
 	const smlm_port_t *port;
+	smlm_result_t result;
 	smlm_posix_t *p;
 	size_t next;
 	rig_t r;
@@ -461,6 +540,9 @@ logical_departures(smlm_unit_t *unit)
 	    SMLM_POSIX_DIVERGED);
 	SMLM_CHECK(unit, next == 1);
 	SMLM_CHECK(unit, port->now(port->ctx) == 100);
+	/* A loop that repeats its runs ends: nothing runs after a departure. */
+	SMLM_CHECK_EQ(unit, smlm_posix_run(p, 0, SMLM_NEVER, &result),
+	    ECANCELED);
 	rig_close(&r);
 
 	SMLM_CHECK_EQ(unit, smlm_posix_create_logical(&p, 1000, schedule, 1),
@@ -544,6 +626,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(doorbell_ring_from_thread),
 	SMLM_UNIT_CASE(doorbell_ring_from_signal),
 	SMLM_UNIT_CASE(trace_sink_to_file),
+	SMLM_UNIT_CASE(host_sequence_wrappers),
+	SMLM_UNIT_CASE(host_sequence_init_refused),
 	SMLM_UNIT_CASE(logical_follows_schedule),
 	SMLM_UNIT_CASE(logical_departures),
 	SMLM_UNIT_CASE(logical_post_refused),

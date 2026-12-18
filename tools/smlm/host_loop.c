@@ -22,6 +22,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "host_loop.h"
 #include "smlm_posix.h"
@@ -132,18 +135,26 @@ host_signal(void)
 }
 
 host_step_t
-host_loop(smlm_engine_t *e, smlm_posix_t *p)
+host_loop(smlm_posix_t *p)
 {
 	smlm_result_t result;
 	host_step_t step;
+	int error;
 
 	for (;;) {
 		/*
-		 * A ring after the clear, by a signal among others, makes the
-		 * wait below return at once, so no signal is slept through.
+		 * A ring after the run's clear, by a signal among others, makes
+		 * the wait below return at once, so no signal is slept through.
+		 * smlm hands the loop a real-time port with an engine and no
+		 * trace, on which a run cannot fail; a failure is smlm's bug,
+		 * said and ended on.
 		 */
-		smlm_posix_clear(p);
-		result = smlm_run(e, HOST_FUEL, SMLM_NEVER);
+		error = smlm_posix_run(p, HOST_FUEL, SMLM_NEVER, &result);
+		if (error != 0) {
+			fprintf(stderr, "smlm: a run failed: %s (a bug)\n",
+			    strerror(error));
+			abort();
+		}
 		step = host_loop_next(result, caught != 0);
 		if (step == HOST_WAIT) {
 			smlm_posix_idle(p, result.wake);

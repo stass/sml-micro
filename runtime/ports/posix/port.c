@@ -50,6 +50,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "port_test.h"
 #include "smlm_posix.h"
 
 /*
@@ -80,7 +81,8 @@ typedef struct bell {
 
 struct smlm_posix {
 	smlm_port_t	 port;
-	smlm_engine_t	*engine;	/* null until attached and once quiet */
+	smlm_engine_t	*engine;	/* null until init and once quiet */
+	bool		 made;		/* smlm_posix_init() made the engine */
 	bool		 logical;
 	bell_t		 doorbell;
 
@@ -474,7 +476,8 @@ smlm_posix_create_logical(smlm_posix_t **out, uint32_t tick_hz,
 int
 smlm_posix_trace_to(smlm_posix_t *p, const char *path, size_t capacity)
 {
-	if (p->trace_fd != -1 || capacity <= SMLM_TRACE_SINK_RESERVE)
+	if (p->made || p->trace_fd != -1 ||
+	    capacity <= SMLM_TRACE_SINK_RESERVE)
 		return (EINVAL);
 	p->trace_buf = malloc(capacity);
 	if (p->trace_buf == NULL)
@@ -502,40 +505,62 @@ smlm_posix_port(const smlm_posix_t *p)
 /*
  * The thread is created with every signal blocked, so it inherits a full
  * mask and handles no signal meant for the program (design section 21).
+ * The port is marked as having made its engine before smlm_init(), so
+ * neither a refusal nor a thread that cannot be created lets it make a
+ * second: a refused smlm_init() may already have used the port, taken a
+ * reading from its schedule or put a record in its sink, so a second
+ * engine would start from a port that is no longer new.
  */
 int
-smlm_posix_attach(smlm_posix_t *p, smlm_engine_t *e)
+smlm_posix_init(smlm_posix_t *p, smlm_engine_t **out,
+    const smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg,
+    smlm_err *refused)
 {
 	sigset_t all, old;
+	smlm_engine_t *e;
 	int error;
 
-	if (p->engine != NULL || p->alarm_running)
+	*refused = SMLM_OK;
+	if (p->made)
+		return (EBUSY);
+	p->made = true;
+	*refused = smlm_init(&e, arenas, count, cfg, &p->port);
+	if (*refused != SMLM_OK)
 		return (EINVAL);
+	/* Stored before the thread starts, which orders it for the thread. */
 	p->engine = e;
-	if (p->logical)
-		return (0);
-	(void)sigfillset(&all);
-	(void)pthread_sigmask(SIG_SETMASK, &all, &old);
-	error = pthread_create(&p->alarm_thread, NULL, alarm_main, p);
-	(void)pthread_sigmask(SIG_SETMASK, &old, NULL);
-	if (error != 0) {
-		p->engine = NULL;
-		return (error);
+	if (!p->logical) {
+		(void)sigfillset(&all);
+		(void)pthread_sigmask(SIG_SETMASK, &all, &old);
+		error = pthread_create(&p->alarm_thread, NULL, alarm_main, p);
+		(void)pthread_sigmask(SIG_SETMASK, &old, NULL);
+		if (error != 0) {
+			p->engine = NULL;
+			return (error);
+		}
+		p->alarm_running = true;
 	}
-	p->alarm_running = true;
+	*out = e;
 	return (0);
+}
+
+int
+smlm_posix_run(smlm_posix_t *p, uint32_t fuel, uint64_t deadline,
+    smlm_result_t *result)
+{
+	if (p->engine == NULL)
+		return (EINVAL);
+	if (p->status != SMLM_POSIX_FOLLOWED)
+		return (ECANCELED);
+	bell_clear(&p->doorbell);
+	*result = smlm_run(p->engine, fuel, deadline);
+	return (p->trace_fd != -1 ? smlm_posix_flush(p) : 0);
 }
 
 void
 smlm_posix_ring(smlm_posix_t *p)
 {
 	bell_ring(&p->doorbell);
-}
-
-void
-smlm_posix_clear(smlm_posix_t *p)
-{
-	bell_clear(&p->doorbell);
 }
 
 void

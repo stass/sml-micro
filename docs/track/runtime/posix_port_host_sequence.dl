@@ -16,4 +16,5 @@ item(id: :posix_port_host_sequence, title: "The POSIX port leaves the order of i
     call (CLAUDE.md "Decisions are pure; effects at the edge": a caller stringing helpers in
     order is the sequencing-bug shape). M2.5b's smlm strings the real-time sequence by hand in tools/smlm/smlm.c main and host_loop.c; the wrappers wait for M2.5c, where smlm first uses trace_to and the schedule status, so they are shaped once for both times.
     """).
+  closed(as: :done, note: "smlm_posix.h owns the order: smlm_posix_init makes the engine on the port and starts the alarm thread in one call, once per port, and trace_to after it is refused; smlm_posix_run clears the doorbell, runs and writes out the trace, refuses a port with no engine, and in logical time runs nothing once the schedule has departed (ECANCELED), so a loop that repeats its runs ends. The header no longer offers attach or clear. smlm and the port's tests call the wrappers; test_posix host_sequence_wrappers and host_sequence_init_refused, logical_departures for the departure.").
 }

@@ -22,21 +22,24 @@
  *    where the run departs from it, the port stops the run and reports
  *    where (smlm_posix_schedule_status).
  *
- * The host loop of design section 14 on this port:
+ * The port owns the order of the host's calls: smlm_posix_init() makes
+ * the engine and attaches the port to it in one call, and smlm_posix_run()
+ * clears the doorbell, runs and writes out the trace in one call, so the
+ * host loop of design section 14 on this port is
  *
- *	smlm_posix_clear(p);
- *	result = smlm_run(e, fuel, deadline);
- *	smlm_posix_flush(p);			(when tracing)
+ *	error = smlm_posix_run(p, fuel, deadline, &result);
  *	smlm_posix_idle(p, result.wake);
  *
  * Calls and their threads.  smlm_posix_ring() may be called from any thread
  * and from a signal handler.  Every other function is called by the host
  * program's engine thread, between calls of the engine.
  *
- * Lifetime.  create, then smlm_init() with smlm_posix_port(), then
- * smlm_posix_attach() with the engine before smlm_start(); at the end
- * smlm_posix_quiet() before the arenas are reused or released, then
- * smlm_posix_destroy().
+ * Lifetime.  create, smlm_posix_trace_to() when tracing, smlm_posix_init(),
+ * then the host's smlm_load() and smlm_start() calls and its runs; at the
+ * end smlm_posix_flush() when tracing, smlm_posix_quiet() before the arenas
+ * are reused or released, then smlm_posix_destroy().  The engine itself
+ * is the host's too, so nothing stops a host calling smlm_run() on it
+ * directly, which skips the doorbell's clear and the trace's write.
  *
  * This header and the port are plain C11 with POSIX threads, so a host's own
  * toolchain compiles them (design section 14, "Building the runtime").
@@ -103,37 +106,55 @@ int	smlm_posix_create_logical(smlm_posix_t **out, uint32_t tick_hz,
  * EINVAL when capacity holds no more than the sink's reserve
  * (SMLM_TRACE_SINK_RESERVE), or the port already has a sink.  A capacity
  * that cannot hold the init record leaves the trace empty, which a reader
- * refuses.  Called before smlm_init(), which copies the port.
+ * refuses.  EINVAL too once smlm_posix_init() has made the engine, which
+ * copied the port without the sink.
  */
 int	smlm_posix_trace_to(smlm_posix_t *p, const char *path, size_t capacity);
 
-/* The port structure for smlm_init(), which copies it. */
-const smlm_port_t	*smlm_posix_port(const smlm_posix_t *p);
+/*
+ * Make the engine on this port: smlm_init() with the arenas, cfg and the
+ * port, then, in real time, the alarm thread, created while the calling
+ * thread blocks every signal for the moment.  Called once per port.
+ * Returns 0 with *out the engine, ready for smlm_load() and smlm_start();
+ * EINVAL with *refused the code when smlm_init() refuses; EBUSY when the
+ * port has made an engine before; or the errno value of a thread that
+ * cannot be created, and then no engine may run on the port, the trace
+ * file stays empty and the records smlm_init() wrote are dropped.  EINVAL
+ * is returned exactly when *refused is not SMLM_OK.
+ */
+int	smlm_posix_init(smlm_posix_t *p, smlm_engine_t **out,
+	    const smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg,
+	    smlm_err *refused);
 
 /*
- * Hand the port the engine that smlm_init() made, and in real time start the
- * alarm thread.  Called once, after smlm_init() and before smlm_start().
- * Returns 0, EINVAL for a second call, or the errno value of a thread that
- * cannot be created, and then no engine may run on the port.  The thread is
- * created while the calling thread blocks every signal for the moment.
+ * One run of the host loop: clear the doorbell (an acquire, so a ring
+ * after it ends the idle wait that follows), smlm_run() with fuel and
+ * deadline, and write out the trace records collected.  Returns 0 with
+ * *result what smlm_run() returned; the errno value of the trace write that
+ * failed, *result set as well and the records kept for the next write;
+ * EINVAL, running nothing, on a port with no engine (before
+ * smlm_posix_init() or once quiet); and in logical time ECANCELED, running
+ * nothing, once the run has departed from its schedule
+ * (smlm_posix_schedule_status), so a loop that repeats its runs ends.
  */
-int	smlm_posix_attach(smlm_posix_t *p, smlm_engine_t *e);
+int	smlm_posix_run(smlm_posix_t *p, uint32_t fuel, uint64_t deadline,
+	    smlm_result_t *result);
 
 /*
  * The doorbell.  ring() makes the next or current idle wait return; it is
- * a release, and safe in a signal handler.  clear(), before each run, is an
- * acquire.  idle() waits until the clock reaches wake or the doorbell rings,
- * whichever is first, and returns at once if either has happened; in
- * logical time it never waits.  A return is a hint: the loop rechecks.
+ * a release, and safe in a signal handler.  idle() waits until the clock
+ * reaches wake or the doorbell rings, whichever is first, and returns at
+ * once if either has happened since the last run cleared it; in logical
+ * time it never waits.  A return is a hint: the loop rechecks.
  */
 void	smlm_posix_ring(smlm_posix_t *p);
-void	smlm_posix_clear(smlm_posix_t *p);
 void	smlm_posix_idle(smlm_posix_t *p, uint64_t wake);
 
 /*
- * Write the trace records collected since the last flush to the trace file.
- * Returns 0, or the errno value of the write that failed, and then the
- * records stay collected.
+ * Write the trace records collected since the last write to the trace
+ * file: each run does, and the host does once at the end, for the records
+ * of its calls after the last run.  Returns 0, or the errno value of the
+ * write that failed, and then the records stay collected.
  */
 int	smlm_posix_flush(smlm_posix_t *p);
 
