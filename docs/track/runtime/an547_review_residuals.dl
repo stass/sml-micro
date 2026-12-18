@@ -3,7 +3,9 @@ item(id: :an547_review_residuals, title: "Review findings on the AN547 port's fi
   body(text: """
     From the review of M2.6a (runtime/ports/an547). Fixed in the commit: QEMU killed on any
     exit of qemu_run.rb's relay, the backslash escaped, the console set up first in reset, the
-    lockup's report corrected. Open:
+    lockup's report corrected. Fixed with the clock and alarm (M2.6b): FPSCR's DN and AHP
+    cleared and FPDSCR written alike, so a handler's new floating-point context has the
+    port's modes. Open:
     (1) Medium. an547.ld's ASSERT on the runtime's writable sections matches by section name,
     so a writable section with a read-only name (a section attribute placing a datum in
     .rodata.x) passes, and with --gc-sections it sees only the archive members a firmware
@@ -21,9 +23,11 @@ item(id: :an547_review_residuals, title: "Review findings on the AN547 port's fi
     returning 256 passes; guest 124 or 125 looks like the harness's timeout or signal; QEMU's
     own failure to start is 1, as SMLM_AN547_EXIT_FAIL. Fix: main returns the closed set, exit
     maps anything else to FAIL, and guest codes avoid 1, 124 and 125.
-    (4) Low. FPSCR: DN (bit 25) and AHP (bit 26) are left as found, and FPDSCR, from which a
-    new floating-point context takes FPSCR, is never written, so an interrupt handler (M2.6b)
-    gets its modes, not the port's. Fix with M2.6b: clear DN and AHP, write FPDSCR_S alike.
     (5) Low. test_engine.c reports "FAST needs" when NORMAL is the arena short.
+    (6) Low, from the review of M2.6b. smlm_an547_alarm and smlm_an547_now are declared in
+    an547.h, which every firmware includes, so firmware code can arm or disarm the alarm the
+    engine owns from the entry of smlm_run to its return (design 14 "The alarm"); a disarm in a
+    run loses its cutoff until arm's target changes. Fix when the port gains a firmware that is
+    not a test: a header of the port's own that only clock.c, idle.c and the tests include.
   """).
 }

@@ -8,14 +8,15 @@
  * Reset and exception entry of the AN547 firmware.  The core takes its
  * initial stack pointer and the address of every handler from the vector
  * table, and stacks the caller-saved registers itself on exception entry,
- * so every handler here is a C function.  Two operations have no C form
+ * so every handler is a C function.  Two operations here have no C form
  * and are this file's only assembly: setting the stack limit register and
  * the semihosting call that ends a run.
  *
  * Reset brings the core to the environment the runtime assumes before any
  * of the firmware's code runs: the stack limit set, so an overflow faults
  * instead of writing below the stack; the FPU enabled with IEEE 754's
- * modes (design sections 14 and 15, "Floating point"); initialized data
+ * modes (design sections 14 and 15, "Floating point"); the system counter
+ * running, the engine's clock (clock.c); initialized data
  * copied and zeroed data cleared, so a warm reset starts as power-on does.
  * The firmware's smlm_an547_main runs next, and its return ends the run
  * with its status.
@@ -53,17 +54,28 @@ void	smlm_an547_usage_fault(void);
 void	smlm_an547_secure_fault(void);
 void	smlm_an547_unexpected(void);
 
+/*
+ * The firmware's device interrupt, unless it defines its own (an547.h):
+ * reports itself as unexpected.
+ */
+[[gnu::weak]] void
+smlm_an547_device_irq(void)
+{
+	smlm_an547_unexpected();
+}
+
 typedef void (*smlm_an547_vector)(void);
 
 /*
  * The vector table: the initial stack pointer, the fifteen system
- * exceptions of Armv8-M in their architectural order.  No external
- * interrupt is enabled, so the table ends there; enabling one adds its
- * entry.  Each system exception the firmware does not use can come only
- * from a fault or a stray event, and reports itself.
+ * exceptions of Armv8-M in their architectural order, then the external
+ * interrupts up to the last one the port uses: the alarm (clock.c), the
+ * idle's wake (idle.c) and the firmware's device.  Each exception the
+ * firmware does not use can come only from a fault or a stray event, and
+ * reports itself.
  */
 [[gnu::section(".vectors"), gnu::used]]
-static const smlm_an547_vector smlm_an547_vectors[16] = {
+static const smlm_an547_vector smlm_an547_vectors[16 + SMLM_AN547_IRQS] = {
 	[0] = (smlm_an547_vector)(uintptr_t)smlm_an547_stack_top,
 	[1] = smlm_an547_reset,
 	[2] = smlm_an547_nmi,
@@ -76,6 +88,12 @@ static const smlm_an547_vector smlm_an547_vectors[16] = {
 	[12] = smlm_an547_unexpected,		/* DebugMonitor */
 	[14] = smlm_an547_unexpected,		/* PendSV */
 	[15] = smlm_an547_unexpected,		/* SysTick */
+	[16 + 0] = smlm_an547_unexpected,
+	[16 + 1] = smlm_an547_unexpected,
+	[16 + 2] = smlm_an547_unexpected,
+	[16 + SMLM_AN547_IRQ_ALARM] = smlm_an547_alarm_irq,
+	[16 + SMLM_AN547_IRQ_WAKE] = smlm_an547_wake_irq,
+	[16 + SMLM_AN547_IRQ_DEVICE] = smlm_an547_device_irq,
 };
 
 [[noreturn]] void
@@ -109,6 +127,7 @@ smlm_an547_reset(void)
 
 	smlm_an547_uart_init();
 	smlm_an547_fpu_enable();
+	smlm_an547_clock_start();
 
 	for (uint32_t *from = smlm_an547_data_load, *to = smlm_an547_data_start;
 	    to < smlm_an547_data_end; )

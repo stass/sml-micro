@@ -27,7 +27,7 @@ endforeach()
 # The port's code: hosted by no C library, with the runtime's warnings.  A
 # port may hold static state (an interrupt handler has no argument to carry
 # a pointer), so the runtime's link rules do not apply to it.
-add_library(smlm_an547 STATIC startup.c uart.c)
+add_library(smlm_an547 STATIC startup.c uart.c clock.c idle.c)
 target_compile_options(smlm_an547 PRIVATE ${SMLM_FREESTANDING})
 target_link_libraries(smlm_an547 PUBLIC smlmicro)
 
@@ -62,6 +62,10 @@ smlm_an547_firmware(an547_engine test_engine.c)
 smlm_an547_test(an547_engine 0)
 smlm_an547_firmware(an547_fault test_fault.c)
 smlm_an547_test(an547_fault 3)
+smlm_an547_firmware(an547_clock test_clock.c)
+smlm_an547_test(an547_clock 0)
+smlm_an547_firmware(an547_loop test_loop.c)
+smlm_an547_test(an547_loop 0)
 
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)

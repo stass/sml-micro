@@ -1218,7 +1218,12 @@ Run from repo root.
   timeout, 125 QEMU killed), link check on the M55 archive
   (`runtime/test/link_check.cmake`, shared w/ host tests). One run:
   `ruby runtime/ports/an547/qemu_run.rb --timeout 30 ELF`. Linked
-  helpers + their archive: `ELF.map`. ATfE ships as a macOS `.dmg`:
+  helpers + their archive: `ELF.map`. Clock/alarm = system counter +
+  timer 0 (`clock.c`), idle wake = timer 1, doorbell + idle in `idle.c`;
+  timer 2 = firmware's device: a firmware enabling it defines
+  `smlm_an547_device_irq` (weak default = unexpected-exception fault).
+  Engine on this port only via `smlm_an547_init` (stores engine for the
+  alarm handler, then enables its IRQ). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
