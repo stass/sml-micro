@@ -1,0 +1,19 @@
+# real option
+# Design section 6, table row "real option": Flat: tag, scalar, scalar.
+# A real is two scalar slots, as a u64 is (Slots, "Floats are never
+# boxed"), so the option is flat and scalar-only.
+
+datatype(id: :real_option) {
+  exempt().
+  constructor(id: :NONE, ord: 0).
+  constructor(id: :SOME, ord: 1) { arg(ord: 0, type: :real). }
+}
+
+# f32 option
+# An f32 is one scalar slot, as a u32 is: Flat: tag, scalar.
+
+datatype(id: :f32_option) {
+  exempt().
+  constructor(id: :NONE_f, ord: 0).
+  constructor(id: :SOME_f, ord: 1) { arg(ord: 0, type: :f32). }
+}

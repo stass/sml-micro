@@ -13,4 +13,5 @@ item(id: :layout_spec_float_types, title: "spec/layout does not know f32 and rea
     an odd word: no test_layout vector and no Mono case (f32 option and real option as two
     instances) covers a float leaf until this is aligned; test_layout derives those cases.
     """).
+  closed(as: :done, note: "spec/layout states f32 as a built-in scalar and real as a built-in two-slot type beside u64 i64. Case real_option holds the table row real option (flat: tag, s, s) and f32 option; case float_payload a record {gain : f32, offset : real} in a flat datatype, Fix of real * real | Lost of f32 (boxed, wide, pointer-free) and Mark of u32 * real * bytes (boxed, the real at payload words 1 and 2 without padding). test_design_table checks every row of the table. compiler/test/test_layout.ml restates the representations and words of both cases (Layout holds no object words or bitmaps) and the float leaves' words; test_mono has f32 option and real option as two instances (f64 names real).").
 }

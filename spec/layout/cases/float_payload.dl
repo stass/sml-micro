@@ -1,0 +1,50 @@
+# Floats in payloads (Slots, "Floats are never boxed"): an f32 is one
+# scalar slot and a real two, low word first, so a float enters steps 2 to
+# 6 exactly as an integer of its width does and holds no reference.
+
+# {gain : f32, offset : real}
+# Record fields in sorted label order (Slots): gain, offset. Three scalar
+# slots: s, then the two words of the real.
+
+product(id: :gain_offset) {
+  field(ord: 0, type: :f32).    # gain
+  field(ord: 1, type: :real).   # offset
+}
+
+# datatype setting = Muted | Level of {gain : f32, offset : real}
+# Three payload slots: flat, with the f32 at slot 1 and the real at slots
+# 2 and 3. Scalar-only, so it is received without allocation (section 12).
+
+datatype(id: :setting) {
+  constructor(id: :Muted, ord: 0).
+  constructor(id: :Level, ord: 1) { arg(ord: 0, type: :gain_offset). }
+}
+
+# datatype fix = Fix of real * real | Lost of f32
+# Fix has four payload slots: boxed by step 3, although every field is a
+# scalar, as `Span of u64 * u64 or Point of u32` is. Both objects are
+# pointer-free: the bitmap has no bit.
+
+product(id: :real_pair) { field(ord: 0, type: :real). field(ord: 1, type: :real). }
+
+datatype(id: :fix) {
+  constructor(id: :Fix, ord: 0) { arg(ord: 0, type: :real_pair). }
+  constructor(id: :Lost, ord: 1) { arg(ord: 0, type: :f32). }
+}
+
+# datatype mark = Mark of u32 * real * bytes | Unmarked
+# Six payload slots: boxed by step 3, Unmarked null. The real is at
+# payload words 1 and 2, directly after the u32: slots and objects are
+# four-byte aligned and so is a real, so nothing aligns it further (and
+# Fix's first real is at payload word 0, the word after the header).
+# Its words are scalar in the bitmap; only the view's owner, word 3, is a
+# reference.
+
+product(id: :mark_fields) {
+  field(ord: 0, type: :u32). field(ord: 1, type: :real). field(ord: 2, type: :bytes).
+}
+
+datatype(id: :mark) {
+  constructor(id: :Mark, ord: 0) { arg(ord: 0, type: :mark_fields). }
+  constructor(id: :Unmarked, ord: 1).
+}

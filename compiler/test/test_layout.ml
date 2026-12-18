@@ -44,6 +44,10 @@ let u32 : Core_type.leaf = Integer U32
 
 let u64 : Core_type.leaf = Integer U64
 
+let f32 : Core_type.leaf = Float F32
+
+let real : Core_type.leaf = Float F64
+
 let leaf datatype : Core_type.leaf = Datatype datatype
 
 (* An instance of [option], whose declaration is exempt. *)
@@ -118,6 +122,8 @@ let scalars () =
       (Integer U32, "s");
       (Integer I64, "ss");
       (Integer U64, "ss");
+      (Float F32, "s");
+      (Float F64, "ss");
       (Bool, "s");
       (Char, "s");
     ];
@@ -212,6 +218,33 @@ let flat () =
       (either_option, "flat tag sss", "ssss");
       (packet_option, "boxed, null 0", "n");
       (extent, "boxed", "r");
+    ]
+
+let floats () =
+  (* real_option, float_payload: an f32 is one scalar word and a real two,
+     as a u64 is; the record {gain : f32, offset : real} is its fields in
+     sorted label order *)
+  let real_option, real_option_declaration =
+    option_of "real_option" [ real ]
+  in
+  let f32_option, f32_option_declaration = option_of "f32_option" [ f32 ] in
+  let setting = instance "setting" in
+  let fix = instance "fix" in
+  let mark = instance "mark" in
+  vector
+    [
+      real_option_declaration;
+      f32_option_declaration;
+      declare setting [ ("Muted", []); ("Level", [ f32; real ]) ];
+      declare fix [ ("Fix", [ real; real ]); ("Lost", [ f32 ]) ];
+      declare mark [ ("Mark", [ u32; real ] @ bytes); ("Unmarked", []) ];
+    ]
+    [
+      (real_option, "flat tag ss", "sss");
+      (f32_option, "flat tag s", "ss");
+      (setting, "flat tag sss", "ssss");
+      (fix, "boxed", "r");
+      (mark, "boxed, null 1", "n");
     ]
 
 let boxed_with_null () =
@@ -500,6 +533,7 @@ let () =
           Alcotest.test_case "options" `Quick options;
           Alcotest.test_case "enumerations" `Quick enumerations;
           Alcotest.test_case "flat" `Quick flat;
+          Alcotest.test_case "floats" `Quick floats;
           Alcotest.test_case "boxed with null" `Quick boxed_with_null;
           Alcotest.test_case "recursive" `Quick recursive;
           Alcotest.test_case "presence" `Quick presence;

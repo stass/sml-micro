@@ -53,9 +53,9 @@ form(id: :reference).   # a managed reference: ref, array, string, closure
 form(id: :product).     # a tuple or a record
 form(id: :datatype).
 
-# Step 2: "a scalar is one slot, a reference one slot, a 64-bit integer two,
-# a view three". References and views: a view is an owner reference, a bit
-# offset and a bit length, in that order.
+# Step 2: "a scalar is one slot, a reference one slot, a 64-bit integer or a
+# `real` two, a view three". References and views: a view is an owner
+# reference, a bit offset and a bit length, in that order.
 relation basic(form: form, slots: string) lone per form.
 
 basic(form: :scalar, slots: "s").
@@ -94,8 +94,10 @@ builtin(id: :u32, form: :scalar).
 builtin(id: :i8, form: :scalar).
 builtin(id: :i16, form: :scalar).
 builtin(id: :i32, form: :scalar).
+builtin(id: :f32, form: :scalar).   # Slots: "An `f32` is one scalar slot"
 builtin(id: :u64, form: :wide).
 builtin(id: :i64, form: :wide).
+builtin(id: :real, form: :wide).    # Slots: "a `real` is two scalar slots"
 builtin(id: :bytes, form: :view).
 builtin(id: :unit, form: :product).
 

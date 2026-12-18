@@ -9,14 +9,14 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 | File | Content |
 |---|---|
 | `layout.dl` | The specification. |
-| `cases/*.dl` | 31 well-formed cases (the vectors) and 9 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
+| `cases/*.dl` | 33 well-formed cases (the vectors) and 9 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
 | `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. |
 | `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype and each constructor. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, and the rows of the design's table. |
 
 ## What is modeled
 
-- Steps 1 to 7 of "Representation of datatypes", the paragraph after them (the null constructor), and every row of its table but `real option` (tracker `layout_spec_float_types`).
-- From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, references, views and `unit`, and which reference slots may be null.
+- Steps 1 to 7 of "Representation of datatypes", the paragraph after them (the null constructor), and every row of its table.
+- From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, floats (`f32` one scalar slot, `real` two, as "Floats are never boxed" states), references, views and `unit`, and which reference slots may be null.
 - From "Object layout": one header word, four-byte words, and the payload words and reference bitmap words of each constructor of a boxed datatype, with the limits of 256 payload words and eight bitmap words.
 - From section 12, "Costs": the property scalar-only (a message whose representation holds no reference), which decides whether a message is received without allocation.
 
@@ -27,7 +27,8 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 - A managed reference type (`ref`, array, vector, string, function type) is an opaque one-slot type. What it refers to is not an input, so an occurrence under one leads nowhere (step 1).
 - The components of a product are an input, in layout order: position order for a tuple and sorted label order for a record ("Slots"). The facts supply them in that order. Labels are not an input, so the specification cannot check that a record's fields are sorted.
 - Shape IDs, mutability, array element descriptions and packed objects are not modeled.
-- The built-in types are `u8 u16 u32 i8 i16 i32` (scalar), `u64 i64`, `bytes` and `unit`. This list was not checked against section 4; a case declares any other one-slot type with `scalar`.
+- The order of the two words of a `u64`, `i64` or `real` (low word first, "Slots") is not modeled: each is `ss`.
+- The built-in types are `u8 u16 u32 i8 i16 i32 f32` (scalar), `u64 i64 real` (two scalar slots), `bytes` and `unit`. This list was not checked against section 4; a case declares any other one-slot type with `scalar`.
 
 ## Slot sequences
 
@@ -82,7 +83,7 @@ Results:
 
 | Design text | Relations and constraints |
 |---|---|
-| Slots: 32-bit slots; `u64` and `i64` two slots, views three, `unit` none | `basic`, `builtin(:unit)`, `bound(:word_bytes)` |
+| Slots: 32-bit slots; `f32` one scalar slot; `u64`, `i64` and `real` two, views three, `unit` none | `basic`, `builtin(:unit)`, `bound(:word_bytes)` |
 | Slots: tuple components in position order, record fields in sorted label order | `field.ord` (an input) |
 | References and views: a view is owner reference, bit offset, bit length | `basic(form: :view)` = `rss` |
 | References and views: "Null appears only in slots declared nullable" | letter `n`, `slot.nullable`, `forbid null_in_nonnullable` |
@@ -147,6 +148,11 @@ The only relations negated inside the walk are `recursive` and `has_nullary`, an
 | `zero_slot_payload` | `z` = `Z` | Flat: no tag, no slot | | yes |
 | | `Empty of z` or `Present of u32 vector` | Nullable reference: n. `Empty`: null | `Empty`: 1 null | no |
 | | `PresentR of u32 vector` or `EmptyR of z` | Nullable reference: n. `EmptyR`: null | `EmptyR`: 1 null | no |
+| `real_option` | `real option` | Flat: tag, s, s | `NONE`: 1 and 2 zero | yes |
+| | `f32 option` | Flat: tag, s | `NONE_f`: 1 zero | yes |
+| `float_payload` | `Muted` or `Level of {gain : f32, offset : real}` | Flat: tag, s, s, s (`gain`, then the two words of `offset`) | `Muted`: 1, 2 and 3 zero | yes |
+| | `Fix of real * real` or `Lost of f32` | Boxed, wide: `Fix` has 4 slots. `Fix`: 4 words, 20 bytes. `Lost`: 1 word, 8 bytes. No reference | | no |
+| | `Mark of u32 * real * bytes` or `Unmarked` | Boxed, wide: 6 slots. `Mark`: s, s, s, r, s, s; 6 words, 28 bytes, references {3}: the `real` at payload words 1 and 2, directly after the `u32`, with no alignment beyond four bytes. `Unmarked`: null | | no |
 | `nested_option` | `u32 option option` | Flat: tag, s, s (the inner tag, then the value) | `NONE`: 1 and 2 zero | yes |
 | `span_point` | `Span of u64 * u64` or `Point of u32` | Boxed, wide: `Span` has 4 slots. `Span`: 4 words, 20 bytes. `Point`: 1 word, 8 bytes. No reference | | no |
 | `bytes_option` | `bytes option` | Flat: tag, n, s, s | `NONE`: 1 null, 2 and 3 zero | no |

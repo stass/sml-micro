@@ -184,6 +184,52 @@ class TestLayout < Minitest::Test
         tag(datatype: :extent, value: 1, role: :shape). box(words: 1, bytes: 8). bitmap(index: 0, bits: 0).
       }
     DL
+    "real_option" => <<~DL,
+      repr(datatype: :real_option, shape: :flat) {
+        layout(tag: 1, width: 2, kinds: "ss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE, slots: "") {
+        tag(datatype: :real_option, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero).
+      }
+      expansion(ctor: :SOME, slots: "ss") { tag(datatype: :real_option, value: 1, role: :tag). }
+      repr(datatype: :f32_option, shape: :flat) {
+        layout(tag: 1, width: 1, kinds: "s"). scalar_only(). slot(pos: 1, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :NONE_f, slots: "") {
+        tag(datatype: :f32_option, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+      }
+      expansion(ctor: :SOME_f, slots: "s") { tag(datatype: :f32_option, value: 1, role: :tag). }
+    DL
+    "float_payload" => <<~DL,
+      scalar_only(type: :gain_offset).
+      repr(datatype: :setting, shape: :flat) {
+        layout(tag: 1, width: 3, kinds: "sss"). scalar_only().
+        slot(pos: 1, kind: :scalar, nullable: 0). slot(pos: 2, kind: :scalar, nullable: 0).
+        slot(pos: 3, kind: :scalar, nullable: 0).
+      }
+      expansion(ctor: :Muted, slots: "") {
+        tag(datatype: :setting, value: 0, role: :tag). inactive(pos: 1, fill: :zero).
+        inactive(pos: 2, fill: :zero). inactive(pos: 3, fill: :zero).
+      }
+      expansion(ctor: :Level, slots: "sss") { tag(datatype: :setting, value: 1, role: :tag). }
+      scalar_only(type: :real_pair).
+      repr(datatype: :fix, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Fix, slots: "ssss") {
+        tag(datatype: :fix, value: 0, role: :shape). wide(width: 4).
+        box(words: 4, bytes: 20). bitmap(index: 0, bits: 0).
+      }
+      expansion(ctor: :Lost, slots: "s") {
+        tag(datatype: :fix, value: 1, role: :shape). box(words: 1, bytes: 8). bitmap(index: 0, bits: 0).
+      }
+      repr(datatype: :mark, shape: :boxed) { boxed(why: :wide). }
+      expansion(ctor: :Mark, slots: "sssrss") {
+        tag(datatype: :mark, value: 0, role: :shape). wide(width: 6).
+        box(words: 6, bytes: 28). box_ref(word: 3). bitmap(index: 0, bits: 8).
+      }
+      expansion(ctor: :Unmarked, slots: "") { null_constructor(datatype: :mark). }
+    DL
     "nested_tag" => <<~DL,
       repr(datatype: :reading, shape: :flat) {
         layout(tag: 1, width: 3, kinds: "sss"). scalar_only().
@@ -630,12 +676,12 @@ class TestLayout < Minitest::Test
   # table's order. A row is [case, datatype, shape, null, rest]: `null` is
   # the null constructor the row names, or nil; for a flat datatype `rest`
   # is the tag slot and the payload kinds, for a boxed one the reasons it is
-  # boxed. The row `real option` waits for the float types (tracker item
-  # layout_spec_float_types). The row `Shelf of u32 vector option` is the
+  # boxed. The row `Shelf of u32 vector option` is the
   # `shelf` of reference_wrappers, whose payload is a ref: both are one
   # reference here.
   DESIGN_TABLE = [
     ["u32_option", :u32_option, :flat, nil, 1, "s"],
+    ["real_option", :real_option, :flat, nil, 1, "ss"],
     ["result_unit_send_error", :send_result, :flat, nil, 1, "s"],
     ["left_right", :either, :flat, nil, 1, "ss"],
     ["data_retry", :packet, :flat, nil, 1, "nss"],
@@ -692,5 +738,15 @@ class TestLayout < Minitest::Test
     assert_includes scalar_only, :u64
     assert_includes scalar_only, :u32
     refute_includes scalar_only, :extent
+  end
+
+  # Slots, "Floats are never boxed": f32 and real are scalar-only, while
+  # `fix`, boxed by the width of two reals, is not.
+  def test_floats_are_scalar
+    model = database("float_payload").check!
+    scalar_only = model.rows(:scalar_only).map(&:type)
+    assert_includes scalar_only, :f32
+    assert_includes scalar_only, :real
+    refute_includes scalar_only, :fix
   end
 end

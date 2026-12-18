@@ -254,6 +254,17 @@ let datatype_order () =
       "function main.0 = main";
     ]
 
+(* A float is a leaf as an integer is: f32 option and real option are two
+   instances, each with its float leaf, and f64 names real. *)
+let float_instances () =
+  check_listing
+    "fun main () = (NONE : f32 option, NONE : real option, NONE : f64 option)\n"
+    [
+      "datatype option.0 = option [f32]: NONE | SOME of f32";
+      "datatype option.1 = option [real]: NONE | SOME of real";
+      "function main.0 = main";
+    ]
+
 (* Each instance carries its declaration's exemption from step 1 of
    design 6, read before specialization: payloads that reach a datatype
    only through the declaration's own type parameters, through tuples
@@ -631,6 +642,7 @@ let () =
           Alcotest.test_case "nested and unfixed" `Quick nested_and_unfixed;
           Alcotest.test_case "nested siblings" `Quick nested_siblings;
           Alcotest.test_case "datatype order" `Quick datatype_order;
+          Alcotest.test_case "float instances" `Quick float_instances;
           Alcotest.test_case "exemption" `Quick exemption;
           Alcotest.test_case "counting" `Quick counting;
           Alcotest.test_case "deterministic" `Quick deterministic;
