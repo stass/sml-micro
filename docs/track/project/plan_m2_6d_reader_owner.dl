@@ -9,4 +9,5 @@ item(id: :plan_m2_6d_reader_owner, title: "Plan M2.6d credits the trace reader t
     plan wording names M2.5b's reader. When that reader lands, the decoded-intake codes come
     from spec/trace or disappear.
     """).
+  closed(as: :done, note: "Plan M2.6d reads schedules through the reader of M2.5c1, the runtime's binary trace reader; M2.5c3 replaces the POSIX port's decoded intakes with it.").
 }
