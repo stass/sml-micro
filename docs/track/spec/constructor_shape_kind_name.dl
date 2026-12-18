@@ -1,0 +1,19 @@
+item(id: :constructor_shape_kind_name, title: "The shape specs name a boxed constructor's shape a constructor shape, the only kind that states a tag", severity: :low) {
+  tag(name: :design).
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    Design section 6 (Object layout; One resolver; Alternatives considered, Resolution): the
+    shape of a constructor of a boxed datatype is its constructor shape, the only shape that
+    states a tag; the tag load names no shape, accepts only a constructor shape and faults with
+    Bounds on any other, the built-in shapes and so the records of a scope included.
+    The shape specs follow at the spec alignment for the object family (plan M5.1c):
+    spec/layout's object kinds name that kind :constructor and not :record, because design 6
+    uses "record" for an SML record, which is an aggregate and no object, and for the records of
+    a scope, which are built-in shapes that the tag load refuses; spec/image's rows on what each
+    kind uses its fields for (kind_uses) take the same name; its statement that the tag of a
+    shape of any other kind is 0 becomes "no other kind states a tag"; the finding in
+    spec/image's README on tags beyond that kind closes as "only a constructor shape has a tag;
+    the tag load accepts only that kind"; and the tag load's row in spec/isa has no shape operand.
+    """).
+}

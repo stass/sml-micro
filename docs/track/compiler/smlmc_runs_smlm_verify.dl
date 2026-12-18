@@ -18,6 +18,10 @@ item(id: :smlmc_runs_smlm_verify, title: "smlmc does not yet run smlm-verify on 
     (2) how smlmc finds the tool: beside its own executable in a release (design 21), and in a
     checkout the runtime build's smlm-verify, which the compiler's dune build does not make;
     the M4.6 design settles which (an argument, a configured path, or a dune rule calling CMake).
+    Two checks of the compiler's output are the verifier's at build and not admission's (design
+    6, What admission binds): the references of a constant and the reservation balance
+    (allocation_exceeds_reservation). Both catch a compiler defect only because smlm-verify
+    runs on every image smlmc emits; an image built another way gets neither.
     """).
   closed(as: :done, note: "Done: smlmc build writes the function table and the code section as FUNCTIONS.partial and CODE.partial, runs smlm-verify found beside its own executable (Verifier.beside; a release lays the tools out so, and make check C=end-to-end stages both in $BUILD/bin, so no option or environment variable is needed) through Spawn.run, the host library's one spawn function (compiler/host/spawn.ml: argv, no shell, no PATH lookup, output bounded, deadline), and renames both only on \"admitted\"; a refusal is an internal error (exit 3) naming the rule and place, no verdict exit 2, both partials removed. Tests: test_host (Spawn against a stub, Verifier.judge), smlmc.t (missing verifier, refusing stub), end-to-end admission + determinism.").
 }

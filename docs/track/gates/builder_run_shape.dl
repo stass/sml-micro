@@ -13,5 +13,8 @@ item(id: :builder_run_shape, title: "Whether a build's write phase stays a run o
     end; its risk is a variable-length instruction in decoding, admission and tooling. Opus (not
     filed) holds that builder runs earn their place. Settle before M7's builder family, with a
     measurement of decoder and admission size for the variable-length form.
+    Naming: the design uses "run" for two concepts, a builder run (design 6, Objects come into
+    existence at the frontier; design 9, family 50-5F) and a fuel run of plain steps (design 9,
+    Runs and advances). If builder runs stay, rename one of the two.
     """).
 }
