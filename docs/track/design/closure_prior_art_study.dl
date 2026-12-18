@@ -1,0 +1,17 @@
+item(id: :closure_prior_art_study, title: "Study closure techniques of Chez Scheme, MLton and OCaml Flambda before M5.4", severity: :medium) {
+  tag(name: :design).
+  tag(name: :hypothesis).
+  body(text: """
+    Before closure conversion (plan M5.4) and its simplicity review, read the pinned sources of
+    Chez Scheme's closure optimization (Keep, Hearn and Dybvig, "Optimizing Closures in O(0)
+    Time", 2012, and its source), MLton's closure conversion and defunctionalization, and OCaml
+    Flambda's closure handling, and compare each technique with designs 5, 6 and 8 (lambda
+    lifting of every nested fun, one flat closure per use as a value, no object for a recursive
+    group, captureless closures as image constants, the 12-word call limit on lifted
+    arguments). Write the study to the records repo; bring a design change to the owner only if
+    it is a fork.
+    """).
+  idea(name: :lifted_arguments_limit_bites, claim: "Lifting every nested function makes realistic programs exceed the 12 argument words of a call and be refused; settled by counting refusals over the SML/NJ conformance corpus and the bench programs once M5.4's lifting runs", verdict: :untested, evidence: "").
+  idea(name: :closure_sharing_pays, claim: "Sharing one closure record among the members of a recursive group used as values saves allocations worth its space and provenance cost; settled by counting closure allocations and peak heap on the bench programs with and without sharing", verdict: :untested, evidence: "").
+  idea(name: :defunctionalize_known_targets, claim: "Turning a closure call whose possible targets the whole program knows into a tag switch and direct calls (MLton) removes most closure calls in Basis-heavy code; settled by counting closure calls in the differential corpus before and after", verdict: :untested, evidence: "").
+}
