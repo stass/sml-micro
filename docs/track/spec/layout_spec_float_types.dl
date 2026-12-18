@@ -8,6 +8,9 @@ item(id: :layout_spec_float_types, title: "spec/layout does not know f32 and rea
     types"), so a case with a float declares it by hand or cannot. Add f32 to the scalars and real
     beside u64 i64, with a case for real option (flat: tag, scalar, scalar, design section 6
     table) and one for a product of two reals under a constructor with another (boxed). Aligned
-    at the end of the floating-point revision, before M4.13 lowers floats.
+    at the end of the floating-point revision. Floats are lowered (plan M4.13a) by Layout's own
+    rule (f32 one scalar, real two), checked only end to end by the differential suite's real at
+    an odd word: no test_layout vector and no Mono case (f32 option and real option as two
+    instances) covers a float leaf until this is aligned; test_layout derives those cases.
     """).
 }

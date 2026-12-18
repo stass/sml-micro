@@ -307,4 +307,5 @@
   host
   tables
   program_testing
+  basis_testing
   qcheck-core))

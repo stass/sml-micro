@@ -35,6 +35,6 @@ type t = { program : Ast.program; binders : binder list }
     [~floats:true] the programs compute with [real] and [f32] as well. *)
 val generate : floats:bool -> t QCheck2.Gen.t
 
-(** [generate ~floats:false]: integer programs, which the lowering tests
-    use, as floats are not compiled yet. *)
+(** [generate ~floats:false]: integer programs, which the tests of the
+    stages before the VM use (tracker [stage_tests_draw_floats]). *)
 val program : t QCheck2.Gen.t

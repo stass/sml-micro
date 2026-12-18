@@ -57,8 +57,8 @@ let representation_words = function
 
 let leaf_words representation_of (leaf : Core_type.leaf) =
   match leaf with
-  | Integer (I64 | U64) -> [ Scalar; Scalar ]
-  | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Bool | Char -> [ Scalar ]
+  | Integer (I64 | U64) | Float F64 -> [ Scalar; Scalar ]
+  | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Char -> [ Scalar ]
   | Datatype datatype -> representation_words (representation_of datatype)
 
 (* Step 1 *)
@@ -70,7 +70,7 @@ let payload_instances (declaration : Core_ir.datatype_declaration) =
         (fun (leaf : Core_type.leaf) ->
           match leaf with
           | Datatype datatype -> Some datatype
-          | Integer _ | Bool | Char -> None)
+          | Integer _ | Float _ | Bool | Char -> None)
         constructor.payload_types)
     declaration.constructors
 
@@ -266,7 +266,7 @@ let occupancy declared boxed =
   let known = ref Datatype_map.empty in
   let rec occupies (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Bool | Char -> true
+    | Integer _ | Float _ | Bool | Char -> true
     | Datatype datatype -> (
         match Datatype_map.find_opt datatype !known with
         | Some answer -> answer

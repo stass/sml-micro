@@ -146,6 +146,10 @@ val operation : operator -> Infix.operation
     [i64], and to [int] by each rounding. *)
 val all : named list
 
+(** [bits_type format] is the unsigned integer type of [format]'s width,
+    which holds its pattern in [toBits] and [fromBits] (design 4). *)
+val bits_type : Types.float_format -> Types.integer
+
 (** [name primitive] is its member name in the structure [Primitive]:
     [quotI32], [andbU8], [shiftLeftU16], [i32ToU8] (faults),
     [i32ToU8Option], [u64ToU8Truncate], [charToU8], [u8ToChar],

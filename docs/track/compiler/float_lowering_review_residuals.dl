@@ -1,0 +1,18 @@
+item(id: :float_lowering_review_residuals, title: "Residual findings of the deep review of float lowering", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Deep review of M4.13a, findings not fixed in it. (1) toBits and fromBits are a Convert
+    with Keep_low_bits whose one side is a float; selection compiles exactly the shape whose
+    integer is Primitive.bits_type of the float and stops on any other, but "a Convert with a
+    float side" still means a bit reinterpretation only by Core_check's and selection's
+    agreement: when M4.13b lowers the float conversions, give the reinterpretation its own
+    computation or primitive form so the two cannot be confused. (2) emit.ml constant_words
+    repeats the low/high split for Integer and Float: one helper. (3) New lines past 80
+    columns in select.ml, primitive_lowering.ml, lower.ml, emit.ml, core_check.ml,
+    ssa_check.ml, differential.ml, test_select.ml, test_lower.ml (docs/ocaml-style.md).
+    (4) The differential suite asserts no floor on generated programs with a float that reach
+    the VM: of 2,000 programs with floats drawn (seed 4808), 97 are refused for a float
+    negation or absolute value (4.9%), within the no-verdict share of 10%; count and bound them, or drop the
+    refusal's draw until M4.13b.
+    """).
+}

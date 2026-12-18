@@ -43,10 +43,10 @@ let operator (operator : Primitive.operator) =
   | Equality { equality; at = Equal_unit } -> Unit_equality equality
   | Equality { equality; at = Equal_constructor } ->
       Constructor_equality equality
-  | Ring { at = Float_number _; _ }
-  | Float_divide _
-  | Ordering { at = Ordered_number (Float_number _); _ } ->
-      Float_primitive
+  | Ring { at = Float_number at; _ }
+  | Float_divide at
+  | Ordering { at = Ordered_number (Float_number at); _ } ->
+      Operation { operation; at = Float at }
 
 let form : Primitive.t -> form = function
   | Overloaded (Operator operation) -> operator operation
@@ -76,7 +76,11 @@ let form : Primitive.t -> form = function
       Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
   | Named Unreachable_fault -> Fault Unreachable
-  | Named
-      ( Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
-      | Integer_to_float _ | Float_to_integer _ ) ->
-      Float_primitive
+  | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
+  | Named (Float_to_bits format) ->
+      Convert
+        { from = Float format; into = Integer (Primitive.bits_type format); misfit = Keep_low_bits }
+  | Named (Float_of_bits format) ->
+      Convert
+        { from = Integer (Primitive.bits_type format); into = Float format; misfit = Keep_low_bits }
+  | Named (Float_convert _ | Integer_to_float _ | Float_to_integer _) -> Float_primitive

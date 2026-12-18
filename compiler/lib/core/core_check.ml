@@ -110,7 +110,7 @@ let declaration cx span datatype =
 
 let check_leaf cx span leaf =
   match (leaf : Core_type.leaf) with
-  | Integer _ | Bool | Char -> ()
+  | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
@@ -154,6 +154,7 @@ let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
   match constant with
   | Bool _ -> Bool
   | Char _ -> Char
+  | Float pattern -> Float (Float_pattern.format pattern)
   | Integer { integer; value } ->
       if not (Integer_arithmetic.fits integer value) then
         fail Constant_range span
@@ -213,11 +214,15 @@ let operation_result ~nullary (operation : Infix.operation)
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       Integer _ ) ->
       Some at
-  | Ordering _, (Integer _ | Char) -> Some Bool
+  | Arithmetic (Add | Subtract | Multiply | Float_divide), Float _ -> Some at
+  | Ordering _, (Integer _ | Float _ | Char) -> Some Bool
   | Equality _, (Integer _ | Char | Bool) -> Some Bool
+  | Equality Equal_to, Float _ -> Some Bool
+  | Equality Not_equal_to, Float _ -> None
   | Equality _, Datatype datatype ->
       if nullary datatype then Some Bool else None
   | Arithmetic Float_divide, (Integer _ | Bool | Char | Datatype _)
+  | Arithmetic (Floor_divide | Floor_modulo), Float _
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       (Bool | Char | Datatype _) )
   | Ordering _, (Bool | Datatype _) ->
@@ -246,6 +251,7 @@ let case_key (case : Core_ir.case) =
   | Value_case { value = Integer { value; _ }; _ } -> Exact.to_string value
   | Value_case { value = Bool b; _ } -> Bool.to_string b
   | Value_case { value = Char c; _ } -> Source_text.escaped_character c
+  | Value_case { value = Float pattern; _ } -> Int64.to_string (Float_pattern.bits pattern)
 
 (* [value_count cx span subject] is how many values a switch without a
    default must name: every constructor or both booleans.  An integer or
@@ -255,7 +261,7 @@ let value_count cx span (subject : Core_type.leaf) =
   | Bool -> Some 2
   | Datatype datatype ->
       Some (List.length (declaration cx span datatype).constructors)
-  | Integer _ | Char -> None
+  | Integer _ | Float _ | Char -> None
 
 let check_total cx span ~subject cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -270,15 +276,21 @@ let check_total cx span ~subject cases default =
 
 (* [conversion_defined ~from ~into misfit]: design 4 converts between two
    different integer types, and between [char] and [u8], where every
-   value fits, so only an integer conversion keeps the low bits. *)
+   value fits; a float's [toBits] and [fromBits] keep every bit, between
+   the float and the unsigned integer of its width.  So only those and an
+   integer conversion keep the low bits. *)
 let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
     (misfit : Core_ir.misfit) =
   match (from, into) with
   | Integer _, Integer _ -> not (Core_type.equal from into)
+  | Float format, Integer integer | Integer integer, Float format ->
+      misfit = Keep_low_bits && integer = Primitive.bits_type format
   | Char, Integer U8 | Integer U8, Char -> misfit = Fault_overflow
   | Char, Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64)
   | Integer (I8 | I16 | I32 | I64 | U16 | U32 | U64), Char
   | (Bool | Char | Datatype _), (Bool | Char | Datatype _)
+  | Float _, (Float _ | Bool | Char | Datatype _)
+  | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
   | (Bool | Datatype _), Integer _ ->
       false
@@ -415,6 +427,8 @@ and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
   | Value_case { value; tree } ->
       (match subject with
       | Integer _ | Bool | Char -> ()
+      | Float _ ->
+          fail Operand_type span "a constant case on a float leaf"
       | Datatype _ ->
           fail Operand_type span "a constant case on a datatype leaf");
       expect_type span ~what:"the case" ~expected:subject

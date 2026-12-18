@@ -28,7 +28,6 @@
 
 type unsupported =
   | Function_type
-  | Float_type
   | Object_type
   | Captured_polymorphic_value
 
@@ -299,7 +298,6 @@ let classify t var = classify_in t.settled_registry var
 
 let unsupported_text = function
   | Function_type -> "a function value is not compiled yet"
-  | Float_type -> "a float value is not compiled yet"
   | Object_type -> "a string or ref value is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
@@ -773,7 +771,7 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin (Integer integer) -> [ Integer integer ]
   | Builtin Bool -> [ Bool ]
   | Builtin Char -> [ Char ]
-  | Builtin (Float _) -> refuse maker (Unsupported Float_type) span
+  | Builtin (Float format) -> [ Float format ]
   | Builtin (String | Ref) -> refuse maker (Unsupported Object_type) span
   | Builtin (List | Option | Result) | Datatype _ ->
       let arguments = List.map (spread_counted maker assignment span) args in
@@ -1198,7 +1196,7 @@ let referenced (declaration : Core_ir.datatype_declaration) =
         (fun (leaf : Core_type.leaf) ->
           match leaf with
           | Datatype datatype -> Some datatype
-          | Integer _ | Bool | Char -> None)
+          | Integer _ | Float _ | Bool | Char -> None)
         constructor.payload_types)
     declaration.constructors
 

@@ -24,6 +24,7 @@
 type reason =
   | Hidden_value
   | Constant_too_large
+  | Float_primitive_not_compiled
 
 type error = { reason : reason; span : Span.t }
 
@@ -43,6 +44,8 @@ let describe_error error =
          %d constants; values that large, or ones that share their parts, \
          are not compiled yet"
         max_constant_nodes
+  | Float_primitive_not_compiled ->
+      "a float conversion, negation or absolute value is not compiled yet"
 
 module Var_map = Map.Make (Value_var)
 module Var_set = Set.Make (Value_var)
@@ -310,8 +313,8 @@ let literal_constant span (literal : Typed_tree.literal) : Core_ir.constant =
   match literal with
   | Integer_value { at; value } -> Integer { integer = at; value }
   | Char_value character -> Char character
-  | Float_value _ | String_value _ ->
-      Internal_error.at span "a literal Mono refused"
+  | Float_value pattern -> Float pattern
+  | String_value _ -> Internal_error.at span "a literal Mono refused"
 
 let is_bool (con : Constructor.t) =
   match con.tycon with
@@ -323,7 +326,7 @@ let is_bool (con : Constructor.t) =
 let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   match leaves cx span ty with
   | [ Datatype datatype ] -> { datatype; index = con.index }
-  | [] | [ (Integer _ | Bool | Char) ] | _ :: _ :: _ ->
+  | [] | [ (Integer _ | Float _ | Bool | Char) ] | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
 (* A nullary constructor as a constant: [true] and [false] are scalars. *)
@@ -355,6 +358,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   | Bool, Constructed { con; arg = None } when is_bool con ->
       Bool (Constructor.equal con Constructor.bool_true)
   | Char, Char character -> Char character
+  | Float format, Float pattern when Float_pattern.format pattern = format -> Float pattern
   | Datatype datatype, Constructed { con; arg } ->
       let { Core_ir.constructors; _ } = declaration state span datatype in
       let payload_types =
@@ -372,7 +376,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
   (* A function never arrives: Mono refuses every function-typed leaf
      where a top-level value is used, so a value holding one is never
      converted. *)
-  | ( (Integer _ | Bool | Char | Datatype _),
+  | ( (Integer _ | Float _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
       | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
@@ -796,7 +800,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | [ (Integer _ | Char); _ ] | [] | [ _ ] | _ :: _ :: _ :: _ ->
+      | [ (Integer _ | Float _ | Char); _ ] | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
   | Integer_operation { operation; at }, [ left; right ] ->
       compute builder (Integer_operation { operation; at; left; right })
@@ -835,8 +839,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Convert_option { from; into }, [ x ] ->
       lower_convert_option ~name cx builder exp result ~from ~into x
   | Fault fault, _ -> compute builder (Fault fault)
-  | Float_primitive, _ ->
-      Internal_error.at exp.span "a float primitive Mono refused"
+  | Float_primitive, _ -> refuse Float_primitive_not_compiled exp.span
   | ( ( Operation _ | Unit_equality _ | Constructor_equality _
       | Integer_operation _ | Negate _ | Absolute _ | Complement _ | Convert _
       | Convert_option _ ),

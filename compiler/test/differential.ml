@@ -1,7 +1,7 @@
 (* The differential test of the compiler (plan M4.8a; design 18,
    "Differential testing"; CLAUDE.md, "eval = oracle for compiler"): each
-   program of M3.8's generator (Program_gen) runs on the reference
-   evaluator, which applies [main ()], and is compiled by [Driver.program]
+   program of M3.8's generator (Program_gen), floats drawn too, and each
+   of the written float programs below runs on the reference evaluator, which applies [main ()], and is compiled by [Driver.program]
    and run by the differential test runner of the runtime's host tests
    (runtime/test/differential_runner.c), which runs it in every mode and
    schedule of the VM and checks the VM against itself.  The two answers
@@ -13,7 +13,8 @@
      lowering's constants, and it refuses a word that is not canonical: a
      narrow integer not extended by its sign or by zeros (design 9,
      "Narrow types"), a [bool] or a tag out of range, a payload word that
-     no constructor uses not zero (design 6, step 4);
+     no constructor uses not zero (design 6, step 4); a float is its bit
+     pattern, a [real] low word first, compared bit for bit;
    - a language fault: the same fault (Isa.fault, the evaluator's own
      type).  A resource fault of the VM (design 5: RegionLimit, HeapLimit,
      StackLimit, ObjectTooLarge) where the evaluator ended otherwise is the
@@ -28,9 +29,10 @@
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
-   The evaluator runs the program without the Basis, as the generator's
-   tests type it (its programs name nothing of the Basis); the compiler
-   builds it after the Basis, as every program.
+   The evaluator runs a generated program without the Basis, as the
+   generator's tests type it (its programs name nothing of the Basis), and
+   a written one after it (they name [Real.fromBits]); the compiler builds
+   each after the Basis, as every program.
 
    Some programs give no verdict and are counted: the evaluator's
    [Too_deep], [Step_bound] or [Unsupported]; a program the compiler
@@ -67,29 +69,37 @@ let runner_refused = 2
 
 let runner_no_verdict = 3
 
-(* A value as both sides are compared: an integer, a constructor of
-   [bool] or of a generated datatype by its number in declaration order
-   (design 6, step 7) with its argument, or a tuple. *)
+(* A value as both sides are compared: an integer, a float by its bit
+   pattern (design 4, "Floating point": compared bit for bit, so a NaN's
+   payload and a zero's sign count), a constructor of [bool] or of a
+   generated datatype by its number in declaration order (design 6, step
+   7) with its argument, or a tuple. *)
 type observed =
   | Int of Exact.t
+  | Flt of Float_pattern.t
   | Con of int * observed option
   | Tup of observed list
 
 let rec observed_equal a b =
   match (a, b) with
   | Int a, Int b -> Exact.equal a b
+  | Flt a, Flt b ->
+      Float_pattern.format a = Float_pattern.format b
+      && Int64.equal (Float_pattern.bits a) (Float_pattern.bits b)
   | Con (a, None), Con (b, None) -> a = b
   | Con (a, Some x), Con (b, Some y) -> a = b && observed_equal x y
   | Tup a, Tup b -> List.equal observed_equal a b
-  | Int _, (Con _ | Tup _)
-  | Con _, (Int _ | Tup _)
+  | Int _, (Flt _ | Con _ | Tup _)
+  | Flt _, (Int _ | Con _ | Tup _)
+  | Con _, (Int _ | Flt _ | Tup _)
   | Con (_, None), Con (_, Some _)
   | Con (_, Some _), Con (_, None)
-  | Tup _, (Int _ | Con _) ->
+  | Tup _, (Int _ | Flt _ | Con _) ->
       false
 
 let rec observed_text = function
   | Int n -> Exact.to_string n
+  | Flt pattern -> Value_text.describe (Float pattern)
   | Con (index, None) -> Printf.sprintf "C%d" index
   | Con (index, Some arg) -> Printf.sprintf "C%d (%s)" index (observed_text arg)
   | Tup parts -> "(" ^ String.concat ", " (List.map observed_text parts) ^ ")"
@@ -129,7 +139,12 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       | None, None -> Con (con.index, None)
       | Some ty, Some arg -> Con (con.index, Some (of_value ty arg))
       | None, Some _ | Some _, None -> mismatch ())
-  | Float _ -> mismatch ()
+  | Float format -> (
+      match value with
+      | Float pattern when Float_pattern.format pattern = format -> Flt pattern
+      | Float _ | Integer _ | Char _ | String _ | Record _ | Constructed _
+      | Function _ ->
+          mismatch ())
 
 (* Decoding *)
 
@@ -175,7 +190,7 @@ let rec leaves instances (ty : Program_gen.ty) : Core_type.leaf list =
   | Bool -> [ Bool ]
   | Tuple tys -> List.concat_map (leaves instances) tys
   | Data datatype -> [ Datatype (instance instances datatype) ]
-  | Float _ -> failwith "a float type in an integer program"
+  | Float format -> [ Float format ]
 
 let layouts_of ty =
   let datatypes = datatypes_of ty [] in
@@ -266,7 +281,15 @@ let rec decode layouts (ty : Program_gen.ty) words =
       in
       (Tup (List.rev parts), words)
   | Data datatype -> decode_data layouts datatype words
-  | Float _ -> failwith "a float type in an integer program"
+  | Float F32 ->
+      let word, words = next words in
+      (Flt (Float_pattern.of_bits F32 (Int64.of_int word)), words)
+  | Float F64 ->
+      (* Low word first, as a 64-bit integer (design 6). *)
+      let low, words = next words in
+      let high, words = next words in
+      let bits = Int64.(logor (shift_left (of_int high) 32) (of_int low)) in
+      (Flt (Float_pattern.of_bits F64 bits), words)
 
 and decode_data layouts (datatype : Program_gen.datatype) words =
   let count = List.length datatype.constructors in
@@ -277,8 +300,18 @@ and decode_data layouts (datatype : Program_gen.datatype) words =
   in
   match Layout.representation layouts.layout instance with
   | Enumeration -> (
+      (* Every payload is of no words, but a constructor may still take
+         an argument: a value of a datatype of one constructor whose own
+         payload has no words. *)
       match words with
-      | word :: words -> (Con (tag word, None), words)
+      | word :: words ->
+          let index = tag word in
+          let arg =
+            match (constructor_at datatype index).argument with
+            | None -> None
+            | Some ty -> Some (fst (decode layouts ty []))
+          in
+          (Con (index, arg), words)
       | [] -> non_canonical "fewer words than the type has")
   | Nullable _ | Boxed _ -> raise (Undecoded Reference)
   | Flat { tagged; payload } ->
@@ -334,14 +367,21 @@ type oracle =
    own after the program. *)
 let result_binder = "differential_result"
 
-let oracle ty text =
+(* [oracle ~basis ty text]: a generated program names nothing of the
+   Basis and runs without it; a written one may name it ([Real.fromBits]),
+   and runs after it, as the compiler builds every program. *)
+let oracle ~basis ty text =
   let text = text ^ "\nval " ^ result_binder ^ " = main ()\n" in
   let result_line = List.length (String.split_on_char '\n' text) - 1 in
   let closed =
     match Parse.program ~path:"generated.sml" text with
     | Error error -> failwith (Parse.describe error)
     | Ok program -> (
-        match Infer.program ~basis:[] program with
+        let closed =
+          if basis then Basis_fixture.closed program
+          else Infer.program ~basis:[] program
+        in
+        match closed with
         | Error error -> failwith (Type_error.describe error)
         | Ok closed -> (
             match Match_check.closed closed with
@@ -488,10 +528,10 @@ let main_result (generated : Program_gen.t) =
 (* The programs run a second time, with every switch a chain. *)
 let chain_runs = ref 0
 
-let check runner (generated : Program_gen.t) =
-  let text = Pretty.program generated.program in
-  let ty = main_result generated in
-  let oracle = oracle ty text in
+(* [check runner ~basis ty text]: the program [text], whose [main]
+   gives a value of type [ty], on both sides. *)
+let check runner ~basis ty text =
+  let oracle = oracle ~basis ty text in
   match (oracle, Driver.program Search_tree ~path:"generated.sml" text) with
   | _, Error (Internal why) -> fail "internal error of the compiler: %s" why
   | Build_fault _, Error (Refused _) -> Agreed "refused at build"
@@ -535,8 +575,11 @@ let print_counts table =
   Hashtbl.to_seq table |> List.of_seq |> List.sort compare
   |> List.iter (fun (kind, n) -> Printf.printf "  %5d  %s\n" n kind)
 
-let property runner generated =
-  match check runner generated with
+let property runner (generated : Program_gen.t) =
+  match
+    check runner ~basis:false (main_result generated)
+      (Pretty.program generated.program)
+  with
   | Agreed kind ->
       count agreed kind;
       true
@@ -553,6 +596,15 @@ let decoder_checks () =
       constructors =
         [ { constructor_name = "A"; argument = Some (Integer I8) };
           { constructor_name = "B"; argument = None } ] }
+  in
+  let unit_like : Program_gen.datatype =
+    { datatype_name = "u"; constructors = [ { constructor_name = "U"; argument = None } ] }
+  in
+  let over_unit_like : Program_gen.datatype =
+    { datatype_name = "v";
+      constructors =
+        [ { constructor_name = "V"; argument = Some (Data unit_like) };
+          { constructor_name = "W"; argument = None } ] }
   in
   let int n = Int (Exact.of_int n) in
   let power_63 = Exact.shift_left (Exact.of_int 1) 63 in
@@ -573,7 +625,16 @@ let decoder_checks () =
       (Data flat, [ 1; 7 ], Error (Non_canonical ""));
       (Data flat, [ 2; 0 ], Error (Non_canonical ""));
       (Data flat, [ 0 ], Error (Non_canonical ""));
-      (Data flat, [ 0; 0; 0 ], Error (Non_canonical "")) ]
+      (Data flat, [ 0; 0; 0 ], Error (Non_canonical ""));
+      (* an enumeration whose constructor takes a value of no words *)
+      (Data over_unit_like, [ 0 ], Ok (Con (0, Some (Con (0, None)))));
+      (Data over_unit_like, [ 1 ], Ok (Con (1, None)));
+      (* a real low word first; an f32 in one word *)
+      (Float F64, [ 0x0000_0ABC; 0x7FF0_0000 ],
+       Ok (Flt (Float_pattern.of_bits F64 0x7FF0_0000_0000_0ABCL)));
+      (Float F32, [ 0x8000_0000 ], Ok (Flt (Float_pattern.of_bits F32 0x8000_0000L)));
+      (Float F64, [ 0 ], Error (Non_canonical ""));
+      (Float F32, [ 0; 0 ], Error (Non_canonical "")) ]
   in
   List.for_all
     (fun (ty, words, want) ->
@@ -588,6 +649,144 @@ let decoder_checks () =
       | Error Reference, Error (Non_canonical _) ->
           false)
     cases
+
+(* Written programs: floats at the operands that tell one pattern from
+   another (design 9, "Floating point"), which the generator draws too
+   rarely or not at all: a NaN's payload, quiet and signaling, of either
+   sign; both zeros; the infinities; the smallest subnormal.  Each must
+   give a value, compared bit for bit.  Arithmetic and [/] in both formats,
+   arguments and results of calls, top-level values the build writes back
+   as constants; every ordering and [==] with a NaN and with zeros, where
+   an ordering built as the negation of another, or an equality of
+   patterns, gives another answer; a [real] at an odd word, in a tuple
+   and in a flat datatype's payload. *)
+let real = Program_gen.Float F64
+
+let f32 = Program_gen.Float F32
+
+(* The declarations each written program of a format starts with. *)
+let real_operands =
+  {|val nan = Real.fromBits 0wx7FF0000000000ABC
+val negNan = Real.fromBits 0wxFFF8000000000123
+val negZero = Real.fromBits 0wx8000000000000000
+val inf = Real.fromBits 0wx7FF0000000000000
+val tiny = Real.fromBits 0wx0000000000000001
+val third = 1.0 / 3.0
+fun quotient (a : real, b) = a / b
+|}
+
+let f32_operands =
+  {|val nan = F32.fromBits 0wx7F800001
+val negNan = F32.fromBits 0wxFFC00ABC
+val negZero = F32.fromBits 0wx80000000
+val inf = F32.fromBits 0wxFF800000
+val tiny = F32.fromBits 0wx00000001
+val third = (1.0 : f32) / 3.0
+fun quotient (a : f32, b) = a / b
+|}
+
+(* A call returns at most 12 words, so each program returns 12 or
+   fewer, and a float program 6 floats or fewer, so that one given words
+   it should not have still returns a value to compare. *)
+let written_programs : (string * Program_gen.ty * string) list =
+  let tuple n ty = Program_gen.Tuple (List.init n (fun _ -> ty)) in
+  [ ( "real arithmetic",
+      tuple 6 real,
+      real_operands
+      ^ {|fun main () =
+  (nan + 1.0, negNan * tiny, negZero + negZero, negZero - negZero,
+   negZero * 2.5, inf - inf)|} );
+    ( "real division and constants",
+      tuple 6 real,
+      real_operands
+      ^ {|fun main () =
+  (quotient (1.0, negZero), quotient (tiny, 2.0), quotient (third, inf),
+   tiny * tiny, third, nan)|} );
+    ( "f32 arithmetic",
+      tuple 6 f32,
+      f32_operands
+      ^ {|fun main () =
+  (nan - 1.0, negNan / tiny, negZero + negZero, negZero - negZero,
+   negZero * 2.5, inf + inf)|} );
+    ( "f32 division and constants",
+      tuple 6 f32,
+      f32_operands
+      ^ {|fun main () =
+  (inf * negZero, quotient (1.0, negZero), quotient (tiny, 2.0),
+   tiny * 0.5, third, negNan)|} );
+    ( "real orderings",
+      tuple 10 Bool,
+      real_operands
+      ^ {|fun main () =
+  let
+    val one = 1.0
+    val zero = 0.0
+  in
+    (nan < one, nan > one, nan <= one, nan >= one, one > nan, one >= nan,
+     negZero < zero, negZero <= zero, negZero >= zero, negZero > zero)
+  end|} );
+    ( "orderings of unequal operands",
+      tuple 10 Bool,
+      {|val tiny = Real.fromBits 0wx0000000000000001
+val negZero = Real.fromBits 0wx8000000000000000
+val fTiny = F32.fromBits 0wx00000001
+val fNegZero = F32.fromBits 0wx80000000
+fun main () =
+  let
+    val one = 1.0
+    val two = 2.0
+    val fOne = (1.0 : f32)
+    val fTwo = (2.0 : f32)
+  in
+    (one < two, two <= one, two > one, one >= two, negZero < tiny,
+     fOne < fTwo, fTwo <= fOne, fTwo > fOne, fOne >= fTwo, fNegZero < fTiny)
+  end|} );
+    ( "== and f32 orderings",
+      tuple 12 Bool,
+      {|val nan = Real.fromBits 0wx7FF8000000000001
+val negZero = Real.fromBits 0wx8000000000000000
+val fNan = F32.fromBits 0wxFFC00001
+val fNegZero = F32.fromBits 0wx80000000
+fun main () =
+  let
+    val one = 1.0
+    val fOne = (1.0 : f32)
+    val fZero = (0.0 : f32)
+  in
+    (Real.== (negZero, 0.0), Real.== (nan, nan), Real.== (one, one),
+     one >= one, fNan >= fOne, fOne >= fNan, fNan > fOne, fOne <= fNan,
+     F32.== (fNan, fNan), F32.== (fNegZero, fZero), fOne > fZero,
+     fZero >= fNegZero)
+  end|} );
+    ( "a real at an odd word",
+      Tuple
+        [ f32;
+          Data
+            { datatype_name = "t";
+              constructors =
+                [ { constructor_name = "A"; argument = Some (Tuple [ f32; real ]) };
+                  { constructor_name = "B"; argument = None } ] };
+          real ],
+      {|datatype t = A of f32 * real | B
+fun pick (x : real) =
+  if x < 0.0 then B else A (F32.fromBits 0wx7FC00001, x * 2.0)
+fun main () =
+  (F32.fromBits 0wx00000001, pick (Real.fromBits 0wx000FFFFFFFFFFFFF),
+   Real.fromBits 0wxFFF0000000000001)|} ) ]
+
+(* Each written program gives a value, equal on both sides. *)
+let written_programs_agree runner =
+  List.iter
+    (fun (name, ty, text) ->
+      match check runner ~basis:true ty text with
+      | Agreed _ -> ()
+      | No_verdict why ->
+          prerr_endline (Printf.sprintf "differential: %s gives no verdict: %s" name why);
+          exit 1
+      | exception Failed why ->
+          prerr_endline (Printf.sprintf "differential: %s: %s" name why);
+          exit 1)
+    written_programs
 
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
@@ -622,10 +821,11 @@ let () =
   if not (seeded_runner_bites { path = seeded; work_dir }) then (
     prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
     exit 1);
+  written_programs_agree { path = runner; work_dir };
   let test =
     QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
-      Program_gen.program
+      (Program_gen.generate ~floats:true)
       (property { path = runner; work_dir })
   in
   match QCheck2.Test.check_exn ~rand:(Random.State.make [| seed |]) test with

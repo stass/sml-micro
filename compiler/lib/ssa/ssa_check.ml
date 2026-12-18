@@ -107,7 +107,7 @@ let declaration cx span datatype =
 
 let check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
-  | Integer _ | Bool | Char -> ()
+  | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
@@ -158,6 +158,7 @@ let rec constant_type cx span (constant : Core_ir.constant) : Core_type.leaf
   match constant with
   | Bool _ -> Bool
   | Char _ -> Char
+  | Float pattern -> Float (Float_pattern.format pattern)
   | Integer { integer; value } ->
       if not (Integer_arithmetic.fits integer value) then
         fail Constant_range span
@@ -301,6 +302,7 @@ let case_key (case : Ssa_ir.case) =
   | Value_case { value = Integer { value; _ }; _ } -> Exact.to_string value
   | Value_case { value = Bool b; _ } -> Bool.to_string b
   | Value_case { value = Char c; _ } -> Source_text.escaped_character c
+  | Value_case { value = Float pattern; _ } -> Int64.to_string (Float_pattern.bits pattern)
 
 let check_total cx span ~(subject : Core_type.leaf) cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -311,7 +313,7 @@ let check_total cx span ~(subject : Core_type.leaf) cases default =
     | Bool -> Some 2
     | Datatype datatype ->
         Some (List.length (declaration cx span datatype).constructors)
-    | Integer _ | Char -> None
+    | Integer _ | Float _ | Char -> None
   in
   match (default, count) with
   | Some _, _ -> ()
@@ -338,6 +340,8 @@ let check_case cx span blocks ~subject (case : Ssa_ir.case) =
   match case with
   | Value_case { value = Constructed _; _ } ->
       fail Operand_type span "a constant case on a datatype leaf"
+  | Value_case { value = Float _; _ } ->
+      fail Operand_type span "a constant case on a float leaf"
   | Value_case { value = (Integer _ | Bool _ | Char _) as value; target } ->
       expect_type Operand_type span ~what:"the case" ~expected:subject
         (constant_type cx span value);

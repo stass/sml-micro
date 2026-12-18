@@ -433,10 +433,11 @@ let rec equal_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   | Integer a, Integer b -> Exact.equal a.value b.value
   | Bool a, Bool b -> Bool.equal a b
   | Char a, Char b -> Source_text.compare_character a b = 0
+  | Float a, Float b -> Int64.equal (Float_pattern.bits a) (Float_pattern.bits b)
   | Constructed a, Constructed b ->
       Int.equal a.constructor.index b.constructor.index
       && List.equal equal_constant a.payload b.payload
-  | (Integer _ | Bool _ | Char _ | Constructed _), _ -> false
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _), _ -> false
 
 (* [matches bound pattern value] is [bound] with what [pattern] binds,
    if [value] matches it. *)
@@ -449,7 +450,7 @@ let rec matches bound (pattern : Core_ir.pattern) (value : Core_ir.constant) =
   | Pat_constructor { constructor; payload }, Constructed built
     when Int.equal constructor.index built.constructor.index ->
       matches_all bound payload built.payload
-  | Pat_constructor _, (Integer _ | Bool _ | Char _ | Constructed _) -> None
+  | Pat_constructor _, (Integer _ | Float _ | Bool _ | Char _ | Constructed _) -> None
 
 and matches_all bound patterns values =
   List.fold_left2
@@ -497,7 +498,7 @@ and selects env subject (case : Core_ir.case) =
       in
       Some (List.fold_left2 read env fields built.payload, tree)
   | ( (Value_case _ | Constructor_case _),
-      (Integer _ | Bool _ | Char _ | Constructed _) ) ->
+      (Integer _ | Float _ | Bool _ | Char _ | Constructed _) ) ->
       None
 
 (* Sample subject values: for each leaf type, 0 and the scalars the match
@@ -521,7 +522,7 @@ and constant_scalars acc (constant : Core_ir.constant) =
         else [ constant ]
       in
       more @ acc
-  | Bool _ | Char _ -> constant :: acc
+  | Float _ | Bool _ | Char _ -> constant :: acc
 
 let take n list = List.filteri (fun i _ -> i < n) list
 
@@ -535,7 +536,7 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
            (fun (named : Core_ir.constant) ->
              match named with
              | Integer i -> i.integer = integer
-             | Bool _ | Char _ | Constructed _ -> false)
+             | Float _ | Bool _ | Char _ | Constructed _ -> false)
            named
   | Char ->
       Char (Source_text.character '\000')
@@ -543,8 +544,9 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
            (fun (named : Core_ir.constant) ->
              match named with
              | Char _ -> true
-             | Integer _ | Bool _ | Constructed _ -> false)
+             | Integer _ | Float _ | Bool _ | Constructed _ -> false)
            named
+  | Float _ -> Alcotest.fail "a float leaf in a match program"
   | Datatype datatype ->
       let declaration =
         List.find

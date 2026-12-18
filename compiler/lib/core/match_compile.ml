@@ -129,6 +129,7 @@ let operand_leaf (operand : Core_ir.operand) : Core_type.leaf =
   | Constant (Integer { integer; _ }) -> Integer integer
   | Constant (Bool _) -> Bool
   | Constant (Char _) -> Char
+  | Constant (Float pattern) -> Float (Float_pattern.format pattern)
   | Constant (Constructed { constructor; _ }) -> Datatype constructor.datatype
 
 let operand_reads (operand : Core_ir.operand) reads =
@@ -157,7 +158,7 @@ let complete cx (leaf : Core_type.leaf) heads =
       List.compare_length_with heads
         (Array.length (constructors cx datatype))
       = 0
-  | Integer _ | Char -> false
+  | Integer _ | Float _ | Char -> false
 
 (* [every_value leaf heads]: the distinct [heads] name every value of an
    integer or character [leaf].  The count of a 64-bit type's values does
@@ -169,7 +170,7 @@ let every_value (leaf : Core_type.leaf) heads =
       let range = Types.integer_range integer in
       Int64.equal named (Int64.add range.negative_limit range.positive_limit)
   | Char -> Int64.equal named 255L
-  | Bool | Datatype _ -> false
+  | Float _ | Bool | Datatype _ -> false
 
 (* Rows *)
 
@@ -188,6 +189,8 @@ let rec cell_of bound column (pattern : Core_ir.pattern) =
       (bound, Built { constructor; payload })
   | Pat_constant ((Integer _ | Bool _ | Char _) as scalar) ->
       (bound, Scalar scalar)
+  | Pat_constant (Float _) ->
+      Internal_error.unlocated "a float constant in a pattern, which typing refuses"
 
 (* [cells_of cx bound columns patterns] is the cells of [patterns], one
    for each of [columns], with the variables they bind added to
@@ -244,7 +247,7 @@ let compare_scalar cx (a : Core_ir.constant) (b : Core_ir.constant) =
   | Integer a, Integer b -> Exact.compare a.value b.value
   | Bool a, Bool b -> Bool.compare a b
   | Char a, Char b -> Source_text.compare_character a b
-  | (Integer _ | Bool _ | Char _ | Constructed _), _ ->
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _), _ ->
       Internal_error.at cx.at "one column of constants of two types"
 
 let compare_head cx a b =

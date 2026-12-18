@@ -93,8 +93,8 @@ let call_limits mono program =
 
 (* The refusal of lowering, or of the verdict on the limits of a call that
    follows it, as its message and span. *)
-let refusal ~call text =
-  let closed = checked_exn (with_main call text) in
+let refusal ?basis ~call text =
+  let closed = checked_exn ?basis (with_main call text) in
   let written = written_back closed in
   let names = Core_name.supply () in
   match Mono.program names written [ { qualifiers = []; name = "main" } ] with
@@ -108,8 +108,8 @@ let refusal ~call text =
           | Error error -> (Call_limits.describe_error error, error.span)))
 
 (* A refusal's message and the line and column its span starts at. *)
-let check_refusal ~call text ~line ~column expected =
-  let message, (span : Span.t) = refusal ~call text in
+let check_refusal ?basis ~call text ~line ~column expected =
+  let message, (span : Span.t) = refusal ?basis ~call text in
   Alcotest.(check string) "message" expected message;
   Alcotest.(check (pair int int))
     "start" (line, column)
@@ -540,6 +540,15 @@ let constant_too_large () =
     ^ "fun f (x : int) = (t15, t15, x)\n"
   in
   check_refusal ~call:"f 1" twice ~line:18 ~column:25 refused_text
+
+(* The float conversions, negation and absolute value are refused, each
+   at the span of its primitive, until they are compiled (plan M4.13b). *)
+let float_primitives_refused () =
+  let refused = "a float conversion, negation or absolute value is not compiled yet" in
+  check_refusal ~call:"f 1.0" "fun f (x : real) = x + ~x\n" ~line:1 ~column:24 refused;
+  check_refusal ~call:"f 1.0" "fun f (x : f32) = abs x\n" ~line:1 ~column:19 refused;
+  check_refusal ~basis:true ~call:"f 1" "fun f (n : int) = Real.fromInt n\n" ~line:1 ~column:19
+    refused
 
 (* Constructs the generator does not write, each accepted by Core_check;
    their results are checked only once M4.8 runs them (tracker
@@ -986,7 +995,7 @@ let gives_some (func : Core_ir.func) x =
   let bound (operand : Core_ir.operand) =
     match operand with
     | Constant (Integer { value; _ }) -> value
-    | Constant (Bool _ | Char _ | Constructed _) | Var _ ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _) | Var _ ->
         Alcotest.fail "a bound of another shape"
   in
   let test (binding : Core_ir.binding) =
@@ -1244,6 +1253,7 @@ let () =
       ( "constructs",
         [
           Alcotest.test_case "operations" `Quick operations;
+          Alcotest.test_case "float primitives refused" `Quick float_primitives_refused;
           Alcotest.test_case "tuples and records" `Quick tuples_and_records;
           Alcotest.test_case "let and sequence" `Quick let_and_sequence;
           Alcotest.test_case "if, andalso, orelse" `Quick if_andalso_orelse;

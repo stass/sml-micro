@@ -71,6 +71,7 @@ let constant_text (constant : Core_ir.constant) =
       match Exact.to_small_int value with Some number -> string_of_int number | None -> "big")
   | Bool value -> string_of_bool value
   | Char _ -> "char"
+  | Float _ -> "float"
   | Constructed _ -> "constructed"
 
 let operand_text (operand : Core_ir.operand) =
@@ -300,6 +301,38 @@ let operations () =
       (operation (Arithmetic Add) (Integer I32) (integer I32 2) (integer I32 3), "2:1 / 3:1 / ADDO s0");
     ]
 
+(* Floats (design 9, "Floating point"): an opcode for each operation
+   and format, [real] in two words; an ordering never negates another,
+   which a NaN operand would make wrong, so [>] and [>=] are [<] and [<=]
+   with the operands exchanged; a constant operand is a scratch of its
+   format's width. *)
+let float_operations () =
+  let a format = var "a" (Float format) and b format = var "b" (Float format) in
+  let at format operation = Core_ir.Operation { operation; at = Float format; left = a format; right = b format } in
+  let rows format suffix words =
+    let row operation opcode = (at format operation, Printf.sprintf "a:%d /  / %s%s b.0" words opcode suffix) in
+    let swapped operation opcode = (at format operation, Printf.sprintf "b:%d /  / %s%s a.0" words opcode suffix) in
+    [
+      row (Arithmetic Add) "FADD";
+      row (Arithmetic Subtract) "FSUB";
+      row (Arithmetic Multiply) "FMUL";
+      row (Arithmetic Float_divide) "FDIV";
+      row (Equality Equal_to) "FEQ";
+      row (Ordering Less_than) "FLT";
+      row (Ordering Less_or_equal) "FLE";
+      swapped (Ordering Greater_than) "FLT";
+      swapped (Ordering Greater_or_equal) "FLE";
+    ]
+  in
+  let half = Core_ir.Constant (Float (Float_pattern.of_bits F64 0x3FE0_0000_0000_0000L)) in
+  check_rows "float operation"
+    (rows F32 "" 1 @ rows F64 "64" 2
+    @ [
+        (operation (Arithmetic Subtract) (Float F64) (a F64) half, "a:2 / float:2 / FSUB64 s0");
+        (operation (Ordering Greater_or_equal) (Float F32) (a F32) (Constant (Float (Float_pattern.of_bits F32 0L))),
+         "float:1 /  / FLE a.0");
+      ])
+
 (* Switches compare by the subject's representation; a datatype with a
    null constructor and one other branches, unless a case reads a boxed
    payload. *)
@@ -354,6 +387,7 @@ let () =
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "constructors" `Quick constructions;
           Alcotest.test_case "operations" `Quick operations;
+          Alcotest.test_case "float operations" `Quick float_operations;
           Alcotest.test_case "switches" `Quick switches;
         ] );
     ]

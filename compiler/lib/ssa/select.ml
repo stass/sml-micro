@@ -27,6 +27,7 @@ let constant_leaf (constant : Core_ir.constant) : Core_type.leaf =
   | Bool _ -> Bool
   | Char _ -> Char
   | Integer { integer; _ } -> Integer integer
+  | Float pattern -> Float (Float_pattern.format pattern)
   | Constructed { constructor; _ } -> Datatype constructor.datatype
 
 let operand_leaf (operand : Core_ir.operand) =
@@ -129,7 +130,7 @@ let second (scratch : scratch) opcode (operand : Core_ir.operand) =
         match Exact.to_small_int value with
         | Some number -> fun _ -> Immediate number
         | None -> Internal_error.unlocated "selection gave an immediate it cannot hold")
-    | Constant (Bool _ | Char _ | Constructed _) | Var _ ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _) | Var _ ->
         Internal_error.unlocated "selection gave an immediate that is no integer constant"
   else Internal_error.unlocated "selection gave an operand to an opcode whose B takes none"
 
@@ -200,10 +201,45 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
       | false, false -> Opcode_ltu
       | false, true -> Opcode_ltu64)
   | Char -> Opcode_ltu
-  | Bool | Datatype _ -> Internal_error.unlocated "selection met an ordering of no integer"
+  | Float _ | Bool | Datatype _ ->
+      Internal_error.unlocated "selection met an ordering of no integer"
+
+(* A float operation (design 9, "Floating point"): each operation in each
+   format is an opcode of its own.  An ordering never negates another,
+   which a NaN operand would make wrong: a greater-than is a less-than and
+   a greater-or-equal a less-or-equal, with the operands exchanged, and
+   an inequality, which only Basis code makes from [==], never reaches
+   selection. *)
+let float_opcode (operation : Infix.operation) (format : Types.float_format) : Isa.opcode =
+  match (operation, format) with
+  | Arithmetic Add, F32 -> Opcode_fadd
+  | Arithmetic Add, F64 -> Opcode_fadd64
+  | Arithmetic Subtract, F32 -> Opcode_fsub
+  | Arithmetic Subtract, F64 -> Opcode_fsub64
+  | Arithmetic Multiply, F32 -> Opcode_fmul
+  | Arithmetic Multiply, F64 -> Opcode_fmul64
+  | Arithmetic Float_divide, F32 -> Opcode_fdiv
+  | Arithmetic Float_divide, F64 -> Opcode_fdiv64
+  | Equality Equal_to, F32 -> Opcode_feq
+  | Equality Equal_to, F64 -> Opcode_feq64
+  | Ordering (Less_than | Greater_than), F32 -> Opcode_flt
+  | Ordering (Less_than | Greater_than), F64 -> Opcode_flt64
+  | Ordering (Less_or_equal | Greater_or_equal), F32 -> Opcode_fle
+  | Ordering (Less_or_equal | Greater_or_equal), F64 -> Opcode_fle64
+  | Arithmetic (Floor_divide | Floor_modulo), _ | Equality Not_equal_to, _ ->
+      Internal_error.unlocated "selection met a float operation design 4 does not define"
+
+let float_operation scratch (operation : Infix.operation) format ~left ~right =
+  let left, right =
+    match operation with
+    | Ordering (Greater_than | Greater_or_equal) -> (right, left)
+    | Ordering (Less_than | Less_or_equal) | Arithmetic _ | Equality _ -> (left, right)
+  in
+  binary scratch (float_opcode operation format) ~left ~right ~after:no_after
 
 let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left ~right =
   match (operation, at) with
+  | _, Float format -> float_operation scratch operation format ~left ~right
   | Arithmetic arithmetic, Integer integer ->
       binary scratch (arithmetic_opcode arithmetic integer) ~left ~right ~after:(fun _ ->
           width_step integer)
@@ -253,7 +289,7 @@ let shift scratch kind integer ~left ~(count : Core_ir.operand) =
     match count with
     | Constant (Integer { value; _ }) -> (
         match Exact.to_small_int value with Some number -> Some (min number width) | None -> Some width)
-    | Constant (Bool _ | Char _ | Constructed _) ->
+    | Constant (Float _ | Bool _ | Char _ | Constructed _) ->
         Internal_error.unlocated "selection met a shift count of no integer"
     | Var _ -> None
   in
@@ -320,7 +356,8 @@ let integer_of (leaf : Core_type.leaf) : Types.integer =
   match leaf with
   | Integer integer -> integer
   | Char -> U8
-  | Bool | Datatype _ -> Internal_error.unlocated "selection met a conversion of no integer"
+  | Float _ | Bool | Datatype _ ->
+      Internal_error.unlocated "selection met a conversion of no integer"
 
 let words_of integer = if wide integer then 2 else 1
 
@@ -422,7 +459,18 @@ let computation layout (computation : Core_ir.computation) =
       Selected (operation scratch infix at ~left ~right)
   | Integer_operation { operation; at; left; right } ->
       Selected (integer_operation scratch operation at ~left ~right)
-  | Convert { from; into; misfit; operand } -> Selected (conversion ~from ~into misfit operand)
+  | Convert { from; into; misfit; operand } -> (
+      match (from, into) with
+      | Float format, Integer integer | Integer integer, Float format
+        when integer = Primitive.bits_type format ->
+          (* [toBits] and [fromBits] keep every word: they compile to
+             nothing (design 9, "Floating point"). *)
+          Selected { parts = [ whole layout operand ]; scratch = []; steps = [] }
+      | Float _, _ | _, Float _ ->
+          Internal_error.unlocated
+            "selection met a float conversion other than toBits and fromBits"
+      | (Integer _ | Bool | Char | Datatype _), (Integer _ | Bool | Char | Datatype _) ->
+          Selected (conversion ~from ~into misfit operand))
   | Construct { constructor; payload } -> construction layout constructor payload
   | Call _ -> By_convention
   | Fault _ | Match _ | Decide _ ->
@@ -432,7 +480,7 @@ let computation layout (computation : Core_ir.computation) =
    reference to an object of the image, which no instruction loads. *)
 let rec constant_not_compiled layout (constant : Core_ir.constant) =
   match constant with
-  | Integer _ | Bool _ | Char _ -> None
+  | Integer _ | Float _ | Bool _ | Char _ -> None
   | Constructed { constructor; payload } -> (
       let within () = List.find_map (constant_not_compiled layout) payload in
       match Layout.representation layout constructor.datatype with
@@ -507,7 +555,8 @@ let switch layout (subject : Core_ir.operand) cases =
       | Integer integer ->
           let equal : Isa.opcode = if wide integer then Opcode_eq64 else Opcode_eq in
           Compare { equal; below = comparison_opcode (Integer integer) }
-      | Char -> unsigned_compare)
+      | Char -> unsigned_compare
+      | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses")
 
 let switch_words switch =
   match switch with

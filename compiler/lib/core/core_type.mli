@@ -1,7 +1,7 @@
 (** Core_type: the types of the core IR (design 8, "Core IR").  A value of
     the IR is a leaf, and its type is a leaf type: tuples, records and
     [unit] are sequences of leaves, never a leaf type, and no type
-    variable is representable.  Function, object and float types join
+    variable is representable.  Function and object types join
     with the features that bring them. *)
 
 (** A datatype instance: one datatype at one sequence of argument leaves,
@@ -31,7 +31,12 @@ val datatype_span : datatype -> Span.t
 (** The instance's name in listings: its source name and its number. *)
 val datatype_text : datatype -> string
 
-type leaf = Integer of Types.integer | Bool | Char | Datatype of datatype
+type leaf =
+  | Integer of Types.integer
+  | Float of Types.float_format  (** [f32] or [real], held as its pattern *)
+  | Bool
+  | Char
+  | Datatype of datatype
 
 val equal : leaf -> leaf -> bool
 

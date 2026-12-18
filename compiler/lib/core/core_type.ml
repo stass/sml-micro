@@ -23,14 +23,20 @@ let datatype_span datatype = datatype.at
 
 let datatype_text datatype = Printf.sprintf "%s.%d" datatype.name datatype.id
 
-type leaf = Integer of Types.integer | Bool | Char | Datatype of datatype
+type leaf =
+  | Integer of Types.integer
+  | Float of Types.float_format
+  | Bool
+  | Char
+  | Datatype of datatype
 
 let equal a b =
   match (a, b) with
   | Integer x, Integer y -> x = y
+  | Float x, Float y -> x = y
   | Bool, Bool | Char, Char -> true
   | Datatype x, Datatype y -> same_datatype x y
-  | (Integer _ | Bool | Char | Datatype _), _ -> false
+  | (Integer _ | Float _ | Bool | Char | Datatype _), _ -> false
 
 let integer_rank : Types.integer -> int = function
   | I8 -> 0
@@ -47,18 +53,23 @@ let integer_rank : Types.integer -> int = function
 let compare a b =
   match (a, b) with
   | Integer x, Integer y -> Int.compare (integer_rank x) (integer_rank y)
-  | Integer _, (Bool | Char | Datatype _) -> -1
-  | Bool, Integer _ -> 1
+  | Integer _, (Float _ | Bool | Char | Datatype _) -> -1
+  | Float _, Integer _ -> 1
+  | Float x, Float y -> Int.compare (Float_pattern.width x) (Float_pattern.width y)
+  | Float _, (Bool | Char | Datatype _) -> -1
+  | Bool, (Integer _ | Float _) -> 1
   | Bool, Bool -> 0
   | Bool, (Char | Datatype _) -> -1
-  | Char, (Integer _ | Bool) -> 1
+  | Char, (Integer _ | Float _ | Bool) -> 1
   | Char, Char -> 0
   | Char, Datatype _ -> -1
-  | Datatype _, (Integer _ | Bool | Char) -> 1
+  | Datatype _, (Integer _ | Float _ | Bool | Char) -> 1
   | Datatype x, Datatype y -> compare_datatype x y
 
 let text = function
   | Integer integer -> Types.integer_name integer
+  | Float F32 -> "f32"
+  | Float F64 -> "real"
   | Bool -> "bool"
   | Char -> "char"
   | Datatype datatype -> datatype_text datatype

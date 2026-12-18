@@ -296,13 +296,16 @@ let rec same_constant (a : Core_ir.constant) (b : Core_ir.constant) =
   | Integer a, Integer b ->
       Core_type.equal (Core_type.Integer a.integer) (Core_type.Integer b.integer)
       && Exact.equal a.value b.value
+  | Float a, Float b ->
+      Float_pattern.format a = Float_pattern.format b
+      && Int64.equal (Float_pattern.bits a) (Float_pattern.bits b)
   | Bool a, Bool b -> Bool.equal a b
   | Char a, Char b -> Source_text.compare_character a b = 0
   | Constructed a, Constructed b ->
       Core_type.same_datatype a.constructor.datatype b.constructor.datatype
       && Int.equal a.constructor.index b.constructor.index
       && List.equal same_constant a.payload b.payload
-  | (Integer _ | Bool _ | Char _ | Constructed _), _ -> false
+  | (Integer _ | Float _ | Bool _ | Char _ | Constructed _), _ -> false
 
 let same_operand (a : Core_ir.operand) (b : Core_ir.operand) =
   match (a, b) with

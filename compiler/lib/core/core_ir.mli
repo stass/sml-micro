@@ -15,7 +15,7 @@
     else may assume them of a program Core_check has not accepted.
 
     This is the IR of first-order code.  Function values with their
-    captures, object types, floats, regions and marks join it with the
+    captures, object types, regions and marks join it with the
     features that bring them.  Match compilation (Match_compile) replaces
     each match by a decision, so a program after it holds none. *)
 
@@ -25,9 +25,11 @@ type constructor = { datatype : Core_type.datatype; index : int }
 
 (** A constant: a scalar, or a constructor applied to constants, one for
     each payload leaf.  An integer's value is exact; Core_check refuses
-    one its type does not hold. *)
+    one its type does not hold.  A float is its bit pattern, a NaN's
+    payload included (design 9, "Floating point"). *)
 type constant =
   | Integer of { integer : Types.integer; value : Exact.t }
+  | Float of Float_pattern.t
   | Bool of bool
   | Char of Source_text.character
   | Constructed of { constructor : constructor; payload : constant list }

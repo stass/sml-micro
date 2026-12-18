@@ -79,11 +79,15 @@ M0 in progress (repo + skeletons). Today:
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
   `differential_runner{,_seeded}` (`runtime/test/differential_runner.c`,
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
-  2000 `Program_gen.program`s (seed 4808, ~25 s): evaluator (`val
-  differential_result = main ()` appended, `~basis:[]`) vs
+  2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
+  + `written_programs` (floats at NaN payloads, zeros, infinities,
+  subnormals; w/ Basis, each <= 12 result words = a call's limit, else
+  refused): evaluator (`val differential_result = main ()` appended,
+  `~basis:[]`; written: `Basis_fixture`) vs
   `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE 0` (main = function 0).
   Words decoded by main's result type via a `Layout` the harness builds
-  from the generator's datatypes (never lowering's constants);
+  from the generator's datatypes (never lowering's constants); floats
+  as bit patterns (`real` low word first), compared bit for bit;
   non-canonical word = failure; resource fault = stopped earlier;
   no-verdict kinds counted, run fails above 10%; QCheck shrinks a
   failure to its smallest program. Seeded runner must say modes

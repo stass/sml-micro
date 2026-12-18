@@ -699,6 +699,37 @@ let bit_patterns () =
   in
   check_function emitted "f" [ "last slot 3"; "SEXT r0,16"; "RET r0,4" ]
 
+(* Floats (design 9, "Floating point"): x in slot 0, y in 1 and 2, z
+   in 3 and 4.  [y >= z] is FLE64 with the operands exchanged, never a
+   negated FLT, which a NaN operand would make true; [toBits] is no
+   instruction but the moves that gather the result; [real]'s constant
+   is loaded as a 64-bit integer, low word 0xABC in r6 and high word
+   0x7FF00000 in r7, its NaN payload kept. *)
+let floats () =
+  let emitted =
+    emitted_exn ~basis:true
+      "fun f (x : f32, y : real, z : real) = \
+       (y >= z, x / x, Real.toBits y, y + Real.fromBits 0wx7FF0000000000ABC)\n\
+       fun main () = let val _ = f (1.0, 2.0, 3.0) in f (4.0, 5.0, 6.0) end\n"
+  in
+  check_function emitted "f"
+    [
+      "last slot 7";
+      "FLE64 r3,r1";
+      "FDIV r0,r0";
+      "MOV r4,r1";
+      "MOV r5,r2";
+      "LI r6,2748";
+      "LI r7,0";
+      "LIH r7,32752";
+      "FADD64 r1,r6";
+      "MOV r6,r1";
+      "MOV r7,r2";
+      "MOV r2,r3";
+      "MOV r3,r0";
+      "RET r2,6";
+    ]
+
 (* A language fault (design 9, "A named language fault").  No source
    program reaches one: only Basis list code applies
    Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
@@ -948,6 +979,7 @@ let () =
             null_constructor_switch;
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "toBits and fromBits" `Quick bit_patterns;
+          Alcotest.test_case "floats" `Quick floats;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;

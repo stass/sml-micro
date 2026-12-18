@@ -53,6 +53,9 @@ let rec constant_text cx (constant : Core_ir.constant) =
   | Integer { integer; value } ->
       Printf.sprintf "%s:%s" (Exact.to_string value)
         (Types.integer_name integer)
+  | Float pattern ->
+      Printf.sprintf "0x%Lx:%s" (Float_pattern.bits pattern)
+        (Core_type.text (Float (Float_pattern.format pattern)))
   | Bool b -> Bool.to_string b
   | Char c -> "#\"" ^ Source_text.escaped_character c ^ "\""
   | Constructed { constructor; payload } ->

@@ -303,3 +303,7 @@ let name = function
 let spelling = function
   | Overloaded overload -> Overload.spelling (source overload)
   | Named named -> "Primitive." ^ name named
+
+let bits_type : Types.float_format -> Types.integer = function
+  | F32 -> U32
+  | F64 -> U64

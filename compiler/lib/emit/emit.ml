@@ -192,6 +192,13 @@ let rec constant_words cx (constant : Core_ir.constant) =
       let high = Int64.to_int (Int64.shift_right_logical bits 32) in
       if Layout.count cx.layout [ Integer integer ] = 2 then [ low; high ]
       else [ low ]
+  | Float pattern ->
+      (* A float is its pattern, loaded as an integer of its width. *)
+      let bits = Float_pattern.bits pattern in
+      let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
+      let high = Int64.to_int (Int64.shift_right_logical bits 32) in
+      if Layout.count cx.layout [ Float (Float_pattern.format pattern) ] = 2 then [ low; high ]
+      else [ low ]
   | Bool value -> [ (if value then 1 else 0) ]
   | Char character -> [ Source_text.ordinal character ]
   | Constructed { constructor; payload } ->
@@ -404,7 +411,7 @@ let known_case cx (switch : switch) =
       match Core_name.var_type var with
       | Datatype datatype when untagged cx datatype ->
           List.nth_opt switch.cases 0
-      | Datatype _ | Integer _ | Bool | Char ->
+      | Datatype _ | Integer _ | Float _ | Bool | Char ->
           Internal_error.at switch.span
             "emission met a known case of a subject of several")
   | Constant (Constructed { constructor = subject; _ }) ->
@@ -415,7 +422,7 @@ let known_case cx (switch : switch) =
               constructor.index = subject.index
           | Value_case _ -> false)
         switch.cases
-  | Constant ((Integer _ | Bool _ | Char _) as subject) ->
+  | Constant ((Integer _ | Float _ | Bool _ | Char _) as subject) ->
       let words = constant_words cx subject in
       List.find_opt
         (fun (case : Ssa_ir.case) ->
@@ -432,7 +439,7 @@ let known_case cx (switch : switch) =
 let nonzero cx (case : Ssa_ir.case) =
   match case with
   | Value_case { value = Bool value; _ } -> value
-  | Value_case { value = Integer _ | Char _ | Constructed _; _ } ->
+  | Value_case { value = Integer _ | Float _ | Char _ | Constructed _; _ } ->
       Internal_error.unlocated "emission met a branch on no bool or reference"
   | Constructor_case { constructor; _ } ->
       not (Select.is_null cx.layout constructor)
@@ -471,7 +478,7 @@ let case_value (case : Ssa_ir.case) =
   | Value_case { value = Char character; _ } ->
       Exact.of_int (Source_text.ordinal character)
   | Constructor_case { constructor; _ } -> Exact.of_int constructor.index
-  | Value_case { value = Bool _ | Constructed _; _ } ->
+  | Value_case { value = Float _ | Bool _ | Constructed _; _ } ->
       Internal_error.unlocated
         "emission met a comparison of an unordered case"
 
