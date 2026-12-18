@@ -209,7 +209,7 @@ Precise facts that several parties must agree on live in specifications, never h
 | The restart allowance from which H follows | `spec/lifecycle` (planned) |
 | The engine's transition system, its properties and exported traces | Scheduler model and pair module, `spec/tla` |
 | A queue's three words, their orders and arithmetic, and quiet | Ring model, `spec/tla` (planned) |
-| The record kinds of the replay trace and their byte layouts, which the writer, the reader, the independent decoder and the evaluator share | `spec/trace` (planned); section 17 states what each record holds |
+| The record kinds of the replay trace and their byte layouts, the reader's refusals and their order, which the writer, the reader, the independent decoder and the evaluator share | `spec/trace`; section 17 states what each record holds |
 
 ## Failure handling
 
