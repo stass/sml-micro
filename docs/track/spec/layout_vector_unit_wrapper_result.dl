@@ -1,0 +1,12 @@
+item(id: :layout_vector_unit_wrapper_result, title: "spec/layout has no vector for a unit result whose error is one reference", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design sections 7 and 13: the closing instruction of a writer's scope seals exactly on a zero
+    disposition, which rests on Ok () being the word 0 in every representation of (unit, 'e)
+    result. spec/layout's rules already give it; the case result_unit_send_error covers the flat
+    result only. Add vectors at the spec alignment of the G9 revision: (unit, w) result with w a
+    single-constructor wrapper of a four-slot datatype, expected nullable with Ok as null; the
+    same with a u32 vector error; and a four-slot error, expected boxed with Ok as null. Broken
+    variant: a rule that gives Ok a nonzero word in any of them.
+    """).
+}

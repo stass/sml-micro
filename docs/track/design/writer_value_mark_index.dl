@@ -1,0 +1,10 @@
+item(id: :writer_value_mark_index, title: "A writer value could be its scope's mark index instead of an opening number", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    The simplicity review of G9 (records:reviews/2026-12-18-opus-g9-simplicity.md@d154ff0, C4):
+    resolution per process already keeps other processes out, and an image can forge any opening
+    number of its own process, so the number could give way to the mark index: one slot, no
+    count, no exhaustion fault.
+    """).
+  closed(as: :dropped, note: "The opening number is kept (design section 6, G4): with a mark index alone, a writer value kept past its scope would reach a later writer at the same mark and send its bytes to another block, where the number makes it fault with Bounds, in a hand-built image as after a locality-checker bug. Section 7 (Whose writer) states that the number is no authority between the open scopes of one process.").
+}

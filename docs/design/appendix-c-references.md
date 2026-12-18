@@ -58,6 +58,7 @@ Carried over from draft 0.1 and not re-checked for this revision. Verify a link 
 - **B2** · [Erlang efficiency guide · Constructing and matching binaries](https://www.erlang.org/doc/system/binaryhandling.html). Sub-binary retention and match contexts motivate scalar cursors and unique writers.
 - **B3** · [Gustafsson and Sagonas · Native code compilation of Erlang's bit syntax](https://erlang.org/workshop/2002/Gustafsson.pdf). Normalized matching operations.
 - **B4** · [LoCalMem · Type-Directed Adaptive Serialization, ICFP 2026](https://icfp26.sigplan.org/details/icfp-2026-icfp-papers/16/LoCalMem-Type-Directed-Adaptive-Serialization-for-Location-and-Content-Addressable-). A direction for typed message formats.
+- **B5** · [Elixir · Pattern matching, the pin operator](https://hexdocs.pm/elixir/pattern-matching.html#the-pin-operator). `^name` tests against a value already bound, where Erlang reads the bound variable itself as the test [B1]; the pin of section 7.
 - **S1** · [Dybvig and Hieb · Engines from Continuations, 1988](https://legacy.cs.indiana.edu/~dyb/pubs/engines.pdf). Limited-time computation with resumable state.
 - **S2** · [Chez Scheme User's Guide · Engines, section 6.4](https://cisco.github.io/ChezScheme/csug9.4/csug9_4.pdf). Completion, expiry and residual fuel as interface precedents.
 - **S3** · [Erlang · Native implemented functions](https://www.erlang.org/doc/apps/erts/erl_nif.html). Scheduler cooperation by native code.

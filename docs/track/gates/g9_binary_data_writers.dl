@@ -44,5 +44,37 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     records:reviews/2026-12-16-gpt-6.3-astra-consult-writer-error.md@4a4b2b4. Section 7 states
     them. Negative tests owed: byte_string_literal_term_rejected and bytes_field_over_bits_rejected
     (M7.1), writer_callback_error_width_tests (M7.5). The external review findings stay open.
+    Revision after the two simplicity reviews and the two cross-consultations of 18 December 2026
+    (records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940,
+    records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c), in sections 4, 7, 8, 9, 13, 19
+    and 20. Settled by consultation or mainstream precedent: the closing instruction seals exactly
+    on a zero disposition and has no fault of its own; the match check reads a check that is not
+    static as able to pass and to fail; the prefix cost row counts the presence comparisons of
+    short input; section 9 no longer says the first compiler lowers bit patterns to byte
+    operations (integer_field_load_cost_contract); the compiler warns of nothing; an unsized
+    bytes or bits operand stands in any builder segment; the opening number is stated as no
+    authority within a process (writer_value_mark_index dropped); the writer mechanism lives in
+    sections 6 and 13 and section 7 keeps the contracts; a pattern size naming an enclosing
+    variable has its diagnostic and user impact; the spellings u16le and bytes(n max 512) are
+    pinned and the walkthrough uses the reference layout; Buffer.truncate lowers the count and
+    never raises it; no byte beyond a block's count leaves the process (the driver's part:
+    block_tail_never_transmitted); a builder size name that does not fit int raises Overflow; a
+    stream adapter's drop is a loss under section 7's rules (stream_adapter_loss_ends_run).
+    The owner answered on 18 December 2026 (design section 20, Decisions recorded): pad skips its
+    bits in a pattern and a builder writes zeros (Q1, A); the bits type stays in 0.1 (Q2, B);
+    parse e with <<layout>> of Done used => ... | Need k => ... | Bad (reason, offset) => ...
+    with every binder named (Q4, A); no width limit on a writer callback's error, replacing
+    answer 4 of 16 December (Q5, A); a pin ^name tests an integer field, a plain name binds, and
+    an integer binder that reuses an integer variable's name is refused (Q3).
+    Negative tests owed at M7.1: pattern_size_enclosing_variable_rejected,
+    bit_pattern_binder_reuses_integer_name_rejected, pin_unbound_name_rejected,
+    pin_type_mismatch_rejected, pin_on_binary_field_rejected, pin_in_builder_rejected.
+    Not closed: the review of this revision is pending. It should confirm four edges of the pin
+    that the answer left to the design: a pin is the term of an integer field only; it names a
+    variable in scope around the pattern, never a binder of the same pattern; it is refused in a
+    builder, where the plain name is the value; a failed pin is reported as Bad (Literal, o).
+    Spec alignment: layout_vector_unit_wrapper_result, bit_syntax_spec, padding_work_cost_rows.
+    Appendix C's entry B5 (Elixir's pin) gives its address from memory; it is to be fetched and
+    checked with the review of this revision.
     """).
 }

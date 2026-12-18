@@ -1,9 +1,17 @@
-item(id: :writer_callback_error_width_tests, title: "A writer callback's error width needs its diagnostic and three tests", severity: :low) {
+item(id: :writer_callback_error_width_tests, title: "A writer callback's error of each representation needs its closing tests", severity: :low) {
   body(text: """
     Design section 7 (Writers): a writer callback's error takes at most three slots, decided per
     monomorphic instance. M7.5 lands the compile error with the diagnostic section 7 quotes and
     three tests: an error of three slots accepted, datatype error = Invalid of bytes | Full (four
     slots) refused with the diagnostic counting the tag, and the same error wrapped in a
     single-constructor datatype accepted. The plan does not name the tests.
+    G9 revision of 18 December 2026: the limit is dropped (owner, design section 20) and the
+    closing instruction seals exactly on a zero disposition, so no diagnostic is owed and the
+    refusal test goes. M7.5 lands instead, each sealing on Ok () and discarding on Err: an error
+    that is a scalar, one of three slots, one of four slots (the result boxed, its Err one heap
+    object that @noheap reports), the wrapper datatype writerError = WriterError of diagnostic
+    (the result one nullable reference), a u32 vector error, and a hand-assembled result whose
+    first word is neither 0 nor 1, which must discard. Seeded fault: a closing instruction that
+    discards only on the word 1 seals the wrapped error's Err.
     """).
 }

@@ -1,4 +1,4 @@
-item(id: :padding_work_cost_rows, title: "The cost profile has no rows for padding scans and zero fills", severity: :low) {
+item(id: :padding_work_cost_rows, title: "The cost profile has no rows for the zero fill of a pad field", severity: :low) {
   needs(on: :g2_engine_ports_scheduling).
   tag(name: :design).
   body(text: """
@@ -11,5 +11,9 @@ item(id: :padding_work_cost_rows, title: "The cost profile has no rows for paddi
     at the worst alignment.
     Section 11 wording is done; what remains is the spec/isa rows (a scan ends at its first failing
     chunk) and the cost floor per charge class.
+    G9 revision of 18 December 2026: a pattern skips a pad field unread (owner, design section
+    20), so no padding scan exists and no scan row is owed. What remains is the spec/isa row for
+    zeroing a pad field in a builder and the cost floor per charge class; any scan row or scan
+    wording in spec/isa and section 11 goes at the spec alignment.
     """).
 }

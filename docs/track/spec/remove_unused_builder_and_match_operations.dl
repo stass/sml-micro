@@ -1,0 +1,17 @@
+item(id: :remove_unused_builder_and_match_operations, title: "The builder's discard, the match's commit and restore, and a separate literal test may have no consumer", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :m7_families_without_them, claim: "The M7 matching and builder families land without a builder discard, a match commit, a match restore and a separate literal test, and the named M7 corpus compiles and passes; any consumer that turns up names the state it needs",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6 (A build) and section 9 (rows 40 to 5F) name four operations that no source
+    construct seems to need. A refused writer reserve continues at the end of its run and a fault
+    ends the process, so nothing discards after a successful reserve. A match's cursor is an
+    ordinary scalar slot over an immutable subject, and since a pattern skips pad unread a match
+    keeps no other state, so a failed clause has nothing to restore. A literal test is an
+    extraction and an ordinary comparison; fusing them is a measured choice. Settle with the M7
+    instruction families, before their verifier rules exist; removing the discard changes
+    section 6's admission rule for a run, which is G4's text.
+    Sources: records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c (the three additional
+    cuts) and records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940.
+    """).
+}

@@ -41,5 +41,10 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     opens or closes a scope and expiry ends the process. A writer's reserve names its run's end as
     an edge, so a refusal is one step. M7.5 tests: an append of several chunks searches the marks
     once; a stale value after a later scope took the same mark offset still faults with Bounds.
+    G9 revision of 18 December 2026: Buffer.truncate (w, k) lowers the count to k and faults with
+    Bounds for a k that is negative or above the count (design section 7). M7.5 names its
+    operation in section 9 and spec/isa: it resolves the writer value in its own step, as every
+    operation naming one does, and can only lower the count. Forbidden samples: a k above the
+    count, a negative k, a stale writer value.
     """).
 }

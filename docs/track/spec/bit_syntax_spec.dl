@@ -8,5 +8,20 @@ item(id: :bit_syntax_spec, title: "Bit syntax has no spec for segment pairs, sta
     main telemetry vectors only. Write them as Strata facts and cases (spec/bytes, or a spec of
     their own) before M7 builds parsers and builders, so the compiler's checks and M7's tests
     derive from one source.
+    Cases the G9 revision of 18 December 2026 adds (design section 7): the match check on bit
+    patterns (a clause whose dynamic checks can never pass compiles; a repeated dynamic clause is
+    redundant; coverage that only arithmetic shows needs a last clause; which segments of two
+    clauses count as the same test); pad skipped unread in a pattern and written as zeros in a
+    builder, with 0:uN as the zero check and the reasons of Bad being Literal, Length and
+    Alignment; an unsized bytes or bits operand in the middle of a builder; a pattern size naming
+    an enclosing variable (refused); a builder size name that does not fit int (Overflow in the
+    first phase, before a later operand's effect); an end beyond int, and a length that fits int
+    whose bit count does not; competing errors; the form of parse with its named binders, the
+    layout's binders out of scope in the Need and Bad arms; the spellings u16le and
+    bytes(n max 512). The pin: match, mismatch (Bad (Literal, o) in parse), a name not in scope,
+    a type that differs from the field's, a pin inside a layout whose sizes are not static, a pin
+    on a bytes field and a pin in a builder (both refused). The binder refusal: an integer binder
+    reusing an integer variable's name (refused), the same field pinned (accepted), the binder
+    renamed (accepted), a remainder binder that shadows (accepted).
     """).
 }

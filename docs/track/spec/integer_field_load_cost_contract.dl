@@ -1,0 +1,14 @@
+item(id: :integer_field_load_cost_contract, title: "The instruction that reads an integer field in one step with one owner resolution is not specified", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design section 7 (Work per step, Costs) promises that an integer field is read in one step
+    with one resolution of the subject's owner. GET8 cannot serve: it needs a byte-aligned offset
+    and a whole byte, and a 64-bit field that starts at bit 1 spans nine bytes. Section 9's row
+    for the matching family names the read of an integer and no more. M7 settles the form of the bounded
+    integer-extraction instruction in section 9 and spec/isa: it resolves the owner once, tests
+    the range of bits it reads under section 7's two bounds, and returns the field with its
+    width, signedness and byte order. Counting test: a u64 field at bit 1 costs one step and one
+    resolution. Seeded fault: a lowering to nine byte loads fails the count.
+    Source: records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c (A4).
+    """).
+}

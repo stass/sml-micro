@@ -10,5 +10,7 @@ item(id: :transport_view_lifetime_across_commit, title: "Views of a transport's 
     charge.
     Fourth G9 revision: one run per input; a loss ends it and the program is told; the transport
     learns of a loss from a value a decision may read (no decision reads the ring's loss count).
+    G9 revision of 18 December 2026: the stream adapter's drop of held bytes is a loss under these
+    rules; its mechanism and test are stream_adapter_loss_ends_run.
     """).
 }

@@ -1,0 +1,22 @@
+item(id: :stream_adapter_loss_ends_run, title: "A stream adapter that drops held bytes must end the run and tell the program first", severity: :high) {
+  needs(on: :g7b_asynchronous_ownership).
+  tag(name: :security).
+  tag(name: :design).
+  body(text: """
+    Design section 13 (Buffers and loans) states the contract: bytes a stream adapter cannot keep
+    are a loss under section 7's rules (Fragmented input), so the loss ends the run, held bytes
+    never continue past it, and the program is told no later than it is offered the bytes that
+    follow. G7b owes the mechanism: how the program is told when notifications coalesce, what
+    becomes of the bytes held from the ended run, on the adapter's side and on the program's, and
+    that the adapter's storage and the reassembly bound B are one bound. Without it an offer can
+    start inside a frame, and a payload an attacker controls that begins with the magic byte
+    parses as a genuine frame.
+    Decisive test: keep a partial frame, queue more data from before the loss, force a loss, then
+    supply a suffix that would complete a valid frame across the gap. No frame may result, with
+    the partial frame held by the adapter and with it held by the program, and with a second loss
+    before the notification. Seeded fault: an adapter that drops its oldest bytes and only counts
+    them yields the frame.
+    Sources: records:reviews/2026-12-18-opus-g9-simplicity.md@d154ff0 (H1) and
+    records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940.
+    """).
+}

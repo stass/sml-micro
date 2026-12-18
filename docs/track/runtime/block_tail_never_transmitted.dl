@@ -1,0 +1,14 @@
+item(id: :block_tail_never_transmitted, title: "A driver must send nothing beyond a block's sealed count", severity: :medium) {
+  needs(on: :g7b_asynchronous_ownership).
+  tag(name: :security).
+  body(text: """
+    Design section 7 (Atomic visibility, Security): no byte beyond a block's count leaves the
+    process. No program can read stale bytes of a block, so what remains is a driver that sends
+    more than the sealed count: the padding of a frame of least length (the Etherleak class) or a
+    transfer of fixed length on SPI or USB. G7b states the driver's obligation in section 13: it
+    sends only up to the sealed count and pads from its own zeroed storage; the alternative is to
+    clear every block returned unsent, whose work must then be bounded and charged. Test: a block
+    that an earlier holder filled with ones, sealed short of a fixed transfer length, sends zeros
+    beyond its count.
+    """).
+}

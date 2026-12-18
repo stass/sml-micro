@@ -14,9 +14,8 @@ datatype status = Accepted | Dropped | Invalid
 fun consume (frame, out) =
   case frame of
     <<0xA7:u8, 1:u3, flags:u5, n:u16be, t:i16le,
-      data:bytes(n)>> =>
-      if n > 512 then Invalid
-      else region r limit 128 in
+      data:bytes(n max 512)>> =>
+      region r limit 128 in
         let
           val bins = Array.newIn (r, 16, 0w0 : u32)
           val _ = Histogram.fill (bins, data)
