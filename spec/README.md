@@ -32,6 +32,6 @@ Run it from the repository root. The tree carries Strata at `tools/strata/`, at 
 ## Rules for a specification
 
 - Source files are ASCII.
-- A relation or rule that states a design rule carries a comment naming the design section it comes from.
+- A relation or rule that states a design rule says what the rule is; the spec's README maps each rule to the design section it comes from. Comments in `.dl` files name no design section, document or file.
 - A specification states the rule; it does not restate the implementation. Where the design leaves a choice open, the specification makes the choice explicit and its README says so.
 - Explorations use small bounds and say what the bounds are. Every bound is a named fact, not a number buried in a rule.

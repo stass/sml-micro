@@ -424,8 +424,8 @@ args or short pipeline. Loops, `case`, nested substitution -> script file
   symbol column a closed set; each invariant = engine-checked declaration
   or constraint w/ a sample breaking only it (state-machine spec: >= 1
   broken variant per invariant; never-fired constraint proves nothing);
-  every case asserts complete findings list; rule states design rule +
-  names its design section; bounds = named facts; strict (warning fails);
+  every case asserts complete findings list; rule states design rule;
+  spec README rule table names its design section; bounds = named facts; strict (warning fails);
   sorted, deterministic. Spec-dependent test data generated;
   spec-independent data, byte fixtures, fuzz findings, goldens committed.
 * **Spec findings:** each spec README lists where design was ambiguous/

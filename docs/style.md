@@ -136,12 +136,10 @@ All languages.
 * Comment asking code to stay in step w/ other code = single-source
   violation: generate/derive second copy.
 * Self-contained: state invariant/contract; no pointers to design doc,
-  section number, link. Two exceptions:
-  * function implementing a named rule/algorithm names it (rule of the
-    Definition of Standard ML, or design's name for it); that rule = its
-    contract;
-  * specs: [spec/README.md](../spec/README.md) requires each rule to name
-    the design section it states.
+  section number, link (specs included: a spec's README maps its rules to
+  design sections). One exception: function implementing a named
+  rule/algorithm names it (rule of the Definition of Standard ML, or
+  design's name for it); that rule = its contract.
 * One sentence per contract; module header or algorithm model as long as
   needed.
 * Temporal marks: CLAUDE.md. Keep required copyright + license notices.
