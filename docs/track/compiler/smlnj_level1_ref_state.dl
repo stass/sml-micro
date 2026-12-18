@@ -1,0 +1,17 @@
+item(id: :smlnj_level1_ref_state, title: "SML/NJ level 1 does not observe a ref's state after a call", severity: :medium) {
+  body(text: """
+    Design 18 ("What a comparison observes") makes the state of every ref and array reachable
+    from a call's arguments part of the observation, sharing included. Level 1 generates ref
+    inputs (Smlnj_inputs.samples, `ref (v)`) but compares only the outcome and the callbacks,
+    so `General.assign` compares `()` with `()`. Level 1 runs the Basis inside SML/NJ, where
+    `deref` and `assign` are SML/NJ's own `!` and `:=` (Smlnj_oracle.primitive_value), so for
+    these two bindings it compares SML/NJ with itself and cannot see the evaluator: the
+    evaluator's `!` and `:=` are checked by test_eval "refs at run time", and against SML/NJ
+    only by level 2 once its generator writes refs. Level 1's state observation matters for
+    Basis code that stores (`Array.update` and the rest). Needed: each
+    side prints the contents of the ref arguments after the call, and the state of an array,
+    which design 18's planted `Array.update` fault tests (with `Array`, plan M5.2b and the
+    Basis of M5.9); sharing between two ref arguments needs inputs that alias, which the
+    generator does not build.
+    """).
+}

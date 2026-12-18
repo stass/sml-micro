@@ -49,8 +49,16 @@ type outcome = Eval_types.outcome
     the first stop.  The Basis is code of the program like any other: its
     declarations come first, and the bindings answered include its.  The
     steps of all declarations together may not exceed [step_bound]; a
-    test gives a smaller bound to reach it in few steps. *)
-val program : ?step_bound:int -> Typed_tree.program -> outcome
+    test gives a smaller bound to reach it in few steps.
+
+    With [entry], when no declaration stops, it then applies the last
+    top-level binder of that name to [()] as the program does when it
+    runs, on a budget of its own of [step_bound] steps: what only
+    build-time evaluation refuses runs there, refs included (design 8,
+    "Reference evaluator").  [Invalid_argument] when no top-level binder
+    has that name. *)
+val program :
+  ?step_bound:int -> ?entry:string -> Typed_tree.program -> outcome
 
 (** [describe_stop stopped] is one line that says why and where evaluation
     stopped: printable ASCII, without a newline. *)

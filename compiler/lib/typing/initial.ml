@@ -21,6 +21,8 @@ let result ok err = Types.constructed (Builtin Result) [ ok; err ]
 
 let pair first second = Types.tuple [ first; second ]
 
+let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
+
 let arrow domain range = Types.arrow ~domain ~range
 
 let one_variable build = function
@@ -55,7 +57,10 @@ let constructor_scheme (con : Constructor.t) =
       in
       scheme ~arity:2 ~argument:(two_variables carried)
         ~result:(two_variables result)
-  | Builtin (Integer _ | Float _ | Char | String | Ref) | Datatype _ ->
+  | Builtin Ref ->
+      scheme ~arity:1 ~argument:(one_variable Fun.id)
+        ~result:(one_variable ref_type)
+  | Builtin (Integer _ | Float _ | Char | String) | Datatype _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
 (* A type name of the initial environment: its type constructor applied
@@ -87,7 +92,11 @@ let float_names : (string * Types.float_format) list =
 
 (* The datatypes the compiler declares, by name. *)
 let datatype_names : (string * Types.builtin) list =
-  [ ("bool", Bool); ("list", List); ("option", Option); ("result", Result) ]
+  [ ("bool", Bool);
+    ("list", List);
+    ("option", Option);
+    ("result", Result);
+    ("ref", Ref) ]
 
 let integer integer = Types.constructed (Builtin (Integer integer)) []
 
@@ -95,7 +104,8 @@ let float format = Types.constructed (Builtin (Float format)) []
 
 (* A named primitive's type (design 8, "Primitives").  Every one is
    monomorphic but [boundsFault] and [unreachableFault], whose result is
-   any type, as SML's [raise] is. *)
+   any type, as SML's [raise] is, and [deref] and [assign], at any
+   contents type, as SML's [!] and [:=] are. *)
 let primitive_scheme : Primitive.named -> Types.scheme = function
   | Quotient at | Remainder at | Bitwise { at; _ } ->
       Types.monomorphic (arrow (pair (integer at) (integer at)) (integer at))
@@ -110,6 +120,11 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | U8_to_char -> Types.monomorphic (arrow (integer U8) char)
   | Bounds_fault | Unreachable_fault ->
       Types.generic_scheme ~arity:1 (one_variable (arrow unit))
+  | Deref ->
+      Types.generic_scheme ~arity:1 (one_variable (fun a -> arrow (ref_type a) a))
+  | Assign ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair (ref_type a) a) unit))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -155,7 +170,6 @@ let environment =
         float_names
     @ [ builtin_type "char" Char;
         builtin_type "string" String;
-        builtin_type "ref" Ref;
         Env.Type_name
           { name = "unit"; definition = Types.monomorphic unit } ]
     @ List.map

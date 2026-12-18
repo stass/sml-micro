@@ -240,6 +240,58 @@ let functions_in_data =
     ( "val l = [fn x => x + 1, fn x => x * 2] val v = map (fn f => f 5) l",
       [ "l = [fn, fn]"; "v = [6, 10]" ] ) ]
 
+(* What [main ()] gives when the program runs, after its top-level
+   values (Eval.program's entry): its value, or why it stopped. *)
+let run_main text =
+  match (Eval.program ~entry:"main" (checked_exn text)).entry with
+  | Some (Ok value) -> Value_text.describe value
+  | Some (Error stopped) -> Eval.describe_stop stopped
+  | None -> Alcotest.fail "the top-level declarations stopped"
+
+let main_case (text, expected) =
+  Alcotest.test_case text `Quick (fun () ->
+      Alcotest.(check string) text expected (run_main text))
+
+(* A top-level value may not create, read or update a ref (design 4,
+   "What a top-level value may not do"); a function that would is a
+   value, and a branch not taken refuses nothing. *)
+let state_replacement =
+  " (create the state in the process that uses it; for a table, a vector \
+   built by Vector.tabulate or Vector.fromList)"
+
+let refs_at_build_time =
+  [ ( "val c = ref 0",
+      [ at ~line:1 ~column:9 ~declaration:1
+          ("unsupported: creating a ref, which build-time evaluation may not \
+            run" ^ state_replacement) ] );
+    ( "fun incr r = r := !r + 1 val v = if true then 1 else !(ref 2)",
+      [ "incr = fn"; "v = 1" ] ) ]
+
+(* Refs as the program runs them: one cell per [ref], shared by every
+   value that names it, [:=] after both operands, a closure that keeps
+   its cell, and a cycle through a ref. *)
+let refs_at_run_time =
+  [ ( "fun counter () = let val c = ref 0 in fn () => (c := !c + 1; !c) end \
+       fun main () = let val a = counter () val b = counter () in (a (), a \
+       (), b ()) end",
+      "(1, 2, 1)" );
+    ("fun main () = let val r = ref 1 val s = r in s := 5; !r end", "5");
+    ( "fun main () = let val r = ref 1 val s = ref 1 in s := 5; (!r, !s) end",
+      "(1, 5)" );
+    ("fun main () = let val r = ref 0 in r := (r := 1; 2); !r end", "2");
+    ( "fun main () = let val r = ref (SOME 3) in case r of ref NONE => 0 | \
+       ref (SOME x) => x end",
+      "3" );
+    ( "fun main () = let val r = ref [1] in General.assign (r, 2 :: !r); r \
+       end",
+      "ref [2, 1]" );
+    ( "datatype node = Node of int * node option ref fun main () = let val r \
+       = ref NONE val n = Node (1, r) in r := SOME n; n end",
+      "Node (1, ref (SOME (Node (1, ref ...))))" );
+    ( "fun main () = let val r = ref 1 in !r div 0 end",
+      "fault DivideByZero at test.sml:1:36, in the declaration at \
+       test.sml:1:5" ) ]
+
 let unsupported =
   [ (* The operands are evaluated before the Basis function is reached. *)
     ( "val l = [1 div 0] @ [2]",
@@ -470,6 +522,8 @@ let () =
       ("division", List.map case division);
       ("order", List.map case order);
       ("unsupported", List.map case unsupported);
+      ("refs at build time", List.map case refs_at_build_time);
+      ("refs at run time", List.map main_case refs_at_run_time);
       ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);
       ( "val*",

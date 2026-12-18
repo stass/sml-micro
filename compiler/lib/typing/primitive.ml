@@ -19,6 +19,8 @@ type named =
   | U8_to_char
   | Bounds_fault
   | Unreachable_fault
+  | Deref
+  | Assign
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -233,7 +235,7 @@ let all =
         Shift { shift = Right_arithmetic; at } ])
     integers
   @ conversions
-  @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault ]
+  @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -283,6 +285,8 @@ let name = function
   | U8_to_char -> "u8ToChar"
   | Bounds_fault -> "boundsFault"
   | Unreachable_fault -> "unreachableFault"
+  | Deref -> "deref"
+  | Assign -> "assign"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

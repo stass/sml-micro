@@ -1,0 +1,10 @@
+item(id: :value_text_ref_sharing, title: "Value_text writes a repeated ref as `ref ...` without naming the cell, in quadratic time", severity: :low) {
+  body(text: """
+    Value_text.describe writes a ref's contents the first time its cell is reached and
+    `ref ...` after that, so `(a, b, a)` and `(a, b, b)` both show as `(ref 1, ref 2, ref ...)`,
+    and it finds repeated cells with `List.memq`, quadratic in the number of cells. Enough for
+    test text; not for design 18's observation, where which location is which is compared
+    (label each cell at its first occurrence and name the label at each repeat), nor for a
+    large value. Found by the code review of the evaluator's refs.
+    """).
+}

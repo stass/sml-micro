@@ -55,5 +55,8 @@ type form =
           [andb]) with [mask] at the unsigned integer of [format]'s width,
           then [fromBits], so every other bit of the pattern, a NaN's
           payload included, is kept *)
+  | Ref_operation
+      (** [!] or [:=], which never reach Lower: Mono refuses every [ref]
+          type as an object type not compiled yet (plan M5.3) *)
 
 val form : Primitive.t -> form

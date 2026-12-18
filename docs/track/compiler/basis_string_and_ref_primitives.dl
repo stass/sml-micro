@@ -1,11 +1,10 @@
-item(id: :basis_string_and_ref_primitives, title: "`String.append` (`^`) and `General.assign` (`:=`) wait for strings and refs", severity: :low) {
+item(id: :basis_string_and_ref_primitives, title: "`String.append` (`^`) waits for strings", severity: :low) {
   body(text: """
-    Typing knows `string` and `ref`, but the evaluator has no ref value and no operation on
-    strings, and lowering neither, so the Basis declares no `String` structure and no
-    `General.assign`: `^` and `:=` stay refused with a diagnostic naming their Basis
-    function. Each becomes a named primitive (Primitive.t) when its values exist (refs at
-    M5.2); `assign` is the first primitive build-time evaluation may not run (design 8,
-    "What may run"), so Eval.at_build_time gets its first false arm then. `Char.contains`
-    and `notContains` wait for `String`.
+    Typing knows `string`, but the evaluator has no operation on strings, and lowering
+    neither, so the Basis declares no `String` structure: `^` stays refused with a
+    diagnostic naming its Basis function. It becomes a named primitive (Primitive.t) when
+    its values exist. `Char.contains` and `notContains` wait for `String`.
+    `!` and `General.assign` (`:=`) are the primitives `deref` and `assign`, the first two
+    build-time evaluation may not run (Eval.at_build_time).
     """).
 }

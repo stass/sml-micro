@@ -30,6 +30,9 @@ val ok : t
 
 val err : t
 
+(** [ref], which creates a ref cell holding its argument *)
+val ref_cell : t
+
 (** [of_builtin builtin] is every constructor of a datatype the compiler
     declares (Initial), in declaration order; none for another built-in
     type. *)

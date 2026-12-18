@@ -49,6 +49,10 @@ type named =
       (** [unit -> 'a]: stops the process with the [Unreachable] fault;
           [General.unreachable] names it, for a branch the program's
           logic excludes (design 4, "The deliberate fault") *)
+  | Deref  (** ['a ref -> 'a]: [!], what the ref holds *)
+  | Assign
+      (** ['a ref * 'a -> unit]: [:=], [General.assign], which stores the
+          value into the ref *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)

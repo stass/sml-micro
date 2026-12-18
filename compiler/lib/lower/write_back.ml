@@ -38,7 +38,8 @@ let uses_of typed (bindings : Eval.binding list) =
         when Binder_map.mem name functions ->
           Binder_map.add binding.var (Typed_tree.Var name) found
       | Function (Closure _ | Recursive _ | Constructor_function _)
-      | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->
+      | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+      | Ref _ ->
           found)
     Binder_map.empty bindings
 
@@ -138,8 +139,9 @@ let program checked =
     Match_check.closed_program checked
   in
   match Eval.program typed with
-  | { stopped = Some stopped; bindings = _; steps = _ } -> Error stopped
-  | { stopped = None; bindings; steps = _ } ->
+  | { stopped = Some stopped; bindings = _; steps = _; entry = _ } ->
+      Error stopped
+  | { stopped = None; bindings; steps = _; entry = _ } ->
       Ok
         {
           typed = List.map (dec (uses_of typed bindings)) typed;

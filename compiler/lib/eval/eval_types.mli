@@ -5,6 +5,7 @@ type unsupported =
   | Primitive_at_build_time of Primitive.t
       (** a primitive build-time evaluation may not run (design 8, "What
           may run") *)
+  | Ref_at_build_time  (** [ref v], which creates a cell *)
 
 (** A language fault of design 4: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a
@@ -24,7 +25,9 @@ type stop =
 type stopped = {
   stop : stop;
   at : Span.t;  (** the expression that stopped *)
-  declaration : Span.t;  (** the top-level declaration being evaluated *)
+  declaration : Span.t;
+      (** the top-level declaration being evaluated; for a stop in the
+          entry (Eval.program), the entry binder's position *)
 }
 
 (** A binder of the program's top level and its value. *)
@@ -36,5 +39,10 @@ type outcome = {
           the stop make visible; the hidden part of a [local] is evaluated
           and not listed *)
   stopped : stopped option;  (** the first stop, if any *)
-  steps : int;  (** the steps the evaluation took, up to the stop *)
+  steps : int;
+      (** the steps the evaluation of the top-level declarations took, up
+          to the stop *)
+  entry : (Value.t, stopped) result option;
+      (** what the entry function applied to [()] at run time gave, when
+          one was named and the declarations did not stop *)
 }

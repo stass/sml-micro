@@ -22,7 +22,15 @@ type t =
       (** the fields in Types' label order, each at its position
           (Typed_tree.position) *)
   | Constructed of { con : Constructor.t; arg : t option }
+      (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
+  | Ref of cell
   | Function of func
+
+(** A ref cell (design 4): a location whose contents [:=] replaces.  A
+    location is its record: two refs are the same location exactly when
+    they hold the same record, so sharing in a value is the sharing of
+    its cells. *)
+and cell = { mutable contents : t }
 
 and func =
   | Closure of { rules : Typed_tree.rule list; env : env }

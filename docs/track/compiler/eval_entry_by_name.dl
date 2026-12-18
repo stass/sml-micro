@@ -1,0 +1,13 @@
+item(id: :eval_entry_by_name, title: "The evaluator finds its entry by bare name, not as Mono resolves the program's entry", severity: :medium) {
+  body(text: """
+    Eval.program ?entry picks the last top-level binding whose bare name is the one given
+    (eval.ml `last_named`). A structure leaves no node in the typed tree, so its members are
+    top-level binders too: in `fun main () = 2 structure S = struct fun main () = 1 end` the
+    evaluator applies `S.main` while Mono (`Mono.entry`, through the environment) compiles the
+    top-level `main`, a false disagreement in the differential suite. An entry that is not a
+    function, or whose argument is not `unit`, reaches an internal error in the evaluator where
+    Mono refuses with `Entry_not_unit_argument`. Fix: resolve the entry once, by Mono's lookup,
+    and pass its `Value_var.t` to Eval.program; refuse the same entries Mono refuses. Found by
+    the code review of the evaluator's refs.
+    """).
+}

@@ -123,14 +123,14 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
   let constructed (value : Value.t) =
     match value with
     | Constructed { con; arg } -> (con, arg)
-    | Integer _ | Float _ | Char _ | String _ | Record _ | Function _ ->
+    | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Function _ ->
         mismatch ()
   in
   match ty with
   | Integer _ -> (
       match value with
       | Integer n -> Int n
-      | Float _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+      | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
           mismatch ())
   | Bool -> Con ((fst (constructed value)).index, None)
   | Tuple tys -> (
@@ -138,7 +138,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       | Record fields when List.length tys = Iarray.length fields ->
           Tup (List.map2 of_value tys (Iarray.to_list fields))
       | Record _ -> mismatch ()
-      | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
+      | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Function _ ->
           mismatch ())
   | Data datatype -> (
       let con, arg = constructed value in
@@ -150,7 +150,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
       | Float _ | Integer _ | Char _ | String _ | Record _ | Constructed _
-      | Function _ ->
+      | Ref _ | Function _ ->
           mismatch ())
 
 (* Decoding *)
@@ -362,25 +362,20 @@ let decode_result layouts ty words =
 (* What [main ()] gives: a value or a language fault. *)
 type answer = Value of observed | Fault of Isa.fault
 
-(* What the evaluator says of the program: the answer of [main ()]; a
-   fault in an earlier top-level value, which the build refuses (design 8,
-   "Top-level values"); or no verdict. *)
+(* What the evaluator says of the program: the answer of [main ()], which
+   it applies as the program runs (Eval.program's entry); a fault in a
+   top-level value, which the build refuses (design 8, "Top-level
+   values"); or no verdict. *)
 type oracle =
   | Answer of answer
   | Build_fault of string
   | Oracle_no_verdict of string
-
-(* The binder the evaluator gives [main ()]'s value to, on a line of its
-   own after the program. *)
-let result_binder = "differential_result"
 
 (* [oracle ~basis ty text]: the program after the declarations [basis].  A
    generated program names nothing of the Basis and runs without it ([]);
    a written one may name it ([Real.fromBits]), and runs after it, as the
    compiler builds every program; a seeded fault may change it. *)
 let oracle ~basis ty text =
-  let text = text ^ "\nval " ^ result_binder ^ " = main ()\n" in
-  let result_line = List.length (String.split_on_char '\n' text) - 1 in
   let closed =
     match Parse.program ~path:"generated.sml" text with
     | Error error -> failwith (Parse.describe error)
@@ -394,18 +389,16 @@ let oracle ~basis ty text =
                   (String.concat "\n" (List.map Match_check.describe errors))
             | Ok checked -> Match_check.closed_program checked))
   in
-  let outcome = Eval.program closed.typed in
-  match outcome.stopped with
-  | None -> (
-      match List.rev outcome.bindings with
-      | last :: _ -> Answer (Value (of_value ty last.value))
-      | [] -> failwith "the evaluator bound nothing")
-  | Some ({ stop = Fault fault; _ } as stopped) ->
-      if stopped.declaration.start.line <> result_line then
-        Build_fault (Eval.describe_stop stopped)
-      else Answer (Fault fault)
-  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped) ->
+  let outcome = Eval.program ~entry:"main" closed.typed in
+  match (outcome.stopped, outcome.entry) with
+  | Some ({ stop = Fault _; _ } as stopped), _ ->
+      Build_fault (Eval.describe_stop stopped)
+  | Some ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped), _
+  | None, Some (Error ({ stop = Too_deep | Step_bound _ | Unsupported _; _ } as stopped)) ->
       Oracle_no_verdict (Eval.describe_stop stopped)
+  | None, Some (Ok value) -> Answer (Value (of_value ty value))
+  | None, Some (Error { stop = Fault fault; _ }) -> Answer (Fault fault)
+  | None, None -> failwith "the evaluator did not apply main"
 
 (* The VM *)
 

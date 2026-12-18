@@ -21,6 +21,7 @@ type form =
       operation : Core_ir.integer_operation;
       mask : Exact.t;
     }
+  | Ref_operation
 
 let bitwise : Primitive.bitwise -> Core_ir.integer_operation = function
   | And -> And
@@ -91,6 +92,7 @@ let form : Primitive.t -> form = function
       Convert { from = Integer U8; into = Char; misfit = Fault_overflow }
   | Named Bounds_fault -> Fault Bounds
   | Named Unreachable_fault -> Fault Unreachable
+  | Named (Deref | Assign) -> Ref_operation
   | Named (Float_equal at) -> Operation { operation = Equality Equal_to; at = Float at }
   | Named (Float_to_bits format) ->
       Convert

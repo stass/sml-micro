@@ -52,10 +52,13 @@ let stop_at at stop = raise (Stop_at { stop; at })
    "steps" cases hold the allocation of a step at 400 bytes. *)
 let step_bound = 10_000_000
 
-(* One evaluation's state: its bound and the steps it may still take. *)
-type run = { bound : int; mutable steps_left : int }
+(* One evaluation's state: its bound, the steps it may still take, and
+   whether it is build-time evaluation, which refuses what design 8's
+   "What may run" leaves out, or the program running, which refuses
+   nothing. *)
+type run = { bound : int; mutable steps_left : int; build_time : bool }
 
-let start bound = { bound; steps_left = bound }
+let start ~build_time bound = { bound; steps_left = bound; build_time }
 
 let steps run = run.bound - run.steps_left
 
@@ -97,13 +100,13 @@ let truth span (value : Value.t) =
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Ref _ | Function _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
-  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Function _ ->
       not_a span "a record"
 
 (* The field at [position] (Typed_tree.position): a value's fields stand
@@ -119,7 +122,7 @@ let pair span (value : Value.t) =
   | Record fields when Iarray.length fields = 2 ->
       (Iarray.get fields 0, Iarray.get fields 1)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Ref _ | Function _ ->
       not_a span "a pair"
 
 (* The cell at the head of a list value. *)
@@ -135,7 +138,7 @@ let list_cell span (value : Value.t) =
       let head, tail = pair span cell in
       Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Ref _ | Function _ ->
       not_a span "a list"
 
 (* Literals: the value typing decided. *)
@@ -153,13 +156,13 @@ let operands span (arg : Value.t) = pair span arg
 let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
-  | Float _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
       not_a span "an integer"
 
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
       not_a span "a float"
 
 (* A float that typing gave [format]; one of the other format is a typing
@@ -174,14 +177,22 @@ let float_at span format value =
 let char_of span (value : Value.t) =
   match value with
   | Char c -> c
-  | Integer _ | Float _ | String _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String s -> s
-  | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Function _ ->
+  | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Ref _ | Function _ ->
       not_a span "a string"
+
+(* The cell a ref value names. *)
+let cell_of span (value : Value.t) =
+  match value with
+  | Ref cell -> cell
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Function _ ->
+      not_a span "a ref"
 
 (* [=] compares the scalars typing admits it on: integers, characters,
    nullary constructors (bool and every nullary enum) and unit. *)
@@ -189,14 +200,14 @@ let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Ref _ | Function _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Ref _ | Function _ ->
       not_a span "unit"
 
 (* [unit]'s one value is equal to itself; an enumeration's values ([bool],
@@ -281,8 +292,10 @@ let operator_result span (operator : Primitive.operator) arg =
    build-time evaluation may run it, by total matches over the closed
    set. *)
 
-(* Design 8, "What may run": every primitive here computes its result
-   from its operands alone, or faults. *)
+(* Design 8, "What may run": every primitive on the list computes its
+   result from its operands alone, or faults; [!] and [:=] read and
+   write a ref's state, which a top-level value may not hold or depend
+   on (design 4, "What a top-level value may not do"). *)
 let at_build_time : Primitive.t -> bool = function
   | Overloaded (Operator _ | Negate _ | Absolute _) -> true
   | Named
@@ -291,6 +304,7 @@ let at_build_time : Primitive.t -> bool = function
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
       | Integer_to_float _ | Float_to_integer _ ) ->
       true
+  | Named (Deref | Assign) -> false
 
 (* [~] or [abs] at its number type: the integer operation, which may
    fault, or the float one, a bit operation on the pattern. *)
@@ -362,6 +376,11 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | None -> Internal_error.at span "Eval: a u8 outside 0 to 255")
   | Bounds_fault -> stop_at span (Fault Bounds)
   | Unreachable_fault -> stop_at span (Fault Unreachable)
+  | Deref -> (cell_of span arg).contents
+  | Assign ->
+      let target, value = operands span arg in
+      (cell_of span target).contents <- value;
+      unit
   | Float_equal format ->
       let a, b = operands span arg in
       bool
@@ -383,8 +402,8 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | Some n when Integer_arithmetic.fits into n -> Integer n
       | Some _ | None -> stop_at span (Fault Overflow))
 
-let primitive_result span (primitive : Primitive.t) arg =
-  if not (at_build_time primitive) then
+let primitive_result run span (primitive : Primitive.t) arg =
+  if run.build_time && not (at_build_time primitive) then
     stop_at span (Unsupported (Primitive_at_build_time primitive));
   match primitive with
   | Overloaded overload -> overload_result span overload arg
@@ -399,7 +418,7 @@ let same_literal span (denoted : Value.t) value =
   | Integer n -> Exact.equal n (integer_of span value)
   | Char c -> Source_text.compare_character c (char_of span value) = 0
   | String s -> Source_text.compare s (string_of span value) = 0
-  | Float _ | Record _ | Constructed _ | Function _ -> not_a span "a literal"
+  | Float _ | Record _ | Constructed _ | Ref _ | Function _ -> not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
   same_literal pat.span (literal_value literal) value
@@ -435,7 +454,11 @@ and constructor_matches run pat con arg value scope =
       if Constructor.equal con found then
         argument_matches run pat arg found_arg scope
       else None
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Function _ ->
+  (* [ref p] matches what the cell holds now; [ref] is its type's one
+     constructor, so the pattern is irrefutable but for [p]. *)
+  | Ref cell when Constructor.equal con Constructor.ref_cell ->
+      argument_matches run pat arg (Some cell.contents) scope
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Function _ ->
       not_a pat.span "constructed"
 
 and argument_matches run pat arg found scope =
@@ -604,7 +627,8 @@ and application run depth env span func arg =
   let arg_value = evaluate run (depth + 1) env arg in
   match func_value with
   | Function func -> apply_function run depth span func arg_value
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ ->
       not_a span "a function"
 
 and conjunction run depth env left right =
@@ -633,9 +657,17 @@ and apply_function run depth span (func : Value.func) arg =
   | Closure { rules; env } -> choose_rule run depth env span rules arg
   | Recursive { group; env; name; supplied } ->
       apply_recursive run depth span ~group ~env ~name ~supplied arg
-  | Constructor_function con ->
-      Constructed { con; arg = Some arg }
-  | Primitive_function primitive -> primitive_result span primitive arg
+  | Constructor_function con -> construct run span con arg
+  | Primitive_function primitive -> primitive_result run span primitive arg
+
+(* [ref v] creates a new cell, which build-time evaluation refuses
+   (design 8, "What may run"); every other constructor builds a value. *)
+and construct run span con arg : Value.t =
+  if Constructor.equal con Constructor.ref_cell then begin
+    if run.build_time then stop_at span (Unsupported Ref_at_build_time);
+    Ref { contents = arg }
+  end
+  else Constructed { con; arg = Some arg }
 
 (* A curried function collects its arguments, one step for each held and
    for each function of its group it looks through; with the last, its
@@ -722,13 +754,16 @@ let visible_bindings scope dec =
 
 let rec top_level run env decs (earlier : binding list) : outcome =
   match decs with
-  | [] -> { bindings = List.rev earlier; stopped = None; steps = steps run }
+  | [] ->
+      { bindings = List.rev earlier; stopped = None; steps = steps run;
+        entry = None }
   | (dec : Typed_tree.dec) :: rest -> (
       match declaration run 0 env dec with
       | exception Stop_at { stop; at } ->
           { bindings = List.rev earlier;
             stopped = Some { stop; at; declaration = dec.span };
-            steps = steps run }
+            steps = steps run;
+            entry = None }
       | scope ->
           top_level
             run
@@ -736,17 +771,60 @@ let rec top_level run env decs (earlier : binding list) : outcome =
             rest
             (List.rev_append (visible_bindings scope dec) earlier))
 
-let program ?(step_bound = step_bound) typed =
-  top_level (start step_bound) Binder_map.empty typed []
+(* The last binding of [name] among [bindings], which the program makes
+   visible in order. *)
+let last_named name (bindings : binding list) =
+  List.find_opt
+    (fun (binding : binding) -> Value_var.name binding.var = name)
+    (List.rev bindings)
+
+(* [entry ()] as the program runs it, on its own budget of [step_bound]
+   steps, stopping at the binder's span when what it names is not a
+   function. *)
+let run_entry step_bound ({ var; value } : binding) =
+  let span = Value_var.span var in
+  let run = start ~build_time:false step_bound in
+  match value with
+  | Function func -> (
+      match apply_function run 0 span func unit with
+      | result -> Ok result
+      | exception Stop_at { stop; at } ->
+          Error ({ stop; at; declaration = span } : stopped))
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ ->
+      not_a span "a function"
+
+let program ?(step_bound = step_bound) ?entry typed =
+  let outcome =
+    top_level (start ~build_time:true step_bound) Binder_map.empty typed []
+  in
+  match (entry, outcome.stopped) with
+  | None, _ | Some _, Some _ -> outcome
+  | Some name, None -> (
+      match last_named name outcome.bindings with
+      | Some binding ->
+          { outcome with entry = Some (run_entry step_bound binding) }
+      | None -> invalid_arg ("Eval.program: no top-level binder " ^ name))
 
 (* Text. *)
 
+(* Design 4's replacement for an operation on state, "What a top-level
+   value may not do". *)
+let state_replacement =
+  " (create the state in the process that uses it; for a table, a vector \
+   built by Vector.tabulate or Vector.fromList)"
+
+(* [!] and [:=] never stop build-time evaluation in practice: no ref
+   exists there, and their operand is evaluated, and refused, first. *)
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
   | Primitive_at_build_time primitive ->
       Printf.sprintf
         "`%s`, which build-time evaluation may not run"
         (Primitive.spelling primitive)
+  | Ref_at_build_time ->
+      "creating a ref, which build-time evaluation may not run"
+      ^ state_replacement
 
 let describe_stop ({ stop; at; declaration } : stopped) =
   let why =

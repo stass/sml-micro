@@ -88,7 +88,7 @@ M0 in progress (repo + skeletons). Today:
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
-  refused): evaluator (`val differential_result = main ()` appended,
+  refused): evaluator (`Eval.program ~entry:"main"`: `main ()` at run time,
   `~basis:[]`; written: `Basis.declarations ()`) vs
   `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE 0` (main = function 0).
   Words decoded by main's result type via a `Layout` the harness builds
@@ -385,12 +385,17 @@ M0 in progress (repo + skeletons). Today:
   shown `Real.fromBits 0wx...`, computed by `Float_arithmetic` at the
   format typing gives; functions = `Closure`,
   `Recursive` (fun group re-bound at each call, curried args
-  collected), constructor/operation values), `Binder_map`
+  collected), constructor/operation values; `Ref` = a mutable
+  `cell` record, identity = the record; `ref v` = `Ref`, never
+  `Constructed`), `Binder_map`
   (scopes by `Value_var`), `Value_text` (SML notation, explicit work
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
-  in order -> visible bindings + first stop w/ span + declaration span;
-  one exception `Stop_at` caught per top-level dec; stops: `Fault`,
-  `Unsupported` (`Primitive_at_build_time` only; a function may sit in
+  in order at build time -> visible bindings + first stop w/ span +
+  declaration span; `?entry:"main"` then applies that binder to `()` at
+  run time (`run.build_time = false`: refs run), result in
+  `outcome.entry`; one exception `Stop_at` caught per top-level dec;
+  stops: `Fault`,
+  `Unsupported` (`Primitive_at_build_time`, `Ref_at_build_time`; a function may sit in
   data: a use of a top-level value holding one is refused by `Mono`,
   which refuses every function-typed leaf, so `Lower`'s constant
   conversion never sees a function), `Too_deep` past `max_depth` 100k open

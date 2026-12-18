@@ -11,6 +11,7 @@
 # The toInt pairings convert to SML/NJ's own int, never through
 # Int32.fromLarge or Int32.fromInt: tracker smlnj_word_to_int32_unchecked.
 
+! pair NJ.General.!
 app pair NJ.List.app
 Bool.not pair NJ.Bool.not
 ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
@@ -97,6 +98,8 @@ F64.trunc same Real.trunc
 floor pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.floor r)))
 foldl pair NJ.List.foldl
 foldr pair NJ.List.foldr
+General.! pair NJ.General.!
+General.assign pair NJ.General.:=
 General.compose pair NJ.General.o
 General.first pair NJ.General.before
 General.ignore pair NJ.General.ignore

@@ -35,7 +35,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Function _ ->
+    | Ref _ | Function _ ->
         List.rev elements
   in
   walk value []
@@ -63,7 +63,17 @@ let float_text pattern =
   | F64 -> Printf.sprintf "Real.fromBits 0wx%016LX" bits
   | F32 -> Printf.sprintf "F32.fromBits 0wx%08LX" bits
 
-let pieces_of (value : Value.t) =
+(* A ref shows its contents the first time its cell is reached and
+   [ref ...] after that, so a cycle through refs ends and a shared cell
+   is written once; [shown] holds the cells already written. *)
+let ref_pieces shown (cell : Value.cell) =
+  if List.memq cell !shown then [ Text "ref ..." ]
+  else begin
+    shown := cell :: !shown;
+    [ Text "ref "; Argument cell.contents ]
+  end
+
+let pieces_of shown (value : Value.t) =
   match value with
   | Integer n -> [ Text (Exact.to_string n) ]
   | Float pattern -> [ Text (float_text pattern) ]
@@ -71,27 +81,29 @@ let pieces_of (value : Value.t) =
   | String s -> [ Text ("\"" ^ Source_text.escaped s ^ "\"") ]
   | Record fields -> record_pieces fields
   | Constructed { con; arg } -> constructed_pieces value con arg
+  | Ref cell -> ref_pieces shown cell
   | Function _ -> [ Text "fn" ]
 
 (* A constructor's argument is parenthesized when it is itself an
    application: a constructor applied to an argument, as [SOME (SOME 1)],
-   or a float's [fromBits]. *)
+   a float's [fromBits] or a ref. *)
 let argument_pieces (value : Value.t) =
   match value with
   | Constructed { con; arg = Some _ } when not (is_list_constructor con) ->
       [ Text "("; Whole value; Text ")" ]
-  | Float _ -> [ Text "("; Whole value; Text ")" ]
+  | Float _ | Ref _ -> [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       [ Whole value ]
 
 let describe value =
   let text = Buffer.create 64 in
+  let shown = ref [] in
   let rec write = function
     | [] -> ()
     | Text s :: rest ->
         Buffer.add_string text s;
         write rest
-    | Whole value :: rest -> write (pieces_of value @ rest)
+    | Whole value :: rest -> write (pieces_of shown value @ rest)
     | Argument value :: rest -> write (argument_pieces value @ rest)
   in
   write [ Whole value ];

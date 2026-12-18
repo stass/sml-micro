@@ -696,13 +696,10 @@ let error_cases =
       "test.sml:1:9: `=` does not apply to records; compare their fields" );
     ( "val x = Lists.map",
       "test.sml:1:9: this structure name is not bound" );
-    (* `^` and `:=` name Basis functions that wait for native primitives
-       (tracker basis_primitive_binding). *)
+    (* `^` names a Basis function that waits for strings (tracker
+       basis_string_and_ref_primitives). *)
     ( "val s = \"a\" ^ \"b\"",
       "test.sml:1:9: `^` names the Basis function `String.append`, \
-       which the Basis does not provide" );
-    ( "val assign = op :=",
-      "test.sml:1:14: `:=` names the Basis function `General.assign`, \
        which the Basis does not provide" );
     (* Effect annotations parse but are not checked before M6.10. *)
     ( "@noheap fun f x = x",

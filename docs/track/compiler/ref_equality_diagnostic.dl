@@ -1,0 +1,10 @@
+item(id: :ref_equality_diagnostic, title: "The refusal of `=` on refs proposes comparing contents, which is not SML's ref equality", severity: :low) {
+  body(text: """
+    Type_error's refusal of `=` on a ref says "ref cells; compare what they hold"
+    (type_error.ml, `On_ref`). SML's `r1 = r2` asks whether two refs are one location; `!r1 =
+    !r2` holds for two distinct cells with equal contents, so the proposal changes the meaning
+    ("Familiar only where true"). The diagnostic should say refs have no `=` and that identity
+    is not offered, or name a replacement that keeps the meaning. Reachable since the
+    evaluator and typing create refs. Found by the code review of the evaluator's refs.
+    """).
+}

@@ -154,8 +154,11 @@ let expected_types =
   [ "General.compose : ('a -> 'b) * ('c -> 'a) -> 'c -> 'b";
     "General.first : 'a * unit -> 'a";
     "General.ignore : 'a -> unit";
+    "General.! : 'a ref -> 'a";
+    "General.assign : 'a ref * 'a -> unit";
     "General.unreachable : unit -> 'a";
     "top.ignore : 'a -> unit";
+    "top.! : 'a ref -> 'a";
     "Bool.not : bool -> bool";
     "top.not : bool -> bool";
     "Option.getOpt : 'a option * 'a -> 'a";

@@ -462,6 +462,8 @@ let primitive_value (named : Primitive.named) =
   | U8_to_char -> "Shim.u8ToChar"
   | Bounds_fault -> "Shim.boundsFault"
   | Unreachable_fault -> "Shim.unreachableFault"
+  | Deref -> "NJ.General.!"
+  | Assign -> "NJ.General.:="
   | Float_equal F64 -> "Real.=="
   | Float_to_bits F64 -> "Shim.f64ToBits"
   | Float_of_bits F64 -> "Shim.f64FromBits"

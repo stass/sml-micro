@@ -189,6 +189,8 @@ let rec samples cx ty =
       | Option, [ element ] ->
           let s = samples cx element in
           [ "NONE"; "SOME " ^ List.hd s; "SOME " ^ pick cx s ]
+      | Ref, [ contents ] ->
+          List.map (fun s -> "ref (" ^ s ^ ")") (samples cx contents)
       | (Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref), _ ->
           unsupported ty)
 

@@ -17,7 +17,8 @@ let builtin_constructors : Types.builtin -> (string * bool) list = function
   | List -> [ ("nil", false); ("::", true) ]
   | Option -> [ ("NONE", false); ("SOME", true) ]
   | Result -> [ ("Ok", true); ("Err", true) ]
-  | Integer _ | Float _ | Char | String | Ref -> []
+  | Ref -> [ ("ref", true) ]
+  | Integer _ | Float _ | Char | String -> []
 
 let of_builtin builtin =
   List.mapi
@@ -45,6 +46,8 @@ let some = initial Option 1
 let ok = initial Result 0
 
 let err = initial Result 1
+
+let ref_cell = initial Ref 0
 
 let of_declared datatype index (declared : Types.declared_constructor) =
   {
