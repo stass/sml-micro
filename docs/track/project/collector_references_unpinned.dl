@@ -1,0 +1,9 @@
+item(id: :collector_references_unpinned, title: "The collector's two references in appendix C are cited from memory", severity: :low) {
+  body(text: """
+    Appendix C M10 (the GC Handbook chapters on mark-compact) and M11 (the Compressor paper)
+    back design 6's sliding collector and are marked unverified: cited from memory, not fetched.
+    Fetch and pin each (official source, SHA-256, read as data) before an external review of
+    design 6; if the Handbook needs a purchase or a sign-in, ask the owner first (CLAUDE.md
+    "Read the source, not memory").
+    """).
+}

@@ -9,7 +9,7 @@ item(id: :memory_abi_test_cases, title: "Design 6's test cases beyond its repres
       publishes the object in the same step; seeded: publication in a step of its own, caught by
       the step count.
     - A collection whose live data is all in the live prefix: no word moved, the free offset
-      back where it was; seeded: the slide started at the bottom of the heap, caught by the count
+      at the end of the live prefix; seeded: the slide started at the bottom of the heap, caught by the count
       of words moved.
     - A heap of 1,026 words, its last block of two words, filled with live objects up to its end
       and collected: no word moved, the 33rd bitmap word and table entry used and nothing read

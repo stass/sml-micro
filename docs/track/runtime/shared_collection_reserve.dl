@@ -12,7 +12,7 @@ item(id: :shared_collection_reserve, title: "Every process keeps a second heap s
     two-word entries, arrays in whole blocks) the equal-RAM heap is 1,871 words against the
     probe's 1,888 (H=1024) and 15,389 against 15,584 (H=8192), 0.9% and 1.3% smaller; equal
     usable heap needs 0.561 and 0.534 of the pair's RAM (probe 0.553, 0.527). By arithmetic, not
-    measurement, the work ratios rise by under 2% (about 1.14 at most at 30%, 1.76 below), far
+    measurement, the work ratios rise by about 2% (about 1.14 at most at 30%, 1.76 below), far
     inside the owner's 2x rule; design 6 "The collector" states it. The decision stands.
 
     Probe result, 17 December 2026: the owner's decision rule selects (c), a private sliced

@@ -40,4 +40,5 @@ item(id: :g4_sliding_collector_review, title: "G4 reopened inside the collector:
     pinned (version, SHA-256) and cited by section; if the Handbook needs a purchase or a
     sign-in, the owner is asked first.
     """).
+  closed(as: :done, note: "Astra round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-sliding-collector-round2.md) approves the design: all round 1 HIGHs closed, no new CRITICAL or HIGH, security pass clean; its MEDIUM and LOWs (dirty-block and dense-heap verification wording, the live-prefix free offset, about 2 percent) are fixed in the same commit. Pinning appendix C M10 and M11 is item collector_references_unpinned.").
 }
