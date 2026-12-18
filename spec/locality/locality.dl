@@ -416,6 +416,9 @@ forbid call_results if call_result(call: c, index: j), one_target(call: c), not 
 # A closure that holds a local value its provenance does not show.
 forbid captures if closure(value: k, code: g), env(fn: g, index: i), not capture(closure: k, index: i).
 forbid captures if capture(closure: k, index: i), closure(value: k, code: g), not env(fn: g, index: i).
+# An environment of code no closure is built of: no capture edge checks
+# what its slots hold, and a call of the code needs no `call_env`.
+forbid captures if env(fn: g, index: i), not closure_code(code: g).
 
 # A check of code against its type that has lost its premise: a result
 # position with no row is taken for data and its borrow compared with

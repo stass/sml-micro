@@ -55,4 +55,5 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     Remains: the findings of the review of the aligned spec, locality_spec_review_round1 (H1
     first), and A3 once decided.
     """).
+  closed(as: :done, note: "spec/locality aligned with design 5, the identity of a direct call's environment (known_code) and A3 (aliases of a val-bound fn are known code) included; design 5 no longer lists the lag; open review findings on locality_spec_review_round2.").
 }

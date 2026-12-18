@@ -493,6 +493,13 @@ class TestLocality < Minitest::Test
     db.replace(old, old.with(value: :res))
   end
 
+  # Code with an environment slot that stands for `pick` and no closure:
+  # nothing would check what the slot holds.
+  integrity("environment_of_no_closure", "accept_known_closure_through_lifted_parameter",
+            [v(:captures, g: :lonely, i: 1)]) do |db|
+    db.with(text: "fn(id: :lonely) { value(id: :lonely_e) { env(index: 1). known_code(code: :pick_code). } }")
+  end
+
   # The lifted parameter that no longer says what it stands for.
   integrity("lifted_parameter_known_code_removed", "accept_known_closure_through_lifted_parameter",
             [v(:call_env_operand, c: :c_pick, v: :pick_p, g: :pick_code)]) do |db|

@@ -1,0 +1,22 @@
+item(id: :locality_spec_review_round2, title: "Findings of the review of the identity contract in spec/locality", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Review of the known_code identity contract and the round-1 fixes (deep reviewer, Opus).
+    Fixed with the review: code with an environment and no closure built of it held identity
+    vacuously and was called with no call_env (captures, environment_of_no_closure); design 5
+    names the integrity check of function types as on edges between two function values;
+    temporal words in the README findings. Open:
+    M1. local_borrow no longer excuses a region closure whose code retains its environment
+    (rule 4 as written), but no case shows the difference: add a region closure that retains
+    its environment, returns from it, captures an open value, at a type with a plain result
+    (fn_use_result_borrows), and record the precision loss as a README finding or amend rule 4.
+    M2. holds_code excludes parameters of built code by naming closure and ascription
+    (not built), a list of the ways code is entered other than by a direct call; a native with
+    a body would escape it (inert: a native's summary is its marks). Refuse a body on a native,
+    or state in the README why a call through a type is the only other entry.
+    L1. known_code on a value that is neither a parameter nor a slot is accepted silently
+    (inert: it gives no identity). Refuse it or say so in the README.
+    L2. The integrity edit call_env_on_known_code breaks two clauses; clause 2 can be broken
+    alone by a call_env on an indirect or native call.
+    """).
+}

@@ -35,4 +35,5 @@ item(id: :locality_spec_review_round1, title: "Findings of the first review of t
     L9. Readability: nested is the strict form of encloses; the reaches_code comment; the
     phrase a capture is apart.
     """).
+  closed(as: :done, note: "H1 by the known_code identity contract; M2 by the datatype projection edit and design 5 wording; M4 by reading rule 4 as written; M5 by one edit per clause; M6 by reads; L7, L8, L9 fixed. The review of these fixes is locality_spec_review_round2.").
 }
