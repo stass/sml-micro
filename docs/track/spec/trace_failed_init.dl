@@ -1,0 +1,12 @@
+item(id: :trace_failed_init, title: "A trace or schedule could call an engine that a failed init never produced", severity: :high) {
+  tag(name: :spec).
+  tag(name: :security).
+  body(text: """
+    smlm_init leaves *out unchanged when it refuses (section 14), but the reader accepted
+    records after an init whose recorded result was not SMLM_OK, and section 17 "Replaying"
+    made the recorded calls in order without making init succeed first. A schedule records no
+    result, so a replay of one whose configuration smlm_init refuses (no app slot, among
+    others) would call an engine that does not exist.
+    """).
+  closed(as: :done, note: "Section 17: the reader refuses any record after an init whose result is not SMLM_OK (spec/trace, out_of_place; test_calls_after_failed_init, test_overflow_after_failed_init), and the replay stops at an actual refusal of its own init whatever the trace records. The reader does not copy smlm_init's checks: a configuration it refuses stops the replay.").
+}

@@ -16,6 +16,7 @@ value(trace: :schedule, index: 0, field: :cost_profile, value: 1).
 value(trace: :schedule, index: 0, field: :event_bytes, value: 16).
 value(trace: :schedule, index: 0, field: :queues, value: 1).
 value(trace: :schedule, index: 0, field: :queue_records, value: 2).
+value(trace: :schedule, index: 0, field: :apps, value: 2).
 rec(trace: :schedule, index: 1, kind: :start, zero: 0, length: 0, sequence: 1, fuel: 0).
 rec(trace: :schedule, index: 2, kind: :run, zero: 0, length: 12, sequence: 2, fuel: 0).
 value(trace: :schedule, index: 2, field: :fuel, value: 100).

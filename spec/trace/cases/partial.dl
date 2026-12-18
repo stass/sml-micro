@@ -15,9 +15,12 @@ value(trace: :partial, index: 0, field: :cost_profile, value: 1).
 value(trace: :partial, index: 0, field: :event_bytes, value: 16).
 value(trace: :partial, index: 0, field: :queues, value: 1).
 value(trace: :partial, index: 0, field: :queue_records, value: 2).
+value(trace: :partial, index: 0, field: :apps, value: 2).
 rec(trace: :partial, index: 1, kind: :result, zero: 0, length: 8, sequence: 1, fuel: 0).
+value(trace: :partial, index: 1, field: :code, value: 0).
 rec(trace: :partial, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
 rec(trace: :partial, index: 3, kind: :result, zero: 0, length: 8, sequence: 3, fuel: 0).
+value(trace: :partial, index: 3, field: :code, value: 0).
 rec(trace: :partial, index: 4, kind: :run, zero: 0, length: 12, sequence: 4, fuel: 0).
 value(trace: :partial, index: 4, field: :fuel, value: 100).
 rec(trace: :partial, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).

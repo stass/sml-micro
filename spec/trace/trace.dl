@@ -326,12 +326,61 @@ relation value(trace: trace, index: integer, field: symbol, value: integer)
 # Bytes after the last whole record.
 relation trailing(trace: trace, bytes: integer) lone per trace.
 
+# The payload fields the reader's rules read. A case states each of them
+# for every record whose length holds it, and no field its length does not
+# hold, so a rule never passes for want of a fact and a reader never reads
+# past a record.
+relation read_field(layout: layout, field: symbol).
+read_field(layout: :init, field: :format_version).
+read_field(layout: :init, field: :cost_profile).
+read_field(layout: :init, field: :event_bytes).
+read_field(layout: :init, field: :apps).
+read_field(layout: :init, field: :queues).
+read_field(layout: :init, field: :queue_records).
+read_field(layout: :result, field: :code).
+read_field(layout: :run, field: :fuel).
+read_field(layout: :admit, field: :queue).
+read_field(layout: :admit, field: :count).
+read_field(layout: :record, field: :queue).
+read_field(layout: :round, field: :first).
+# A field of a record that its length holds whole.
+relation covers(trace: trace, index: integer, field: symbol).
+covers(trace: t, index: i, field: f) if
+  rec(trace: t, index: i, kind: k, length: l), field(layout: k, index: x, name: f, type: y),
+  offset(layout: k, index: x, offset: o), scalar(type: y, bytes: s), o + s <= l.
+
+# A value of include/smlmicro.h that a rule compares with, given here
+# because the reader's rules need it; generators take it from the header,
+# never from here (README, Findings).
+relation header_code(name: symbol, value: integer) lone per name.
+header_code(name: :SMLM_OK, value: 0).
+
+# The value of a field a rule reads. Rules read payload fields only
+# through it, so a rule that reads a field read_field does not name never
+# fires and its own refusal case fails.
+relation read_value(trace: trace, index: integer, field: symbol, value: integer)
+  lone per (trace, index, field).
+read_value(trace: t, index: i, field: f, value: v) if
+  value(trace: t, index: i, field: f, value: v), rec(trace: t, index: i, kind: k),
+  read_field(layout: k, field: f).
+
 forbid limit_missing if trace(id: t), limit_name(name: n), not limit(trace: t, name: n).
 forbid rec_index_gap if
   rec(trace: t, index: i), i > 0, j = i - 1, not rec(trace: t, index: j).
 forbid value_not_a_field if
   value(trace: t, index: i, field: f), rec(trace: t, index: i, kind: k),
   not field(layout: k, name: f).
+forbid read_field_unknown if read_field(layout: l, field: f), not field(layout: l, name: f).
+forbid value_missing if
+  rec(trace: t, index: i, kind: k), read_field(layout: k, field: f),
+  covers(trace: t, index: i, field: f), not value(trace: t, index: i, field: f).
+forbid value_beyond_length if
+  value(trace: t, index: i, field: f), rec(trace: t, index: i, kind: k),
+  field(layout: k, name: f), not covers(trace: t, index: i, field: f).
+# The memory limit is checked whenever init states the whole configuration.
+forbid requires_missing if
+  rec(trace: t, index: 0, kind: :init, length: l), fixed_bytes(layout: :init, bytes: n),
+  l >= n, not requires(trace: t).
 # The build asserts that an event record with its queue fits the length.
 forbid engine_event_too_long if
   engine(trace: t, event_bytes: e), max_carry(layout: :record, bytes: m), e > m.
@@ -343,7 +392,7 @@ records(trace: t, number: n) if trace(id: t), n = count { rec(trace: t) }.
 # Init's fields, from the first record.
 relation init_value(trace: trace, field: symbol, value: integer) lone per (trace, field).
 init_value(trace: t, field: f, value: v) if
-  rec(trace: t, index: 0, kind: :init), value(trace: t, index: 0, field: f, value: v).
+  rec(trace: t, index: 0, kind: :init), read_value(trace: t, index: 0, field: f, value: v).
 # The length a record of a known, closed kind must have.
 relation expected_length(trace: trace, index: integer, bytes: integer) lone per (trace, index).
 expected_length(trace: t, index: i, bytes: n) if
@@ -361,31 +410,41 @@ bytes_through(trace: t, index: i, bytes: b) if
   rec(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i }.
 relation run_fuel(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 run_fuel(trace: t, index: i, fuel: f) if
-  rec(trace: t, index: i, kind: :run), value(trace: t, index: i, field: :fuel, value: f).
+  rec(trace: t, index: i, kind: :run), read_value(trace: t, index: i, field: :fuel, value: f).
 relation fuel_through(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 fuel_through(trace: t, index: i, fuel: f) if
   run_fuel(trace: t, index: i), f = sum(x) { run_fuel(trace: t, index: j, fuel: x), j <= i }.
 
-# -- The grammar (17: the host calls, the observation, overflow)
+# -- The grammar (17: the host calls, the observation, overflow; 11: a run
+# observes when it is entered and returns at a poll that finds the stop
+# flag set)
 # The reader's state before each record: where it is (ctx), for an admit
 # the records still owed (remain) and their queue, and the lowest queue the
 # observation's next admit may name (low).
-#   start  before the first record
-#   top    between calls
-#   call   inside a host call other than run (a trace only)
-#   run    inside a run, outside an observation
-#   fresh  inside a run, just after observe
-#   obs    inside an observation, after an admit's records
-#   admit  owed `remain` records of `queue`
-#   ended  after overflow
+#   start    before the first record
+#   top      between calls
+#   init     inside init (a trace only)
+#   call     inside a host call other than init and run (a trace only)
+#   failed   after an init whose result is not SMLM_OK (a trace only)
+#   entry    inside a run, before its entry observation
+#   run      inside a run, outside an observation
+#   fresh    inside a run, just after observe
+#   obs      inside an observation, after an admit's records
+#   admit    owed `remain` records of `queue`
+#   stopped  inside a run, after its stop
+#   ended    after overflow
 relation context(name: symbol).
 context(name: :start).
 context(name: :top).
+context(name: :init).
 context(name: :call).
+context(name: :failed).
+context(name: :entry).
 context(name: :run).
 context(name: :fresh).
 context(name: :obs).
 context(name: :admit).
+context(name: :stopped).
 context(name: :ended).
 relation at(trace: trace, index: integer, ctx: context, remain: integer,
             queue: integer, low: integer) lone per (trace, index).
@@ -408,73 +467,102 @@ host_call(kind: k) if kind(name: k, role: :input), not asked(kind: k).
 relation decision(kind: kind).
 decision(kind: k) if
   kind(name: k, role: :output), k != :result, k != :return, k != :period.
+# Inside a run: where it polls and observes, where it may observe (also at
+# its entry), and where it may return (also after its stop).
 relation run_ctx(ctx: context).
 run_ctx(ctx: :run).
 run_ctx(ctx: :fresh).
 run_ctx(ctx: :obs).
-# Where a host call may start, and where it leaves the reader: a trace's
-# call waits for its result; a schedule's has none, and a schedule's run
-# ends at the next call.
+relation observes(ctx: context).
+observes(ctx: c) if run_ctx(ctx: c).
+observes(ctx: :entry).
+relation may_return(ctx: context).
+may_return(ctx: c) if run_ctx(ctx: c).
+may_return(ctx: :stopped).
+# Inside a host call other than run.
+relation call_ctx(ctx: context).
+call_ctx(ctx: :init).
+call_ctx(ctx: :call).
+# Where a host call may start, and where a call and init leave the reader:
+# a trace's call waits for its result; a schedule's has none, and a
+# schedule's run ends at the next call wherever a trace's run may return.
 relation call_from(mode: mode, ctx: context).
-call_from(mode: :trace, ctx: :top).
-call_from(mode: :schedule, ctx: :top).
-call_from(mode: :schedule, ctx: :run).
-call_from(mode: :schedule, ctx: :fresh).
-call_from(mode: :schedule, ctx: :obs).
+call_from(mode: m, ctx: :top) if mode(name: m).
+call_from(mode: :schedule, ctx: c) if may_return(ctx: c).
 relation call_to(mode: mode, ctx: context) lone per mode.
 call_to(mode: :trace, ctx: :call).
 call_to(mode: :schedule, ctx: :top).
+relation init_to(mode: mode, ctx: context) lone per mode.
+init_to(mode: :trace, ctx: :init).
+init_to(mode: :schedule, ctx: :top).
+# Where a reading may end whole: a trace between calls, a schedule also
+# wherever its run may end.
+relation may_end(mode: mode, ctx: context).
+may_end(mode: m, ctx: :top) if mode(name: m).
+may_end(mode: :trace, ctx: :failed).
+may_end(mode: :schedule, ctx: c) if may_return(ctx: c).
 
 # init opens every trace and schedule, and only there.
 step(trace: t, index: i, ctx: d, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: :start), rec(trace: t, index: i, kind: :init),
-  trace(id: t, mode: m), call_to(mode: m, ctx: d).
+  trace(id: t, mode: m), init_to(mode: m, ctx: d).
 # A host call other than init and run.
 step(trace: t, index: i, ctx: d, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: c), trace(id: t, mode: m), call_from(mode: m, ctx: c),
   rec(trace: t, index: i, kind: k), host_call(kind: k), k != :init, k != :run,
   call_to(mode: m, ctx: d).
-step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
+# A run; its next record is its entry observation.
+step(trace: t, index: i, ctx: :entry, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: c), trace(id: t, mode: m), call_from(mode: m, ctx: c),
   rec(trace: t, index: i, kind: :run).
-# Inside a host call: its decisions, then its result.
-step(trace: t, index: i, ctx: :call, remain: 0, queue: 0, low: 0) if
-  at(trace: t, index: i, ctx: :call), rec(trace: t, index: i, kind: k), decision(kind: k).
+# Inside a host call: its decisions, then its result. After an init that
+# failed nothing follows: no engine exists to call (14: *out is unchanged).
+step(trace: t, index: i, ctx: c, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), call_ctx(ctx: c), rec(trace: t, index: i, kind: k),
+  decision(kind: k).
 step(trace: t, index: i, ctx: :top, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: :call), rec(trace: t, index: i, kind: :result).
-# Inside a run: decisions and stops leave any observation; return ends it.
+step(trace: t, index: i, ctx: :top, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :init), rec(trace: t, index: i, kind: :result),
+  header_code(name: :SMLM_OK, value: v), read_value(trace: t, index: i, field: :code, value: v).
+step(trace: t, index: i, ctx: :failed, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :init), rec(trace: t, index: i, kind: :result),
+  header_code(name: :SMLM_OK, value: v), read_value(trace: t, index: i, field: :code, value: c),
+  c != v.
+# Inside a run: decisions leave any observation; a stop leaves only the
+# return, because the poll that finds the flag set returns; return ends it.
 step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: c), run_ctx(ctx: c), trace(id: t, mode: :trace),
   rec(trace: t, index: i, kind: k), decision(kind: k).
-step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
+step(trace: t, index: i, ctx: :stopped, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: c), run_ctx(ctx: c), rec(trace: t, index: i, kind: :stop).
 step(trace: t, index: i, ctx: :top, remain: 0, queue: 0, low: 0) if
-  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), trace(id: t, mode: :trace),
+  at(trace: t, index: i, ctx: c), may_return(ctx: c), trace(id: t, mode: :trace),
   rec(trace: t, index: i, kind: :return).
 # An observation: observe; a period, when it enters one; then for each
 # queue with new records, in the order of the queues, its admit and the
 # records it states.
 step(trace: t, index: i, ctx: :fresh, remain: 0, queue: 0, low: 0) if
-  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), rec(trace: t, index: i, kind: :observe).
+  at(trace: t, index: i, ctx: c), observes(ctx: c), rec(trace: t, index: i, kind: :observe).
 step(trace: t, index: i, ctx: :obs, remain: 0, queue: 0, low: 0) if
   at(trace: t, index: i, ctx: :fresh), trace(id: t, mode: :trace),
   rec(trace: t, index: i, kind: :period).
 step(trace: t, index: i, ctx: :admit, remain: n, queue: q, low: q + 1) if
   at(trace: t, index: i, ctx: c, low: w), run_ctx(ctx: c), c != :run,
   rec(trace: t, index: i, kind: :admit),
-  value(trace: t, index: i, field: :queue, value: q), q >= w,
-  value(trace: t, index: i, field: :count, value: n), n > 0.
+  read_value(trace: t, index: i, field: :queue, value: q), q >= w,
+  read_value(trace: t, index: i, field: :count, value: n), n > 0.
 step(trace: t, index: i, ctx: :admit, remain: r - 1, queue: q, low: w) if
   at(trace: t, index: i, ctx: :admit, remain: r, queue: q, low: w), r > 1,
-  rec(trace: t, index: i, kind: :record), value(trace: t, index: i, field: :queue, value: q).
+  rec(trace: t, index: i, kind: :record), read_value(trace: t, index: i, field: :queue, value: q).
 step(trace: t, index: i, ctx: :obs, remain: 0, queue: 0, low: w) if
   at(trace: t, index: i, ctx: :admit, remain: 1, queue: q, low: w),
-  rec(trace: t, index: i, kind: :record), value(trace: t, index: i, field: :queue, value: q).
+  rec(trace: t, index: i, kind: :record), read_value(trace: t, index: i, field: :queue, value: q).
 # 17: overflow is valid after any record of a trace, and ends it; it is
-# not a first record.
+# not a first record, and nothing follows a failed init.
 step(trace: t, index: i, ctx: :ended, remain: 0, queue: 0, low: 0) if
-  at(trace: t, index: i, ctx: c), c != :ended, c != :start, trace(id: t, mode: :trace),
-  rec(trace: t, index: i, kind: :overflow).
+  at(trace: t, index: i, ctx: c), c != :ended, c != :start, c != :failed,
+  trace(id: t, mode: :trace), rec(trace: t, index: i, kind: :overflow).
 
 relation stepped(trace: trace, index: integer).
 stepped(trace: t, index: i) if step(trace: t, index: i).
@@ -501,22 +589,26 @@ fault(trace: t, index: i, rule: :after_overflow) if
 fault(trace: t, index: i, rule: :missing_init) if
   at(trace: t, index: i, ctx: :start), rec(trace: t, index: i), not stepped(trace: t, index: i).
 fault(trace: t, index: i, rule: :out_of_configuration) if
-  value(trace: t, index: i, field: :queue, value: q),
+  read_value(trace: t, index: i, field: :queue, value: q),
   init_value(trace: t, field: :queues, value: n), q >= n.
 fault(trace: t, index: i, rule: :out_of_configuration) if
-  rec(trace: t, index: i, kind: :admit), value(trace: t, index: i, field: :count, value: n),
+  rec(trace: t, index: i, kind: :admit), read_value(trace: t, index: i, field: :count, value: n),
   n < 1.
 fault(trace: t, index: i, rule: :out_of_configuration) if
-  rec(trace: t, index: i, kind: :admit), value(trace: t, index: i, field: :count, value: n),
+  rec(trace: t, index: i, kind: :admit), read_value(trace: t, index: i, field: :count, value: n),
   init_value(trace: t, field: :queue_records, value: m), n > m.
+# A round starts at a position of the app ring, which has init's apps.
+fault(trace: t, index: i, rule: :out_of_configuration) if
+  rec(trace: t, index: i, kind: :round), read_value(trace: t, index: i, field: :first, value: f),
+  init_value(trace: t, field: :apps, value: n), f >= n.
 fault(trace: t, index: i, rule: :unsupported_version) if
-  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :format_version, value: v),
+  rec(trace: t, index: i, kind: :init), read_value(trace: t, index: i, field: :format_version, value: v),
   constant(name: :format_version, value: w), v != w.
 fault(trace: t, index: i, rule: :unsupported_cost_profile) if
-  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :cost_profile, value: v),
+  rec(trace: t, index: i, kind: :init), read_value(trace: t, index: i, field: :cost_profile, value: v),
   engine(trace: t, cost_profile: w), v != w.
 fault(trace: t, index: i, rule: :unsupported_event_bytes) if
-  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :event_bytes, value: v),
+  rec(trace: t, index: i, kind: :init), read_value(trace: t, index: i, field: :event_bytes, value: v),
   engine(trace: t, event_bytes: w), v != w.
 fault(trace: t, index: i, rule: :limit_memory) if
   rec(trace: t, index: i, kind: :init), requires(trace: t, bytes: b),
@@ -540,9 +632,13 @@ fault(trace: t, index: n, rule: :missing_init) if
   records(trace: t, number: n), at(trace: t, index: n, ctx: :start).
 fault(trace: t, index: n, rule: :admit_short) if
   records(trace: t, number: n), at(trace: t, index: n, ctx: :admit).
+# A reading that ends where its grammar may not end and not after overflow:
+# a trace inside a call, a schedule after a run with no entry observation.
+# Ending before init or inside an admit also breaks the rules ranked
+# before this one.
 fault(trace: t, index: n, rule: :unfinished_call) if
-  records(trace: t, number: n), trace(id: t, mode: :trace), at(trace: t, index: n, ctx: c),
-  c != :top, c != :ended.
+  records(trace: t, number: n), trace(id: t, mode: m), at(trace: t, index: n, ctx: c),
+  not may_end(mode: m, ctx: c), c != :ended.
 
 # -- The reading
 # A refusal names the first record that breaks a rule, by its sequence
@@ -558,13 +654,11 @@ refusal(trace: t, sequence: i mod w, rule: x) if
 
 relation reading(trace: trace, outcome: outcome) lone per trace.
 reading(trace: t, outcome: :refused) if refusal(trace: t).
-# A trace is complete when it ends between calls, a schedule when it ends
-# outside an admit; a trace that ends with overflow is partial.
+# A reading is complete when it ends where its grammar may end; a trace
+# that ends with overflow is partial.
 reading(trace: t, outcome: :complete) if
-  records(trace: t, number: n), at(trace: t, index: n, ctx: :top), not refusal(trace: t).
-reading(trace: t, outcome: :complete) if
-  records(trace: t, number: n), trace(id: t, mode: :schedule),
-  at(trace: t, index: n, ctx: c), run_ctx(ctx: c), not refusal(trace: t).
+  records(trace: t, number: n), trace(id: t, mode: m), at(trace: t, index: n, ctx: c),
+  may_end(mode: m, ctx: c), not refusal(trace: t).
 reading(trace: t, outcome: :partial) if
   records(trace: t, number: n), at(trace: t, index: n, ctx: :ended), not refusal(trace: t).
 

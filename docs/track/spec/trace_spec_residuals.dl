@@ -1,21 +1,18 @@
-item(id: :trace_spec_residuals, title: "spec/trace leaves a failed init, unknown codes, text-reader order and interface codes open", severity: :medium) {
+item(id: :trace_spec_residuals, title: "spec/trace leaves unknown codes, text-reader order and interface codes open", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Findings of the spec/trace review not settled in it:
-    1. A trace whose init result is not SMLM_OK still reads complete with later calls, and a
-       schedule has no result at all. Design 17 "Replaying" needs a rule: a replay stops (or
-       the reader refuses) after an init that fails, so smlm_run is never called on an engine
-       smlm_init did not produce.
-    2. An unknown value of an enumerated field (verdict.verdict, turn_end.cause, tranche.kind)
+    1. An unknown value of an enumerated field (verdict.verdict, turn_end.cause, tranche.kind)
        or of an interface code (return.reason) is neither refused nor stated as accepted. Output
        records are compared, so acceptance is the likely answer, but the decoder and the text
        printer must agree; state it in spec/trace.
-    3. The text reader's own refusals (line length, syntax) have no place in refusal_rule, so
+    2. The text reader's own refusals (line length, syntax) have no place in refusal_rule, so
        the binary and text readers may refuse one trace differently. State their rank when the
        text form lands.
-    4. Codes of the interface (smlm_err, SMLM_RUN_, SMLM_MEMORY_) live only in
+    3. Codes of the interface (smlm_err, SMLM_RUN_, SMLM_MEMORY_) live only in
        include/smlmicro.h; the evaluator (OCaml, M8.4) writing or reading result and return needs
-       them from the same source. Generate the header's codes from a spec, or generate the OCaml
-       side from the header's.
+       them from the same source, and spec/trace copies SMLM_OK to compare init's result with.
+       Generate the header's codes from a spec, or generate the OCaml side from the header's.
+    A failed init is trace_failed_init.
     """).
 }

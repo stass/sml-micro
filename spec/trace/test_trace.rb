@@ -70,6 +70,16 @@ class TestTrace < Minitest::Test
     assert_reading derived(id, *edits, **opts), :refused, refusal
   end
 
+  def findings_of(database) = database.check.findings.map { summary(_1) }
+
+  # The line of one decoded payload field, as the cases write it.
+  def value_line(id, index, field, value) = "value(trace: :#{id}, index: #{index}, field: :#{field}, value: #{value}).\n"
+
+  # A record of a derived case, appended after the last.
+  def rec_line(id, index, kind, length, fuel: 0)
+    "rec(trace: :#{id}, index: #{index}, kind: :#{kind}, zero: 0, length: #{length}, sequence: #{index}, fuel: #{fuel}).\n"
+  end
+
   # ---- part 1: the format -------------------------------------------------
 
   def test_format_is_clean
@@ -226,7 +236,7 @@ class TestTrace < Minitest::Test
   def test_overflow_after_init_is_partial
     assert_reading derived(:init_overflow,
                            ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :overflow, zero: 0, length: 0"],
-                           drop_from: 2), :partial
+                           drop_from: 2, drop_values: [1]), :partial
   end
 
   def test_schedule_is_complete
@@ -312,22 +322,27 @@ class TestTrace < Minitest::Test
 
   def test_result_outside_call
     assert_refused [18, :out_of_place], :stray_result,
-                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :result, zero: 0, length: 8"]
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :result, zero: 0, length: 8"],
+                   extra: value_line(:stray_result, 18, :code, 0)
   end
 
   def test_decision_outside_call
     assert_refused [18, :out_of_place], :stray_round,
-                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :round, zero: 0, length: 4"]
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :round, zero: 0, length: 4"],
+                   extra: value_line(:stray_round, 18, :first, 0)
   end
 
   def test_second_init
     assert_refused [18, :out_of_place], :init_twice,
-                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :init, zero: 0, length: 64"]
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :init, zero: 0, length: 64"],
+                   extra: { format_version: 1, cost_profile: 1, event_bytes: 16, apps: 2, queues: 2, queue_records: 4 }
+                     .map { |f, v| value_line(:init_twice, 18, f, v) }.join
   end
 
   def test_input_inside_call
     assert_refused [1, :out_of_place], :observe_in_init,
-                   ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :observe, zero: 0, length: 8"]
+                   ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :observe, zero: 0, length: 8"],
+                   drop_values: [1]
   end
 
   def test_admit_out_of_queue_order
@@ -336,7 +351,8 @@ class TestTrace < Minitest::Test
 
   def test_record_outside_admit
     assert_refused [12, :out_of_place], :loose_record,
-                   ["index: 12, kind: :dispatch, zero: 0, length: 12", "index: 12, kind: :record, zero: 0, length: 20"]
+                   ["index: 12, kind: :dispatch, zero: 0, length: 12", "index: 12, kind: :record, zero: 0, length: 20"],
+                   extra: value_line(:loose_record, 12, :queue, 0)
   end
 
   def test_period_outside_observation
@@ -347,7 +363,7 @@ class TestTrace < Minitest::Test
   def test_output_in_schedule
     assert_refused [8, :out_of_place], :schedule_output,
                    ["index: 8, kind: :stop, zero: 0, length: 4", "index: 8, kind: :result, zero: 0, length: 8"],
-                   from: "schedule"
+                   from: "schedule", extra: value_line(:schedule_output, 8, :code, 0)
   end
 
   def test_admit_interrupted
@@ -394,13 +410,14 @@ class TestTrace < Minitest::Test
   end
 
   def test_value_not_a_field
-    database = derived(:misspelt, ["field: :queues, value: 2", "field: :queus, value: 2"])
+    database = derived(:misspelt, extra: value_line(:misspelt, 0, :queus, 2))
     assert_equal [[:violation, :value_not_a_field, { t: :misspelt, i: 0, f: :queus, k: :init }]],
                  database.check.findings.map { summary(_1) }
   end
 
   def test_rec_index_gap
-    database = derived(:gap, ["index: 19, kind: :result", "index: 20, kind: :result"])
+    database = derived(:gap, ["index: 19, kind: :result", "index: 20, kind: :result"],
+                       ["index: 19, field: :code", "index: 20, field: :code"])
     assert_equal [[:violation, :rec_index_gap, { t: :gap, i: 20, j: 19 }]],
                  database.check.findings.map { summary(_1) }
   end
@@ -424,6 +441,117 @@ class TestTrace < Minitest::Test
   def test_carry_not_bytes_field
     assert_findings [[:violation, :carry_not_bytes_field, { l: :stop, f: :spent }]],
                     patch: ->(t) { t + "carry(layout: :stop, field: :spent, sized_by: :event_bytes).\n" }
+  end
+
+  # ---- every fact a rule reads is stated ----------------------------------
+  # A decoded fact the reader's rules read is present whenever its record is
+  # long enough to hold it; a missing one is a defect of the case, never a
+  # rule that silently does not fire.
+
+  def test_requires_missing
+    database = derived(:no_requires, ["requires(trace: :no_requires, bytes: 4096).\n", ""],
+                       ["name: :memory, value: 65536", "name: :memory, value: 0"])
+    assert_equal [[:violation, :requires_missing, { t: :no_requires, l: 64, n: 64 }]], findings_of(database)
+  end
+
+  def test_run_fuel_missing
+    database = derived(:no_fuel, ["name: :fuel, value: 1000", "name: :fuel, value: 0"], drop_values: [4])
+    assert_equal [[:violation, :value_missing, { t: :no_fuel, i: 4, k: :run, f: :fuel }]], findings_of(database)
+  end
+
+  def test_event_bytes_missing
+    database = derived(:no_event, [value_line(:no_event, 0, :event_bytes, 16), ""],
+                       ["index: 8, kind: :record, zero: 0, length: 20", "index: 8, kind: :record, zero: 0, length: 4"])
+    assert_equal [[:violation, :value_missing, { t: :no_event, i: 0, k: :init, f: :event_bytes }]],
+                 findings_of(database)
+  end
+
+  def test_format_version_missing
+    database = derived(:no_version, [value_line(:no_version, 0, :format_version, 1), ""])
+    assert_equal [[:violation, :value_missing, { t: :no_version, i: 0, k: :init, f: :format_version }]],
+                 findings_of(database)
+  end
+
+  # A field the record's length does not hold has no value: a reader that
+  # read one would read past the record.
+  def test_value_beyond_length
+    database = derived(:short_version,
+                       ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 0"],
+                       drop_values: [0], extra: value_line(:short_version, 0, :format_version, 2))
+    assert_equal [[:violation, :value_beyond_length, { t: :short_version, i: 0, f: :format_version, k: :init }]],
+                 findings_of(database)
+  end
+
+  # An init too short to hold the version is refused for its length.
+  def test_init_too_short_for_version
+    assert_refused [0, :wrong_length], :short_init,
+                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 3"],
+                   drop_values: [0]
+  end
+
+  def test_read_field_unknown
+    assert_findings [[:violation, :read_field_unknown, { l: :run, f: :fule }]],
+                    patch: ->(t) { t + "read_field(layout: :run, field: :fule).\n" }
+  end
+
+  # ---- the run's obligations ----------------------------------------------
+
+  # Every run observes when it is entered (11), so a schedule cannot end
+  # before the observation is answered, and a run cannot return without it.
+  def test_schedule_ends_before_entry_observation
+    assert_refused [7, :unfinished_call], :no_entry_end, from: "schedule", drop_from: 7
+  end
+
+  def test_run_returns_without_observation
+    assert_refused [5, :out_of_place], :no_entry, drop_from: 5, extra: rec_line(:no_entry, 5, :return, 20)
+  end
+
+  # A poll that finds the flag set returns, so nothing of the run follows a
+  # stop but its return.
+  def test_second_stop
+    assert_refused [9, :out_of_place], :stop_twice, from: "schedule", extra: rec_line(:stop_twice, 9, :stop, 4, fuel: 120)
+  end
+
+  def test_observe_after_stop
+    assert_refused [9, :out_of_place], :observe_after_stop, from: "schedule",
+                                                           extra: rec_line(:observe_after_stop, 9, :observe, 8, fuel: 120)
+  end
+
+  def test_decision_after_stop
+    assert_refused [17, :out_of_place], :turn_after_stop,
+                   ["index: 17, kind: :return, zero: 0, length: 20", "index: 17, kind: :pass, zero: 0, length: 4"]
+  end
+
+  # ---- a failed init ------------------------------------------------------
+
+  def test_calls_after_failed_init
+    assert_refused [2, :out_of_place], :init_failed, ["index: 1, field: :code, value: 0", "index: 1, field: :code, value: 4"]
+  end
+
+  def test_failed_init_alone_is_complete
+    assert_reading derived(:init_failed_only, ["index: 1, field: :code, value: 0", "index: 1, field: :code, value: 4"],
+                           drop_from: 2), :complete
+  end
+
+  def test_overflow_after_failed_init
+    assert_refused [2, :out_of_place], :overflow_after_failure,
+                   ["index: 1, field: :code, value: 0", "index: 1, field: :code, value: 4"],
+                   ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :overflow, zero: 0, length: 0"],
+                   drop_from: 3
+  end
+
+  # ---- the round's position -----------------------------------------------
+
+  def test_round_outside_ring
+    assert_refused [13, :out_of_configuration], :round_far,
+                   ["index: 13, kind: :tranche, zero: 0, length: 20", "index: 13, kind: :round, zero: 0, length: 4"],
+                   extra: value_line(:round_far, 13, :first, 2)
+  end
+
+  def test_round_inside_ring
+    assert_reading derived(:round_near,
+                           ["index: 13, kind: :tranche, zero: 0, length: 20", "index: 13, kind: :round, zero: 0, length: 4"],
+                           extra: value_line(:round_near, 13, :first, 1)), :complete
   end
 
   def test_enum_on_missing_field
