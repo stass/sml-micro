@@ -1,4 +1,5 @@
 item(id: :smlnj_small_ints_unnamed, title: "Level 1's Small_ints input class is named by no design and hides the evaluator's size-fault disagreement", severity: :medium) {
+  needs(on: :eval_object_size_faults).
   body(text: """
     Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, A).
     Design 18:92 says level-1 inputs include "each width's extremes". Small_ints
