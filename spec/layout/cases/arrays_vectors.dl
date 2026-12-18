@@ -1,0 +1,30 @@
+# Arrays and vectors of each kind of element (Object layout, Vectors). A
+# vector shape names the array shape of its element and has no
+# description of its own; the array's says how both are read.
+#
+#   u8 array, u8 vector        packed at 8 bits, a count word: 262,136 elements
+#   char array                 packed as u8 array is
+#   u16 array                  packed at 16 bits, a count word: 131,068
+#   pair array, pair vector    pair = u32 * bytes, a run s r s s (a flat
+#                              product): 65,535 words over 4, 16,383
+#   u32 ref array, vector      a run of one reference word: 65,535
+#   real array                 a run of two scalar words: 32,767
+#   unit array, unit vector    no slot, a count word: the count of an int
+
+product(id: :pair) {
+  field(ord: 0, type: :u32). field(ord: 1, type: :bytes).
+}
+
+object_type(id: :u32_ref, kind: :cell, element: :u32).
+
+object_type(id: :u8_array, kind: :array, element: :u8).
+object_type(id: :u8_vector, kind: :vector, element: :u8).
+object_type(id: :char_array, kind: :array, element: :char).
+object_type(id: :u16_array, kind: :array, element: :u16).
+object_type(id: :pair_array, kind: :array, element: :pair).
+object_type(id: :pair_vector, kind: :vector, element: :pair).
+object_type(id: :ref_array, kind: :array, element: :u32_ref).
+object_type(id: :ref_vector, kind: :vector, element: :u32_ref).
+object_type(id: :real_array, kind: :array, element: :real).
+object_type(id: :unit_array, kind: :array, element: :unit).
+object_type(id: :unit_vector, kind: :vector, element: :unit).

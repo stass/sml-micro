@@ -4,7 +4,7 @@
 # bit i mod 32 of bitmap word i div 32 (Object layout). The references are
 # words 0, 33 and 35: bitmap word 0 is 1, bitmap word 1 is 2 + 8 = 10.
 
-reference(id: :u32_ref).
+object_type(id: :u32_ref, kind: :cell, element: :u32).
 
 product(id: :w8) {
   field(ord: 0, type: :u64). field(ord: 1, type: :u64).

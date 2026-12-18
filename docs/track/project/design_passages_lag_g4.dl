@@ -15,5 +15,10 @@ item(id: :design_passages_lag_g4, title: "Passages of section 8 and appendix A l
       appendix A, the top-level values row ("costs no RAM or start-up work"): true per process;
       the constant section's start map and its admission walk are costs of the image (section 6,
       Costs; section 16), 1/32 of the section's bytes.
+    - Section 6, Slots ("An array of f32 or of real is packed, four or eight bytes to an
+      element"): spec/layout describes such an array as a run of one or two scalar slots, and
+      "packed" is the description of one- and two-byte elements with a count word (spec/layout
+      README, Open 6). The sentence should say the array holds its elements unboxed, a run of
+      their slots, without the word "packed".
     """).
 }

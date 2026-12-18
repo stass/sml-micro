@@ -1,0 +1,4 @@
+# Malformed: a u32 vector in a program without u32 array. Vectors: the
+# vector shape names the array shape it freezes.
+
+object_type(id: :u32_vector, kind: :vector, element: :u32).

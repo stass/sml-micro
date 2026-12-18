@@ -1,0 +1,25 @@
+# Refs and closures: shapes with a reference bitmap (Object layout).
+#
+# A ref's payload is one value of its element: u32 ref one word, real ref
+# two, bytes ref the three words of a view with the owner reference at word
+# 0, unit ref none (a header alone).
+#
+# A closure's payload is its captures in order (Closures and recursive
+# groups): the closure of `even` in `make k` captures k, one word; a reader
+# captures a view and a u32 ref, words 0 and 3 references, bitmap 1 + 8 = 9;
+# a closure that captures nothing is a header alone.
+
+object_type(id: :u32_ref, kind: :cell, element: :u32).
+object_type(id: :real_ref, kind: :cell, element: :real).
+object_type(id: :bytes_ref, kind: :cell, element: :bytes).
+object_type(id: :unit_ref, kind: :cell, element: :unit).
+
+closure(id: :even_value, function: :even_fn) {
+  capture(ord: 0, type: :u32).
+}
+
+closure(id: :reader, function: :read_fn) {
+  capture(ord: 0, type: :bytes). capture(ord: 1, type: :u32_ref).
+}
+
+closure(id: :constant, function: :constant_fn).

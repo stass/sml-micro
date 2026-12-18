@@ -1,6 +1,6 @@
 # Types that are, or wrap, one managed reference.
 
-reference(id: :u32_ref).
+object_type(id: :u32_ref, kind: :cell, element: :u32).
 
 # u32 ref option: a nullable reference (step 5).
 datatype(id: :ref_option) {

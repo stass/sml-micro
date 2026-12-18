@@ -1,0 +1,28 @@
+item(id: :layout_dump_follows_spec_shapes, title: "The compiler's layout dump follows spec/layout's shapes", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    spec/layout states the shapes G4 decided (layout_spec_lags_g4), and its relations changed in
+    ways the layout dump of M5.3a (compiler/test/layout_facts/: dump.ml writes the facts, check.rb
+    compares them as a dune runtest rule) must follow.
+    Before M5.3a and the spec/layout alignment are both on master (whichever lands second carries
+    it, or both land in one batch), or the comparison fails the gate:
+    - repr's second column is representation, no longer shape.
+    - box, box_ref and bitmap take a shape column in place of ctor. The shape of a constructor is
+      named by the constructor, so the rows of a constructor keep their values; an image singleton
+      now has a shape and a box row of 0 words, 4 bytes.
+    - spec/layout loads spec/layout/object.dl first; check.rb's program must too.
+    - The rows of the four built-in shapes (box and bitmap of the loan descriptor among them) are
+      in every program; check.rb leaves them out, reading builtin_shape(name) as spec/layout's
+      test does.
+    - char is a built-in scalar of spec/layout, packed at 8 bits: the dump stops declaring
+      scalar(id: :char), which is now a duplicate type.
+    In M5.3c, when the compiler emits shapes:
+    - A ref, array or vector type is object_type(id, kind, element), kind :cell, :array or
+      :vector (object.dl's names); reference(id) is a function type only. Records state label or number_label for each field, and forbid label_order checks
+      the compiler's field order. Closures are closure(id, function) with capture rows.
+    - New result relations to compare: shape (a constructor's kind is :record), packed,
+      run, count_word, freezes, element_slots, capacity.
+    Done when the dump states these facts for refs, arrays, vectors and closures and check.rb
+    compares the new results.
+    """).
+}

@@ -28,7 +28,10 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     M5.1a: spec/layout/object.dl states the vector kind, immutable and described by the array it
     names; spec/image admits a vector shape only when it names an array shape of the table
     (vector_names_no_array, with samples naming a byte string, a vector, a closure and a shape
-    past the table). What remains: spec/layout's vector beside ref and array among the opaque
-    reference types with its cases, and spec/isa's freeze and store rows (M5.1c).
+    past the table). spec/layout: a vector is an object type that step 1 does not look through
+    (case reference_cycle, forest), and its shape freezes the array shape of its element, which
+    describes it (freezes, described_by, element_slots, forbid vector_without_array), with a case
+    per element kind (arrays_vectors: packed, flat product, reference, zero-slot). What remains is
+    spec/isa's freeze and store rows (M5.1c).
     """).
 }

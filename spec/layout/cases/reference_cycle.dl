@@ -4,7 +4,7 @@
 # is already a reference and leads nowhere", so tree does not reach itself.
 # It has the form of step 5: a nullable reference with Leaf null.
 
-reference(id: :tree_array).
+object_type(id: :tree_array, kind: :array, element: :tree).
 
 datatype(id: :tree) {
   constructor(id: :Leaf, ord: 0).
@@ -16,6 +16,20 @@ datatype(id: :tree) {
 # itself, never null.
 
 reference(id: :stream_fn).
+
+# datatype forest = Bare | Grove of forest vector
+# The same under a vector, which step 1 names beside ref and array: forest
+# does not reach itself and is a nullable reference with Bare null. The
+# vector shape names the array shape of its element (Vectors), so the
+# program has forest array too.
+
+object_type(id: :forest_array, kind: :array, element: :forest).
+object_type(id: :forest_vector, kind: :vector, element: :forest).
+
+datatype(id: :forest) {
+  constructor(id: :Bare, ord: 0).
+  constructor(id: :Grove, ord: 1) { arg(ord: 0, type: :forest_vector). }
+}
 
 datatype(id: :stream) {
   constructor(id: :Stream, ord: 0) { arg(ord: 0, type: :stream_fn). }

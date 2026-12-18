@@ -1,0 +1,33 @@
+# Creation of objects with an element description (Structural words,
+# Limits), with the shapes of arrays_vectors.dl. The size comes from the
+# count. No location has a limit of its own, so each request has this
+# outcome on the heap and in a region alike: a byte string of 262,136 bytes
+# is created and one of 262,137 is ObjectTooLarge in both.
+#
+#   bytes_max    byte string, 262,136 bytes: the count word and 65,534 words
+#   bytes_over   262,137 bytes: ObjectTooLarge
+#   bits_max     bit string, 2,097,088 bits: 65,535 words
+#   bits_over    2,097,089 bits: ObjectTooLarge
+#   bits_nine    bit string, 9 bits: the count word and one word
+#   u16_max      u16 array, 131,068 elements: 65,535 words
+#   u16_over     131,069 elements: ObjectTooLarge
+#   u8_five      u8 vector, 5 elements: read through u8 array's description
+#   pair_max     pair vector, 16,383 elements of four words: 65,532 words
+#   pair_over    16,384 elements: ObjectTooLarge
+#   unit_max     unit vector, 2^31 - 1 elements: the count word alone
+#   u8_empty     u8 array, 0 elements: the count word alone
+#   negative     byte string, count -1: Bounds
+
+request(id: :bytes_max, shape: :byte_string, count: 262136).
+request(id: :bytes_over, shape: :byte_string, count: 262137).
+request(id: :bits_max, shape: :bit_string, count: 2097088).
+request(id: :bits_over, shape: :bit_string, count: 2097089).
+request(id: :bits_nine, shape: :bit_string, count: 9).
+request(id: :u16_max, shape: :u16_array, count: 131068).
+request(id: :u16_over, shape: :u16_array, count: 131069).
+request(id: :u8_five, shape: :u8_vector, count: 5).
+request(id: :pair_max, shape: :pair_vector, count: 16383).
+request(id: :pair_over, shape: :pair_vector, count: 16384).
+request(id: :unit_max, shape: :unit_vector, count: 2147483647).
+request(id: :u8_empty, shape: :u8_array, count: 0).
+request(id: :negative, shape: :byte_string, count: -1).

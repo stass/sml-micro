@@ -1,8 +1,12 @@
-# spec/layout: the representation of datatypes.
+# spec/layout: the representation of datatypes and the layout of objects.
 #
 # Normative form of the algorithm in design section 6, "Representation of
 # datatypes" (called "steps 1 to 7" below), with the parts of "Slots",
-# "References and views" and "Object layout" it needs.
+# "References and views" and "Object layout" it needs; and of the shapes of
+# section 6, "Object layout", "Vectors", "Closures and recursive groups" and
+# "Records of a scope": the header word, the reference bitmap, the element
+# description, the count word and the limit of each kind of shape, which
+# section 6 leaves to this specification ("The encodings are spec/layout's").
 #
 # A slot sequence is written as a string with one letter for each slot:
 #
@@ -26,7 +30,8 @@
 
 # ---------------------------------------------------------------- bounds
 
-# The words of an object, its header and the limit of a bitmap shape are
+# The words of an object, its header, the limit of each kind of shape, the
+# range of a count, the kinds of table shape and the built-in shapes are
 # object.dl's, which the program loads first (README).
 bound(id: :flat_payload_slots, n: 3).       # step 3: "no payload needs more than three slots"
 
@@ -44,7 +49,7 @@ relation form(id: symbol).
 form(id: :scalar).      # one slot, not a reference
 form(id: :wide).        # a 64-bit integer
 form(id: :view).        # owner reference, bit offset, bit length
-form(id: :reference).   # a managed reference: ref, array, string, closure
+form(id: :reference).   # a managed reference: ref, array, vector, closure
 form(id: :product).     # a tuple or a record
 form(id: :datatype).
 
@@ -71,12 +76,38 @@ letter(id: "r", kind: :reference, nullable: 0).
 letter(id: "n", kind: :reference, nullable: 1).
 
 # The four representations of a datatype.
-relation shape(id: symbol).
+relation representation(id: symbol).
 
-shape(id: :scalar).     # step 5: two or more constructors, all nullary; the value is the tag
-shape(id: :nullable).   # step 5: one nullary constructor and one non-nullable reference
-shape(id: :flat).       # steps 3 and 4; with one constructor, exactly its payload
-shape(id: :boxed).      # steps 1 and 6
+representation(id: :scalar).     # step 5: two or more constructors, all nullary; the value is the tag
+representation(id: :nullable).   # step 5: one nullary constructor and one non-nullable reference
+representation(id: :flat).       # steps 3 and 4; with one constructor, exactly its payload
+representation(id: :boxed).      # steps 1 and 6
+
+# What a shape is, in `shape` below: one of object.dl's kinds of table
+# shape, or built in.
+relation shape_class(id: symbol).
+
+shape_class(id: k) if shape_kind(name: k).
+shape_class(id: :builtin).
+
+# The kinds of object a type can denote: "refs, arrays, vectors" (Slots).
+relation object_kind(id: symbol).
+
+object_kind(id: :cell).     # a ref
+object_kind(id: :array).
+object_kind(id: :vector).
+
+# Object layout: "The description is a packed width of one or two bytes".
+# The element types packed at those widths: the integers of 8 and 16 bits
+# and `char`, an 8-bit type represented as a `u8` (section 4). Every other
+# element is a run of its slots (README, Open 6).
+relation packing(type: symbol, bytes: packed_width) lone per type.
+
+packing(type: :char, bytes: 1).
+packing(type: :u8, bytes: 1).
+packing(type: :i8, bytes: 1).
+packing(type: :u16, bytes: 2).
+packing(type: :i16, bytes: 2).
 
 # Types every program has. Step 2 gives `unit` no slot ("`unit` none"; Slots:
 # "`unit` occupies no slot"): here it is the product without a component.
@@ -89,6 +120,7 @@ builtin(id: :u32, form: :scalar).
 builtin(id: :i8, form: :scalar).
 builtin(id: :i16, form: :scalar).
 builtin(id: :i32, form: :scalar).
+builtin(id: :char, form: :scalar).  # section 4: an 8-bit character, represented as a u8
 builtin(id: :f32, form: :scalar).   # Slots: "An `f32` is one scalar slot"
 builtin(id: :u64, form: :wide).
 builtin(id: :i64, form: :wide).
@@ -103,22 +135,42 @@ builtin(id: :unit, form: :product).
 # ("an abstract type is represented as its implementation is"). A `type`
 # column refers to `type`: a component of an undeclared type is a finding.
 
-# A further one-slot type that is not a reference (bool, char, a host handle).
+# A further one-slot type that is not a reference (a host handle).
 relation scalar(id: symbol).
 
-# A managed reference type: a ref, an array, a string or a function type.
-# What it refers to is not an input: a reference is one slot whatever it
-# refers to, and step 1 says an occurrence under one "is already a
-# reference and makes no cycle".
+# A function type: a reference to a closure. A closure's shape comes from
+# the closure (`closure` below), not from its type. Step 1: an occurrence
+# under a function type "is already a reference and leads nowhere".
 relation reference(id: symbol).
 
+# A ref, array or vector type and its element. It is one reference slot
+# wherever it occurs, and step 1 does not look through it. Its object has a
+# shape of its own kind ("Object layout"). Vectors: a vector "is laid out
+# exactly as an 'a array of the same element", so a program that has a
+# vector type has the array type of its element (`forbid
+# vector_without_array`).
+relation object_type(id: symbol, kind: object_kind, element: type)
+  lone per id, lone per (kind, element).
+
 # A tuple or record type and its components, `ord` counting from 0. Slots:
-# "Tuple components are in position order and record fields in sorted label
-# order, so one record type has one layout." The facts state the components
-# in that order: `ord` is the position in the layout. Labels are not an
-# input, so this specification cannot check the order of a record.
+# "Tuple components are in position order and record fields in the label
+# order that spec/layout fixes, so one record type has one layout." The
+# facts state the components in that order: `ord` is the position in the
+# layout. A record's labels are stated too, and `forbid label_order` checks
+# the order.
 relation product(id: symbol).
 relation field(product: product, ord: integer, type: type) lone per (product, ord).
+
+# The label of a record field: a name, or a numeric label such as `2` in
+# `{1 = x, 2 = y}`. A tuple has no label.
+relation label(product: product, ord: integer, name: string) lone per (product, ord).
+relation number_label(product: product, ord: integer, value: integer) lone per (product, ord).
+
+# A closure: an object "whose shape names its function". Its captures are
+# the payload "in the order that closure conversion fixes", `ord` counting
+# from 0, an input as the components of a product are.
+relation closure(id: symbol, function: symbol) lone per id.
+relation capture(closure: closure, ord: integer, type: type) lone per (closure, ord).
 
 # A datatype, its constructors, and each constructor's payload components
 # in order. A constructor declared without a payload has no `arg`. Step 7:
@@ -147,6 +199,7 @@ relation type(id: symbol, form: form) lone per id.
 type(id: t, form: f) if builtin(id: t, form: f).
 type(id: t, form: :scalar) if scalar(id: t).
 type(id: t, form: :reference) if reference(id: t).
+type(id: t, form: :reference) if object_type(id: t).
 type(id: t, form: :product) if product(id: t).
 type(id: t, form: :datatype) if datatype(id: t).
 
@@ -157,16 +210,19 @@ relation transparent(id: symbol).
 transparent(id: p) if product(id: p).
 transparent(id: d) if exempt(id: d).
 
-# A product and a constructor are both an ordered sequence of components.
+# A product, a constructor and a closure are each an ordered sequence of
+# components.
 relation owner(id: symbol).
 
 owner(id: p) if type(id: p, form: :product).
 owner(id: c) if constructor(id: c).
+owner(id: c) if closure(id: c).
 
 relation part(owner: symbol, ord: integer, type: symbol).
 
 part(owner: p, ord: k, type: t) if field(product: p, ord: k, type: t).
 part(owner: c, ord: k, type: t) if arg(ctor: c, ord: k, type: t).
+part(owner: c, ord: k, type: t) if capture(closure: c, ord: k, type: t).
 
 relation arity(owner: symbol, n: integer).
 
@@ -198,6 +254,35 @@ forbid component_order if
 forbid constructor_order if
   constructor(id: c, datatype: d, ord: k),
   m = count { constructor(datatype: d, ord: j), j < k }, m != k.
+
+# Slots: record fields are "in the label order that spec/layout fixes":
+# numeric labels first, by value, then the others by byte comparison, so
+# `{10 = a, 2 = b}` lays out `2` before `10` and `{a = x, B = y}` `B`
+# before `a`.
+relation labelled(product: product, ord: integer).
+
+labelled(product: p, ord: k) if label(product: p, ord: k).
+labelled(product: p, ord: k) if number_label(product: p, ord: k).
+
+# The label of field k sorts before the label of field k + 1.
+relation label_before(product: product, ord: integer).
+
+label_before(product: p, ord: k) if
+  number_label(product: p, ord: j, value: b), k = j - 1, number_label(product: p, ord: k, value: a),
+  a < b.
+label_before(product: p, ord: k) if
+  label(product: p, ord: j), k = j - 1, number_label(product: p, ord: k).
+label_before(product: p, ord: k) if
+  label(product: p, ord: j, name: b), k = j - 1, label(product: p, ord: k, name: a), a < b.
+
+forbid label_order if
+  labelled(product: p, ord: j), k = j - 1, labelled(product: p, ord: k),
+  not label_before(product: p, ord: k).
+
+# Vectors: "The vector shape names the array shape it freezes", so the
+# array type of a vector's element is part of the program.
+forbid vector_without_array if
+  object_type(id: v, kind: :vector, element: e), not object_type(kind: :array, element: e).
 
 # A cycle that passes through tuples, records and exempt datatypes alone.
 # Step 1 boxes none of these, so the type would have no finite size. No
@@ -405,13 +490,13 @@ expand(type: d, slots: s) if
 # The representation of each datatype. Step 5: "A datatype with two or more
 # constructors, all nullary, is a scalar": it has a tag (two or more
 # constructors) and no payload slot (every constructor is nullary).
-relation repr(datatype: datatype, shape: shape).
+relation repr(datatype: datatype, representation: representation).
 
-repr(datatype: d, shape: :boxed) if boxed(datatype: d).
-repr(datatype: d, shape: :nullable) if niche(datatype: d).
-repr(datatype: d, shape: :scalar) if tagged(datatype: d), agreed(datatype: d, weak: "").
-repr(datatype: d, shape: :flat) if tagged(datatype: d), agreed(datatype: d, weak: w), w != "".
-repr(datatype: d, shape: :flat) if untagged(datatype: d).
+repr(datatype: d, representation: :boxed) if boxed(datatype: d).
+repr(datatype: d, representation: :nullable) if niche(datatype: d).
+repr(datatype: d, representation: :scalar) if tagged(datatype: d), agreed(datatype: d, weak: "").
+repr(datatype: d, representation: :flat) if tagged(datatype: d), agreed(datatype: d, weak: w), w != "".
+repr(datatype: d, representation: :flat) if untagged(datatype: d).
 
 # Step 2 for each constructor: its expanded payload.
 relation expansion(ctor: constructor, slots: string).
@@ -460,9 +545,9 @@ later_nullary(ctor: c) if
   constructor(id: b, datatype: d, ord: j), j < k, nullary(ctor: b).
 
 null_constructor(ctor: c, datatype: d) if
-  repr(datatype: d, shape: :nullable), constructor(id: c, datatype: d), nullary(ctor: c).
+  repr(datatype: d, representation: :nullable), constructor(id: c, datatype: d), nullary(ctor: c).
 null_constructor(ctor: c, datatype: d) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c),
+  repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d), nullary(ctor: c),
   not later_nullary(ctor: c).
 
 # Step 7: "Constructors are numbered from zero in declaration order. That
@@ -482,47 +567,77 @@ relation tag(ctor: constructor, datatype: datatype, value: integer, role: role)
   lone per ctor, lone per (datatype, value).
 
 tag(ctor: c, datatype: d, value: k, role: :tag) if
-  repr(datatype: d, shape: :flat), tagged(datatype: d), constructor(id: c, datatype: d, ord: k).
+  repr(datatype: d, representation: :flat), tagged(datatype: d), constructor(id: c, datatype: d, ord: k).
 tag(ctor: c, datatype: d, value: k, role: :value) if
-  repr(datatype: d, shape: :scalar), constructor(id: c, datatype: d, ord: k).
+  repr(datatype: d, representation: :scalar), constructor(id: c, datatype: d, ord: k).
 tag(ctor: c, datatype: d, value: k, role: :shape) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d, ord: k),
+  repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d, ord: k),
   not null_constructor(ctor: c).
-
-# Step 6 and Object layout: the object of each constructor of a boxed
-# datatype. The tag is in the shape table entry, not in the payload, so the
-# payload words are the constructor's expanded slots. The first nullary
-# constructor is null; each further one is an image singleton.
-relation box(ctor: constructor, words: integer, bytes: integer).
-
-box(ctor: c, words: n, bytes: (h + n) * z) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d),
-  expansion(ctor: c, slots: s), n = length(s), n > 0,
-  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
 
 relation singleton(ctor: constructor).
 
 singleton(ctor: c) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), later_nullary(ctor: c).
+  repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d), later_nullary(ctor: c).
 
-# Object layout: "The bitmap has one bit per payload word, bit i mod 32 of
-# bitmap word i div 32, set where that word holds a reference." Payload
-# words are numbered from 0 here: 256 words fit in eight bitmap words only
-# then. Payload word i holds the slot at position i + 1.
+# ---------------------------------------------------------------- shapes
+#
+# Object layout: "A shape says how the collector and the instructions read
+# an object's payload". `shape` lists the shapes of the program, which the
+# image's shape table holds, under object.dl's kind, and the built-in ones,
+# which it does not. A shape is named by what it describes: a constructor,
+# an object type or a closure. Step 6: each constructor of a boxed datatype
+# other than its null constructor has a shape, an image singleton too, a
+# header alone; the null constructor builds nothing.
+relation shape(id: symbol, kind: shape_class) lone per id.
+
+shape(id: c, kind: :record) if
+  repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d),
+  not null_constructor(ctor: c).
+shape(id: t, kind: k) if object_type(id: t, kind: k).
+shape(id: c, kind: :closure) if closure(id: c).
+shape(id: b, kind: :builtin) if builtin_shape(name: b).
+
+# The payload of a shape with a reference bitmap. A record's is its
+# constructor's expanded slots, the tag being in the shape (step 7); a
+# ref's holds one value of its element; a closure's is its captures in
+# order. The loan descriptor holds "the block index, its generation and its
+# length" (References and views), a word each (a generation is 32 bits,
+# section 13), so three scalar words; Records of a scope: it is
+# pointer-free. The writer record is pointer-free too; its words are
+# section 7's, not yet stated (README, "What is abstracted away").
+relation payload(shape: shape, slots: string) lone per shape.
+
+payload(shape: c, slots: s) if shape(id: c, kind: :record), expansion(ctor: c, slots: s).
+payload(shape: t, slots: s) if object_type(id: t, kind: :cell, element: e), expand(type: e, slots: s).
+payload(shape: c, slots: s) if closure(id: c), seq(owner: c, slots: s).
+payload(shape: :loan_descriptor, slots: "sss").
+
+# The object of a shape with a reference bitmap: payload words, and bytes
+# with the header.
+relation box(shape: shape, words: integer, bytes: integer) lone per shape.
+
+box(shape: x, words: n, bytes: (h + n) * z) if
+  payload(shape: x, slots: s), n = length(s),
+  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
+
+# Object layout: one bit per payload word, set where the word holds a
+# reference, in object.dl's numbering: payload word i is bit i mod 32 of
+# bitmap word i div 32, words counted from 0. Payload word i holds the slot
+# at position i + 1.
 #
 # The payload words that hold a reference ...
-relation box_ref(ctor: constructor, word: integer).
+relation box_ref(shape: shape, word: integer).
 
-box_ref(ctor: c, word: p - 1) if
-  box(ctor: c), expansion(ctor: c, slots: s), pos(n: p), p <= length(s),
+box_ref(shape: x, word: p - 1) if
+  payload(shape: x, slots: s), pos(n: p), p <= length(s),
   l = substr(s, p, 1), letter(id: l, kind: :reference).
 
 # ... the number of bitmap words of the shape, one bit for each payload
-# word ...
-relation bitmap_length(ctor: constructor, n: integer).
+# word, none for a shape without payload ...
+relation bitmap_length(shape: shape, n: integer).
 
-bitmap_length(ctor: c, n: (w + z - 1) / z) if
-  box(ctor: c, words: w), bound(id: :bitmap_word_bits, n: z).
+bitmap_length(shape: x, n: (w + z - 1) / z) if
+  box(shape: x, words: w), bound(id: :bitmap_word_bits, n: z).
 
 # ... and each bitmap word as an integer.
 relation bitmap_index(n: integer).
@@ -530,16 +645,144 @@ relation bitmap_index(n: integer).
 bitmap_index(n: 0).
 bitmap_index(n: k + 1) if bitmap_index(n: k), bound(id: :bitmap_words, n: b), k + 1 < b.
 
-relation ref_bit(ctor: constructor, word: integer, index: integer, bit: integer).
+relation ref_bit(shape: shape, word: integer, index: integer, bit: integer).
 
-ref_bit(ctor: c, word: i, index: i / z, bit: shl(1, i mod z)) if
-  box_ref(ctor: c, word: i), bound(id: :bitmap_word_bits, n: z).
+ref_bit(shape: x, word: i, index: i / z, bit: shl(1, i mod z)) if
+  box_ref(shape: x, word: i), bound(id: :bitmap_word_bits, n: z).
 
-relation bitmap(ctor: constructor, index: integer, bits: integer).
+relation bitmap(shape: shape, index: integer, bits: integer).
 
-bitmap(ctor: c, index: k, bits: b) if
-  bitmap_length(ctor: c, n: n), bitmap_index(n: k), k < n,
-  b = sum(x) { ref_bit(ctor: c, index: k, bit: x) }.
+bitmap(shape: x, index: k, bits: b) if
+  bitmap_length(shape: x, n: n), bitmap_index(n: k), k < n,
+  b = sum(v) { ref_bit(shape: x, index: k, bit: v) }.
+
+# Object layout: an element description "is a packed width of one or two
+# bytes, or a run of slots with the kinds of its words". An array of an
+# element of `packing` is packed at its width; any other array is a run of
+# its element's slots, an `f32` element one scalar word, a `real` two, a
+# reference element one reference word (README, Open 6). The byte and bit
+# strings are packed a byte wide (object.dl), the bit string's count in
+# bits ("in bits for a bit string"). Vectors: a vector shape has no
+# description of its own.
+relation packed(shape: shape, bytes: packed_width) lone per shape.
+relation run(shape: shape, slots: string) lone per shape.
+relation bit_count(shape: shape).
+
+packed(shape: t, bytes: b) if object_type(id: t, kind: :array, element: e), packing(type: e, bytes: b).
+packed(shape: :byte_string, bytes: 1).
+packed(shape: :bit_string, bytes: 1).
+bit_count(shape: :bit_string).
+
+run(shape: t, slots: s) if
+  object_type(id: t, kind: :array, element: e), not packing(type: e), expand(type: e, slots: s).
+
+# Object layout: "A packed object carries one extra payload word with its
+# logical element count [...] and so does an array whose elements occupy
+# no slot." The count word is payload word 0 and the elements follow it; a
+# run of slots has none, its count being its payload words over the slots
+# of one element. Only creation writes the count word (Structural words).
+relation count_word(shape: shape, word: integer) lone per shape.
+
+count_word(shape: x, word: 0) if packed(shape: x).
+count_word(shape: x, word: 0) if run(shape: x, slots: "").
+
+# Vectors: the vector shape of an element names the array shape of that
+# element, whose description every reader of the vector takes.
+relation freezes(vector: shape, array: shape) lone per vector.
+
+freezes(vector: v, array: a) if
+  object_type(id: v, kind: :vector, element: e), object_type(id: a, kind: :array, element: e).
+
+# The shape whose element description describes an object of a shape: its
+# own, or a vector's array's.
+relation described_by(shape: shape, description: shape) lone per shape.
+
+described_by(shape: x, description: x) if packed(shape: x).
+described_by(shape: x, description: x) if run(shape: x).
+described_by(shape: v, description: a) if freezes(vector: v, array: a).
+
+# Every access names its shape: the slots of an element instruction's
+# value operand are "the width of one element, which admission derives
+# from the named shape's element description", for an array or a vector
+# shape: one slot for a packed element, the run's slots otherwise.
+relation element_slots(shape: shape, slots: integer) lone per shape.
+
+element_slots(shape: x, slots: 1) if
+  shape(id: x, kind: k), k != :builtin, described_by(shape: x, description: y), packed(shape: y).
+element_slots(shape: x, slots: length(s)) if
+  shape(id: x, kind: k), k != :builtin, described_by(shape: x, description: y), run(shape: y, slots: s).
+
+# Limits: the largest count of a shape with an element description, what
+# fits in object.dl's element payload: bytes over the packed width, bits
+# for a bit string, payload words over the slots of a run. An element of no
+# slot takes no storage, and Structural words: "this rule alone bounds
+# it", the count of an int.
+relation capacity(shape: shape, count: integer) lone per shape.
+
+capacity(shape: x, count: m / b) if
+  packed(shape: x, bytes: b), not bit_count(shape: x), bound(id: :element_payload_bytes, n: m).
+capacity(shape: x, count: m) if bit_count(shape: x), bound(id: :element_payload_bits, n: m).
+capacity(shape: x, count: m / length(s)) if
+  run(shape: x, slots: s), s != "", bound(id: :element_payload_words, n: m).
+capacity(shape: x, count: c) if run(shape: x, slots: ""), bound(id: :max_count, n: c).
+
+# ---------------------------------------------------------------- creation
+#
+# Structural words: "Creation derives the size from the count", whatever
+# creates the object. A request names a shape with an element description
+# and a count, as an allocation of computed length reads it: "faults with
+# `Bounds` when it is negative", and Limits: "A request above the limit of
+# its shape is [...] an `ObjectTooLarge` fault". "No location has a limit
+# of its own", so a request has the same outcome on the heap and in a
+# region.
+#
+# The shape column refers to `described_by`, so a request of a shape with a
+# reference bitmap, which no allocation of computed size names, is a
+# Dangling finding. The refusals carry spec/isa's fault names.
+relation request(id: symbol, shape: described_by, count: integer) lone per id.
+
+relation refusal(id: symbol).
+
+refusal(id: :bounds).
+refusal(id: :object_too_large).
+
+relation refused(request: request, fault: refusal) lone per request.
+
+refused(request: r, fault: :bounds) if request(id: r, count: c), c < 0.
+refused(request: r, fault: :object_too_large) if
+  request(id: r, shape: x, count: c), described_by(shape: x, description: y),
+  capacity(shape: y, count: m), c > m.
+
+# The payload words and bytes, the header included, of a request that is
+# created: a packed object's count word and its elements rounded up to whole
+# words, or a run's count times the slots of one element, or the count
+# word alone where an element has no slot.
+relation created(request: request, words: integer, bytes: integer) lone per request.
+relation elements(request: request, words: integer).
+
+# The bytes of a packed object's elements: its count times the width, or,
+# counted in bits, its bits rounded up to whole bytes.
+relation element_bytes(request: request, bytes: integer).
+
+element_bytes(request: r, bytes: c * b) if
+  request(id: r, shape: x, count: c), c >= 0, described_by(shape: x, description: y),
+  packed(shape: y, bytes: b), not bit_count(shape: y).
+element_bytes(request: r, bytes: (c + 7) / 8) if
+  request(id: r, shape: x, count: c), c >= 0, described_by(shape: x, description: y),
+  bit_count(shape: y).
+
+elements(request: r, words: (n + z - 1) / z + 1) if
+  element_bytes(request: r, bytes: n), bound(id: :word_bytes, n: z).
+elements(request: r, words: c * length(s)) if
+  request(id: r, shape: x, count: c), c >= 0, described_by(shape: x, description: y),
+  run(shape: y, slots: s), s != "".
+elements(request: r, words: 1) if
+  request(id: r, shape: x, count: c), c >= 0, described_by(shape: x, description: y),
+  run(shape: y, slots: "").
+
+created(request: r, words: n, bytes: (h + n) * z) if
+  elements(request: r, words: n), not refused(request: r),
+  bound(id: :header_words, n: h), bound(id: :word_bytes, n: z).
 
 # Section 12, "Costs": a message whose representation holds no reference
 # (section 6) is received without allocation. A type is
@@ -554,7 +797,7 @@ scalar_only(type: t) if expand(type: t, slots: s), index(s, "r") = 0, index(s, "
 
 # Steps 1 to 6 give every datatype exactly one representation.
 forbid no_representation if datatype(id: d), not repr(datatype: d).
-forbid two_representations if repr(datatype: d, shape: a), repr(datatype: d, shape: b), a < b.
+forbid two_representations if repr(datatype: d, representation: a), repr(datatype: d, representation: b), a < b.
 
 # Step 3: a slot position of a datatype that is not boxed has one kind
 # under every constructor that uses it.
@@ -581,18 +824,15 @@ forbid nullary_disagrees if
 # of step 5, has no tag.
 forbid tag_missing if
   layout(datatype: d, tag: 0), ctor_count(datatype: d, n: n), n >= 2,
-  not repr(datatype: d, shape: :nullable).
+  not repr(datatype: d, representation: :nullable).
 
 # References and views: "Null appears only in slots declared nullable."
 forbid null_in_nonnullable if
   inactive(ctor: c, pos: p, fill: :null), constructor(id: c, datatype: d),
   slot(datatype: d, pos: p, nullable: 0).
 
-# Object layout: "A heap object has at most 256 payload words"; a larger
-# object of static size is rejected at compile time.
+# Limits: a shape with a reference bitmap has at most 256 payload words. "A
+# type whose boxed representation would exceed 256 payload words is
+# rejected at compile time", and so is a ref or a closure that would.
 forbid object_too_large if
-  box(ctor: c, words: w), bound(id: :object_payload_words, n: b), w > b.
-
-# Object layout: "The largest object needs eight bitmap words."
-forbid bitmap_too_long if
-  bitmap_length(ctor: c, n: n), bound(id: :bitmap_words, n: b), n > b.
+  box(shape: x, words: w), bound(id: :object_payload_words, n: b), w > b.

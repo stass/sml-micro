@@ -1,6 +1,6 @@
-# spec/layout: the representation of datatypes
+# spec/layout: the representation of datatypes and the layout of objects
 
-`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design/README.md), "Representation of datatypes" (steps 1 to 7 below). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the object of each constructor of a boxed datatype, the null constructor of each datatype represented by one reference, the number of each constructor, and which types are scalar-only. The cases are the layout vectors.
+`layout.dl` is the normative form of the algorithm in section 6 of the [design](../../docs/design/README.md), "Representation of datatypes" (steps 1 to 7 below), and of the object layouts that section 6 leaves to it ("The encodings are `spec/layout`'s"). From the monomorphic type declarations of a program it derives which datatypes are flat and which are boxed, the slot layout of each flat datatype, the null constructor of each datatype represented by one reference, the number of each constructor, and which types are scalar-only; and the shape of each object the program can create: each constructor of a boxed datatype, each ref, array and vector type, each closure, and the four built-in shapes, with the header word, the reference bitmap or element description, the count word, the limit of each kind of shape, and the size of an object created with a given count. The cases are the layout vectors.
 
 ```sh
 ruby -I tools/strata/lib spec/layout/test_layout.rb
@@ -10,25 +10,30 @@ ruby -I tools/strata/lib spec/layout/test_layout.rb
 |---|---|
 | `object.dl` | The facts of an object that this specification and `spec/image` share, loaded before `layout.dl` by both: the words of an object, the header, the limit of each kind of shape (in words, bytes and bits), the range of a count, the kinds of shape and the four built-in shapes. |
 | `layout.dl` | The specification. |
-| `cases/*.dl` | 33 well-formed cases (the vectors) and 9 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
+| `cases/*.dl` | 37 well-formed cases (the vectors) and 12 malformed ones (`bad_*.dl`). A case that uses a type of another case does not repeat its declaration: its comment names that case's file, and the test loads that file first (`USES` in the test). |
 | `broken_merge.dl`, `broken_width.dl`, `broken_tag.dl`, `broken_nullary.dl`, `broken_null.dl` | Deliberately wrong additions to the rules. The test loads each with `layout.dl` and shows that the consistency constraints, or the key of `null_constructor`, fire. |
-| `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype and each constructor. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, and the rows of the design's table. |
+| `test_layout.rb` | For each vector, the exact rows of the result relations and no finding. The rows are written as facts, in a block for each datatype, constructor and shape. For each malformed case and broken variant, the complete list of findings. It also checks that every case has an expectation, that every `forbid` fires somewhere, the rows of the design's table, the rows of the built-in shapes and the named bounds. |
 
 ## What is modeled
 
 - Steps 1 to 7 of "Representation of datatypes", the paragraph after them (the null constructor), and every row of its table.
-- From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, floats (`f32` one scalar slot, `real` two, as "Floats are never boxed" states), references, views and `unit`, and which reference slots may be null.
-- From "Object layout": one header word, four-byte words, and the payload words and reference bitmap words of each constructor of a boxed datatype, with the limits of 256 payload words and eight bitmap words.
+- From "Slots" and "References and views": the slot counts of scalars, 64-bit integers, floats (`f32` one scalar slot, `real` two, as "Floats are never boxed" states), references, views and `unit`, which reference slots may be null, and the label order of record fields that "Slots" leaves to this specification.
+- From "Object layout", with the header, limits, kinds of shape and built-in shapes of `object.dl`: the shape of each constructor of a boxed datatype (an image singleton included), ref, array, vector and closure, and the built-in ones; the payload and the reference bitmap of each shape with a bitmap (the loan descriptor's included), payload word i at bit i mod 32 of bitmap word i div 32; the element description of each array (a packed width for which element types, or a run of slots) and of the byte and bit strings, the count word, the slots one element instruction moves, and the largest count of each.
+- From "Vectors": a vector shape names the array shape of its element and has no description of its own; a program with a vector type has the array type of its element.
+- From "Structural words" and "Limits": the size of an object created with a given count, `Bounds` for a negative count and `ObjectTooLarge` above the limit, the same in every location.
+- From "Closures and recursive groups": a closure's shape names its function, and its payload is its captures in order.
 - From section 12, "Costs": the property scalar-only (a message whose representation holds no reference), which decides whether a message is received without allocation.
 
 ## What is abstracted away
 
 - Types are monomorphic and named. Polymorphism, abbreviations and abstract types are resolved before the facts are written ("an abstract type is represented as its implementation is").
 - Step 1's exemption is read from a declaration before specialization, and the facts hold no type parameter, so it is an input: the mark `exempt` on each instance of an exempt declaration. The specification cannot check that a mark matches its declaration; it checks only the consequence step 1 relies on, that no cycle runs through exempt datatypes, tuples and records alone (`forbid infinite_type`); see Resolved 15. The cases mark the instances of exempt declarations with a type parameter (`option`, `result`, `'a maybe`, `'a w`). A declaration whose payloads name no datatype at all is exempt too, but it reaches nothing, so its mark would change no result and the cases leave it out.
-- A managed reference type (`ref`, array, vector, string, function type) is an opaque one-slot type. What it refers to is not an input, so an occurrence under one leads nowhere (step 1).
-- The components of a product are an input, in layout order: position order for a tuple and sorted label order for a record ("Slots"). The facts supply them in that order. Labels are not an input, so the specification cannot check that a record's fields are sorted.
-- Shape IDs, mutability, array element descriptions and packed objects are not modeled.
-- The order of the two words of a `u64`, `i64` or `real` (low word first, "Slots") is not modeled: each is `ss`.
+- A managed reference type (ref, array, vector, function type) is one reference slot, and an occurrence under one leads nowhere (step 1). A ref, array or vector type names its element (`object_type`), which gives its shape; a function type is opaque (`reference`), and each closure is stated with its captures (`closure`, `capture`), as closure conversion produces them.
+- The components of a product are an input, in layout order: position order for a tuple and label order for a record ("Slots"). The facts supply them in that order with their labels, and `forbid label_order` checks the order.
+- The numbering of shape IDs and the encoding of a shape in the table are `spec/image`'s, and so are the admission rules on shapes (a vector naming a mutable array shape, a closure naming a function of the image, the built-in shapes of no allocation and no constant) and the checks of constants against these layouts. The header, the limits, the kinds of shape and the built-in shapes are in `object.dl`, which both specifications load.
+- The words of the writer record are section 7's (M7.5, tracker `writer_record_any_image_invariant`): it has a built-in shape here and no payload.
+- The order of bytes inside a word of a packed object, the bit order of a bit string, and the order of the two words of a `u64`, `i64` or `real` (low word first, "Slots") are not modeled: a `real` is `ss`.
+- A request's count is an input; where it comes from (an allocation's length slot, a decoded length, a constant) is the instruction's, the codec's or the image's.
 - The built-in types are `u8 u16 u32 i8 i16 i32 f32` (scalar), `u64 i64 real` (two scalar slots), `bytes` and `unit`. This list was not checked against section 4; a case declares any other one-slot type with `scalar`.
 
 ## Slot sequences
@@ -50,9 +55,13 @@ datatype(id: :u32_option) {
 | Relation | Meaning |
 |---|---|
 | `scalar(id)` | A one-slot type that is not a reference, besides the built-in ones. |
-| `reference(id)` | A managed reference type. |
+| `reference(id)` | A function type: a reference to a closure. |
+| `object_type(id, kind, element)` | A ref, array or vector type (`kind` `:cell` for a ref, `:array` or `:vector`, `object.dl`'s names) and its element type. One of each kind for each element. |
 | `product(id)` | A tuple or record type. |
-| `field(product, ord, type)` | Component `ord` of a product: a tuple's in position order, a record's in sorted label order. `type` names a declared or built-in type. |
+| `field(product, ord, type)` | Component `ord` of a product: a tuple's in position order, a record's in label order. `type` names a declared or built-in type. |
+| `label(product, ord, name)`, `number_label(product, ord, value)` | The label of a record field: a name (a string) or a numeric label. A tuple has none. |
+| `closure(id, function)`, `capture(closure, ord, type)` | A closure, the function its shape names, and its captured values in the order closure conversion fixes. |
+| `request(id, shape, count)` | The creation of an object of a shape with an element description (its own or, for a vector, its array's) and a count. Any other shape is a `Dangling` finding (case `bad_request_shape`). |
 | `datatype(id)` | A datatype. |
 | `constructor(id, datatype, ord)` | Constructor `ord` of a datatype, in declaration order. `ord` is the constructor's number of step 7. A constructor has the name the program gives it (`:SOME`, `:TooLarge`). Constructor names are unique in a case and differ from type names, so the second instance of `option` in a case has `:NONE2` and `:SOME2`, or a letter for its type (`:NONE_p`). |
 | `arg(ctor, ord, type)` | Payload component `ord` of a constructor. A constructor declared without a payload has none. `type` names a declared or built-in type. |
@@ -62,7 +71,7 @@ Results:
 
 | Relation | Meaning |
 |---|---|
-| `repr(datatype, shape)` | `:scalar` (only a tag), `:nullable` (step 5's nullable reference), `:flat` or `:boxed`. Exactly one row for each datatype. A datatype with one constructor that is not boxed is `:flat` without a tag, whatever its payload: over a nullable reference it is one `n` slot. |
+| `repr(datatype, representation)` | `:scalar` (only a tag), `:nullable` (step 5's nullable reference), `:flat` or `:boxed`. Exactly one row for each datatype. A datatype with one constructor that is not boxed is `:flat` without a tag, whatever its payload: over a nullable reference it is one `n` slot. |
 | `expansion(ctor, slots)` | Step 2: the expanded payload of a constructor. |
 | `layout(datatype, tag, width, kinds)` | For a datatype that is not boxed: whether slot 0 is a tag, the number of payload slots, and their kinds. |
 | `slot(datatype, pos, kind, nullable)` | The same layout, one row for each payload slot. `kind` is `:scalar` or `:reference`. |
@@ -70,9 +79,18 @@ Results:
 | `boxed(datatype, why)` | Why a datatype is boxed: `:recursive`, `:wide` or `:mixed`. |
 | `wide(ctor, width)` | A constructor whose payload has more than three slots. |
 | `mixed(datatype, pos)` | A position that is a scalar under one constructor and a reference under another. |
-| `box(ctor, words, bytes)` | The object of a constructor of a boxed datatype: payload words, and bytes with the header. |
-| `box_ref(ctor, word)` | The payload words, from 0, that hold a reference. |
-| `bitmap(ctor, index, bits)` | Bitmap word `index` of the constructor's shape as an integer: bit `i mod 32` of word `i div 32` is set when payload word i holds a reference. One row for each 32 payload words or part of them. |
+| `shape(id, kind)` | A shape and its class: one of `object.dl`'s kinds of table shape (`:record`, `:cell`, `:closure`, `:array`, `:vector`), which says whether it has a reference bitmap or an element description and whether a store may name it, or `:builtin`. A shape is named by what it describes: a constructor of a boxed datatype other than its null constructor (image singletons included), an object type, a closure, or one of the four built-in shapes, which every program has. |
+| `box(shape, words, bytes)` | The object of a shape with a reference bitmap: payload words, and bytes with the header. The writer record has none (see above). |
+| `box_ref(shape, word)` | The payload words, from 0, that hold a reference. |
+| `bitmap(shape, index, bits)` | Bitmap word `index` of the shape as an integer: bit `i mod 32` of word `i div 32` is set when payload word i holds a reference. One row for each 32 payload words or part of them; none for a shape without payload. |
+| `packed(shape, bytes)`, `bit_count(shape)` | The element description of a packed array, byte string or bit string: its width, one or two bytes; a bit string counts in bits. |
+| `element_slots(shape, slots)` | The slots of one element of an array or vector shape, the width of an element instruction's value operand: one for a packed element, the run's otherwise. |
+| `run(shape, slots)` | The element description of any other array: the slots of one element. |
+| `count_word(shape, word)` | The payload word that holds the count, word 0, where the shape has one: a packed shape and a run of no slot. The elements follow it. |
+| `freezes(vector, array)` | The array shape a vector shape names, whose description is the vector's. |
+| `capacity(shape, count)` | The largest count of a shape with its own element description. |
+| `created(request, words, bytes)` | A request that creates its object: payload words, the count word included, and bytes with the header. |
+| `refused(request, fault)` | A request that faults: `:bounds` (a negative count) or `:object_too_large`. |
 | `tag(ctor, datatype, value, role)` | Step 7: the constructor's number and what it is: `:tag` (slot 0 of a flat datatype), `:value` (a scalar datatype) or `:shape` (the tag in the shape of a boxed one). No row for a datatype without a tag slot, nor for a null constructor ("Null carries no number"). |
 | `null_constructor(ctor, datatype)` | The datatype's null constructor: the nullary constructor of a `:nullable` datatype, and the first nullary constructor of a boxed one. At most one for each datatype; none for a datatype of one constructor. |
 | `singleton(ctor)` | A nullary constructor of a boxed datatype after its null constructor: an image singleton. |
@@ -85,7 +103,7 @@ Results:
 | Design text | Relations and constraints |
 |---|---|
 | Slots: 32-bit slots; `f32` one scalar slot; `u64`, `i64` and `real` two, views three, `unit` none | `basic`, `builtin(:unit)`, `bound(:word_bytes)` |
-| Slots: tuple components in position order, record fields in sorted label order | `field.ord` (an input) |
+| Slots: tuple components in position order, record fields in the label order this specification fixes: numeric labels by value, then the others by byte comparison | `field.ord` (an input), `label`, `number_label`, `labelled`, `label_before`; `forbid label_order` |
 | References and views: a view is owner reference, bit offset, bit length | `basic(form: :view)` = `rss` |
 | References and views: "Null appears only in slots declared nullable" | letter `n`, `slot.nullable`, `forbid null_in_nonnullable` |
 | Step 1: a datatype that reaches itself is boxed, every such datatype and not one for each cycle; it reaches through payloads, tuples and records, not through a reference | `inside`, `reaches`, `recursive`, `boxed(why: :recursive)` |
@@ -96,17 +114,24 @@ Results:
 | Step 4: tag in slot 0, payload from slot 1, as wide as the widest constructor | `tagged`, `layout`, `slot`, `pos`; `forbid tag_missing` |
 | Step 4: one constructor: no tag, exactly its payload, nullability included | `untagged`, `layout(tag: 0)`, the `untagged` rule of `expand` |
 | Step 4: unused slots are zero or null; reference slots are nullable | `inactive`, `kind.fill`; `weak`, and through `agreed` the `expand` of a tagged datatype |
-| Step 5: two or more constructors, all nullary: a scalar | `repr(shape: :scalar)` |
-| Step 5: exactly two constructors, one nullary and one whose payload is one non-nullable reference, in either order: that reference, nullable | `pair_payloads`, `niche`, `repr(shape: :nullable)`; the second `tagged` rule |
+| Step 5: two or more constructors, all nullary: a scalar | `repr(representation: :scalar)` |
+| Step 5: exactly two constructors, one nullary and one whose payload is one non-nullable reference, in either order: that reference, nullable | `pair_payloads`, `niche`, `repr(representation: :nullable)`; the second `tagged` rule |
 | Step 6: everything else is boxed; the first nullary constructor is null, further ones are singletons; a boxed datatype with a nullary constructor is a nullable reference | `boxed`, `box`, the `boxed` rules of `expand`, `later_nullary`, `singleton` |
 | The paragraph after the steps: null is the first nullary constructor wherever a datatype with one is one reference; a datatype of one constructor has none of its own | `null_constructor` and its key, one for each datatype |
 | Steps 1 to 6 give one representation | `forbid no_representation`, `forbid two_representations` |
 | Step 7: constructors numbered from zero in declaration order; the number is the tag, the value or the shape tag; null carries no number | `constructor.ord`, `tag` and its keys; `not null_constructor` in `tag`; `forbid constructor_order` |
-| Object layout: header, payload words, 256 words | `box`, `bound(:object_payload_words)`, `forbid object_too_large` |
-| Object layout: one bitmap bit for each payload word, 32 to a bitmap word, at most eight words | `box_ref`, `bitmap_length`, `bitmap`, `bound(:bitmap_word_bits)`, `bound(:bitmap_words)`, `forbid bitmap_too_long` |
+| Object layout: a header holds a shape ID and the payload size in words | `object.dl` (header bounds, `forbid header_not_one_word`) |
+| Object layout: a shape has a reference bitmap or an element description, and states whether it is mutable; four shapes are built in | `object.dl` (`description`, `shape_kind`, `builtin_shape`); `shape_class`, `object_kind`, `shape` |
+| Object layout, Closures, Records of a scope: boxed datatypes, refs and closures have bitmap shapes; a closure's payload is its captures; the loan descriptor, pointer-free, holds a block index, a generation and a length (Open 12) | `payload`, `box`, `closure`, `capture` |
+| Object layout: one bitmap bit for each payload word, set where it holds a reference | `box_ref`, `bitmap_length`, `bitmap`, `bound(:bitmap_word_bits)` |
+| Limits: 256 payload words for a bitmap shape; a larger static one is rejected at compile time | `bound(:object_payload_words)`, `bound(:bitmap_words)` (object.dl), `forbid object_too_large` |
+| Object layout: an element description is a packed width or a run of slots; a packed object, and an array of elements of no slot, has a count word; an element instruction moves one element's slots | `packing`, `packed`, `bit_count`, `run`, `count_word`, `element_slots` |
+| Vectors: a vector shape names the array shape it freezes and reads its description | `freezes`, `described_by`; `forbid vector_without_array` |
+| Limits and Structural words: an element-described object holds what the size field can state, a count word included; every count is a non-negative `int` | `capacity`; `bound(:element_payload_bytes)`, `bound(:element_payload_bits)`, `bound(:element_payload_words)`, `bound(:max_count)` (object.dl) |
+| Structural words, Limits: creation derives the size from the count; a negative count is `Bounds`, one above the limit `ObjectTooLarge`, in every location | `request`, `described_by`, `elements`, `created`, `refused`, `refusal` (spec/isa's fault names) |
 | Section 12, Costs: no reference in the representation, no allocation | `scalar_only` |
 
-Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order` and `infinite_type`, by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
+Malformed input is reported by `forbid name_clash`, `component_order`, `constructor_order`, `infinite_type`, `label_order` and `vector_without_array`, by the key of `shape` (a closure or object type named like a constructor's shape), by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
 
 ### Why the rules walk the constructors
 
@@ -186,6 +211,34 @@ The only relations negated inside the walk are `recursive` and `has_nullary`, an
 | `reference_cycle` | `Leaf` or `Node of tree array` | Nullable reference: n. `Leaf`: null | `Leaf`: 1 null | no |
 | | `Stream of unit -> stream` | Flat: no tag, r | | no |
 | `bitmap_words` | `Big of u32 ref * w32 * u32 ref * u32 * u32 ref`, `w32` a tuple of 32 scalar slots | Boxed, wide: 36 slots. `Big`: 36 words, 148 bytes, references {0, 33, 35}; bitmap word 0 is 1, bitmap word 1 is 10 | | no |
+| `reference_cycle` | `Bare` or `Grove of forest vector` | Nullable reference: n (a vector makes no cycle). `Bare`: null | `Bare`: 1 null | no |
+| `record_labels` | `{10 : u32, 2 : u8, a : u16, B : u32}` | Fields in the order 2, 10, B, a | | yes |
+
+Shapes. "Count word" is payload word 0 holding the count; "capacity" is the largest count.
+
+| Case | Shape | Layout |
+|---|---|---|
+| (every case) | byte string, bit string | Packed a byte wide, count in bytes and in bits; count word; capacity 262,136 bytes, and 2,097,088 bits |
+| | loan descriptor | 3 words, 16 bytes, no reference |
+| | writer record | No payload stated (section 7's) |
+| `lexeme` | `Comma`, an image singleton | 0 words, 4 bytes: a header alone |
+| `reference_wrappers`, `bitmap_words`, `refs_closures`, `arrays_vectors` | `u32 ref` | 1 word, 8 bytes, no reference |
+| `refs_closures` | `real ref`, `bytes ref`, `unit ref` | 2 words, no reference; 3 words, reference {0}; 0 words |
+| | closure of `even` capturing `k : u32`; a reader capturing a view and a `u32 ref`; a closure capturing nothing | 1 word; 4 words, references {0, 3}, bitmap 9; 0 words |
+| `zero_slot_payload` | `u32 array`, `u32 vector` | Run `s`, capacity 65,535; the vector freezes the array |
+| `reference_cycle` | `tree array`, `forest array`, `forest vector` | Run `n`, capacity 65,535; the vector freezes `forest array` |
+| `arrays_vectors` | `u8 array`, `u8 vector`, `char array` | Packed a byte wide, count word, capacity 262,136; one slot an element |
+| | `u16 array` | Packed two bytes wide, count word, capacity 131,068 |
+| | `(u32 * bytes) array`, its vector | Run `srss`, capacity 16,383 |
+| | `u32 ref array`, its vector | Run `r`, capacity 65,535 |
+| | `real array` | Run `ss`, capacity 32,767 |
+| | `unit array`, `unit vector` | Run of no slot, count word, capacity 2^31 - 1 |
+| `requests` | byte string of 262,136 and 262,137 bytes | 65,535 words, 262,144 bytes; `ObjectTooLarge` |
+| | bit string of 2,097,088, 2,097,089 and 9 bits | 65,535 words; `ObjectTooLarge`; 2 words |
+| | `u16 array` of 131,068 and 131,069 | 65,535 words; `ObjectTooLarge` |
+| | `u8 vector` of 5, `u8 array` of 0 | 3 words, 16 bytes; 1 word, 8 bytes |
+| | `(u32 * bytes) vector` of 16,383 and 16,384 | 65,532 words; `ObjectTooLarge` |
+| | `unit vector` of 2^31 - 1; byte string of -1 | 1 word, 8 bytes; `Bounds` |
 
 ## Findings
 
@@ -240,7 +293,7 @@ The specification was first written against an earlier text of section 6 and fou
 11. **The reference bitmap had no width or bit order.**
     - Decision: 32-bit bitmap words, low bit first, at most eight.
     - Design, Object layout: "The bitmap has one bit per payload word, bit *i* mod 32 of bitmap word *i* div 32, set where that word holds a reference. The largest object needs eight bitmap words."
-    - Specification: `bitmap(ctor, index, bits)` gives each bitmap word, `box_ref` counts payload words from 0, and `forbid bitmap_too_long` states the limit. The bound `bitmap_bits`, which was the specification's own, is gone. Case `bitmap_words` (new) has two bitmap words. See Open 4.
+    - Specification: `bitmap(shape, index, bits)` gives each bitmap word and `box_ref` counts payload words from 0. Section 6 has since left the numbering and the eight words to this specification; `bound(:bitmap_words)` is derived from the 256 payload words, so no constraint of its own states it. Case `bitmap_words` has two bitmap words. See Open 4.
 12. **Tag values were not specified.**
     - Decision: the constructor's number in declaration order.
     - Design, step 7: "Constructors are numbered from zero in declaration order. That number is the tag of a flat datatype, the value of a scalar one and the tag in the shape of a boxed one."
@@ -264,9 +317,16 @@ No decision is impossible to model, and none makes the algorithm ill-defined for
 
 1. **Step 1: a cycle made only of exempt datatypes, tuples and records.** Step 1 boxes no exempt datatype, so such a cycle would have no finite representation: steps 2 to 6 for the datatype would need its own slots. No program contains one, and the design now gives the argument: "a step out of an instance of an exempt declaration leads to a datatype inside one of its type arguments, a proper part of its own type, so a path through exempt instances alone shrinks the type at each step and never returns to where it began", and a tuple or record is a finite type expression. Every cycle therefore holds a datatype that is not exempt, which reaches itself and is boxed. What the text still leaves to a reading: "applied ... in dependency order" does not say that step 1 is decided for all declarations before step 2 runs for any, although "Exemption is read from the declaration before specialization" and the boxing of every datatype that reaches itself make it so. Choice: step 1 is computed from the declarations alone. Facts that state a cycle through exempt datatypes and products alone are malformed input, reported by `forbid infinite_type` (cases `bad_product_cycle`, `bad_exempt_cycle`), and the datatype then also has no representation.
 2. **Steps 3 and 4: a datatype with one constructor and more than three payload slots.** Step 4 says such a datatype "is represented exactly as its payload", and read alone that would spread `Span of u64 * u64` over four slots as the tuple is. The sentence stands in the step that describes a flat datatype, and step 3 has already boxed this one. The table's new row has two constructors and does not settle it. Choice: step 3 decides, so the datatype is boxed (case `u64_payload`, `span`).
-3. **Slots: "sorted label order" has no stated comparison.** The text does not say how labels compare: by character code or otherwise, and whether numeric labels such as `2` and `10` sort as numbers, which is what "position order" for a tuple implies, or as strings. Only section 6 was read for this. Choice: none is needed here; the order of components is an input and labels are not, so the specification cannot check a record's order either.
-4. **Object layout: the index i of the bitmap and the number of bitmap words.** The text does not say that payload words count from zero. They must, for 256 payload words to fit in eight bitmap words, while step 4 counts payload slots from 1. It also does not say how many bitmap words a smaller shape has. Choice: payload word i is the slot at position i + 1, and a shape has one bitmap word for each 32 payload words or part of them, so one to eight.
+3. **Slots: "sorted label order" has no stated comparison.** Closed by the design: "Slots" now puts record fields "in the label order that `spec/layout` fixes". The specification fixes numeric labels first, by value (as a tuple's positions are), then the other labels by byte comparison, and checks the stated order against the labels (`forbid label_order`; cases `record_labels`, `summary_record`, `bad_label_order`).
+4. **Object layout: the index i of the bitmap and the number of bitmap words.** Section 6 leaves the bitmap's numbering to this specification. Choice: payload words count from zero, as they must for 256 payload words to fit in eight bitmap words; payload word i is the slot at position i + 1; and a shape has one bitmap word for each 32 payload words or part of them, so none to eight.
 5. **Step 7 and a datatype without a tag.** Closed by the design: step 5 now says "with null for the nullary constructor", and step 7 "Null carries no number: the type says which constructor it is". `tag` has no row for the constructors of a nullable datatype or of a flat one with one constructor, nor for the null constructor of a boxed datatype; `null_constructor` names it, and `inactive` gives it the null slot where it has one.
+6. **Object layout: which elements are packed.** "The description is a packed width of one or two bytes" does not say which element types pack, and "Floats are never boxed" calls an array of `f32` or `real` "packed, four or eight bytes to an element", a use of the word for elements that the description states as a run of slots. Vectors' "packed by monomorphization at a scalar element" is no list either. Choice: the integers of 8 and 16 bits pack (`u8`, `i8`, `u16`, `i16`), and so does `char`, which section 4 makes a distinct 8-bit type "represented as `u8`" and which this specification therefore treats as a built-in scalar packed at 8 bits; every other element, `bool` and other enumerations included, is a run of its slots, an `f32` one scalar word and a `real` two.
+7. **Object layout: where the count word is.** The text says a packed object "carries one extra payload word with its logical element count" and does not say which. Choice: payload word 0, with the elements after it.
+8. **Object layout: the bit string's width.** Settled in `object.dl`: the bit string is packed a byte wide and counts in bits (`bit_count`), so it holds 2,097,088 bits.
+9. **Records of a scope: the writer record's size.** Section 6 gives it a built-in shape and says it is pointer-free and of fixed size; its words are section 7's, settled with M7.5 (tracker `writer_record_any_image_invariant`). The specification states its shape and no payload.
+10. **Limits: a request's count above 2^31 - 1.** An allocation reads its length as an `int`, so no request holds one; the specification refuses only a negative count with `Bounds`. A unit vector of 2^31 - 1 elements is created, a count word alone.
+11. **Object layout: header bit 31.** The header's encoding is `object.dl`'s, which keeps the top bit clear; no sentence of section 6 says what reads it.
+12. **Records of a scope: the loan descriptor's size.** Section 6 no longer states "a header and three words"; it is this specification's fact, derived from what the descriptor holds: the block index, its generation and its length (References and views), a word each.
 
 ## Strata features used
 

@@ -1,0 +1,7 @@
+# Malformed: a request of a ref's shape, which has a reference bitmap and a
+# fixed size; only a shape with an element description is created from a
+# count (Structural words).
+
+object_type(id: :u32_ref, kind: :cell, element: :u32).
+
+request(id: :three, shape: :u32_ref, count: 3).

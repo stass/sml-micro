@@ -6,7 +6,8 @@
 # 2): step 5 makes held a nullable reference with Empty null, in either
 # order of the two constructors.
 
-reference(id: :u32_vector).
+object_type(id: :u32_array, kind: :array, element: :u32).
+object_type(id: :u32_vector, kind: :vector, element: :u32).
 
 datatype(id: :z) {
   constructor(id: :Z, ord: 0).

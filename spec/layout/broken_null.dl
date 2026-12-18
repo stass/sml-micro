@@ -5,4 +5,4 @@
 # then fire.
 
 null_constructor(ctor: c, datatype: d) if
-  repr(datatype: d, shape: :boxed), constructor(id: c, datatype: d), nullary(ctor: c).
+  repr(datatype: d, representation: :boxed), constructor(id: c, datatype: d), nullary(ctor: c).

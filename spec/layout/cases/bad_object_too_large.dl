@@ -1,5 +1,5 @@
 # Malformed: a constructor of a boxed datatype with 384 payload words.
-# Object layout allows 256, and eight bitmap words; this shape needs twelve.
+# Limits: a shape with a reference bitmap has at most 256.
 # Checked with bitmap_words.dl, which declares w32, a tuple of 32 scalar slots.
 
 product(id: :w128) {
