@@ -153,6 +153,6 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     bitmap shape, a span one slot past the frame with and without WIDE); its units are the byte
     fixture (test_code.ml's computed allocation), the C decoder's check (test_admission over the
     generated vectors) and the admission fuzz corpus entry (the shaped programs). The region
-    allocation and the element rows remain M5.1d3b's and M5.1d3c's.
+    allocation, the element rows and the freeze remain M5.1d3b's, M5.1d3c's and M5.1d3e's.
     """).
 }
