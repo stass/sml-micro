@@ -19,7 +19,7 @@ function(smlm_posix_library name)
 	    ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
 	target_compile_options(${name} PRIVATE -std=c11)
 	target_compile_definitions(${name} PRIVATE ${ARGN})
-	target_link_libraries(${name} PUBLIC Threads::Threads)
+	target_link_libraries(${name} PUBLIC Threads::Threads PRIVATE smlm_tables)
 endfunction()
 smlm_posix_library(smlm_posix)
 
@@ -40,7 +40,8 @@ endif()
 
 function(smlm_posix_test name port)
 	add_executable(${name} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_posix.c)
-	target_link_libraries(${name} PRIVATE ${port} smlmicro smlm_posix_unit)
+	target_link_libraries(${name} PRIVATE ${port} smlmicro smlm_posix_unit
+	    smlm_tables)
 endfunction()
 
 smlm_posix_test(test_posix smlm_posix)

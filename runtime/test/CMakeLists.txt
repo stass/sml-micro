@@ -513,6 +513,35 @@ target_link_libraries(test_trace_reader PRIVATE smlm_fuzz_trace
 target_compile_definitions(test_trace_reader PRIVATE
     "SMLM_FUZZ_TRACE_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/trace\""
     "SMLM_TRACE_BASE_HEX=\"${smlm_root}/spec/bytes/trace_base.hex\"")
+# The seeded faults of the trace writer (src/trace_writer.c): test_trace_writer
+# built over a writer compiled with one fault, which passes only if the named
+# case fails on a check of test_trace_writer.c: a field stored at a narrower
+# width (turn_end's credit), one stored at another offset (run's deadline),
+# and records written after the overflow record.
+foreach(seed_case IN ITEMS "width|test_round_trip" "offset|test_round_trip"
+    "go_on|test_overflow")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 seed)
+	list(GET seed_case 1 case)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_trace_writer_seed_${seed})
+	add_executable(${name} test_trace_writer.c
+	    ${PROJECT_SOURCE_DIR}/src/trace_writer.c
+	    ${PROJECT_SOURCE_DIR}/src/trace_reader.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)
+	target_compile_definitions(${name} PRIVATE
+	    SMLM_TRACE_WRITER_SEED_${seed_macro})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*test_trace_writer\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
 target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
 

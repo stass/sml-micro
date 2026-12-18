@@ -950,7 +950,8 @@ M0 in progress (repo + skeletons). Today:
   (stores armed time, rings; thread CASes it to NEVER, then
   `smlm_request_stop`); logical time = `smlm_posix_intake_t` array
   (OBSERVE/POST/STOP), departures -> stop + `schedule_status`; trace sink
-  = buffer + `flush` from host loop; tests `ports/posix/test/test_posix.c`,
+  = buffer + `flush` from host loop, reserve = generated overflow size
+  (port links `smlm_tables` for `smlm_trace.h`); tests `ports/posix/test/test_posix.c`,
   seeds `SMLM_POSIX_SEED_ALARM_{NEVER,EARLY}` (tests match the failing case
   + check by regex, plain
   build only); trap: a firing = one stop request, every `smlm_run` return
@@ -1037,6 +1038,15 @@ M0 in progress (repo + skeletons). Today:
   `fuzz/trace/`), `fuzz_trace.{h,c}` (fuzz target: input read as trace +
   as schedule; promises in header; seeds = the vectors, written by
   `fuzz_trace_seeds.c`; soak name `trace`),
+  `test_trace_writer.c` (trace writer `src/trace_writer.{h,c}`: one
+  function per closed kind, payload from the generated
+  `smlm_trace_<layout>_fields_t` + `smlm_trace_put_<layout>`, overflow
+  after the first refusal; a scripted run of every closed kind read back
+  by the reader field by field; seeds `SMLM_TRACE_WRITER_SEED_{WIDTH,
+  OFFSET,GO_ON}`, built from the two sources, match the failing case by
+  regex; trap: a member of `smlm_config_t`/`smlm_result_t` the writer
+  copies goes through `COPY_MEMBER`, whose width assert ties smlmicro.h to
+  spec/trace, and a new member fails the sum asserts until copied),
   `chokepoint_check.rb` (build check `container_chokepoint`: any
   `.c`/`.h`/`.inc`/`.def` of the tree outside `runtime/test/`, other than
   `src/container.c` (must exist), naming
@@ -1170,7 +1180,10 @@ M0 in progress (repo + skeletons). Today:
   runs outputs vs model; spec/trace source = `layouts: :indexed`
   (numbered fields, offsets from the spec's `offset`; open layout `load`
   gets none) + `kind` `of_layouts:` (info gains fixed_bytes, carries,
-  open_layout) -> `smlm_trace.h`, OCaml `Trace`; field meanings must pass
+  open_layout) -> `smlm_trace.h`, OCaml `Trace`; `enum_value` -> each
+  field's codes (`SMLM_TRACE_<LAYOUT>_<FIELD>_<NAME>`, OCaml ints); only
+  :indexed specs get encoders (`Tables.encoders`: a fields struct + put
+  function per layout; test_gen checks the bytes vs the model); field meanings must pass
   `Gen.plain` (no apostrophe); `trace_vectors.rb DIR` ->
   `smlm_trace_vectors.h` (spec/trace cases + edits of each record, cut,
   limits; model judges each, findings -> edit dropped; fails unless every

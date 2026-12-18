@@ -1,0 +1,29 @@
+item(id: :trace_writer_review_findings, title: "Trace writer: overflow as a first record, the sink reserve outside include/, untested paths", severity: :medium) {
+  tag(name: :design).
+  tag(name: :question).
+  body(text: """
+    Found by the deep review of M2.5c2 (runtime/src/trace_writer.c, tools/gen, the POSIX
+    sink); no CRITICAL or HIGH. Fixed in the change: the POSIX sink refuses a capacity that
+    cannot hold the init record beside the reserve; the layouts the writer fills by hand
+    (init, return, record, start, overflow) are asserted to hold exactly what it fills, so a
+    field spec/trace adds fails the build instead of reaching a trace unwritten or as zero;
+    return's fields start zeroed; comments; the generator test's byte pattern past 16 fields.
+    Open:
+    (1) A sink that refuses the first record gets a lone overflow record, which spec/trace
+    refuses as missing_init (overflow is not a first record), though section 17 calls a
+    trace ending with overflow partial. Decide in spec/trace: allow overflow first (reading
+    partial), or the writer writes no overflow until a record was taken (a flag, not the
+    sequence number, which wraps).
+    (2) The POSIX port includes the generated smlm_trace.h (build output) for the reserve,
+    as plan M2.5c2 asks, while CLAUDE.md says port C sees only include/ and the runtime
+    archive. The reserve is part of the port contract (design 17: the sink keeps room for
+    overflow) but design 14's port table and smlmicro.h do not state it. Options: (a)
+    smlmicro.h states SMLM_TRACE_SINK_RESERVE and the writer asserts it equals the generated
+    overflow size (recommended: one public constant, checked against spec/trace like the
+    init members); (b) the generator writes a small public header into include/.
+    (3) LOW: smlm_trace_sink_fn restates smlm_port_t.trace's signature (typeof would make
+    one source); no case pins a sink that refuses the overflow record too; with no sink the
+    writer still builds each payload before emit() drops it.
+    """).
+  asks(question: "Trace sink reserve: may smlmicro.h state the reserve a port's trace sink keeps (SMLM_TRACE_SINK_RESERVE, asserted by the writer against spec/trace's overflow size), so ports stop including the generated smlm_trace.h (option a, recommended), or should the generator write a public header into include/ (option b)?").
+}

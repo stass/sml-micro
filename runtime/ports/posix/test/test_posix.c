@@ -38,6 +38,7 @@
 #include <unistd.h>
 
 #include "smlm_posix.h"
+#include "smlm_trace.h"
 #include "unit.h"
 
 #define	MS		UINT64_C(1000000)	/* ticks of the real-time port */
@@ -348,13 +349,15 @@ scratch_path(char dir[], size_t dir_bytes, char path[], size_t path_bytes)
 
 /*
  * The sink takes records until one would leave less than its reserve,
- * refuses that one, takes the next into the reserve and refuses everything
- * after.  A flush writes exactly what it took, to a file readable only by
- * its user, which the port created new.
+ * refuses that one, takes the next into the reserve, which holds exactly an
+ * overflow record (its size from spec/trace, in smlm_trace.h), and refuses
+ * everything after.  A flush writes exactly what it took, to a file readable
+ * only by its user, which the port created new.
  */
 static void
 trace_sink_to_file(smlm_unit_t *unit)
 {
+	enum { RESERVE = SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_OVERFLOW_SIZE };
 	unsigned char rec[40], back[256];
 	char dir[512], path[600];
 	const smlm_port_t *port;
@@ -366,14 +369,15 @@ trace_sink_to_file(smlm_unit_t *unit)
 		rec[i] = (unsigned char)i;
 	SMLM_CHECK(unit, scratch_path(dir, sizeof(dir), path, sizeof(path)));
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&p), 0);
-	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, path, 64), EINVAL);
-	/* 64 bytes of reserve leave room for two records of 40. */
-	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, path, 64 + 80), 0);
+	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, path, RESERVE +
+	    SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_INIT_SIZE - 1), EINVAL);
+	/* Beside the reserve, room for two records of 40 and no more. */
+	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(p, path, RESERVE + 80), 0);
 	port = smlm_posix_port(p);
 	SMLM_CHECK(unit, port->trace(port->ctx, rec, 40));
 	SMLM_CHECK(unit, port->trace(port->ctx, rec, 40));
 	SMLM_CHECK(unit, !port->trace(port->ctx, rec, 1));
-	SMLM_CHECK(unit, port->trace(port->ctx, rec, 20));
+	SMLM_CHECK(unit, port->trace(port->ctx, rec, RESERVE));
 	SMLM_CHECK(unit, !port->trace(port->ctx, rec, 1));
 	SMLM_CHECK_EQ(unit, smlm_posix_flush(p), 0);
 	SMLM_CHECK_EQ(unit, smlm_posix_flush(p), 0);
@@ -387,11 +391,11 @@ trace_sink_to_file(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, st.st_mode & 0777, 0600);
 	fd = open(path, O_RDONLY);
 	SMLM_CHECK(unit, fd >= 0);
-	SMLM_CHECK_EQ(unit, read(fd, back, sizeof(back)), 100);
+	SMLM_CHECK_EQ(unit, read(fd, back, sizeof(back)), 80 + RESERVE);
 	(void)close(fd);
 	SMLM_CHECK(unit, memcmp(back, rec, 40) == 0);
 	SMLM_CHECK(unit, memcmp(back + 40, rec, 40) == 0);
-	SMLM_CHECK(unit, memcmp(back + 80, rec, 20) == 0);
+	SMLM_CHECK(unit, memcmp(back + 80, rec, RESERVE) == 0);
 	SMLM_CHECK_EQ(unit, unlink(path), 0);
 	SMLM_CHECK_EQ(unit, rmdir(dir), 0);
 }

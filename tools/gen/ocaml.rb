@@ -102,6 +102,10 @@ module Gen
        *layout.fields.map do
          doc("#{_1.type}: #{_1.meaning}") +
            "val #{(layout.name + _1.name).snake}#{_1.size ? ' : field' : '_offset : int'}\n"
+       end,
+       *layout.fields.reject { _1.codes.empty? }.map do |field|
+         doc("The codes of #{layout.name.snake}.#{field.name.snake}.") +
+           field.codes.map { "val #{(layout.name + field.name + _1.name).snake} : int\n" }.join
        end]
     end
 
@@ -127,7 +131,13 @@ module Gen
         end
         carry = layout.max_carry &&
                 "let #{layout.name.snake}_max_carry = #{layout.max_carry}\n"
-        "let #{layout.name.snake}_size = #{layout.size}\n#{carry}#{fields.join}"
+        codes = layout.fields.flat_map do |field|
+          field.codes.map do
+            "let #{(layout.name + field.name + _1.name).snake} = #{_1.value}\n"
+          end
+        end
+        "let #{layout.name.snake}_size = #{layout.size}\n#{carry}#{fields.join}" \
+          "#{codes.join}"
       end
       [banner(tables),
        comment("The tables of #{tables.path}, as #{tables.spec.snake}.mli " \

@@ -72,10 +72,15 @@ module Gen
   Constant = Data.define(:name, :value, :hex)
   # size is nil for the bytes a record carries, whose count the record
   # gives; max_carry is the most such bytes a layout's record holds, or nil
-  # when it carries none.
-  Field = Data.define(:name, :offset, :size, :type, :meaning)
+  # when it carries none. codes are the named values of an enumerated field
+  # (Code), in the order of their values; empty for any other field.
+  Code = Data.define(:name, :value)
+  Field = Data.define(:name, :offset, :size, :type, :meaning, :codes)
   Layout = Data.define(:name, :size, :fields, :max_carry)
-  Tables = Data.define(:spec, :path, :constants, :enums, :layouts)
+  # encoders: whether the renderers also write each layout's fields, which
+  # a writer of ours needs (spec/trace), or only give their offsets and
+  # sizes to readers.
+  Tables = Data.define(:spec, :path, :constants, :enums, :layouts, :encoders)
 
   # Where a specification's tables are. path: its file; uses: files of
   # facts it shares with another specification, which its program loads
@@ -85,7 +90,10 @@ module Gen
   # layouts; layouts: the shape of the spec's `layout` and `field` relations,
   # :sized (each layout states its bytes and each field its offset and size),
   # :indexed (fields are numbered and typed, and the spec derives `offset`,
-  # `fixed_bytes`, `carry` and `max_carry`, as spec/trace does), or false.
+  # `fixed_bytes`, `carry` and `max_carry`, and names the codes of an
+  # enumerated field in `enum_value`, as spec/trace does), or false. Only
+  # :indexed layouts get encoders: ours write them, while the :sized ones
+  # of spec/image are only read in C.
   EnumSource = Data.define(:relation, :name, :key, :of_layouts) do
     def initialize(relation:, name:, key: nil, of_layouts: false)
       super
@@ -164,7 +172,8 @@ module Gen
                  in :sized then layouts(model)
                  in :indexed then indexed_layouts(model)
                  in false then []
-                 end
+                 end,
+        encoders: source.layouts == :indexed
       )
     end
 
@@ -260,7 +269,8 @@ module Gen
           origin = "field #{name} #{f.name}"
           Field.new(name: Name.of(f.name), offset:, size:,
                     type: Gen.plain(f.type.to_s, origin:),
-                    meaning: Gen.plain(f.meaning, origin:))
+                    meaning: Gen.plain(f.meaning, origin:),
+                    codes: codes(model, name, f.name))
         end
         Layout.new(name: Name.of(name),
                    size: model.rows(:fixed_bytes, layout: name).first.bytes,
@@ -268,11 +278,18 @@ module Gen
       end
     end
 
+    # The named codes of one field of an :indexed layout, by value.
+    def codes(model, layout, field)
+      model.rows(:enum_value, layout:, field:).sort_by(&:code).map do
+        Code.new(name: Name.of(_1.name), value: _1.code)
+      end
+    end
+
     def field(layout, field)
       origin = "field #{layout.name} #{field.name}"
       Field.new(name: Name.of(field.name), offset: field.offset,
                 size: field.size, type: Gen.plain(field.type.to_s, origin:),
-                meaning: Gen.plain(field.meaning, origin:))
+                meaning: Gen.plain(field.meaning, origin:), codes: [])
     end
 
     def hex?(column) = (column.type in Strata::Interval[base: :hex])

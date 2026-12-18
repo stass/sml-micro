@@ -28,7 +28,8 @@ module Gen
       end
       [banner(tables),
        "#ifndef #{guard}\n#define\t#{guard}\n",
-       "#include <stdbool.h>\n#include <stdint.h>\n",
+       "#include <stdbool.h>\n#{'#include <stddef.h>' + "\n" if tables.encoders}" \
+         "#include <stdint.h>\n",
        defines(constants),
        *tables.enums.map { enum_type(_1, prefix) },
        *tables.enums.map { info_struct(_1, prefix) },
@@ -36,6 +37,7 @@ module Gen
        *tables.enums.map { list(_1, prefix) },
        *tables.enums.select { byte_keyed?(_1) }.map { by_key(_1, prefix) },
        *tables.layouts.map { layout(_1, prefix) },
+       *(encoders(tables, prefix) if tables.encoders),
        "#endif /* !#{guard} */\n"].join("\n")
     end
 
@@ -209,7 +211,7 @@ module Gen
       stop = names.empty? ? 0 : define_stop(names)
       fields = macros.map do |field, pairs|
         text = "#{field.name.snake}, #{field.type}: #{field.meaning}"
-        comment([text]) + defines(pairs, stop)
+        comment([text]) + defines(pairs, stop) + codes(layout, field, prefix)
       end
       sizes = [["#{name.upper}_SIZE", layout.size.to_s]]
       sizes << ["#{name.upper}_MAX_CARRY", layout.max_carry.to_s] if layout.max_carry
@@ -223,6 +225,71 @@ module Gen
               end
       comment([what]) +
         defines(sizes) + "\n" + fields.join("\n")
+    end
+
+    # The named codes of an enumerated field, as unsigned constants.
+    def codes(layout, field, prefix)
+      return "" if field.codes.empty?
+
+      pairs = field.codes.map do
+        [(prefix + layout.name + field.name + _1.name).upper, "#{_1.value}u"]
+      end
+      what = "The codes of #{layout.name.snake}.#{field.name.snake}."
+      comment([what]) + defines(pairs)
+    end
+
+    # The little-endian store every encoder makes, then for each layout with
+    # fields of fixed size a structure of their values, each at its width,
+    # and the encoder that stores them all at their offsets. A field cannot
+    # be left out of a record, and no byte of its fixed part is left
+    # unwritten, because the fields tile it (the specification derives each
+    # offset from the field before).
+    def encoders(tables, prefix)
+      put = "#{prefix.snake}_put_le"
+      store = <<~C
+        /* Stores the size low bytes of value at at, least significant first. */
+        static inline void
+        #{put}(uint8_t *at, uint64_t value, size_t size)
+        {
+        \tfor (size_t i = 0; i < size; i++)
+        \t\tat[i] = (uint8_t)(value >> (8 * i));
+        }
+      C
+      layouts = tables.layouts.reject { |l| l.fields.none?(&:size) }
+      [store, *layouts.map { encoder(_1, prefix, put) }]
+    end
+
+    def encoder(layout, prefix, put)
+      name = prefix + layout.name
+      fixed = layout.fields.select(&:size)
+      type = "#{(name + Name.of(:fields)).snake}_t"
+      decls = fixed.map { ["uint#{8 * _1.size}_t", _1.name.snake] }
+      stores = fixed.map do |field|
+        macro = (name + field.name).upper
+        "\t#{put}(out + #{macro}_OFFSET, v->#{field.name.snake},\n" \
+          "\t    #{macro}_SIZE);\n"
+      end
+      carried = layout.fields.reject(&:size).map do
+        " The #{_1.name.snake} it carries follows at " \
+          "#{(name + _1.name).upper}_OFFSET; the caller writes it."
+      end
+      <<~C
+        #{comment(["The fields of fixed size of the #{layout.name.snake} layout."]).chomp}
+        typedef struct #{type.delete_suffix('_t')} #{type};
+
+        struct #{type.delete_suffix('_t')} {
+        #{members(decls).chomp}
+        };
+
+        #{comment(["Stores every field of *v at its offset in out, which holds " \
+                   "#{name.upper}_SIZE bytes.#{carried.join}"]).chomp}
+        static inline void
+        #{signature("#{prefix.snake}_put_#{layout.name.snake}",
+                    ["uint8_t *out", "const #{type} *v"])}
+        {
+        #{stores.join.chomp}
+        }
+      C
     end
 
     def c_type(type, prefix)

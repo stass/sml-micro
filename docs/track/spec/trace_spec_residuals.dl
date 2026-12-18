@@ -13,6 +13,10 @@ item(id: :trace_spec_residuals, title: "spec/trace leaves unknown codes, text-re
        include/smlmicro.h; the evaluator (OCaml, M8.4) writing or reading result and return needs
        them from the same source, and spec/trace copies SMLM_OK to compare init's result with.
        Generate the header's codes from a spec, or generate the OCaml side from the header's.
+       The C writer has no copy: it writes the header's values as the caller hands them
+       (runtime/src/trace_writer.h), so the question is the OCaml side's, and it waits for
+       M8.4. Generating smlmicro.h's codes would make the public header include a build
+       output, which changes how a host builds against it (design 14), an owner decision.
     A failed init is trace_failed_init.
     """).
 }

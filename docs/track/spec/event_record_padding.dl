@@ -1,5 +1,6 @@
 item(id: :event_record_padding, title: "smlm_event_t must have no padding, or a trace copies uninitialized host bytes", severity: :high) {
   tag(name: :security).
+  closed(as: :done, note: "include/smlmicro.h asserts that the size of smlm_event_t is the sum of its members (event_no_padding), so a member added without its term, or padding, fails every build that includes the header; the trace writer copies the event whole only after that (runtime/src/trace_writer.c) and asserts it fits record.event. Gate G8b defines the event under the same assert.").
   body(text: """
     A record of kind `record` in the replay trace carries the bytes of one admitted event as the host
     posted them (design 17; spec/trace, record.event). Every other field of a trace is written

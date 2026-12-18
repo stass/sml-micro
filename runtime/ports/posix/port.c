@@ -51,6 +51,7 @@
 #include <unistd.h>
 
 #include "smlm_posix.h"
+#include "smlm_trace.h"
 
 /*
  * The clock that counts through a system suspend: macOS's CLOCK_MONOTONIC
@@ -72,10 +73,17 @@
 
 /*
  * Room the trace sink keeps for the one record the engine hands it after a
- * refusal, the overflow record of design section 17: at least that record's
- * size, which the trace format fixes (tracker trace_spec_for_evaluator).
+ * refusal, the overflow record of design section 17: its size, as
+ * spec/trace gives it in the generated smlm_trace.h.
  */
-#define	TRACE_RESERVE	64u
+#define	TRACE_RESERVE	(SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_OVERFLOW_SIZE)
+
+/*
+ * The least capacity: the init record beside the reserve, so a trace that
+ * overflows has its init (spec/trace refuses overflow as the first record).
+ */
+#define	TRACE_MIN_CAPACITY						\
+	(SMLM_TRACE_HEADER_SIZE + SMLM_TRACE_INIT_SIZE + TRACE_RESERVE)
 
 /* A ring must be one lock-free exchange, to be safe in a signal handler. */
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "the bell's flag is lock-free");
@@ -480,7 +488,7 @@ smlm_posix_create_logical(smlm_posix_t **out, uint32_t tick_hz,
 int
 smlm_posix_trace_to(smlm_posix_t *p, const char *path, size_t capacity)
 {
-	if (p->trace_fd != -1 || capacity <= TRACE_RESERVE)
+	if (p->trace_fd != -1 || capacity < TRACE_MIN_CAPACITY)
 		return (EINVAL);
 	p->trace_buf = malloc(capacity);
 	if (p->trace_buf == NULL)

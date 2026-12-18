@@ -217,6 +217,13 @@ SMLM_LAYOUT_CHECK(image_size, offsetof(smlm_image_t, size) == SMLM_PTR);
 SMLM_LAYOUT_CHECK(image, sizeof(smlm_image_t) == 2 * SMLM_PTR);
 SMLM_LAYOUT_CHECK(event_value, offsetof(smlm_event_t, value) == 4);
 SMLM_LAYOUT_CHECK(event_size, sizeof(smlm_event_t) == 8);
+/*
+ * A trace copies an event whole (design section 17), so it has no padding:
+ * its size is the sum of its members', and a member added without its term
+ * here fails.
+ */
+SMLM_LAYOUT_CHECK(event_no_padding, sizeof(smlm_event_t) ==
+    sizeof(((smlm_event_t *)0)->kind) + sizeof(((smlm_event_t *)0)->value));
 
 #undef SMLM_PTR
 #undef SMLM_LAYOUT_CHECK

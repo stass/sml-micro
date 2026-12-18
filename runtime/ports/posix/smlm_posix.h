@@ -100,8 +100,8 @@ int	smlm_posix_create_logical(smlm_posix_t **out, uint32_t tick_hz,
  * readable only by its user.  The engine's records collect in a buffer of
  * capacity bytes, which must hold the records of one run; smlm_posix_flush()
  * writes them out.  Returns 0 or an errno value: EEXIST when path exists,
- * EINVAL when capacity cannot hold the overflow record's reserve or the
- * port already has a sink.  Called before smlm_init(), which copies the port.
+ * EINVAL when capacity cannot hold the init record beside the overflow
+ * record's reserve, or the port already has a sink.  Called before smlm_init(), which copies the port.
  */
 int	smlm_posix_trace_to(smlm_posix_t *p, const char *path, size_t capacity);
 

@@ -76,7 +76,34 @@ class TestGen < Minitest::Test
     lists = specs.flat_map do |spec|
       spec.source.enums.flat_map { list_lines(spec, _1) }
     end
-    (expected + lists).sort
+    encoded = specs.flat_map do |spec|
+      encoded_layouts(spec).map { encoded_line(spec, *_1) }
+    end
+    (expected + lists + encoded).sort
+  end
+
+  # The layouts of a specification with encoders, each with its fields of
+  # fixed size as [name, offset, size].
+  def encoded_layouts(spec)
+    return [] unless spec.source.layouts == :indexed
+
+    layout_names(spec).filter_map do |name|
+      fixed = layout_facts(spec, name).last.select(&:last)
+      [name, fixed] unless fixed.empty?
+    end
+  end
+
+  # Byte b of field i of every encoded layout holds 16 * i + b + 1, so a
+  # field stored at another offset or width, or a byte left unwritten (the
+  # driver fills the buffer with 0xAA first), gives another line.
+  def encoded_value(index, size) = (0...size).sum { ((16 * index + _1 + 1) & 0xFF) << (8 * _1) }
+
+  def encoded_line(spec, name, fixed)
+    bytes = Array.new(layout_facts(spec, name).first, 0xAA)
+    fixed.each_with_index do |(_, offset, size), i|
+      size.times { bytes[offset + _1] = (16 * i + _1 + 1) & 0xFF }
+    end
+    "#{spec.source.spec} encoded #{name} #{bytes.map { format('%02X', _1) }.join}"
   end
 
   # The C list macros of an enumeration keyed by a byte: each member's
@@ -165,7 +192,15 @@ class TestGen < Minitest::Test
     size, carry, fields = layout_facts(spec, name)
     ["#{s} layout #{name} #{size}",
      *("#{s} max_carry #{name} #{carry}" if carry),
-     *fields.map { |f, o, z| "#{s} field #{name} #{f} #{o} #{z || 'carried'}" }]
+     *fields.map { |f, o, z| "#{s} field #{name} #{f} #{o} #{z || 'carried'}" },
+     *layout_codes(spec, name).map { |f, c, v| "#{s} code #{name} #{f} #{c} #{v}" }]
+  end
+
+  # The named codes of a layout's enumerated fields, as [field, name, value].
+  def layout_codes(spec, name)
+    return [] unless spec.source.layouts == :indexed
+
+    spec.model.rows(:enum_value, layout: name).map { [_1.field, _1.name, _1.code] }
   end
 
   # ---- determinism and the owned directory --------------------------------
@@ -241,6 +276,7 @@ class TestGen < Minitest::Test
     end
     <<~C
       #include <stdio.h>
+      #include <string.h>
 
       #{includes}
       #{c_first_helpers.join("\n")}
@@ -386,8 +422,36 @@ class TestGen < Minitest::Test
         "#{macro}_OFFSET, #{macro}_SIZE);\n"
     end
     carried = carry ? "\tprintf(\"#{s} max_carry #{layout} %d\\n\", #{name}_MAX_CARRY);\n" : ""
+    codes = layout_codes(spec, layout).map do |field, code, _|
+      "\tprintf(\"#{s} code #{layout} #{field} #{code} %u\\n\", " \
+        "#{name}_#{field.upcase}_#{code.upcase});\n"
+    end
     "\tprintf(\"#{s} layout #{layout} %d\\n\", #{name}_SIZE);\n" \
-      "#{carried}#{fields.join}"
+      "#{carried}#{fields.join}#{codes.join}#{c_encoded_lines(spec, layout, p)}"
+  end
+
+  # Stores the values of encoded_value with the layout's encoder into a
+  # buffer of 0xAA and prints it.
+  def c_encoded_lines(spec, layout, p)
+    fixed = encoded_layouts(spec).find { _1.first == layout }&.last
+    return "" unless fixed
+
+    values = fixed.each_with_index.map do |(field, _, size), i|
+      ".#{field} = #{encoded_value(i, size)}u"
+    end
+    <<~C
+      \t{
+      \t\tuint8_t out[#{p.upcase}_#{layout.upcase}_SIZE];
+      \t\tconst #{p}_#{layout}_fields_t v = { #{values.join(', ')} };
+
+      \t\tmemset(out, 0xAA, sizeof out);
+      \t\t#{p}_put_#{layout}(out, &v);
+      \t\tprintf("#{spec.source.spec} encoded #{layout} ");
+      \t\tfor (size_t i = 0; i < sizeof out; i++)
+      \t\t\tprintf("%02X", out[i]);
+      \t\tprintf("\\n");
+      \t}
+    C
   end
 
   # ---- OCaml --------------------------------------------------------------
@@ -494,8 +558,12 @@ class TestGen < Minitest::Test
         " #{value}.offset #{value}.size;\n"
     end
     carried = carry ? "  Printf.printf \"#{s} max_carry #{layout} %d\\n\" #{m}.#{layout}_max_carry;\n" : ""
+    codes = layout_codes(spec, layout).map do |field, code, _|
+      "  Printf.printf \"#{s} code #{layout} #{field} #{code} %d\\n\" " \
+        "#{m}.#{layout}_#{field}_#{code};\n"
+    end
     "  Printf.printf \"#{s} layout #{layout} %d\\n\" " \
-      "#{m}.#{layout}_size;\n#{carried}#{fields.join}"
+      "#{m}.#{layout}_size;\n#{carried}#{fields.join}#{codes.join}"
   end
 
   # ---- generator-side checks ----------------------------------------------
