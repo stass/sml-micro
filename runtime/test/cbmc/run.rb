@@ -27,6 +27,7 @@ module CbmcChecks
 
   HERE = __dir__
   SRC = File.expand_path("../../src", HERE)
+  INCLUDE = File.expand_path("../../include", HERE)
 
   # The checks CBMC applies to every harness besides its defaults (bounds,
   # pointers, division by zero, signed overflow, shifts): unsigned
@@ -40,25 +41,37 @@ module CbmcChecks
   # CBMC names it in its FAILURE line.
   Check = Data.define(:name, :source, :unwind, :deadline, :seed, :breaks)
 
-  def self.seed(name, macro, breaks)
-    Check.new(name: "sched_books.#{name}", source: "sched_books.c", unwind: 4,
+  def self.harness(name)
+    Check.new(name: name, source: "#{name}.c", unwind: 4, deadline: 600,
+              seed: nil, breaks: nil)
+  end
+
+  def self.seed(harness, name, macro, breaks)
+    Check.new(name: "#{harness}.#{name}", source: "#{harness}.c", unwind: 4,
               deadline: 600, seed: macro, breaks: breaks)
   end
 
   CHECKS = [
-    Check.new(name: "sched_books", source: "sched_books.c", unwind: 4,
-              deadline: 600, seed: nil, breaks: nil),
+    harness("sched_books"),
     # init accepts a Q x SMLM_SCHED_WEIGHT_MAX + MAXSTEP past 2^32, so a
     # round's refill wraps.
-    seed("seed_no_bound", "SMLM_SCHED_SEED_NO_BOUND",
+    seed("sched_books", "seed_no_bound", "SMLM_SCHED_SEED_NO_BOUND",
          "arithmetic overflow on unsigned + in " \
          "a->deficit + s->config.quantum * a->weight"),
     # The service turn is offered Q whatever its allowance, which wraps it.
-    seed("seed_service_uncapped", "SMLM_SCHED_SEED_SERVICE_UNCAPPED",
+    seed("sched_books", "seed_service_uncapped",
+         "SMLM_SCHED_SEED_SERVICE_UNCAPPED",
          "arithmetic overflow on unsigned - in svc->allowance - offer"),
     # The hand-out ignores POLL.
-    seed("seed_no_poll", "SMLM_SCHED_SEED_NO_POLL",
-         "a hand-out is 1 to POLL and fits what is left")
+    seed("sched_books", "seed_no_poll", "SMLM_SCHED_SEED_NO_POLL",
+         "a hand-out is 1 to POLL and fits what is left"),
+    harness("ring_indices"),
+    # The full test is off by one: a ring holding capacity records has room.
+    seed("ring_indices", "seed_full_late", "SMLM_RING_SEED_FULL_LATE",
+         "a full ring is not read as empty nor an empty one as full"),
+    # The slot is index & capacity, not index & (capacity - 1).
+    seed("ring_indices", "seed_mask_capacity", "SMLM_RING_SEED_MASK_CAPACITY",
+         "the slot an index names is in the ring")
   ].freeze
 
   # A check under way: its process, log, and when it started.
@@ -87,7 +100,7 @@ module CbmcChecks
   def start(check, dir)
     log = File.join(dir, "#{check.name}.log")
     argv = [cbmc, *FLAGS, "--unwind", check.unwind.to_s, "-I", SRC,
-            File.join(HERE, check.source)]
+            "-I", INCLUDE, File.join(HERE, check.source)]
     argv += ["-D", check.seed] if check.seed
     pid = Process.spawn(*argv, in: File::NULL, out: log, err: [:child, :out],
                                pgroup: true)

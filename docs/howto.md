@@ -796,11 +796,8 @@ M0 in progress (repo + skeletons). Today:
   queues"): shared words published/released/lost (C11 atomics, no RMW in
   a handler) + engine-only `admitted`; index arithmetic = pure inline
   `smlm_ring_has_room`/`_slot`/`_admissible` in ring.h (CBMC harness
-  `test/cbmc/ring_indices.c`, by hand from `runtime/` until wired into
-  `make check-cbmc`: `cbmc --c23 --unsigned-overflow-check
-  --unwinding-assertions --unwind 4 -I src -I include
-  test/cbmc/ring_indices.c`, + `-D SMLM_RING_SEED_FULL_LATE` /
-  `-D SMLM_RING_SEED_MASK_CAPACITY` must fail); `smlm_ring_post` (producer),
+  `test/cbmc/ring_indices.c` in `make check-cbmc`, seeds
+  `SMLM_RING_SEED_FULL_LATE` / `_MASK_CAPACITY`); `smlm_ring_post` (producer),
   `smlm_ring_admit` (observation only: one acquire load of published),
   `smlm_ring_take` (engine consumer; no caller in RT until G8b serves a
   queue), `smlm_ring_lost`; rings after the books in NORMAL,
@@ -1287,7 +1284,8 @@ Run from repo root.
   state under the invariant, proves one step keeps it (induction, not a
   long run: whole-run harness timed out at 15 min). One harness by hand:
   `cbmc --c23 --unsigned-overflow-check --unwinding-assertions --unwind 4
-  -I runtime/src runtime/test/cbmc/sched_books.c [-D SEED]`. Pure
+  -I runtime/src -I runtime/include runtime/test/cbmc/sched_books.c
+  [-D SEED]` (ring_indices.c alike). Pure
   arithmetic only (no heap, no interleavings).
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR

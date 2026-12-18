@@ -12,4 +12,9 @@ item(id: :cbmc_ring_indices, title: "Bounded CBMC check of the interrupt ring's 
     mask of the capacity instead of capacity - 1) that CBMC must catch. Interleavings of the
     producer and the observation stay with the G2 model and the tests that replay its traces.
     """).
+  closed(as: :done, note: """
+    runtime/test/cbmc/ring_indices.c (landed with the queue rings) checks the index arithmetic
+    of runtime/src/ring.h; run.rb runs it with the seeds SMLM_RING_SEED_FULL_LATE and
+    SMLM_RING_SEED_MASK_CAPACITY, each failing the assertion it breaks.
+    """).
 }
