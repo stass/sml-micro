@@ -120,39 +120,15 @@ static_assert(SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS <
     (UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SHAPE_BITS),
     "every size and shape a creation writes fits its header field");
 
-/*
- * How an object of a shape is described: the table shape that states it
- * (for a vector, the array it names) and its ID, whether the shape is a
- * table shape, and the layout: a bitmap shape's payload words, or an
- * element description, packed (element_bits) or a run of slots, and
- * whether the payload starts with a count word.
- */
-typedef struct description description_t;
-
-struct description {
-	smlm_shape_t	shape;
-	smlm_shape_id_t	stated_by;
-	bool		table;
-	bool		element;
-	bool		count_word;
-	bool		writable;
-	uint32_t	element_bits;
-	uint32_t	slots;
-};
-
 static bool	accepts(const smlm_objects_t *objects,
     const smlm_access_t *access, const smlm_object_t *object);
-static bool	describe(const smlm_objects_t *objects, smlm_shape_id_t id,
-    description_t *d);
 static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
 static bool	element_count(const smlm_objects_t *objects,
-    const smlm_object_t *object, const description_t *d, uint32_t *count);
+    const smlm_object_t *object, const smlm_description_t *d, uint32_t *count);
 static bool	element_of(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, smlm_object_t *object,
-    description_t *d);
-static bool	element_size(const description_t *d, uint32_t count,
-    uint32_t *size);
+    smlm_description_t *d);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
@@ -167,7 +143,7 @@ static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space)
 static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
     uint32_t end);
 static bool	same_description(const smlm_objects_t *objects,
-    const description_t *d, const smlm_access_t *access);
+    const smlm_description_t *d, const smlm_access_t *access);
 
 bool
 smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
@@ -352,7 +328,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
     smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
     uint32_t source_words)
 {
-	description_t d;
+	smlm_description_t d;
 	smlm_header_t header;
 	space_t *s;
 	uint32_t at, end, size, total, unit;
@@ -360,7 +336,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 	if (objects->creation.active)
 		return (SMLM_CREATE_BUSY);
 	s = space_of(objects, space);
-	if (s == NULL || !describe(objects, shape, &d))
+	if (s == NULL || !smlm_code_describe(objects->code, shape, &d))
 		return (SMLM_CREATE_REFUSED);
 	/* What one read of the source gives: an element, or the payload. */
 	unit = d.element && d.element_bits > 0 ? 1 : d.slots;
@@ -371,7 +347,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 	if (d.element) {
 		if (count < 0)
 			return (SMLM_CREATE_NEGATIVE);
-		if (!element_size(&d, (uint32_t)count, &size))
+		if (!smlm_element_size(&d, (uint32_t)count, &size))
 			return (SMLM_CREATE_TOO_LARGE);
 	}
 	total = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
@@ -549,12 +525,12 @@ bool
 smlm_object_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_TAG };
-	description_t d;
+	smlm_description_t d;
 	smlm_object_t o;
 
 	/* The resolver passes a constructor shape of the table only. */
 	if (!smlm_resolve(objects, word, &access, &o) ||
-	    !describe(objects, o.shape, &d))
+	    !smlm_code_describe(objects->code, o.shape, &d))
 		return (false);
 	*tag = d.shape.link;
 	return (true);
@@ -565,11 +541,11 @@ smlm_object_length(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t *count)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
-	description_t d;
+	smlm_description_t d;
 	smlm_object_t o;
 
 	return (smlm_resolve(objects, word, &access, &o) &&
-	    describe(objects, o.shape, &d) && d.element &&
+	    smlm_code_describe(objects->code, o.shape, &d) && d.element &&
 	    element_count(objects, &o, &d, count));
 }
 
@@ -586,7 +562,7 @@ smlm_object_element_load(const smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, uint32_t *value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
-	description_t d;
+	smlm_description_t d;
 	smlm_object_t o;
 	uint32_t bit, i, slots;
 
@@ -610,7 +586,7 @@ smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
     smlm_shape_id_t shape, uint32_t index, const uint32_t *value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
-	description_t d;
+	smlm_description_t d;
 	smlm_object_t o;
 	uint32_t bit, i, mask, slots, *payload;
 
@@ -637,12 +613,12 @@ smlm_object_store(smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
     uint32_t index, uint32_t value)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
-	description_t d;
+	smlm_description_t d;
 	smlm_object_t o;
 
 	/* The resolver passes a writable shape outside the image only. */
 	if (!smlm_resolve(objects, word, &access, &o) || index >= o.size ||
-	    !describe(objects, o.shape, &d) ||
+	    !smlm_code_describe(objects->code, o.shape, &d) ||
 	    (d.count_word && index == SMLM_IMAGE_COUNT_WORD))
 		return (false);
 	objects->block[o.at + 1 + index] = value;
@@ -671,11 +647,11 @@ static bool
 accepts(const smlm_objects_t *objects, const smlm_access_t *access,
     const smlm_object_t *object)
 {
-	description_t d;
+	smlm_description_t d;
 	smlm_shape_t named;
 	bool table;
 
-	table = describe(objects, object->shape, &d) && d.table;
+	table = smlm_code_describe(objects->code, object->shape, &d) && d.table;
 	switch (access->kind) {
 	case SMLM_ACCESS_LOAD:
 		return (table && object->shape.raw == access->shape.raw);
@@ -744,7 +720,7 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
  */
 static bool
 element_count(const smlm_objects_t *objects, const smlm_object_t *object,
-    const description_t *d, uint32_t *count)
+    const smlm_description_t *d, uint32_t *count)
 {
 	uint32_t n;
 	[[maybe_unused]] uint32_t size;	/* unused under the seeded fault */
@@ -756,7 +732,7 @@ element_count(const smlm_objects_t *objects, const smlm_object_t *object,
 	else
 		return (false);
 #ifndef SMLM_OBJECT_SEED_NO_LENGTH_SIZE
-	if (!element_size(d, n, &size) || size != object->size)
+	if (!smlm_element_size(d, n, &size) || size != object->size)
 		return (false);
 #endif
 	*count = n;
@@ -770,19 +746,19 @@ element_count(const smlm_objects_t *objects, const smlm_object_t *object,
  * not below the object's count.  Below the count the element lies inside
  * the payload: a run's index times its slots plus its slots is at most
  * the size, and a packed element's bit lies below the count's bits, which
- * element_size() keeps inside the payload, so neither product wraps.  The
+ * smlm_element_size() keeps inside the payload, so neither product wraps.  The
  * seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt)
  * drops the index test.
  */
 static bool
 element_of(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, smlm_object_t *object,
-    description_t *d)
+    smlm_description_t *d)
 {
 	uint32_t count;
 
 	if (!smlm_resolve(objects, word, access, object) ||
-	    !describe(objects, object->shape, d) || !d->element ||
+	    !smlm_code_describe(objects->code, object->shape, d) || !d->element ||
 	    !element_count(objects, object, d, &count))
 		return (false);
 #ifndef SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
@@ -792,34 +768,6 @@ element_of(const smlm_objects_t *objects, uint32_t word,
 	(void)count;
 	(void)index;
 #endif
-	return (true);
-}
-
-/*
- * The payload size of an object of the element description d holding
- * count elements, the one size a creation gives it: a count word and the
- * whole words the packed elements fill, the count word alone where the
- * elements occupy no slot, or the slots of each element of a run.  False
- * past the element payload limit, or for a count above 2^31 - 1, which no
- * creation takes.
- */
-static bool
-element_size(const description_t *d, uint32_t count, uint32_t *size)
-{
-	uint64_t words;
-
-	/* At most 2^31 - 1 elements of at most 2^16 slots or bits. */
-	if (count > (uint32_t)INT32_MAX)
-		return (false);
-	if (d->element_bits > 0)
-		words = 1 + ((uint64_t)count * d->element_bits + 31) / 32;
-	else if (d->count_word)
-		words = 1;
-	else
-		words = (uint64_t)count * d->slots;
-	if (words > SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS)
-		return (false);
-	*size = (uint32_t)words;
 	return (true);
 }
 
@@ -864,49 +812,6 @@ packed_tail_mask(uint32_t count, uint32_t element_bits)
 }
 
 /*
- * The description of shape id: a built-in byte or bit string, or a shape of
- * the table; false for the records of a scope and an ID past the table.
- */
-static bool
-describe(const smlm_objects_t *objects, smlm_shape_id_t id, description_t *d)
-{
-	smlm_image_shape_kind_info_t kind = { .writable = false };
-	smlm_shape_t shape;
-	smlm_shape_id_t stated_by = id;
-
-	if (id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ||
-	    id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING) {
-		*d = (description_t){ .element = true, .count_word = true,
-		    .element_bits = id.raw ==
-		    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ? 8 : 1 };
-		return (true);
-	}
-	if (!smlm_code_shape(objects->code, id, &shape))
-		return (false);
-	(void)smlm_image_shape_kind_lookup((uint8_t)shape.kind, &kind);
-	/* Admission: a vector names an array shape of the table. */
-	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
-		stated_by = smlm_shape_id(shape.link);
-		if (!smlm_code_shape(objects->code, stated_by, &shape))
-			return (false);
-	}
-	*d = (description_t){
-		.shape = shape,
-		.stated_by = stated_by,
-		.table = true,
-		.element = shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY,
-		.writable = kind.writable,
-		.slots = shape.slots,
-	};
-	if (d->element) {
-		d->element_bits = 8 * shape.width;
-		/* A packed array, or one whose elements occupy no slot. */
-		d->count_word = shape.width > 0 || shape.slots == 0;
-	}
-	return (true);
-}
-
-/*
  * Whether the element description d is exactly the access's: the packed
  * width, or the slots of a run and the reference bit of each, compared a
  * bitmap word at a time: at most 2,048 words, as an element has at most
@@ -914,7 +819,7 @@ describe(const smlm_objects_t *objects, smlm_shape_id_t id, description_t *d)
  * not compared.
  */
 static bool
-same_description(const smlm_objects_t *objects, const description_t *d,
+same_description(const smlm_objects_t *objects, const smlm_description_t *d,
     const smlm_access_t *access)
 {
 	uint32_t i, left, mask, words;

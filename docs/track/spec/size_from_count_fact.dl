@@ -10,12 +10,17 @@ item(id: :size_from_count_fact, title: "The size of an element-described object 
     no table says which constant rules admission runs, so the runtime would restate it; emit
     checked_by with constant_rule (or a derived last admission rank) when M5.1d4 first reads the
     table. Review of M5.1b (deep reviewer, findings L3 and L4).
-    The runtime already restates both: runtime/src/object.c element_size, which
-    smlm_create_begin and smlm_object_length both call, derives the size from the count, and
-    describe restates element_of's count-word rule (`width > 0 || slots == 0`), with the
-    built-in byte and bit strings described by hand just above it. The ceiling division by 32
-    is written four ways (object.c element_size and same_description, object.h, admission.c
-    twice). Retire the C copies: generate one function or a per-element-class row (count
-    word, bits, slots) that element_size, describe and admission's constant rule all read.
+    The runtime holds one copy of each: admission's smlm_code_describe restates element_of's
+    count-word rule and describes the built-in byte and bit strings by hand, and
+    smlm_element_size derives the size from the count; admission's constant rule, the verifier's
+    reference walk and the object memory (smlm_create_begin, smlm_object_length) all read these
+    two. Which constant rules admission runs is still restated by the runtime (it stops before
+    constant_reference_not_start, which the verifier runs). The ceiling division by 32 is written
+    in admission.c (element words; smlm_admission_start_words repeats object.h's
+    smlm_start_map_words), object.c (bitmap words) and object.h. Which built-in shapes may be
+    constants (builtin_string) is restated in admission.c constant_breach as an allow-list of
+    the byte and bit strings; generate a column of builtin_shape for it. Retire
+    the C copies: generate one function or a per-element-class row (count word, bits, slots)
+    that smlm_element_size and smlm_code_describe read.
     """).
 }

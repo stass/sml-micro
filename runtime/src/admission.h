@@ -60,13 +60,17 @@ typedef struct smlm_code smlm_code_t;
 typedef struct smlm_code_storage smlm_code_storage_t;
 
 struct smlm_code_storage {
-	_Alignas(uint64_t) unsigned char	admission_only[64];
+	_Alignas(uint64_t) unsigned char	admission_only[80];
 };
 
 /*
- * The input of admission: the function table, the code section and the
- * shape section, each a run of little-endian bytes at any address.  A shape
- * section of no bytes holds no shape (spec/image, part 4).
+ * The input of admission: the function table, the code section, the shape
+ * section and the constant section, each a run of little-endian bytes at
+ * any address.  A shape section of no bytes holds no shape, a constant
+ * section of no bytes no constant.  With them comes the storage the caller
+ * lends for the constant section's start map, start_words words of it,
+ * lent as the storage of admitted code is: admission writes it only once
+ * the image is admitted, and admitted code reads it from then on.
  */
 typedef struct smlm_sections smlm_sections_t;
 
@@ -93,9 +97,27 @@ struct smlm_sections {
 	const uint8_t	*table;
 	const uint8_t	*code;
 	const uint8_t	*shapes;
+	const uint8_t	*constants;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
 	size_t		 shapes_bytes;
+	size_t		 constants_bytes;
+	uint32_t	*starts;
+	size_t		 start_words;
+};
+
+/*
+ * The constant section of admitted code: its bytes, a whole number of
+ * words, each object complete under an admissible shape, and its start map,
+ * one bit per word, bit i of word i / 32, set exactly at the header of each
+ * object.  A section of no words has no map.
+ */
+typedef struct smlm_constants smlm_constants_t;
+
+struct smlm_constants {
+	const uint8_t	*bytes;
+	const uint32_t	*starts;
+	uint32_t	 words;
 };
 
 typedef enum smlm_admission_outcome {
@@ -116,20 +138,29 @@ typedef enum smlm_admission_outcome {
 	 * byte of the sections was read, and nothing was written.
 	 */
 	SMLM_ADVANCES_TOO_SMALL,
+	/*
+	 * The storage lent for the start map has fewer words than
+	 * smlm_admission_start_words asks for, or words but no address; as
+	 * above, nothing was read or written.
+	 */
+	SMLM_STARTS_TOO_SMALL,
 } smlm_admission_outcome_t;
 
 /*
  * A refusal names a rule and the place the rule is about, and the kind of
  * rule fixes the kind of place: a rule on the form of the sections names
  * a function only where it concerns one; a shape rule names a shape only
- * where it concerns one, by its shape ID; an instruction rule names
- * the function and the PC of the instruction, which is its prefix when it
- * has one, counted from the start of the code section.
+ * where it concerns one, by its shape ID; a constant rule names the byte
+ * offset of a constant's header in the section, except the rule on the
+ * section's size; an instruction rule names the function and the PC of the
+ * instruction, which is its prefix when it has one, counted from the start
+ * of the code section.
  */
 typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_FORM = 1,
 	SMLM_REFUSAL_INSTRUCTION,
 	SMLM_REFUSAL_SHAPE,
+	SMLM_REFUSAL_CONSTANT,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -155,6 +186,12 @@ struct smlm_refusal {
 			bool			 names_shape;
 			smlm_shape_id_t		 shape;
 		} shape;
+		/* kind SMLM_REFUSAL_CONSTANT */
+		struct {
+			smlm_image_constant_rule_t rule;
+			bool			 names_constant;
+			uint32_t		 offset;
+		} constant;
 	};
 };
 
@@ -186,16 +223,26 @@ size_t		smlm_admission_scratch_bytes(size_t code_bytes);
 size_t		smlm_admission_advance_count(size_t code_bytes);
 
 /*
+ * The words of the start map that admission of a constant section of
+ * constants_bytes bytes needs: one bit for each whole word, and none for a
+ * section larger than any constant section may be.
+ */
+size_t		smlm_admission_start_words(size_t constants_bytes);
+
+/*
  * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
  * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
  * set to the first rule the input breaks: the rules on form by rank, then
  * the shape rules by rank, each at the least shape ID that breaks it, then
- * the functions in table order, the first pass before the second, the
- * lowest PC and the instruction rule of lowest rank; or
- * SMLM_SCRATCH_TOO_SMALL or SMLM_ADVANCES_TOO_SMALL, in that order.
- * Admitted code has advances, written into the advance_count entries at
- * advances, exactly when advances is not NULL.  Nothing else is written,
- * and a refusal leaves nothing behind: neither *storage nor the advances.
+ * the constant rules of admission by rank, each at the least offset that
+ * breaks it, then the functions in table order, the first pass before the
+ * second, the lowest PC and the instruction rule of lowest rank; or
+ * SMLM_SCRATCH_TOO_SMALL, SMLM_ADVANCES_TOO_SMALL or SMLM_STARTS_TOO_SMALL,
+ * in that order.  Admitted code has advances, written into the
+ * advance_count entries at advances, exactly when advances is not NULL, and
+ * the start map of its constant section, written into the sections' starts.
+ * Nothing else is written, and a refusal leaves nothing behind: neither
+ * *storage nor the advances nor the start map.
  */
 smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     const smlm_sections_t *sections, void *scratch, size_t scratch_bytes,
@@ -229,6 +276,9 @@ const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
  */
 const smlm_advance_t *smlm_code_advances(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
+
+/* The constant section of the code and its start map. */
+smlm_constants_t smlm_code_constants(const smlm_code_t *code);
 
 /*
  * A shape of the table of admitted code, decoded: its kind, and the fields
@@ -281,6 +331,46 @@ smlm_element_slots(const smlm_shape_t *array)
  */
 uint32_t	smlm_code_shape_bitmap(const smlm_code_t *code,
     smlm_shape_id_t id, uint32_t index);
+
+/*
+ * How an object of a shape is laid out: the table shape that states it (for
+ * a vector, the array it names) and that shape's ID, whether the shape is a
+ * table shape, whether its kind is writable, and the layout: a bitmap
+ * shape's payload of shape.slots words, or an element description, packed
+ * (element_bits) or a run of slots, and whether the payload starts with a
+ * count word.  Admission, the verifier and the object memory read objects
+ * through this one description, so none of them can disagree on a layout.
+ */
+typedef struct smlm_description smlm_description_t;
+
+struct smlm_description {
+	smlm_shape_t	shape;
+	smlm_shape_id_t	stated_by;
+	bool		table;
+	bool		element;
+	bool		count_word;
+	bool		writable;
+	uint32_t	element_bits;
+	uint32_t	slots;
+};
+
+/*
+ * Fills *d with the description of shape id: a built-in byte or bit string,
+ * or a shape of the table; false for the records of a scope and an ID past
+ * the table.
+ */
+bool		smlm_code_describe(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_description_t *d);
+
+/*
+ * The payload size of an object of the element description d holding count
+ * elements, the one size such an object has: a count word and the whole
+ * words the packed elements fill, the count word alone where the elements
+ * occupy no slot, or the slots of each element of a run.  False past the
+ * element payload limit, or for a count above 2^31 - 1, which is no int.
+ */
+bool		smlm_element_size(const smlm_description_t *d, uint32_t count,
+    uint32_t *size);
 
 /*
  * Fills *function with function id and returns true, or returns false if

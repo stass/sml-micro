@@ -171,13 +171,14 @@ aligned(uint32_t offset)
 smlm_sample_t
 smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
     const uint8_t *table, uint32_t table_bytes, const uint8_t *shapes,
-    uint32_t shapes_bytes)
+    uint32_t shapes_bytes, const uint8_t *constants, uint32_t constants_bytes)
 {
 	smlm_sample_t s = full_base();
 	const uint32_t code_at = s.records[0].offset;
 	const uint32_t table_at = aligned(code_at + code_bytes);
 	const uint32_t shapes_at = aligned(table_at + table_bytes);
-	const uint32_t end = aligned(shapes_at + shapes_bytes);
+	const uint32_t constants_at = aligned(shapes_at + shapes_bytes);
+	const uint32_t end = aligned(constants_at + constants_bytes);
 
 	s.total = end;
 	s.records[0] = (smlm_sample_record_t){ .kind = 1, .offset = code_at,
@@ -187,7 +188,10 @@ smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
 	s.records[2] = (smlm_sample_record_t){
 	    .kind = SMLM_IMAGE_SECTION_KIND_SHAPES, .offset = shapes_at,
 	    .bytes = shapes_bytes, .contents = shapes };
-	for (int k = 3; k < 7; k++)
+	s.records[3] = (smlm_sample_record_t){
+	    .kind = SMLM_IMAGE_SECTION_KIND_CONSTANTS, .offset = constants_at,
+	    .bytes = constants_bytes, .contents = constants };
+	for (int k = 4; k < 7; k++)
 		s.records[k].offset = end;
 	return (s);
 }
@@ -301,7 +305,7 @@ smlm_sample_program(const uint8_t *code, size_t code_bytes,
 	if (code_bytes > SMLM_SAMPLE_MAX || table_bytes > SMLM_SAMPLE_MAX)
 		return (0);
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
-	    (uint32_t)table_bytes, NULL, 0);
+	    (uint32_t)table_bytes, NULL, 0, NULL, 0);
 	if (s.total > SMLM_SAMPLE_MAX)
 		return (0);
 	return (smlm_sample_encode(&s, out));

@@ -142,6 +142,7 @@ typedef struct options {
 typedef struct image {
 	section_file_t	 file;
 	size_t		 code_bytes;
+	size_t		 constants_bytes;
 	const char	*path;
 } image_t;
 
@@ -290,6 +291,7 @@ read_images(image_t images[], size_t count)
 			return (false);
 		}
 		image->code_bytes = verdict.code_bytes;
+		image->constants_bytes = verdict.constants_bytes;
 	}
 	return (true);
 }
@@ -331,6 +333,7 @@ size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 	*cfg = (smlm_config_t){ .apps = (uint32_t)count };
 	for (size_t i = 0; i < count; i++) {
 		demand = smlm_load_demand(images[i].code_bytes,
+		    images[i].constants_bytes,
 		    (cfg->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0);
 		if (!add_room(&cfg->fast_bytes, demand.fast) ||
 		    !add_room(&cfg->normal_bytes, demand.normal))

@@ -114,6 +114,15 @@ shape_rule_name(smlm_image_shape_rule_t rule)
 }
 
 static const char *
+constant_rule_name(smlm_image_constant_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_CONSTANT_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_constant_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -137,7 +146,8 @@ verifier_rule_name(smlm_isa_verifier_rule_t rule)
  * their own.
  */
 static image_verdict_t
-verified(const smlm_code_t *admitted, size_t code_bytes)
+verified(const smlm_code_t *admitted, size_t code_bytes,
+    size_t constants_bytes)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED, .unverified = true };
 	size_t scratch_bytes;
@@ -152,7 +162,8 @@ verified(const smlm_code_t *admitted, size_t code_bytes)
 	switch (smlm_verify_code(admitted, scratch, scratch_bytes, &v.breach)) {
 	case SMLM_VERIFIED:
 		v = (image_verdict_t){ .kind = IMAGE_ADMITTED,
-		    .code_bytes = code_bytes };
+		    .code_bytes = code_bytes,
+		    .constants_bytes = constants_bytes };
 		break;
 	case SMLM_BREACHED:
 		break;
@@ -172,12 +183,13 @@ image_verdict_t
 image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED };
-	smlm_container_section_t code, shapes, table;
+	smlm_container_section_t code, constants, shapes, table;
 	smlm_container_t image;
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
 	smlm_sections_t sections;
 	size_t scratch_bytes;
+	uint32_t *starts;
 	void *scratch;
 
 	/* The image's sections are ranges of bytes. */
@@ -189,24 +201,36 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
 	code = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_CODE);
 	shapes = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_SHAPES);
+	constants = smlm_container_section(&image,
+	    SMLM_IMAGE_SECTION_KIND_CONSTANTS);
 	sections = (smlm_sections_t){ .table = table.bytes,
 	    .code = code.bytes, .shapes = shapes.bytes,
-	    .table_bytes = table.size, .code_bytes = code.size,
-	    .shapes_bytes = shapes.size };
+	    .constants = constants.bytes, .table_bytes = table.size,
+	    .code_bytes = code.size, .shapes_bytes = shapes.size,
+	    .constants_bytes = constants.size,
+	    .start_words = smlm_admission_start_words(constants.size) };
 	scratch_bytes = smlm_admission_scratch_bytes(code.size);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
-	if (scratch == NULL)
+	starts = calloc(sections.start_words + 1, sizeof(*starts));
+	sections.starts = starts;
+	if (scratch == NULL || starts == NULL) {
+		free(scratch);
+		free(starts);
 		return ((image_verdict_t){ .kind = IMAGE_UNJUDGED,
 		    .unjudged = "out of memory" });
+	}
 	switch (smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
 	    &storage, &admitted, &v.refusal)) {
 	case SMLM_ADMITTED:
 		free(scratch);
-		return (verified(admitted, code.size));
+		v = verified(admitted, code.size, constants.size);
+		free(starts);
+		return (v);
 	case SMLM_REFUSED:
 		if (v.refusal.kind != SMLM_REFUSAL_FORM &&
 		    v.refusal.kind != SMLM_REFUSAL_SHAPE &&
+		    v.refusal.kind != SMLM_REFUSAL_CONSTANT &&
 		    v.refusal.kind != SMLM_REFUSAL_INSTRUCTION)
 			v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,
 			    .unjudged = "admission gave a refusal of no known "
@@ -214,6 +238,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		break;
 	case SMLM_SCRATCH_TOO_SMALL:
 	case SMLM_ADVANCES_TOO_SMALL:
+	case SMLM_STARTS_TOO_SMALL:
 	default:
 		/* The memory lent is what admission asked for: a tool bug. */
 		v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,
@@ -222,6 +247,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		break;
 	}
 	free(scratch);
+	free(starts);
 	return (v);
 }
 
@@ -238,11 +264,17 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 	case IMAGE_REFUSED:
 		break;
 	}
+	if (v->unverified && v->breach.kind == SMLM_BREACH_CONSTANT) {
+		fprintf(stream, "refused: %s, constant at %lu",
+		    constant_rule_name(v->breach.constant.rule),
+		    (unsigned long)v->breach.constant.offset);
+		return;
+	}
 	if (v->unverified) {
 		fprintf(stream, "refused: %s, function %lu, pc %lu",
-		    verifier_rule_name(v->breach.rule),
-		    (unsigned long)v->breach.function.raw,
-		    (unsigned long)v->breach.pc.raw);
+		    verifier_rule_name(v->breach.instruction.rule),
+		    (unsigned long)v->breach.instruction.function.raw,
+		    (unsigned long)v->breach.instruction.pc.raw);
 		return;
 	}
 	if (v->container != SMLM_CONTAINER_ACCEPTED) {
@@ -256,6 +288,14 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		if (v->refusal.form.names_function)
 			fprintf(stream, ", function %lu",
 			    (unsigned long)v->refusal.form.function.raw);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_CONSTANT) {
+		fprintf(stream, "refused: %s",
+		    constant_rule_name(v->refusal.constant.rule));
+		if (v->refusal.constant.names_constant)
+			fprintf(stream, ", constant at %lu",
+			    (unsigned long)v->refusal.constant.offset);
 		return;
 	}
 	if (v->refusal.kind == SMLM_REFUSAL_SHAPE) {

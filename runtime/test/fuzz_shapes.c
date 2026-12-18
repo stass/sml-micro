@@ -5,12 +5,15 @@
  */
 
 /*
- * The fuzz target of the shape section (fuzz_shapes.h).  It checks that:
+ * The fuzz target of the shape and constant sections.  It checks that:
  *
- *   - admission gives a verdict, and a refusal is one of the shape rules
+ *   - admission gives a verdict, and a refusal is a shape or constant rule
  *     (the program is fixed and valid, so no other rule can refuse);
- *   - admission writes no byte of the section, and reads none outside it
- *     (the allocation is exact: the sanitizer build reports any such read);
+ *   - admission writes no byte of either section, reads none outside them
+ *     and writes none outside the start map (the allocations are exact: the
+ *     sanitizer build reports any such access);
+ *   - the start map of admitted constants marks exactly their headers, and
+ *     the verifier passes or names a constant at a header;
  *   - an admitted table gives back a shape for every ID of the table and
  *     none for a built-in ID or one past it, and its bitmap bits are read
  *     inside the section;
@@ -30,6 +33,7 @@
 #include "object.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
+#include "verifier.h"
 
 #define	HEAP_WORDS	96
 
@@ -38,7 +42,10 @@
 			    .pc = UINT32_MAX })
 #define	GUARD		0x5a5a5a5au
 
+static void	check_starts(const smlm_code_t *code);
+static uint32_t	constant_word(const smlm_constants_t *k, uint32_t w);
 static void	exercise_objects(const smlm_code_t *code);
+static void	verify(const smlm_code_t *code);
 
 static void
 require(bool holds, const char *what)
@@ -70,11 +77,24 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	smlm_sections_t sections;
 	const smlm_code_t *code;
 	smlm_shape_t shape;
-	uint8_t *copy, *map, *table, unit[SMLM_ISA_CODE_UNIT_BYTES];
-	uint32_t count, id, index;
+	const uint8_t *constants_at, *shapes_at;
+	uint8_t *constants, *map, *shapes, *table;
+	uint8_t unit[SMLM_ISA_CODE_UNIT_BYTES];
+	uint32_t count, id, index, *starts;
+	size_t constants_bytes, shapes_bytes, start_words;
 
 	if (size > SMLM_FUZZ_SHAPES_MAX_INPUT)
 		size = SMLM_FUZZ_SHAPES_MAX_INPUT;
+	/* The frame: the shape section's count, cut to the bytes after it. */
+	shapes_bytes = constants_bytes = 0;
+	if (size >= 2) {
+		shapes_bytes = (size_t)data[0] | (size_t)data[1] << 8;
+		if (shapes_bytes > size - 2)
+			shapes_bytes = size - 2;
+		constants_bytes = size - 2 - shapes_bytes;
+	}
+	shapes_at = size >= 2 ? data + 2 : data;
+	constants_at = shapes_at + shapes_bytes;
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
 	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &op);
 	/* One function: entry 0, last slot 0, and one HALT. */
@@ -82,25 +102,41 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 	memset(table, 0, word.bytes);
 	memset(unit, 0, sizeof(unit));
 	unit[op.shift / 8] = (uint8_t)(SMLM_ISA_OPCODE_HALT << op.shift % 8);
-	copy = allocate(size);
-	if (size > 0)
-		memcpy(copy, data, size);
+	shapes = allocate(shapes_bytes);
+	if (shapes_bytes > 0)
+		memcpy(shapes, shapes_at, shapes_bytes);
+	constants = allocate(constants_bytes);
+	if (constants_bytes > 0)
+		memcpy(constants, constants_at, constants_bytes);
+	/* Exactly the words asked for: a write past them is a sanitizer report. */
+	start_words = smlm_admission_start_words(constants_bytes);
+	starts = malloc(start_words * sizeof(uint32_t) + 1);
+	require(starts != NULL, "out of memory");
 	map = allocate(smlm_admission_scratch_bytes(sizeof(unit)));
 	sections = (smlm_sections_t){ .table = table,
 	    .table_bytes = word.bytes, .code = unit, .code_bytes = sizeof(unit),
-	    .shapes = copy, .shapes_bytes = size };
+	    .shapes = shapes, .shapes_bytes = shapes_bytes,
+	    .constants = constants, .constants_bytes = constants_bytes,
+	    .starts = starts, .start_words = start_words };
 
 	outcome = smlm_admit(SMLM_ISA_ROLE_TEST, &sections, map,
 	    smlm_admission_scratch_bytes(sizeof(unit)), NULL, 0, &storage,
 	    &code, refusal);
 	require(outcome == SMLM_ADMITTED || (outcome == SMLM_REFUSED &&
-	    refusal->kind == SMLM_REFUSAL_SHAPE), "no verdict on the shapes");
-	require(size == 0 || memcmp(copy, data, size) == 0,
-	    "admission wrote the shape section");
+	    (refusal->kind == SMLM_REFUSAL_SHAPE ||
+	    refusal->kind == SMLM_REFUSAL_CONSTANT)),
+	    "no verdict on the sections");
+	require((shapes_bytes == 0 ||
+	    memcmp(shapes, shapes_at, shapes_bytes) == 0) &&
+	    (constants_bytes == 0 ||
+	    memcmp(constants, constants_at, constants_bytes) == 0),
+	    "admission wrote a section");
 	if (outcome == SMLM_ADMITTED) {
-		count = size == 0 ? 0 : (uint32_t)copy[0] |
-		    (uint32_t)copy[1] << 8 | (uint32_t)copy[2] << 16 |
-		    (uint32_t)copy[3] << 24;
+		check_starts(code);
+		verify(code);
+		count = shapes_bytes == 0 ? 0 : (uint32_t)shapes[0] |
+		    (uint32_t)shapes[1] << 8 | (uint32_t)shapes[2] << 16 |
+		    (uint32_t)shapes[3] << 24;
 		for (id = 0; id < count + SMLM_IMAGE_BUILTIN_SHAPES + 1; id++) {
 			require(smlm_code_shape(code, smlm_shape_id(id),
 			    &shape) == (id >= SMLM_IMAGE_BUILTIN_SHAPES &&
@@ -114,9 +150,94 @@ smlm_fuzz_shapes(const uint8_t *data, size_t size, smlm_refusal_t *refusal)
 		exercise_objects(code);
 	}
 	free(map);
-	free(copy);
+	free(starts);
+	free(constants);
+	free(shapes);
 	free(table);
 	return (outcome);
+}
+
+/* Word w of admitted constants, below their words. */
+static uint32_t
+constant_word(const smlm_constants_t *k, uint32_t w)
+{
+	const uint8_t *p = k->bytes + (size_t)w * SMLM_IMAGE_WORD_BYTES;
+
+	return ((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+	    (uint32_t)p[3] << 24);
+}
+
+/*
+ * The start map of admitted constants marks exactly the headers of the walk
+ * from word 0, each header's size giving the next, and the walk ends at the
+ * section's end.
+ */
+static void
+check_starts(const smlm_code_t *code)
+{
+	smlm_constants_t k;
+	uint32_t next, w;
+	bool marked;
+
+	k = smlm_code_constants(code);
+	require(k.words == 0 || k.starts != NULL, "constants without a map");
+	next = 0;
+	for (w = 0; w < k.words; w++) {
+		marked = (k.starts[w / 32] >> w % 32 & 1) != 0;
+		require(marked == (w == next), "a start bit set wrongly");
+		if (w == next)
+			next = w + 1 + (constant_word(&k, w) & ((UINT32_C(1) <<
+			    SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS) - 1));
+	}
+	require(next == k.words, "an object runs past the section");
+}
+
+/*
+ * The verifier passes the program, one HALT, so its one possible breach is
+ * a constant's reference, named at a header the start map marks.
+ */
+static void
+verify(const smlm_code_t *code)
+{
+	smlm_verifier_outcome_t outcome;
+	smlm_constants_t k;
+	smlm_breach_t breach;
+	uint8_t *scratch;
+	size_t bytes;
+	uint32_t w;
+
+	bytes = smlm_verifier_scratch_bytes(code);
+	scratch = allocate(bytes);
+	outcome = smlm_verify_code(code, scratch, bytes, &breach);
+	free(scratch);
+	if (outcome != SMLM_BREACHED) {
+		require(outcome == SMLM_VERIFIED, "no verdict of the verifier");
+		return;
+	}
+	k = smlm_code_constants(code);
+	require(breach.kind == SMLM_BREACH_CONSTANT &&
+	    breach.constant.offset % SMLM_IMAGE_WORD_BYTES == 0,
+	    "a breach not at a constant");
+	w = breach.constant.offset / SMLM_IMAGE_WORD_BYTES;
+	require(w < k.words && (k.starts[w / 32] >> w % 32 & 1) != 0,
+	    "a breach not at a constant's header");
+}
+
+size_t
+smlm_fuzz_shapes_frame(uint8_t *out, size_t capacity, const uint8_t *shapes,
+    size_t shapes_bytes, const uint8_t *constants, size_t constants_bytes)
+{
+	if (shapes_bytes > UINT16_MAX || capacity < 2 ||
+	    shapes_bytes > capacity - 2 ||
+	    constants_bytes > capacity - 2 - shapes_bytes)
+		return (0);
+	out[0] = (uint8_t)shapes_bytes;
+	out[1] = (uint8_t)(shapes_bytes >> 8);
+	if (shapes_bytes > 0)
+		memcpy(out + 2, shapes, shapes_bytes);
+	if (constants_bytes > 0)
+		memcpy(out + 2 + shapes_bytes, constants, constants_bytes);
+	return (2 + shapes_bytes + constants_bytes);
 }
 
 /*

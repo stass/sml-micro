@@ -9,4 +9,5 @@ item(id: :constant_shape_rules_merge, title: "Two constant rules on shapes could
     or scope writes). Decide when M5.1d4 writes the runtime's diagnostics.
     Review of M5.1b (deep reviewer, finding L5).
     """).
+  closed(as: :dropped, note: "Kept as two rules: a shape ID past the table is a broken image or writer, a writable shape is a constant the compiler should not have placed there, and the diagnostic tells them apart. The runtime's cost is one conditional in admission's constant walk (a built-in ID that describes nothing is a scope record, so mutable).").
 }

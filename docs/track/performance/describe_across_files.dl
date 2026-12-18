@@ -1,0 +1,10 @@
+item(id: :describe_across_files, title: "Object access describes a shape through a call into admission.c", severity: :low) {
+  body(text: """
+    The object memory's resolved accesses (field and element loads and stores, length, tag,
+    creation) call smlm_code_describe and smlm_element_size in admission.c, where they used to
+    call static functions of object.c; without link-time optimization the call is no longer
+    inlined. Probably small, since describe already called smlm_code_shape across files.
+    Review of M5.1d4a (deep reviewer, finding L7).
+    """).
+  idea(name: :describe_inline_cost, claim: "Moving the description into object.c's translation unit (or a static inline in admission.h) changes the cycles of an LDF/LDE-heavy bench/ workload by under 2% on the host and on the E8; a before/after of that workload settles it", verdict: :untested, evidence: "").
+}

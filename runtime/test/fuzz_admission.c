@@ -284,7 +284,8 @@ static void
 verify_admitted(const smlm_code_t *code, const bool *starts)
 {
 	smlm_verifier_outcome_t first, second;
-	smlm_breach_t a = { .pc = { 0 } }, b = { .pc = { 0 } };
+	smlm_breach_t a = { .kind = SMLM_BREACH_INSTRUCTION },
+	    b = { .kind = SMLM_BREACH_INSTRUCTION };
 	uint8_t *scratch;
 	size_t bytes;
 
@@ -298,12 +299,16 @@ verify_admitted(const smlm_code_t *code, const bool *starts)
 	require(first == SMLM_VERIFIED || first == SMLM_BREACHED,
 	    "the verifier gave no verdict on admitted code");
 	require(second == first && (first == SMLM_VERIFIED ||
-	    (a.rule == b.rule && a.function.raw == b.function.raw &&
-	    a.pc.raw == b.pc.raw)),
+	    (a.kind == b.kind &&
+	    a.instruction.rule == b.instruction.rule &&
+	    a.instruction.function.raw == b.instruction.function.raw &&
+	    a.instruction.pc.raw == b.instruction.pc.raw)),
 	    "the verifier's verdict depends on its scratch");
-	require(first == SMLM_VERIFIED ||
-	    (a.function.raw < smlm_code_function_count(code) &&
-	    a.pc.raw < smlm_code_length(code).raw && starts[a.pc.raw]),
+	/* The sections hold no constant, so a breach is an instruction's. */
+	require(first == SMLM_VERIFIED || (a.kind == SMLM_BREACH_INSTRUCTION &&
+	    a.instruction.function.raw < smlm_code_function_count(code) &&
+	    a.instruction.pc.raw < smlm_code_length(code).raw &&
+	    starts[a.instruction.pc.raw]),
 	    "the verifier named a place that is no instruction start");
 }
 

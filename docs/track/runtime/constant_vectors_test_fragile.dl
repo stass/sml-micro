@@ -1,0 +1,11 @@
+item(id: :constant_vectors_test_fragile, title: "test_admission's constant checks rely on rule order and on the advance entry's width", severity: :low) {
+  body(text: """
+    runtime/test/test_admission.c test_constant_vectors checks that every constant rule below
+    SMLM_IMAGE_CONSTANT_RULE_COUNT is reached, which skips the verifier's rule only because it
+    ranks last; a later admission rule or an earlier verifier rule would escape the check. Read
+    which rules admission runs from a generated checked_by column instead (see
+    size_from_count_fact). constant_verdict_holds passes the uint32_t start map to untouched() as
+    smlm_advance_t entries, correct only while that type is one byte; give untouched() a byte
+    pointer and count. Review of M5.1d4a (deep reviewer, finding L2).
+    """).
+}

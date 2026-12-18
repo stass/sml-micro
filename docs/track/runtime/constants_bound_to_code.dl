@@ -4,9 +4,10 @@ item(id: :constants_bound_to_code, title: "The object memory takes the constant 
     Design 6 ("What admission binds") has admitted code hold the constant section with the start
     map admission derives, and no interface take a table beside the code it was admitted with.
     smlm_objects_init (runtime/src/object.h) takes a smlm_constants_t from its caller, because
-    the constant section's admission (M5.1d4) does not exist yet; the resolver tests an image
-    object's extent against the section for that reason. When M5.1d4 admits the section, move
-    the constants and their map into smlm_code_t, drop the parameter and the extent test.
+    it predates the constant section's admission. Admission now admits the section and derives
+    the map, and admitted code holds both (smlm_code_constants); what remains (M5.1d4b) is the
+    move: smlm_objects_init reads them from the code, the parameter goes, and so does the
+    resolver's extent test on image objects.
     Found implementing M5.1d1.
     """).
 }

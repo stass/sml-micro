@@ -1,0 +1,14 @@
+item(id: :load_constants_untested, title: "No test loads an image with a constant section", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    The loader places the constant section's start map after the admitted code in the NORMAL
+    block (runtime/src/loader.c admit_into) and smlm_load_demand adds its words to the NORMAL
+    demand, but every image test_load.c and test_smlm load has no constants, and no fuzz target
+    reaches the loader, so a demand one word short or a map overlapping the process storage would
+    pass. Reading the code shows both use smlm_admission_start_words today. Add a test_load case
+    loading a constant-vector image: admitted, smlm_code_constants(code).starts just after the
+    rounded code storage, a NORMAL share one byte short refused with SMLM_ERR_MEMORY, an image
+    whose constants admission refuses giving SMLM_ERR_IMAGE with the arena unchanged; make
+    normal_kept() count the map. Review of M5.1d4a (deep reviewer, finding M1).
+    """).
+}

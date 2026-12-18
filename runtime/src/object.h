@@ -139,19 +139,6 @@ smlm_start_map_words(uint32_t words)
 	return (words / 32 + (words % 32 != 0));
 }
 
-/*
- * The constant section of an image: its bytes, at any address, a whole
- * number of words, and its start map, one bit per word, bit i of word
- * i / 32, set exactly at the header of each object.
- */
-typedef struct smlm_constants smlm_constants_t;
-
-struct smlm_constants {
-	const uint8_t	*bytes;
-	const uint32_t	*starts;
-	uint32_t	 words;
-};
-
 /* ------------------------------------------------------------ regions */
 
 /*

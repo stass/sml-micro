@@ -45,6 +45,8 @@
 #include "vectors.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+#define	CONSTANT_VECTOR_COUNT \
+	(sizeof(smlm_constant_vectors) / sizeof(smlm_constant_vectors[0]))
 #define	SHAPED_PROGRAM_COUNT \
 	(sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
 
@@ -76,7 +78,8 @@ static bool	write_image(const char *path, const uint8_t *code,
 static bool	write_sections(const char *path, const uint8_t *code,
 		    size_t code_bytes, const uint8_t *table,
 		    size_t table_bytes, const uint8_t *shapes,
-		    size_t shapes_bytes);
+		    size_t shapes_bytes, const uint8_t *constants,
+		    size_t constants_bytes);
 static bool	write_long_image(const char *path, uint32_t code_bytes,
 		    uint32_t total, off_t size);
 static bool	read_text(const char *path, char *text, size_t room);
@@ -85,6 +88,8 @@ static bool	run_tool(const workdir_t *w, const char *const args[],
 static const char *role_name(smlm_isa_role_t role);
 static const char *form_rule_name(smlm_image_form_rule_t rule);
 static const char *reason_name(smlm_isa_reason_t reason);
+static const char *constant_rule_name(smlm_image_constant_rule_t rule);
+static const char *shape_rule_name(smlm_image_shape_rule_t rule);
 static bool	expected_line(const smlm_vector_t *v, char *line,
 		    size_t room);
 static bool	run_vector(const workdir_t *w, const smlm_vector_t *v,
@@ -137,6 +142,24 @@ verifier_rule_name(smlm_isa_verifier_rule_t rule)
 	SMLM_ISA_VERIFIER_RULE_LIST(NAME_CASE)
 	}
 	return ("no_verifier_rule");
+}
+
+static const char *
+constant_rule_name(smlm_image_constant_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_CONSTANT_RULE_LIST(NAME_CASE)
+	}
+	return ("no_constant_rule");
+}
+
+static const char *
+shape_rule_name(smlm_image_shape_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_SHAPE_RULE_LIST(NAME_CASE)
+	}
+	return ("no_shape_rule");
 }
 
 static bool
@@ -194,32 +217,33 @@ write_sample(const char *path, const smlm_sample_t *s)
 }
 
 /*
- * Writes to path an image the container reader accepts, holding code, table
- * and shapes as its code section, function table and shape section and no
- * other contents.
+ * Writes to path an image the container reader accepts, holding code,
+ * table, shapes and constants as its code section, function table, shape
+ * section and constant section and no other contents.
  */
 static bool
 write_sections(const char *path, const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes, const uint8_t *shapes,
-    size_t shapes_bytes)
+    size_t shapes_bytes, const uint8_t *constants, size_t constants_bytes)
 {
 	smlm_sample_t s;
 
-	if (code_bytes > UINT32_MAX / 4 || table_bytes > UINT32_MAX / 4 ||
-	    shapes_bytes > UINT32_MAX / 4)
+	if (code_bytes > UINT32_MAX / 5 || table_bytes > UINT32_MAX / 5 ||
+	    shapes_bytes > UINT32_MAX / 5 || constants_bytes > UINT32_MAX / 5)
 		return (false);
 	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
-	    (uint32_t)table_bytes, shapes, (uint32_t)shapes_bytes);
+	    (uint32_t)table_bytes, shapes, (uint32_t)shapes_bytes, constants,
+	    (uint32_t)constants_bytes);
 	return (write_sample(path, &s));
 }
 
-/* write_sections() with an empty shape section. */
+/* write_sections() with empty shape and constant sections. */
 static bool
 write_image(const char *path, const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes)
 {
 	return (write_sections(path, code, code_bytes, table, table_bytes,
-	    NULL, 0));
+	    NULL, 0, NULL, 0));
 }
 
 /* The text of the file at path, which must fit room with its NUL. */
@@ -307,12 +331,16 @@ expected_line(const smlm_vector_t *v, char *line, size_t room)
 	case SMLM_VECTOR_ADMITTED:
 		if (v->verified)
 			n = snprintf(line, room, "admitted\n");
+		else if (v->breach.kind == SMLM_BREACH_CONSTANT)
+			n = snprintf(line, room, "refused: %s, constant at %lu\n",
+			    constant_rule_name(v->breach.constant.rule),
+			    (unsigned long)v->breach.constant.offset);
 		else
 			n = snprintf(line, room,
 			    "refused: %s, function %lu, pc %lu\n",
-			    verifier_rule_name(v->breach.rule),
-			    (unsigned long)v->breach.function.raw,
-			    (unsigned long)v->breach.pc.raw);
+			    verifier_rule_name(v->breach.instruction.rule),
+			    (unsigned long)v->breach.instruction.function.raw,
+			    (unsigned long)v->breach.instruction.pc.raw);
 		break;
 	case SMLM_VECTOR_REFUSED:
 		if (r->kind == SMLM_REFUSAL_INSTRUCTION)
@@ -321,6 +349,21 @@ expected_line(const smlm_vector_t *v, char *line, size_t room)
 			    reason_name(r->instruction.rule),
 			    (unsigned long)r->instruction.function.raw,
 			    (unsigned long)r->instruction.pc.raw);
+		else if (r->kind == SMLM_REFUSAL_CONSTANT &&
+		    r->constant.names_constant)
+			n = snprintf(line, room, "refused: %s, constant at %lu\n",
+			    constant_rule_name(r->constant.rule),
+			    (unsigned long)r->constant.offset);
+		else if (r->kind == SMLM_REFUSAL_CONSTANT)
+			n = snprintf(line, room, "refused: %s\n",
+			    constant_rule_name(r->constant.rule));
+		else if (r->kind == SMLM_REFUSAL_SHAPE && r->shape.names_shape)
+			n = snprintf(line, room, "refused: %s, shape %lu\n",
+			    shape_rule_name(r->shape.rule),
+			    (unsigned long)r->shape.shape.raw);
+		else if (r->kind == SMLM_REFUSAL_SHAPE)
+			n = snprintf(line, room, "refused: %s\n",
+			    shape_rule_name(r->shape.rule));
 		else if (r->form.names_function)
 			n = snprintf(line, room, "refused: %s, function %lu\n",
 			    form_rule_name(r->form.rule),
@@ -343,15 +386,17 @@ run_vector(const workdir_t *w, const smlm_vector_t *v, run_t *run)
 	const char *args[] = { role_name(v->role), w->image, NULL };
 
 	return (write_sections(w->image, v->code, v->code_bytes, v->table,
-	    v->table_bytes, v->shapes, v->shapes_bytes) &&
+	    v->table_bytes, v->shapes, v->shapes_bytes, v->constants,
+	    v->constants_bytes) &&
 	    run_tool(w, args, true, run));
 }
 
 /*
  * Every program and image of the specifications, with a shape section or
- * without: admitted ones that the verifier passes print "admitted" and
- * exit 0; refused ones, and admitted ones the verifier refuses
- * (allocation_exceeds_reservation's forbidden samples), print exactly
+ * without, and every constant sample: admitted ones that the verifier
+ * passes print "admitted" and exit 0; refused ones, and admitted ones the
+ * verifier refuses (allocation_exceeds_reservation's forbidden samples and
+ * constant_reference_not_start's), print exactly
  * their first refusal, by the rule's name in the specification, and exit
  * 1, with nothing on standard error.  A well-formed image, whose
  * specification judges only its form, is admitted or refused by an
@@ -366,9 +411,13 @@ test_vectors(smlm_unit_t *unit)
 	size_t i;
 
 	SMLM_CHECK(unit, make_workdir(&w));
-	for (i = 0; i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT; i++) {
+	for (i = 0; i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT +
+	    CONSTANT_VECTOR_COUNT; i++) {
 		const smlm_vector_t *v = i < VECTOR_COUNT ? &smlm_vectors[i] :
-		    &smlm_shaped_programs[i - VECTOR_COUNT];
+		    i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT ?
+		    &smlm_shaped_programs[i - VECTOR_COUNT] :
+		    &smlm_constant_vectors[i - VECTOR_COUNT -
+		    SHAPED_PROGRAM_COUNT];
 
 		SMLM_CHECK(unit, run_vector(&w, v, &run));
 		SMLM_CHECK(unit, strcmp(run.err, "") == 0);
@@ -461,7 +510,8 @@ static bool
 write_long_image(const char *path, uint32_t code_bytes, uint32_t total,
     off_t size)
 {
-	smlm_sample_t s = smlm_sample_image(NULL, code_bytes, NULL, 0, NULL, 0);
+	smlm_sample_t s = smlm_sample_image(NULL, code_bytes, NULL, 0, NULL, 0,
+	    NULL, 0);
 
 	s.total = total;
 	s.size = SMLM_SAMPLE_MAX;

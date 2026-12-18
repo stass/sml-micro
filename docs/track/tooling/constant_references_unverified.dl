@@ -11,4 +11,5 @@ item(id: :constant_references_unverified, title: "smlm-verify must not report an
     unsupported until it does. Closes when smlm-verify runs the check. Consultation
     records:reviews/2026-12-17-opus-max-m51e-rule-order-padding.md@27ae071 (Q1).
     """).
+  closed(as: :done, note: "smlm_verify_code runs constant_reference_not_start before the functions' balance, and smlm-verify reads the constant section, so an image whose references miss a constant's header is refused; test_smlm_verify runs every constant sample through the tool.").
 }

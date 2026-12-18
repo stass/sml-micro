@@ -13,7 +13,9 @@
  * The input is untrusted. Admission first judges the form of the two
  * sections from their byte counts and the entries of the function table,
  * then the shape section by the shape rules of spec/image (`shape_rule`,
- * ranked; shapes_admitted), then admits the functions in the order of the
+ * ranked; shapes_admitted), then the constant section by the constant rules
+ * that admission runs (`constant_rule`, ranked; constants_admitted), then
+ * admits the functions in the order of the
  * table, each with its own code and its own frame, in two passes. The first
  * walks the function's units in order, ignoring control flow, decodes one
  * instruction after another and marks each start in the instruction-start
@@ -25,7 +27,8 @@
  *
  * Once every function has been admitted, and only then, admission derives
  * the advances of block fuel charging when its caller lends storage for
- * them (derive_advances), so refused code leaves none behind.
+ * them (derive_advances), and the constant section's start map
+ * (derive_starts), so refused code leaves neither behind.
  *
  * Every field position, width, opcode, operand role, flow and bound comes
  * from the generated tables; a code unit and a function word are read
@@ -50,13 +53,19 @@
  * two. The advances, when the code has them, are one entry for each unit.
  * The shape table is shape_count entries after the head of the shape
  * section, then bitmap_words words of bitmaps (held at UINT32_MAX;
- * shapes_admitted).
+ * shapes_admitted).  The constant section is constant_words words (below
+ * 2^29, its size judged first) and starts its start map, lent by the
+ * caller of smlm_admit for as long as the code is used, NULL when the
+ * section has no word.
  */
 struct smlm_code {
 	const uint8_t		*table;
 	const uint8_t		*code;
 	const smlm_advance_t	*advances;	/* NULL: none */
 	const uint8_t		*shapes;
+	const uint8_t		*constants;
+	const uint32_t		*starts;	/* NULL: no constant */
+	uint32_t		 constant_words;
 	uint32_t		 functions;
 	uint32_t		 shape_count;
 	uint32_t		 bitmap_words;
@@ -85,6 +94,12 @@ _Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
 #define	NO_SHAPE_BREACH	((smlm_image_shape_rule_t)0)
 
 /*
+ * No constant rule broken: the value of a constant rule is its rank, and
+ * ranks start at 1.
+ */
+#define	NO_CONSTANT_BREACH	((smlm_image_constant_rule_t)0)
+
+/*
  * An instruction as the passes decode it: its row of the opcode table; its
  * normal form, which is the opcode, the
  * operands A and B from 0 to 255 with a prefix's nibbles included, the
@@ -108,6 +123,14 @@ struct smlm_decoded {
 	bool			 prefixed;
 };
 
+static smlm_image_constant_rule_t constant_breach(const smlm_code_t *code,
+    uint32_t at, uint32_t *next);
+static uint32_t	constant_word(const smlm_code_t *code, uint32_t at);
+static bool	constants_admitted(const smlm_sections_t *sections,
+    smlm_code_t *code, smlm_refusal_t *refusal);
+static void	derive_starts(const smlm_code_t *code, uint32_t *starts);
+static void	refuse_constant(smlm_refusal_t *refusal,
+    smlm_image_constant_rule_t rule, bool names_constant, uint32_t offset);
 static bool	branch_lands(const smlm_function_t *function,
     const uint8_t *map, const smlm_decoded_t *decoded);
 static void	breach(smlm_isa_reason_t *least, smlm_isa_reason_t rule);
@@ -215,9 +238,14 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	if (advances != NULL && advance_count <
 	    smlm_admission_advance_count(sections->code_bytes))
 		return (SMLM_ADVANCES_TOO_SMALL);
+	if (sections->start_words <
+	    smlm_admission_start_words(sections->constants_bytes) ||
+	    (sections->start_words > 0 && sections->starts == NULL))
+		return (SMLM_STARTS_TOO_SMALL);
 
 	if (!form_admitted(role, sections, &candidate, refusal) ||
-	    !shapes_admitted(sections, &candidate, refusal))
+	    !shapes_admitted(sections, &candidate, refusal) ||
+	    !constants_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
 
 	map = scratch;
@@ -241,8 +269,231 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 		derive_advances(&candidate, map, advances);
 		candidate.advances = advances;
 	}
+	if (candidate.constant_words > 0) {
+		derive_starts(&candidate, sections->starts);
+		candidate.starts = sections->starts;
+	}
 	*code = store(storage, &candidate);
 	return (SMLM_ADMITTED);
+}
+
+size_t
+smlm_admission_start_words(size_t constants_bytes)
+{
+	size_t words;
+
+	/* A section too large is refused by its size alone. */
+	if (constants_bytes > SMLM_IMAGE_MAX_CONSTANT_BYTES)
+		return (0);
+	words = constants_bytes / SMLM_IMAGE_WORD_BYTES;
+	return (words / 32 + (words % 32 != 0));
+}
+
+smlm_constants_t
+smlm_code_constants(const smlm_code_t *code)
+{
+	return ((smlm_constants_t){ .bytes = code->constants,
+	    .starts = code->starts, .words = code->constant_words });
+}
+
+bool
+smlm_code_describe(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_description_t *d)
+{
+	smlm_image_shape_kind_info_t kind = { .writable = false };
+	smlm_shape_t shape;
+	smlm_shape_id_t stated_by = id;
+
+	if (id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ||
+	    id.raw == SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING) {
+		*d = (smlm_description_t){ .element = true, .count_word = true,
+		    .element_bits = id.raw ==
+		    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING ? 8 : 1 };
+		return (true);
+	}
+	if (!smlm_code_shape(code, id, &shape))
+		return (false);
+	(void)smlm_image_shape_kind_lookup((uint8_t)shape.kind, &kind);
+	/* Admission: a vector names an array shape of the table. */
+	if (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
+		stated_by = smlm_shape_id(shape.link);
+		if (!smlm_code_shape(code, stated_by, &shape))
+			return (false);
+	}
+	*d = (smlm_description_t){
+		.shape = shape,
+		.stated_by = stated_by,
+		.table = true,
+		.element = shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY,
+		.writable = kind.writable,
+		.slots = shape.slots,
+	};
+	if (d->element) {
+		d->element_bits = 8 * shape.width;
+		/* A packed array, or one whose elements occupy no slot. */
+		d->count_word = shape.width > 0 || shape.slots == 0;
+	}
+	return (true);
+}
+
+bool
+smlm_element_size(const smlm_description_t *d, uint32_t count,
+    uint32_t *size)
+{
+	uint64_t words;
+
+	/* At most 2^31 - 1 elements of at most 2^16 slots or bits. */
+	if (count > (uint32_t)INT32_MAX)
+		return (false);
+	if (d->element_bits > 0)
+		words = 1 + ((uint64_t)count * d->element_bits + 31) / 32;
+	else if (d->count_word)
+		words = 1;
+	else
+		words = (uint64_t)count * d->slots;
+	if (words > SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS)
+		return (false);
+	*size = (uint32_t)words;
+	return (true);
+}
+
+/*
+ * The constant rules that admission runs, at every load, once
+ * the shapes are admitted, since they read them: the section's size, then
+ * a walk of its objects from offset 0, each header's size giving the next
+ * start.  The refusal is the rule of least rank at the least offset that
+ * breaks it; the walk meets offsets in order, so the first object breaking
+ * a rule is that rule's least offset.  A section past max_constant_bytes is
+ * refused by its size alone, so every word offset of the walk is below
+ * 2^29 and no sum of it wraps.  On success *code holds the section.  That
+ * every reference names an object start is the verifier's rule, which no
+ * step of admission relies on.
+ */
+static bool
+constants_admitted(const smlm_sections_t *sections, smlm_code_t *code,
+    smlm_refusal_t *refusal)
+{
+	smlm_image_constant_rule_t least, rule;
+	uint32_t at, least_at, next;
+
+	if (sections->constants_bytes % SMLM_IMAGE_WORD_BYTES != 0 ||
+	    sections->constants_bytes > SMLM_IMAGE_MAX_CONSTANT_BYTES) {
+		refuse_constant(refusal,
+		    SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SECTION_SIZE, false, 0);
+		return (false);
+	}
+	code->constants = sections->constants;
+	code->constant_words = (uint32_t)(sections->constants_bytes /
+	    SMLM_IMAGE_WORD_BYTES);
+	least = NO_CONSTANT_BREACH;
+	least_at = 0;
+	for (at = 0; at < code->constant_words; at = next) {
+		rule = constant_breach(code, at, &next);
+		if (rule != NO_CONSTANT_BREACH &&
+		    (least == NO_CONSTANT_BREACH || rule < least)) {
+			least = rule;
+			least_at = at;
+		}
+	}
+	if (least == NO_CONSTANT_BREACH)
+		return (true);
+	refuse_constant(refusal, least, true,
+	    least_at * SMLM_IMAGE_WORD_BYTES);
+	return (false);
+}
+
+/*
+ * The rule of least rank that the constant whose header is word at of the
+ * section breaks, or NO_CONSTANT_BREACH; *next is the word after its
+ * payload, where the walk goes on.  The payload is read only once the
+ * object is known complete, and the count word only of a payload that has
+ * one.  The shape is every bit above the size, the clear bit included, so a
+ * header with that bit set names no shape.  The seeded fault
+ * SMLM_ADMISSION_SEED_EXTENT_ONE_PAST lets a payload run one word past the
+ * section.
+ */
+static smlm_image_constant_rule_t
+constant_breach(const smlm_code_t *code, uint32_t at, uint32_t *next)
+{
+	smlm_description_t d;
+	uint32_t count, header, shape, size, want;
+	bool fits;
+
+	_Static_assert(SMLM_IMAGE_COUNT_WORD == 0,
+	    "a count word lies in every payload of one word or more");
+	header = constant_word(code, at);
+	size = header & ((UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS) - 1);
+	*next = at + 1 + size;
+#ifdef SMLM_ADMISSION_SEED_EXTENT_ONE_PAST
+	if (size > code->constant_words - at)
+#else
+	if (size > code->constant_words - at - 1)
+#endif
+		return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_INCOMPLETE);
+	if (header >> SMLM_IMAGE_OBJECT_HEADER_CLEAR_BIT != 0)
+		return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SHAPE_UNKNOWN);
+	shape = header >> SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT;
+	/* Of the built-in shapes only the strings are constants. */
+	if (shape < SMLM_IMAGE_BUILTIN_SHAPES &&
+	    shape != SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING &&
+	    shape != SMLM_IMAGE_BUILTIN_SHAPE_BIT_STRING)
+		return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SHAPE_MUTABLE);
+	if (!smlm_code_describe(code, smlm_shape_id(shape), &d))
+		return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SHAPE_UNKNOWN);
+	if (d.writable)
+		return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SHAPE_MUTABLE);
+	if (!d.element)
+		fits = size == d.shape.slots;
+	else if (!d.count_word)
+		/* A run of slots, which has a slot: whole elements. */
+		fits = size % d.slots == 0;
+	else if (size == 0)
+		/* No room for the count word. */
+		fits = false;
+	else {
+		count = constant_word(code, at + 1 + SMLM_IMAGE_COUNT_WORD);
+		if (count > SMLM_IMAGE_MAX_COUNT)
+			return (SMLM_IMAGE_CONSTANT_RULE_CONSTANT_COUNT_OUT_OF_RANGE);
+		fits = smlm_element_size(&d, count, &want) && want == size;
+	}
+	return (fits ? NO_CONSTANT_BREACH :
+	    SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SIZE_MISMATCH);
+}
+
+/* Word at of the constant section, below its words. */
+static uint32_t
+constant_word(const smlm_code_t *code, uint32_t at)
+{
+	return (smlm_load_le(code->constants + (size_t)at *
+	    SMLM_IMAGE_WORD_BYTES, SMLM_IMAGE_WORD_BYTES));
+}
+
+/*
+ * Writes the start map of an admitted constant section into starts: a bit
+ * at the header of each object of the walk from offset 0, every other bit
+ * clear.  Every object is complete, so the walk ends at the section's end.
+ */
+static void
+derive_starts(const smlm_code_t *code, uint32_t *starts)
+{
+	uint32_t at, words;
+
+	words = (uint32_t)smlm_admission_start_words(
+	    (size_t)code->constant_words * SMLM_IMAGE_WORD_BYTES);
+	for (at = 0; at < words; at++)
+		starts[at] = 0;
+	for (at = 0; at < code->constant_words; at += 1 + (constant_word(code,
+	    at) & ((UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS) - 1)))
+		starts[at / 32] |= UINT32_C(1) << at % 32;
+}
+
+static void
+refuse_constant(smlm_refusal_t *refusal, smlm_image_constant_rule_t rule,
+    bool names_constant, uint32_t offset)
+{
+	*refusal = (smlm_refusal_t){ .kind = SMLM_REFUSAL_CONSTANT,
+	    .constant = { .rule = rule, .names_constant = names_constant,
+	    .offset = offset } };
 }
 
 const smlm_code_t *
@@ -941,15 +1192,8 @@ store(smlm_code_storage_t *storage, const smlm_code_t *code)
 	for (i = 0; i < sizeof(storage->admission_only); i++)
 		storage->admission_only[i] = 0;
 	stored = (smlm_code_t *)(void *)storage;
-	stored->table = code->table;
-	stored->code = code->code;
-	stored->advances = code->advances;
-	stored->shapes = code->shapes;
-	stored->shape_count = code->shape_count;
-	stored->bitmap_words = code->bitmap_words;
-	stored->functions = code->functions;
-	stored->units = code->units;
-	stored->role = code->role;
+	/* Whole: a field added to smlm_code_t cannot be left behind. */
+	*stored = *code;
 	return (stored);
 }
 

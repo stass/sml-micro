@@ -96,14 +96,16 @@ size_t	smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out,
     size_t room);
 
 /*
- * An accepted image holding code, table and shapes as its code section,
- * function table and shape section (shapes NULL: the encoder's nonzero
- * pattern), laid out as the full base is, with kinds 4 to 7 empty; the
- * sample points at the three, which must outlive it.
+ * An accepted image holding code, table, shapes and constants as its code
+ * section, function table, shape section and constant section (a NULL
+ * section: the encoder's nonzero pattern), laid out as the full base is,
+ * with kinds 5 to 7 empty; the sample points at the four, which must
+ * outlive it.
  */
 smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
     const uint8_t *table, uint32_t table_bytes, const uint8_t *shapes,
-    uint32_t shapes_bytes);
+    uint32_t shapes_bytes, const uint8_t *constants,
+    uint32_t constants_bytes);
 
 /*
  * Where smlm_sample_program() puts the code section: right after the

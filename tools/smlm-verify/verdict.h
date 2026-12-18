@@ -49,6 +49,7 @@ typedef struct image_verdict {
 	bool			 unverified;
 	smlm_breach_t		 breach;
 	size_t			 code_bytes;
+	size_t			 constants_bytes;
 	const char		*unjudged;	/* why, for IMAGE_UNJUDGED */
 } image_verdict_t;
 

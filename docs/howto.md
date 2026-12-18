@@ -886,7 +886,8 @@ M0 in progress (repo + skeletons). Today:
   (complete only in `object.c`; negative compile seed
   `frontier_moved`) over a caller-lent block (`smlm_block_layout_t`:
   heap, scratch, a start map each, none holding word 0) + constants
-  (`smlm_constants_t`, caller's until M5.1d4); headers
+  (`smlm_constants_t`, caller's until M5.1d4b; admitted ones =
+  `smlm_code_constants(code)`); headers
   `smlm_header_make/_size/_shape`; the one allocation interface
   `smlm_create_begin/_step/_abandon` (size from count, room in one
   checked add, `SMLM_ISA_CREATION_CHUNK` (spec/isa `creation_chunk`) words a
@@ -901,8 +902,10 @@ M0 in progress (repo + skeletons). Today:
   index)` (admission.h, total). Object-header bounds = `object_header_*`
   (`SMLM_IMAGE_OBJECT_HEADER_*`), never `SMLM_IMAGE_HEADER_*`, which
   `container_chokepoint` reserves for container.c. Tests
-  `test_object.c`; fuzz target `fuzz_shapes` (shape section + objects;
-  seeds = shape vectors, `smlm_shape_vectors[]` of the generated
+  `test_object.c`; fuzz target `fuzz_shapes` (shape + constant sections,
+  start map, verifier + objects; input framed: u16 shape bytes, shapes,
+  constants; `smlm_fuzz_shapes_frame`; seeds = shape + constant vectors,
+  `smlm_shape_vectors[]` + `smlm_constant_vectors[]` of the generated
   admission vectors, which only test_admission + test_fuzz_shapes read;
   spec/isa programs w/ a shape table (`shape` facts) = `smlm_shaped_programs[]`,
   section laid out by `vectors.rb` `isa_shapes`, read by test_admission,
@@ -936,7 +939,9 @@ M0 in progress (repo + skeletons). Today:
   / `_store` in object.c (one funnel `element_of`: resolve exact shape,
   then index < count from `element_count`, which LEN shares; seed
   `no_element_bound`); a vector's element = its array's
-  (admission.c `code_element_shape`; object.c `describe`); price kind `:element` = cost +
+  (admission.c `code_element_shape`; layout of any shape = admission.c
+  `smlm_code_describe` + size from count `smlm_element_size`, the one copy
+  admission, verifier + object.c read); price kind `:element` = cost +
   `smlm_code_element_words`; A's span = admission `shape_operand_breach`
   (seed `no_element_rule`). Element bound = spec/layout `element_words`
   (12); spec/image `shape_too_large` refuses a longer array run; spec/isa
@@ -956,16 +961,28 @@ M0 in progress (repo + skeletons). Today:
   marked first via `smlm_branches`, then one walk per function); vectors
   carry `.verified`/`.breach` (vectors.rb `verifier_verdict`), checked by
   test_verifier (seed `verifier|skip_target`) + test_smlm_verify; the
-  admission fuzz target runs it on admitted code. The public
+  admission fuzz target runs it on admitted code. Constant references:
+  `smlm_verify_code` first runs `constant_reference_not_start`
+  (verifier.c `references_start`: every bitmap-marked word of every
+  constant null or an image reference to a header whose start bit is set;
+  breach = `SMLM_BREACH_CONSTANT` w/ byte offset; seed
+  `verifier|any_image_word`); vectors `smlm_constant_vectors[]` (vectors.rb
+  `image_constants`, from spec/image constant samples) read by
+  test_admission, test_verifier, test_smlm_verify, test_fuzz_shapes. The public
   `smlm_verify(image)` stays unsupported. Step tests over created objects:
   `test_object.c` `test_step_*` (fixture admits w/ advances);
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section + shape
-  section (`shapes`, may be empty) as bytes ->
+  section (`shapes`, may be empty) + constant section (`constants`, may be
+  empty; `constants_admitted` + `constant_breach`, a walk by header sizes,
+  seed `admission|extent_one_past`) as bytes, + caller-lent start map
+  (`starts`, `smlm_admission_start_words()`, else `SMLM_STARTS_TOO_SMALL`;
+  written by `derive_starts` only once admitted) ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
   of `smlm_image.h` w/ optional function, shape rule w/ optional shape
-  ID (one pass, `shapes_admitted`), or `smlm_isa.h` reason w/
+  ID (one pass, `shapes_admitted`), constant rule w/ optional byte offset,
+  or `smlm_isa.h` reason w/
   function + PC); queries `smlm_code_*` (role, length, functions,
   `smlm_code_shape` + `_bitmap` over the admitted table; no
   instruction query: tests read instructions via `test/instr.h`),

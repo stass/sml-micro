@@ -31,9 +31,12 @@ module Gen
     # [:well_formed] (no rule on form refuses it; spec/image says nothing of
     # its instructions); and for admitted code of spec/isa, the verifier's
     # verdict: [:verified], or [:breach, rule, function, pc], the first
-    # verifier_breach by function, then PC (one rule breaks at a PC).
-    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier) do
-      def initialize(shapes: [], verifier: nil, **rest) = super
+    # verifier_breach by function, then PC (one rule breaks at a PC), or
+    # [:constant, rule, offset] for a constant sample. A constant sample
+    # also has its constant section and, when admitted, the word offsets
+    # its start map marks.
+    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier, :constants, :starts) do
+      def initialize(shapes: [], verifier: nil, constants: [], starts: [], **rest) = super
     end
 
     # One process: name, the name of its program's vector, its entry
@@ -271,6 +274,60 @@ module Gen
       end
     end
 
+    # The samples of the image's constant rules: each sample's table and
+    # shape section, a code section of one HALT r0, which admission admits
+    # in the test role, so that an image no rule refuses is admitted and
+    # the verifier judges it, and the constant section the model states.
+    # The verdict is admission's first refusal (form, shape, then constant
+    # rules); else [:admitted] with the start map's word offsets, and the
+    # verifier's: [:verified] or [:constant, rule, offset]. A sample whose
+    # section is larger than CONSTANT_BYTES_CAP (the one past the bound) is
+    # left out: its bytes would make a header of gigabytes.
+    CONSTANT_BYTES_CAP = 4096
+
+    def image_constants
+      ImageSamples.constant_samples.filter_map do |name, image|
+        model = ImageSamples.form_database(**image).check!
+        bytes = model.fetch(:constant_section, image: :f).bytes
+        next if bytes > CONSTANT_BYTES_CAP
+
+        table = model.rows(:function_word, image: :f).sort_by(&:fn).flat_map { le(_1.value, function_word_bytes) }
+        verdict, verifier = constant_verdict(model)
+        verdict, starts = verdict.first == :admitted ? [[:admitted, []], verdict.last] : [verdict, []]
+        Vector.new(name: "image/constant/#{name}", role: :test, table:, code: halt_code,
+                   shapes: shape_bytes(model), constants: constant_bytes(model, bytes), starts:, verdict:, verifier:)
+      end
+    end
+
+    def halt_code
+      isa = IsaSamples.database.check!
+      op = isa.fetch(:word_field, name: :op).shift
+      le(isa.rows(:opcode).find { _1.mnemonic == "HALT" }.number << op, 2)
+    end
+
+    def constant_bytes(model, bytes)
+      word = ImageSamples.program.database.check!.fetch(:bound, id: :word_bytes).n
+      out = [0] * bytes
+      model.rows(:constant_word, image: :f).each { out[word * _1.index, word] = le(_1.value, word) }
+      out
+    end
+
+    def constant_verdict(model)
+      shape = shape_verdict(model)
+      return [shape, nil] unless shape == [:well_formed]
+
+      first = model.rows(:first_constant_refusal, image: :f).first
+      at = model.rows(:first_constant_refusal_at, image: :f).first
+      word = ImageSamples.program.database.check!.fetch(:bound, id: :word_bytes).n
+      starts = model.rows(:constant_start, image: :f).map { _1.offset / word }.sort
+      unless model.rows(:constants_admitted, image: :f).any?
+        return [[:refused, refusal("SMLM_REFUSAL_CONSTANT", "constant",
+                                   rule: c_name("smlm_image_constant_rule", first.rule),
+                                   names_constant: at ? "true" : "false", offset: at ? at.offset : 0)], nil]
+      end
+      [[:admitted, [], starts], first ? [:constant, first.rule, at.offset] : [:verified]]
+    end
+
     def shape_bytes(model)
       facts = ImageSamples.program.database.check!
       word = facts.fetch(:bound, id: :word_bytes).n
@@ -333,7 +390,7 @@ module Gen
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
     def render(vectors, processes, starts, schedules)
-      { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes),
+      { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes, image_constants),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
@@ -342,12 +399,13 @@ module Gen
     # shape table, which the admission, verifier and smlm-verify tests and
     # the admission fuzz target read, and the samples of spec/image's shape
     # rules, which the admission test and the shape fuzz target read.
-    def render_admission(vectors, shaped, shape_vectors)
-      all = vectors + shaped + shape_vectors
+    def render_admission(vectors, shaped, shape_vectors, constant_vectors)
+      all = vectors + shaped + shape_vectors + constant_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
       shaped_rows = shaped.each_with_index.map { |v, i| row(v, vectors.size + i) }
       shape_rows = shape_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + i) }
+      constant_rows = constant_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + shape_vectors.size + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -400,6 +458,11 @@ module Gen
         \tsize_t\t\t\t\t code_bytes;
         \tconst uint8_t\t\t\t*shapes;
         \tsize_t\t\t\t\t shapes_bytes;
+        \tconst uint8_t\t\t\t*constants;
+        \tsize_t\t\t\t\t constants_bytes;
+        \t/* Admitted constants: the word offsets the start map marks. */
+        \tconst uint32_t\t\t\t*starts;
+        \tsize_t\t\t\t\t start_count;
         \tsize_t\t\t\t\t instr_count;
         \tsmlm_refusal_t\t\t\t refusal;
         \tsmlm_isa_role_t\t\t\t role;
@@ -424,6 +487,11 @@ module Gen
 
         static const smlm_vector_t smlm_shape_vectors[] = {
         #{shape_rows.join}};
+
+        /* The samples of the constant rules. */
+
+        static const smlm_vector_t smlm_constant_vectors[] = {
+        #{constant_rows.join}};
 
         #endif /* !SMLM_ADMISSION_VECTORS_H */
       C
@@ -635,7 +703,12 @@ module Gen
       out << bytes_array("table", index, vector.table) unless vector.table.empty?
       out << bytes_array("code", index, vector.code) unless vector.code.empty?
       out << bytes_array("shapes", index, vector.shapes) unless vector.shapes.empty?
-      if vector.verdict.first == :admitted
+      out << bytes_array("constants", index, vector.constants) unless vector.constants.empty?
+      unless vector.starts.empty?
+        lines = vector.starts.each_slice(8).map { |w| "\t#{w.map { "#{_1}," }.join(' ')}\n" }
+        out << "static const uint32_t smlm_vector_#{index}_starts[] = {\n#{lines.join}};\n"
+      end
+      if vector.verdict.first == :admitted && !vector.verdict.last.empty?
         lines = vector.verdict.last.map do |pc, op, a, b, imm, units|
           "\t{ .pc = #{pc}, .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{units} },\n"
         end
@@ -654,13 +727,17 @@ module Gen
       code = vector.code.empty? ? "NULL" : "smlm_vector_#{index}_code"
       shapes = vector.shapes.empty? ? "NULL" : "smlm_vector_#{index}_shapes"
       kind, detail = vector.verdict
-      instrs = kind == :admitted ? "smlm_vector_#{index}_instrs" : "NULL"
+      instrs = kind == :admitted && !detail.empty? ? "smlm_vector_#{index}_instrs" : "NULL"
       count = kind == :admitted ? detail.size : 0
+      constants = vector.constants.empty? ? "NULL" : "smlm_vector_#{index}_constants"
+      starts = vector.starts.empty? ? "NULL" : "smlm_vector_#{index}_starts"
       refusal = kind == :refused ? detail : "{ .kind = SMLM_REFUSAL_FORM }"
       "\t{\n\t\t.name = \"#{Gen.plain(vector.name, origin: 'vector name')}\",\n" \
         "\t\t.table = #{table}, .table_bytes = #{vector.table.size},\n" \
         "\t\t.code = #{code}, .code_bytes = #{vector.code.size},\n" \
         "\t\t.shapes = #{shapes}, .shapes_bytes = #{vector.shapes.size},\n" \
+        "\t\t.constants = #{constants}, .constants_bytes = #{vector.constants.size},\n" \
+        "\t\t.starts = #{starts}, .start_count = #{vector.starts.size},\n" \
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \
         "\t\t.role = #{c_name('smlm_isa_role', vector.role)},\n" \
@@ -673,8 +750,13 @@ module Gen
       in nil then ""
       in [:verified] then "\t\t.verified = true,\n"
       in [:breach, rule, fn, pc]
-        "\t\t.breach = { .rule = #{c_name('smlm_isa_verifier_rule', rule)},\n" \
-          "\t\t    .function = #{braced(fn)}, .pc = #{braced(pc)} },\n"
+        "\t\t.breach = { .kind = SMLM_BREACH_INSTRUCTION, .instruction = {\n" \
+          "\t\t    .rule = #{c_name('smlm_isa_verifier_rule', rule)},\n" \
+          "\t\t    .function = #{braced(fn)}, .pc = #{braced(pc)} } },\n"
+      in [:constant, rule, offset]
+        "\t\t.breach = { .kind = SMLM_BREACH_CONSTANT, .constant = {\n" \
+          "\t\t    .rule = #{c_name('smlm_image_constant_rule', rule)},\n" \
+          "\t\t    .offset = #{offset} } },\n"
       end
     end
 

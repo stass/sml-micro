@@ -398,9 +398,14 @@ endforeach()
 # array of another shape, a region allocation whose room ends at the end
 # of the scratch passes its region's ceiling, and a verifier that carries
 # the balance past every edge target passes the allocation at a
-# conditional branch's target.
+# conditional branch's target, a verifier that takes any image word in the
+# constant section for a start passes a reference into the middle of a
+# constant, and admission whose extent test is one word too generous admits
+# a constant whose payload runs one word past the section.
 foreach(seed_case IN ITEMS
     "verifier|skip_target|test_verifier|test_vectors|reservation_branch"
+    "verifier|any_image_word|test_verifier|test_constant_vectors|reference_inside"
+    "admission|extent_one_past|test_admission|test_constant_vectors|incomplete"
     "admission|any_kind|test_admission|test_vectors|fields_store_constructor"
     "admission|no_field_rule|test_admission|test_vectors|fields_load_past_payload"
     "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"
@@ -552,9 +557,10 @@ target_include_directories(fuzz_admission_seeds PRIVATE
 target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
     smlm_support smlm_unit smlmicro_counting smlm_tables smlm_vectors)
 
-# The fuzz target of the shape section (fuzz_shapes.h), for
-# test_fuzz_shapes, which runs the shape vectors and the committed
-# findings, and for fuzz_shapes_seeds, which writes the corpus out.
+# The fuzz target of the shape and constant sections, for
+# test_fuzz_shapes, which runs the shape and constant vectors and the
+# committed findings, and for fuzz_shapes_seeds, which frames the corpus
+# and writes it out.
 add_library(smlm_fuzz_shapes STATIC fuzz_shapes.c)
 target_include_directories(smlm_fuzz_shapes PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
@@ -565,8 +571,8 @@ target_compile_definitions(test_fuzz_shapes PRIVATE
 add_executable(fuzz_shapes_seeds fuzz_shapes_seeds.c)
 target_include_directories(fuzz_shapes_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(fuzz_shapes_seeds PRIVATE smlmicro smlm_tables
-    smlm_vectors)
+target_link_libraries(fuzz_shapes_seeds PRIVATE smlm_fuzz_shapes smlmicro
+    smlm_tables smlm_vectors)
 
 # The container reader's samples (container_samples.h) and its fuzz target
 # (fuzz_container.h), for test_container, which runs every sample, the

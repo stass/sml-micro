@@ -275,6 +275,11 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		    got->instruction.function.raw ==
 		    want->instruction.function.raw &&
 		    got->instruction.pc.raw == want->instruction.pc.raw);
+	case SMLM_REFUSAL_CONSTANT:
+		return (got->constant.rule == want->constant.rule &&
+		    got->constant.names_constant ==
+		    want->constant.names_constant &&
+		    got->constant.offset == want->constant.offset);
 	case SMLM_REFUSAL_SHAPE:
 		return (got->shape.rule == want->shape.rule &&
 		    got->shape.names_shape == want->shape.names_shape &&
@@ -894,9 +899,151 @@ test_shape_vectors(smlm_unit_t *unit)
 	release(&a);
 }
 
+/*
+ * Admits the constant sample v with each section in an exact allocation of
+ * its own, so a read past the constant section is a sanitizer report, and
+ * a start map of exactly the words admission asks for, set to PATTERN.
+ * Whether the verdict is the sample's: its refusal with the map untouched,
+ * or admitted with the map marking exactly its starts; and too small a map
+ * refused before anything is read.
+ */
+static bool
+constant_verdict_holds(const smlm_vector_t *v)
+{
+	smlm_code_storage_t storage;
+	smlm_admission_outcome_t outcome;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	smlm_constants_t k;
+	const smlm_code_t *code;
+	uint8_t *constants, *scratch;
+	uint32_t *starts, want;
+	size_t i, scratch_bytes, words;
+	bool holds;
+
+	constants = smlm_unit_alloc(v->constants_bytes);
+	if (v->constants_bytes > 0)
+		memcpy(constants, v->constants, v->constants_bytes);
+	words = smlm_admission_start_words(v->constants_bytes);
+	starts = smlm_unit_alloc(words * sizeof(*starts));
+	memset(starts, PATTERN, words * sizeof(*starts));
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch = smlm_unit_alloc(scratch_bytes);
+	sections = (smlm_sections_t){ .table = v->table, .code = v->code,
+	    .shapes = v->shapes, .constants = constants,
+	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
+	    .shapes_bytes = v->shapes_bytes,
+	    .constants_bytes = v->constants_bytes, .starts = starts,
+	    .start_words = words };
+	holds = true;
+	if (words > 0) {
+		sections.start_words = words - 1;
+		holds = smlm_admit(v->role, &sections, scratch, scratch_bytes,
+		    NULL, 0, &storage, &code, &refusal) == SMLM_STARTS_TOO_SMALL;
+		sections.start_words = words;
+	}
+	outcome = smlm_admit(v->role, &sections, scratch, scratch_bytes, NULL,
+	    0, &storage, &code, &refusal);
+	if (v->verdict == SMLM_VECTOR_REFUSED)
+		holds = holds && outcome == SMLM_REFUSED &&
+		    refusal_is(&refusal, &v->refusal) &&
+		    untouched((const smlm_advance_t *)(void *)starts,
+		    words * sizeof(*starts));
+	else {
+		holds = holds && outcome == SMLM_ADMITTED;
+		k = smlm_code_constants(code);
+		holds = holds && k.words * 4 == v->constants_bytes &&
+		    k.bytes == constants && (words == 0 || k.starts == starts);
+		for (i = 0; holds && i < k.words; i++) {
+			want = 0;
+			for (size_t j = 0; j < v->start_count; j++)
+				want |= v->starts[j] == i;
+			holds = (starts[i / 32] >> i % 32 & 1) == want;
+		}
+	}
+	free(scratch);
+	free(starts);
+	free(constants);
+	return (holds);
+}
+
+/*
+ * Every sample of the constant rules: the first refusal by rank at the
+ * least offset, every admission rule reached, and the start map of each
+ * admitted section.  The seeded fault extent_one_past admits an object
+ * whose payload runs one word past the section.
+ */
+static void
+test_constant_vectors(smlm_unit_t *unit)
+{
+	bool reached[SMLM_IMAGE_CONSTANT_RULE_COUNT + 1] = { false };
+	const smlm_vector_t *v;
+	size_t i;
+
+	for (i = 0; i < sizeof(smlm_constant_vectors) /
+	    sizeof(smlm_constant_vectors[0]); i++) {
+		v = &smlm_constant_vectors[i];
+		if (!constant_verdict_holds(v))
+			smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
+		if (v->verdict == SMLM_VECTOR_REFUSED &&
+		    v->refusal.kind == SMLM_REFUSAL_CONSTANT)
+			reached[v->refusal.constant.rule] = true;
+	}
+	for (i = 1; i < SMLM_IMAGE_CONSTANT_RULE_COUNT; i++)
+		SMLM_CHECK(unit, reached[i]);
+}
+
+/*
+ * A constant section one word past its bound is refused by its size alone,
+ * with no start map lent and none of its bytes read: the section given is
+ * one word long, so a read past it is a sanitizer report.  The vectors
+ * leave this sample out, since its section would be gigabytes.
+ */
+static void
+test_constant_section_past_bound(smlm_unit_t *unit)
+{
+	const smlm_vector_t *v = NULL;
+	const smlm_code_t *code;
+	smlm_code_storage_t storage;
+	smlm_refusal_t refusal;
+	smlm_sections_t sections;
+	uint8_t *constants, *scratch;
+	size_t i, scratch_bytes;
+
+	for (i = 0; v == NULL && i < sizeof(smlm_constant_vectors) /
+	    sizeof(smlm_constant_vectors[0]); i++)
+		if (smlm_constant_vectors[i].verdict == SMLM_VECTOR_ADMITTED)
+			v = &smlm_constant_vectors[i];
+	SMLM_CHECK(unit, v != NULL);
+	if (v == NULL)
+		return;
+	constants = smlm_unit_alloc(SMLM_IMAGE_WORD_BYTES);
+	memset(constants, 0, SMLM_IMAGE_WORD_BYTES);
+	scratch_bytes = smlm_admission_scratch_bytes(v->code_bytes);
+	scratch = smlm_unit_alloc(scratch_bytes);
+	sections = (smlm_sections_t){ .table = v->table, .code = v->code,
+	    .shapes = v->shapes, .constants = constants,
+	    .table_bytes = v->table_bytes, .code_bytes = v->code_bytes,
+	    .shapes_bytes = v->shapes_bytes,
+	    .constants_bytes = (size_t)SMLM_IMAGE_MAX_CONSTANT_BYTES +
+	    SMLM_IMAGE_WORD_BYTES };
+	SMLM_CHECK(unit,
+	    smlm_admission_start_words(sections.constants_bytes) == 0);
+	SMLM_CHECK_EQ(unit, smlm_admit(v->role, &sections, scratch,
+	    scratch_bytes, NULL, 0, &storage, &code, &refusal), SMLM_REFUSED);
+	SMLM_CHECK(unit, refusal.kind == SMLM_REFUSAL_CONSTANT &&
+	    refusal.constant.rule ==
+	    SMLM_IMAGE_CONSTANT_RULE_CONSTANT_SECTION_SIZE &&
+	    !refusal.constant.names_constant);
+	free(scratch);
+	free(constants);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_shape_vectors),
+	SMLM_UNIT_CASE(test_constant_vectors),
+	SMLM_UNIT_CASE(test_constant_section_past_bound),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_advances_too_small),

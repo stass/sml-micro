@@ -5,9 +5,9 @@
  */
 
 /*
- * The shape fuzz target's corpus and findings (fuzz_shapes.h): every shape
- * vector of spec/image runs through the target clean, with the vector's
- * verdict on its shapes, and so does every committed finding.
+ * The shape fuzz target's corpus and findings: every shape vector and every
+ * constant vector runs through the target clean, framed, with the vector's
+ * verdict on its sections, and so does every committed finding.
  */
 
 #include <dirent.h>
@@ -20,27 +20,44 @@
 #include "smlm_admission_vectors.h"
 #include "unit.h"
 
-#define	SHAPE_VECTOR_COUNT \
-	(sizeof(smlm_shape_vectors) / sizeof(smlm_shape_vectors[0]))
+#define	COUNT(a)	(sizeof(a) / sizeof((a)[0]))
+
+/*
+ * Runs vector v, framed, through the target: a refused vector is refused
+ * by the same rule at the same place, an admitted one admitted.
+ */
+static void
+run_vector(smlm_unit_t *unit, const smlm_vector_t *v)
+{
+	static uint8_t input[SMLM_FUZZ_SHAPES_MAX_INPUT];
+	smlm_admission_outcome_t outcome;
+	smlm_refusal_t refusal;
+	size_t size;
+
+	size = smlm_fuzz_shapes_frame(input, sizeof(input), v->shapes,
+	    v->shapes_bytes, v->constants, v->constants_bytes);
+	if (size == 0) {
+		smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
+		return;
+	}
+	outcome = smlm_fuzz_shapes(input, size, &refusal);
+	if (v->verdict != SMLM_VECTOR_REFUSED ? outcome != SMLM_ADMITTED :
+	    outcome != SMLM_REFUSED || refusal.kind != v->refusal.kind ||
+	    (refusal.kind == SMLM_REFUSAL_SHAPE ?
+	    refusal.shape.rule != v->refusal.shape.rule ||
+	    refusal.shape.shape.raw != v->refusal.shape.shape.raw :
+	    refusal.constant.rule != v->refusal.constant.rule ||
+	    refusal.constant.offset != v->refusal.constant.offset))
+		smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
+}
 
 static void
 test_corpus(smlm_unit_t *unit)
 {
-	const smlm_vector_t *v;
-	smlm_refusal_t refusal;
-	smlm_admission_outcome_t outcome;
-
-	for (size_t i = 0; i < SHAPE_VECTOR_COUNT; i++) {
-		v = &smlm_shape_vectors[i];
-		outcome = smlm_fuzz_shapes(v->shapes, v->shapes_bytes,
-		    &refusal);
-		if (v->verdict == SMLM_VECTOR_REFUSED ?
-		    outcome != SMLM_REFUSED ||
-		    refusal.shape.rule != v->refusal.shape.rule ||
-		    refusal.shape.shape.raw != v->refusal.shape.shape.raw :
-		    outcome != SMLM_ADMITTED)
-			smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
-	}
+	for (size_t i = 0; i < COUNT(smlm_shape_vectors); i++)
+		run_vector(unit, &smlm_shape_vectors[i]);
+	for (size_t i = 0; i < COUNT(smlm_constant_vectors); i++)
+		run_vector(unit, &smlm_constant_vectors[i]);
 }
 
 static void
