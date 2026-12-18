@@ -356,3 +356,9 @@ val close_declaration : cx -> unit
     the names agree between them.  A type too large to read is cut short
     with [...]. *)
 val describe : t list -> string list
+
+(** [describe_named named types] is [describe types], but writes each
+    variable of [named] by the name beside it there (the names a
+    declaration gives its parameters, written with their quote); other
+    variables take the first names in order that none of those took. *)
+val describe_named : (string * t) list -> t list -> string list

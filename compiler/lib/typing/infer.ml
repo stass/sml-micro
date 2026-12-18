@@ -424,27 +424,34 @@ let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
         declared.binding.desc.constructors;
   }
 
+(* Where [constructor], of one of the datatypes [declared], is bound, and
+   the parameters of its datatype beside their names.  Constructor names
+   are distinct in a declaration (check_constructor_names). *)
+let constructor_site declared (constructor : Constructor.t) =
+  let site declared =
+    let bound_here (binding : Ast.constructor_binding Ast.node) =
+      if String.equal binding.desc.constructor_name constructor.name then
+        Some (binding.span, declared.parameters)
+      else None
+    in
+    if Types.same_tycon constructor.tycon (Datatype declared.datatype) then
+      List.find_map bound_here declared.binding.desc.constructors
+    else None
+  in
+  match List.find_map site declared with
+  | Some (span, Parameters names) -> (span, Names.bindings names)
+  | Some (_, In_annotation) | None ->
+      Internal_error.unlocated "a constructor of no declared datatype"
+
 (* The datatypes of a declaration are regular (design 6, Regular): else
    it is refused at the constructor whose argument holds the first use
    that grows a parameter on a chain back to it. *)
 let check_regular declared typed =
-  match Regular.growth typed with
+  match (Regular.check typed).growth with
   | None -> ()
-  | Some { constructor; parameters; use; parameter } -> (
-      let holder =
-        List.find_opt
-          (fun declared ->
-            Types.same_tycon constructor.tycon (Datatype declared.datatype))
-          declared
-      in
-      let binding =
-        Option.bind holder (fun holder ->
-            List.nth_opt holder.binding.desc.constructors constructor.index)
-      in
-      match binding with
-      | Some binding ->
-          fail binding.span (Not_regular { parameters; use; parameter })
-      | None -> Internal_error.unlocated "a constructor of no declared datatype")
+  | Some { constructor; use; parameter } ->
+      let span, parameters = constructor_site declared constructor in
+      fail span (Not_regular { parameters; use; parameter })
 
 (* [datatype ... withtype ...]: every datatype is declared before any
    constructor's argument is elaborated, so they may name each other; the

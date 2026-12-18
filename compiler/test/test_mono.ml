@@ -501,8 +501,7 @@ let variable_nodes () =
 
 (* A chain of functions [f0] to [f12], each using the one before at two
    types made from its own, [wrap "x, 0"] and [wrap "x, true"]: [f12] has
-   one instance, [f11] two, and [f1] 2,048.  A datatype alone cannot
-   do this: elaboration refuses one that is not regular (design 6). *)
+   one instance, [f11] two, and [f1] 2,048. *)
 let doubling_chain wrap =
   let link k =
     Printf.sprintf "fun f%d x = f%d %s + f%d %s\n" k (k - 1) (wrap "x, 0")
@@ -545,12 +544,52 @@ let instance_cap () =
   | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
+(* A regular datatype multiplies instances too (design 8): each
+   constructor of [t] uses it with one of its 12 parameters replaced by
+   [unit], so its use at [int]s reaches each choice of the parameters that
+   are [unit], 2^12 = 4,096 instances; with [main], the last is past the
+   cap. *)
+let regular_datatype_cap () =
+  let parameters = List.init 12 (Printf.sprintf "'a%d") in
+  let arguments k =
+    String.concat ", "
+      (List.mapi
+         (fun index parameter -> if index = k then "unit" else parameter)
+         parameters)
+  in
+  let constructor k = Printf.sprintf " | C%d of (%s) t" k (arguments k) in
+  let text =
+    Printf.sprintf "datatype (%s) t = E%s\nfun main () = (E : (%s) t)\n"
+      (String.concat ", " parameters)
+      (String.concat "" (List.init 12 constructor))
+      (String.concat ", " (List.init 12 (fun _ -> "int")))
+  in
+  let error = refusal text in
+  match error.reason with
+  | Too_many_instances { datatypes; functions; values; most } ->
+      Alcotest.(check (list int))
+        "counts" [ 4_095; 1; 0 ] [ datatypes; functions; values ];
+      Alcotest.(check (list (pair string int)))
+        "most"
+        [ ("t (test.sml:1:1)", 4_095); ("main (test.sml:2:5)", 1) ]
+        most;
+      Alcotest.(check (pair int int))
+        "at the declaration" (1, 1)
+        (error.span.start.line, error.span.start.column)
+  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
+      Alcotest.fail (Mono.describe_error (Walk error))
+
 (* A built-in datatype counts as one declaration, named as built in: each
-   use here makes a list instance besides the function instance. *)
+   use here makes a list instance besides the function instance.  [main]
+   and [f12] to [f2] are 2,048 function instances and [f1]'s first one
+   more; the lists they pass are 2,047, so the next instance is past the
+   cap. *)
 let cap_names_declarations () =
   let error = refusal (doubling_chain (Printf.sprintf "[(%s)]")) in
   match error.reason with
-  | Too_many_instances { most; _ } ->
+  | Too_many_instances { datatypes; functions; values; most } ->
+      Alcotest.(check (list int))
+        "counts" [ 2_047; 2_049; 0 ] [ datatypes; functions; values ];
       Alcotest.(check (list string))
         "most"
         [ "list (built in)"; "f2 (test.sml:3:5)"; "f3 (test.sml:4:5)" ]
@@ -730,6 +769,8 @@ let () =
           Alcotest.test_case "nodes bound" `Quick nodes_bound;
           Alcotest.test_case "argument bound" `Quick argument_bound;
           Alcotest.test_case "instance cap" `Quick instance_cap;
+          Alcotest.test_case "regular datatype cap" `Quick
+            regular_datatype_cap;
           Alcotest.test_case "cap names declarations" `Quick
             cap_names_declarations;
           Alcotest.test_case "unsupported" `Quick unsupported;

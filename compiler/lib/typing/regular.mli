@@ -13,18 +13,25 @@
 (** A grown pass on a chain back to its parameter. *)
 type growth = {
   constructor : Constructor.t;  (** whose argument holds [use] *)
-  parameters : Types.t list;
-      (** the parameters of [constructor]'s datatype, in order, by which a
-          diagnostic names the variables of [use] as the declaration does *)
   use : Types.t;
       (** the use of one of the declaration's datatypes that passes
           [parameter] on grown *)
   parameter : Types.t;  (** a parameter of [constructor]'s datatype *)
 }
 
-(** [growth datatypes] is the first grown pass on a chain back to its
-    parameter, in the order of [datatypes], their constructors and the
-    uses in each argument, or [None] when the declaration is regular.
-    [datatypes] are the datatypes of one declaration, each constructor's
-    scheme quantifying its datatype's parameters (Infer). *)
-val growth : Typed_tree.datatype_declaration list -> growth option
+type verdict = {
+  growth : growth option;
+      (** the first grown pass on a chain back to its parameter, in the
+          order of the datatypes, their constructors and the uses in each
+          argument, or [None] when the declaration is regular *)
+  visited : int;
+      (** the parts of the constructors' arguments the walk met, counted
+          each time: a part an abbreviation shares is walked only the
+          first time, so this stays linear in the declaration (design 6),
+          which a counting test checks *)
+}
+
+(** [check datatypes] decides whether the datatypes of one declaration are
+    regular, each constructor's scheme quantifying its datatype's
+    parameters (Infer). *)
+val check : Typed_tree.datatype_declaration list -> verdict

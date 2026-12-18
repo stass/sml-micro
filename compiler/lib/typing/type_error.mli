@@ -133,15 +133,16 @@ type problem =
       (** a datatype that declares a constructor of the initial
           environment again, as [true] *)
   | Not_regular of {
-      parameters : Types.t list;
+      parameters : (string * Types.t) list;
       use : Types.t;
       parameter : Types.t;
     }
       (** a constructor's argument holds [use], a use of a datatype of the
           same declaration that passes [parameter] on inside a larger type,
-          and a chain of such uses leads it back to itself (design 6,
+          and a chain of such uses passes it back to [parameter] (design 6,
           "Recursive datatypes are regular"); [parameters] are the
-          constructor's datatype's, named ['a], ['b], ... in order *)
+          constructor's datatype's, each beside the name its declaration
+          gives it (without the quote) *)
   | Duplicate_label  (** a label twice in one record *)
   | Record_unknown of Types.selector
       (** a field selector or record pattern with [...] whose record type

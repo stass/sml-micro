@@ -286,12 +286,12 @@ let duplicate_type_name = "this type name is bound twice in one declaration"
 
 let not_regular use parameter =
   Printf.sprintf
-    "this datatype is not regular: %s holds the parameter %s inside a \
-     larger type, and it comes back to itself there, so the instances \
-     never close; use the declaration's datatypes with their parameters \
-     unchanged, and hold a larger element in a regular datatype, such as \
-     a list of pairs"
-    use parameter
+    "this datatype is not regular: %s passes the parameter %s on inside a \
+     larger type, and the uses of the declaration's datatypes pass it back \
+     to %s, so each instance makes a larger one and they never close; use \
+     the declaration's datatypes with their parameters unchanged, and hold \
+     a larger element in a regular datatype, such as a list of pairs"
+    use parameter parameter
 
 let unbound_type = "this type name is not bound"
 
@@ -637,6 +637,16 @@ let error_cases =
       "test.sml:1:21: " ^ not_regular "('a * 'a) t" "'a" );
     ( "datatype ('a, 'b) t = E | F of ('b, 'a -> int) t",
       "test.sml:1:27: " ^ not_regular "('b, 'a -> int) t" "'a" );
+    (* The diagnostic names parameters as the declaration does, here not
+       in alphabetical order. *)
+    ( "datatype ('b, 'a) t = E | F of ('a, 'b -> int) t",
+      "test.sml:1:27: " ^ not_regular "('a, 'b -> int) t" "'b" );
+    (* Instances are counted by their type arguments (design 6): a record
+       of one field and a pair with [unit] grow their parameter. *)
+    ( "datatype 'a t = E | F of {x : 'a} t",
+      "test.sml:1:21: " ^ not_regular "{x : 'a} t" "'a" );
+    ( "datatype 'a t = E | F of ('a * unit) t",
+      "test.sml:1:21: " ^ not_regular "('a * unit) t" "'a" );
     ( "type 'a t = 'b list",
       "test.sml:1:13: this type variable is not a parameter of its \
        declaration" );
@@ -873,6 +883,30 @@ let wide_record () =
   Alcotest.(check int) "binders" 2 binders;
   if seconds > 2.0 then
     Alcotest.failf "typing a record of %d fields took %.1f s" count seconds
+
+(* The regularity check visits each part of a constructor's argument once
+   (design 6: linear in the declaration).  [p] pairs its argument with
+   itself, so [int p ... p] of 30 [p]'s is a tree of 2^31 - 1 nodes but 31
+   parts, each pair meeting its one part twice: 62 visits with [Leaf]'s
+   [t].  A walk of the tree takes about a minute here. *)
+let regular_shared_parts () =
+  let ps = String.concat " " (List.init 30 (fun _ -> "p")) in
+  let text =
+    Printf.sprintf
+      "type 'a p = 'a * 'a\ndatatype t = Pairs of int %s | Leaf of t" ps
+  in
+  let datatypes (dec : Typed_tree.dec) =
+    match dec.desc with
+    | Datatype datatypes -> Some datatypes
+    | Val _ | Fun _ | Local _ -> None
+  in
+  match List.find_map datatypes (typed_exn text) with
+  | Some datatypes ->
+      let { Regular.growth; visited } = Regular.check datatypes in
+      Alcotest.(check bool) "regular" true (Option.is_none growth);
+      if visited > 62 then
+        Alcotest.failf "the check visited %d parts, 62 expected" visited
+  | None -> Alcotest.fail "expected a datatype declaration"
 
 (* The typed tree *)
 
@@ -1329,7 +1363,9 @@ let () =
           Alcotest.test_case "doubling parameterized abbreviations" `Quick
             doubling_parameterized_abbreviations;
           Alcotest.test_case "wide datatype" `Quick wide_datatype;
-          Alcotest.test_case "wide record" `Quick wide_record ] );
+          Alcotest.test_case "wide record" `Quick wide_record;
+          Alcotest.test_case "regular shared parts" `Quick
+            regular_shared_parts ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
       ("closed trees", List.map closed_test type_cases);

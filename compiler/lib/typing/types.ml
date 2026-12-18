@@ -1183,7 +1183,16 @@ let name_of printer variable =
   match List.assq_opt variable printer.names with
   | Some name -> name
   | None ->
-      let name = variable_name (List.length printer.names) in
+      (* The first name in order that no variable has: one [describe_named]
+         gave may take any. *)
+      let taken name =
+        List.exists (fun (_, other) -> String.equal name other) printer.names
+      in
+      let rec unused index =
+        let name = variable_name index in
+        if taken name then unused (index + 1) else name
+      in
+      let name = unused (List.length printer.names) in
       printer.names <- (variable, name) :: printer.names;
       name
 
@@ -1291,9 +1300,19 @@ and parenthesized printer needed print_inside =
   print_inside ();
   if needed then Buffer.add_char printer.buffer ')'
 
-let describe types =
+let describe_named named types =
+  let name_variable names (name, t) =
+    match resolve t with
+    | Var variable -> (variable, name) :: names
+    | Con _ | Arrow _ | Product _ | Fields _ ->
+        Internal_error.unlocated "a name given to a type that is no variable"
+  in
   let printer =
-    { buffer = Buffer.create 64; names = []; nodes_left = max_printed_nodes }
+    {
+      buffer = Buffer.create 64;
+      names = List.fold_left name_variable [] named;
+      nodes_left = max_printed_nodes;
+    }
   in
   List.map
     (fun t ->
@@ -1302,3 +1321,5 @@ let describe types =
       print printer 0 arrow_precedence t;
       Buffer.contents printer.buffer)
     types
+
+let describe types = describe_named [] types

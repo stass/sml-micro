@@ -3,16 +3,28 @@
    an edge is a pass, from a parameter of the datatype whose constructor
    holds the use to the parameter of the datatype used that receives it.
    A grown pass lies on a chain back to its parameter exactly when its two
-   nodes are in one strongly connected component. *)
+   nodes are in one strongly connected component.
+
+   A constructor's argument is a graph of shared parts, not a tree: an
+   abbreviation's expansion holds its argument at every place its body
+   names the parameter, so [int p p ... p], with [type 'a p = 'a * 'a],
+   is a tree of 2^n nodes made of n + 1 parts.  The parameters a part
+   holds and the passes it adds depend only on that part, so the walk
+   visits each part once, by physical identity, and stays linear. *)
 
 type growth = {
   constructor : Constructor.t;
-  parameters : Types.t list;
   use : Types.t;
   parameter : Types.t;
 }
 
+type verdict = { growth : growth option; visited : int }
+
 type pass = { source : int; target : int; grown : growth option }
+
+(* What the walk has found so far: the passes, last first, and the parts
+   it has visited, once more for each time a part is met again. *)
+type walk = { passes : pass list; visits : int }
 
 module Int_set = Set.Make (Int)
 
@@ -20,6 +32,14 @@ module Tycon_map = Map.Make (struct
   type t = Types.tycon
 
   let compare = Types.compare_tycon
+end)
+
+(* A part of a type, by physical identity. *)
+module Parts = Hashtbl.Make (struct
+  type t = Types.t
+
+  let equal = ( == )
+  let hash = Hashtbl.hash
 end)
 
 let union sets = List.fold_left Int_set.union Int_set.empty sets
@@ -33,75 +53,95 @@ let numbered (datatypes : Typed_tree.datatype_declaration list) =
       (Tycon_map.add tycon count first_nodes, count + Types.arity tycon))
     (Tycon_map.empty, 0) datatypes
 
-(* The passes of the uses in [constructor]'s argument, last first, before
-   [passes].  The parameters of its datatype, which its scheme
-   quantifies, are the nodes from that datatype's first one. *)
-let constructor_passes first_nodes passes
+(* [walk] with the passes of the uses in [constructor]'s argument.  The
+   parameters of its datatype, which its scheme quantifies, are the nodes
+   from that datatype's first one. *)
+let constructor_passes first_nodes walk
     ((constructor : Constructor.t), (scheme : Types.scheme)) =
-  let parameters = Types.quantified_types scheme in
   let first =
     match Tycon_map.find_opt constructor.tycon first_nodes with
     | Some first -> first
     | None -> Internal_error.unlocated "a constructor of another declaration"
   in
-  let node_of variable =
-    let rec position index = function
-      | [] ->
-          Internal_error.unlocated
-            "a type variable that is not a parameter of its datatype"
-      | parameter :: rest -> (
-          match Types.view parameter with
-          | Variable other when Types.same_variable variable other ->
-              first + index
-          | Variable _ | Constructed _ | Function _ | Tuple _ | Record _ ->
-              position (index + 1) rest)
-    in
-    position 0 parameters
+  let nodes =
+    List.mapi
+      (fun index parameter -> (first + index, parameter))
+      (Types.quantified_types scheme)
   in
-  let passes = ref passes in
-  let pass_on use target argument held =
+  let node_of variable =
+    let is_variable (node, parameter) =
+      match Types.view parameter with
+      | Variable other when Types.same_variable variable other -> Some node
+      | Variable _ | Constructed _ | Function _ | Tuple _ | Record _ -> None
+    in
+    match List.find_map is_variable nodes with
+    | Some node -> node
+    | None ->
+        Internal_error.unlocated
+          "a type variable that is not a parameter of its datatype"
+  in
+  let parameter_of node =
+    match List.assoc_opt node nodes with
+    | Some parameter -> parameter
+    | None -> Internal_error.unlocated "a node of another datatype"
+  in
+  (* [passes] with those of [argument], which [use] passes to [target]:
+     unchanged from the parameter it is, or grown from each it holds. *)
+  let pass_on use target argument held passes =
     match Types.view argument with
     | Variable variable ->
-        passes := { source = node_of variable; target; grown = None } :: !passes
+        { source = node_of variable; target; grown = None } :: passes
     | Constructed _ | Function _ | Tuple _ | Record _ ->
-        Int_set.iter
-          (fun source ->
-            let parameter =
-              match List.nth_opt parameters (source - first) with
-              | Some parameter -> parameter
-              | None -> Internal_error.unlocated "a node of another datatype"
-            in
-            let growth = { constructor; parameters; use; parameter } in
-            passes := { source; target; grown = Some growth } :: !passes)
-          held
+        Int_set.fold
+          (fun source passes ->
+            let parameter = parameter_of source in
+            let growth = { constructor; use; parameter } in
+            { source; target; grown = Some growth } :: passes)
+          held passes
   in
-  (* The nodes [ty] holds, each use in it passing its arguments on: one
-     walk of the argument, each part's nodes computed once. *)
-  let rec holds ty =
+  let seen = Parts.create 16 in
+  (* [walk] with the passes of each use in [ty] not visited before, left
+     to right, and the nodes [ty] holds. *)
+  let rec holds walk ty =
+    let walk = { walk with visits = walk.visits + 1 } in
+    match Parts.find_opt seen ty with
+    | Some held -> (walk, held)
+    | None ->
+        let walk, held = holds_unseen walk ty in
+        Parts.add seen ty held;
+        (walk, held)
+  and holds_unseen walk ty =
     match Types.view ty with
-    | Variable variable -> Int_set.singleton (node_of variable)
-    | Tuple components -> union (List.map holds components)
+    | Variable variable -> (walk, Int_set.singleton (node_of variable))
+    | Tuple components -> holds_all walk components
     | Record fields ->
-        union (List.map (fun (field : Types.field) -> holds field.field_ty) fields)
-    | Function { domain; range } -> Int_set.union (holds domain) (holds range)
+        holds_all walk
+          (List.map (fun (field : Types.field) -> field.field_ty) fields)
+    | Function { domain; range } -> holds_all walk [ domain; range ]
     | Constructed { tycon; args } ->
-        let held = List.map holds args in
-        (match Tycon_map.find_opt tycon first_nodes with
-        | Some target_first ->
-            List.iteri
-              (fun index (argument, held) ->
-                pass_on ty (target_first + index) argument held)
-              (List.combine args held)
-        | None -> ());
-        union held
+        let target_first = Tycon_map.find_opt tycon first_nodes in
+        let argument (index, walk) argument =
+          let walk, held = holds walk argument in
+          let passes =
+            match target_first with
+            | None -> walk.passes
+            | Some target_first ->
+                pass_on ty (target_first + index) argument held walk.passes
+          in
+          ((index + 1, { walk with passes }), held)
+        in
+        let (_, walk), held = List.fold_left_map argument (0, walk) args in
+        (walk, union held)
+  and holds_all walk types =
+    let walk, held = List.fold_left_map holds walk types in
+    (walk, union held)
   in
-  (match (constructor.has_argument, Types.view scheme.body) with
-  | false, _ -> ()
-  | true, Function { domain; _ } -> ignore (holds domain)
+  match (constructor.has_argument, Types.view scheme.body) with
+  | false, _ -> walk
+  | true, Function { domain; _ } -> fst (holds walk domain)
   | true, (Variable _ | Constructed _ | Tuple _ | Record _) ->
       Internal_error.unlocated
-        "a constructor with an argument and no function type");
-  !passes
+        "a constructor with an argument and no function type"
 
 (* Tarjan's algorithm: the strongly connected component of each node. *)
 let components count (passes : pass list) =
@@ -149,22 +189,25 @@ let components count (passes : pass list) =
   done;
   component
 
-let growth datatypes =
+let check datatypes =
   let first_nodes, count = numbered datatypes in
-  let passes =
-    List.rev
-      (List.fold_left
-         (fun passes (declaration : Typed_tree.datatype_declaration) ->
-           List.fold_left
-             (constructor_passes first_nodes)
-             passes declaration.constructors)
-         [] datatypes)
+  let walk =
+    List.fold_left
+      (fun walk (declaration : Typed_tree.datatype_declaration) ->
+        List.fold_left
+          (constructor_passes first_nodes)
+          walk declaration.constructors)
+      { passes = []; visits = 0 } datatypes
   in
+  let passes = List.rev walk.passes in
   let component = components count passes in
-  List.find_map
-    (fun { source; target; grown } ->
-      match grown with
-      | Some growth when component.(source) = component.(target) ->
-          Some growth
-      | Some _ | None -> None)
-    passes
+  let growth =
+    List.find_map
+      (fun { source; target; grown } ->
+        match grown with
+        | Some growth when component.(source) = component.(target) ->
+            Some growth
+        | Some _ | None -> None)
+      passes
+  in
+  { growth; visited = walk.visits }

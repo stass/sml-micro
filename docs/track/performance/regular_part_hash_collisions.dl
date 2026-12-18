@@ -1,0 +1,12 @@
+item(id: :regular_part_hash_collisions, title: "Regular's table of shared parts hashes deep parts alike", severity: :low) {
+  body(text: """
+    Regular visits each physically shared part of a constructor argument once, through a
+    Hashtbl keyed by physical identity and hashed by `Hashtbl.hash`, which reads only the top
+    of a value. Parts deeper than about eight levels of the same shape (`int p p ... p`, with
+    `type 'a p = 'a * 'a`) share one bucket, so a declaration of n such levels costs about
+    n^2 / 2 pointer compares instead of n. Bounded (n is at most the source size) and nothing
+    real is near it; a part identity in Types (a stamp on each constructed node) would make
+    the table exact.
+    """).
+  idea(name: :types_part_stamp, claim: "a stamp on each node Types constructs makes Regular's walk linear for any declaration; settled by a counting test of bucket compares on 10,000 nested `p`s", verdict: :untested, evidence: "").
+}
