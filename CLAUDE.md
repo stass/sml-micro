@@ -169,7 +169,7 @@ briefs, targeted tests).
   just to change language.
 
 Checkout build: clang >= 20, CMake, Ninja, OCaml + dune, Ruby, SML/NJ
->= 110.99.6 (Basis + evaluator oracle, design 18; subprocess only); JVM
+>= 2026.3 (Basis + evaluator oracle, design 18; subprocess only); JVM
 + `tla2tools.jar` (`TLA_TOOLS_JAR`) for models. Firmware user w/ a release
 distribution: clang >= 20 (RT) + their firmware's toolchain + released
 `smlmc`; never OCaml, Ruby, Java.
