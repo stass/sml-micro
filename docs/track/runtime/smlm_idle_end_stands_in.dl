@@ -20,5 +20,10 @@ item(id: :smlm_idle_end_stands_in, title: "smlm ends with success on an idle eng
     block-charging predicate of smlm_engine_charges_blocks(), so an embedding program, which
     design 21 says uses smlmicro.h unchanged, cannot size an engine for its images: a public
     sizing query is G8a's to decide, with policy.
+
+    Drift review 6 (records:reviews/2026-12-18-opus-drift-review-6.md and its deep review):
+    the failed status (HOST_EXIT_FAILED in tools/smlm/host_loop.h) and the exit route have no
+    producer yet. host_exit_status() is the route's decision and only test_smlm calls it;
+    the route that calls it also prints design 21's diagnostic naming an out-of-range value.
     """).
 }

@@ -17,9 +17,8 @@
  * Each option serves smlm's job of running images on a host, by the host
  * policy its command line states (design section 21, "smlm"): a schedule
  * (design section 17, in the binary or the text form, which smlm tells
- * apart by the first byte) is where a test or a replay
- * takes every intake from, the trace is the record of the run, and each
- * limit is the reading tool's bound on a schedule, which the schedule
+ * apart by the first byte) is where a test or a replay takes every intake
+ * from, the trace is the record of the run, and each limit is the reading tool's bound on a schedule, which the schedule
  * itself never sets (design section 17, "Reading a trace").
  *
  * Each IMAGE is a file holding an app's image.  The user who names one
@@ -48,7 +47,7 @@
  *
  * Its exit statuses are host_loop.h's (design section 21, "Exit
  * statuses").  It ends with HOST_EXIT_REFUSED and one diagnostic, having
- * run nothing, at any refusal of steps 1 to 4; with HOST_EXIT_IDLE when
+ * run nothing, at any refusal of steps 1 to 4; with HOST_EXIT_SUCCESS when
  * the engine is idle with nothing outstanding; with HOST_EXIT_ENDED when a
  * run finds the end of the engine's time; and by the signal itself, its
  * default action restored and the signal raised again once the port is
@@ -64,14 +63,14 @@
  * writes the trace when asked to a new file only its user can read, and
  * makes the schedule's host calls in order, each run with its recorded
  * fuel and deadline.  After each call it checks that the run took exactly
- * the schedule's intakes up to the next call.  It ends with HOST_EXIT_IDLE
+ * the schedule's intakes up to the next call.  It ends with HOST_EXIT_SUCCESS
  * once the schedule is followed to its end; HOST_EXIT_DIVERGED at the
  * first departure, named by its record's sequence number;
  * HOST_EXIT_REFUSED at a schedule the reader refuses (its rule and the
  * sequence number of the record, never the record's text), one that loads
  * an image or stops an app (not run by this smlm), a schedule a ring
  * finds malformed, a configuration the engine refuses, or a trace that
- * cannot be written; and HOST_EXIT_PARTIAL, in place of HOST_EXIT_IDLE,
+ * cannot be written; and HOST_EXIT_PARTIAL, in place of HOST_EXIT_SUCCESS,
  * when the trace ended with overflow, which smlm reports whatever the
  * status (design section 21, "Ending in logical time").  A schedule
  * takes no images on the command line, as this smlm runs no load.
@@ -502,7 +501,7 @@ parse_options(int argc, char *argv[], options_t *o)
 	}
 	o->first = i;
 	if (o->schedule != NULL && i < argc) {
-		say(argv[i], "this smlm does not load images beside a "
+		say(argv[i], "this build does not load images beside a "
 		    "schedule (unsupported)");
 		return (false);
 	}
@@ -544,7 +543,7 @@ say_schedule(const char *path, schedule_verdict_t v)
 		return (false);
 	case SCHEDULE_APPS:
 		say_prefix(path);
-		fprintf(stderr, "record %lu %s, which this smlm does not run "
+		fprintf(stderr, "record %lu %s, which this build does not run "
 		    "(unsupported)\n", (unsigned long)v.sequence,
 		    v.record == SMLM_TRACE_KIND_LOAD ? "loads an image" :
 		    "stops an app");
@@ -591,7 +590,7 @@ follow(const options_t *o, const schedule_t *plan, smlm_posix_t *p,
 			break;
 		}
 		if (host_signal() != 0)
-			return (HOST_EXIT_IDLE);
+			return (HOST_EXIT_SUCCESS);
 		status = smlm_posix_schedule_status(p, &next);
 #ifdef SMLM_SMLM_SEED_STATUS_ONLY
 		if (status == SMLM_POSIX_FOLLOWED)
@@ -621,7 +620,7 @@ follow(const options_t *o, const schedule_t *plan, smlm_posix_t *p,
 		    "record %llu\n", (unsigned long long)sequence);
 		return (HOST_EXIT_DIVERGED);
 	}
-	return (HOST_EXIT_IDLE);
+	return (HOST_EXIT_SUCCESS);
 }
 
 /*
@@ -726,7 +725,7 @@ run_schedule(held_t *h, const options_t *o)
 		say_prefix(o->trace);
 		fputs("the trace is partial: the trace buffer overflowed\n",
 		    stderr);
-		if (status == HOST_EXIT_IDLE)
+		if (status == HOST_EXIT_SUCCESS)
 			status = HOST_EXIT_PARTIAL;
 	}
 #endif
@@ -819,7 +818,7 @@ run_images(held_t *h, size_t count, char *const paths[])
 		return (HOST_EXIT_REFUSED);
 	}
 
-	return (host_loop(p) == HOST_END_IDLE ? HOST_EXIT_IDLE :
+	return (host_loop(p) == HOST_END_IDLE ? HOST_EXIT_SUCCESS :
 	    HOST_EXIT_ENDED);
 }
 

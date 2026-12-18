@@ -25,7 +25,7 @@
 #include "smlm_image.h"
 #include "smlm_trace.h"
 
-/* The form of a schedule's bytes, which schedule_read() takes from the first. */
+/* The form of a schedule's bytes; schedule_read() takes it from the first. */
 typedef enum schedule_form {
 	SCHEDULE_BINARY = 1,
 	SCHEDULE_TEXT,
@@ -350,8 +350,8 @@ schedule_verdict_t
 schedule_read(const uint8_t *bytes, size_t size,
     const schedule_limits_t *limits, schedule_t *out)
 {
-	const schedule_form_t form = size > 0 &&
-	    bytes[0] == SMLM_TRACE_KIND_INIT ? SCHEDULE_BINARY : SCHEDULE_TEXT;
+	const schedule_form_t form = (size > 0 &&
+	    bytes[0] == SMLM_TRACE_KIND_INIT) ? SCHEDULE_BINARY : SCHEDULE_TEXT;
 	schedule_t s = { .calls = NULL };
 	walk_t w = { .s = &s };
 	schedule_verdict_t v;

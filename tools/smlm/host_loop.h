@@ -34,15 +34,18 @@
  * smlm's exit statuses, the one place their numbers are written (design
  * section 21, "Exit statuses"): success is 0, a value the exit route
  * carries below HOST_EXIT_BAND is the program's, and each of smlm's own
- * outcomes has a status in its band, HOST_EXIT_BAND to 127, as GNU timeout
- * reserves 124 to 127.  126 and 127 stay unused, as a shell gives them
- * its own meanings; 128 and up are a shell's report of a signal.
+ * outcomes has a status in its band, HOST_EXIT_BAND to HOST_EXIT_FAILED.
+ * The band ends below 124: GNU timeout reserves 124 to 127 and env 125 to
+ * 127, and 128 and up are a shell's report of a signal.
  */
 enum {
-	/* Success; in logical time, the schedule followed to its end. */
-	HOST_EXIT_IDLE = 0,
+	/*
+	 * Success: the engine idle with nothing outstanding; in logical time,
+	 * the schedule followed to its end.
+	 */
+	HOST_EXIT_SUCCESS = 0,
 	/* The first status of smlm's band. */
-	HOST_EXIT_BAND = 120,
+	HOST_EXIT_BAND = 118,
 	/*
 	 * Nothing ran: a usage error, an image that cannot be read, that the
 	 * verifier refuses or the loader does not load, a schedule the reader
@@ -68,12 +71,18 @@ enum {
 	HOST_EXIT_PARTIAL = HOST_EXIT_BAND + 3,
 	/* The exit route carried a value outside 0 to HOST_EXIT_BAND - 1. */
 	HOST_EXIT_OUT_OF_RANGE = HOST_EXIT_BAND + 4,
+	/*
+	 * A process last ended by a fault, an app stopped by an escalation, or
+	 * a write that failed in the orderly end; this smlm has no health
+	 * report to end with it (tracker smlm_idle_end_stands_in).
+	 */
+	HOST_EXIT_FAILED = HOST_EXIT_BAND + 5,
 };
 
 /*
  * The status a value on the exit route gives smlm: the value itself below
  * HOST_EXIT_BAND, and HOST_EXIT_OUT_OF_RANGE for any other, negative, in
- * the band or above 127 (design section 21, "Exit statuses": the route is
+ * the band or above it (design section 21, "Exit statuses": the route is
  * a send, so it maps a value it cannot pass rather than refuse it).  Real
  * time only; in a replay the route never sets the status.  This smlm has
  * no exit route (tracker smlm_idle_end_stands_in), so only its tests call

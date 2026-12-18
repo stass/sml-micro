@@ -8,10 +8,10 @@
  * A schedule as smlm runs it in logical time (design section 17,
  * "Replaying"; section 21, "Logical time").
  *
- * schedule_read() takes the bytes of a schedule in the binary or the text
- * form, telling them apart by the first byte, and gives a plan: the configuration and tick rate of its init, the
- * host calls it makes after init in order, and the intakes the POSIX port
- * answers the runs with (smlm_posix_intake_t), each with the sequence
+ * schedule_read() takes the bytes of a schedule in the binary or the
+ * text form, telling them apart by the first byte, and gives a plan: the
+ * configuration and tick rate of its init, the host calls it makes after
+ * init in order, and the intakes the POSIX port answers the runs with (smlm_posix_intake_t), each with the sequence
  * number of the record it came from, so a departure the port reports is
  * named by its record.  The runtime's readers (trace_reader.h) check every
  * record before it is used; the plan is built whole, in two readings of
@@ -104,11 +104,11 @@ typedef struct schedule_verdict {
 } schedule_verdict_t;
 
 /*
- * Reads size bytes at bytes under limits into *out, in the binary form
- * when the first byte is init's kind code (SMLM_TRACE_KIND_INIT), which no
- * line of the text form starts with, and in the text form otherwise, which holds a
- * plan exactly when the verdict is SCHEDULE_READ; otherwise *out holds
- * nothing to free.
+ * Reads size bytes at bytes under limits into *out, which holds a plan
+ * exactly when the verdict is SCHEDULE_READ; otherwise *out holds nothing
+ * to free.  The bytes are in the binary form when the first is init's kind
+ * code (SMLM_TRACE_KIND_INIT), which no line of the text form starts with,
+ * and in the text form otherwise.
  */
 schedule_verdict_t	schedule_read(const uint8_t *bytes, size_t size,
 			    const schedule_limits_t *limits, schedule_t *out);

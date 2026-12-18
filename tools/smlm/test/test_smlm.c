@@ -9,7 +9,8 @@
  * design section 21, "smlm".
  *
  * The loop's decision after a run is a pure function, tested over every
- * reason a run returns, as is the status a value on the exit route gives.  The signal path runs in this process: a signal
+ * reason a run returns, as is the status a value on the exit route
+ * gives.  The signal path runs in this process: a signal
  * caught before the loop ends it through the stop request; a second signal
  * ends a child process at once, by that signal.  smlm itself runs as a
  * child, spawned from argv, on image files written to a fresh directory:
@@ -244,7 +245,7 @@ smlm_ends_idle(smlm_unit_t *unit)
 	path_of(path, "good");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, path, NULL },
 	    false);
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	SMLM_CHECK(unit, o.err_bytes == 0);
 	SMLM_CHECK(unit, o.out_bytes == 0);
 	dir_close(files, 6);
@@ -261,7 +262,7 @@ smlm_runs_with_console_closed(smlm_unit_t *unit)
 	write_image(unit, "good", true, 0, NULL);
 	path_of(path, "good");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, true);
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	dir_close(files, 6);
 }
 
@@ -336,7 +337,7 @@ smlm_refuses_at_load(smlm_unit_t *unit)
 	write_image(unit, "empty", true, sizeof(empty), empty);
 	path_of(path, "empty");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, false);
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	SMLM_CHECK(unit, o.err_bytes == 0);
 	dir_close(files, 6);
 }
@@ -576,7 +577,7 @@ smlm_follows_schedule(smlm_unit_t *unit)
 	write_file(unit, "schedule", (const uint8_t *)schedule_text,
 	    strlen(schedule_text));
 	o = run_schedule(unit, "trace");
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	SMLM_CHECK(unit, o.err_bytes == 0);
 	path_of(path, "trace");
 	trace_text_of(unit, path, got, sizeof(got));
@@ -585,7 +586,7 @@ smlm_follows_schedule(smlm_unit_t *unit)
 	size = binary_of(schedule_text, binary, sizeof(binary));
 	write_file(unit, "schedule", binary, size);
 	o = run_schedule(unit, "again");
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	size = slurp(path, first, sizeof(first));
 	path_of(path, "again");
 	SMLM_CHECK(unit, slurp(path, second, sizeof(second)) == size);
@@ -606,9 +607,9 @@ smlm_schedule_repeats(smlm_unit_t *unit)
 	write_file(unit, "schedule", (const uint8_t *)schedule_text,
 	    strlen(schedule_text));
 	o = run_schedule(unit, "trace");
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	o = run_schedule(unit, "again");
-	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_SUCCESS));
 	path_of(path, "trace");
 	size = slurp(path, first, sizeof(first));
 	path_of(path, "again");
@@ -650,6 +651,11 @@ smlm_refuses_schedule(smlm_unit_t *unit)
 	    "malformed_line\n", path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 	SMLM_CHECK(unit, strchr(o.err, '\x1b') == NULL);
+	/* An empty file has no first byte: it is read as text, without init. */
+	write_file(unit, "schedule", (const uint8_t *)"", 0);
+	o = run_schedule(unit, "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, ": missing_init\n") != NULL);
 
 	write_file(unit, "schedule", (const uint8_t *)unreached,
 	    strlen(unreached));
@@ -740,7 +746,7 @@ smlm_refuses_load(smlm_unit_t *unit)
 	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	snprintf(want, sizeof(want), "smlm: %s: record 1 loads an image, "
-	    "which this smlm does not run (unsupported)\n", path);
+	    "which this build does not run (unsupported)\n", path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 	/* The text form says the same of its load line. */
 	write_file(unit, "schedule", (const uint8_t *)INIT_LINE "load at=0\n",
@@ -752,7 +758,7 @@ smlm_refuses_load(smlm_unit_t *unit)
 	o = run_smlm(unit, (const char *const[]){ "smlm", "--schedule", path,
 	    path, NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
-	SMLM_CHECK(unit, strstr(o.err, "this smlm does not load images beside "
+	SMLM_CHECK(unit, strstr(o.err, "this build does not load images beside "
 	    "a schedule (unsupported)\n") != NULL);
 	o = run_smlm(unit, (const char *const[]){ "smlm", "--limit-fuel", "1",
 	    path, NULL }, false);
@@ -789,7 +795,8 @@ loop_decides(smlm_unit_t *unit)
 
 /*
  * One status space (design section 21, "Exit statuses"): each of smlm's own
- * outcomes lies in its band, below a shell's 126, 127 and signal statuses;
+ * outcomes lies in its band, below timeout's 124 and env's 125 and a
+ * shell's signal statuses;
  * an exit-route value below the band passes through as the status, and any
  * other, in the band, above 127 or negative, gives the out-of-range outcome.
  */
@@ -797,10 +804,11 @@ static void
 exit_statuses(smlm_unit_t *unit)
 {
 	static const int own[] = { HOST_EXIT_REFUSED, HOST_EXIT_ENDED,
-	    HOST_EXIT_DIVERGED, HOST_EXIT_PARTIAL, HOST_EXIT_OUT_OF_RANGE };
+	    HOST_EXIT_DIVERGED, HOST_EXIT_PARTIAL, HOST_EXIT_OUT_OF_RANGE,
+	    HOST_EXIT_FAILED };
 
 	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-		SMLM_CHECK(unit, own[i] >= HOST_EXIT_BAND && own[i] < 126);
+		SMLM_CHECK(unit, own[i] >= HOST_EXIT_BAND && own[i] < 124);
 	SMLM_CHECK_EQ(unit, host_exit_status(0), 0);
 	SMLM_CHECK_EQ(unit, host_exit_status(3), 3);
 	SMLM_CHECK_EQ(unit, host_exit_status(HOST_EXIT_BAND - 1),

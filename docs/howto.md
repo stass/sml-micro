@@ -1309,7 +1309,7 @@ M0 in progress (repo + skeletons). Today:
   (`HOST_EXIT_DIVERGED`), trace partial (`HOST_EXIT_PARTIAL`: sink
   refused a record, `smlm_posix_trace_partial()`; replaces 0 only; design
   21 "Ending in logical time"). Exit numbers only in `host_loop.h`:
-  smlm's own outcomes in a band at the top of 0..127 (`HOST_EXIT_BAND`),
+  smlm's own outcomes in a band below 124 (`HOST_EXIT_BAND`; timeout/env own 124-127),
   exit-route values below it pass through (`host_exit_status()`, design
   21 "Exit statuses"); never write a status numeral elsewhere. Limit defaults = `LIMIT_*` in smlm.c. Hosted C over `smlmicro.h` + POSIX
   port + `src/engine.h` (`smlm_load_demand()`, the loader's own statement

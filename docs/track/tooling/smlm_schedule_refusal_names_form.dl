@@ -1,0 +1,12 @@
+item(id: :smlm_schedule_refusal_names_form, title: "smlm's schedule refusal does not say which form it read", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    smlm --schedule takes the form from the first byte (schedule_read, tools/smlm/schedule.c):
+    init's kind code means binary, anything else text. A binary schedule whose first byte is
+    damaged is then read as text and refused with a text rule (line_too_long, unknown_kind,
+    missing_init) that points away from the cause. Name the form read in the refusal
+    ("refused at record 0 (read as text): line_too_long"), with the form carried in
+    schedule_verdict_t, and test a damaged binary schedule and a text file starting with 0x01.
+    Deep review of the drift review 6 answer, LOW 3.
+    """).
+}
