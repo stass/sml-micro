@@ -636,7 +636,8 @@ class TestLayout < Minitest::Test
     ],
     "bad_closure_clash" => [
       [:duplicate, :name, { id: :SOME }],
-      [:duplicate, :name, { id: :p }]
+      [:duplicate, :name, { id: :p }],
+      [:violation, :shape_without_description, { x: :p, k: :closure }]
     ],
     "bad_no_constructors" => [
       [:missing, :constructor, { datatype: :void }]
@@ -656,7 +657,7 @@ class TestLayout < Minitest::Test
       [:dangling, "request(id: :three, shape: :u32_ref, count: 3).", [:shape], :described_by]
     ],
     "bad_vector_without_array" => [
-      [:violation, :vector_without_array, { v: :u32_vector, e: :u32 }]
+      [:violation, :shape_without_description, { x: :u32_vector, k: :vector }]
     ]
   }.freeze
 
@@ -690,6 +691,23 @@ class TestLayout < Minitest::Test
     ["broken_null", "lexeme", [
       [:duplicate, :null_constructor, { datatype: :lexeme }]
     ]]
+  ].freeze
+
+  # Deliberately wrong edits of object.dl or of the rules, for what an
+  # addition cannot show: a changed fact of object.dl, or a rule that
+  # derives a different value. [file, text, replacement, case, findings];
+  # the text occurs exactly once in its file.
+  #
+  # A closure described by an element description: the rules key a shape's
+  # description on object.dl's `described`, so closures lose their payload
+  # and nothing describes them.
+  EDITED = [
+    [OBJECT, "name: :closure, id: 2, described: :bitmap", "name: :closure, id: 2, described: :element",
+     "refs_closures", [
+       [:violation, :shape_without_description, { x: :constant, k: :closure }],
+       [:violation, :shape_without_description, { x: :even_value, k: :closure }],
+       [:violation, :shape_without_description, { x: :reader, k: :closure }]
+     ]]
   ].freeze
 
   # A finding as plain data, so an expectation names no engine class.
@@ -743,6 +761,16 @@ class TestLayout < Minitest::Test
     end
   end
 
+  EDITED.each do |file, text, replacement, name, expected|
+    define_method("test_edited_#{File.basename(file, ".dl")}_on_#{name}") do
+      sources = [OBJECT, RULES].to_h { [_1, File.read(_1)] }
+      assert_equal 1, sources[file].scan(text).size, "the edited text occurs once"
+      sources[file] = sources[file].sub(text, replacement)
+      program = Strata.program(text: sources.values.join("\n"))
+      assert_equal expected, findings(database(name, program))
+    end
+  end
+
   # No case file is left without an expectation, and none is expected twice.
   def test_every_case_has_one_expectation
     files = Dir[File.join(DIR, "cases", "*.dl")].map { File.basename(_1, ".dl") }.sort
@@ -752,7 +780,7 @@ class TestLayout < Minitest::Test
   # Every constraint of the specification fires in some test above.
   def test_every_constraint_fires
     labels = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).sort
-    expected = MALFORMED.values + BROKEN.map(&:last)
+    expected = MALFORMED.values + BROKEN.map(&:last) + EDITED.map(&:last)
     fired = expected.flatten(1).select { _1.first == :violation }.map { _1[1] }.uniq.sort
     assert_equal labels, fired
   end

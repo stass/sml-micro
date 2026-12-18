@@ -148,7 +148,7 @@ relation reference(id: symbol).
 # shape of its own kind ("Object layout"). Vectors: a vector "is laid out
 # exactly as an 'a array of the same element", so a program that has a
 # vector type has the array type of its element (`forbid
-# vector_without_array`).
+# shape_without_description`).
 relation object_type(id: symbol, kind: object_kind, element: type)
   lone per id, lone per (kind, element).
 
@@ -289,11 +289,6 @@ label_before(product: p, ord: k) if
 forbid label_order if
   labelled(product: p, ord: j), k = j - 1, labelled(product: p, ord: k),
   not label_before(product: p, ord: k).
-
-# Vectors: "The vector shape names the array shape it freezes", so the
-# array type of a vector's element is part of the program.
-forbid vector_without_array if
-  object_type(id: v, kind: :vector, element: e), not object_type(kind: :array, element: e).
 
 # A cycle that passes through tuples, records and exempt datatypes alone.
 # Step 1 boxes none of these, so the type would have no finite size. No
@@ -608,19 +603,22 @@ shape(id: t, kind: k) if object_type(id: t, kind: k).
 shape(id: c, kind: :closure) if closure(id: c).
 shape(id: b, kind: :builtin) if builtin_shape(name: b).
 
-# The payload of a shape with a reference bitmap. A record's is its
-# constructor's expanded slots, the tag being in the shape (step 7); a
-# ref's holds one value of its element; a closure's is its captures in
-# order. The loan descriptor holds "the block index, its generation and its
+# The payload of a shape whose kind object.dl describes by a reference
+# bitmap. A record's is its constructor's expanded slots, the tag being in
+# the shape (step 7), and a closure's its captures in order: each the
+# sequence of its owner. An object type's (a ref's) holds one value of its
+# element. The loan descriptor holds "the block index, its generation and its
 # length" (References and views), a word each (a generation is 32 bits,
 # section 13), so three scalar words; Records of a scope: it is
 # pointer-free. The writer record is pointer-free too; its words are
 # section 7's, not yet stated (README, "What is abstracted away").
 relation payload(shape: shape, slots: string) lone per shape.
 
-payload(shape: c, slots: s) if shape(id: c, kind: :record), expansion(ctor: c, slots: s).
-payload(shape: t, slots: s) if object_type(id: t, kind: :cell, element: e), expand(type: e, slots: s).
-payload(shape: c, slots: s) if closure(id: c), seq(owner: c, slots: s).
+payload(shape: x, slots: s) if
+  shape(id: x, kind: k), shape_kind(name: k, described: :bitmap), seq(owner: x, slots: s).
+payload(shape: t, slots: s) if
+  object_type(id: t, kind: k, element: e), shape_kind(name: k, described: :bitmap),
+  expand(type: e, slots: s).
 payload(shape: :loan_descriptor, slots: "sss").
 
 # The object of a shape with a reference bitmap: payload words, and bytes
@@ -668,8 +666,9 @@ bitmap(shape: x, index: k, bits: b) if
   b = sum(v) { ref_bit(shape: x, index: k, bit: v) }.
 
 # Object layout: an element description "is a packed width of one or two
-# bytes, or a run of slots with the kinds of its words". An array of an
-# element of `packing` is packed at its width; any other array is a run of
+# bytes, or a run of slots with the kinds of its words". An object type of
+# a kind object.dl describes by an element description (an array) of an
+# element of `packing` is packed at its width; any other is a run of
 # its element's slots, an `f32` element one scalar word, a `real` two, a
 # reference element one reference word (README, Open 6). The byte and bit
 # strings are packed a byte wide (object.dl), the bit string's count in
@@ -679,13 +678,16 @@ relation packed(shape: shape, bytes: packed_width) lone per shape.
 relation run(shape: shape, slots: string) lone per shape.
 relation bit_count(shape: shape).
 
-packed(shape: t, bytes: b) if object_type(id: t, kind: :array, element: e), packing(type: e, bytes: b).
+packed(shape: t, bytes: b) if
+  object_type(id: t, kind: k, element: e), shape_kind(name: k, described: :element),
+  packing(type: e, bytes: b).
 packed(shape: :byte_string, bytes: 1).
 packed(shape: :bit_string, bytes: 1).
 bit_count(shape: :bit_string).
 
 run(shape: t, slots: s) if
-  object_type(id: t, kind: :array, element: e), not packing(type: e), expand(type: e, slots: s).
+  object_type(id: t, kind: k, element: e), shape_kind(name: k, described: :element),
+  not packing(type: e), expand(type: e, slots: s).
 
 # Object layout: "A packed object carries one extra payload word with its
 # logical element count [...] and so does an array whose elements occupy
@@ -697,12 +699,15 @@ relation count_word(shape: shape, word: integer) lone per shape.
 count_word(shape: x, word: 0) if packed(shape: x).
 count_word(shape: x, word: 0) if run(shape: x, slots: "").
 
-# Vectors: the vector shape of an element names the array shape of that
-# element, whose description every reader of the vector takes.
+# Vectors: the vector shape of an element (a kind object.dl describes by a
+# named array) names the array shape of that element (the kind with an
+# element description), whose description every reader of the vector
+# takes.
 relation freezes(vector: shape, array: shape) lone per vector.
 
 freezes(vector: v, array: a) if
-  object_type(id: v, kind: :vector, element: e), object_type(id: a, kind: :array, element: e).
+  object_type(id: v, kind: k, element: e), shape_kind(name: k, described: :named_array),
+  object_type(id: a, kind: j, element: e), shape_kind(name: j, described: :element).
 
 # The shape whose element description describes an object of a shape: its
 # own, or a vector's array's.
@@ -714,14 +719,16 @@ described_by(shape: v, description: a) if freezes(vector: v, array: a).
 
 # Every access names its shape: the slots of an element instruction's
 # value operand are "the width of one element, which admission derives
-# from the named shape's element description", for an array or a vector
-# shape: one slot for a packed element, the run's slots otherwise.
+# from the named shape's element description", for a table shape with an
+# element description, its own or its array's (an array or a vector
+# shape): one slot for a packed element, the run's slots otherwise.
 relation element_slots(shape: shape, slots: integer) lone per shape.
 
 element_slots(shape: x, slots: 1) if
-  shape(id: x, kind: k), k != :builtin, described_by(shape: x, description: y), packed(shape: y).
+  shape(id: x, kind: k), shape_kind(name: k), described_by(shape: x, description: y), packed(shape: y).
 element_slots(shape: x, slots: length(s)) if
-  shape(id: x, kind: k), k != :builtin, described_by(shape: x, description: y), run(shape: y, slots: s).
+  shape(id: x, kind: k), shape_kind(name: k), described_by(shape: x, description: y),
+  run(shape: y, slots: s).
 
 # Limits: the largest count of a shape with an element description, what
 # fits in object.dl's element payload: bytes over the packed width, bits
@@ -841,6 +848,15 @@ forbid tag_missing if
 forbid null_in_nonnullable if
   inactive(ctor: c, pos: p, fill: :null), constructor(id: c, datatype: d),
   slot(datatype: d, pos: p, nullable: 0).
+
+# Object layout: every table shape is read by the description object.dl
+# gives its kind, a reference bitmap of its payload or an element
+# description, its own or its array's. A kind whose description the rules
+# above derive nothing for leaves its shapes undescribed. So does a vector
+# without the array type of its element: Vectors, "The vector shape names
+# the array shape it freezes", so that array type is part of the program.
+forbid shape_without_description if
+  shape(id: x, kind: k), shape_kind(name: k), not payload(shape: x), not described_by(shape: x).
 
 # Limits: a shape with a reference bitmap has at most 256 payload words. "A
 # type whose boxed representation would exceed 256 payload words is
