@@ -13,8 +13,19 @@ item(id: :paid_run_superinstructions, title: "Frequent adjacent steps inside a p
     miss costs next to nothing, since a recognition test at every ordinary step can eat the
     saving. Contrast broad static superinstructions, which cost spec rows, verifier rules,
     samples, asm and disasm, fixtures and fuzz entries per opcode and which the OCaml study
-    rejects for us; an architectural fused instruction is a different route and waits on
-    derived_instruction_fuel_equivalence. Published context (unverified here): Prokopski
+    rejects for us; an architectural fused instruction is a different route, a row like any
+    other under design 9 ("Instructions that a sequence already gives").
+
+    Design 9 ("What a change may change") puts paid-run fusion among the changes to how one
+    image runs, so it must give the listing's answers call by call at every quantum; it meets
+    that by construction, since it acts only inside a paid run and the per-step path and a
+    single step run the canonical steps. Obligations (records:reviews/2026-12-17-opus-max-consult-fused-instruction-equivalence.md@9f6ae28):
+    the first instruction of a pair is plain and both lie in one paid run, which the build
+    derives from spec/isa's columns, never from a hand list; the pair's handler is composed
+    from the one definition of each step; the pair table is generated; cached state is written
+    back before any helper; the build option is invisible to traces and to engine setup, so a
+    trace recorded with it on replays with it off; a counting test counts dispatches apart
+    from steps and fuel. Published context (unverified here): Prokopski
     reports a mean 27% (1.7% to 80.9%) from profile-chosen superinstructions in a modified OCaml
     interpreter, against one that already copies code (thesis, McGill 2009, section 6.6; no
     checksum). Measure after embedded_program_corpus gives dynamic pairs, and with block charging
@@ -23,5 +34,4 @@ item(id: :paid_run_superinstructions, title: "Frequent adjacent steps inside a p
     records:reviews/2026-12-17-gpt-6.3-astra-study-ocaml-bytecode.md@209bf8e (4.6, item list).
     """).
   needs(on: :embedded_program_corpus).
-  needs(on: :derived_instruction_fuel_equivalence).
 }

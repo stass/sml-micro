@@ -31,4 +31,5 @@ item(id: :derived_instruction_fuel_equivalence, title: "How design 9's rule on f
     The design change, when decided, goes to design 9 first, in its own commit, with the spec
     case showing the difference.
     """).
+  closed(as: :done, note: "Option (2), with two classes: within one image (dispatch strategies, block charging, paid-run fusion) the listing's answers call by call at every quantum; across images (compiler choice, fused, immediate and derived rows, dense switch, kernels) each image is its own program, compared with the evaluator on its own projection, and a new row takes its own cost-floor price after a board measurement, under a compiler off switch. Both consults agreed (records:reviews/2026-12-17-opus-max-consult-fused-instruction-equivalence.md@9f6ae28, records:reviews/2026-12-17-gpt-6.3-astra-consult-fused-instruction-equivalence.md@9f6ae28). Design 9 Instruction families states the rule, design 16 and 22 point to it, in the commit 'Design 9: an instruction a sequence already gives is a row like any other; two classes of equivalence'. The spec case showing the difference lands with the first fused row.").
 }

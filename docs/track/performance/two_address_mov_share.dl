@@ -25,10 +25,9 @@ item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that f
     the slot machine and put the first fusion candidate at compare-two-slots-and-branch with a
     JZ beside JNZ (the table has no JZ), then add-immediate, then compare-immediate-and-branch.
     Structure to adopt if they pay: lowering emits the canonical forms and one final emitter
-    peephole fuses, in both branch senses, so the off switch is skipping the peephole. Before
-    any fused opcode, derived_instruction_fuel_equivalence gives design 9 the reading of "same
-    interruption states" for a fused step (one fuel unit left: unfused stops at the branch with
-    the Boolean visible, fused stops before the comparison).
+    peephole fuses, in both branch senses, so the off switch is skipping the peephole. A fused
+    opcode is a row of its own with its own cost-floor price and stops (design 9, "Instructions
+    that a sequence already gives"; derived_instruction_fuel_equivalence).
     """).
   idea(name: :mov_by_cause, claim: "Splitting the MOVs of the corpus by cause (a live operand kept past a destructive update, argument preparation, result placement, other) shows which share an improved slot assignment removes without an opcode and which needs a three-address or fused form; the dynamic count by cause over embedded_program_corpus settles it", verdict: :untested, evidence: "").
   idea(name: :emitter_peephole_fusion, claim: "A final emitter peephole that fuses a comparison with the branch on its result, in both senses and with a JZ, covers the pairs the corpus counts (compare then matching branch, including those where a destructive comparison forced a copy of a live input first) at the E8 cycles and code bytes the unfused form pays, and its off switch (skip the peephole) keeps the differential suite green; the dynamic pair count, code size and cycles settle it, after derived_instruction_fuel_equivalence", verdict: :untested, evidence: "").

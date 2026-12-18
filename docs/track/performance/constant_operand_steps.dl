@@ -30,8 +30,10 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     4 bits, 8 bits with a prefix, 16 bits and larger, and compare immediates against operand
     exchange and hoisting separately (frame size, code bytes, interpreter text, E8 cycles per
     useful operation). Checked arithmetic keeps its overflow behavior in an immediate form.
-    Distinguish steps removed from fuel saved: a fusion that keeps the logical charges removes
-    dispatches only (derived_instruction_fuel_equivalence). Source: OCaml bytecode lessons,
+    Distinguish steps removed from fuel saved: an immediate form is a row of its own with its
+    own cost-floor price (design 9, "Instructions that a sequence already gives"), so the fuel
+    it saves is the difference of the prices, while the dispatches and code units it saves are
+    counted apart. Source: OCaml bytecode lessons,
     records:reviews/2026-12-17-ocaml-bytecode-lessons.md@5ef4e62.
     """).
   idea(name: :immediates_by_value_width, claim: "Over the corpus, the executed constant loads whose value fits 4 bits (or 8 bits with a prefix) are a large enough share of constant loads that an immediate form with that field covers the common cases and the 16-bit and larger loads stay LI; the dynamic count by consuming opcode and value width settles it", verdict: :untested, evidence: "").
