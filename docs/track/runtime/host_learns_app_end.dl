@@ -1,7 +1,6 @@
 item(id: :host_learns_app_end, title: "How a host learns that an app has ended, and what it computed, is undecided", severity: :low) {
   tag(name: :question).
   tag(name: :stopgap).
-  asks(question: "Until gate G8a and M8 give apps an identity and events, should a host observe an app's end only through the runtime-internal smlm_engine_ended() of the test descriptor, or does smlmicro.h need a public stopgap (for the sim's exit status) before M8?").
   body(text: """
     Design 14 says a separate event reports a stop's completion and leaves app identity to
     gate G8a; it says nothing of how a host sees that an app's processes ended or what they
@@ -12,4 +11,5 @@ item(id: :host_learns_app_end, title: "How a host learns that an app has ended, 
     is M3's smlm runner, which can wait for G8a); (b) a public stopgap call that reports a
     slot's end, removed at G8a. The consult round settles it.
     """).
+  closed(as: :done, note: "Decided 18 December 2026: smlm_engine_ended() stays runtime-internal, for tests only, until G8a and M8 give apps an identity and events; smlmicro.h gains no public end report before a design names one (CLAUDE.md: no new mechanism without a design naming it), and smlm needs none: the exit statuses that depend on process outcomes come with M9c.7. G8a owns how a host learns an app ended and its result.").
 }
