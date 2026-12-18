@@ -1,0 +1,9 @@
+item(id: :trace_text_printer_consumer, title: "smlm_trace_text_print has no product consumer", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    smlm_trace_text_print is called only by tests and fuzz targets. Design 17's schedule "taken
+    from a run" has no tool that prints a recorded trace as text. Give the printer its job (in
+    smlm-inspect, or as a text form for smlm's --trace) or record that it is the round-trip
+    oracle only. Drift review 6, LOW 2 (records:reviews/2026-12-18-opus-drift-review-6.md).
+    """).
+}

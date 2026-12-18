@@ -9,7 +9,7 @@
  * design section 21, "smlm".
  *
  * The loop's decision after a run is a pure function, tested over every
- * reason a run returns.  The signal path runs in this process: a signal
+ * reason a run returns, as is the status a value on the exit route gives.  The signal path runs in this process: a signal
  * caught before the loop ends it through the stop request; a second signal
  * ends a child process at once, by that signal.  smlm itself runs as a
  * child, spawned from argv, on image files written to a fresh directory:
@@ -542,23 +542,26 @@ trace_text_of(smlm_unit_t *unit, const char *path, char *out, size_t cap)
 	SMLM_CHECK_EQ(unit, status, SMLM_TRACE_STATUS_COMPLETE);
 }
 
-/* Runs smlm on the schedule file with a trace to the file named trace. */
+/*
+ * Runs smlm on the schedule file, in whichever form it is, with a trace to
+ * the file named trace.
+ */
 static outcome_t
-run_schedule(smlm_unit_t *unit, const char *option, const char *trace)
+run_schedule(smlm_unit_t *unit, const char *trace)
 {
 	char schedule[128], path[128];
 
 	path_of(schedule, "schedule");
 	path_of(path, trace);
-	return (run_smlm(unit, (const char *const[]){ "smlm", option,
-	    schedule, "--trace", path, NULL }, false));
+	return (run_smlm(unit, (const char *const[]){ "smlm",
+	    "--schedule", schedule, "--trace", path, NULL }, false));
 }
 
 /*
  * A text schedule drives two runs: the trace smlm writes holds the
  * schedule's records, in order, with the engine's results and returns
- * between them, record for record; the same schedule in the binary form
- * gives the same trace byte for byte.
+ * between them, record for record; the same schedule in the binary form,
+ * given through the same option, gives the same trace byte for byte.
  */
 static void
 smlm_follows_schedule(smlm_unit_t *unit)
@@ -572,7 +575,7 @@ smlm_follows_schedule(smlm_unit_t *unit)
 	dir_open(unit);
 	write_file(unit, "schedule", (const uint8_t *)schedule_text,
 	    strlen(schedule_text));
-	o = run_schedule(unit, "--schedule-text", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
 	SMLM_CHECK(unit, o.err_bytes == 0);
 	path_of(path, "trace");
@@ -581,7 +584,7 @@ smlm_follows_schedule(smlm_unit_t *unit)
 
 	size = binary_of(schedule_text, binary, sizeof(binary));
 	write_file(unit, "schedule", binary, size);
-	o = run_schedule(unit, "--schedule", "again");
+	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
 	size = slurp(path, first, sizeof(first));
 	path_of(path, "again");
@@ -602,9 +605,9 @@ smlm_schedule_repeats(smlm_unit_t *unit)
 	dir_open(unit);
 	write_file(unit, "schedule", (const uint8_t *)schedule_text,
 	    strlen(schedule_text));
-	o = run_schedule(unit, "--schedule-text", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
-	o = run_schedule(unit, "--schedule-text", "again");
+	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
 	path_of(path, "trace");
 	size = slurp(path, first, sizeof(first));
@@ -612,7 +615,7 @@ smlm_schedule_repeats(smlm_unit_t *unit)
 	SMLM_CHECK(unit, slurp(path, second, sizeof(second)) == size);
 	SMLM_CHECK(unit, size > 0 && memcmp(first, second, size) == 0);
 	/* The trace is a new file: an existing one is refused. */
-	o = run_schedule(unit, "--schedule-text", "again");
+	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strstr(o.err, "again: cannot create the trace: ") !=
 	    NULL);
@@ -641,7 +644,7 @@ smlm_refuses_schedule(smlm_unit_t *unit)
 	path_of(path, "schedule");
 	write_file(unit, "schedule", (const uint8_t *)malformed,
 	    strlen(malformed));
-	o = run_schedule(unit, "--schedule-text", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	snprintf(want, sizeof(want), "smlm: %s: refused at record 2: "
 	    "malformed_line\n", path);
@@ -650,7 +653,7 @@ smlm_refuses_schedule(smlm_unit_t *unit)
 
 	write_file(unit, "schedule", (const uint8_t *)unreached,
 	    strlen(unreached));
-	o = run_schedule(unit, "--schedule-text", "again");
+	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_DIVERGED));
 	snprintf(want, sizeof(want), "smlm: %s: the run departed from the "
 	    "schedule at record 4\n", path);
@@ -697,7 +700,7 @@ smlm_reports_partial_trace(smlm_unit_t *unit)
 	}
 	dir_open(unit);
 	write_file(unit, "schedule", (const uint8_t *)schedule, size);
-	o = run_schedule(unit, "--schedule-text", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_PARTIAL));
 	path_of(path, "trace");
 	snprintf(want, sizeof(want), "smlm: %s: the trace is partial: the "
@@ -708,7 +711,7 @@ smlm_reports_partial_trace(smlm_unit_t *unit)
 	size += sizeof(refused) - 1;
 	write_file(unit, "schedule", (const uint8_t *)schedule, size);
 	SMLM_CHECK_EQ(unit, unlink(path), 0);
-	o = run_schedule(unit, "--schedule-text", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strstr(o.err, ": refused at record 65543: ") != NULL);
 	SMLM_CHECK(unit, strstr(o.err, want) != NULL);
@@ -734,22 +737,23 @@ smlm_refuses_load(smlm_unit_t *unit)
 	smlm_trace_put_header(binary + size, &(smlm_trace_header_fields_t){
 	    .kind = SMLM_TRACE_KIND_LOAD, .sequence = 1 });
 	write_file(unit, "schedule", binary, size + SMLM_TRACE_HEADER_SIZE);
-	o = run_schedule(unit, "--schedule", "trace");
+	o = run_schedule(unit, "trace");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	snprintf(want, sizeof(want), "smlm: %s: record 1 loads an image, "
-	    "which waits for gate G8a's load layout (unsupported)\n", path);
+	    "which this smlm does not run (unsupported)\n", path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 	/* The text form says the same of its load line. */
 	write_file(unit, "schedule", (const uint8_t *)INIT_LINE "load at=0\n",
 	    strlen(INIT_LINE "load at=0\n"));
-	o = run_schedule(unit, "--schedule-text", "again");
+	o = run_schedule(unit, "again");
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
 
 	o = run_smlm(unit, (const char *const[]){ "smlm", "--schedule", path,
 	    path, NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
-	SMLM_CHECK(unit, strstr(o.err, "(unsupported)\n") != NULL);
+	SMLM_CHECK(unit, strstr(o.err, "this smlm does not load images beside "
+	    "a schedule (unsupported)\n") != NULL);
 	o = run_smlm(unit, (const char *const[]){ "smlm", "--limit-fuel", "1",
 	    path, NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
@@ -781,6 +785,35 @@ loop_decides(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, host_loop_next(ended, true), HOST_END_SIGNALED);
 	SMLM_CHECK_EQ(unit, host_loop_next(stop, true), HOST_END_SIGNALED);
 	SMLM_CHECK_EQ(unit, host_loop_next(grant, true), HOST_END_SIGNALED);
+}
+
+/*
+ * One status space (design section 21, "Exit statuses"): each of smlm's own
+ * outcomes lies in its band, below a shell's 126, 127 and signal statuses;
+ * an exit-route value below the band passes through as the status, and any
+ * other, in the band, above 127 or negative, gives the out-of-range outcome.
+ */
+static void
+exit_statuses(smlm_unit_t *unit)
+{
+	static const int own[] = { HOST_EXIT_REFUSED, HOST_EXIT_ENDED,
+	    HOST_EXIT_DIVERGED, HOST_EXIT_PARTIAL, HOST_EXIT_OUT_OF_RANGE };
+
+	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
+		SMLM_CHECK(unit, own[i] >= HOST_EXIT_BAND && own[i] < 126);
+	SMLM_CHECK_EQ(unit, host_exit_status(0), 0);
+	SMLM_CHECK_EQ(unit, host_exit_status(3), 3);
+	SMLM_CHECK_EQ(unit, host_exit_status(HOST_EXIT_BAND - 1),
+	    HOST_EXIT_BAND - 1);
+	SMLM_CHECK_EQ(unit, host_exit_status(HOST_EXIT_BAND),
+	    HOST_EXIT_OUT_OF_RANGE);
+	SMLM_CHECK_EQ(unit, host_exit_status(HOST_EXIT_DIVERGED),
+	    HOST_EXIT_OUT_OF_RANGE);
+	SMLM_CHECK_EQ(unit, host_exit_status(127), HOST_EXIT_OUT_OF_RANGE);
+	SMLM_CHECK_EQ(unit, host_exit_status(256), HOST_EXIT_OUT_OF_RANGE);
+	SMLM_CHECK_EQ(unit, host_exit_status(-1), HOST_EXIT_OUT_OF_RANGE);
+	SMLM_CHECK_EQ(unit, host_exit_status(INT64_MIN),
+	    HOST_EXIT_OUT_OF_RANGE);
 }
 
 /* An engine of one app slot, empty, on a real-time port, attached. */
@@ -862,6 +895,7 @@ second_signal_ends_at_once(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(loop_decides),
+	SMLM_UNIT_CASE(exit_statuses),
 	SMLM_UNIT_CASE(second_signal_ends_at_once),
 	SMLM_UNIT_CASE(signal_ends_loop),
 	SMLM_UNIT_CASE(smlm_ends_idle),

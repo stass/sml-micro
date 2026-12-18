@@ -72,6 +72,13 @@ on_signal(int signo)
 	errno = saved;
 }
 
+int
+host_exit_status(int64_t value)
+{
+	return (value >= 0 && value < HOST_EXIT_BAND ? (int)value :
+	    HOST_EXIT_OUT_OF_RANGE);
+}
+
 host_step_t
 host_loop_next(smlm_result_t result, bool signaled)
 {

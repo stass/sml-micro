@@ -9,7 +9,7 @@
  * "Replaying"; section 21, "Logical time").
  *
  * schedule_read() takes the bytes of a schedule in the binary or the text
- * form and gives a plan: the configuration and tick rate of its init, the
+ * form, telling them apart by the first byte, and gives a plan: the configuration and tick rate of its init, the
  * host calls it makes after init in order, and the intakes the POSIX port
  * answers the runs with (smlm_posix_intake_t), each with the sequence
  * number of the record it came from, so a departure the port reports is
@@ -19,10 +19,10 @@
  * schedule refused at its last record runs nothing.  It is a function of
  * its inputs: it reads nothing but the bytes and allocates the plan alone.
  *
- * A schedule that loads an image is refused as unsupported: which image a
- * load takes, and the policy it gives, wait for gate G8a's load layout
+ * A schedule that loads an image is refused as unsupported: the load's
+ * payload, which image it takes and the policy it gives, has no layout
  * (tracker trace_reader_and_decoder).  So is one that stops an app: only a
- * load makes one, and smlm_app_id has no definition before G8a.
+ * load makes one, and smlm_app_id has no definition.
  */
 
 #ifndef SMLM_SCHEDULE_H
@@ -35,12 +35,6 @@
 #include "smlm_posix.h"
 #include "smlmicro.h"
 #include "trace_reader.h"
-
-/* The form of a schedule's bytes. */
-typedef enum schedule_form {
-	SCHEDULE_BINARY = 1,
-	SCHEDULE_TEXT,
-} schedule_form_t;
 
 /* The reader's limits: the four of trace_reader.h and, in text, a line's. */
 typedef struct schedule_limits {
@@ -110,12 +104,13 @@ typedef struct schedule_verdict {
 } schedule_verdict_t;
 
 /*
- * Reads size bytes at bytes in form under limits into *out, which holds a
+ * Reads size bytes at bytes under limits into *out, in the binary form
+ * when the first byte is init's kind code (SMLM_TRACE_KIND_INIT), which no
+ * line of the text form starts with, and in the text form otherwise, which holds a
  * plan exactly when the verdict is SCHEDULE_READ; otherwise *out holds
  * nothing to free.
  */
 schedule_verdict_t	schedule_read(const uint8_t *bytes, size_t size,
-			    schedule_form_t form,
 			    const schedule_limits_t *limits, schedule_t *out);
 
 /* Releases a plan schedule_read() gave; a zeroed plan too. */

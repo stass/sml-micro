@@ -1,0 +1,11 @@
+item(id: :smlm_schedule_form_derived, title: "smlm's --schedule and --schedule-text declare a form the first byte shows", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :simplify).
+  body(text: """
+    --schedule and --schedule-text declared a form the first byte shows (init's kind code,
+    SMLM_TRACE_KIND_INIT, which no text line begins with), so a file given in the wrong form was
+    refused by a reader rule at record 0, not as the wrong form. Drift review 6, LOW 3
+    (records:reviews/2026-12-18-opus-drift-review-6.md).
+    """).
+  closed(as: :done, note: "One --schedule FILE; schedule_read() takes the form from the first byte against the generated SMLM_TRACE_KIND_INIT (tools/smlm/schedule.h). test_smlm's smlm_follows_schedule runs the text and the binary form through the one option.").
+}

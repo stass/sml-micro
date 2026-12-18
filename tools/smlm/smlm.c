@@ -10,13 +10,14 @@
  * (smlm_posix.h), in real time or, under a schedule, in logical time:
  *
  *	smlm IMAGE...
- *	smlm --schedule FILE | --schedule-text FILE [--trace FILE]
+ *	smlm --schedule FILE [--trace FILE]
  *	    [--limit-bytes N] [--limit-records N] [--limit-line N]
  *	    [--limit-memory N] [--limit-fuel N]
  *
  * Each option serves smlm's job of running images on a host, by the host
  * policy its command line states (design section 21, "smlm"): a schedule
- * (design section 17, binary or text form) is where a test or a replay
+ * (design section 17, in the binary or the text form, which smlm tells
+ * apart by the first byte) is where a test or a replay
  * takes every intake from, the trace is the record of the run, and each
  * limit is the reading tool's bound on a schedule, which the schedule
  * itself never sets (design section 17, "Reading a trace").
@@ -45,9 +46,10 @@
  * the images), on every path, a refusal's included; a process the second
  * signal ends by its default action frees nothing, as its end frees all.
  *
- * It ends with HOST_EXIT_REFUSED (2) and one diagnostic, having run
- * nothing, at any refusal of steps 1 to 4; with HOST_EXIT_IDLE (0) when the
- * engine is idle with nothing outstanding; with HOST_EXIT_ENDED (1) when a
+ * Its exit statuses are host_loop.h's (design section 21, "Exit
+ * statuses").  It ends with HOST_EXIT_REFUSED and one diagnostic, having
+ * run nothing, at any refusal of steps 1 to 4; with HOST_EXIT_IDLE when
+ * the engine is idle with nothing outstanding; with HOST_EXIT_ENDED when a
  * run finds the end of the engine's time; and by the signal itself, its
  * default action restored and the signal raised again once the port is
  * quiet, at the first SIGINT or SIGTERM, so the shell that started smlm
@@ -67,12 +69,12 @@
  * first departure, named by its record's sequence number;
  * HOST_EXIT_REFUSED at a schedule the reader refuses (its rule and the
  * sequence number of the record, never the record's text), one that loads
- * an image or stops an app (not run by this build), a schedule a ring
+ * an image or stops an app (not run by this smlm), a schedule a ring
  * finds malformed, a configuration the engine refuses, or a trace that
  * cannot be written; and HOST_EXIT_PARTIAL, in place of HOST_EXIT_IDLE,
  * when the trace ended with overflow, which smlm reports whatever the
- * status (design section 21, "Ending in logical time").
- * Images on the command line wait, with load, for gate G8a.
+ * status (design section 21, "Ending in logical time").  A schedule
+ * takes no images on the command line, as this smlm runs no load.
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
  * standard error only through put_untrusted(), the host tools' one escaping
@@ -133,7 +135,6 @@
 typedef struct options {
 	const char		*schedule;	/* NULL: real time */
 	const char		*trace;		/* NULL: no trace */
-	schedule_form_t		 form;
 	schedule_limits_t	 limits;
 	int			 first;		/* argv index of the images */
 } options_t;
@@ -188,8 +189,7 @@ static void
 usage(void)
 {
 	fputs("usage: smlm IMAGE...\n"
-	    "       smlm --schedule FILE | --schedule-text FILE "
-	    "[--trace FILE]\n"
+	    "       smlm --schedule FILE [--trace FILE]\n"
 	    "            [--limit-bytes N] [--limit-records N] "
 	    "[--limit-line N]\n"
 	    "            [--limit-memory N] [--limit-fuel N]\n", stderr);
@@ -442,8 +442,8 @@ parse_limit(const char *name, const char *text, uint64_t *out)
 /*
  * The options before the images, each with its value in the next
  * argument.  Options are reserved: an image whose name starts with '-' is
- * named ./NAME.  A schedule takes no images (their loads wait for gate
- * G8a); real time takes at least one, and neither a trace nor a limit,
+ * named ./NAME.  A schedule takes no images, as this smlm runs no load;
+ * real time takes at least one, and neither a trace nor a limit,
  * which only a schedule's run reads (tracker smlm_real_time_trace).
  */
 static bool
@@ -468,7 +468,6 @@ parse_options(int argc, char *argv[], options_t *o)
 		for (k = 0; k < 5 && strcmp(name, limit_names[k]) != 0; k++)
 			continue;
 		if (k == 5 && strcmp(name, "--schedule") != 0 &&
-		    strcmp(name, "--schedule-text") != 0 &&
 		    strcmp(name, "--trace") != 0) {
 			say(name, "no such option");
 			usage();
@@ -499,15 +498,12 @@ parse_options(int argc, char *argv[], options_t *o)
 				return (false);
 			}
 			o->schedule = argv[i + 1];
-			o->form = strcmp(name, "--schedule") == 0 ?
-			    SCHEDULE_BINARY : SCHEDULE_TEXT;
 		}
 	}
 	o->first = i;
 	if (o->schedule != NULL && i < argc) {
-		say(argv[i], "an image with a schedule needs the schedule's "
-		    "load, which waits for gate G8a's load layout "
-		    "(unsupported)");
+		say(argv[i], "this smlm does not load images beside a "
+		    "schedule (unsupported)");
 		return (false);
 	}
 	if (o->schedule == NULL && (o->trace != NULL || limited)) {
@@ -548,8 +544,8 @@ say_schedule(const char *path, schedule_verdict_t v)
 		return (false);
 	case SCHEDULE_APPS:
 		say_prefix(path);
-		fprintf(stderr, "record %lu %s, which waits for gate G8a's "
-		    "load layout (unsupported)\n", (unsigned long)v.sequence,
+		fprintf(stderr, "record %lu %s, which this smlm does not run "
+		    "(unsupported)\n", (unsigned long)v.sequence,
 		    v.record == SMLM_TRACE_KIND_LOAD ? "loads an image" :
 		    "stops an app");
 		return (false);
@@ -651,7 +647,7 @@ run_schedule(held_t *h, const options_t *o)
 	    &h->schedule))
 		return (HOST_EXIT_REFUSED);
 	if (!say_schedule(o->schedule, schedule_read(h->schedule.bytes,
-	    h->schedule.size, o->form, &o->limits, &h->plan)))
+	    h->schedule.size, &o->limits, &h->plan)))
 		return (HOST_EXIT_REFUSED);
 	/* The plan holds everything the run needs of the bytes. */
 	free(h->schedule.bytes);

@@ -25,16 +25,24 @@
 #define SMLM_HOST_LOOP_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "smlm_posix.h"
 #include "smlmicro.h"
 
-/* smlm's exit statuses (design section 21, "Ending"). */
+/*
+ * smlm's exit statuses, the one place their numbers are written (design
+ * section 21, "Exit statuses"): success is 0, a value the exit route
+ * carries below HOST_EXIT_BAND is the program's, and each of smlm's own
+ * outcomes has a status in its band, HOST_EXIT_BAND to 127, as GNU timeout
+ * reserves 124 to 127.  126 and 127 stay unused, as a shell gives them
+ * its own meanings; 128 and up are a shell's report of a signal.
+ */
 enum {
-	/* The engine is idle and nothing is outstanding. */
+	/* Success; in logical time, the schedule followed to its end. */
 	HOST_EXIT_IDLE = 0,
-	/* A run found the end of the engine's time (SMLM_RUN_ENDED). */
-	HOST_EXIT_ENDED = 1,
+	/* The first status of smlm's band. */
+	HOST_EXIT_BAND = 120,
 	/*
 	 * Nothing ran: a usage error, an image that cannot be read, that the
 	 * verifier refuses or the loader does not load, a schedule the reader
@@ -43,20 +51,35 @@ enum {
 	 * runs (a ring refused its admission) and a trace that cannot be
 	 * written, after the runs before.
 	 */
-	HOST_EXIT_REFUSED = 2,
+	HOST_EXIT_REFUSED = HOST_EXIT_BAND,
+	/* A run found the end of the engine's time (SMLM_RUN_ENDED). */
+	HOST_EXIT_ENDED = HOST_EXIT_BAND + 1,
 	/*
 	 * In logical time, a run departed from its schedule (design section
 	 * 17, "Replaying"): it took an intake the schedule does not have
 	 * next, or not every intake the schedule gives it.
 	 */
-	HOST_EXIT_DIVERGED = 3,
+	HOST_EXIT_DIVERGED = HOST_EXIT_BAND + 2,
 	/*
 	 * In logical time, the trace ended with overflow (design section 17)
 	 * and the run otherwise followed its schedule: the trace holds only
 	 * the records before the overflow.
 	 */
-	HOST_EXIT_PARTIAL = 4,
+	HOST_EXIT_PARTIAL = HOST_EXIT_BAND + 3,
+	/* The exit route carried a value outside 0 to HOST_EXIT_BAND - 1. */
+	HOST_EXIT_OUT_OF_RANGE = HOST_EXIT_BAND + 4,
 };
+
+/*
+ * The status a value on the exit route gives smlm: the value itself below
+ * HOST_EXIT_BAND, and HOST_EXIT_OUT_OF_RANGE for any other, negative, in
+ * the band or above 127 (design section 21, "Exit statuses": the route is
+ * a send, so it maps a value it cannot pass rather than refuse it).  Real
+ * time only; in a replay the route never sets the status.  This smlm has
+ * no exit route (tracker smlm_idle_end_stands_in), so only its tests call
+ * this.
+ */
+int		host_exit_status(int64_t value);
 
 /* What the loop does after a run. */
 typedef enum host_step {
