@@ -730,6 +730,53 @@ let floats () =
       "RET r2,6";
     ]
 
+(* The steps of a float's sign operations (design 9, "Floating point":
+   one integer step on the word that holds the sign).  Each count is the
+   instructions a function computing the operation has beyond the same
+   function returning its operand unchanged, so the moves of the call and
+   the return cancel; it fails above its figure.  The absolute value is
+   ZEXT 31 on the sign word.  The negation is the exclusive or on the sign
+   word with its mask loaded at each use, into the result's place for an
+   f32 and a scratch word for a real: two steps above design 9's figure
+   (tracker float_negation_mask_loads).  An f32 operand that stays live
+   costs one more, the copy that toBits makes of it (tracker
+   same_bits_conversion_copies); a real's is the copy the unchanged
+   function makes too. *)
+let sign_operation_steps () =
+  let count source =
+    let emitted =
+      emitted_exn ~basis:true
+        (source ^ "fun main () = let val _ = f 1.5 in f 2.5 end\n")
+    in
+    let text = text_of (function_named emitted "f") in
+    List.length (String.split_on_char '\n' (String.trim text))
+  in
+  (* Each operand of [operation] at [ty] whose count is above its figure:
+     x where it dies, x where it stays live, and a constant. *)
+  let above_figure (ty, operation, (dies, live, constant)) =
+    List.filter_map
+      (fun (shape, operand, figure) ->
+        let source body = Printf.sprintf "fun f (x : %s) = %s\n" ty (shape body) in
+        let applied = Printf.sprintf "%s (%s)" operation operand in
+        let steps = count (source applied) - count (source operand) in
+        if steps <= figure then None
+        else Some (Printf.sprintf "%s at %s: %d steps, figure %d" (shape applied) ty steps figure))
+      [
+        ((fun body -> body), "x", dies);
+        ((fun body -> Printf.sprintf "(x, %s)" body), "x", live);
+        ((fun body -> body), Printf.sprintf "(2.0 : %s)" ty, constant);
+      ]
+  in
+  Alcotest.(check (list string))
+    "operations above their figure" []
+    (List.concat_map above_figure
+       [
+         ("f32", "~", (3, 4, 3));
+         ("f32", "abs", (1, 1, 1));
+         ("real", "~", (3, 3, 3));
+         ("real", "abs", (1, 1, 1));
+       ])
+
 (* A language fault (design 9, "A named language fault").  No source
    program reaches one: only Basis list code applies
    Primitive.boundsFault, and slot assignment refuses its boxed lists.  So
@@ -980,6 +1027,8 @@ let () =
           Alcotest.test_case "conversions" `Quick conversions;
           Alcotest.test_case "toBits and fromBits" `Quick bit_patterns;
           Alcotest.test_case "floats" `Quick floats;
+          Alcotest.test_case "the steps of a float's sign operations" `Quick
+            sign_operation_steps;
           Alcotest.test_case "a named language fault" `Quick named_fault;
           Alcotest.test_case "the listing needs every origin" `Quick
             listing_needs_every_origin;

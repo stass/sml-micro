@@ -1,0 +1,14 @@
+item(id: :float_negation_mask_loads, title: "A float's negation loads its sign mask at every use, two steps above design 9's figure", severity: :medium) {
+  body(text: """
+    Design 9's cost table gives negation one integer step on the word that holds the
+    sign, its mask in a slot that the function loads once. Selection loads the mask
+    (LI and LIH, as 2^31 is above 2^16) at each use: into the result's place for an f32,
+    into one scratch word for a real, so ~x is 3 steps at both formats (test_emit's sign
+    operation count). Design 8 loads a constant where its instruction reads it and names
+    no slot a function loads once; that is the hoisting constant_operand_steps weighs
+    (pre-headers, a constant live across a call raising the record slot). The absolute
+    value reaches the figure with no mask (ZEXT 31 on the sign word).
+    """).
+  needs(on: :constant_operand_steps).
+  asks(question: "Design 9 says a float negation's mask sits in a slot the function loads once; the compiler has no such slot and loads it at each use (3 steps, not 1). Options: (a) design 9 states the per-use cost, one step plus the mask's two loads, until constant_operand_steps decides hoisting for every constant; (b) build a function-entry constant slot for sign masks now, a new mechanism design 8 would have to name. Recommendation: (a), since the saving is two steps per negation and the general decision is already tracked.").
+}

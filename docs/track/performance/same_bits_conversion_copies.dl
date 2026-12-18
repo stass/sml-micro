@@ -1,0 +1,12 @@
+item(id: :same_bits_conversion_copies, title: "toBits and fromBits copy an operand that stays live, against design 9's cost of nothing", severity: :low) {
+  body(text: """
+    Design 9's float cost table gives toBits and fromBits no step. A conversion that keeps
+    every bit is its operand placed alone (Select), so where the operand stays live slot
+    assignment copies it into a slot of its own. In fun f (x : f32) = (x, ~x) the
+    function runs MOV r1,r0 (toBits), LI r2,0, LIH r2,32768, XOR r2,r1, MOV r1,r2,
+    RET r0,2: four steps beyond (x, x), where LI, LIH and XOR into r1 reading x's slot
+    would be two. Fix: a value that keeps every bit of its operand shares its operand's
+    slot while neither is written (a rename at SSA construction or slot assignment);
+    settled by test_emit's sign operation count dropping the f32 live figure to 2.
+    """).
+}

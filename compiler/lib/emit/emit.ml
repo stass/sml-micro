@@ -186,12 +186,7 @@ let tag_words cx (constructor : Core_ir.constructor) =
    and a constructor's tag, payload and the zero words it does not use. *)
 let rec constant_words cx (constant : Core_ir.constant) =
   match constant with
-  | Integer { integer; value } ->
-      let bits = Exact.low_bits value in
-      let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
-      let high = Int64.to_int (Int64.shift_right_logical bits 32) in
-      if Layout.count cx.layout [ Integer integer ] = 2 then [ low; high ]
-      else [ low ]
+  | Integer { integer; value } -> Select.integer_words cx.layout integer value
   | Float pattern ->
       (* A float is its pattern, loaded as an integer of its width. *)
       let bits = Float_pattern.bits pattern in

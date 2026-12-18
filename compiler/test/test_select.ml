@@ -267,6 +267,10 @@ let integer_operation operation at left right : Core_ir.computation =
 
 let operations () =
   let a at = var "a" (leaf_of at) and b at = var "b" (leaf_of at) in
+  let u64_below_bit n : Core_ir.operand =
+    let value = Exact.subtract (Exact.shift_left (Exact.of_int 1) n) (Exact.of_int 1) in
+    Constant (Integer { integer = U64; value })
+  in
   let add at = operation (Arithmetic Add) (leaf_of at) (a at) (b at) in
   let order ordering at = operation (Ordering ordering) (leaf_of at) (a at) (b at) in
   let shift kind at count = integer_operation kind at (a at) (integer U32 count) in
@@ -292,6 +296,21 @@ let operations () =
       (integer_operation Quotient I8 (a I8) (b I8), "a:1 /  / QUOT b.0, FITS 8");
       (integer_operation Remainder U32 (a U32) (b U32), "a:1 /  / REMU b.0");
       (integer_operation And I64 (a I64) (b I64), "a:2 /  / AND b.0, AND@1 b.1");
+      (* A constant with no word cheaper than the operation is first; an
+         identity word takes no step, an and with a word's low bits is an
+         extension, and any other word one scratch word of its own. *)
+      (integer_operation Xor U32 (a U32) (integer U32 0x8000_0000), "2147483648:1 /  / XOR a.0");
+      (integer_operation And U64 (a U64) (integer U64 0x5_0000_0005), "21474836485:2 /  / AND a.0, AND@1 a.1");
+      (integer_operation And U32 (a U32) (integer U32 0xFF), "a:1 /  / ZEXT 8");
+      (integer_operation And I8 (integer I8 (-1)) (a I8), "a:1 /  / ");
+      (integer_operation Or U32 (a U32) (integer U32 0), "a:1 /  / ");
+      (integer_operation And U64 (a U64) (u64_below_bit 63), "a:2 /  / ZEXT@1 31");
+      (integer_operation And U64 (a U64) (integer U64 0xFF), "a:2 /  / ZEXT 8, LI@1 0");
+      (integer_operation And I8 (a I8) (integer I8 0x7F), "a:1 /  / ZEXT 7");
+      (integer_operation Or U32 (integer U32 6) (integer U32 0), "6:1 /  / ");
+      ( integer_operation Xor U64 (a U64) (Constant (Integer { integer = U64; value = Exact.shift_left (Exact.of_int 1) 63 })),
+        "a:2 / 2147483648:1 / XOR@1 s0" );
+      (integer_operation And U64 (a U64) (integer U64 0x3FFF_FFFF_0000_0005), "a:2 / 5:1 / AND s0, ZEXT@1 30");
       (shift Shift_left I8 3, "a:1 /  / SHL 3, SEXT 8");
       (shift Shift_left I8 8, "0:1 /  / ");
       (shift Shift_right_arithmetic I8 9, "a:1 /  / SAR 7");

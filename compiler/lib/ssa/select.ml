@@ -325,11 +325,70 @@ let shift scratch kind integer ~left ~(count : Core_ir.operand) =
       in
       selection scratch ~first:left steps
 
+(* The words of an integer constant as its value occupies them in slots
+   (design 6): the low word first, as many as the layout gives its type. *)
+let integer_words layout integer value =
+  let bits = Exact.low_bits value in
+  let low = Int64.to_int (Int64.logand bits 0xFFFF_FFFFL) in
+  let high = Int64.to_int (Int64.shift_right_logical bits 32) in
+  if Layout.count layout [ Integer integer ] = 2 then [ low; high ] else [ low ]
+
+(* What a bitwise operation does to one word of the other operand with
+   one word of a constant: nothing where the word is the operation's
+   identity (every bit for an and, none for an or or an exclusive or);
+   for an and, a load of 0 where the word is 0 and ZEXT n where it is the
+   low n bits (2^n - 1); else the operation itself. *)
+type word_step = Identity | Zero | Low_bits of int | Operation of int
+
+let word_step (opcode : Isa.opcode) word =
+  let identity = if opcode = Opcode_and then 0xFFFF_FFFF else 0 in
+  let low_bits = word land (word + 1) = 0 in
+  if word = identity then Identity
+  else if opcode = Opcode_and && word = 0 then Zero
+  else if opcode = Opcode_and && low_bits then Low_bits (Exact.bit_length (Exact.of_int word))
+  else Operation word
+
+(* A bitwise operation (design 8, "A constant operand is loaded where its
+   instruction reads it"; design 9, "Integers"), one step on each word.  A
+   constant operand none of whose words is cheaper than the operation is
+   A, as for any commutative opcode.  Otherwise the other operand is A and
+   each word costs its [word_step]: an identity word none, a zero or
+   low-bits word one load or extension in place, any other the operation
+   with the constant's word loaded alone into a scratch word, so a real's
+   sign operation is one step on the word that holds the sign. *)
+let bitwise scratch opcode integer ~(left : Core_ir.operand) ~(right : Core_ir.operand) =
+  let integer_value (operand : Core_ir.operand) =
+    match operand with
+    | Constant (Integer { value; _ }) -> Some value
+    | Constant (Bool _ | Char _ | Float _ | Constructed _) | Var _ -> None
+  in
+  let with_constant =
+    match (integer_value right, integer_value left) with
+    | Some value, _ -> Some (value, left)
+    | None, Some value -> Some (value, right)
+    | None, None -> None
+  in
+  let cheap = function Identity | Zero | Low_bits _ -> true | Operation _ -> false in
+  let word_steps value =
+    List.map (word_step opcode) (integer_words scratch.layout integer value)
+  in
+  match with_constant with
+  | Some (value, other) when List.exists cheap (word_steps value) ->
+      let step word = function
+        | Identity -> []
+        | Zero -> [ { opcode = Opcode_li; word; second = Immediate 0 } ]
+        | Low_bits count -> [ { opcode = Opcode_zext; word; second = Immediate count } ]
+        | Operation constant_word ->
+            let loaded = Core_ir.Constant (Integer { integer = U32; value = Exact.of_int constant_word }) in
+            [ { opcode; word; second = second scratch opcode loaded 0 } ]
+      in
+      selection scratch ~first:other (List.concat (List.mapi step (word_steps value)))
+  | Some _ | None ->
+      binary scratch ~per_word:(if wide integer then 2 else 1) opcode ~left ~right ~after:no_after
+
 let integer_operation scratch (operation : Core_ir.integer_operation) integer ~left ~right =
   let divides opcode = binary scratch opcode ~left ~right ~after:(fun _ -> width_step integer) in
-  let bitwise opcode =
-    binary scratch ~per_word:(if wide integer then 2 else 1) opcode ~left ~right ~after:no_after
-  in
+  let bitwise_step opcode = bitwise scratch opcode integer ~left ~right in
   match (operation, signed integer, wide integer) with
   | Quotient, true, false -> divides Opcode_quot
   | Quotient, true, true -> divides Opcode_quot64
@@ -339,9 +398,9 @@ let integer_operation scratch (operation : Core_ir.integer_operation) integer ~l
   | Remainder, true, true -> divides Opcode_rem64
   | Remainder, false, false -> divides Opcode_remu
   | Remainder, false, true -> divides Opcode_remu64
-  | And, _, _ -> bitwise Opcode_and
-  | Or, _, _ -> bitwise Opcode_or
-  | Xor, _, _ -> bitwise Opcode_xor
+  | And, _, _ -> bitwise_step Opcode_and
+  | Or, _, _ -> bitwise_step Opcode_or
+  | Xor, _, _ -> bitwise_step Opcode_xor
   | Shift_left, _, _ -> shift scratch Left integer ~left ~count:right
   | Shift_right_logical, _, _ -> shift scratch Right_logical integer ~left ~count:right
   | Shift_right_arithmetic, _, _ -> shift scratch Right_arithmetic integer ~left ~count:right

@@ -1,5 +1,10 @@
 item(id: :constant_operand_steps, title: "Constant operands cost a load step each use: immediate forms or loop hoisting may pay", severity: :medium) {
   body(text: """
+    A bitwise operation whose constant has a cheap word (an identity, a zero or a low-bits word
+    for an and) takes its other operand first (design 8), so where that operand stays live its
+    copy can cost a step more than loading the constant first: u64 x & 0x5_0000_00FF with x live, 5 steps against 4.
+    The same corpus count settles it.
+
     With per-use constant loads (tracker slots_scratch_words), a non-commutative constant second
     operand (x - 1, x < k) costs one LI step, one dispatch, one code unit and one scratch word each
     time it runs, and a constant in a loop body reloads every iteration (in the sum loop, n - 1 is

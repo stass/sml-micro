@@ -37,7 +37,9 @@ type part = { operand : Core_ir.operand; words : int }
     scratch words; then [steps] run in order.  An operation's or a
     conversion's one part is its first operand; a constant first operand
     takes no scratch word, and neither does the constant of a commutative
-    operation, which selection makes the first.  A constructor that
+    operation, which selection makes the first, except the bitwise
+    operations design 8 gives their other operand first ("A constant
+    operand is loaded where its instruction reads it").  A constructor that
     allocates nothing (design 8) is its parts alone: its tag, its payload
     and the zero words its constructor does not use. *)
 type t = { parts : part list; scratch : Core_ir.constant list; steps : step list }
@@ -117,6 +119,10 @@ val switch : Layout.t -> Core_ir.operand -> Ssa_ir.case list -> switch
 (** The scratch words a switch takes: as many as A of its comparison
     reads, and none for any other switch. *)
 val switch_words : switch -> int
+
+(** [integer_words layout integer value]: the words of an integer constant as
+    its value occupies them in slots (design 6), the low word first. *)
+val integer_words : Layout.t -> Types.integer -> Exact.t -> int list
 
 (** The leaf type of an operand. *)
 val operand_leaf : Core_ir.operand -> Core_type.leaf
