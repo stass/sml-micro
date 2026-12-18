@@ -21,5 +21,10 @@ item(id: :block_tail_never_transmitted, title: "A driver must send nothing beyon
     to 20 and sealed sends 20 bytes and nothing of the other 44; a block reused after a
     successful transfer for a shorter one sends nothing of the earlier bytes. Seeded fault: a
     driver that pads from the block itself fails the truncated case.
+    Review of the G9 fix-up (17 December 2026), two lows for G7b: the sanitizing of an unpublished
+    block and of the bytes a truncation withdrew is new work on a release path with no stated cost
+    or counting test ("No wasted work"): G7b states who sanitizes, its bound and its charge, with a
+    counting test; and the commitment is stated four times (7:125 Atomic visibility, 7:197, 7:283,
+    13:66): the others become pointers to Atomic visibility.
     """).
 }
