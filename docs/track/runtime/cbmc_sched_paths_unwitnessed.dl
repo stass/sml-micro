@@ -1,0 +1,13 @@
+item(id: :cbmc_sched_paths_unwitnessed, title: "The scheduler's CBMC harness shows no witness that its END, PASS and answer paths are reached", severity: :low) {
+  body(text: """
+    runtime/test/cbmc/sched_books.c proves one step keeps the books bounded from any state the
+    invariant admits. Its seeds (run.rb CHECKS) show that a service dispatch, a round's refill
+    and a hand-out are reached, but nothing shows that apply_end's return to an allowance, the
+    rule that an old turn returns nothing, or apply_answer are: an assumption added later that
+    made them unsatisfiable would leave the proof vacuous there unnoticed. Settle with
+    __CPROVER_cover goals per step kind and answer kind, checked once with --cover cover, or a
+    seed that drops the old-turn test in apply_end. The seeds also match CBMC's printed
+    expression text, checked on 6.11.0 only; an older release that prints it differently fails
+    a correct catch loudly (a false alarm, never a missed fault).
+    """).
+}

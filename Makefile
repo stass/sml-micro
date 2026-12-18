@@ -14,10 +14,11 @@ RUBY ?= ruby
 DUNE ?= dune
 CMAKE ?= cmake
 CTEST ?= ctest
+CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
-GATE = spec check-gen check-compiler check-runtime check-end-to-end \
-	check-differential check-smlnj check-smlnj-status
+GATE = spec check-gen check-compiler check-runtime check-cbmc \
+	check-end-to-end check-differential check-smlnj check-smlnj-status
 
 # A gate host whose platform has no SML/NJ release at plan 2's floor sets
 # SMLNJ_NOT_RUN to the reason on make's command line (design 18,
@@ -47,7 +48,8 @@ endif
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
-	check-end-to-end check-differential check-smlnj check-smlnj-status
+	check-end-to-end check-differential check-smlnj check-smlnj-status \
+	check-cbmc
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -60,7 +62,9 @@ help:
 	@echo '                           end-to-end for smlmc build with smlm-verify,'
 	@echo '                           differential for compiled programs against'
 	@echo '                           the evaluator, smlnj for the Basis against'
-	@echo '                           SML/NJ, which needs sml in PATH or SML=)'
+	@echo '                           SML/NJ, which needs sml in PATH or SML=,'
+	@echo '                           cbmc for the bounded checks of the runtime,'
+	@echo '                           which need cbmc in PATH or CBMC=)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -201,6 +205,12 @@ $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 	$(CMAKE) --build '$(BUILD)/runtime/$*'
 	$(CTEST) --test-dir '$(BUILD)/runtime/$*' --output-on-failure \
 	    --no-tests=error --timeout 120
+
+# The bounded checks of the runtime's pure arithmetic with CBMC (plan
+# M2.9): each harness of runtime/test/cbmc/ verified, and each seeded fault
+# caught (runtime/test/cbmc/run.rb).  CBMC is cbmc in PATH or $(CBMC).
+check-cbmc:
+	CBMC='$(CBMC)' $(RUBY) runtime/test/cbmc/run.rb '$(BUILD)/cbmc'
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

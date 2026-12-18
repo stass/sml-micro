@@ -74,7 +74,9 @@
  * SMLM_SCHED_SEED_STOP_AFTER_GRANT decides a GRANT or IDLE return before
  * the poll, SMLM_SCHED_SEED_SERVICE_ROUND starts a round as it dispatches a
  * service turn, and SMLM_SCHED_SEED_SLOT_CURSOR_STUCK leaves a slot cursor where
- * it is after a unit (the G2 model's pcur_stuck).
+ * it is after a unit (the G2 model's pcur_stuck).  For the books' bounded
+ * check (runtime/test/cbmc/sched_books.c): SMLM_SCHED_SEED_NO_BOUND
+ * accepts a configuration whose largest deficit does not fit.
  */
 
 #include <stdbool.h>
@@ -136,6 +138,9 @@ static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
 static void		 call_worker(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
+static bool		 apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_step_t step, uint32_t *left, bool *polled,
+    smlm_sched_result_t *result);
 
 static const smlm_sched_worker_t mandatory_queue = {
 	.kind = SMLM_SCHED_MANDATORY,
@@ -379,9 +384,11 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 	    cfg->maxstep > cfg->poll || app_count == 0)
 		return (false);
 	/* The largest deficit a round can leave must fit (file comment). */
+#ifndef SMLM_SCHED_SEED_NO_BOUND
 	if (ckd_mul(&grant, cfg->quantum, SMLM_SCHED_WEIGHT_MAX) ||
 	    ckd_add(&bound, grant, cfg->maxstep))
 		return (false);
+#endif
 	if (service->cap != 0 && service->cap < cfg->maxstep)
 		return (false);
 	for (uint32_t i = 0; i < app_count; i++)
@@ -860,6 +867,64 @@ observe(smlm_sched_t *s, const smlm_sched_env_t *env)
 	s->unobserved = false;
 			}
 
+/*
+ * Applies one step of a run, with *left what is left of the grant and
+ * *polled whether the pass has polled.  Returns true when the step ends
+ * the run; result->reason, and for GRANT result->needed, are then set.
+ */
+static bool
+apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_step_t step, uint32_t *left, bool *polled,
+    smlm_sched_result_t *result)
+{
+	switch (step.kind) {
+	case SMLM_SCHED_POLL:
+		*polled = true;
+		if (!env->poll(env->ctx))
+			return (false);
+		result->reason = SMLM_SCHED_RETURN_STOP;
+		return (true);
+	case SMLM_SCHED_IDLE:
+		result->reason = SMLM_SCHED_RETURN_IDLE;
+		return (true);
+	case SMLM_SCHED_ASK:
+		ask(s, env, step.worker);
+		return (false);
+	case SMLM_SCHED_ROUND:
+		apply_round(s);
+		return (false);
+	case SMLM_SCHED_DISPATCH:
+#ifdef SMLM_SCHED_SEED_SERVICE_ROUND
+		if (step.worker.kind == SMLM_SCHED_SOURCE) {
+			if (env->trace != NULL)
+				env->trace(env->ctx, s, (smlm_sched_step_t){
+				    .kind = SMLM_SCHED_ROUND });
+			apply_round(s);
+		}
+#endif
+		apply_dispatch(s, step);
+		return (false);
+	case SMLM_SCHED_PASS:
+		s->turn.worker = step.worker;
+		return (false);
+	case SMLM_SCHED_HAND_OUT:
+		call_worker(s, env, step, left);
+		*polled = false;
+		return (false);
+	case SMLM_SCHED_GRANT:
+		result->reason = SMLM_SCHED_RETURN_GRANT;
+		result->needed = smlm_fuel(step.fuel);
+		return (true);
+	case SMLM_SCHED_END:
+		if (s->unobserved)
+			observe(s, env);
+		apply_end(s);
+		*polled = false;
+		return (false);
+	}
+	unreachable();
+			}
+
 smlm_sched_result_t
 smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_fuel_t grant)
@@ -872,58 +937,11 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 	observe(s, env);
 	/* A cost holds for the state it was asked in: a host call came. */
 	s->cost_known = false;
-	for (;;) {
+	do {
 		step = smlm_sched_next(s, left, polled, env->mandatory(env->ctx));
 		if (env->trace != NULL)
 			env->trace(env->ctx, s, step);
-		switch (step.kind) {
-		case SMLM_SCHED_POLL:
-			polled = true;
-			if (env->poll(env->ctx)) {
-				result.reason = SMLM_SCHED_RETURN_STOP;
-				break;
-			}
-			continue;
-		case SMLM_SCHED_IDLE:
-			result.reason = SMLM_SCHED_RETURN_IDLE;
-			break;
-		case SMLM_SCHED_ASK:
-			ask(s, env, step.worker);
-			continue;
-		case SMLM_SCHED_ROUND:
-			apply_round(s);
-			continue;
-		case SMLM_SCHED_DISPATCH:
-#ifdef SMLM_SCHED_SEED_SERVICE_ROUND
-			if (step.worker.kind == SMLM_SCHED_SOURCE) {
-				if (env->trace != NULL)
-					env->trace(env->ctx, s, (smlm_sched_step_t){
-					    .kind = SMLM_SCHED_ROUND });
-				apply_round(s);
-			}
-#endif
-			apply_dispatch(s, step);
-			continue;
-		case SMLM_SCHED_PASS:
-			s->turn.worker = step.worker;
-			continue;
-		case SMLM_SCHED_HAND_OUT:
-			call_worker(s, env, step, &left);
-			polled = false;
-			continue;
-		case SMLM_SCHED_GRANT:
-			result.reason = SMLM_SCHED_RETURN_GRANT;
-			result.needed = smlm_fuel(step.fuel);
-			break;
-		case SMLM_SCHED_END:
-			if (s->unobserved)
-				observe(s, env);
-			apply_end(s);
-			polled = false;
-			continue;
-		}
-		break;
-	}
+	} while (!apply_step(s, env, step, &left, &polled, &result));
 	result.spent = smlm_fuel(grant.raw - left);
 	return (result);
 			}

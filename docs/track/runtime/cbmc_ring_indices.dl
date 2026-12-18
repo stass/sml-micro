@@ -1,0 +1,15 @@
+item(id: :cbmc_ring_indices, title: "Bounded CBMC check of the interrupt ring's index arithmetic", severity: :medium) {
+  needs(on: :engine_queue_rings).
+  body(text: """
+    Plan item M2.9 names three bounded checks with CBMC; the ring's is the one it could not
+    land, because no ring exists: runtime/src/engine.c places no producer ring and
+    smlm_post_isr returns false for every queue (engine_queue_rings). The item that adds the
+    rings adds a harness to runtime/test/cbmc/ and a row to CHECKS in run.rb, taken
+    single-threaded: for every capacity the configuration accepts (queue_records a power of
+    two) and every pair of published indices, including across their wrap at 2^32, a full ring
+    is never read as empty nor an empty one as full, the slot an index names is in the ring,
+    and the free count never wraps; with a seeded fault (an off-by-one in the full test, or a
+    mask of the capacity instead of capacity - 1) that CBMC must catch. Interleavings of the
+    producer and the observation stay with the G2 model and the tests that replay its traces.
+    """).
+}

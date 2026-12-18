@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# The bounded checks of make check-cbmc (plan item M2.9): each harness of
+# this directory under CBMC, which must verify it, and each seeded fault,
+# which must make CBMC report the property it breaks (CLAUDE.md, "Seeded
+# faults prove a check bites").
+#
+#   ruby runtime/test/cbmc/run.rb DIR
+#
+# CBMC is cbmc in PATH or $CBMC.  A release older than MIN_VERSION is
+# refused.  The checks run at once, each one CBMC process with its output
+# in DIR/<name>.log; a run past its deadline is killed and fails, and an
+# interrupted runner kills every run it started.  Exits 1 when any check
+# failed, 2 when none could run.
+require "fileutils"
+
+module CbmcChecks
+  Error = Class.new(StandardError)
+
+  # 6.6.0 is the first release whose front end reads C23 (--c23), which the
+  # runtime's sources need: CBMC's CHANGELOG, section "CBMC 6.6.0", "This
+  # release adds C17 and C23 support to our C front-end" (the CHANGELOG
+  # shipped with 6.11.0, SHA-256
+  # 72c6b3ecc307abcde0c2eadca752696c20d378a3362b7bd667b173944468098e).
+  MIN_VERSION = Gem::Version.new("6.6.0")
+
+  HERE = __dir__
+  SRC = File.expand_path("../../src", HERE)
+
+  # The checks CBMC applies to every harness besides its defaults (bounds,
+  # pointers, division by zero, signed overflow, shifts): unsigned
+  # arithmetic that wraps is the failure these harnesses exist to catch.
+  # --unwinding-assertions makes a loop that needs more than the harness's
+  # unwind fail the check instead of cutting it short.
+  FLAGS = %w[--c23 --unsigned-overflow-check --unwinding-assertions].freeze
+
+  # A harness, its loop bound, and its deadline in seconds; a seeded fault
+  # adds the -D that plants it and the property CBMC must find broken, as
+  # CBMC names it in its FAILURE line.
+  Check = Data.define(:name, :source, :unwind, :deadline, :seed, :breaks)
+
+  def self.seed(name, macro, breaks)
+    Check.new(name: "sched_books.#{name}", source: "sched_books.c", unwind: 4,
+              deadline: 600, seed: macro, breaks: breaks)
+  end
+
+  CHECKS = [
+    Check.new(name: "sched_books", source: "sched_books.c", unwind: 4,
+              deadline: 600, seed: nil, breaks: nil),
+    # init accepts a Q x SMLM_SCHED_WEIGHT_MAX + MAXSTEP past 2^32, so a
+    # round's refill wraps.
+    seed("seed_no_bound", "SMLM_SCHED_SEED_NO_BOUND",
+         "arithmetic overflow on unsigned + in " \
+         "a->deficit + s->config.quantum * a->weight"),
+    # The service turn is offered Q whatever its allowance, which wraps it.
+    seed("seed_service_uncapped", "SMLM_SCHED_SEED_SERVICE_UNCAPPED",
+         "arithmetic overflow on unsigned - in svc->allowance - offer"),
+    # The hand-out ignores POLL.
+    seed("seed_no_poll", "SMLM_SCHED_SEED_NO_POLL",
+         "a hand-out is 1 to POLL and fits what is left")
+  ].freeze
+
+  # A check under way: its process, log, and when it started.
+  Run = Struct.new(:check, :pid, :log, :started, :status, :took)
+
+  module_function
+
+  def cbmc = ENV.fetch("CBMC", "cbmc")
+
+  def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  def check_version
+    out = IO.popen([cbmc, "--version"], err: [:child, :out], &:read)
+    version = out[/\A(\d+\.\d+\.\d+)/, 1]
+    unless version
+      raise Error, "#{cbmc} --version: no version in #{out.inspect}"
+    end
+    return if Gem::Version.new(version) >= MIN_VERSION
+
+    raise Error, "#{cbmc} is #{version}; CBMC #{MIN_VERSION} or later is needed"
+  rescue SystemCallError => e
+    raise Error, "#{cbmc}: #{e.message}; install CBMC #{MIN_VERSION} or " \
+                 "later, or set CBMC="
+  end
+
+  def start(check, dir)
+    log = File.join(dir, "#{check.name}.log")
+    argv = [cbmc, *FLAGS, "--unwind", check.unwind.to_s, "-I", SRC,
+            File.join(HERE, check.source)]
+    argv += ["-D", check.seed] if check.seed
+    pid = Process.spawn(*argv, in: File::NULL, out: log, err: [:child, :out],
+                               pgroup: true)
+    Run.new(check, pid, log, now, nil, nil)
+  end
+
+  # Waits for every run, killing one at its deadline (status nil).
+  def wait_all(runs)
+    pending = runs.dup
+    until pending.empty?
+      pending.reject! do |run|
+        _, status = Process.wait2(run.pid, Process::WNOHANG)
+        if status
+          run.status = status.exitstatus
+        elsif now - run.started > run.check.deadline
+          kill(run)
+        else
+          next false
+        end
+        run.took = now - run.started
+        true
+      end
+      sleep 0.2 unless pending.empty?
+    end
+  end
+
+  def kill(run)
+    Process.kill("KILL", -run.pid)
+    Process.wait(run.pid)
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  end
+
+  # A harness passes when CBMC verified it; a seed when CBMC failed it on
+  # the property the seed breaks.
+  def verdict(run)
+    check = run.check
+    return "killed at its #{check.deadline} s deadline" if run.status.nil?
+
+    text = File.read(run.log)
+    if check.seed.nil?
+      return nil if run.status.zero? && text.include?("VERIFICATION SUCCESSFUL")
+
+      return "not verified (status #{run.status})"
+    end
+    failed = text.lines.grep(/: FAILURE$/)
+    caught = failed.any? { |line| line.include?(check.breaks) }
+    return nil if run.status == 10 && caught
+
+    "the seed did not break #{check.breaks.inspect} (status #{run.status})"
+  end
+
+  def main(argv)
+    raise Error, "usage: run.rb DIR" unless argv.size == 1
+
+    dir = argv.first
+    FileUtils.mkdir_p(dir)
+    check_version
+    runs = []
+    begin
+      CHECKS.each { |check| runs << start(check, dir) }
+      wait_all(runs)
+    ensure
+      runs.each { |run| kill(run) if run.status.nil? && run.took.nil? }
+    end
+    failures = runs.count do |run|
+      problem = verdict(run)
+      puts format("%-4s %s (%.0f s)%s", problem ? "FAIL" : "ok",
+                  run.check.name, run.took,
+                  problem ? ": #{problem}; see #{run.log}" : "")
+      problem
+    end
+    exit(failures.zero? ? 0 : 1)
+  rescue Error => e
+    warn "run.rb: #{e.message}"
+    exit 2
+  end
+end
+
+CbmcChecks.main(ARGV) if $PROGRAM_NAME == __FILE__

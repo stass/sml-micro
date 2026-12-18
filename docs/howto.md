@@ -1207,6 +1207,16 @@ Run from repo root.
   minimize, fix, commit minimized file to `runtime/test/fuzz/NAME/`
   (gate replays it) w/ fix, by hand. Schedules failure -> rerun
   `SMLM_SEED=<seed>`, pin as regression.
+* CBMC (M2.9): `make check C=cbmc BUILD=DIR` (in `make gate`) =
+  `runtime/test/cbmc/run.rb DIR/cbmc`: refuses cbmc < 6.6.0 (`CBMC=`
+  another); each harness must verify, each seeded fault must fail on the
+  property it names (`CHECKS` in run.rb), logs `DIR/cbmc/<name>.log`.
+  Harness `#include`s the `.c` under check (statics reachable), havocs
+  state under the invariant, proves one step keeps it (induction, not a
+  long run: whole-run harness timed out at 15 min). One harness by hand:
+  `cbmc --c23 --unsigned-overflow-check --unwinding-assertions --unwind 4
+  -I runtime/src runtime/test/cbmc/sched_books.c [-D SEED]`. Pure
+  arithmetic only (no heap, no interleavings).
 * Generated tables: each build regenerates its own on spec, generator or
   Strata change (above); by hand `ruby tools/gen/gen.rb c|ocaml DIR` (DIR
   owned, marked by its `.gitignore`: other files deleted; refuses a

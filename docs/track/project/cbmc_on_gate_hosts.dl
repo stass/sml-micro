@@ -1,0 +1,10 @@
+item(id: :cbmc_on_gate_hosts, title: "CBMC is missing on the FreeBSD gate host and from the CI plan", severity: :medium) {
+  asks(question: "May CBMC 6.6.0 or later be installed from ports on the shared FreeBSD host p620, for make check-cbmc in its second-OS gate?").
+  body(text: """
+    make gate runs check-cbmc (plan M2.9), which refuses with a diagnostic when cbmc is not in
+    PATH or is older than 6.6.0. The FreeBSD gate host has none installed, so its gate fails
+    there until it is; installing a port on the shared host is the owner's call. The hosted CI
+    machines of M2.10 need it too (Homebrew on macOS, a package or release binary on Linux).
+    The four checks run at once and take about two minutes on the Mac.
+    """).
+}
