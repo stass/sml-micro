@@ -1,0 +1,16 @@
+item(id: :regular_part_identity, title: "Regular tells parts and parameters apart only by comparison", severity: :low) {
+  body(text: """
+    Regular's table of parts is keyed by physical identity and hashed by `Hashtbl.hash`,
+    which reads only the top of a part, so N parts of one shape deeper than about eight
+    levels share a bucket (about N^2 / 2 comparisons), and it finds a type variable's
+    parameter by comparing it with its datatype's k parameters in turn (k^2 / 2 over a
+    datatype that uses them all). Both are charged to the typing budget, so hostile source
+    is refused with Beyond_bound in bounded time (design 6), but a program past about 6,000
+    such parts or parameters is refused though linear work would check it. OCaml offers no
+    hash of an address without `Obj`; an exact table needs an identity Types gives each node
+    and variable, which Types does not have: its constructors take no inference context,
+    so a stamp needs either one threaded through about 40 callers or a counter outside it.
+    From closing regular_part_hash_collisions.
+    """).
+  idea(name: :types_part_stamp, claim: "a stamp on each node and variable Types constructs makes Regular's table exact and its walk linear; settled by a counting test of steps over 500 separately written `int p^100` chains and an 8,000-parameter datatype, both accepted within a linear count", verdict: :untested, evidence: "").
+}

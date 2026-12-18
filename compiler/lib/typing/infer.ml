@@ -424,33 +424,36 @@ let datatype_constructors cx env declared : Typed_tree.datatype_declaration =
         declared.binding.desc.constructors;
   }
 
-(* Where [constructor], of one of the datatypes [declared], is bound, and
-   the parameters of its datatype beside their names.  Constructor names
-   are distinct in a declaration (check_constructor_names). *)
-let constructor_site declared (constructor : Constructor.t) =
-  let site declared =
-    let bound_here (binding : Ast.constructor_binding Ast.node) =
-      if String.equal binding.desc.constructor_name constructor.name then
-        Some (binding.span, declared.parameters)
+(* Where [constructor], one of the constructors [typed] holds, is bound,
+   and the parameters of its datatype beside their names: [typed] holds
+   each datatype of [declared] with its constructors, made from its
+   bindings in order (datatype_constructors), so the binding is the one
+   beside that very constructor value. *)
+let constructor_site declared typed (constructor : Constructor.t) =
+  let site (declared, (typed : Typed_tree.datatype_declaration)) =
+    let bound_here
+        (((con : Constructor.t), _), (binding : Ast.constructor_binding Ast.node))
+        =
+      if con == constructor then Some (binding.span, declared.parameters)
       else None
     in
-    if Types.same_tycon constructor.tycon (Datatype declared.datatype) then
-      List.find_map bound_here declared.binding.desc.constructors
-    else None
+    List.find_map bound_here
+      (List.combine typed.constructors declared.binding.desc.constructors)
   in
-  match List.find_map site declared with
+  match List.find_map site (List.combine declared typed) with
   | Some (span, Parameters names) -> (span, Names.bindings names)
   | Some (_, In_annotation) | None ->
       Internal_error.unlocated "a constructor of no declared datatype"
 
 (* The datatypes of a declaration are regular (design 6, Regular): else
    it is refused at the constructor whose argument holds the first use
-   that grows a parameter on a chain back to it. *)
-let check_regular declared typed =
-  match (Regular.check typed).growth with
+   that grows a parameter on a chain back to it, or at the declaration
+   when the check would pass the typing budget. *)
+let check_regular cx span declared typed =
+  match (within span (Regular.check cx.types typed)).growth with
   | None -> ()
   | Some { constructor; use; parameter } ->
-      let span, parameters = constructor_site declared constructor in
+      let span, parameters = constructor_site declared typed constructor in
       fail span (Not_regular { parameters; use; parameter })
 
 (* [datatype ... withtype ...]: every datatype is declared before any
@@ -470,7 +473,7 @@ let infer_datatype cx env span datatypes withtypes =
   let abbreviations = List.map (abbreviation cx datatype_env) withtypes in
   let constructor_env = Env.extend datatype_env abbreviations in
   let typed = List.map (datatype_constructors cx constructor_env) declared in
-  check_regular declared typed;
+  check_regular cx span declared typed;
   let constructor_bindings =
     List.concat_map
       (fun ({ constructors; _ } : Typed_tree.datatype_declaration) ->

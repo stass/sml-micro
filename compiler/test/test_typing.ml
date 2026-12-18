@@ -884,17 +884,9 @@ let wide_record () =
   if seconds > 2.0 then
     Alcotest.failf "typing a record of %d fields took %.1f s" count seconds
 
-(* The regularity check visits each part of a constructor's argument once
-   (design 6: linear in the declaration).  [p] pairs its argument with
-   itself, so [int p ... p] of 30 [p]'s is a tree of 2^31 - 1 nodes but 31
-   parts, each pair meeting its one part twice: 62 visits with [Leaf]'s
-   [t].  A walk of the tree takes about a minute here. *)
-let regular_shared_parts () =
-  let ps = String.concat " " (List.init 30 (fun _ -> "p")) in
-  let text =
-    Printf.sprintf
-      "type 'a p = 'a * 'a\ndatatype t = Pairs of int %s | Leaf of t" ps
-  in
+(* The steps the regularity check takes on the datatype declaration of
+   [text]. *)
+let regular_steps text =
   let datatypes (dec : Typed_tree.dec) =
     match dec.desc with
     | Datatype datatypes -> Some datatypes
@@ -902,11 +894,81 @@ let regular_shared_parts () =
   in
   match List.find_map datatypes (typed_exn text) with
   | Some datatypes ->
-      let { Regular.growth; visited } = Regular.check datatypes in
-      Alcotest.(check bool) "regular" true (Option.is_none growth);
-      if visited > 62 then
-        Alcotest.failf "the check visited %d parts, 62 expected" visited
+      (match Regular.check (Types.start ()) datatypes with
+      | Within { growth; steps } ->
+          Alcotest.(check bool) "regular" true (Option.is_none growth);
+          steps
+      | Beyond _ -> Alcotest.fail "beyond a bound")
   | None -> Alcotest.fail "expected a datatype declaration"
+
+(* The regularity check visits each part of a constructor's argument once
+   (design 6: linear in the declaration).  [p] pairs its argument with
+   itself, so [int p ... p] of 30 [p]'s is a tree of 2^31 - 1 nodes but 31
+   parts, each pair meeting its one part twice: 62 visits with [Leaf]'s
+   [t], each a step, and at most one comparison of parts for each.  A walk of the tree takes about a minute here. *)
+let regular_shared_parts () =
+  let ps = String.concat " " (List.init 30 (fun _ -> "p")) in
+  let text =
+    Printf.sprintf
+      "type 'a p = 'a * 'a\ndatatype t = Pairs of int %s | Leaf of t" ps
+  in
+  let steps = regular_steps text in
+  if steps > 124 then
+    Alcotest.failf "the check took %d steps, at most 124 expected" steps
+
+(* One table of parts serves the whole declaration: a closed abbreviation
+   of 21 parts used by 1,000 constructors is walked once, then met once
+   per constructor (design 6: linear in the declaration), not walked
+   again for each. *)
+let regular_closed_abbreviation () =
+  let constructors = 1000 in
+  let ps = String.concat " " (List.init 20 (fun _ -> "p")) in
+  let text =
+    Printf.sprintf "type 'a p = 'a * 'a\ntype q = int %s\ndatatype t = %s" ps
+      (String.concat " | "
+         (List.init constructors (fun index ->
+              Printf.sprintf "C%d of q" index)))
+  in
+  let steps = regular_steps text in
+  let most = 4 * (21 + constructors) in
+  if steps > most then
+    Alcotest.failf "the check took %d steps, at most %d expected" steps most
+
+(* [text] is refused at the typing budget's bound, well within [seconds]. *)
+let refused_at_budget text seconds =
+  let start = Sys.time () in
+  let diagnostic = error_of text in
+  let taken = Sys.time () -. start in
+  Alcotest.(check bool)
+    diagnostic true
+    (String.ends_with ~suffix:"a type grows too large" diagnostic);
+  if taken > seconds then
+    Alcotest.failf "the refusal took %.1f s, under %.1f s expected" taken
+      seconds
+
+(* Parts of one shape too deep for [Hashtbl.hash] to tell apart share a
+   bucket of the check's table, so each new one is compared with all
+   before it: 500 chains [int p ... p] of 100 [p]'s written out
+   separately are 50,000 parts and about 1.25e9 comparisons, which the
+   check charges to the typing budget and so refuses.  Uncharged, they
+   took several seconds here. *)
+let regular_same_shaped_parts () =
+  let chain = "(int " ^ String.concat " " (List.init 100 (fun _ -> "p")) ^ ")" in
+  refused_at_budget
+    (Printf.sprintf "type 'a p = 'a * 'a\ndatatype t = A of %s"
+       (String.concat " * " (List.init 500 (fun _ -> chain))))
+    2.0
+
+(* The check finds a parameter's node by comparing it with the
+   datatype's parameters in turn: 8,000 parameters are 3.2e7
+   comparisons, past the typing budget. *)
+let regular_many_parameters () =
+  let parameters = List.init 8000 (fun index -> Printf.sprintf "'a%d" index) in
+  refused_at_budget
+    (Printf.sprintf "datatype (%s) t = A of %s"
+       (String.concat ", " parameters)
+       (String.concat " * " parameters))
+    2.0
 
 (* The typed tree *)
 
@@ -1365,7 +1427,13 @@ let () =
           Alcotest.test_case "wide datatype" `Quick wide_datatype;
           Alcotest.test_case "wide record" `Quick wide_record;
           Alcotest.test_case "regular shared parts" `Quick
-            regular_shared_parts ] );
+            regular_shared_parts;
+          Alcotest.test_case "regular closed abbreviation" `Quick
+            regular_closed_abbreviation;
+          Alcotest.test_case "regular same-shaped parts" `Quick
+            regular_same_shaped_parts;
+          Alcotest.test_case "regular many parameters" `Quick
+            regular_many_parameters ] );
       ( "typed tree",
         List.map meaning_test meaning_cases );
       ("closed trees", List.map closed_test type_cases);

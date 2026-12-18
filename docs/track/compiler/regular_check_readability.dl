@@ -10,4 +10,5 @@ item(id: :regular_check_readability, title: "Regular and its caller: lookups the
     name with its parameter; `pass_on` takes five positional arguments.
     """).
   tag(name: :simplify).
+  closed(as: :done, note: "constructor_site finds the binding beside the constructor value datatype_constructors paired it with, not by name; Regular makes each datatype's parameters once in an array, so parameter_of is an index and node_of scans that datatype's variables; the fold helper is pass_argument; pass_on labels use and argument.").
 }

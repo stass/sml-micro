@@ -24,14 +24,18 @@ type verdict = {
       (** the first grown pass on a chain back to its parameter, in the
           order of the datatypes, their constructors and the uses in each
           argument, or [None] when the declaration is regular *)
-  visited : int;
-      (** the parts of the constructors' arguments the walk met, counted
-          each time: a part an abbreviation shares is walked only the
-          first time, so this stays linear in the declaration (design 6),
-          which a counting test checks *)
+  steps : int;
+      (** the steps of the typing budget the check spent: one for each
+          time it met a part of the constructors' arguments, a part met
+          before (an abbreviation's shared argument, a closed
+          abbreviation's body) walked only the first time, and the
+          comparisons and unions its work takes (design 6), which
+          counting tests check *)
 }
 
-(** [check datatypes] decides whether the datatypes of one declaration are
-    regular, each constructor's scheme quantifying its datatype's
-    parameters (Infer). *)
-val check : Typed_tree.datatype_declaration list -> verdict
+(** [check cx datatypes] decides whether the datatypes of one declaration
+    are regular, each constructor's scheme quantifying its datatype's
+    parameters (Infer), spending the typing budget of [cx]; [Beyond] when
+    the check would pass that budget or [Types.max_depth]. *)
+val check :
+  Types.cx -> Typed_tree.datatype_declaration list -> verdict Types.bounded
