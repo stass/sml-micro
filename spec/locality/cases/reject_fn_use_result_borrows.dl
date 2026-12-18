@@ -1,19 +1,26 @@
 # D5 rule 4: "if its result can borrow from a parameter that the type marks
-# `local` ... the type marks the result `local`." Rejected: the result of
-# `same` borrows from a parameter that the type marks `local`, and the
-# type's result is unmarked, so a caller would take a view of a local value
-# for a global one.
+# `local` ... the type marks the result `local`." Rule 8 applies the same
+# test when a signature is ascribed. Rejected: the result of `same` borrows
+# from a parameter that the specification marks `local`, and the
+# specification's result is unmarked, so a client would take a view of a
+# local value for a global one.
 #
-#   fun same (x : local bytes) = x
-#   (* used at  local bytes -> bytes *)
+#   signature SAME = sig
+#     val same : local bytes -> bytes
+#   end
+#   structure Same :> SAME = struct
+#     fun same (x : local bytes) = x
+#   end
 
 # local bytes -> bytes
 fntype(id: :view_to_bytes) {
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
-fn(id: :same) {
-  use_at(type: :view_to_bytes).
-  value(id: :x) { param(index: 1, mark: :local). return(). }
+# What a client of the structure calls.
+fn(id: :same) { ascribed(code: :same_code, type: :view_to_bytes). }
+
+fn(id: :same_code) {
+  value(id: :x) { param(index: 1, mark: :local). return(index: 1). }
 }

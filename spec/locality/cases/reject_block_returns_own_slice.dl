@@ -1,8 +1,6 @@
 # D5 rule 5 and the matrix: "A region block returns a slice of its own
 # allocation. Rejected. Copy first."
 #
-#   val slice : local bytes * int * int -> local bytes
-#
 #   fun head (input : local bytes) =
 #     let
 #       val s = region r limit 64 in
@@ -12,32 +10,41 @@
 #       Bytes.length s
 #     end
 
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Bytes.slice : local bytes * int * int -> local bytes
 fntype(id: :slice_t) {
   type_param(index: 1, mark: :local).
-  type_param(index: 2, mark: :plain).
-  type_param(index: 3, mark: :plain).
-  type_result(mark: :local).
+  type_result(index: 1, mark: :local).
 }
-fn(id: :slice) { declared(type: :slice_t). }
+fn(id: :slice) { native(type: :slice_t). }
 
-# val length : local bytes -> int
+# Bytes.length : local bytes -> int
 fntype(id: :length_t) {
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
 }
-fn(id: :length) { declared(type: :length_t). }
+fn(id: :length) { native(type: :length_t). }
 
 fn(id: :head) {
   value(id: :input) { param(index: 1, mark: :local). }
-  block(id: :r) { block_result(value: :piece, out: :s). }
-  value(id: :buf) {
-    region_alloc(region: :r).
+  block(id: :r) { block_result(index: 1, value: :piece, out: :s). }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :buf).
     within(block: :r).
   }
+  value(id: :buf).
   call(id: :c_slice) {
     direct(callee: :slice).
     call_arg(index: 1, value: :buf).
-    call_result(value: :piece).
+    call_result(index: 1, value: :piece).
     within(block: :r).
     tail().
   }

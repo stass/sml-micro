@@ -1,5 +1,5 @@
 # D5 rule 4: the result of a region closure borrows from its environment,
-# and the function type it is used at leaves the result unmarked. Rejected:
+# and the function type it is built at leaves the result unmarked. Rejected:
 # whoever calls `get` through `unit -> bytes` would take a region object for
 # a global value. (The same closure built in the heap may not capture `tmp`
 # at all, by rule 2.)
@@ -10,41 +10,52 @@
 #     region r limit 64 in
 #       let
 #         val tmp = Bytes.copyIn (r, input)
-#         val get = (fn () => tmp) at r
+#         val get : unit -> bytes = (fn () => tmp) at r
 #       in
 #         Sched.later get
 #       end
 #     end
 
-# unit -> bytes
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# unit -> bytes. The `unit` parameter is a data leaf: position 1, no row.
 fntype(id: :unit_to_bytes) {
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
+# local (unit -> bytes) -> unit
 fntype(id: :later_t) {
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
+  type_param_function(index: 1, of: :unit_to_bytes).
 }
-fn(id: :later) { declared(type: :later_t). }
+fn(id: :later) { native(type: :later_t). }
 
-# The body of `fn () => tmp`.
+# The body of `fn () => tmp`; environment slot 1 holds `tmp`.
 fn(id: :get_code) {
-  use_at(type: :unit_to_bytes).
-  value(id: :tmp_e) { env_read(). return(). }
+  value(id: :tmp_e) { env(index: 1). return(index: 1). }
 }
 
 fn(id: :f) {
   value(id: :input) { param(index: 1, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   value(id: :get) {
-    closure(code: :get_code).
+    closure(code: :get_code, type: :unit_to_bytes).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :tmp).
+    capture(index: 1, value: :tmp).
   }
   call(id: :c_later) {
     direct(callee: :later).

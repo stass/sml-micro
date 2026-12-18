@@ -4,25 +4,29 @@
 # `ping` returns what `pong` returns. One pass over either function gives
 # the wrong summary.
 #
-#   val log : bytes ref                                 (* a heap ref *)
+#   fun ping (keep, pick, n, log : bytes ref) =
+#     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1, log)
+#   and pong (keep, pick, n, log) = ping (keep, pick, n - 1, log)
 #
-#   fun ping (keep, pick, n) =
-#     if n = 0 then (log := keep; pick) else pong (keep, pick, n - 1)
-#   and pong (keep, pick, n) = ping (keep, pick, n - 1)
+#   fun use (saved : bytes, outer : local bytes, log : bytes ref) =
+#     pong (saved, outer, 3, log)
 #
-#   fun use (saved : bytes, outer : local bytes) = pong (saved, outer, 3)
-#
-# Accepted: `saved` is global and the result borrows from `outer` only.
+# `log` is a ref the calling process owns and passes in. The run is pong 3,
+# ping 2, pong 1, ping 0, which stores `keep`. Accepted: `saved` is global
+# and the result borrows from `outer` only. `n` is data and no value, so
+# `log` is position 4.
 
 fn(id: :ping) {
   value(id: :ping_keep) { param(index: 1, mark: :plain). }
   value(id: :ping_pick) { param(index: 2, mark: :plain). }
-  value(id: :ping_log) { store(value: :ping_keep). }
+  value(id: :ping_log) { param(index: 4, mark: :plain). }
+  store(id: :s_log, target: :ping_log, value: :ping_keep).
   call(id: :c_pong) {
     direct(callee: :pong).
     call_arg(index: 1, value: :ping_keep).
     call_arg(index: 2, value: :ping_pick).
-    call_result(value: :ping_rec).
+    call_arg(index: 4, value: :ping_log).
+    call_result(index: 1, value: :ping_rec).
     tail().
   }
   value(id: :ping_rec).
@@ -30,32 +34,36 @@ fn(id: :ping) {
   value(id: :ping_out) {
     flow(from: :ping_pick).
     flow(from: :ping_rec).
-    return().
+    return(index: 1).
   }
 }
 
 fn(id: :pong) {
   value(id: :pong_keep) { param(index: 1, mark: :plain). }
   value(id: :pong_pick) { param(index: 2, mark: :plain). }
+  value(id: :pong_log) { param(index: 4, mark: :plain). }
   call(id: :c_ping) {
     direct(callee: :ping).
     call_arg(index: 1, value: :pong_keep).
     call_arg(index: 2, value: :pong_pick).
-    call_result(value: :pong_out).
+    call_arg(index: 4, value: :pong_log).
+    call_result(index: 1, value: :pong_out).
     tail().
   }
-  value(id: :pong_out) { return(). }
+  value(id: :pong_out) { return(index: 1). }
 }
 
 fn(id: :use) {
   value(id: :saved) { param(index: 1, mark: :plain). }
   value(id: :outer) { param(index: 2, mark: :local). }
+  value(id: :log) { param(index: 3, mark: :plain). }
   call(id: :c_use) {
     direct(callee: :pong).
     call_arg(index: 1, value: :saved).
     call_arg(index: 2, value: :outer).
-    call_result(value: :got).
+    call_arg(index: 4, value: :log).
+    call_result(index: 1, value: :got).
     tail().
   }
-  value(id: :got) { return(). }
+  value(id: :got) { return(index: 1). }
 }

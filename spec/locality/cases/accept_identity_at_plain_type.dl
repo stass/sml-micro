@@ -4,15 +4,61 @@
 # Accepted. accept_fn_identity_at_plain_type is the `fn` form.
 #
 #   fun ident x = x
-#   val ys = List.map ident xs          (* ident used at  bytes -> bytes *)
+#
+#   fun applyTo (f : bytes -> bytes, x : bytes) = f x
+#
+#   fun use (b : bytes) =
+#     applyTo (ident, b)                (* ident used at  bytes -> bytes *)
+#
+# The use of `ident` as a value is a closure of a wrapper `fn` code that
+# calls `ident`; its environment is empty.
 
 # bytes -> bytes
 fntype(id: :bytes_to_bytes) {
   type_param(index: 1, mark: :plain).
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
 fn(id: :ident) {
-  use_at(type: :bytes_to_bytes).
-  value(id: :x) { param(index: 1, mark: :plain). return(). }
+  value(id: :x) { param(index: 1, mark: :plain). return(index: 1). }
+}
+
+# The wrapper: `fn y => ident y`.
+fn(id: :ident_wrap) {
+  value(id: :y) { param(index: 1, mark: :plain). }
+  call(id: :c_ident) {
+    direct(callee: :ident).
+    call_arg(index: 1, value: :y).
+    call_result(index: 1, value: :y_out).
+    tail().
+  }
+  value(id: :y_out) { return(index: 1). }
+}
+
+fn(id: :applyTo) {
+  value(id: :f) { param(index: 1, mark: :plain). function(type: :bytes_to_bytes). }
+  value(id: :x2) { param(index: 2, mark: :plain). }
+  call(id: :c_f) {
+    indirect(target: :f).
+    call_arg(index: 1, value: :x2).
+    call_result(index: 1, value: :fx).
+    tail().
+  }
+  value(id: :fx) { return(index: 1). }
+}
+
+fn(id: :use) {
+  value(id: :b) { param(index: 1, mark: :plain). }
+  value(id: :ident_v) {
+    closure(code: :ident_wrap, type: :bytes_to_bytes).
+    standalone().
+  }
+  call(id: :c_apply) {
+    direct(callee: :applyTo).
+    call_arg(index: 1, value: :ident_v).
+    call_arg(index: 2, value: :b).
+    call_result(index: 1, value: :out).
+    tail().
+  }
+  value(id: :out) { return(index: 1). }
 }

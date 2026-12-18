@@ -13,11 +13,16 @@
 #       in loop 3 end
 #     end
 
-# The body of the `fn` expression. `n` is a scalar.
+# int -> unit: every position is a data leaf.
+fntype(id: :loop_t) {}
+
+# The body of the `fn` expression. `n` is a data leaf. Environment slots:
+# 1 `cell`, 2 `banner`, 3 `loop` itself.
 fn(id: :loop_code) {
-  value(id: :cell_e) { env_read(). store(value: :banner_e). }
-  value(id: :banner_e) { env_read(). }
-  value(id: :self_e) { env_read(). }
+  value(id: :cell_e) { env(index: 1). }
+  value(id: :banner_e) { env(index: 2). }
+  value(id: :self_e) { env(index: 3). function(type: :loop_t). }
+  store(id: :s_cell, target: :cell_e, value: :banner_e).
   call(id: :c_self) {
     direct(callee: :loop_code).
     call_env(value: :self_e).
@@ -30,12 +35,12 @@ fn(id: :f) {
   value(id: :banner) { param(index: 2, mark: :plain). }
   block(id: :r) { tail(). }
   value(id: :loop) {
-    closure(code: :loop_code).
+    closure(code: :loop_code, type: :loop_t).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :cell).
-    capture(value: :banner).
-    capture(value: :loop).
+    capture(index: 1, value: :cell).
+    capture(index: 2, value: :banner).
+    capture(index: 3, value: :loop).
   }
   call(id: :c_loop) {
     direct(callee: :loop_code).

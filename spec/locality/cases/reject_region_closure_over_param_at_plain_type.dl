@@ -1,6 +1,6 @@
 # D5 rule 4: "if its result can borrow ... from an environment that holds a
 # local value or a value with an open origin ... the type marks the result
-# `local`." `get` returns what it captured and is used at `unit -> bytes`.
+# `local`." `get` returns what it captured and is built at `unit -> bytes`.
 # The capture `msg` is an unmarked parameter of `show`: a caller may pass a
 # local value for it, and whoever calls `get` through the type would take
 # that value for a global one. Rejected in `show`, whatever its callers do.
@@ -9,34 +9,35 @@
 #
 #   fun show msg =
 #     region r limit 64 in
-#       Sched.later ((fn () => msg) at r)
+#       let val get : unit -> bytes = (fn () => msg) at r
+#       in Sched.later get end
 #     end
 
-# unit -> bytes
+# unit -> bytes. The `unit` parameter is a data leaf: position 1, no row.
 fntype(id: :unit_to_bytes) {
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
+# local (unit -> bytes) -> unit
 fntype(id: :later_t) {
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
+  type_param_function(index: 1, of: :unit_to_bytes).
 }
-fn(id: :later) { declared(type: :later_t). }
+fn(id: :later) { native(type: :later_t). }
 
-# The body of `fn () => msg`.
+# The body of `fn () => msg`; environment slot 1 holds `msg`.
 fn(id: :get_code) {
-  use_at(type: :unit_to_bytes).
-  value(id: :msg_e) { env_read(). return(). }
+  value(id: :msg_e) { env(index: 1). return(index: 1). }
 }
 
 fn(id: :show) {
   value(id: :msg) { param(index: 1, mark: :plain). }
   block(id: :r) { tail(). }
   value(id: :get) {
-    closure(code: :get_code).
+    closure(code: :get_code, type: :unit_to_bytes).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :msg).
+    capture(index: 1, value: :msg).
   }
   call(id: :c_later) {
     direct(callee: :later).

@@ -8,11 +8,33 @@
 #     region r limit 128 in
 #       let val a = mk (r, 8) in Array.length a end
 #     end
+#
+# `Array.newIn` and `Array.length` are native functions. At `int` the
+# element of `Array.newIn` is data and no position.
+
+# Array.newIn : region * int * int -> local int array
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+# Array.length : local int array -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :length) { native(type: :length_t). }
 
 fn(id: :mk) {
   region_param(id: :rp).
   # No block of `mk` is open here, so the innermost region is `rp`.
-  value(id: :arr) { region_alloc(region: :rp). return(). }
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :rp).
+    call_result(index: 1, value: :arr).
+    tail().
+  }
+  value(id: :arr) { return(index: 1). }
 }
 
 fn(id: :use) {
@@ -20,8 +42,14 @@ fn(id: :use) {
   call(id: :c_mk) {
     direct(callee: :mk).
     call_region(region: :r).
-    call_result(value: :a).
+    call_result(index: 1, value: :a).
     within(block: :r).
   }
   value(id: :a).
+  call(id: :c_len) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :a).
+    within(block: :r).
+    tail().
+  }
 }

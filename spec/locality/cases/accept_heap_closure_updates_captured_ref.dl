@@ -9,26 +9,25 @@
 #   fun remember (cache : bytes ref, config : bytes) =
 #     fn () => cache := config            (* a heap closure *)
 
-# unit -> unit
-fntype(id: :unit_to_unit) {
-  type_result(mark: :plain).
-}
+# unit -> unit: no position of a borrowing type.
+fntype(id: :unit_to_unit).
 
 fn(id: :remember) {
   value(id: :cache) { param(index: 1, mark: :plain). }
   value(id: :config) { param(index: 2, mark: :plain). }
   value(id: :k) {
-    closure(code: :set_code).
+    closure(code: :set_code, type: :unit_to_unit).
     heap_alloc().
-    capture(value: :cache).
-    capture(value: :config).
-    return().
+    capture(index: 1, value: :cache).
+    capture(index: 2, value: :config).
+    return(index: 1).
   }
 }
 
-# The body of `fn () => cache := config`.
+# The code of `fn () => cache := config`; environment slot 1 holds `cache`,
+# slot 2 `config`.
 fn(id: :set_code) {
-  use_at(type: :unit_to_unit).
-  value(id: :cache_e) { env_read(). store(value: :config_e). }
-  value(id: :config_e) { env_read(). }
+  value(id: :cache_e) { env(index: 1). }
+  value(id: :config_e) { env(index: 2). }
+  store(id: :s_set, target: :cache_e, value: :config_e).
 }

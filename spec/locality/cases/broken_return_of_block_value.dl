@@ -1,0 +1,28 @@
+# Integrity: a value used outside the block it lies in.
+#
+# No source program gives these facts. With lexical scoping a value built
+# inside a block reaches the function result only as the block's result,
+# and block_result_borrows_block reports it there. The case is a lowering
+# that lost the block boundary: it returns `tmp` directly, outside `r`.
+#
+#   fun f () = region r limit 64 in Array.newIn (r, 4, 0) end
+
+# Array.newIn at int: region * int * int -> local int array. The element is
+# a data leaf, so position 3 has no row.
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+fn(id: :f) {
+  block(id: :r) { tail(). }
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :r).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+    tail().
+  }
+  value(id: :tmp) { return(index: 1). }
+}

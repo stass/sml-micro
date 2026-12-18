@@ -14,20 +14,33 @@
 #       in
 #         loop (n - 1, acc + step)
 #       end
+#
+# `n`, `acc` and `step` are data and no values. `Array.newIn` and
+# `Histogram.maximum` are native functions; at `u32` the element of
+# `Array.newIn` is data and no position.
+
+# Array.newIn : region * int * u32 -> local u32 array
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
 
 # val maximum : local u32 array -> u32
 fntype(id: :maximum_t) {
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
 }
-fn(id: :maximum) { declared(type: :maximum_t). }
+fn(id: :maximum) { native(type: :maximum_t). }
 
 fn(id: :loop) {
   block(id: :r).
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :r).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   call(id: :c_max) {
     direct(callee: :maximum).
     call_arg(index: 1, value: :tmp).

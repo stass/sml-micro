@@ -5,23 +5,36 @@
 #     region r limit 64 in
 #       let val tmp = Bytes.copyIn (r, input) in k tmp end
 #     end
+#
+# `tmp` is local by `r` and, through the marked parameter of `copyIn`, by
+# `input`; each origin is reported.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
 
 # bytes -> unit
 fntype(id: :bytes_to_unit) {
   type_param(index: 1, mark: :plain).
-  type_result(mark: :plain).
 }
 
 fn(id: :feed) {
-  value(id: :k) { param(index: 1, mark: :plain). }
+  value(id: :k) { param(index: 1, mark: :plain). function(type: :bytes_to_unit). }
   value(id: :input) { param(index: 2, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   call(id: :c_k) {
-    indirect(target: :k, type: :bytes_to_unit).
+    indirect(target: :k).
     call_arg(index: 1, value: :tmp).
     within(block: :r).
     tail().

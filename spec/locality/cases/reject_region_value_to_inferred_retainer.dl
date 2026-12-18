@@ -2,39 +2,57 @@
 # "or pass[es] it to something that retains it". `relay` retains `y` only
 # through `stash`. Rejected: a region object is passed to `relay`.
 #
-#   val last : bytes ref                  (* a heap ref *)
-#   fun stash x = last := x
-#   fun relay y = stash y
+#   fun stash (last : bytes ref, x : bytes) = last := x
+#   fun relay (last : bytes ref, y : bytes) = stash (last, y)
 #
-#   fun f (input : local bytes) =
+#   fun f (last : bytes ref, input : local bytes) =
 #     region r limit 64 in
-#       let val tmp = Bytes.copyIn (r, input) in relay tmp end
+#       let val tmp = Bytes.copyIn (r, input) in relay (last, tmp) end
 #     end
+#
+# `tmp` is local by `r` and, through the marked parameter of `copyIn`, by
+# `input`; each origin is reported.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
 
 fn(id: :stash) {
-  value(id: :x) { param(index: 1, mark: :plain). }
-  value(id: :last) { store(value: :x). }
+  value(id: :last_s) { param(index: 1, mark: :plain). }
+  value(id: :x) { param(index: 2, mark: :plain). }
+  store(id: :s_set, target: :last_s, value: :x).
 }
 
 fn(id: :relay) {
-  value(id: :y) { param(index: 1, mark: :plain). }
+  value(id: :last_r) { param(index: 1, mark: :plain). }
+  value(id: :y) { param(index: 2, mark: :plain). }
   call(id: :c_stash) {
     direct(callee: :stash).
-    call_arg(index: 1, value: :y).
+    call_arg(index: 1, value: :last_r).
+    call_arg(index: 2, value: :y).
     tail().
   }
 }
 
 fn(id: :f) {
-  value(id: :input) { param(index: 1, mark: :local). }
+  value(id: :last) { param(index: 1, mark: :plain). }
+  value(id: :input) { param(index: 2, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   call(id: :c_relay) {
     direct(callee: :relay).
-    call_arg(index: 1, value: :tmp).
+    call_arg(index: 1, value: :last).
+    call_arg(index: 2, value: :tmp).
     within(block: :r).
     tail().
   }

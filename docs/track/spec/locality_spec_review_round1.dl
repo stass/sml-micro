@@ -1,0 +1,38 @@
+item(id: :locality_spec_review_round1, title: "Findings of the first review of the aligned spec/locality", severity: :high) {
+  tag(name: :spec).
+  body(text: """
+    Review of the alignment of spec/locality with design 5 (deep reviewer, Opus). Fixed in the
+    alignment: an indirect call's target is an operand of its result (value_defined_by_itself).
+    Open:
+    H1 (high). closure_of asks only that no closure of other code reaches a value, not that
+    every source of it is a closure of the callee's code: a region closure of other code copied
+    by a flow, or carried in a call result, into a lifted parameter that a call_env names runs
+    one code's summary over another closure's captures with no finding, and the result can
+    escape its block. Fix: a value is a closure of g only when every definition reaching it is
+    (a not_closure_of relation propagated along the same edges, from flow, call result,
+    standalone and other code), or require the operand of call_env to be a closure row or an
+    environment slot or parameter whose every edge source is one.
+    M2. The type of a function value taken out of a datatype, ref or array is not checked by the
+    facts, yet design 5 (Invariants, last-but-two row) names spec/locality integrity as a check
+    of it; and test_edits_the_contract_cannot_see records five of the seven edits the README
+    lists (missing: that type change, and the order of two definitions). Either print what
+    function types such a value may hold or correct design 5 and add the two edits.
+    M4. local_borrow requires the code not to retain its environment; design 5 rule 4 reads
+    "the environment of a region closure that holds a local value or a value with an open
+    origin" without that condition. The spec is sound (retention makes the captures sinks);
+    record as a README finding and amend rule 4, or drop the condition.
+    M5. Branches of integrity constraints with no seeded case: call_target (both targets; target
+    with no function type), call_args (extra argument), call_env_operand (on a call of no
+    closure code), call_region_operand (region where none is taken), captures (capture at no
+    slot), four clauses of positions_differ, the four position clauses of function_type_differs,
+    the longer cycle of value_defined_by_itself; the scoped integrity cases also break
+    positions_differ. One seeded edit per clause, or a note where it cannot be broken alone.
+    M6. names, used and operand are three hand-kept lists of the operand columns; one derived
+    operand_of(site, value) and region_of(site, region) should feed all three.
+    L7. reject_r1_higher_order prints no call for Bytes.length inside the fn.
+    L8. Design 5 Risks still says spec/locality lags the section and has no integrity
+    constraints; edit when locality_spec_lags_g5 closes.
+    L9. Readability: nested is the strict form of encloses; the reaches_code comment; the
+    phrase a capture is apart.
+    """).
+}

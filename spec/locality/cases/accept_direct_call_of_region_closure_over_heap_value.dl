@@ -13,34 +13,52 @@
 #         get ()
 #       end
 #     end
+#
+# `Bytes.copyHeap` is a native function; its unmarked result is global.
 
-# The body of `fn () => banner`.
+# unit -> bytes
+fntype(id: :unit_to_bytes) {
+  type_result(index: 1, mark: :plain).
+}
+
+# Bytes.copyHeap : local bytes -> bytes
+fntype(id: :copyHeap_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :plain).
+}
+fn(id: :copyHeap) { native(type: :copyHeap_t). }
+
+# The code of `fn () => banner`; environment slot 1 holds `banner`.
 fn(id: :get_code) {
-  value(id: :banner_e) { env_read(). return(). }
+  value(id: :banner_e) { env(index: 1). return(index: 1). }
 }
 
 fn(id: :f) {
   value(id: :input) { param(index: 1, mark: :local). }
   block(id: :r) {
     tail().
-    block_result(value: :got, out: :res).
+    block_result(index: 1, value: :got, out: :res).
   }
-
-  # Bytes.copyHeap copies flat data: the copy holds no part of `input`.
-  value(id: :banner) { heap_alloc(). }
+  call(id: :c_heap) {
+    direct(callee: :copyHeap).
+    call_arg(index: 1, value: :input).
+    call_result(index: 1, value: :banner).
+    within(block: :r).
+  }
+  value(id: :banner).
   value(id: :get) {
-    closure(code: :get_code).
+    closure(code: :get_code, type: :unit_to_bytes).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :banner).
+    capture(index: 1, value: :banner).
   }
   call(id: :c_get) {
     direct(callee: :get_code).
     call_env(value: :get).
-    call_result(value: :got).
+    call_result(index: 1, value: :got).
     within(block: :r).
     tail().
   }
   value(id: :got).
-  value(id: :res) { return(). }
+  value(id: :res) { return(index: 1). }
 }

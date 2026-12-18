@@ -3,10 +3,12 @@
 # and be freed with it." This is also how the matrix row's "the reverse
 # cannot be constructed" is enforced.
 #
+#   datatype quad = Quad of int * int * int * int  (* boxed: four slots *)
+#
 #   fun f () =
 #     region outer limit 256 in
 #       region inner limit 64 in
-#         let val a = (1, 2) at outer in #1 a end
+#         case Quad (1, 2, 3, 4) at outer of Quad (x, _, _, _) => x
 #       end
 #     end
 

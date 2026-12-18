@@ -3,10 +3,10 @@
 # there. Without the mark the same body is accepted and its summary says
 # that it retains the parameter (reject_region_value_to_inferred_retainer).
 #
-#   val last : bytes ref                  (* a heap ref *)
-#   fun note (x : local bytes) = last := x
+#   fun note (last : bytes ref, x : local bytes) = last := x
 
 fn(id: :note) {
-  value(id: :x) { param(index: 1, mark: :local). }
-  value(id: :last) { store(value: :x). }
+  value(id: :last) { param(index: 1, mark: :plain). }
+  value(id: :x) { param(index: 2, mark: :local). }
+  store(id: :s_set, target: :last, value: :x).
 }

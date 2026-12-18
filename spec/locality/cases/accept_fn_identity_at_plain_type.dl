@@ -11,39 +11,39 @@
 # bytes -> bytes
 fntype(id: :bytes_to_bytes) {
   type_param(index: 1, mark: :plain).
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
 fn(id: :through) {
-  value(id: :f) { param(index: 1, mark: :plain). }
+  value(id: :f) { param(index: 1, mark: :plain). function(type: :bytes_to_bytes). }
   value(id: :arg) { param(index: 2, mark: :plain). }
   call(id: :c_f) {
-    indirect(target: :f, type: :bytes_to_bytes).
+    indirect(target: :f).
     call_arg(index: 1, value: :arg).
-    call_result(value: :applied).
+    call_result(index: 1, value: :applied).
     tail().
   }
-  value(id: :applied) { return(). }
+  value(id: :applied) { return(index: 1). }
 }
 
-# The body of `fn x => x`.
+# The code of `fn x => x`; its environment is empty.
 fn(id: :id_code) {
-  use_at(type: :bytes_to_bytes).
-  value(id: :x) { param(index: 1, mark: :plain). return(). }
+  value(id: :x) { param(index: 1, mark: :plain). return(index: 1). }
 }
 
 fn(id: :keep) {
-  value(id: :cell) { param(index: 1, mark: :plain). store(value: :same). }
+  value(id: :cell) { param(index: 1, mark: :plain). }
   value(id: :config) { param(index: 2, mark: :plain). }
   value(id: :ident) {
-    closure(code: :id_code).
-    heap_alloc().
+    closure(code: :id_code, type: :bytes_to_bytes).
+    standalone().
   }
   call(id: :c_through) {
     direct(callee: :through).
     call_arg(index: 1, value: :ident).
     call_arg(index: 2, value: :config).
-    call_result(value: :same).
+    call_result(index: 1, value: :same).
   }
   value(id: :same).
+  store(id: :s_cell, target: :cell, value: :same).
 }

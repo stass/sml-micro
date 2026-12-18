@@ -1,10 +1,12 @@
 # SMLMicro locality: the normative form of the region and locality rules.
 #
 # Design section 5 "Regions and locality" states the rules in prose. This
-# program derives, from facts about one lowered program, the provenance of
-# every value, a summary of every function, and one violation for every rule
-# the program breaks. README.md beside this file documents the fact schema
-# and lists what the design text left open.
+# program takes the facts printed from one validated core program (D5 "What
+# the rules are checked on"), checks that the set of facts has its integrity,
+# and derives the provenance of every value, a summary of every function, and
+# one violation for every rule the program breaks. README.md beside this file
+# documents the fact schema, says which labels are integrity findings, and
+# lists where the design text was ambiguous, incomplete or wrong.
 #
 # In the comments "D5" is design section 5, followed by the subsection, and
 # "rule N" is the numbered rule of "What a value may borrow from".
@@ -13,8 +15,8 @@
 # Vocabulary. Stated here; a case cannot add to it.
 # ---------------------------------------------------------------------------
 
-# D5 rule 4, rule 8: the `local` mark of a parameter or a result. An unmarked
-# one is :plain.
+# D5 rule 4, rule 8: the `local` mark of a parameter or a result position.
+# An unmarked one is :plain.
 relation mark(id: symbol).
 mark(id: :local).
 mark(id: :plain).
@@ -31,49 +33,72 @@ kind(id: :env).
 
 # The Kind column of that table. "A value with a strict origin in its
 # provenance is local. An open origin stands for something the caller
-# supplies, which may be global or local." An operation that needs a global
-# value is a violation for a local value; for a value with open origins it
-# becomes `retains` in the summary (see `sink`).
+# supplies, which may be global or local."
 relation strict(kind: kind).
 strict(kind: :block).
 strict(kind: :region_param).
 strict(kind: :local_param).
 
+# D5 "What the rules are checked on": "Every value has exactly one
+# definition". The eight kinds of definition row.
+relation definition(id: symbol).
+definition(id: :param).
+definition(id: :env).
+definition(id: :heap_alloc).
+definition(id: :region_alloc).
+definition(id: :standalone).
+definition(id: :flow).
+definition(id: :call_result).
+definition(id: :block_result).
+
 # ---------------------------------------------------------------------------
-# Input facts: one lowered, monomorphic program (rule 8). The compiler emits
-# these. A value of scalar type has no provenance and needs no flow facts.
+# Input facts: the print of one validated core program. Names are the
+# identities of the core program, unique in it. A leaf of a data type (D5
+# "Borrowing types") is no value and appears in no row; positions are
+# numbered over all leaves, so the positions of a function may have gaps.
 #
-# The parent clauses (`in`) say how a case nests its facts: values, blocks
-# and calls under their function, and a parameter, a result and the flows
-# into a value under that value. Every other fact nests under the row its
-# first column names.
+# The parent clauses (`in`) say how a case nests its facts: values, blocks,
+# calls and stores under their function, a definition and a result under
+# its value. Every other fact nests under the row its first column names.
 # ---------------------------------------------------------------------------
 
-# A function body: a `fun`, the code of a `fn` expression, or a function that
-# is only declared (an import, or a name behind an opaque signature).
+# A function: the code of a `fun` or of a `fn` expression, a native
+# function, or what a client of an opaque signature calls.
 relation fn(id: symbol).
 
-# D5 rule 4: a function type with its `local` marks. Every parameter and the
-# result are stated.
+# D5 rule 8: a Basis primitive or an import. "Its marks are its summary,
+# read as rule 4 reads a function type, with no reading of their own."
+relation native(fn: fn, type: fntype) lone per fn.
+
+# D5 rule 8: `fn` is what a client of an opaque signature calls. Its summary
+# is read from the marks of `type`, the specification read as one contract
+# for a call with all the arguments of `code`; `code` is the implementation,
+# checked against `type`.
+relation ascribed(fn: fn, code: fn, type: fntype) lone per fn.
+
+# D5 rule 4: the contract of a call as the rules see it. A mark for each
+# parameter position and each result position of a borrowing type, and
+# whether a call through it passes a region.
 relation fntype(id: symbol).
 relation type_param(type: fntype, index: integer, mark: mark) lone per (type, index).
-relation type_result(type: fntype, mark: mark) one per type.
+relation type_result(type: fntype, index: integer, mark: mark) lone per (type, index).
+relation type_region(type: fntype).
 
-# D5 rule 8: a function known only by its signature. Its summary is read
-# from the marks of `type`.
-relation declared(fn: fn, type: fntype) lone per fn.
+# The position holds a function value, of function type `of`. No row when
+# the position holds anything else.
+relation type_param_function(type: fntype, index: integer, of: fntype) lone per (type, index).
+relation type_result_function(type: fntype, index: integer, of: fntype) lone per (type, index).
 
-# D5 "A loan is a region": `type` is the callback type of a loan interface
-# and `view` the index of the parameter that receives the loaned view.
-relation loan(type: fntype, view: integer) lone per type.
+# D5 "Every scoped operation is confined the same way": `type` is the
+# callback type of a scoped operation (a loan, a writer).
+relation scoped(type: fntype).
 
-# A value of a function, in single-assignment form.
+# A leaf of a borrowing type, a value of one function.
 relation value(id: symbol, fn: fn) lone per id, in fn(fn).
 
-# Parameter `index` (from 1) of a defined function is `value`, which is a
-# value of that function.
-relation param(fn: fn, index: integer, value: value, mark: mark)
-  lone per (fn, index), lone per value, in value(value, fn).
+# The value is a leaf of the function type `type`. A closure has its type
+# on its `closure` row and no `function` row.
+relation function(value: value, type: fntype) lone per value.
 
 # D5 "Placing an allocation": a function has at most one region parameter.
 relation region_param(fn: fn, id: symbol) lone per fn, lone per id.
@@ -81,11 +106,10 @@ relation region_param(fn: fn, id: symbol) lone per fn, lone per id.
 # A `region` block of a function.
 relation block(id: symbol, fn: fn) lone per id, in fn(fn).
 
-# Lexical nesting: the nearest `region` block of the same function body that
-# encloses a site. A site is a block, a region allocation (named by its
-# value) or a call. No fact when no block of the function encloses the site.
-# D5 "Placing an allocation": "The body of a `fn` is a function body of its
-# own and does not see the regions of the function that contains it."
+# The nearest block of the same function that encloses a site. A site is
+# the definition of a value, a call, a store or a block. No row when the
+# site lies in no block. The result of a call lies where the call lies and
+# the `out` of a block result where the block lies; neither has a row.
 relation within(site: symbol, block: block) lone per site.
 
 # D5 "Tail calls and loops": the site, a block or a call, is the last thing
@@ -93,70 +117,73 @@ relation within(site: symbol, block: block) lone per site.
 # block encloses it.
 relation tail(site: symbol).
 
-# D5 "Placing an allocation": `value` is an object allocated in the collected
-# heap, or in the region the source names (`e at r`, or an `...In (r, ...)`
-# primitive of the basis). A value with neither fact is not an allocation.
+# The definitions. Each relation but `flow` is keyed by its value.
+
+# Parameter position `index` of code.
+relation param(fn: fn, index: integer, value: value, mark: mark)
+  lone per (fn, index), lone per value, in value(value, fn).
+
+# Environment slot `index` of the code of a closure.
+relation env(fn: fn, index: integer, value: value)
+  lone per (fn, index), lone per value, in value(value, fn).
+
+# An object or a closure allocated in the heap (a constructor of a boxed
+# datatype, `ref`, a `fn`), or built `at r` in the region named.
 relation heap_alloc(value: value).
 relation region_alloc(value: value, region: region) lone per value.
 
-# Construction: `part` is stored in an immutable field of `whole`. `whole` is
-# an allocated object, or an aggregate the compiler spreads over slots.
-relation part(whole: value, part: value).
+# Made from no value of a borrowing type: a literal, a nullary
+# constructor, a top-level constant, a `fn` whose environment is empty, a
+# flat datatype value whose fields are all data.
+relation standalone(value: value).
 
-# D5 rule 6: `value` is written to a mutable field of `target` (an array
-# element, the contents of a ref), at construction or later.
-relation store(target: value, value: value).
-
-# D5 rule 2: `value` is a closure built from a `fn` expression whose body is
-# `code`. With a region_alloc fact it is a region closure, otherwise a heap
-# closure. Rule 3: "a recursive closure counting itself among its captures",
-# so a recursive closure has a capture fact that names the closure itself.
-relation closure(value: value, code: fn) lone per value.
-relation capture(closure: closure, value: value).
-
-# D5 "A region is not a value": the `fn` expression mentions a region name of
-# its context. Always a violation; stated so that it can be reported.
-relation capture_region(closure: closure, region: region).
-
-# D5 origins: `value`, in the body of a closure, is read from the
-# environment of the closure being executed.
-relation env_read(value: value).
-
-# D5 "What a value may borrow from": `to` is `from`, a projection of it, a
-# pattern binding of it, or a join that `from` reaches. A read of a mutable
-# field is not a flow: by rule 6 what it reads is global.
+# `to` is a copy, a projection or a pattern binding of `from`, a flat
+# datatype value with `from` in a field, or a join that `from` reaches.
 relation flow(from: value, to: value) in value(to).
 
-# A call made by `fn`. It is direct, to a known function, or indirect,
-# through a value of function type `type`.
+# Result position `index` of a call.
+relation call_result(call: call, index: integer, value: value)
+  lone per (call, index), lone per value.
+
+# Result position `index` of a `region` block: `value` inside it, `out` in
+# the code around it.
+relation block_result(block: block, index: integer, value: value, out: value)
+  lone per (block, index), lone per out.
+
+# The operations.
+
+# `part` is stored in an immutable field of the object `whole`.
+relation part(whole: value, part: value).
+
+# D5 rule 6: `value` is written to the contents of the ref `target`, by
+# `ref` where it is built or by `:=`. An array element is written by a
+# native call whose element parameter is unmarked. A store is a
+# site.
+relation store(id: symbol, fn: fn, target: value, value: value) lone per id, in fn(fn).
+
+# D5 rule 2: a closure built from the `fn` whose body is `code`, at the
+# function type `type`, and the value in each environment slot of its code.
+# A closure that is no region allocation is a heap closure for the rules.
+relation closure(value: value, code: fn, type: fntype) lone per value.
+relation capture(closure: closure, index: integer, value: value) lone per (closure, index).
+
+# A call made by `fn`, and what it calls: a known function, or the value
+# `target`, at the function type of that value.
 relation call(id: symbol, fn: fn) lone per id, in fn(fn).
 relation direct(call: call, callee: fn) lone per call.
-relation indirect(call: call, target: value, type: fntype) lone per call.
+relation indirect(call: call, target: value) lone per call.
+
+# The operands of a call. `call_env` names the closure whose code a direct
+# call runs, which the code receives as its first parameter word.
 relation call_arg(call: call, index: integer, value: value) lone per (call, index).
-# A direct call of the code of a closure: `value` is that closure. In the
-# body of a recursive closure that calls itself, `value` is the closure as
-# read from the environment.
 relation call_env(call: call, value: value) lone per call.
 relation call_region(call: call, region: region) lone per call.
-relation call_result(call: call, value: value) lone per call.
 
-# D5 rule 5: `value` is the result computed inside the block and `out` is the
-# value of the block expression in the code around it.
-relation block_result(block: block, value: value, out: value) lone per block.
-
-# D5 rule 5: `value` is a result of the function, and a value of it.
-relation return(fn: fn, value: value) in value(value, fn).
-
-# D5 rule 7: `value` is sent in a message. No rule reads this relation:
-# sending is a copy and never a violation.
-relation send(value: value).
-
-# D5 rule 4, rule 8: the function `code` is used as a value of function type
-# `type`, or is ascribed a signature that gives it that type.
-relation use_at(code: fn, type: fntype).
+# D5 rule 5: a value of result position `index` of the function.
+relation return(fn: fn, index: integer, value: value) in value(value, fn).
 
 # ---------------------------------------------------------------------------
-# Regions and origins.
+# Names and where they lie.
 # ---------------------------------------------------------------------------
 
 # A region name: a block or a region parameter of `fn`.
@@ -164,33 +191,273 @@ relation region(id: symbol, fn: fn) lone per id.
 region(id: b, fn: f) if block(id: b, fn: f).
 region(id: r, fn: f) if region_param(fn: f, id: r).
 
-# D5 "What a value may borrow from", the table. An origin is named by the
-# block, by the region parameter, by the value of the parameter, or, for the
-# environment, by the function itself. `lone per id` keeps the four kinds of
-# name apart.
-relation origin(id: symbol, fn: fn, kind: kind) lone per id.
-origin(id: b, fn: f, kind: :block) if block(id: b, fn: f).
-origin(id: r, fn: f, kind: :region_param) if region_param(fn: f, id: r).
-origin(id: v, fn: f, kind: :local_param) if param(fn: f, value: v, mark: :local).
-origin(id: v, fn: f, kind: :param) if param(fn: f, value: v, mark: :plain).
-origin(id: f, fn: f, kind: :env) if fn(id: f).
+# The function a value, block, region, call or store belongs to.
+relation belongs(id: symbol, fn: fn).
+belongs(id: v, fn: f) if value(id: v, fn: f).
+belongs(id: r, fn: f) if region(id: r, fn: f).
+belongs(id: c, fn: f) if call(id: c, fn: f).
+belongs(id: s, fn: f) if store(id: s, fn: f).
+
+# A row of function `fn` names `id` as an operand, an enclosing block or a
+# region.
+relation names(fn: fn, id: symbol).
+names(fn: f, id: v) if call_arg(call: c, value: v), call(id: c, fn: f).
+names(fn: f, id: v) if call_env(call: c, value: v), call(id: c, fn: f).
+names(fn: f, id: v) if call_result(call: c, value: v), call(id: c, fn: f).
+names(fn: f, id: v) if indirect(call: c, target: v), call(id: c, fn: f).
+names(fn: f, id: r) if call_region(call: c, region: r), call(id: c, fn: f).
+names(fn: f, id: v) if block_result(block: b, value: v), block(id: b, fn: f).
+names(fn: f, id: v) if block_result(block: b, out: v), block(id: b, fn: f).
+names(fn: f, id: b) if within(site: s, block: b), belongs(id: s, fn: f).
+names(fn: f, id: v) if capture(closure: c, value: v), value(id: c, fn: f).
+names(fn: f, id: p) if part(whole: w, part: p), value(id: w, fn: f).
+names(fn: f, id: t) if store(fn: f, target: t).
+names(fn: f, id: v) if store(fn: f, value: v).
+names(fn: f, id: v) if flow(from: v, to: t), value(id: t, fn: f).
+names(fn: f, id: r) if region_alloc(value: v, region: r), value(id: v, fn: f).
 
 # `inner` is `outer` or a block nested in it.
-relation encloses(outer: block, inner: block).
+relation encloses(outer: symbol, inner: symbol).
 encloses(outer: b, inner: b) if block(id: b).
 encloses(outer: a, inner: c) if block(id: c), within(site: c, block: p), encloses(outer: a, inner: p).
 
-# The code of a closure that captures a region name. The capture is itself
-# the violation (closure_captures_region); the two rules that read this
-# relation only keep that one mistake from being reported twice more.
-relation captured_region(code: fn, region: region).
-captured_region(code: g, region: r) if closure(value: c, code: g), capture_region(closure: c, region: r).
+# A block nested in `outer`, at any depth.
+relation nested(inner: block, outer: block).
+nested(inner: b, outer: p) if block(id: b), within(site: b, block: p).
+nested(inner: b, outer: q) if nested(inner: b, outer: p), within(site: p, block: q).
 
-# The origin a region name stands for in a function: itself in the function
-# that owns it, the environment in a closure body that captured it.
-relation region_origin(fn: fn, region: region, origin: origin).
-region_origin(fn: f, region: r, origin: r) if region(id: r, fn: f).
-region_origin(fn: f, region: r, origin: f) if captured_region(code: f, region: r).
+# The block a site or a value lies in.
+relation lies(id: symbol, block: block).
+lies(id: s, block: b) if within(site: s, block: b).
+lies(id: x, block: b) if call_result(call: c, value: x), within(site: c, block: b).
+lies(id: x, block: b) if block_result(block: d, out: x), within(site: d, block: b).
+
+# Where a site or a value stands: the block it lies in, or its function.
+relation at(id: symbol, place: symbol).
+at(id: s, place: b) if lies(id: s, block: b).
+at(id: s, place: f) if belongs(id: s, fn: f), not lies(id: s).
+
+# The place at which a value is used as an operand.
+relation used(value: symbol, place: symbol).
+used(value: v, place: p) if call_arg(call: c, value: v), at(id: c, place: p).
+used(value: v, place: p) if call_env(call: c, value: v), at(id: c, place: p).
+used(value: v, place: p) if indirect(call: c, target: v), at(id: c, place: p).
+used(value: v, place: p) if flow(from: v, to: t), at(id: t, place: p).
+used(value: v, place: p) if part(whole: w, part: v), at(id: w, place: p).
+used(value: v, place: p) if capture(closure: c, value: v), at(id: c, place: p).
+used(value: t, place: p) if store(id: s, target: t), at(id: s, place: p).
+used(value: v, place: p) if store(id: s, value: v), at(id: s, place: p).
+used(value: v, place: b) if block_result(block: b, value: v).
+used(value: v, place: f) if return(fn: f, value: v).
+
+# ---------------------------------------------------------------------------
+# Calls: what each one calls, and the function type of a function value.
+# ---------------------------------------------------------------------------
+
+# The function type of a function value.
+relation fn_type(value: value, type: fntype).
+fn_type(value: v, type: t) if function(value: v, type: t).
+fn_type(value: v, type: t) if closure(value: v, type: t).
+
+# A call with its one target.
+relation one_target(call: call).
+one_target(call: c) if direct(call: c), not indirect(call: c).
+one_target(call: c) if indirect(call: c, target: v), not direct(call: c), fn_type(value: v).
+
+# A native or ascribed function, read through the marks of its type.
+relation through_type(fn: fn, type: fntype).
+through_type(fn: d, type: t) if native(fn: d, type: t).
+through_type(fn: d, type: t) if ascribed(fn: d, type: t).
+
+# A call of code, whose summary is inferred from its body (rule 3).
+relation calls_code(call: call, code: fn).
+calls_code(call: c, code: g) if one_target(call: c), direct(call: c, callee: g), not through_type(fn: g).
+
+# A call read through the marks of a type: of a native or ascribed function
+# (rule 8), or through a function value (rule 4).
+relation calls_type(call: call, type: fntype).
+calls_type(call: c, type: t) if one_target(call: c), direct(call: c, callee: d), through_type(fn: d, type: t).
+calls_type(call: c, type: t) if one_target(call: c), indirect(call: c, target: v), fn_type(value: v, type: t).
+
+# The positions the callee of a call has.
+relation expects_arg(call: call, index: integer).
+expects_arg(call: c, index: i) if calls_code(call: c, code: g), param(fn: g, index: i).
+expects_arg(call: c, index: i) if calls_type(call: c, type: t), type_param(type: t, index: i).
+
+relation gives_result(call: call, index: integer).
+gives_result(call: c, index: j) if calls_code(call: c, code: g), return(fn: g, index: j).
+gives_result(call: c, index: j) if calls_type(call: c, type: t), type_result(type: t, index: j).
+
+relation takes_region(call: call).
+takes_region(call: c) if calls_code(call: c, code: g), region_param(fn: g).
+takes_region(call: c) if calls_type(call: c, type: t), type_region(type: t).
+
+# Code built or ascribed at a type, which it is checked against.
+relation built(code: fn, type: fntype).
+built(code: g, type: t) if closure(code: g, type: t).
+built(code: g, type: t) if ascribed(code: g, type: t).
+
+# A value reached from a closure of code `code` along argument, capture and
+# block-result edges. A closure of `code` is reached from such a value and
+# from no closure of other code: the environment slot through which a
+# recursive closure calls itself, a parameter added by lifting.
+relation reaches_code(value: value, code: fn).
+reaches_code(value: v, code: g) if closure(value: v, code: g).
+reaches_code(value: p, code: g) if
+  call_arg(call: c, index: i, value: a), reaches_code(value: a, code: g),
+  calls_code(call: c, code: h), param(fn: h, index: i, value: p).
+reaches_code(value: e, code: g) if
+  capture(closure: k, index: i, value: a), reaches_code(value: a, code: g),
+  closure(value: k, code: h), env(fn: h, index: i, value: e).
+reaches_code(value: o, code: g) if
+  block_result(value: v, out: o), reaches_code(value: v, code: g).
+
+relation closure_of(value: value, code: fn).
+closure_of(value: v, code: g) if
+  reaches_code(value: v, code: g), not reaches_other_code(value: v, code: g).
+
+relation reaches_other_code(value: value, code: fn).
+reaches_other_code(value: v, code: g) if
+  reaches_code(value: v, code: g), reaches_code(value: v, code: h), g != h.
+
+# Edges hand a value on unchanged; both ends must agree on the function
+# type. `edge` joins two values, `arg_edge` and `result_edge` a value and a
+# parameter or result position of a type.
+relation edge(a: value, b: value).
+edge(a: a, b: p) if call_arg(call: c, index: i, value: a), calls_code(call: c, code: g), param(fn: g, index: i, value: p).
+edge(a: x, b: r) if call_result(call: c, index: j, value: x), calls_code(call: c, code: g), return(fn: g, index: j, value: r).
+edge(a: v, b: e) if capture(closure: k, index: i, value: v), closure(value: k, code: g), env(fn: g, index: i, value: e).
+edge(a: v, b: o) if block_result(value: v, out: o).
+edge(a: v, b: w) if flow(from: v, to: w), fn_type(value: v), fn_type(value: w).
+
+relation arg_edge(value: value, type: fntype, index: integer).
+arg_edge(value: a, type: t, index: i) if call_arg(call: c, index: i, value: a), calls_type(call: c, type: t).
+arg_edge(value: p, type: t, index: i) if built(code: g, type: t), param(fn: g, index: i, value: p).
+
+relation result_edge(value: value, type: fntype, index: integer).
+result_edge(value: x, type: t, index: j) if call_result(call: c, index: j, value: x), calls_type(call: c, type: t).
+result_edge(value: r, type: t, index: j) if built(code: g, type: t), return(fn: g, index: j, value: r).
+
+# ---------------------------------------------------------------------------
+# Integrity of the facts. Each constraint refuses one way of not being a
+# program; a set of facts with any of these findings has no verdict, and no
+# finding suppresses another (README, "Integrity").
+# ---------------------------------------------------------------------------
+
+relation defined(value: value, kind: definition).
+defined(value: v, kind: :param) if param(value: v).
+defined(value: v, kind: :env) if env(value: v).
+defined(value: v, kind: :heap_alloc) if heap_alloc(value: v).
+defined(value: v, kind: :region_alloc) if region_alloc(value: v).
+defined(value: v, kind: :standalone) if standalone(value: v).
+defined(value: v, kind: :flow) if flow(to: v).
+defined(value: v, kind: :call_result) if call_result(value: v).
+defined(value: v, kind: :block_result) if block_result(out: v).
+
+# A value that is global because nothing was said about it.
+forbid value_undefined if value(id: v), not defined(value: v).
+
+# A heap allocation that is also a copy of a region value; an allocation
+# that is also the result of a call.
+forbid value_defined_twice if
+  defined(value: v, kind: k), defined(value: v, kind: l), k < l.
+
+# The operands of a definition. A capture is apart: a chain of captures
+# alone is a recursive group of closures.
+relation operand(value: value, on: value).
+operand(value: v, on: u) if flow(from: u, to: v).
+operand(value: x, on: u) if call_result(call: c, value: x), call_arg(call: c, value: u).
+operand(value: x, on: u) if call_result(call: c, value: x), call_env(call: c, value: u).
+operand(value: x, on: u) if call_result(call: c, value: x), indirect(call: c, target: u).
+operand(value: o, on: u) if block_result(value: u, out: o).
+operand(value: w, on: u) if part(whole: w, part: u).
+
+relation depends(value: value, on: value).
+depends(value: v, on: u) if operand(value: v, on: u).
+depends(value: v, on: u) if capture(closure: v, value: u).
+depends(value: v, on: w) if depends(value: v, on: u), depends(value: u, on: w).
+
+# A definition whose least provenance is empty because it has no source:
+# flow(x, x); a block result whose two values are one; a call whose
+# argument is its own result.
+forbid value_defined_by_itself if operand(value: v, on: v).
+forbid value_defined_by_itself if operand(value: v, on: u), u != v, depends(value: u, on: v).
+
+# An operand, an enclosing block or a region taken from another function,
+# whose origins mean nothing in this one.
+forbid operand_of_another_function if names(fn: f, id: x), belongs(id: x, fn: g), f != g.
+
+# An origin dropped when a block is left, as that of a block nested in it.
+forbid blocks_nest_in_a_cycle if nested(inner: b, outer: b).
+
+# A use after the block is left that no flow shows; a lost `within`.
+forbid operand_outside_its_block if
+  used(value: v, place: p), lies(id: v, block: b), not encloses(outer: b, inner: p).
+
+# A call whose arguments and results are checked against nothing.
+forbid call_target if call(id: c), not direct(call: c), not indirect(call: c).
+forbid call_target if direct(call: c), indirect(call: c).
+forbid call_target if indirect(call: c, target: v), not fn_type(value: v).
+
+# A local argument never tested for retention that never reaches the result.
+forbid call_args if expects_arg(call: c, index: i), not call_arg(call: c, index: i).
+forbid call_args if call_arg(call: c, index: i), one_target(call: c), not expects_arg(call: c, index: i).
+
+# The result of a closure call that does not borrow from what the closure
+# captured; a call checked with the summary of one closure and the captures
+# of another.
+relation closure_code(code: fn).
+closure_code(code: g) if closure(code: g).
+
+forbid call_env_operand if calls_code(call: c, code: g), closure_code(code: g), not call_env(call: c).
+forbid call_env_operand if call_env(call: c), not calls_closure_code(call: c).
+forbid call_env_operand if call_env(call: c, value: v), calls_code(call: c, code: g), not closure_of(value: v, code: g).
+
+relation calls_closure_code(call: call).
+calls_closure_code(call: c) if calls_code(call: c, code: g), closure_code(code: g).
+
+# A result allocated in the region passed that does not borrow from it.
+forbid call_region_operand if takes_region(call: c), not call_region(call: c).
+forbid call_region_operand if call_region(call: c), one_target(call: c), not takes_region(call: c).
+
+# A result read from the wrong position, with another position's borrow set.
+forbid call_results if call_result(call: c, index: j), one_target(call: c), not gives_result(call: c, index: j).
+
+# A closure that holds a local value its provenance does not show.
+forbid captures if closure(value: k, code: g), env(fn: g, index: i), not capture(closure: k, index: i).
+forbid captures if capture(closure: k, index: i), closure(value: k, code: g), not env(fn: g, index: i).
+
+# A check of code against its type that has lost its premise: a result
+# position with no row is taken for data and its borrow compared with
+# nothing.
+forbid positions_differ if built(code: g, type: t), param(fn: g, index: i), not type_param(type: t, index: i).
+forbid positions_differ if built(code: g, type: t), type_param(type: t, index: i), not param(fn: g, index: i).
+forbid positions_differ if built(code: g, type: t), return(fn: g, index: i), not type_result(type: t, index: i).
+forbid positions_differ if built(code: g, type: t), type_result(type: t, index: i), not return(fn: g, index: i).
+forbid positions_differ if built(code: g, type: t), region_param(fn: g), not type_region(type: t).
+forbid positions_differ if built(code: g, type: t), type_region(type: t), not region_param(fn: g).
+forbid positions_differ if
+  closure(code: g, type: t), param(fn: g, index: i, mark: m), type_param(type: t, index: i, mark: n), m != n.
+
+# A closure checked against one type and called at another.
+forbid function_type_differs if edge(a: a, b: b), fn_type(value: a, type: t), not fn_type(value: b, type: t).
+forbid function_type_differs if edge(a: a, b: b), fn_type(value: b, type: t), not fn_type(value: a, type: t).
+forbid function_type_differs if
+  arg_edge(value: v, type: t, index: i), fn_type(value: v, type: u), not type_param_function(type: t, index: i, of: u).
+forbid function_type_differs if
+  arg_edge(value: v, type: t, index: i), type_param_function(type: t, index: i, of: u), not fn_type(value: v, type: u).
+forbid function_type_differs if
+  result_edge(value: v, type: t, index: i), fn_type(value: v, type: u), not type_result_function(type: t, index: i, of: u).
+forbid function_type_differs if
+  result_edge(value: v, type: t, index: i), type_result_function(type: t, index: i, of: u), not fn_type(value: v, type: u).
+
+# D5 "Every scoped operation is confined the same way": the three
+# properties of a scoped interface. A callback that may retain what the
+# operation hands it; a callback whose result may borrow from the resource;
+# a callback that allocates in a region the program cannot name.
+forbid scoped_parameter_not_local if scoped(type: t), type_param(type: t, index: i, mark: :plain).
+forbid scoped_result_local if scoped(type: t), type_result(type: t, index: i, mark: :local).
+forbid scoped_takes_region if scoped(type: t), type_region(type: t).
 
 # ---------------------------------------------------------------------------
 # D5 "Placing an allocation": the innermost rule.
@@ -211,99 +478,96 @@ innermost(site: s, region: r) if names_region(site: s, fn: f), not within(site: 
 # that point" and "a region passed in a call must be the caller's innermost
 # region by the same rule".
 forbid region_not_innermost if
-  names_region(site: s, fn: f, region: r),
-  not innermost(site: s, region: r),
-  not captured_region(code: f, region: r).
-
-# D5 "A region is not a value": no closure captures a region name, wherever
-# the closure lives.
-forbid closure_captures_region if
-  capture_region(closure: c, region: r).
+  names_region(site: s, fn: f, region: r), not innermost(site: s, region: r).
 
 # ---------------------------------------------------------------------------
-# D5 "What a value may borrow from": provenance.
+# D5 "What a value may borrow from": origins and provenance.
 # ---------------------------------------------------------------------------
+
+# An origin is named by the block, by the region parameter, by the value of
+# the parameter, or, for the environment, by the function itself. `lone per
+# id` keeps the four kinds of name apart.
+relation origin(id: symbol, fn: fn, kind: kind) lone per id.
+origin(id: b, fn: f, kind: :block) if block(id: b, fn: f).
+origin(id: r, fn: f, kind: :region_param) if region_param(fn: f, id: r).
+origin(id: v, fn: f, kind: :local_param) if param(fn: f, value: v, mark: :local).
+origin(id: v, fn: f, kind: :param) if param(fn: f, value: v, mark: :plain).
+origin(id: f, fn: f, kind: :env) if fn(id: f).
 
 relation provenance(value: value, origin: origin).
 
-# What the environment of a called closure stands for at a direct call
-# (rule 3): the provenances of its captures. When a recursive closure calls
-# itself, the closure it calls is the one being executed, and what that one
-# captured is the caller's own environment. A heap closure captures global
-# values only (rule 2), so its environment stands for nothing.
-relation env_stands_for(closure: value, origin: origin).
-env_stands_for(closure: e, origin: o) if
-  capture(closure: e, value: v), region_alloc(value: e), provenance(value: v, origin: o).
-env_stands_for(closure: e, origin: o) if call_env(value: e), not closure(value: e), provenance(value: e, origin: o).
+# The origins table: a parameter and the environment are origins.
+provenance(value: v, origin: v) if param(value: v).
+provenance(value: v, origin: f) if env(fn: f, value: v).
 
-# "Every parameter is an origin, so that a summary can say which arguments a
-# result points into."
-provenance(value: v, origin: v) if param(value: v, fn: f), fn(id: f).
+# Rule 1 and rule 2: a value built `at r` has the origin of `r`.
+provenance(value: v, origin: r) if region_alloc(value: v, region: r).
 
-# A value read from the environment borrows from the environment.
-provenance(value: v, origin: f) if env_read(value: v), value(id: v, fn: f).
-
-# Rule 1 and rule 2: a value built in a region has the origin of the region.
-provenance(value: v, origin: o) if
-  region_alloc(value: v, region: r), value(id: v, fn: f), region_origin(fn: f, region: r, origin: o).
-
-# Rule 1 and "a tuple, record or flat sum ... has the union of the
-# provenances of its parts". A heap object takes nothing: its parts must be
-# global, which the sink rules below enforce.
+# Rule 1: "A value built `at r` has ... the provenance of every part stored
+# in it." A heap object takes nothing: its parts must be global, which the
+# sinks below enforce.
 provenance(value: w, origin: o) if
   part(whole: w, part: p), provenance(value: p, origin: o), not heap_alloc(value: w).
 
-# Rule 2: a region closure has the provenance of everything it captures. A
-# heap closure takes nothing, for the same reason as a heap object.
+# Rule 2: a region closure has the provenance of what it captures. A heap
+# closure takes nothing, for the same reason as a heap object.
 provenance(value: c, origin: o) if
   capture(closure: c, value: v), region_alloc(value: c), provenance(value: v, origin: o).
 
-# "A field projection or a pattern binding has the provenance of the whole
-# value. Where control-flow paths join, the provenances are united."
+# "A field taken from it has the provenance of the whole"; "where
+# control-flow paths join, provenances are united per leaf".
 provenance(value: w, origin: o) if flow(from: v, to: w), provenance(value: v, origin: o).
 
-# Rule 3: "The result of a call has the provenances of the arguments in the
-# borrow set, where the environment stands for what the called closure
-# captured, a recursive closure counting itself among its captures, and the
-# region parameter for the region passed." The origin of the region a
-# closure is built in is not part of what it captured.
-provenance(value: x, origin: o) if
-  call_result(call: c, value: x), direct(call: c, callee: g),
-  borrows(fn: g, index: i), call_arg(call: c, index: i, value: a), provenance(value: a, origin: o).
-provenance(value: x, origin: o) if
-  call_result(call: c, value: x), direct(call: c, callee: g),
-  borrows_env(fn: g), call_env(call: c, value: e), env_stands_for(closure: e, origin: o).
-provenance(value: x, origin: o) if
-  call_result(call: c, value: x), direct(call: c, callee: g),
-  borrows_region(fn: g), call_region(call: c, region: r), call(id: c, fn: f),
-  region_origin(fn: f, region: r, origin: o).
+# What the environment of a called closure stands for at a direct call
+# (rule 3): the provenances of its captures. A heap closure captures global
+# values only (rule 2), so its environment stands for nothing. An operand
+# that is no closure row, the environment slot through which a recursive
+# closure calls itself or a parameter added by lifting, stands for its own
+# provenance.
+relation env_stands_for(closure: value, origin: origin).
+env_stands_for(closure: e, origin: o) if
+  capture(closure: e, value: v), region_alloc(value: e), provenance(value: v, origin: o).
+env_stands_for(closure: e, origin: o) if
+  call_env(value: e), not closure(value: e), provenance(value: e, origin: o).
 
-# Rule 4: a `local` result of an indirect call borrows from every local
-# argument, from the closure itself and from the region argument. An
-# argument at an unmarked parameter must be global (local_argument_retained)
-# and adds nothing.
+# Rule 3: "Each result position of a call has the provenances of the
+# arguments in its borrow set, the environment standing for what the called
+# closure captured and the region parameter for the region passed."
 provenance(value: x, origin: o) if
-  call_result(call: c, value: x), indirect(call: c, type: t), type_result(type: t, mark: :local),
-  type_param(type: t, index: i, mark: :local), call_arg(call: c, index: i, value: a),
-  provenance(value: a, origin: o).
+  call_result(call: c, index: j, value: x), calls_code(call: c, code: g),
+  borrows(fn: g, result: j, index: i), call_arg(call: c, index: i, value: a), provenance(value: a, origin: o).
 provenance(value: x, origin: o) if
-  call_result(call: c, value: x), indirect(call: c, target: g, type: t),
-  type_result(type: t, mark: :local), provenance(value: g, origin: o).
+  call_result(call: c, index: j, value: x), calls_code(call: c, code: g),
+  borrows_env(fn: g, result: j), call_env(call: c, value: e), env_stands_for(closure: e, origin: o).
+provenance(value: x, origin: r) if
+  call_result(call: c, index: j, value: x), calls_code(call: c, code: g),
+  borrows_region(fn: g, result: j), call_region(call: c, region: r).
+
+# Rule 4, and rule 8 for a native or ascribed function: "a marked result as
+# borrowing from every marked argument, the closure and the region
+# argument; an unmarked result is global." An argument at an unmarked
+# position must be global (local_argument_retained) and adds nothing.
 provenance(value: x, origin: o) if
-  call_result(call: c, value: x), indirect(call: c, type: t), type_result(type: t, mark: :local),
-  call_region(call: c, region: r), call(id: c, fn: f), region_origin(fn: f, region: r, origin: o).
+  call_result(call: c, index: j, value: x), calls_type(call: c, type: t),
+  type_result(type: t, index: j, mark: :local), type_param(type: t, index: i, mark: :local),
+  call_arg(call: c, index: i, value: a), provenance(value: a, origin: o).
+provenance(value: x, origin: r) if
+  call_result(call: c, index: j, value: x), calls_type(call: c, type: t),
+  type_result(type: t, index: j, mark: :local), call_region(call: c, region: r).
+provenance(value: x, origin: o) if
+  call_result(call: c, index: j, value: x), calls_type(call: c), indirect(call: c, target: g),
+  fn_type(value: g, type: t), type_result(type: t, index: j, mark: :local), provenance(value: g, origin: o).
 
 # Rule 5: what leaves a `region` block. The value of the block expression
-# keeps every origin that is still alive after the exit. An origin that is
-# not is reported once, by block_result_borrows_block, and does not travel
-# on to be reported again: "An escape is reported once, at the innermost
-# block that the value would outlive."
+# keeps every origin still alive after the exit. One that is not is
+# reported by block_result_borrows_block and does not travel on: "An escape
+# is reported once for each block the value borrows from and would
+# outlive."
 provenance(value: w, origin: o) if
   block_result(block: b, value: v, out: w), provenance(value: v, origin: o),
   not encloses(outer: b, inner: o).
 
-# A value that is local wherever its function is called: it borrows from a
-# block, from the region parameter or from a parameter marked `local`.
+# A value that is local wherever its function is called.
 relation local_by(value: value, origin: origin).
 local_by(value: v, origin: o) if provenance(value: v, origin: o), origin(id: o, kind: k), strict(kind: k).
 
@@ -312,70 +576,59 @@ local_by(value: v, origin: o) if provenance(value: v, origin: o), origin(id: o, 
 # ---------------------------------------------------------------------------
 
 # A parameter position of a call that retains its argument: by the callee's
-# summary for a direct call (rule 3), by the absence of a `local` mark for
-# an indirect one (rule 4).
+# summary for a call of code (rule 3), by the absence of a `local` mark for
+# a call read through a type (rules 4 and 8).
 relation arg_retained(call: call, index: integer).
-arg_retained(call: c, index: i) if direct(call: c, callee: g), retains(fn: g, index: i).
-arg_retained(call: c, index: i) if indirect(call: c, type: t), type_param(type: t, index: i, mark: :plain).
+arg_retained(call: c, index: i) if calls_code(call: c, code: g), retains(fn: g, index: i).
+arg_retained(call: c, index: i) if calls_type(call: c, type: t), type_param(type: t, index: i, mark: :plain).
 
-# A sink is a value that is put where only a global value may be. "Several
-# operations need a global value: storing into the heap or into any mutable
-# field, capture by a heap closure, and passing to a parameter that is
-# retained. Given a local value, such an operation is rejected. Given a
-# value whose provenance holds only open origins, it is allowed, and the
-# function's summary records that it retains those parameters, or the
-# environment."
+# A value put where only a global value may be: "Storing into the heap or
+# into any mutable field, capture by a heap closure, and passing to a
+# retained parameter each need a global value."
 relation sink(value: value).
-# Rule 1: "An object allocated in the heap may contain global values only."
+# Rule 1: "A heap object may contain global values only."
 sink(value: p) if part(whole: w, part: p), heap_alloc(value: w).
 # Rule 2: "A heap closure captures global values only."
 sink(value: v) if capture(closure: c, value: v), not region_alloc(value: c).
-# Rule 2: "The summary of a closure's body says whether a call may retain
-# something from the environment. If it may, every capture must be global
-# wherever the closure is built."
+# Rule 2: "If the summary of a closure's body says a call may retain
+# something from the environment, every capture must be global wherever
+# the closure is built."
 sink(value: v) if capture(closure: c, value: v), closure(value: c, code: g), retains_env(fn: g).
-# Rule 6: "A mutable field ... holds global values only, wherever the object
-# lives. This rule, not rule 1, decides what a ref or an array may hold."
+# Rule 6: a mutable field holds global values only, wherever the object
+# lives.
 sink(value: v) if store(value: v).
 # Rule 3: an argument at a retained parameter.
 sink(value: a) if call_arg(call: c, index: i, value: a), arg_retained(call: c, index: i).
 
-# Rule 3: "for each parameter and for the environment, whether the function
-# may retain it, in the sense just defined": a value that borrows from it is
-# put in a sink. Derived for unmarked parameters only: "A `local` mark on a
-# parameter of a function definition makes the parameter strict", so
-# retaining it is a violation in the body, and callers rely on the mark.
+# Rule 3: whether the function may retain a parameter. Derived for unmarked
+# parameters only: "A `local` mark on a parameter of a function definition
+# is a promise, checked against the body, that the function does not
+# retain it."
 relation retains(fn: fn, index: integer).
 retains(fn: f, index: i) if
   sink(value: v), provenance(value: v, origin: o), param(fn: f, index: i, value: o, mark: :plain).
-# Rule 8: "an unmarked parameter is taken as retained".
-retains(fn: d, index: i) if declared(fn: d, type: t), type_param(type: t, index: i, mark: :plain).
 
 relation retains_env(fn: fn).
 retains_env(fn: f) if sink(value: v), provenance(value: v, origin: f), origin(id: f, kind: :env).
 
-# Rule 3 and rule 5: the borrow set of the result, "the parameters, the
-# environment and the region parameter that the result may point into".
-relation borrows(fn: fn, index: integer).
-borrows(fn: f, index: i) if
-  return(fn: f, value: v), provenance(value: v, origin: o), param(fn: f, index: i, value: o).
-# Rule 8 with rule 4: a declared `local` result borrows from every local
-# argument, from the closure and from the region argument.
-borrows(fn: d, index: i) if
-  declared(fn: d, type: t), type_result(type: t, mark: :local), type_param(type: t, index: i, mark: :local).
+# Rule 3 and rule 5: the borrow set of each result position, "the
+# parameters, environment and region parameter that component may point
+# into".
+relation borrows(fn: fn, result: integer, index: integer).
+borrows(fn: f, result: j, index: i) if
+  return(fn: f, index: j, value: v), provenance(value: v, origin: o), param(fn: f, index: i, value: o).
 
-relation borrows_env(fn: fn).
-borrows_env(fn: f) if return(fn: f, value: v), provenance(value: v, origin: f), origin(id: f, kind: :env).
-borrows_env(fn: d) if declared(fn: d, type: t), type_result(type: t, mark: :local).
+relation borrows_env(fn: fn, result: integer).
+borrows_env(fn: f, result: j) if
+  return(fn: f, index: j, value: v), provenance(value: v, origin: f), origin(id: f, kind: :env).
 
-relation borrows_region(fn: fn).
-borrows_region(fn: f) if return(fn: f, value: v), provenance(value: v, origin: r), region_param(fn: f, id: r).
-borrows_region(fn: d) if declared(fn: d, type: t), type_result(type: t, mark: :local).
+relation borrows_region(fn: fn, result: integer).
+borrows_region(fn: f, result: j) if
+  return(fn: f, index: j, value: v), provenance(value: v, origin: r), region_param(fn: f, id: r).
 
 # ---------------------------------------------------------------------------
 # Violations of rules 1 to 6. Each reports the value, the operation that
-# retains it and the origin that makes it local ("A violation is reported
-# with the origin of the value, the operation that retains it").
+# retains it and the origin that makes it local.
 # ---------------------------------------------------------------------------
 
 # Rule 1: a local value stored in a heap object.
@@ -386,9 +639,7 @@ forbid local_in_heap_object if
 forbid heap_closure_captures_local if
   capture(closure: c, value: v), not region_alloc(value: c), local_by(value: v, origin: o).
 
-# Rule 2: "If it may, every capture must be global wherever the closure is
-# built." For a heap closure the constraint above says so already; this one
-# is the region closure whose code retains its environment.
+# Rule 2 for a region closure whose code retains its environment.
 forbid closure_retains_local_capture if
   capture(closure: c, value: v), region_alloc(value: c), closure(value: c, code: g),
   retains_env(fn: g), local_by(value: v, origin: o).
@@ -403,77 +654,43 @@ forbid local_argument_retained if
 forbid local_in_mutable_field if
   store(target: t, value: v), local_by(value: v, origin: o).
 
-# Rule 5: "The result of a `region` block must not have that block in its
-# provenance."
+# Rule 5: "No component of the result of a `region` block may have that
+# block in its provenance."
 forbid block_result_borrows_block if
   block_result(block: b, value: v), provenance(value: v, origin: b).
 
-# A guard on the facts, not a rule of D5. With lexical scoping a value of a
-# nested block reaches this block only as the nested block's result, where
-# the constraint above reports it and the origin is removed. A lowering that
-# names such a value outside its block is caught here.
-forbid block_result_borrows_nested_block if
-  block_result(block: b, value: v), provenance(value: v, origin: o),
-  encloses(outer: b, inner: o), o != b.
-
-# Rule 5: "The result of a function may have only parameters, the
-# environment and the region parameter in its provenance." A guard of the
-# same kind: in a source program the block's own result is reported first.
-forbid result_borrows_block if
-  return(fn: f, value: v), provenance(value: v, origin: o), origin(id: o, kind: :block).
-
 # ---------------------------------------------------------------------------
-# Rule 4 and rule 8: a function used at a function type.
+# Rule 4 and rule 8: code built or ascribed at a function type.
 # ---------------------------------------------------------------------------
 
-# "It retains no parameter that the type marks local."
+# "It retains no parameter the type marks." The code of a closure has the
+# marks of its type on its parameters (positions_differ), so a retention of
+# a marked parameter is reported in its body; an ascribed implementation
+# keeps its own marks and is checked here.
 forbid fn_use_retains_local_param if
-  use_at(code: g, type: t), type_param(type: t, index: i, mark: :local), retains(fn: g, index: i).
+  ascribed(code: g, type: t), type_param(type: t, index: i, mark: :local), retains(fn: g, index: i).
 
-# "If its result can borrow from a parameter that the type marks `local`,
-# from an environment that holds a local value or a value with an open
-# origin, or from the region parameter, the type marks the result `local`. A
-# parameter that the type leaves unmarked receives global values only, so a
-# result that borrows from it is still global." local_borrow is the
-# condition of the first sentence. An environment holds such a value when a
-# capture has a provenance, of either kind, and nothing has already made
-# every capture global: the captures of a heap closure, and of a closure
-# whose code retains its environment, are sinks (rule 2), so a local one is
-# reported there and an open one is retained (README, open point N1).
-relation local_borrow(code: fn, type: fntype).
-local_borrow(code: g, type: t) if
-  use_at(code: g, type: t), borrows(fn: g, index: i), type_param(type: t, index: i, mark: :local).
-local_borrow(code: g, type: t) if use_at(code: g, type: t), borrows_region(fn: g).
-local_borrow(code: g, type: t) if
-  use_at(code: g, type: t), borrows_env(fn: g), closure(value: c, code: g), region_alloc(value: c),
+# "A result that can borrow from a marked parameter, from the region
+# parameter, or from the environment of a region closure that holds a local
+# value or a value with an open origin, is marked." The captures of a heap
+# closure, and of a closure whose code retains its environment, are sinks,
+# so a local one is reported there and an open one is retained.
+relation local_borrow(code: fn, type: fntype, result: integer).
+local_borrow(code: g, type: t, result: j) if
+  built(code: g, type: t), borrows(fn: g, result: j, index: i), type_param(type: t, index: i, mark: :local).
+local_borrow(code: g, type: t, result: j) if built(code: g, type: t), borrows_region(fn: g, result: j).
+local_borrow(code: g, type: t, result: j) if
+  closure(value: c, code: g, type: t), region_alloc(value: c), borrows_env(fn: g, result: j),
   not retains_env(fn: g), capture(closure: c, value: v), provenance(value: v).
 
 forbid fn_use_result_borrows if
-  use_at(code: g, type: t), type_result(type: t, mark: :plain), not loan(type: t),
-  local_borrow(code: g, type: t).
-
-# ---------------------------------------------------------------------------
-# D5 "A loan is a region".
-# ---------------------------------------------------------------------------
-
-# "Every loan interface declares a callback whose result is global or
-# scalar, so by rule 4 a callback that returns something borrowed from the
-# loan does not fit the interface." The same test as fn_use_result_borrows,
-# under its own label and whatever the mark of the type's result.
-forbid loan_result_not_global if
-  use_at(code: g, type: t), loan(type: t), local_borrow(code: g, type: t).
-
-# "The loaned view is a local parameter of the callback." A loan interface
-# that left the view unmarked would let a callback retain it.
-forbid loan_view_not_local if
-  loan(type: t, view: i), not type_param(type: t, index: i, mark: :local).
+  built(code: g, type: t), type_result(type: t, index: j, mark: :plain), local_borrow(code: g, type: t, result: j).
 
 # ---------------------------------------------------------------------------
 # D5 "Tail calls and loops": the build error.
 # ---------------------------------------------------------------------------
 
-# "The build error covers cycles of direct calls." The call graph of direct
-# calls, calls of known closures included.
+# The call graph of direct calls, calls of known closures included.
 relation calls(from: fn, to: fn).
 calls(from: f, to: g) if call(id: c, fn: f), direct(call: c, callee: g).
 
@@ -487,10 +704,10 @@ relation last_block(block: block).
 last_block(block: b) if block(id: b), tail(site: b), not within(site: b).
 last_block(block: b) if block(id: b), tail(site: b), within(site: b, block: p), last_block(block: p).
 
-# "A recursive cycle in which the recursive call is the last thing a
+# "A cycle of direct calls in which the recursive call is the last thing a
 # `region` block does, and the block is the last thing the function does,
-# directly or through further blocks that are each last, never leaves its
-# regions."
+# directly or through further blocks that are each last, keeps one more
+# region open per iteration."
 forbid region_never_left if
   call(id: c, fn: f), tail(site: c), within(site: c, block: b), last_block(block: b),
   direct(call: c, callee: g), reaches(from: g, to: f).

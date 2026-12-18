@@ -1,20 +1,53 @@
 # D5 rule 7 and the matrix: "A local value is sent in a message. Allowed.
 # The message is a copy."
 #
-#   fun report (peer, input : local bytes) =
+#   fun report (peer : bytes mailbox, input : local bytes) =
 #     region r limit 128 in
 #       let val tmp = Bytes.copyIn (r, input) in
 #         send (peer, tmp); send (peer, input)
 #       end
 #     end
+#
+# `send : 'a mailbox * local 'a -> unit` is a native function whose message
+# parameter is marked, so a local message is not retained.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# send : bytes mailbox * local bytes -> unit
+fntype(id: :send_t) {
+  type_param(index: 1, mark: :plain).
+  type_param(index: 2, mark: :local).
+}
+fn(id: :send) { native(type: :send_t). }
 
 fn(id: :report) {
   value(id: :peer) { param(index: 1, mark: :plain). }
-  value(id: :input) { param(index: 2, mark: :local). send(). }
+  value(id: :input) { param(index: 2, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
-    send().
+  }
+  value(id: :tmp).
+  call(id: :c_send_tmp) {
+    direct(callee: :send).
+    call_arg(index: 1, value: :peer).
+    call_arg(index: 2, value: :tmp).
+    within(block: :r).
+  }
+  call(id: :c_send_input) {
+    direct(callee: :send).
+    call_arg(index: 1, value: :peer).
+    call_arg(index: 2, value: :input).
+    within(block: :r).
+    tail().
   }
 }

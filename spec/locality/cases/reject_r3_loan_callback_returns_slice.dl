@@ -1,58 +1,62 @@
 # Review counterexample R3, and the matrix: "A loan callback returns a
 # slice of the loaned frame. Rejected: every loan interface gives its
-# callback a global result." (D5 "A loan is a region"; section 13 "Scoped
-# resources".)
+# callback a global result." (D5 "Every scoped operation is confined the
+# same way"; section 13 "Scoped resources".) The callback is built at the
+# scoped callback type, whose result is unmarked, so its body may not let
+# the result borrow from the marked parameter (rule 4).
 #
-#   val withFrame : rx * (local bytes -> bytes) -> bytes     (* a loan interface *)
-#   val slice : local bytes * int * int -> local bytes
+#   val withFrame : rx * (local bytes -> bytes) -> bytes     (* Rx.withFrame, native *)
 #
 #   fun peek rx = Rx.withFrame (rx, fn frame => Bytes.slice (frame, 0, 4))
 
-# The callback type of the loan interface: local bytes -> bytes.
+# The scoped callback type of the loan: local bytes -> bytes.
 fntype(id: :frame_cb) {
+  scoped().
   type_param(index: 1, mark: :local).
-  type_result(mark: :plain).
-  loan(view: 1).
+  type_result(index: 1, mark: :plain).
 }
 
+# Rx.withFrame : rx * (local bytes -> bytes) -> bytes
 fntype(id: :withFrame_t) {
   type_param(index: 1, mark: :plain).
   type_param(index: 2, mark: :plain).
-  type_result(mark: :plain).
+  type_param_function(index: 2, of: :frame_cb).
+  type_result(index: 1, mark: :plain).
 }
-fn(id: :withFrame) { declared(type: :withFrame_t). }
+fn(id: :withFrame) { native(type: :withFrame_t). }
 
+# Bytes.slice : local bytes * int * int -> local bytes
 fntype(id: :slice_t) {
   type_param(index: 1, mark: :local).
-  type_param(index: 2, mark: :plain).
-  type_param(index: 3, mark: :plain).
-  type_result(mark: :local).
+  type_result(index: 1, mark: :local).
 }
-fn(id: :slice) { declared(type: :slice_t). }
+fn(id: :slice) { native(type: :slice_t). }
 
-# The body of `fn frame => Bytes.slice (frame, 0, 4)`.
+# The code of `fn frame => Bytes.slice (frame, 0, 4)`; its environment is
+# empty.
 fn(id: :cb) {
-  use_at(type: :frame_cb).
   value(id: :frame) { param(index: 1, mark: :local). }
   call(id: :c_slice) {
     direct(callee: :slice).
     call_arg(index: 1, value: :frame).
-    call_result(value: :piece).
+    call_result(index: 1, value: :piece).
     tail().
   }
-  value(id: :piece) { return(). }
+  value(id: :piece) { return(index: 1). }
 }
 
 fn(id: :peek) {
   value(id: :rx) { param(index: 1, mark: :plain). }
   value(id: :k) {
-    closure(code: :cb).
-    heap_alloc().
+    closure(code: :cb, type: :frame_cb).
+    standalone().
   }
   call(id: :c_with) {
     direct(callee: :withFrame).
     call_arg(index: 1, value: :rx).
     call_arg(index: 2, value: :k).
+    call_result(index: 1, value: :peeked).
     tail().
   }
+  value(id: :peeked) { return(index: 1). }
 }

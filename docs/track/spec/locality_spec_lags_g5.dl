@@ -31,5 +31,28 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     reject_recursive_region_closure_returns_itself and any other recursive placed-closure case by
     a val rec group lowered as a fun group with a separate placed closure over it; an at on a val
     rec is refused by the type checker, before any fact is printed.
+    Aligned (spec/locality rewritten to the fact contract of design 5): the core program as the
+    source; positions on results, returns, block results and type results; env and capture by
+    slot; standalone; native and ascribed in place of declared and use_at; a type on closure;
+    function; type_region, type_param_function, type_result_function; store as a site; scoped
+    in place of loan; send, env_read and capture_region removed; natives read through their
+    marks with no region-alone reading; the integrity constraints (one constraint ties every
+    operand to its function, since Strata has one parent per relation); three suites
+    (source cases, integrity edits in the test plus broken_ cases, type checker cases moved out);
+    case sources made programs of the language; README findings N1-N3 closed, G1-G12 recorded,
+    A1-A3 open.
+    Remains: (1) the recursive cases per the owner's answer above: drop the self and sibling
+    capture edges and the env_stands_for rule for a call_env that is no closure row where it
+    served self calls; replace reject_recursive_region_closure_returns_itself and
+    reject_recursive_region_closure_retains_env by a val rec group lowered as a fun group with a
+    separate placed closure; README Abstractions and finding N2 follow. (2) The new source
+    cases of the retired note's list (keep and swap, delay and lengthLater, writer cases, pack,
+    through, List.map through its body, later, use and demo, Count, the two-capture closure,
+    a top-level alias), with finding A3 (alias of a val-bound fn) answered first. (3) The
+    remaining integrity edits of the note's table that need those bases (keepP flow removed and
+    flow(a, a), Duplicate on a call_result naming another value, the ascribed row removed,
+    function row of through changed, writer type_result removed, closure row of a writer
+    callback removed, a join with a lost within).
+    Review findings of the aligned spec: locality_spec_review_round1.
     """).
 }

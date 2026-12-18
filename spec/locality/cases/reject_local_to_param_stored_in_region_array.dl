@@ -16,24 +16,60 @@
 #       end
 #     end
 
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Array.newIn at bytes: region * int * bytes -> local bytes array
+fntype(id: :newIn_t) {
+  type_region().
+  type_param(index: 3, mark: :plain).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+# Array.update at bytes: local bytes array * int * bytes -> unit. The
+# element parameter is unmarked: the array retains it (rule 6).
+fntype(id: :update_t) {
+  type_param(index: 1, mark: :local).
+  type_param(index: 3, mark: :plain).
+}
+fn(id: :update) { native(type: :update_t). }
+
 fn(id: :put) {
-  value(id: :arr) { param(index: 1, mark: :local). store(value: :x). }
+  value(id: :arr) { param(index: 1, mark: :local). }
   value(id: :x) { param(index: 2, mark: :plain). }
+  call(id: :c_update) {
+    direct(callee: :update).
+    call_arg(index: 1, value: :arr).
+    call_arg(index: 3, value: :x).
+    tail().
+  }
 }
 
 fn(id: :g) {
   value(id: :input) { param(index: 1, mark: :plain). }
   block(id: :outer) { tail(). }
   block(id: :inner) { within(block: :outer). tail(). }
-  value(id: :slots) {
-    region_alloc(region: :outer).
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :outer).
+    call_arg(index: 3, value: :input).
+    call_result(index: 1, value: :slots).
     within(block: :outer).
-    store(value: :input).
   }
-  value(id: :tmp) {
-    region_alloc(region: :inner).
+  value(id: :slots).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :inner).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :inner).
   }
+  value(id: :tmp).
   call(id: :c_put) {
     direct(callee: :put).
     call_arg(index: 1, value: :slots).

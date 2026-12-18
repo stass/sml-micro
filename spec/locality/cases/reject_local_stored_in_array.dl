@@ -12,20 +12,67 @@
 #         Array.update (table, 0, tmp)
 #       end
 #     end
+#
+# An array element write is the native `Array.update`, whose element
+# parameter is unmarked (rule 6 read through rule 8), so each store is a
+# local argument at a retained parameter. `tmp` is local by `r` and, through
+# the marked parameter of `copyIn`, by `input`; each origin is reported.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Array.newIn : region * int * bytes -> local bytes array
+fntype(id: :newIn_t) {
+  type_region().
+  type_param(index: 3, mark: :plain).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+# Array.update : local bytes array * int * bytes -> unit
+fntype(id: :update_t) {
+  type_param(index: 1, mark: :local).
+  type_param(index: 3, mark: :plain).
+}
+fn(id: :update) { native(type: :update_t). }
 
 fn(id: :f) {
-  value(id: :table) { param(index: 1, mark: :plain). store(value: :tmp). }
+  value(id: :table) { param(index: 1, mark: :plain). }
   value(id: :input) { param(index: 2, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
-
-  # The initial element, Bytes.empty, is a global constant.
-  value(id: :scratch) {
-    region_alloc(region: :r).
+  value(id: :tmp).
+  # Bytes.empty, a top-level constant.
+  value(id: :empty) { standalone(). within(block: :r). }
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :r).
+    call_arg(index: 3, value: :empty).
+    call_result(index: 1, value: :scratch).
     within(block: :r).
-    store(value: :tmp).
+  }
+  value(id: :scratch).
+  call(id: :c_put_scratch) {
+    direct(callee: :update).
+    call_arg(index: 1, value: :scratch).
+    call_arg(index: 3, value: :tmp).
+    within(block: :r).
+  }
+  call(id: :c_put_table) {
+    direct(callee: :update).
+    call_arg(index: 1, value: :table).
+    call_arg(index: 3, value: :tmp).
+    within(block: :r).
+    tail().
   }
 }

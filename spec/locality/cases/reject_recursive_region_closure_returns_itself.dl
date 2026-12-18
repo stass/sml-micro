@@ -3,37 +3,48 @@
 # nothing but itself and returns itself, so the result of `walk ()` borrows
 # from `walk`, which belongs to `r`. Rejected by rule 5.
 #
-#   datatype walker = Walker of unit -> walker      (* one constructor, no box *)
+#   datatype walker = Walker of unit -> local walker  (* one constructor, no box *)
 #
 #   fun f () =
 #     region r limit 64 in
 #       let val rec walk = (fn () => Walker walk) at r
 #       in walk () end
 #     end
+#
+# The field of `Walker` marks its result `local`: the result of `walk` is
+# `walk` itself, a region closure, and at `unit -> walker` it would also be
+# rejected by rule 4 (fn_use_result_borrows). A `walker` is represented as
+# its one field, so `Walker walk` is `walk` and has no row of its own.
 
-# The body of `fn () => Walker walk`. `walk` is read from the environment.
+# unit -> local walker, a walker being a value of this type.
+fntype(id: :walk_t) {
+  type_result(index: 1, mark: :local).
+  type_result_function(index: 1, of: :walk_t).
+}
+
+# The body of `fn () => Walker walk`. Environment slot 1 holds `walk`.
 fn(id: :walk_code) {
-  value(id: :self_e) { env_read(). return(). }
+  value(id: :self_e) { env(index: 1). function(type: :walk_t). return(index: 1). }
 }
 
 fn(id: :f) {
   block(id: :r) {
     tail().
-    block_result(value: :got, out: :res).
+    block_result(index: 1, value: :got, out: :res).
   }
   value(id: :walk) {
-    closure(code: :walk_code).
+    closure(code: :walk_code, type: :walk_t).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :walk).
+    capture(index: 1, value: :walk).
   }
   call(id: :c_walk) {
     direct(callee: :walk_code).
     call_env(value: :walk).
-    call_result(value: :got).
+    call_result(index: 1, value: :got).
     within(block: :r).
     tail().
   }
-  value(id: :got).
-  value(id: :res) { return(). }
+  value(id: :got) { function(type: :walk_t). }
+  value(id: :res) { function(type: :walk_t). return(index: 1). }
 }

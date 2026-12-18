@@ -7,25 +7,24 @@
 # Rule 4 read word for word rejects it, because the environment "holds a
 # value with an open origin" (README, open point N1).
 #
-#   fun const x = fn () => x              (* a heap closure, unit -> bytes *)
+#   fun const (x : bytes) : unit -> bytes = fn () => x    (* a heap closure *)
 
 # unit -> bytes
 fntype(id: :unit_to_bytes) {
-  type_result(mark: :plain).
+  type_result(index: 1, mark: :plain).
 }
 
-# The body of `fn () => x`.
+# The code of `fn () => x`; environment slot 1 holds `x`.
 fn(id: :k_code) {
-  use_at(type: :unit_to_bytes).
-  value(id: :x_e) { env_read(). return(). }
+  value(id: :x_e) { env(index: 1). return(index: 1). }
 }
 
 fn(id: :const) {
   value(id: :x) { param(index: 1, mark: :plain). }
   value(id: :k) {
-    closure(code: :k_code).
+    closure(code: :k_code, type: :unit_to_bytes).
     heap_alloc().
-    capture(value: :x).
-    return().
+    capture(index: 1, value: :x).
+    return(index: 1).
   }
 }

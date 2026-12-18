@@ -1,16 +1,27 @@
 # The matrix: "`first (outer, tmp)` returns its first argument, and
 # `tmp` is in the current region. Allowed to leave the region: the borrow set
-# of `first` is its first parameter only."
+# of result 1 of `first` is its first parameter only."
 #
-#   fun first (a, b) = a
+#   fun first (a : bytes, b : bytes) = a
 #
 #   fun pick (outer : local bytes) =
 #     region r limit 128 in
 #       let val tmp = Bytes.copyIn (r, outer) in first (outer, tmp) end
 #     end
+#
+# `Bytes.copyIn : region * local bytes -> local bytes` is a native function.
+# Positions are numbered over the leaves of the argument tuple, so the view
+# is parameter position 2 and the region is no position (`type_region`).
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
 
 fn(id: :first) {
-  value(id: :a) { param(index: 1, mark: :plain). return(). }
+  value(id: :a) { param(index: 1, mark: :plain). return(index: 1). }
   value(id: :b) { param(index: 2, mark: :plain). }
 }
 
@@ -18,20 +29,24 @@ fn(id: :pick) {
   value(id: :outer) { param(index: 1, mark: :local). }
   block(id: :r) {
     tail().
-    block_result(value: :picked, out: :res).
+    block_result(index: 1, value: :picked, out: :res).
   }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :outer).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   call(id: :c_first) {
     direct(callee: :first).
     call_arg(index: 1, value: :outer).
     call_arg(index: 2, value: :tmp).
-    call_result(value: :picked).
+    call_result(index: 1, value: :picked).
     within(block: :r).
     tail().
   }
   value(id: :picked).
-  value(id: :res) { return(). }
+  value(id: :res) { return(index: 1). }
 }

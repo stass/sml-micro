@@ -1,6 +1,6 @@
 # Locality
 
-The normative form of the region and locality rules of design section 5, "Regions and locality". `locality.dl` takes facts about one lowered program and derives the provenance of every value, a summary of every function, and one violation for every rule the program breaks. `cases/` is the accept/reject matrix that the compiler's checker is tested against: the compiler must emit the facts of each case from its source and report the same findings.
+The normative form of the region and locality rules of design section 5, "Regions and locality". `locality.dl` takes the facts printed from one validated core program, checks that the set of facts has its **integrity**, and derives the provenance of every value, a summary of every function, and one violation for every rule the program breaks. `cases/` is the accept/reject matrix that the compiler's checker is tested against: the compiler prints the facts of each source case from its core program and must report the same findings.
 
 ```sh
 ruby -I tools/strata/lib spec/locality/test_locality.rb
@@ -10,60 +10,95 @@ ruby -I tools/strata/lib spec/locality/test_locality.rb
 
 ## Fact schema
 
-The facts describe a program after monomorphization (rule 8) and closure conversion: the body of every `fn` expression is a function of its own. Values are in single-assignment form and every name (function, value, block, region parameter, call, function type) is a symbol that is unique in the program. A value of scalar type has no provenance, and the compiler states no `flow`, `part`, `capture`, `env_read` or `call_arg` fact for one.
+The facts are a print of the **core program** (D5 "What the rules are checked on"): the core IR as monomorphization leaves it, before any optimization and before closure conversion, after validation and after the top-level constants are written back. Every function value is built by a `fn` at one type, every value is a leaf with exactly one definition, and names are the identities of the core program, unique in it.
+
+Three conventions decide what is printed.
+
+- A leaf of a data type (D5 "Borrowing types") is no value and appears in no row. Positions are numbered over all the leaves of a parameter tuple or result, so the positions of a function may have gaps. A region component of an argument tuple takes a number and is no position: a function's region is its `region_param`, a type's is `type_region`, a call's is `call_region`. `Bytes.copyIn (r, view)` has its view at position 2.
+- Every call and every block is printed, whether or not a value of a borrowing type takes part.
+- A site is the definition of a value, a call, a store or a block. A site in a block has a `within` row; the result of a call lies where the call lies and the `out` of a block result where the block lies, so neither has one. A `return` lies in no block, and the use of the inner value of a `block_result` lies in that block.
 
 | Relation | Meaning |
 |---|---|
-| `fn(id)` | A function: a `fun`, the body of a `fn` expression, or a function that is only declared. |
-| `fntype(id)`, `type_param(type, index, mark)`, `type_result(type, mark)` | A function type with its marks, `:local` or `:plain`. Every parameter and the result are stated. |
-| `declared(fn, type)` | The function is known only by a signature (an import, or a name behind an opaque ascription). |
-| `loan(type, view)` | `type` is the callback type of a loan interface. `view` is the index of the parameter that receives the loaned view. |
-| `value(id, fn)` | A value of a function. |
-| `param(fn, index, value, mark)` | Parameter `index` (from 1) of a defined function. The mark is the one written on the definition; for the body of a `fn` expression it is the mark of the type expected of the expression (rule 4). |
-| `region_param(fn, id)` | The region parameter of a function. At most one. |
-| `block(id, fn)` | A `region` block. |
-| `within(site, block)` | The nearest block that encloses a site. A site is a block, a region allocation (named by its value) or a call. Absent when no block of the function encloses it. |
-| `tail(site)` | The block or call is the last thing its enclosing block does, or the last thing the function does when no block encloses it. |
-| `heap_alloc(value)`, `region_alloc(value, region)` | The value is an object allocated in the heap, or in the region the source names (`e at r` or an `...In (r, ...)` primitive). |
-| `part(whole, part)` | `part` is stored in an immutable field of `whole` at construction. `whole` is an allocated object or an aggregate spread over slots. |
-| `store(target, value)` | `value` is written to a mutable field of `target`, at construction or later. |
-| `closure(value, code)`, `capture(closure, value)` | A closure and what it captures. With a `region_alloc` fact it is a region closure, otherwise a heap closure. A recursive closure has a `capture` fact that names the closure itself (rule 3). |
-| `capture_region(closure, region)` | The `fn` expression mentions a region name of its context. |
-| `env_read(value)` | In a closure body, the value is read from the environment. |
-| `flow(from, to)` | `to` is `from`, a projection or pattern binding of it, or a join it reaches. A read of a mutable field is not a flow. |
-| `call(id, fn)` | A call made by `fn`. |
-| `direct(call, callee)`, `call_env(call, value)` | The call is to a known function. `call_env` names the closure when the callee is the code of one; in the body of a recursive closure that calls itself it names the closure as read from the environment. A call of a name bound to a `fn` expression with no expected type is such a direct call (rule 4). |
-| `indirect(call, target, type)` | The call is through the value `target` of function type `type`. |
-| `call_arg(call, index, value)`, `call_region(call, region)`, `call_result(call, value)` | Arguments, the region passed, the result. |
-| `block_result(block, value, out)` | `value` is the result computed inside the block. `out` is the value of the block expression in the code around it. |
-| `return(fn, value)` | A result of the function. |
-| `send(value)` | The value is sent in a message. No rule reads it (rule 7). |
-| `use_at(code, type)` | The function is used as a value of the function type, or is ascribed a signature that gives it that type. One fact for each use of known code at a type. |
+| `fn(id)` | A function: the code of a `fun` or of a `fn` expression, a native function, or what a client of an opaque signature calls. |
+| `native(fn, type)` | A Basis primitive or an import. Its summary is read from the marks of `type` (rule 8). |
+| `ascribed(fn, code, type)` | What a client of an opaque signature calls. Its summary is read from `type`, the specification read as one contract for a call with all the arguments of `code`; `code` is the implementation, checked against `type`. |
+| `fntype(id)`, `type_param(type, index, mark)`, `type_result(type, index, mark)`, `type_region(type)` | The contract of a call: a mark, `:local` or `:plain`, for each parameter and result position of a borrowing type, and whether a call passes a region. |
+| `type_param_function(type, index, of)`, `type_result_function(type, index, of)` | The position holds a function value of type `of`. No row for a position that holds anything else. |
+| `scoped(type)` | The callback type of a scoped operation (D5 "A loan is a region"). |
+| `value(id, fn)` | A leaf of a borrowing type, a value of `fn`. |
+| `function(value, type)` | The value is a function value of type `type`. A closure has its type on its `closure` row instead. |
+| `region_param(fn, id)`, `block(id, fn)` | The region parameter (at most one) and the `region` blocks of a function. |
+| `within(site, block)`, `tail(site)` | The nearest block enclosing a site; the block or call is the last thing its block, or its function, does. |
+| `part(whole, part)` | `part` is stored in an immutable field of the object `whole`. |
+| `store(id, fn, target, value)` | `value` is written to the contents of the ref `target`, by `ref` where it is built or by `:=`. |
+| `closure(value, code, type)`, `capture(closure, index, value)` | A closure built from the `fn` whose body is `code`, at `type`, and the value in each environment slot of its code. A closure that is no `region_alloc` is a heap closure for the rules. |
+| `call(id, fn)`, `direct(call, callee)`, `indirect(call, target)` | A call and what it calls. A call through a value is made at the function type of that value. |
+| `call_arg(call, index, value)`, `call_env(call, value)`, `call_region(call, region)` | The operands of a call. `call_env` names the closure whose code a direct call runs. |
+| `return(fn, index, value)` | A value of result position `index`. |
 
-A dangling name, a parameter or result that is not a value of its own function, a second region parameter or a name used for two things is a `Dangling` or `Duplicate` finding of the schema, not a violation, and suppresses the rules that depend on the bad relation.
+A value has one **definition**, one of eight rows; every definition relation but `flow` is keyed by its value.
 
-A case is written the way the program is: each `fn` is a block that holds its `value`, `block` and `call` facts, and each of those is a block that holds the facts about it. A parameter, a result and the flows into a value are stated under the value (`value(id: :x) { param(index: 1, mark: :local). return(). }`), a store under its target. The rows are the ones in the table; nesting only supplies the columns the enclosing row already gives.
+| Definition | The value is |
+|---|---|
+| `param(fn, index, value, mark)` | A parameter position of code. The code of a `fn` carries the marks of its type. |
+| `env(fn, index, value)` | Environment slot `index` of the code. |
+| `heap_alloc(value)`, `region_alloc(value, region)` | An object or closure built by a constructor of a boxed datatype, by `ref` or by a `fn`, in the heap or `at r`. |
+| `standalone(value)` | Made from no value of a borrowing type: a literal, a nullary constructor, a top-level constant, a `fn` with an empty environment, a flat datatype value whose fields are all data. |
+| `flow(from, to)`, one or more | A copy, projection or pattern binding of `from`, a flat datatype value with `from` in a field, or a join `from` reaches. |
+| `call_result(call, index, value)` | Result position `index` of a call. |
+| `block_result(block, index, value, out)`, as `out` | Result position `index` of a `region` block, in the code around it. |
+
+**A native function is called.** A Basis primitive and an import are a `direct` call of a function with a `native` row, with a `call_arg` for each argument of a borrowing type, a `call_region` when its type has `type_region`, and a `call_result` for each result position of a borrowing type. A Basis primitive that allocates, such as `Bytes.copyIn` or `Array.newIn`, is such a call and no allocation row. A read of a ref or an array element is a call with an unmarked result; a write of an array element is a call whose element parameter is unmarked, which is rule 6 for an array; `send` is a call whose message parameter is marked `local` (rule 7).
+
+A case is written the way the program is: each `fn` is a block holding its `value`, `block`, `call` and `store` facts, and each of those holds the facts about it. The rows are the ones in the tables; nesting only supplies the columns the enclosing row already gives.
 
 ### Strata features used
 
-- **Parent clauses and blocks.** `value`, `block` and `call` are declared `in fn(fn)`, `param` and `return` `in value(value, fn)`, and `flow` `in value(to)`. The clauses decide what a nested fact inherits, which is what lets a case nest as described above.
-- **References over two columns.** The parent clauses of `param` and `return` are also references: a parameter or result that names a value of another function is a `Dangling` finding (`columns` `value, fn`, `target` `value`). The column type alone accepted any value of the program. `test_a_parameter_and_a_result_of_another_function_dangle` shows the finding. No finding of a case changed.
-- **Edits from text.** That test states its broken program as `accept_summarize` with three more facts, through `db.with(text: ...)`, and needs no case file.
-- **Closed domains.** `mark` and `kind` are stated in `locality.dl`, so a misspelt `:local` or `:block` in a rule is an error when the program is built.
-- **Upper-case letters in symbols.** `Rx.withFrame` is `:withFrame` in its case.
+- **Parent clauses and references over two columns.** `value`, `block`, `call` and `store` are declared `in fn(fn)`; `param`, `env` and `return` `in value(value, fn)`, so a parameter, slot or result that names a value of another function is a `Dangling` finding; `flow` `in value(to)`.
+- **One parent per relation.** A relation has one parent clause, so the other operands of a row cannot also be references with their function. One constraint, `operand_of_another_function`, refuses them all: every row that names a value, a block or a region (`call_arg`, `call_env`, `call_result`, the target of `indirect`, `call_region`, `block_result`, `within`, `capture`, `part`, `store`, the source of `flow`, the region of `region_alloc`) names one of its own function.
+- **Edits.** The integrity tests remove, replace or add rows of a source case through `db.without`, `db.replace` and `db.with(text: ...)`, and need no case file.
+- **Closed domains.** `mark`, `kind` and `definition` are stated in `locality.dl`, so a misspelt symbol in a rule is an error when the program is built.
+
+## Integrity
+
+D5 "What the rules are checked on": the specification checks the integrity of a set of facts before it gives a verdict. The constraints below are integrity findings; a set with any of them, or with a `Dangling` or `Duplicate` finding, has **no verdict**. Findings are not ordered: every constraint, of integrity and of the rules, is evaluated on every set, a case states every finding of both kinds, and no finding suppresses another.
+
+| Constraint | Refuses | The wrong verdict it prevents |
+|---|---|---|
+| `value_undefined` | A value with no definition | A value global because nothing was said: a missing projection, parameter, slot or allocation |
+| `value_defined_twice` | Definitions of two kinds | A heap allocation that is also a copy of a region value |
+| `value_defined_by_itself` | A definition that depends on its own value through a chain of operands not made of captures alone. Operands: the sources of a `flow`, the arguments and environment of the call a `call_result` belongs to, the inner value of a `block_result`, the parts of an object | A definition with no source, whose least provenance is empty |
+| `operand_of_another_function` | An operand, block or region of another function | Origins that mean nothing in this function |
+| `blocks_nest_in_a_cycle` | `within` rows that make a block enclose itself | An origin dropped when a block is left |
+| `operand_outside_its_block` | An operand that lies in a block, used where neither that block nor one nested in it is | A use after the block is left that no flow shows; a lost `within` |
+| `call_target` | A call with no `direct` or `indirect` row, or both; an indirect call whose target has no function type | Arguments and results checked against nothing |
+| `call_args` | A parameter position of the callee or type with no `call_arg`, or a `call_arg` at no position | A local argument never tested for retention |
+| `call_env_operand` | A direct call of a closure's code with no `call_env`; one on any other call; an operand that is no closure of the callee's code | A closure call whose result does not borrow from what the closure captured; the summary of one closure with the captures of another |
+| `call_region_operand` | A call of a function or type that takes a region with no `call_region`, or the reverse | A result allocated in the region passed that does not borrow from it |
+| `call_results` | A `call_result` at a position the callee has no `return` for, or its type no `type_result` | A result read with another position's borrow set |
+| `captures` | An environment slot of the code with no `capture`, or a `capture` at no slot | A closure holding a local value its provenance does not show |
+| `positions_differ` | Code and the type on its `closure` or `ascribed` row with different parameter, result or region positions; for a closure, a parameter whose mark is not its type's | A check of code against a type that has lost its premise |
+| `function_type_differs` | An edge whose two ends do not both state one function type or both none | A closure checked against one type and called at another |
+| `scoped_parameter_not_local`, `scoped_result_local`, `scoped_takes_region` | A scoped callback type with an unmarked parameter, a marked result, or a region | A callback that retains, returns or allocates in what its scope owns |
+
+Calls whose operands are checked are those with their one target. **Edges** hand a value on unchanged, and `function_type_differs` reads them: an argument and the parameter of code (or the `type_param_function` of the type a call is read through), a result and every `return` of code (or the `type_result_function`), a capture and its environment slot, the inner value of a block result and its `out`, a `flow` between two function values, and the parameters and returns of code and the positions of the type it is built or ascribed at. A value is a **closure of code `g`** when its `closure` row names `g`, or when it is reached from one along argument, capture and block-result edges and from no closure of other code; `call_env_operand` requires that of the operand of `call_env`.
+
+**What the contract cannot see.** The facts carry marks and the function type of a function value and no other type, are a set with no order, and erase what the rules do not read. Each of these edits gives another set with its integrity, so another program: one branch of a join, one store or the one `part` of an allocation removed; an operand replaced by another value of the same function, block and function type; the `scoped` row of a callback type removed; the type of a function value changed where it is taken out of a datatype, a ref or an array; the order of two definitions in one block. Validation in the compiler, the one enumeration of the core IR and the reference evaluator stand against them (D5). `test_edits_the_contract_cannot_see` records each as a case.
 
 ## Derived relations
 
 | Relation | Meaning |
 |---|---|
-| `origin(id, fn, kind)` | The origins of D5: `:block`, `:region_param`, `:env`, and a parameter as `:local_param` or, unmarked, `:param`. An origin is named by the block, the region parameter, the parameter's value or, for the environment, the function. `:block`, `:region_param` and `:local_param` are strict; `:param` and `:env` are open. |
-| `provenance(value, origin)` | The origins a value may borrow from. |
-| `local_by(value, origin)` | The value is local: the origin is strict. |
+| `origin(id, fn, kind)` | The origins of D5: `:block`, `:region_param`, `:env`, and a parameter as `:local_param` or, unmarked, `:param`. `:block`, `:region_param` and `:local_param` are strict. |
+| `provenance(value, origin)`, `local_by(value, origin)` | The origins a value may borrow from; those that make it local. |
 | `env_stands_for(closure, origin)` | What the environment of a called closure stands for at a direct call: the provenances of what a region closure captured. |
-| `retains(fn, index)`, `retains_env(fn)` | Summary: the function may retain the parameter, or its environment. |
-| `borrows(fn, index)`, `borrows_env(fn)`, `borrows_region(fn)` | Summary: the borrow set of the result. |
+| `retains(fn, index)`, `retains_env(fn)` | Summary: the code may retain the parameter, or its environment. |
+| `borrows(fn, result, index)`, `borrows_env(fn, result)`, `borrows_region(fn, result)` | Summary: the borrow set of each result position. |
+| `calls_code(call, code)`, `calls_type(call, type)` | A call read through the summary of code (rule 3), or through the marks of a type: of a native or ascribed function (rule 8) or of a function value (rule 4). |
 | `innermost(site, region)` | The innermost region open at a site that names a region. |
-| `sink(value)`, `arg_retained(call, index)`, `local_borrow(code, type)` | Helpers: a value put where only a global value may be, a retaining parameter position, a use whose result may be local. |
+| `sink(value)`, `arg_retained(call, index)`, `local_borrow(code, type, result)` | A value put where only a global value may be; a retaining position; a result position of code that may be local. |
+| `defined`, `operand`, `depends`, `names`, `belongs`, `lies`, `at`, `used`, `nested`, `encloses`, `edge`, `arg_edge`, `result_edge`, `reaches_code`, `closure_of` | The helpers of the integrity constraints. |
 
 ## Rules and the design
 
@@ -71,78 +106,78 @@ A case is written the way the program is: each `fn` is a block that holds its `v
 |---|---|---|
 | D5 "Placing an allocation", the innermost rule | `names_region`, `innermost` | `region_not_innermost` |
 | D5 "Placing an allocation", at most one region parameter | `region_param ... lone per fn` | `Duplicate` |
-| D5 "A region is not a value" | `capture_region` | `closure_captures_region` |
+| D5 "A region is not a value" | A scope rule of the type checker; no row states a captured region | |
 | D5 origins table and its Kind column | `origin`, `strict`, `local_by` | |
 | Rule 1, allocation | `provenance` from `region_alloc` and `part` | `local_in_heap_object` |
 | Rule 2, closures | `provenance` from `capture`, `sink` from `retains_env` | `heap_closure_captures_local`, `closure_retains_local_capture` |
-| D5 "Several operations need a global value" | `sink`, `retains`, `retains_env` | the constraints of rules 1, 2, 3 and 6 |
-| Rule 3, direct calls | `retains`, `retains_env`, `borrows`, `borrows_env`, `borrows_region`, `env_stands_for`, `provenance` of a call result | `local_argument_retained` |
-| Rule 4, indirect calls | `arg_retained`, `provenance` of an indirect result, `local_borrow` | `local_argument_retained`, `fn_use_retains_local_param`, `fn_use_result_borrows` |
-| Rule 5, leaving a scope | `provenance` of `block_result.out`, `borrows` | `block_result_borrows_block` |
-| Guards on the facts (lexical scoping) | | `block_result_borrows_nested_block`, `result_borrows_block` |
-| Rule 6, mutation | `sink` from `store` | `local_in_mutable_field` |
-| Rule 7, sending | `send`, read by no rule | |
-| Rule 8, signatures | `declared`, `use_at` | the constraints of rule 4 |
-| D5 "A loan is a region" | `loan` | `loan_result_not_global`, `loan_view_not_local` |
+| Rule 3, direct calls | `retains`, `retains_env`, `borrows*` by result position, `env_stands_for`, `provenance` of a `call_result` | `local_argument_retained` |
+| Rule 4, indirect calls and code built at a type | `arg_retained`, `provenance` of a result read through a type, `local_borrow` | `local_argument_retained`, `fn_use_result_borrows` |
+| Rule 5, leaving a scope | `provenance` of a block's `out`, `borrows*` | `block_result_borrows_block` |
+| Rule 6, mutation | `sink` from `store`; an array element through its native write | `local_in_mutable_field`, `local_argument_retained` |
+| Rule 7, sending | `send` is a native call whose message parameter is marked | |
+| Rule 8, signatures and native functions | `native`, `ascribed`, read through their types as rule 4 reads a function type | `fn_use_retains_local_param`, `fn_use_result_borrows` |
+| D5 "Every scoped operation is confined the same way" | `scoped` | `scoped_parameter_not_local`, `scoped_result_local`, `scoped_takes_region` |
 | D5 "Tail calls and loops", build error | `reaches`, `last_block` | `region_never_left` |
+| D5 "What the rules are checked on", integrity | the helpers above | the integrity constraints |
 
-The summaries are the least fixpoint of mutually recursive rules, which is the "fixpoint over the whole program" of rule 3. The accept/reject matrix is owned here; its programs map to cases as follows, and a case's name gives its verdict.
+The summaries are the least fixpoint of mutually recursive rules, the "fixpoint over the whole program" of rule 3. The code of a closure carries the marks of its type (`positions_differ`), so a retained marked parameter of a `fn` is reported in its body; `fn_use_retains_local_param` reads `ascribed` rows, where the implementation keeps its own marks.
+
+## Suites
+
+1. **Source cases**, `cases/accept_*` and `cases/reject_*`: a program the type checker accepts, written as a comment, the facts of its core program, and its complete findings. A case's name gives its verdict. These are what the compiler and the evaluator run.
+2. **Integrity cases**: a source case with one edit to its facts and the complete findings, in `test_locality.rb`; and `cases/broken_*`, sets of facts that no source program prints.
+3. **Type checker and validation cases** are not here. A region name out of scope (a closure that names a region of its context), two region parameters, two types with different marks, a type that holds `region`, a scoped interface that breaks one of its three properties and an ill-formed core program are refused before any facts exist, by the tests of M5.4, M6.2 and M6.4.
+
+The matrix:
 
 | Program | Case |
 |---|---|
 | Region object points at a heap object | `accept_region_points_at_heap` |
-| Heap ref or heap closure retains a region object, also through arrays and abstract functions | `reject_heap_ref_holds_region_value`, `reject_heap_closure_captures_region_value`, `reject_local_stored_in_array`, `reject_region_value_to_abstract_function`, `reject_region_value_through_function_value` |
-| Inner object points at an object of an enclosing region; the reverse cannot be constructed | `accept_inner_points_at_outer`, `reject_alloc_in_outer_region` |
+| Heap object, ref or closure retains a region value, also through arrays and functions | `reject_heap_object_holds_region_value`, `reject_heap_ref_holds_region_value`, `reject_heap_closure_captures_region_value`, `reject_local_stored_in_array`, `reject_region_value_to_abstract_function`, `reject_region_value_through_function_value` |
+| Inner object points at an object of an enclosing region; the reverse cannot be built | `accept_inner_points_at_outer`, `reject_alloc_in_outer_region` |
 | Region block returns a slice of its own allocation | `reject_block_returns_own_slice` |
 | `first (outer, tmp)` | `accept_first_returns_outer` |
 | Region closure returns a captured region value | `reject_r1_closure_returns_capture`, `reject_r1_higher_order` |
-| Closure captures the name of a region | `reject_r2_closure_captures_region_name` |
 | Loan callback returns a slice of the loaned frame | `reject_r3_loan_callback_returns_slice` |
-| Local value stored into an array, in any region | `reject_local_stored_in_array` |
 | Local value sent in a message | `accept_send_local` |
 
 ## Abstractions
 
-- **No types.** The facts carry marks, not types. That a value is scalar, that two function types are equal, that a call passes a region exactly when the callee takes one, and the `@nosuspend` obligation of a loan callback are checked elsewhere.
-- **No scoping.** The specification does not check that a value is used only inside the block that built it. The source language gives that by lexical scoping. Two guard constraints catch the lowerings that would break rule 5 (`reject_guard_*`); no source program makes them fire.
-- **One origin for the environment.** As in D5, everything read from the environment borrows from the environment as a whole, so the result of a direct call that returns one capture has the provenances of all of them (rule 3). A call through a type with a `local` result also borrows from the closure itself, and so from the region it is built in (rule 4).
-- **Basis allocation primitives are allocation sites.** `Array.newIn`, `Bytes.copyIn` and the like are `region_alloc` facts with the parts the compiler knows they store. `copyIn` stores none. A user function behind an opaque signature stays conservative (rule 8).
-- **Sizes, limits and faults** are not modeled. Nor are the two warnings of D5 (a recursive cycle that allocates in a region parameter, a `receive` with a region open), the placement report, or the "suggested copy destination" of a diagnostic. A violation's bindings give the value, the operation and the origin.
+- **The function type of a function value is the only type.** That a value is of a data type, that two types are equal, and the `@nosuspend` obligation of a loan callback are checked by the type checker and validation.
+- **What produces the core program is not modeled.** The facts show its result: a full application of a known function is one direct call; a nested `fun` is lifted with its variables as parameters; a `while` is a function that takes the region it names as its region parameter; a top-level alias of a `fun` is that function, so a call through it is a direct call of the `fun`; a `fn` given to a combinator of `Result` or `Option` at a parameter the fully expanded body only applies is part of the caller and builds no closure; region type formation keeps `region` out of every value. Each is a rule of the front end or of validation, tested there (D5 Verification).
+- **One origin for the environment.** Everything read from the environment borrows from the environment as a whole, so the result of a direct call that returns one capture has the provenances of all of them (rule 3).
+- **Native functions are read through their marks**, as rule 4 reads a function type: a marked result borrows from every marked argument and from the region passed. A Basis function written in SMLMicro is code, checked through its body.
+- **Sizes, limits and faults** are not modeled. Nor are the accumulation line of the memory report, the warning about a `receive` with a region open, the placement report, or the suggested copy destination of a diagnostic. A violation's bindings give the value, the operation and the origin.
 - **One escape, one violation.** A violation does not flow on: a heap object or heap closure that wrongly holds a local value is itself global, and an origin that wrongly leaves a block is removed from the block's value.
+- **Recursive region closures lag the owner's answer** (`recursive_region_closure_lifting`, option a: a `val rec` is lifted as a `fun` group and takes no `at`). `reject_recursive_region_closure_returns_itself` and `reject_recursive_region_closure_retains_env` still state the self and sibling captures that rule 2 no longer counts; replacing them is left on `locality_spec_lags_g5`.
 
 ## Findings
 
-F1 to F13 are the places where the design text was ambiguous, incomplete or wrong when this specification was first written. O1 to O4 are what a first round of edits to draft 0.4 of the design left open. The text of D5 now decides all of them. "Open" lists what it still leaves.
+Where the design text was ambiguous, incomplete or wrong. Each is closed by a design change or a recorded decision.
 
-### Resolved in design draft 0.4
+### Closed by the design
 
-Each entry gives the finding, the decision and the sentence of D5 that states it. The specification made the same choice except where an entry says it changed.
-
-- **F1. Unmarked parameters were missing from the origin table.** Every parameter is an origin. Origin table: "A parameter marked `local`, including a loaned buffer" and "An unmarked parameter", and below it "Every parameter is an origin, so that a summary can say which arguments a result points into."
-- **F2. Nothing checked a retained environment.** A closure whose body may retain something from its environment captures global values only. Rule 2: "The summary of a closure's body says whether a call may retain something from the environment. If it may, every capture must be global wherever the closure is built." `closure_retains_local_capture`; `reject_region_closure_stores_capture`, `accept_heap_closure_updates_captured_ref`.
-- **F3. "If its result borrows from anything" rejected `fn x => x` at `bytes -> bytes`.** Only a borrow that can make the result local counts. Rule 4: "if its result can borrow from a parameter that the type marks `local`, from an environment that holds a local value or a value with an open origin, or from the region parameter, the type marks the result `local`. A parameter that the type leaves unmarked receives global values only, so a result that borrows from it is still global: `fn x => x` fits `bytes -> bytes`." *Changed:* the specification counted every borrow from the environment of a region closure. It now counts one only when a capture has a provenance, so a region closure over global values fits a type with an unmarked result (`accept_region_closure_returns_heap_capture`, `reject_region_closure_result_at_plain_type`). Also `accept_identity_at_plain_type`, `accept_fn_identity_at_plain_type`, `reject_fn_use_result_borrows`. See O1b and N1.
-- **F4. Marks cannot say "borrows from the region only".** Accepted as a limit of 0.1. Rule 8: "Marks cannot say that a result lives in the region argument without also borrowing from the other local arguments, so a call through a signature is conservative on that point. The Basis `...In` functions are allocation sites that the compiler knows, with exact summaries. A notation for summaries in signatures is later work."
-- **F5. Rule 1 and rule 6 overlapped for refs and arrays.** Rule 6: "This rule, not rule 1, decides what a ref or an array may hold: `ref v at r` needs a global `v`." `part` is for immutable fields; the contents of a ref or array are always a `store`.
-- **F6. Rule 5 reported one escape several times.** Rule 5: "The result of a `region` block must not have that block in its provenance. An escape is reported once, at the innermost block that the value would outlive." *Changed:* `block_result_borrows_block` now names the block itself only. The clause "or a block nested in it" is gone from the design; the specification keeps it as `block_result_borrows_nested_block`, a guard on the facts beside `result_borrows_block`. See N3.
-- **F7. The loan argument cited rule 5.** D5 "A loan is a region": "Every loan interface declares a callback whose result is global or scalar, so by rule 4 a callback that returns something borrowed from the loan does not fit the interface." `loan_result_not_global`. "The loaned view is a local parameter of the callback" is `loan_view_not_local`. The next sentence, "By rule 6 nothing borrowed from it is stored in an older object", covers mutation only; rules 1 to 3 are what keep the view out of a new heap object, a heap closure and a retaining call.
-- **F8. The innermost rule was ambiguous inside a `fn` body.** D5 "Placing an allocation": "Inside a function body that is either the nearest enclosing `region` block of that same body or, when the body has no block open at that point, the function's region parameter. The body of a `fn` is a function body of its own and does not see the regions of the function that contains it." Naming an outer region there is reported once, as `closure_captures_region`.
-- **F9. The tail-call build error was narrower than its reason.** D5 "Tail calls and loops": "The build error covers cycles of direct calls. Recursion through a function value, and recursion inside a `region` block that is not a tail call, are not found statically. They end in a `RegionLimit` fault when the region marks are used up, or in `StackLimit`." The specification counts a call of a known closure as a direct call, as rule 4 now does.
-- **F10. The meaning of a `local` mark on a defined parameter was not stated.** D5: "A `local` mark on a parameter of a function definition makes the parameter strict, and so is a promise that the compiler checks against the body: the function does not retain that argument." `retains` is derived for unmarked parameters only (`reject_local_param_stored`).
-- **F11. An unstated invariant carried the soundness of objects in the region parameter.** D5 "Placing an allocation": "It follows that every local value a function receives lives in the region it was handed or in an older one, so an object allocated in the region parameter may hold any local argument." `region_not_innermost` is the check it rests on.
-- **F12. A raise that leaves a block.** Rule 5: "The language has no exceptions, so a block is left only through its result or by a fault, and a fault ends the process with all its regions." Nothing to model.
-- **F13. Function types were compared only against summaries.** Rule 4: "A `fn` expression takes its marks from the type expected of it and is checked against them. Between two function types that already carry marks, the marks must be equal in 0.1." The specification has no types; equality of marks is the type checker's. A `fn` body's `param` marks are those of the expected type.
-- **O1. "Local" and "retain" were defined as if every origin made a value local.** Origins have a kind. D5: "A value with a strict origin in its provenance is local. An open origin stands for something the caller supplies, which may be global or local", and "Several operations need a global value: storing into the heap or into any mutable field, capture by a heap closure, and passing to a parameter that is retained. Given a local value, such an operation is rejected. Given a value whose provenance holds only open origins, it is allowed, and the function's summary records that it retains those parameters, or the environment." This is `strict`, `local_by`, `sink` and `retains` as they were. A store of a parameter into a region array is a retain (`reject_local_to_param_stored_in_region_array`). The list leaves out one operation that rule 2 adds, capture by a closure whose body retains its environment; the specification has it as a sink.
-- **O1b. A captured unmarked parameter in rule 4.** Rule 4: "from an environment that holds a local value or a value with an open origin". *Changed:* the specification made the function that builds the closure retain the parameter. It now rejects the use of the closure at a type with an unmarked result (`reject_region_closure_over_param_at_plain_type`). See N1 for the heap closure.
-- **O2. Rules 3 and 4 disagreed about a region closure over global values.** Rule 3: "the environment stands for what the called closure captured, a recursive closure counting itself among its captures ... So a call of `(fn () => banner) at r` with a global `banner` gives a global result." *Changed:* the result of a direct call took the provenance of the closure, the region it is built in included. It now takes the provenances of the captures (`env_stands_for`; `accept_direct_call_of_region_closure_over_heap_value`). A recursive closure states itself as a capture, so one that returns itself still gives a local result (`reject_recursive_region_closure_returns_itself`). See N2.
-- **O3. The marks of a `fn` expression with no expected type.** Rule 4: "A `fn` bound to a name with no expected type is known code, and each call of it is a direct call under rule 3." The sentence speaks of calls. Where the name is passed as a value, the specification applies the sentence before it, "A function may be used at a function type only when its summary is at least as strict", to each use on its own (`use_at`).
-- **O4, the build error.** D5 "Tail calls and loops": "the block is the last thing the function does, directly or through further blocks that are each last". `last_block`; `reject_tail_call_in_nested_region`.
+- **F1 to F13, O1 to O4** (first draft of this specification, design draft 0.4): unmarked parameters as origins; a retained environment (rule 2); `fn x => x` at `bytes -> bytes` (rule 4: only a borrow that can make the result local counts); marks cannot say "the region alone" (rule 8, a precision loss of 0.1); rules 1 and 6 for refs and arrays (rule 6 decides); one report per escape (rule 5); the loan argument (D5 "A loan is a region"); the innermost rule inside a `fn` body; the reach of the tail-call build error; the meaning of a `local` mark on a definition; objects in the region parameter (the innermost rule); a block left by a raise (no exceptions); function types compared only against summaries (marks are part of types); strict and open origins; a captured unmarked parameter in rule 4; a region closure over global values in rules 3 and 4; the marks of a `fn` with no expected type (it takes its type's); nested last blocks.
+- **N1. The open-origin clause of rule 4 read word for word rejected an ordinary heap closure.** Rule 4 now names "the environment of a region closure that holds a local value or a value with an open origin". `local_borrow`; `accept_heap_closure_returns_param_capture`, `reject_region_closure_over_param_at_plain_type`.
+- **N2. Whether a recursive closure counts itself among its captures.** Rule 2: "A closure whose body mentions itself counts itself among its captures". Parked with the owner question above.
+- **N3. How often a value that borrows from two blocks is reported.** Rule 5: "once for each block the value borrows from and would outlive". `reject_inner_object_leaves_both_blocks`.
+- **G1. Absence meant global.** A value with no fact was global. Every value now has one definition (`value_undefined`, `value_defined_twice`).
+- **G2. Operands were not tied to a function.** Thirteen relations accepted a value, block or region of another function (`operand_of_another_function`).
+- **G3. Scope was assumed.** Two guards caught two shapes of a use outside a block; `operand_outside_its_block` refuses every one, and the guard cases are `broken_*`.
+- **G4. A result was one value.** Results, returns, block results and type results are by position (D5 "Leaves"), which `keep` with `swap` needs.
+- **G5. A function value was not tied to the type it is called at.** `indirect` carried a type of its own; now the target's type is its `function` or `closure` row, and every edge agrees (`function_type_differs`).
+- **G6. Code and the type it is checked against could have different positions** (`positions_differ`).
+- **G7. A definition could depend on itself** through a flow, a call or a block result (`value_defined_by_itself`).
+- **G8. A captured region was stated in order to be rejected.** D5 makes it a scope rule of the type checker; `capture_region` and `closure_captures_region` are gone.
+- **G9. The facts were described as coming after closure conversion**, which contradicts D5's core program.
+- **G10. A Basis function that allocates was an allocation with the parts the compiler knows,** which loses the borrows of a function such as `List.map`. A primitive is a native call; a Basis function in SMLMicro is code.
+- **G11. The sources of several cases were not programs of the language:** a tuple as a heap object, `at` on a tuple, a top-level mutable ref. They use a boxed datatype and a ref owned by the process.
+- **G12. A native function that takes a region read as borrowing from that region alone.** D5 rule 8 drops that reading; a marked native result borrows from every marked argument and the region, as rule 4 reads a type.
 
 ### Open
 
-What the text still leaves, each with a program and the choice this specification makes.
+- **A1. Whether the region component of an argument tuple is a leaf.** D5 "Leaves" numbers positions by one expansion and gives `unit` no leaf; it does not say whether a `region` component takes a number. *Choice:* it takes a number and is no position (`Bytes.copyIn`'s view is position 2). The verdict does not depend on it, only the agreement of printer and specification.
+- **A2. An array element write reports under rule 3.** Rule 6 names an array element, and the write is a native call whose element parameter is unmarked, so a local element is `local_argument_retained` at the write, not `local_in_mutable_field` (`reject_local_stored_in_array`). Same verdict, another label; the diagnostic of rule 6 is the front end's to word.
+- **A3. A top-level alias of a `val`-bound `fn`.** Rule 4 makes "a top-level `val g = f` whose value is a top-level `fun`" that function, and calls a name bound by `val` directly to a `fn` a known function; it does not say whether `val g = id` over `val id = fn x => x` is an alias of known code or a function value. The retired G5 note expected `g tmp` to fail `local_argument_retained`, which holds only under the second reading.
 
-- **N1. The open-origin clause of rule 4, read word for word, rejects an ordinary heap closure.** In `fun const x = fn () => x`, used at `unit -> bytes`, the environment "holds a value with an open origin", so the type would have to mark the result `local`. But capture by a heap closure already made `const` retain `x`, so every caller passes a global value and the result is global. The same holds for a region closure whose body retains its environment. *Choice:* the clause applies only where nothing has made the captures global, that is to a region closure whose code does not retain its environment (`accept_heap_closure_returns_param_capture`, `reject_region_closure_over_param_at_plain_type`). The text could say "a region closure's environment that holds ...".
-- **N2. A recursive region closure may retain nothing from its environment.** Rule 2 wants every capture global when the body may retain something from the environment, and by rule 3 a recursive closure counts itself among its captures. `val rec loop = (fn n => (cell := banner; if n = 0 then () else loop (n - 1))) at r`, with `cell` and `banner` in the heap, is therefore rejected, although the store is harmless: the environment is one origin and the closure itself, which belongs to `r`, is in it. Sound, and stricter than it looks from the text. *Choice:* follow the text (`reject_recursive_region_closure_retains_env`). The text does not say whether the "captures" of rule 2 include the closure itself.
-- **N3. Rule 5 does not yet say how often a value that borrows from two blocks is reported.** The sentence is unchanged: "An escape is reported once, at the innermost block that the value would outlive." `region outer in let val a = ... at outer in region inner in (a, 1) at inner end end end` returns from both blocks a value that borrows from both. *Choice, as decided:* one report for each block the value borrows from, at that block (`reject_inner_object_leaves_both_blocks`, two violations).
-
-Nothing in D5 was beyond Strata. Warnings have no counterpart to `forbid` and would be derived relations read by the caller; they are not written yet.
+Nothing in D5 was beyond Strata.

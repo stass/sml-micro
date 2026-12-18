@@ -1,25 +1,45 @@
 # The matrix: "An inner object points at an object of an enclosing
 # region. Allowed." `b` borrows from both regions and leaves neither.
 #
+#   datatype holder = Holder of bytes * int * int * int  (* boxed: four slots *)
+#
 #   fun f (input : local bytes) =
 #     region outer limit 256 in
 #       let val a = Bytes.copyIn (outer, input) in
 #         region inner limit 64 in
-#           let val b = (a, 1) at inner in #2 b end
+#           let
+#             val b = Holder (a, 1, 2, 3) at inner
+#             val Holder (_, n, _, _) = b
+#           in
+#             n
+#           end
 #         end
 #       end
 #     end
+#
+# Through the marks of `Bytes.copyIn` its local result borrows from the
+# region passed and from the marked view, so `a` also has the origin of
+# `input`.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
 
 fn(id: :f) {
   value(id: :input) { param(index: 1, mark: :local). }
   block(id: :outer) { tail(). }
   block(id: :inner) { within(block: :outer). tail(). }
-
-  # Bytes.copyIn copies flat data: the copy holds no part of `input`.
-  value(id: :a) {
-    region_alloc(region: :outer).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :outer).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :a).
     within(block: :outer).
   }
+  value(id: :a).
   value(id: :b) {
     region_alloc(region: :inner).
     within(block: :inner).

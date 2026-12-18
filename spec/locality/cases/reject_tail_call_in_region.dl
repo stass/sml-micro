@@ -11,13 +11,27 @@
 #       end
 #     end
 #   and again (q, n) = pump (q, n)
+#
+# `q` is used at no type but its own and `n` is an `int`: data leaves, no
+# rows.
+
+# Array.newIn at u32: region * int * u32 -> local u32 array. The element is
+# a data leaf, so position 3 has no row.
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
 
 fn(id: :pump) {
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :r).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   call(id: :c_again) {
     direct(callee: :again).
     within(block: :r).

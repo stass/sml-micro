@@ -2,7 +2,7 @@
 # is built. Otherwise `(fn () => cell := tmp) at r` could be passed to a
 # parameter that promises not to retain it, and would still store `tmp` in
 # the heap when called." A region closure stores a captured region object
-# into a captured heap ref. `run` does not retain `f`, the closure is used
+# into a captured heap ref. `run` does not retain `f`, the closure is built
 # at a type its parameters and result satisfy, and without the rule `cell`
 # would point into freed scratch after `r` exits.
 #
@@ -21,40 +21,49 @@
 # Rejected where the closure is built: the code of `put` retains its
 # environment, so `put` may capture global values only.
 
-# unit -> unit
-fntype(id: :unit_to_unit) {
-  type_result(mark: :plain).
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
 }
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# unit -> unit: every position is a data leaf.
+fntype(id: :unit_to_unit) {}
 
 fn(id: :run) {
-  value(id: :f) { param(index: 1, mark: :local). }
+  value(id: :f) { param(index: 1, mark: :local). function(type: :unit_to_unit). }
   call(id: :c_f) {
-    indirect(target: :f, type: :unit_to_unit).
+    indirect(target: :f).
     tail().
   }
 }
 
-# The body of `fn () => cell := tmp`.
+# The body of `fn () => cell := tmp`. Environment slots: 1 `cell`, 2 `tmp`.
 fn(id: :put_code) {
-  use_at(type: :unit_to_unit).
-  value(id: :cell_e) { env_read(). store(value: :tmp_e). }
-  value(id: :tmp_e) { env_read(). }
+  value(id: :cell_e) { env(index: 1). }
+  value(id: :tmp_e) { env(index: 2). }
+  store(id: :s_cell, target: :cell_e, value: :tmp_e).
 }
 
 fn(id: :leak) {
   value(id: :cell) { param(index: 1, mark: :plain). }
   value(id: :input) { param(index: 2, mark: :local). }
   block(id: :r) { tail(). }
-  value(id: :tmp) {
-    region_alloc(region: :r).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
     within(block: :r).
   }
+  value(id: :tmp).
   value(id: :put) {
-    closure(code: :put_code).
+    closure(code: :put_code, type: :unit_to_unit).
     region_alloc(region: :r).
     within(block: :r).
-    capture(value: :cell).
-    capture(value: :tmp).
+    capture(index: 1, value: :cell).
+    capture(index: 2, value: :tmp).
   }
   call(id: :c_run) {
     direct(callee: :run).

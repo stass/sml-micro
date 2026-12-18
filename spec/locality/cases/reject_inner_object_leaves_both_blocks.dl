@@ -6,33 +6,46 @@
 # `inner` and removed, and what leaves `outer` still borrows from `outer`
 # (README, open point N3).
 #
+#   datatype pair = Pair of bytes * bytes * int * int  (* boxed: four slots *)
+#
 #   fun f (input : local bytes) =
 #     region outer limit 256 in
 #       let val a = Bytes.copyIn (outer, input) in
-#         region inner limit 64 in (a, 1) at inner end
+#         region inner limit 64 in Pair (a, a, 0, 0) at inner end
 #       end
 #     end
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
 
 fn(id: :f) {
   value(id: :input) { param(index: 1, mark: :local). }
   block(id: :outer) {
     tail().
-    block_result(value: :x, out: :res).
+    block_result(index: 1, value: :x, out: :res).
   }
   block(id: :inner) {
     within(block: :outer).
     tail().
-    block_result(value: :b, out: :x).
+    block_result(index: 1, value: :b, out: :x).
   }
-  value(id: :a) {
-    region_alloc(region: :outer).
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :outer).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :a).
     within(block: :outer).
   }
+  value(id: :a).
   value(id: :b) {
     region_alloc(region: :inner).
     within(block: :inner).
     part(part: :a).
   }
   value(id: :x).
-  value(id: :res) { return(). }
+  value(id: :res) { return(index: 1). }
 }

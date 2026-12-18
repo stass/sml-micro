@@ -1,0 +1,35 @@
+# Integrity: a value used outside the block it lies in.
+#
+# No source program gives these facts. A value of the nested block reaches
+# the outer block only as the nested block's result, where
+# block_result_borrows_block reports it. The case is a lowering that names
+# `a`, a value of `inner`, as the result of `outer`.
+#
+#   fun f () =
+#     let
+#       val x = region outer limit 256 in
+#                 region inner limit 64 in Array.newIn (inner, 2, 0) end
+#               end
+#     in Array.length x end
+
+# Array.newIn at int: region * int * int -> local int array. The element is
+# a data leaf, so position 3 has no row.
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+fn(id: :f) {
+  block(id: :outer) { block_result(index: 1, value: :a, out: :x). }
+  block(id: :inner) { within(block: :outer). tail(). }
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :inner).
+    call_result(index: 1, value: :a).
+    within(block: :inner).
+    tail().
+  }
+  value(id: :a).
+  value(id: :x).
+}

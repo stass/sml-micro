@@ -1,18 +1,28 @@
 # The matrix: "A region object points at a heap object. Allowed."
 #
+#   datatype box = Box of int * int * int * int        (* boxed: four slots *)
+#   datatype holder = Holder of box * int * int * int  (* boxed: four slots *)
+#
 #   fun f () =
 #     region r limit 64 in
 #       let
-#         val h = (1, 2)              (* heap *)
-#         val p = (h, 3) at r
+#         val h = Box (1, 2, 3, 4)                     (* heap *)
+#         val p = Holder (h, 5, 6, 7) at r
+#         val Holder (_, n, _, _) = p
 #       in
-#         #2 p
+#         n
 #       end
 #     end
+#
+# A payload of more than three slots makes a datatype boxed (D6), so both
+# constructors build objects.
 
 fn(id: :f) {
   block(id: :r) { tail(). }
-  value(id: :h) { heap_alloc(). }
+  value(id: :h) {
+    heap_alloc().
+    within(block: :r).
+  }
   value(id: :p) {
     region_alloc(region: :r).
     within(block: :r).
