@@ -24,6 +24,11 @@ type t =
   | Constructed of { con : Constructor.t; arg : t option }
       (** a datatype's value; [ref v] is a [Ref], never a [Constructed] *)
   | Ref of cell
+  | Array of slots
+  | Vector of t iarray
+      (** an immutable vector (design 4, "Vectors"), its elements in index
+          order; the evaluator builds it whole, never through an array
+          (design 8, "What may run") *)
   | Function of func
 
 (** A ref cell (design 4): a location whose contents [:=] replaces.  A
@@ -31,6 +36,12 @@ type t =
     they hold the same record, so sharing in a value is the sharing of
     its cells. *)
 and cell = { mutable contents : t }
+
+(** An array (design 4): locations, one per index, whose contents
+    [Array.update] replaces.  As a ref's cell, an array is its record, so
+    two arrays are the same exactly when they hold the same record, the
+    empty ones included. *)
+and slots = { slots : t array }
 
 and func =
   | Closure of { rules : Typed_tree.rule list; env : env }

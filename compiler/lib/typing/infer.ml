@@ -674,7 +674,7 @@ let builds_value (con : Constructor.t) =
   match con.tycon with
   | Builtin (Bool | List | Option | Result) | Datatype _ -> true
   | Builtin Ref -> false
-  | Builtin (Integer _ | Float _ | Char | String) ->
+  | Builtin (Integer _ | Float _ | Char | String | Array | Vector) ->
       Internal_error.unlocated "a constructor of a type that has none"
 
 let is_value_constructor (exp : pending_exp) =

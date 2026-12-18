@@ -56,6 +56,12 @@ structure Oracle = struct
   fun list show xs = "[" ^ String.concatWith "," (List.map show xs) ^ "]"
   fun option _ NONE = "NONE"
     | option show (SOME x) = "SOME " ^ show x
+  fun vector show v =
+    "#[" ^ String.concatWith "," (Vector.foldr (fn (x, l) => show x :: l) [] v)
+    ^ "]"
+  fun array show a =
+    "[|" ^ String.concatWith "," (Array.foldr (fn (x, l) => show x :: l) [] a)
+    ^ "|]"
 
   (* A real by its exact binary64 encoding, sixteen hex digits, most
      significant byte first; every NaN alike (design 18, "Floats"). *)

@@ -35,7 +35,7 @@ let list_elements value =
       when Constructor.equal con Constructor.cons && Iarray.length cell = 2 ->
         walk (Iarray.get cell 1) (Iarray.get cell 0 :: elements)
     | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-    | Ref _ | Function _ ->
+    | Ref _ | Array _ | Vector _ | Function _ ->
         List.rev elements
   in
   walk value []
@@ -63,14 +63,32 @@ let float_text pattern =
   | F64 -> Printf.sprintf "Real.fromBits 0wx%016LX" bits
   | F32 -> Printf.sprintf "F32.fromBits 0wx%08LX" bits
 
-(* A ref shows its contents the first time its cell is reached and
-   [ref ...] after that, so a cycle through refs ends and a shared cell
-   is written once; [shown] holds the cells already written. *)
+(* The mutable objects already written: a ref or an array shows its
+   contents the first time it is reached and [ref ...] or
+   [Array.fromList ...] after that, so a cycle through them ends and a
+   shared one is written once. *)
+type shown = {
+  mutable cells : Value.cell list;
+  mutable arrays : Value.slots list;
+}
+
 let ref_pieces shown (cell : Value.cell) =
-  if List.memq cell !shown then [ Text "ref ..." ]
+  if List.memq cell shown.cells then [ Text "ref ..." ]
   else begin
-    shown := cell :: !shown;
+    shown.cells <- cell :: shown.cells;
     [ Text "ref "; Argument cell.contents ]
+  end
+
+(* An array as SML spells its making from a list; a vector as design 4
+   writes one, [vector [e1, ..., en]]. *)
+let elements_pieces elements =
+  (Text "[" :: separated (fun v -> [ Whole v ]) elements) @ [ Text "]" ]
+
+let array_pieces shown (array : Value.slots) =
+  if List.memq array shown.arrays then [ Text "Array.fromList ..." ]
+  else begin
+    shown.arrays <- array :: shown.arrays;
+    Text "Array.fromList " :: elements_pieces (Array.to_list array.slots)
   end
 
 let pieces_of shown (value : Value.t) =
@@ -82,22 +100,25 @@ let pieces_of shown (value : Value.t) =
   | Record fields -> record_pieces fields
   | Constructed { con; arg } -> constructed_pieces value con arg
   | Ref cell -> ref_pieces shown cell
+  | Array array -> array_pieces shown array
+  | Vector elements ->
+      Text "vector " :: elements_pieces (Iarray.to_list elements)
   | Function _ -> [ Text "fn" ]
 
 (* A constructor's argument is parenthesized when it is itself an
    application: a constructor applied to an argument, as [SOME (SOME 1)],
-   a float's [fromBits] or a ref. *)
+   a float's [fromBits], a ref, an array or a vector. *)
 let argument_pieces (value : Value.t) =
   match value with
   | Constructed { con; arg = Some _ } when not (is_list_constructor con) ->
       [ Text "("; Whole value; Text ")" ]
-  | Float _ | Ref _ -> [ Text "("; Whole value; Text ")" ]
+  | Float _ | Ref _ | Array _ | Vector _ -> [ Text "("; Whole value; Text ")" ]
   | Integer _ | Char _ | String _ | Record _ | Constructed _ | Function _ ->
       [ Whole value ]
 
 let describe value =
   let text = Buffer.create 64 in
-  let shown = ref [] in
+  let shown = { cells = []; arrays = [] } in
   let rec write = function
     | [] -> ()
     | Text s :: rest ->

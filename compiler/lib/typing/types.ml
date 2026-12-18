@@ -80,6 +80,8 @@ type builtin =
   | Option
   | Result
   | Ref
+  | Array
+  | Vector
 
 type declared_constructor = { constructor_name : string; has_argument : bool }
 
@@ -234,6 +236,8 @@ let builtin_rank = function
   | Option -> 14
   | Result -> 15
   | Ref -> 16
+  | Array -> 17
+  | Vector -> 18
 
 let same_tycon a b =
   match (a, b) with
@@ -250,7 +254,7 @@ let compare_tycon a b =
 
 let arity = function
   | Builtin (Integer _ | Float _ | Bool | Char | String) -> 0
-  | Builtin (List | Option | Ref) -> 1
+  | Builtin (List | Option | Ref | Array | Vector) -> 1
   | Builtin Result -> 2
   | Datatype datatype -> datatype.datatype_arity
 
@@ -275,6 +279,8 @@ let tycon_name = function
   | Builtin Option -> "option"
   | Builtin Result -> "result"
   | Builtin Ref -> "ref"
+  | Builtin Array -> "array"
+  | Builtin Vector -> "vector"
   | Datatype datatype -> datatype.name
 
 let nullary_enum datatype = datatype.enum
@@ -599,7 +605,7 @@ let builtin_family = function
   | Float _ -> Some Floating
   | Char -> Some Character
   | Bool -> Some Enumerated
-  | String | List | Option | Result | Ref -> None
+  | String | List | Option | Result | Ref | Array | Vector -> None
 
 (* The family of a type that is no variable, if any overload admits it. *)
 let family_of t =

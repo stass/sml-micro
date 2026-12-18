@@ -18,7 +18,7 @@ let builtin_constructors : Types.builtin -> (string * bool) list = function
   | Option -> [ ("NONE", false); ("SOME", true) ]
   | Result -> [ ("Ok", true); ("Err", true) ]
   | Ref -> [ ("ref", true) ]
-  | Integer _ | Float _ | Char | String -> []
+  | Integer _ | Float _ | Char | String | Array | Vector -> []
 
 let of_builtin builtin =
   List.mapi
@@ -73,7 +73,9 @@ let sibling constructor index =
 let redeclarable constructor =
   match constructor.tycon with
   | Datatype _ | Builtin (Option | Result) -> true
-  | Builtin (Bool | List | Ref | Integer _ | Float _ | Char | String) ->
+  | Builtin
+      ( Bool | List | Ref | Integer _ | Float _ | Char | String | Array
+      | Vector ) ->
       false
 
 let equal a b = Types.same_tycon a.tycon b.tycon && Int.equal a.index b.index

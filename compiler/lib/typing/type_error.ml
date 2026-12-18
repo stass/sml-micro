@@ -147,6 +147,8 @@ let refused_text : Equality.refused -> string = function
   | On_text -> "strings; compare them with `String.compare`"
   | On_list -> "lists; compare them with a function that walks both"
   | On_ref -> "ref cells; compare what they hold"
+  | On_array -> "arrays, which have no comparison"
+  | On_vector -> "vectors; compare them with `Vector.collate`"
   | On_function -> "functions, which have no comparison"
   | On_tuple -> "tuples; compare their components"
   | On_record -> "records; compare their fields"
@@ -223,7 +225,8 @@ type number = Integer_number | Float_number | Not_a_number
 let builtin_number : Types.builtin -> number = function
   | Integer _ -> Integer_number
   | Float _ -> Float_number
-  | Bool | Char | String | List | Option | Result | Ref -> Not_a_number
+  | Bool | Char | String | List | Option | Result | Ref | Array | Vector ->
+      Not_a_number
 
 let number_of ty =
   match Types.view ty with

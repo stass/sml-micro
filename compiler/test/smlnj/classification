@@ -13,6 +13,10 @@
 
 ! pair NJ.General.!
 app pair NJ.List.app
+Array.array pair_small_ints NJ.Array.array
+Array.length pair NJ.Array.length
+Array.sub pair NJ.Array.sub
+Array.update pair NJ.Array.update
 Bool.not pair NJ.Bool.not
 ceil pair Oracle.conversion (fn r => NJ.Int32.toInt (NJ.Int32.fromInt (NJ.Real.ceil r)))
 Char.chr pair NJ.Char.chr
@@ -429,3 +433,8 @@ U8.truncate added a conversion of the bit pattern, SMLMicro's naming rule (desig
 U8.wordSize pair NJ.Word8.wordSize
 U8.xorb pair NJ.Word8.xorb
 valOf pair NJ.Option.valOf
+vector pair NJ.Vector.fromList
+Vector.fromList pair NJ.Vector.fromList
+Vector.length pair NJ.Vector.length
+Vector.sub pair NJ.Vector.sub
+Vector.tabulate pair_small_ints NJ.Vector.tabulate

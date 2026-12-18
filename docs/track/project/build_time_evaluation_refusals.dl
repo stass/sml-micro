@@ -10,7 +10,7 @@ item(id: :build_time_evaluation_refusals, title: "Each refusal of build-time eva
     M5: creating or updating a ref, an array or a fixed buffer (with M5.2), the array's diagnostic
     (refs: test_eval "refs at build time", the diagnostic naming the operation, its position
     and the declaration and proposing section 4's replacement; the calls between them are not
-    named),
+    named; arrays: test_eval "arrays at build time", creating one refused the same way),
     proposing Vector.tabulate or Vector.fromList; a vector longer than the largest heap object,
     accepted; a closure that captured
     values of an enclosing function (with M5.2 and M5.4, pending top_level_closure_with_captures);

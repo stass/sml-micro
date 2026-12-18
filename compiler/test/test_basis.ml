@@ -268,6 +268,15 @@ let expected_types =
   @ unsigned "U32" "u32" @ unsigned "U64" "u64" @ char_types
   @ [ "top.ord : char -> int"; "top.chr : int -> char" ]
   @ float_types
+  @ [ "Array.array : int * 'a -> 'a array";
+      "Array.sub : 'a array * int -> 'a";
+      "Array.update : 'a array * int * 'a -> unit";
+      "Array.length : 'a array -> int";
+      "Vector.fromList : 'a list -> 'a vector";
+      "Vector.tabulate : int * (int -> 'a) -> 'a vector";
+      "Vector.sub : 'a vector * int -> 'a";
+      "Vector.length : 'a vector -> int";
+      "top.vector : 'a list -> 'a vector" ]
 
 let after_dot line =
   match String.index_opt line '.' with

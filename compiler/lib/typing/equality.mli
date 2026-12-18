@@ -9,6 +9,8 @@ type refused =
   | On_text  (** [string]: [String.compare] *)
   | On_list  (** a list: a function that walks both *)
   | On_ref  (** a ref cell: compare what it holds *)
+  | On_array  (** an array: none, where SML's [=] compares identity *)
+  | On_vector  (** a vector: [Vector.collate] (design 4, "Vectors") *)
   | On_function  (** no comparison exists *)
   | On_tuple  (** compare the components *)
   | On_record  (** compare the fields *)

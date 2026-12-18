@@ -1,0 +1,9 @@
+item(id: :smlnj_shim_object_faults, title: "Level 1's array and vector primitives fault through SML/NJ's Subscript and Size, not Shim.Fault", severity: :low) {
+  body(text: """
+    Design 18 has each faulting primitive of the shim raise `Shim.Fault`. Smlnj_oracle's
+    primitive_value maps the array and vector primitives straight to SML/NJ's `Array` and
+    `Vector`, which raise `Subscript` and `Size`; the answers agree only because Oracle.fault maps
+    both to `Bounds`. Either wrap them in the shim or state the mapping in design 18. Found by the
+    code review of arrays and vectors in the evaluator.
+    """).
+}

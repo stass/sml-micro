@@ -2,10 +2,10 @@
 
 (** What build-time evaluation refuses. *)
 type unsupported =
-  | Primitive_at_build_time of Primitive.t
-      (** a primitive build-time evaluation may not run (design 8, "What
-          may run") *)
-  | Ref_at_build_time  (** [ref v], which creates a cell *)
+  | State_at_build_time of string
+      (** an operation that creates, reads or updates state, which
+          build-time evaluation may not run (design 8, "What may run"), as
+          design 4's diagnostic names it: "creating an array" *)
 
 (** A language fault of design 4: spec/isa's list, the type a compiled
     program's fault has (Core_ir.fault), so the two compare without a

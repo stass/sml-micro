@@ -53,6 +53,27 @@ type named =
   | Assign
       (** ['a ref * 'a -> unit]: [:=], [General.assign], which stores the
           value into the ref *)
+  | Array_make
+      (** [int * 'a -> 'a array]: [Array.array], a new array of that many
+          copies of the value; [Bounds] for a negative length *)
+  | Array_sub
+      (** ['a array * int -> 'a]: [Array.sub], the element at an index;
+          [Bounds] outside the array *)
+  | Array_update
+      (** ['a array * int * 'a -> unit]: [Array.update], which stores the
+          value at an index; [Bounds] outside the array *)
+  | Array_length  (** ['a array -> int]: [Array.length] *)
+  | Vector_from_list
+      (** ['a list -> 'a vector]: [Vector.fromList] and the top-level
+          [vector] *)
+  | Vector_tabulate
+      (** [int * (int -> 'a) -> 'a vector]: [Vector.tabulate], the
+          function applied to each index in increasing order; [Bounds] for
+          a negative length *)
+  | Vector_sub
+      (** ['a vector * int -> 'a]: [Vector.sub], the element at an
+          index; [Bounds] outside the vector *)
+  | Vector_length  (** ['a vector -> int]: [Vector.length] *)
   | Float_equal of Types.float_format
       (** [==]: IEEE 754's equality, false when either operand is a NaN,
           true for the two zeros *)

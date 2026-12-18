@@ -21,6 +21,14 @@ type named =
   | Unreachable_fault
   | Deref
   | Assign
+  | Array_make
+  | Array_sub
+  | Array_update
+  | Array_length
+  | Vector_from_list
+  | Vector_tabulate
+  | Vector_sub
+  | Vector_length
   | Float_equal of Types.float_format
   | Float_to_bits of Types.float_format
   | Float_of_bits of Types.float_format
@@ -89,7 +97,7 @@ let kind ty =
       | Float format -> Float_kind format
       | Char -> Char_kind
       | Bool -> Enumeration_kind
-      | String | List | Option | Result | Ref -> Other_kind)
+      | String | List | Option | Result | Ref | Array | Vector -> Other_kind)
   | Constructed { tycon = Datatype datatype; _ } ->
       if Types.nullary_enum datatype then Enumeration_kind else Other_kind
   | Tuple [] -> Unit_kind
@@ -235,7 +243,9 @@ let all =
         Shift { shift = Right_arithmetic; at } ])
     integers
   @ conversions
-  @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign ]
+  @ [ Char_to_u8; U8_to_char; Bounds_fault; Unreachable_fault; Deref; Assign;
+      Array_make; Array_sub; Array_update; Array_length;
+      Vector_from_list; Vector_tabulate; Vector_sub; Vector_length ]
   @ List.concat_map
       (fun (format : Types.float_format) ->
         let other : Types.float_format =
@@ -287,6 +297,14 @@ let name = function
   | Unreachable_fault -> "unreachableFault"
   | Deref -> "deref"
   | Assign -> "assign"
+  | Array_make -> "array"
+  | Array_sub -> "arraySub"
+  | Array_update -> "arrayUpdate"
+  | Array_length -> "arrayLength"
+  | Vector_from_list -> "vectorFromList"
+  | Vector_tabulate -> "vectorTabulate"
+  | Vector_sub -> "vectorSub"
+  | Vector_length -> "vectorLength"
   | Float_equal format -> "equal" ^ float_name format
   | Float_to_bits format ->
       String.lowercase_ascii (float_name format) ^ "ToBits"

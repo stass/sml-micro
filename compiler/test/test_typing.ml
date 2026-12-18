@@ -449,6 +449,12 @@ let error_cases =
     ( "val b = [1] = [2]",
       "test.sml:1:9: `=` does not apply to lists; compare them with a \
        function that walks both" );
+    ( "val b = vector [1] = vector [1]",
+      "test.sml:1:9: `=` does not apply to vectors; compare them with \
+       `Vector.collate`" );
+    ( "fun same (a : int array, b) = a = b",
+      "test.sml:1:31: `=` does not apply to arrays, which have no \
+       comparison" );
     ( "val b = \"a\" <> \"b\"",
       "test.sml:1:9: `<>` does not apply to strings; compare them with \
        `String.compare`" );

@@ -23,6 +23,10 @@ let pair first second = Types.tuple [ first; second ]
 
 let ref_type contents = Types.constructed (Builtin Ref) [ contents ]
 
+let array_type element = Types.constructed (Builtin Array) [ element ]
+
+let vector_type element = Types.constructed (Builtin Vector) [ element ]
+
 let arrow domain range = Types.arrow ~domain ~range
 
 let one_variable build = function
@@ -60,7 +64,8 @@ let constructor_scheme (con : Constructor.t) =
   | Builtin Ref ->
       scheme ~arity:1 ~argument:(one_variable Fun.id)
         ~result:(one_variable ref_type)
-  | Builtin (Integer _ | Float _ | Char | String) | Datatype _ ->
+  | Builtin (Integer _ | Float _ | Char | String | Array | Vector)
+  | Datatype _ ->
       Internal_error.unlocated "no initial constructor of this type"
 
 (* A type name of the initial environment: its type constructor applied
@@ -104,8 +109,8 @@ let float format = Types.constructed (Builtin (Float format)) []
 
 (* A named primitive's type (design 8, "Primitives").  Every one is
    monomorphic but [boundsFault] and [unreachableFault], whose result is
-   any type, as SML's [raise] is, and [deref] and [assign], at any
-   contents type, as SML's [!] and [:=] are. *)
+   any type, as SML's [raise] is, and those over refs, arrays and
+   vectors, at any contents or element type, as SML's are. *)
 let primitive_scheme : Primitive.named -> Types.scheme = function
   | Quotient at | Remainder at | Bitwise { at; _ } ->
       Types.monomorphic (arrow (pair (integer at) (integer at)) (integer at))
@@ -125,6 +130,31 @@ let primitive_scheme : Primitive.named -> Types.scheme = function
   | Assign ->
       Types.generic_scheme ~arity:1
         (one_variable (fun a -> arrow (pair (ref_type a) a) unit))
+  | Array_make ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair int a) (array_type a)))
+  | Array_sub ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair (array_type a) int) a))
+  | Array_update ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a ->
+             arrow (Types.tuple [ array_type a; int; a ]) unit))
+  | Array_length ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (array_type a) int))
+  | Vector_from_list ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (list a) (vector_type a)))
+  | Vector_tabulate ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair int (arrow int a)) (vector_type a)))
+  | Vector_sub ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (pair (vector_type a) int) a))
+  | Vector_length ->
+      Types.generic_scheme ~arity:1
+        (one_variable (fun a -> arrow (vector_type a) int))
   | Float_equal format ->
       Types.monomorphic (arrow (pair (float format) (float format)) bool)
   | Float_to_bits format ->
@@ -170,6 +200,8 @@ let environment =
         float_names
     @ [ builtin_type "char" Char;
         builtin_type "string" String;
+        builtin_type "array" Array;
+        builtin_type "vector" Vector;
         Env.Type_name
           { name = "unit"; definition = Types.monomorphic unit } ]
     @ List.map

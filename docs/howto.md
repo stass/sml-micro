@@ -387,15 +387,19 @@ M0 in progress (repo + skeletons). Today:
   `Recursive` (fun group re-bound at each call, curried args
   collected), constructor/operation values; `Ref` = a mutable
   `cell` record, identity = the record; `ref v` = `Ref`, never
-  `Constructed`), `Binder_map`
+  `Constructed`; `Array` = a `slots` record, identity = the record;
+  `Vector` = an `iarray`, built whole by the evaluator's own
+  `fromList`/`tabulate` primitives, never through an array), `Binder_map`
   (scopes by `Value_var`), `Value_text` (SML notation, explicit work
   list), `Eval_types` (answers), `Eval` (entry `program`: top-level decs
   in order at build time -> visible bindings + first stop w/ span +
   declaration span; `?entry:"main"` then applies that binder to `()` at
-  run time (`run.build_time = false`: refs run), result in
+  run time (`run.build_time = false`: refs + arrays run), result in
   `outcome.entry`; one exception `Stop_at` caught per top-level dec;
   stops: `Fault`,
-  `Unsupported` (`Primitive_at_build_time`, `Ref_at_build_time`; a function may sit in
+  `Unsupported` (`State_at_build_time OPERATION`: the operation
+  `at_build_time` names in its `State` verdict (the allow-list: every
+  primitive `Runs` or is `State`), or `ref v`'s "creating a ref"; a function may sit in
   data: a use of a top-level value holding one is refused by `Mono`,
   which refuses every function-typed leaf, so `Lower`'s constant
   conversion never sees a function), `Too_deep` past `max_depth` 100k open
@@ -427,7 +431,10 @@ M0 in progress (repo + skeletons). Today:
   `F32`: constants as `fromBits` patterns (`nan` = `0.0 / 0.0`), `==` primitive, `!=`
   isNan isFinite signBit compareReal min max in SM, conversions =
   primitives, `F32.fromReal`/`toLarge` between formats; top-level
-  `real floor ceil trunc round`; no top-level `not` yet). Refused Basis
+  `real floor ceil trunc round`; no top-level `not` yet), `array.sml`
+  (`Array.array sub update length` = primitives), `vector.sml`
+  (`Vector.fromList tabulate sub length` = primitives, top-level
+  `vector`; rest of both = M5.9). Refused Basis
   name = binding left out + its own `Type_error` problem raised in
   `Infer.infer_name` on the unbound name, keyed on spelling (tracker
   `refused_basis_name_by_spelling`): `U8.fromLarge` ->

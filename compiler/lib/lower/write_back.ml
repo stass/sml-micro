@@ -39,7 +39,7 @@ let uses_of typed (bindings : Eval.binding list) =
           Binder_map.add binding.var (Typed_tree.Var name) found
       | Function (Closure _ | Recursive _ | Constructor_function _)
       | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ ->
+      | Ref _ | Array _ | Vector _ ->
           found)
     Binder_map.empty bindings
 

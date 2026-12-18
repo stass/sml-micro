@@ -191,7 +191,16 @@ let rec samples cx ty =
           [ "NONE"; "SOME " ^ List.hd s; "SOME " ^ pick cx s ]
       | Ref, [ contents ] ->
           List.map (fun s -> "ref (" ^ s ^ ")") (samples cx contents)
-      | (Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref), _ ->
+      | Array, [ element ] ->
+          List.map
+            (fun s -> "NJ.Array.fromList " ^ s)
+            (samples cx (Initial.list element))
+      | Vector, [ element ] ->
+          List.map
+            (fun s -> "NJ.Vector.fromList " ^ s)
+            (samples cx (Initial.list element))
+      | ( Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref
+        | Array | Vector ), _ ->
           unsupported ty)
 
 (* Three callbacks from [domain] to [range]: two that answer from
@@ -236,7 +245,10 @@ and printer cx ty =
       | String, _ -> "Oracle.string"
       | List, [ element ] -> "Oracle.list (" ^ printer cx element ^ ")"
       | Option, [ element ] -> "Oracle.option (" ^ printer cx element ^ ")"
-      | (Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref), _ ->
+      | Array, [ element ] -> "Oracle.array (" ^ printer cx element ^ ")"
+      | Vector, [ element ] -> "Oracle.vector (" ^ printer cx element ^ ")"
+      | ( Integer (I8 | I16 | U16) | Float F32 | List | Option | Result | Ref
+        | Array | Vector ), _ ->
           unsupported ty)
   | Constructed { tycon = Datatype _; _ } | Record _ | Function _ -> unsupported ty
 

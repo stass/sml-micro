@@ -292,6 +292,71 @@ let refs_at_run_time =
       "fault DivideByZero at test.sml:1:36, in the declaration at \
        test.sml:1:5" ) ]
 
+(* Vectors at build time (design 8, "What may run"): the evaluator's own
+   [fromList], [tabulate], [sub] and [length], [tabulate] applying its
+   function in increasing index order, [Bounds] where SML raises
+   [Subscript] or [Size] (design 4, "Vectors"), and a vector inside other
+   values. *)
+let vectors =
+  [ ( "val v = Vector.fromList [1, 2, 3] val n = Vector.length v val x = \
+       Vector.sub (v, 2)",
+      [ "v = vector [1, 2, 3]"; "n = 3"; "x = 3" ] );
+    ( "val v = Vector.tabulate (4, fn i => i * i)",
+      [ "v = vector [0, 1, 4, 9]" ] );
+    ("val e : int vector = vector []", [ "e = vector []" ]);
+    ( "val p = (vector [SOME 1, NONE], [vector [true]])",
+      [ "p = (vector [SOME 1, NONE], [vector [true]])" ] );
+    ( "val v = vector [vector [1], vector []] val n = Vector.length \
+       (Vector.sub (v, 1))",
+      [ "v = vector [vector [1], vector []]"; "n = 0" ] );
+    ( "val v = vector [1] val x = Vector.sub (v, 1)",
+      [ "v = vector [1]";
+        at ~line:1 ~column:28 ~declaration:20 "fault Bounds" ] );
+    ( "val v = vector [1] val x = Vector.sub (v, ~1)",
+      [ "v = vector [1]";
+        at ~line:1 ~column:28 ~declaration:20 "fault Bounds" ] );
+    ( "val v = Vector.tabulate (~1, fn i => i)",
+      [ at ~line:1 ~column:9 ~declaration:1 "fault Bounds" ] );
+    ( "val v = Vector.tabulate (3, fn 1 => 1 div 0 | 2 => Option.valOf NONE | \
+       i => i)",
+      [ at ~line:1 ~column:37 ~declaration:1 "fault DivideByZero" ] ) ]
+
+(* Arrays at build time: creating one is refused with design 4's
+   diagnostic and replacement; a function that would is a value. *)
+let arrays_at_build_time =
+  [ ( "val a = Array.array (3, 0)",
+      [ at ~line:1 ~column:9 ~declaration:1
+          ("unsupported: creating an array, which build-time evaluation may \
+            not run" ^ state_replacement) ] );
+    ( "fun f n = Array.length (Array.array (n, 0)) val v = if false then f 1 \
+       else 2",
+      [ "f = fn"; "v = 2" ] ) ]
+
+(* Arrays and vectors as the program runs them: one array per creation,
+   shared by every value that names it, [Bounds] outside it or for a
+   negative length, and a vector that the array's later updates leave
+   alone. *)
+let arrays_at_run_time =
+  [ ( "fun main () = let val a = Array.array (3, 0) in Array.update (a, 1, \
+       5); (Array.sub (a, 1), Array.length a, a) end",
+      "(5, 3, Array.fromList [0, 5, 0])" );
+    ( "fun main () = let val a = Array.array (2, 0) val b = a in Array.update \
+       (b, 0, 7); Array.sub (a, 0) end",
+      "7" );
+    ( "fun main () = let val a = Array.array (2, 0) val v = Vector.tabulate \
+       (2, fn i => Array.sub (a, i)) in Array.update (a, 0, 1); (v, a) end",
+      "(vector [0, 0], Array.fromList [1, 0])" );
+    ( "fun main () = let val a = Array.array (2, 0) in (a, a) end",
+      "(Array.fromList [0, 0], Array.fromList ...)" );
+    ( "fun main () = Array.sub (Array.array (3, 0), 3)",
+      "fault Bounds at test.sml:1:15, in the declaration at test.sml:1:5" );
+    ( "fun main () = Array.update (Array.array (3, 0), ~1, 0)",
+      "fault Bounds at test.sml:1:15, in the declaration at test.sml:1:5" );
+    ( "fun main () = Array.array (~1, 0)",
+      "fault Bounds at test.sml:1:15, in the declaration at test.sml:1:5" );
+    ( "fun main () = Vector.sub (Vector.tabulate (3, fn i => i + 1), 2)",
+      "3" ) ]
+
 let unsupported =
   [ (* The operands are evaluated before the Basis function is reached. *)
     ( "val l = [1 div 0] @ [2]",
@@ -513,6 +578,59 @@ let closure_chain =
   "val x = let fun chain (g : int -> int) (n : int) : int = chain (fn y => g \
    (y + n)) (n + 1) in chain (fn y => y) 0 end"
 
+(* A length is charged as steps before anything of that length is
+   allocated, so a huge one meets the step bound and allocates nothing. *)
+let huge_lengths () =
+  (* The Basis's steps and a thousand more. *)
+  let bound = steps_of (checked_exn "val v = 0") + 1000 in
+  Alcotest.(check (list string))
+    "a huge vector at build time"
+    [ at ~line:1 ~column:9 ~declaration:1
+        (Printf.sprintf
+           "more than %d steps, the build-time step bound of all top-level \
+            values together (do less work at build time, or compute the \
+            value in the process)"
+           bound) ]
+    (program_values
+       (Eval.program ~step_bound:bound
+          (checked_exn "val v = Vector.tabulate (2000000000, fn i => i)")));
+  match
+    (Eval.program ~step_bound:bound ~entry:"main"
+       (checked_exn "fun main () = Array.length (Array.array (2000000000, 0))"))
+      .entry
+  with
+  | Some (Error stopped) -> (
+      match stopped.stop with
+      | Step_bound b when b = bound -> ()
+      | Step_bound _ | Fault _ | Unsupported _ | Too_deep ->
+          Alcotest.fail (Eval.describe_stop stopped))
+  | Some (Ok value) -> Alcotest.fail (Value_text.describe value)
+  | None -> Alcotest.fail "the top-level declarations stopped"
+
+(* [Vector.fromList] takes a step per element; the function
+   [Vector.tabulate] applies is evaluated one deeper, so a recursion
+   through it meets the depth bound. *)
+let vector_work () =
+  let ten = "val l = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] " in
+  Alcotest.(check int)
+    "steps of fromList over ten elements"
+    10
+    (steps_of (checked_exn (ten ^ "val v : int vector = Vector.fromList l"))
+    - steps_of (checked_exn (ten ^ "val v : int vector = Vector.fromList []")));
+  match
+    (Eval.program
+       (checked_exn
+          "fun f n = Vector.length (Vector.tabulate (1, fn _ => f (n + 1))) \
+           val v = f 0"))
+      .stopped
+  with
+  | Some stopped -> (
+      match stopped.stop with
+      | Too_deep -> ()
+      | Fault _ | Unsupported _ | Step_bound _ ->
+          Alcotest.fail (Eval.describe_stop stopped))
+  | None -> Alcotest.fail "no stop"
+
 let () =
   Alcotest.run
     "eval"
@@ -524,6 +642,9 @@ let () =
       ("unsupported", List.map case unsupported);
       ("refs at build time", List.map case refs_at_build_time);
       ("refs at run time", List.map main_case refs_at_run_time);
+      ("vectors", List.map case vectors);
+      ("arrays at build time", List.map case arrays_at_build_time);
+      ("arrays at run time", List.map main_case arrays_at_run_time);
       ("functions in data", List.map case functions_in_data);
       ("floats", List.map case floats);
       ( "val*",
@@ -539,4 +660,6 @@ let () =
           Alcotest.test_case "a growing list" `Quick
             (allocation_per_step endless_list);
           Alcotest.test_case "a chain of closures" `Quick
-            (allocation_per_step closure_chain) ] ) ]
+            (allocation_per_step closure_chain);
+          Alcotest.test_case "huge lengths" `Quick huge_lengths;
+          Alcotest.test_case "vector work" `Quick vector_work ] ) ]

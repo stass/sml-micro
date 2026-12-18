@@ -66,6 +66,8 @@ type builtin =
   | Option
   | Result
   | Ref
+  | Array
+  | Vector
 
 (** A datatype a program declares.  Each declaration makes a new one,
     different from every other, whatever its name, and it carries its

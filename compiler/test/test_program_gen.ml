@@ -38,7 +38,9 @@ let rec shape_of_type ty =
         { domain = shape_of_type domain; range = shape_of_type range }
   | Constructed
       {
-        tycon = Builtin (Char | String | List | Option | Result | Ref);
+        tycon =
+          Builtin
+            (Char | String | List | Option | Result | Ref | Array | Vector);
         args = _;
       }
   | Variable _ | Record _ ->

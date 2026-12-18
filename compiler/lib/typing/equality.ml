@@ -8,6 +8,8 @@ type refused =
   | On_text
   | On_list
   | On_ref
+  | On_array
+  | On_vector
   | On_function
   | On_tuple
   | On_record
@@ -22,6 +24,8 @@ let builtin_refusal : Types.builtin -> refused = function
   | List -> On_list
   | Option | Result -> On_datatype
   | Ref -> On_ref
+  | Array -> On_array
+  | Vector -> On_vector
   | Integer _ | Bool | Char -> admitted_here ()
 
 let refusal operand =

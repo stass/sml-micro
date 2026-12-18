@@ -1,0 +1,15 @@
+item(id: :eval_object_size_faults, title: "The evaluator never faults with ObjectTooLarge or HeapLimit for an array or vector length", severity: :medium) {
+  body(text: """
+    Design 4 ("Vectors") makes a length above the largest array or vector of its element fault
+    with `ObjectTooLarge`, and one within it that finds no room with `HeapLimit` (section 6). The
+    evaluator holds no layout and no heap, so `Array.array` and `Vector.tabulate` at run time
+    (Eval.program's entry) take a step per element and stop at the step bound instead
+    (test_eval "huge lengths"), where the compiled program faults. At build time a vector is
+    bounded by the image, not a heap (design 8, "From value to constant"), so only the run-time
+    entry differs. Needed before the differential suite runs programs that make arrays (plan
+    M5.3 on): the evaluator's limit per element from the layout facts the compiler shares
+    (spec/layout), or the differential's generator kept below every limit with the difference
+    stated. Found while adding arrays and vectors to the evaluator.
+    """).
+  tag(name: :residual).
+}

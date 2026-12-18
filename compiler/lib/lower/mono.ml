@@ -772,7 +772,8 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Bool -> [ Bool ]
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
-  | Builtin (String | Ref) -> refuse maker (Unsupported Object_type) span
+  | Builtin (String | Ref | Array | Vector) ->
+      refuse maker (Unsupported Object_type) span
   | Builtin (List | Option | Result) | Datatype _ ->
       let arguments = List.map (spread_counted maker assignment span) args in
       [ Datatype (datatype_instance maker span tycon arguments) ]
@@ -790,7 +791,8 @@ let constructors_of registry span (tycon : Types.tycon) =
       List.map
         (fun con -> (con, Initial.constructor_scheme con))
         (Constructor.of_builtin builtin)
-  | Builtin (Integer _ | Float _ | Bool | Char | String | Ref) ->
+  | Builtin
+      (Integer _ | Float _ | Bool | Char | String | Ref | Array | Vector) ->
       Internal_error.at span "a datatype instance of a scalar or object type"
   | Datatype _ -> (
       match Tycon_map.find_opt tycon registry.datatypes with
@@ -838,8 +840,13 @@ let exempt span constructors =
           (fun (field : Types.field) -> through_parameters field.field_ty)
           fields
     | Constructed
-        { tycon = Builtin (Integer _ | Float _ | Bool | Char | String | Ref); _ }
-      ->
+        {
+          tycon =
+            Builtin
+              ( Integer _ | Float _ | Bool | Char | String | Ref | Array
+              | Vector );
+          _;
+        } ->
         true
     | Constructed { tycon = Builtin (List | Option | Result) | Datatype _; _ } ->
         false

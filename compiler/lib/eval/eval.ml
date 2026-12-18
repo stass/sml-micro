@@ -100,13 +100,14 @@ let truth span (value : Value.t) =
     when Constructor.equal con Constructor.bool_false ->
       false
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a bool"
 
 let record_fields span (value : Value.t) =
   match value with
   | Record fields -> fields
-  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a record"
 
 (* The field at [position] (Typed_tree.position): a value's fields stand
@@ -122,7 +123,7 @@ let pair span (value : Value.t) =
   | Record fields when Iarray.length fields = 2 ->
       (Iarray.get fields 0, Iarray.get fields 1)
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a pair"
 
 (* The cell at the head of a list value. *)
@@ -138,8 +139,26 @@ let list_cell span (value : Value.t) =
       let head, tail = pair span cell in
       Cons_cell { head; tail }
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a list"
+
+(* A list value's length, by a loop along its spine that keeps nothing. *)
+let list_length span value =
+  let rec walk value length =
+    match list_cell span value with
+    | Nil_cell -> length
+    | Cons_cell { tail; head = _ } -> walk tail (length + 1)
+  in
+  walk value 0
+
+(* A list value's elements, by a loop along its spine. *)
+let list_elements span value =
+  let rec walk value elements =
+    match list_cell span value with
+    | Nil_cell -> List.rev elements
+    | Cons_cell { head; tail } -> walk tail (head :: elements)
+  in
+  walk value []
 
 (* Literals: the value typing decided. *)
 let literal_value (literal : Typed_tree.literal) : Value.t =
@@ -156,13 +175,15 @@ let operands span (arg : Value.t) = pair span arg
 let integer_of span (value : Value.t) =
   match value with
   | Integer n -> n
-  | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
+  | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "an integer"
 
 let float_of span (value : Value.t) =
   match value with
   | Float pattern -> pattern
-  | Integer _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
+  | Integer _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a float"
 
 (* A float that typing gave [format]; one of the other format is a typing
@@ -177,13 +198,15 @@ let float_at span format value =
 let char_of span (value : Value.t) =
   match value with
   | Char c -> c
-  | Integer _ | Float _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
+  | Integer _ | Float _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a char"
 
 let string_of span (value : Value.t) =
   match value with
   | String s -> s
-  | Integer _ | Float _ | Char _ | Record _ | Constructed _ | Ref _ | Function _ ->
+  | Integer _ | Float _ | Char _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a string"
 
 (* The cell a ref value names. *)
@@ -191,8 +214,46 @@ let cell_of span (value : Value.t) =
   match value with
   | Ref cell -> cell
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Function _ ->
+  | Array _ | Vector _ | Function _ ->
       not_a span "a ref"
+
+(* The locations an array value names. *)
+let slots_of span (value : Value.t) =
+  match value with
+  | Array array -> array.slots
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Vector _ | Function _ ->
+      not_a span "an array"
+
+let elements_of span (value : Value.t) =
+  match value with
+  | Vector elements -> elements
+  | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+  | Ref _ | Array _ | Function _ ->
+      not_a span "a vector"
+
+(* An [int] index or length as a host integer; typing gave it [int], so
+   it fits one. *)
+let int_of span value =
+  match Exact.to_small_int (integer_of span value) with
+  | Some n -> n
+  | None -> Internal_error.at span "Eval: an int outside the host's integers"
+
+(* [index] when it lies inside [length] elements; else the [Bounds] fault
+   of SML's [Subscript] (design 4, "Failure model"). *)
+let checked_index span ~length index =
+  let index = int_of span index in
+  if index < 0 || index >= length then stop_at span (Fault Bounds) else index
+
+(* A new object of [length] elements, which first takes a step per
+   element, so the step bound limits what is allocated before it is
+   (design 8, "The build-time step bound"); [Bounds] for a negative
+   length, where SML raises [Size] (design 4, "Vectors"). *)
+let checked_length run span length =
+  let length = int_of span length in
+  if length < 0 then stop_at span (Fault Bounds);
+  charge run span length;
+  length
 
 (* [=] compares the scalars typing admits it on: integers, characters,
    nullary constructors (bool and every nullary enum) and unit. *)
@@ -200,14 +261,14 @@ let nullary_of span (value : Value.t) =
   match value with
   | Constructed { con; arg = None } -> con
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "a constructor without an argument"
 
 let is_unit span (value : Value.t) =
   match value with
   | Record fields when Iarray.length fields = 0 -> true
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ | Function _ ->
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a span "unit"
 
 (* [unit]'s one value is equal to itself; an enumeration's values ([bool],
@@ -292,19 +353,31 @@ let operator_result span (operator : Primitive.operator) arg =
    build-time evaluation may run it, by total matches over the closed
    set. *)
 
-(* Design 8, "What may run": every primitive on the list computes its
-   result from its operands alone, or faults; [!] and [:=] read and
-   write a ref's state, which a top-level value may not hold or depend
-   on (design 4, "What a top-level value may not do"). *)
-let at_build_time : Primitive.t -> bool = function
-  | Overloaded (Operator _ | Negate _ | Absolute _) -> true
+(* Whether build-time evaluation may run a primitive: it [Runs], or it
+   creates, reads or updates [State], the operation named for design 4's
+   diagnostic. *)
+type build_time = Runs | State of string
+
+(* Design 8, "What may run": every primitive that [Runs] computes its
+   result from its operands alone, or faults, the evaluator's own vector
+   primitives included; those over refs and arrays create, read or
+   update state, which a top-level value may not hold or depend on
+   (design 4, "What a top-level value may not do"). *)
+let at_build_time : Primitive.t -> build_time = function
+  | Overloaded (Operator _ | Negate _ | Absolute _) -> Runs
   | Named
       ( Quotient _ | Remainder _ | Bitwise _ | Complement _ | Shift _
       | Convert _ | Char_to_u8 | U8_to_char | Bounds_fault | Unreachable_fault
       | Float_equal _ | Float_to_bits _ | Float_of_bits _ | Float_convert _
-      | Integer_to_float _ | Float_to_integer _ ) ->
-      true
-  | Named (Deref | Assign) -> false
+      | Integer_to_float _ | Float_to_integer _ | Vector_from_list
+      | Vector_tabulate | Vector_sub | Vector_length ) ->
+      Runs
+  | Named Deref -> State "reading a ref"
+  | Named Assign -> State "updating a ref"
+  | Named Array_make -> State "creating an array"
+  | Named Array_sub -> State "reading an array"
+  | Named Array_update -> State "updating an array"
+  | Named Array_length -> State "reading an array's length"
 
 (* [~] or [abs] at its number type: the integer operation, which may
    fault, or the float one, a bit operation on the pattern. *)
@@ -346,7 +419,10 @@ let conversion span (into : Types.integer) (misfit : Primitive.misfit) n =
   | None_option -> option_value (if fits then Some (Integer n) else None)
   | Keep_low_bits -> Integer (Integer_arithmetic.truncate into n)
 
-let named_result span (named : Primitive.named) arg : Value.t =
+(* A named primitive's value.  [apply f x] applies a function value, for
+   the one primitive that takes a function, [Vector.tabulate]; a primitive
+   over elements takes a step per element ([checked_length]). *)
+let named_result run ~apply span (named : Primitive.named) arg : Value.t =
   match named with
   | Quotient at ->
       let a, b = integer_pair span arg in
@@ -381,6 +457,37 @@ let named_result span (named : Primitive.named) arg : Value.t =
       let target, value = operands span arg in
       (cell_of span target).contents <- value;
       unit
+  | Array_make ->
+      let length, initial = operands span arg in
+      Array { slots = Array.make (checked_length run span length) initial }
+  | Array_sub ->
+      let array, index = operands span arg in
+      let slots = slots_of span array in
+      slots.(checked_index span ~length:(Array.length slots) index)
+  | Array_update -> (
+      match Iarray.to_list (record_fields span arg) with
+      | [ array; index; value ] ->
+          let slots = slots_of span array in
+          let at = checked_index span ~length:(Array.length slots) index in
+          slots.(at) <- value;
+          unit
+      | _ -> not_a span "a triple")
+  | Array_length -> Integer (Exact.of_int (Array.length (slots_of span arg)))
+  | Vector_from_list ->
+      charge run span (list_length span arg);
+      Vector (Iarray.of_list (list_elements span arg))
+  | Vector_tabulate ->
+      let length, f = operands span arg in
+      let length = checked_length run span length in
+      Vector
+        (Iarray.init length (fun i -> apply f (Value.Integer (Exact.of_int i))))
+  | Vector_sub ->
+      let vector, index = operands span arg in
+      let elements = elements_of span vector in
+      Iarray.get elements
+        (checked_index span ~length:(Iarray.length elements) index)
+  | Vector_length ->
+      Integer (Exact.of_int (Iarray.length (elements_of span arg)))
   | Float_equal format ->
       let a, b = operands span arg in
       bool
@@ -402,12 +509,14 @@ let named_result span (named : Primitive.named) arg : Value.t =
       | Some n when Integer_arithmetic.fits into n -> Integer n
       | Some _ | None -> stop_at span (Fault Overflow))
 
-let primitive_result run span (primitive : Primitive.t) arg =
-  if run.build_time && not (at_build_time primitive) then
-    stop_at span (Unsupported (Primitive_at_build_time primitive));
+let primitive_result run ~apply span (primitive : Primitive.t) arg =
+  (match at_build_time primitive with
+  | State operation when run.build_time ->
+      stop_at span (Unsupported (State_at_build_time operation))
+  | Runs | State _ -> ());
   match primitive with
   | Overloaded overload -> overload_result span overload arg
-  | Named named -> named_result span named arg
+  | Named named -> named_result run ~apply span named arg
 
 (* Patterns: [matches pat value scope] is [scope] with the binders of [pat]
    bound, when [value] matches it. *)
@@ -418,7 +527,9 @@ let same_literal span (denoted : Value.t) value =
   | Integer n -> Exact.equal n (integer_of span value)
   | Char c -> Source_text.compare_character c (char_of span value) = 0
   | String s -> Source_text.compare s (string_of span value) = 0
-  | Float _ | Record _ | Constructed _ | Ref _ | Function _ -> not_a span "a literal"
+  | Float _ | Record _ | Constructed _
+  | Ref _ | Array _ | Vector _ | Function _ ->
+      not_a span "a literal"
 
 let literal_matches (pat : Typed_tree.pat) literal value =
   same_literal pat.span (literal_value literal) value
@@ -458,7 +569,8 @@ and constructor_matches run pat con arg value scope =
      constructor, so the pattern is irrefutable but for [p]. *)
   | Ref cell when Constructor.equal con Constructor.ref_cell ->
       argument_matches run pat arg (Some cell.contents) scope
-  | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Function _ ->
+  | Integer _ | Float _ | Char _ | String _ | Record _
+  | Ref _ | Array _ | Vector _ | Function _ ->
       not_a pat.span "constructed"
 
 and argument_matches run pat arg found scope =
@@ -628,7 +740,7 @@ and application run depth env span func arg =
   match func_value with
   | Function func -> apply_function run depth span func arg_value
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ ->
+  | Ref _ | Array _ | Vector _ ->
       not_a span "a function"
 
 and conjunction run depth env left right =
@@ -658,13 +770,24 @@ and apply_function run depth span (func : Value.func) arg =
   | Recursive { group; env; name; supplied } ->
       apply_recursive run depth span ~group ~env ~name ~supplied arg
   | Constructor_function con -> construct run span con arg
-  | Primitive_function primitive -> primitive_result run span primitive arg
+  | Primitive_function primitive ->
+      (* A function a primitive applies (Vector.tabulate's) waits for its
+         result, so it is evaluated one deeper. *)
+      let apply (func : Value.t) arg =
+        match func with
+        | Function func -> apply_function run (depth + 1) span func arg
+        | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
+        | Ref _ | Array _ | Vector _ ->
+            not_a span "a function"
+      in
+      primitive_result run ~apply span primitive arg
 
 (* [ref v] creates a new cell, which build-time evaluation refuses
    (design 8, "What may run"); every other constructor builds a value. *)
 and construct run span con arg : Value.t =
   if Constructor.equal con Constructor.ref_cell then begin
-    if run.build_time then stop_at span (Unsupported Ref_at_build_time);
+    if run.build_time then
+      stop_at span (Unsupported (State_at_build_time "creating a ref"));
     Ref { contents = arg }
   end
   else Constructed { con; arg = Some arg }
@@ -791,7 +914,7 @@ let run_entry step_bound ({ var; value } : binding) =
       | exception Stop_at { stop; at } ->
           Error ({ stop; at; declaration = span } : stopped))
   | Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-  | Ref _ ->
+  | Ref _ | Array _ | Vector _ ->
       not_a span "a function"
 
 let program ?(step_bound = step_bound) ?entry typed =
@@ -814,16 +937,13 @@ let state_replacement =
   " (create the state in the process that uses it; for a table, a vector \
    built by Vector.tabulate or Vector.fromList)"
 
-(* [!] and [:=] never stop build-time evaluation in practice: no ref
-   exists there, and their operand is evaluated, and refused, first. *)
+(* Only the creation of a ref or an array stops build-time evaluation in
+   practice: no ref or array exists there for another operation to
+   reach, and its operand is evaluated, and refused, first. *)
 let describe_unsupported (unsupported : unsupported) =
   match unsupported with
-  | Primitive_at_build_time primitive ->
-      Printf.sprintf
-        "`%s`, which build-time evaluation may not run"
-        (Primitive.spelling primitive)
-  | Ref_at_build_time ->
-      "creating a ref, which build-time evaluation may not run"
+  | State_at_build_time operation ->
+      operation ^ ", which build-time evaluation may not run"
       ^ state_replacement
 
 let describe_stop ({ stop; at; declaration } : stopped) =

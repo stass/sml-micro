@@ -123,14 +123,16 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
   let constructed (value : Value.t) =
     match value with
     | Constructed { con; arg } -> (con, arg)
-    | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Function _ ->
+    | Integer _ | Float _ | Char _ | String _ | Record _ | Ref _ | Array _
+    | Vector _ | Function _ ->
         mismatch ()
   in
   match ty with
   | Integer _ -> (
       match value with
       | Integer n -> Int n
-      | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _ | Function _ ->
+      | Float _ | Char _ | String _ | Record _ | Constructed _ | Ref _
+      | Array _ | Vector _ | Function _ ->
           mismatch ())
   | Bool -> Con ((fst (constructed value)).index, None)
   | Tuple tys -> (
@@ -138,7 +140,8 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       | Record fields when List.length tys = Iarray.length fields ->
           Tup (List.map2 of_value tys (Iarray.to_list fields))
       | Record _ -> mismatch ()
-      | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Function _ ->
+      | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
+      | Array _ | Vector _ | Function _ ->
           mismatch ())
   | Data datatype -> (
       let con, arg = constructed value in
@@ -150,7 +153,7 @@ let rec of_value (ty : Program_gen.ty) (value : Value.t) =
       match value with
       | Float pattern when Float_pattern.format pattern = format -> Flt pattern
       | Float _ | Integer _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Function _ ->
+      | Ref _ | Array _ | Vector _ | Function _ ->
           mismatch ())
 
 (* Decoding *)

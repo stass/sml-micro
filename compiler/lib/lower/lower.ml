@@ -316,7 +316,9 @@ let literal_constant span (literal : Typed_tree.literal) : Core_ir.constant =
 let is_bool (con : Constructor.t) =
   match con.tycon with
   | Builtin Bool -> true
-  | Builtin (Integer _ | Float _ | Char | String | List | Option | Result | Ref)
+  | Builtin
+      ( Integer _ | Float _ | Char | String | List | Option | Result | Ref
+      | Array | Vector )
   | Datatype _ ->
       false
 
@@ -338,7 +340,8 @@ let rec atoms (value : Value.t) =
   match value with
   | Record fields ->
       List.concat_map atoms (Iarray.to_list fields)
-  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _
+  | Integer _ | Float _ | Char _ | String _ | Constructed _ | Ref _ | Array _
+  | Vector _
   | Function _ -> [ value ]
 
 (* [nodes]: the constant nodes the program's uses of top-level values may
@@ -375,7 +378,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
      converted. *)
   | ( (Integer _ | Float _ | Bool | Char | Datatype _),
       ( Integer _ | Float _ | Char _ | String _ | Record _ | Constructed _
-      | Ref _ | Function _ ) ) ->
+      | Ref _ | Array _ | Vector _ | Function _ ) ) ->
       Internal_error.at span "a top-level value not of its type"
 
 and value_constants state span nodes leaves atoms =
@@ -836,8 +839,9 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Convert_option { from; into }, [ x ] ->
       lower_convert_option ~name cx builder exp result ~from ~into x
   | Fault fault, _ -> compute builder (Fault fault)
-  | Ref_operation, _ ->
-      Internal_error.at exp.span "Lower: a ref operation past Mono's refusal"
+  | Object_operation, _ ->
+      Internal_error.at exp.span
+        "Lower: an operation on an object past Mono's refusal"
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
       let reinterpret ~from ~into operand =
