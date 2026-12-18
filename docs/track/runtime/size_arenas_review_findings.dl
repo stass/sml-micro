@@ -1,0 +1,27 @@
+item(id: :size_arenas_review_findings, title: "Findings of the review of smlm_size_arenas and the host-only trace readers", severity: :medium) {
+  body(text: """
+    The review of smlm_size_arenas (runtime/src/engine.c), its use in tools/smlm, and the
+    move of the trace readers to smlm_trace_readers left these:
+    1. tools/smlm/schedule.c required() returns UINT64_MAX whenever smlm_size_arenas refuses,
+       so an init record whose class set the engine refuses (no NORMAL; no DMA with
+       dma_bytes) or whose configuration it refuses (apps 0, queue_records not a power of
+       two, bad service_cap, period or options) is refused by the reader as limit_memory, and
+       run_schedule says "needs more memory than one engine holds", instead of reaching
+       smlm_init's own refusal code. trace_reader.h's contract ("as smlm_required gives it",
+       "cannot size") no longer matches. Fix: a reader refusal of its own for a configuration
+       or class set the engine refuses (spec/trace first), or keep the memory measure pure
+       sizing and let smlm_init refuse; add a case for a set without NORMAL (MEDIUM).
+    2. engine.c maps class to layout figure twice (smlm_required's switch, arena_need's);
+       arena_need's default takes any other class as DMA. One helper, exhaustive, or drop
+       smlm_required from the public header now that no host calls it (only tests and
+       trace_reader.h's comment) (LOW, simplify).
+    3. The link check (runtime/test/link_check.rb: no static state, smlm_ prefix, imports)
+       runs on smlmicro only, so smlm_trace_readers, freestanding code that parses untrusted
+       traces in smlm, is no longer checked by it. Run it on smlm_trace_readers too (LOW).
+    4. smlm's arena allocation passes 0 bytes to aligned_alloc for a FAST or DMA arena of a
+       configuration reserving nothing there; aligned_alloc may return NULL, reported as out
+       of memory. Skip such an arena where the class set allows (LOW).
+    5. test_size_arenas_refusals checks "changes nothing" only for the FAST/NORMAL pair; cover
+       a three-arena refusal (LOW).
+  """).
+}

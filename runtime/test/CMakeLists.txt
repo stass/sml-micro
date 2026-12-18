@@ -582,6 +582,7 @@ add_library(smlm_fuzz_trace STATIC fuzz_trace.c)
 target_include_directories(smlm_fuzz_trace PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_fuzz_trace PRIVATE smlm_tables)
+target_link_libraries(smlm_fuzz_trace PUBLIC smlm_trace_readers)
 target_link_libraries(test_trace_reader PRIVATE smlm_fuzz_trace
     smlm_trace_vectors)
 target_link_libraries(test_trace_text PRIVATE smlm_fuzz_trace
