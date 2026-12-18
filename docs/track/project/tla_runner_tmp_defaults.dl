@@ -1,0 +1,16 @@
+item(id: :tla_runner_tmp_defaults, title: "spec/tla/run.sh defaults its logs and traces to fixed names under a shared temp directory", severity: :medium) {
+  tag(name: :security).
+  tag(name: :tooling).
+  body(text: """
+    Found by the deep review of the runner's cache change. Without TLA_LOG_DIR and
+    TLA_TRACE_DIR, spec/tla/run.sh writes to ${TMPDIR:-/tmp}/smlmicro-tla-logs and
+    ${TMPDIR:-/tmp}/smlmicro-tla-traces. Where TMPDIR is unset (Linux, FreeBSD) those names
+    are predictable in a directory every user can write: another user can create them first,
+    and the log copy (cp of the run's logs into LOG_DIR) follows a planted symlink
+    <config>.log and overwrites the file it names. make and the runtime build always set both
+    under their build directory, so only a bare run.sh is exposed. The cache has no such
+    default (no TLA_CACHE_DIR, no cache). Fix: no default for either (a bare run keeps logs in
+    a per-run mktemp directory and prints it), or a per-user directory created with umask 077
+    and refused when not owned by the user.
+    """).
+}

@@ -1,0 +1,16 @@
+item(id: :tla_runner_to_ruby, title: "spec/tla/run.sh has outgrown shell glue", severity: :low) {
+  tag(name: :simplify).
+  tag(name: :tooling).
+  body(text: """
+    Found by the deep review of the runner's cache change. docs/style.md "Shell and make" moves
+    a shell script that outgrows glue to Ruby. spec/tla/run.sh is about 830 lines: a parallel
+    pool over xargs, a content-addressed cache, the reading of TLC logs as verdicts, the trace
+    export and a timing report, with its per-check worker in a quoted heredoc that ShellCheck
+    does not see, and two generated wrapper scripts that only call Ruby (clock, hash). Its set
+    -e pitfalls are where the review's findings came from. A Ruby runner (Digest, Process.spawn
+    from argv, a thread pool, a monotonic clock, exceptions) would remove the wrappers, make a
+    cached result its own state rather than a detail text, and could prune the cache's
+    leftover .part files after a killed run. Settle by porting with identical observable
+    behavior: the same table, verdicts, CACHED marks and totals on spec/tla.
+    """).
+}

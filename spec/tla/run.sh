@@ -1,9 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/sh
 #
 # run.sh -- the SMLMicro TLA+ model-check runner.
 #
-# Adapted from the runner of the owner's OpenBDB project; the machinery is the
-# same, the table of checks is this project's.
+# Adapted from the runner of the owner's OpenBDB project
+# (specs/tla/run.sh there): the parallel checks, the verdict cache and the
+# timing report are its design; the table of checks, the version floor, the
+# trace rows and the TOOL verdict are this project's.
 #
 # Drives TLC over every model in this directory and asserts that:
 #   - each GOOD config passes with no invariant or property violation, and
@@ -16,9 +18,9 @@
 #
 # Exit status is 0 iff every expectation holds (a TOOL row exits 1 too).
 #
-# Requirements: a JVM and the TLA+ tools jar (tla2tools.jar), release 1.8.0 or
-# later (plan section 2 gives the reason, the URL and the SHA-256).  Point at
-# the jar with $TLA_TOOLS_JAR; the default is the macOS Toolbox install path.
+# Requirements: a JVM, Ruby (the clock, the cache key, the trace export) and
+# the TLA+ tools jar (tla2tools.jar), release 1.8.0 or later (plan section 2
+# gives the reason, the URL and the SHA-256), named by $TLA_TOOLS_JAR.
 #
 # Usage:
 #   ./run.sh                 # check every model
@@ -26,10 +28,13 @@
 #                            # contains a filter; several filters select any
 #   SPEC_DEEP=1 ./run.sh     # also the rows marked `deep' (make spec-deep)
 #
-set -u
+# Environment: TLA_CACHE_DIR, TLA_LOG_DIR, TLA_TRACE_DIR (where the cache,
+# the logs and the traces go; `make' puts all three under its BUILD),
+# TLA_NO_CACHE=1 (check every row), TLA_JOBS, TLA_WORKERS, TLA_JVM_MEM.
+set -eu
 
-JAR="${TLA_TOOLS_JAR:-/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar}"
 FILTERS="$(printf '%s\n' "$@")"  # one per line: grep -F matches any
+RUBY="${RUBY:-ruby}"
 
 # HOW THE MACHINE IS SPENT.  Every check is an independent TLC run -- its own
 # process, its own metadir, its own log -- so the cores can go across checks or
@@ -52,9 +57,11 @@ FILTERS="$(printf '%s\n' "$@")"  # one per line: grep -F matches any
 #
 # Both are overridable: TLA_JOBS=1 restores strictly serial behavior, which is
 # what to use when triaging a check that fails only under load.
-_ncpu=$( (getconf _NPROCESSORS_ONLN || sysctl -n hw.ncpu || nproc) 2>/dev/null )
+_ncpu=$( (getconf _NPROCESSORS_ONLN || sysctl -n hw.ncpu || nproc) 2>/dev/null ) ||
+    _ncpu=
 case "$_ncpu" in ''|*[!0-9]*) _ncpu=4 ;; esac
 JOBS="${TLA_JOBS:-$(( _ncpu / 8 ))}"
+case "$JOBS" in ''|*[!0-9]*) echo "ERROR: TLA_JOBS is not a number: $JOBS" >&2; exit 2 ;; esac
 [ "$JOBS" -lt 1 ] && JOBS=1
 [ "$JOBS" -gt 6 ] && JOBS=6
 WORKERS="${TLA_WORKERS:-auto}"
@@ -68,8 +75,16 @@ WORKERS="${TLA_WORKERS:-auto}"
 # throughput rather than pause time; the JVM's default collector optimizes for
 # the opposite.  Taking the tool's own advice changes nothing about what is
 # checked.
+#
+# The heap share derived from TLA_JOBS stays out of the cache key: a heap too
+# small for a model stops its run with an error before any verdict, never in
+# a met expectation, so it cannot turn a verdict into another, and keying on
+# it would make every cached row miss whenever TLA_JOBS changes.  Options a
+# caller passes in TLA_JVM_MEM (which might set a TLC system property) are in
+# the key.
 JVM_MEM="${TLA_JVM_MEM:--XX:MaxRAMPercentage=$(( 60 / JOBS ))}"
 JVM_ARGS="$JVM_MEM -XX:+UseParallelGC"
+KEY_JVM="${TLA_JVM_MEM:-} -XX:+UseParallelGC"
 
 # The checking flags, named so the cache key below can include them: changing
 # any of them changes what a run means, and a cached verdict must not survive
@@ -94,8 +109,34 @@ TLC_ARGS="-deadlock -noTE -workers $WORKERS -cleanup"
 # polynomial index is arbitrary; changing it changes every exported loop.
 TRACE_TLC_ARGS="-deadlock -noTE -workers 1 -fp 7 -lncheck final -cleanup"
 
+# The directories a caller names are read against the directory the runner
+# was started from, before the cd below moves it into the models' directory:
+# `TLA_CACHE_DIR=build/c spec/tla/run.sh' means build/c at the top, never
+# spec/tla/build/c inside the tree.
+absolute() {
+    case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(pwd)" "$1" ;; esac
+}
+_tmp="${TMPDIR:-/tmp}"
+_tmp="${_tmp%/}"
+LOG_DIR=$(absolute "${TLA_LOG_DIR:-$_tmp/smlmicro-tla-logs}")
+# The exported traces are build outputs: `make spec' and the runtime build put
+# them under the build tree, where the engine's tests read them.
+TRACE_DIR=$(absolute "${TLA_TRACE_DIR:-$_tmp/smlmicro-tla-traces}")
+CACHE_DIR=""
+[ -z "${TLA_CACHE_DIR:-}" ] || CACHE_DIR=$(absolute "$TLA_CACHE_DIR")
+
+if [ -z "${TLA_TOOLS_JAR:-}" ]; then
+    echo "ERROR: TLA_TOOLS_JAR is not set.  Set it to the path of tla2tools.jar," >&2
+    echo "       release 1.8.0 or later (docs/implementation-plan.md, section 2)." >&2
+    exit 2
+fi
+JAR=$(absolute "$TLA_TOOLS_JAR")
 if ! command -v java >/dev/null 2>&1; then
     echo "ERROR: 'java' not found on PATH.  Install a JVM (e.g. 'brew install temurin')." >&2
+    exit 2
+fi
+if ! command -v "$RUBY" >/dev/null 2>&1; then
+    echo "ERROR: Ruby ('$RUBY') not found; set RUBY to its path." >&2
     exit 2
 fi
 if [ ! -f "$JAR" ]; then
@@ -105,8 +146,9 @@ if [ ! -f "$JAR" ]; then
 fi
 
 # THE TOOL'S IDENTITY, and its floor.  TLC's banner line names its version
-# and source revision; it goes into the cache key below, so a
-# verdict an older jar produced is never served for this one.
+# and source revision; it goes into the cache key below, with the SHA-256 of
+# the jar itself, so a verdict another jar produced is never served for this
+# one.
 #
 # An older release is refused before anything runs.  TLC before release
 # 1.8.0 (banner version 2.19 and below) can die while printing a liveness
@@ -117,7 +159,7 @@ fi
 TLC_MIN_VERSION=2026.12.16
 # The banner is picked by its text, not its position: the JVM may print a
 # line of its own first (JAVA_TOOL_OPTIONS, a deprecation warning).
-TOOL_ID=$(java -cp "$JAR" tlc2.TLC 2>&1 | grep -m1 '^TLC2 Version')
+TOOL_ID=$(java -cp "$JAR" tlc2.TLC 2>&1 | grep -m1 '^TLC2 Version') || TOOL_ID=
 tlc_version=$(printf '%s\n' "$TOOL_ID" | sed -n 's/^TLC2 Version \([0-9][0-9.]*\).*/\1/p')
 if [ -z "$tlc_version" ] ||
    ! awk -v have="$tlc_version" -v need="$TLC_MIN_VERSION" 'BEGIN {
@@ -136,7 +178,7 @@ fi
 
 cd "$(dirname "$0")" || exit 2
 
-# Each row: "<Module> <config-file> <expectation> <kind>"
+# Each row: "<Module> <config-file> <expectation> <kind> <when>"
 #   PASS                  -> expect a clean model-checking run
 #   VIOLATION:<Invariant> -> expect exactly this invariant to be reported violated
 #   LIVENESS:<Property>   -> expect this temporal property to be reported
@@ -149,20 +191,24 @@ cd "$(dirname "$0")" || exit 2
 #           counterexample, once the row has met its expectation, is
 #           exported by export_trace.rb to TRACE_DIR/<config>.trace (README,
 #           "Exported traces").  A trace row runs with TRACE_TLC_ARGS, so
-#           that its counterexample is the same on every run, and is never
-#           cached, so that every run writes its trace.
+#           that its counterexample is the same on every run; its cache
+#           entry keeps the trace, so a cached trace row still writes it.
+#   <when>: "always", or "deep" for a row only SPEC_DEEP runs.
 #
 # WHAT DOES NOT NEED CHECKING AGAIN.
 #
-# A check's verdict is a function of exactly four things: the module text, the
-# configuration text, the expectation this suite holds it to, and the tool and
-# flags that run it.  Nothing else can change the answer -- TLC's exhaustive
-# search over a finite space, for safety and for liveness alike, reaches the
-# same verdict every time, and the verdict does not depend on the machine or on
-# how long it took.  So a check whose inputs are byte-identical to one that
-# already met its expectation has nothing left to learn, and the ordinary case
-# -- editing one model and re-running the suite -- otherwise spends nearly all
-# its time re-proving models nobody touched.
+# A check's verdict is a function of exactly these things: the text of the
+# modules it reads, the configuration text, the expectation this suite holds
+# it to, the code that reads TLC's log as a verdict, and the tool and flags
+# that run it -- plus, for a trace row, the exporter and the Ruby that runs
+# it, which turn the log into the trace.  Nothing else can change the answer
+# -- TLC's exhaustive search over a finite space, for safety and for liveness
+# alike, reaches the same verdict every time, and the verdict does not depend
+# on the machine or on how long it took.  So a check whose inputs are
+# byte-identical to one that already met its expectation has nothing left to
+# learn, and the ordinary case -- editing one model and re-running the suite
+# -- otherwise spends nearly all its time re-proving models nobody touched.
+# The cache key is the SHA-256 of all of them (the worker below builds it).
 #
 # The module text is hashed AFTER the PlusCal translation, so an edited
 # algorithm whose translation was never refreshed hashes as what it actually
@@ -175,18 +221,25 @@ cd "$(dirname "$0")" || exit 2
 # WHAT KEEPS THIS FROM BEING A GREEN THAT PROVED NOTHING: every cached row says
 # so on its face, the totals line separates checked from cached, and
 # TLA_NO_CACHE=1 runs the lot.  A cached row is a claim about an earlier run of
-# THIS tree, and the summary never lets it read as a claim about this one.
-# Relative to HERE, which is where the cd above already put us.  Deriving it
-# from `$0' a second time would re-apply a path that has already been walked:
-# invoked as `sh spec/tla/run.sh' from the top the cache lands in
-# spec/tla/spec/tla/.cache, outside the one .gitignore entry written for it
-# and unreachable from a run started inside this directory, so the two
-# invocations silently keep separate caches.
-CACHE_DIR="${TLA_CACHE_DIR:-.cache}"
+# the same inputs, and the summary never lets it read as a claim about this one.
+#
+# The cache is a build output: it lives where TLA_CACHE_DIR names (`make'
+# sets it under BUILD), never in the source tree, and with no TLA_CACHE_DIR
+# there is none.  A cache is trusted, since a planted entry reads as a met
+# expectation, so it has no default in a shared place such as /tmp, and a
+# directory this user does not own, or one others may write, is not used.
+# Every key covers every input, so one cache can serve several checkouts
+# and build directories.
 if [ -n "${TLA_NO_CACHE:-}" ]; then
     CACHE_DIR=""
-elif ! mkdir -p "$CACHE_DIR" 2>/dev/null; then
-    CACHE_DIR=""
+elif [ -n "$CACHE_DIR" ]; then
+    if ! (umask 077 && mkdir -p "$CACHE_DIR") 2>/dev/null ||
+       [ -z "$(find "$CACHE_DIR" -prune -user "$(id -u)" \
+                ! -perm -0020 ! -perm -0002 2>/dev/null)" ]; then
+        echo "note: cannot use the cache $CACHE_DIR (not creatable, not" \
+            "this user's, or writable by others); checking every row" >&2
+        CACHE_DIR=""
+    fi
 fi
 
 CHECKS=$(cat <<'EOF'
@@ -262,22 +315,18 @@ EOF
 # counterexample is read from the log, and a run that deleted it would have to
 # be repeated by hand to see why it failed.  So on exit the logs of this run
 # are copied to LOG_DIR, also outside the tree, replacing those of the same
-# checks from the run before.  Nothing but the verdict cache and the PlusCal
-# translation itself is ever written beside the models.
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/smlmicro-tla.XXXXXX")"
-_tmp="${TMPDIR:-/tmp}"
-LOG_DIR="${TLA_LOG_DIR:-${_tmp%/}/smlmicro-tla-logs}"
-case "$LOG_DIR" in /*) ;; *) LOG_DIR="$(pwd)/$LOG_DIR" ;; esac
-# The exported traces are build outputs: `make spec' puts them under the
-# build tree, where the engine's tests read them.
-TRACE_DIR="${TLA_TRACE_DIR:-${_tmp%/}/smlmicro-tla-traces}"
-case "$TRACE_DIR" in /*) ;; *) TRACE_DIR="$(pwd)/$TRACE_DIR" ;; esac
-RUBY="${RUBY:-ruby}"
+# checks from the run before.  Nothing but the PlusCal translation itself is
+# ever written beside the models.
+WORK="$(mktemp -d "$_tmp/smlmicro-tla.XXXXXX")"
 save_logs() {
     ls "$WORK"/*.log >/dev/null 2>&1 || return 0
     mkdir -p "$LOG_DIR" 2>/dev/null && cp "$WORK"/*.log "$LOG_DIR"/ 2>/dev/null
 }
-trap 'save_logs; rm -rf "$WORK"' EXIT
+trap 'save_logs || true; rm -rf "$WORK"' EXIT
+# dash and FreeBSD sh run no EXIT trap when a signal ends the shell; leaving
+# through exit runs it, so a run gtimeout stops still saves its logs.
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 # ---------------------------------------------------------------------------
 # EVERY .cfg IN THIS DIRECTORY IS IN THE TABLE ABOVE.
@@ -295,32 +344,49 @@ trap 'save_logs; rm -rf "$WORK"' EXIT
 # checked BEFORE anything runs, so the answer costs nothing when it is bad.
 printf '%s\n' "$CHECKS" |
     awk 'NF && $1 !~ /^#/ { print $2 }' | sort -u > "$WORK/registered"
-ls ./*.cfg 2>/dev/null | sed 's|^\./||' | sort -u > "$WORK/ondisk"
+for f in ./*.cfg; do [ -f "$f" ] && printf '%s\n' "${f#./}"; done |
+    sort -u > "$WORK/ondisk"
 orphans=$(comm -13 "$WORK/registered" "$WORK/ondisk")
 if [ -n "$orphans" ]; then
     echo "run.sh: .cfg files in $(pwd) that no row names, so nothing runs them:" >&2
-    printf '  %s\n' $orphans >&2
+    printf '%s\n' "$orphans" | sed 's/^/  /' >&2
     echo "run.sh: add a row to the table in this script, or delete the file." >&2
     exit 2
 fi
 
-# A clock for the per-row times below, in seconds with a fraction.
-#
-# Whole seconds are not enough however long the suite runs: most rows cost
-# between one and two seconds, so truncating them all to 1 understates the
-# cheap bulk by a third or more -- and the by-module
-# totals printed at the end, which are what a tuning decision would rest on,
-# would be wrong in the flattering direction for exactly the models that make
-# up the bulk.  bash 5 has EPOCHREALTIME; macOS ships bash 3.2, whose `date'
-# has no sub-second format, so perl is the fallback (it is on every macOS and
-# every Linux distribution).  Whole seconds are the last resort and say so.
-if [ -n "${EPOCHREALTIME:-}" ]; then
-    now_s() { printf '%s' "${EPOCHREALTIME/,/.}"; }
-elif command -v perl >/dev/null 2>&1; then
-    now_s() { perl -MTime::HiRes -e 'printf "%.3f", Time::HiRes::time()'; }
+# THE CLOCK AND THE HASH, as commands the worker script can call: each
+# worker is a separate shell.  Both are Ruby, which the runner needs anyway,
+# so no other tool's presence decides how a run is timed or keyed.  The clock
+# has a fraction of a second: most rows cost one to two seconds, and whole
+# seconds would understate the cheap bulk by a third or more.  The hash has no
+# weak fallback: a key that can collide is a green nobody can account for.
+export RUBY
+cat > "$WORK/now_s.sh" <<'CLK'
+#!/bin/sh
+exec "$RUBY" -e 'printf "%.3f", Process.clock_gettime(Process::CLOCK_MONOTONIC)'
+CLK
+cat > "$WORK/hash.sh" <<'HASH'
+#!/bin/sh
+exec "$RUBY" -rdigest -e 'print Digest::SHA256.hexdigest($stdin.binmode.read)'
+HASH
+chmod +x "$WORK/now_s.sh" "$WORK/hash.sh"
+RUN_START=$("$WORK/now_s.sh")
+
+# The parts of every key that are the same for each row, hashed once: the tool
+# (its banner, the jar's bytes, the JVM's version) and the JVM options that
+# are keyed, including those the JVM reads from its environment.  The trace
+# rows' extra part is the exporter's text and the Ruby that runs it.
+if [ -n "$CACHE_DIR" ]; then
+    JAR_SUM=$("$RUBY" -rdigest -e 'print Digest::SHA256.file(ARGV[0]).hexdigest' "$JAR")
+    TOOL_KEY=$( { printf 'tool %s\njar %s\njvm %s\nenv %s\nenv %s\n' \
+                    "$TOOL_ID" "$JAR_SUM" "$KEY_JVM" \
+                    "${JAVA_TOOL_OPTIONS:-}" "${JDK_JAVA_OPTIONS:-}"
+                java -version 2>&1; } | "$WORK/hash.sh")
+    TRACE_KEY=$( { "$RUBY" -e 'puts RUBY_DESCRIPTION'; cat export_trace.rb; } |
+        "$WORK/hash.sh")
 else
-    echo "note: no sub-second clock (bash < 5, no perl); whole seconds" >&2
-    now_s() { date +%s; }
+    TOOL_KEY=""
+    TRACE_KEY=""
 fi
 
 pass=0
@@ -329,6 +395,7 @@ tool=0
 cached=0
 TIMES="$WORK/times"
 : > "$TIMES"
+: > "$WORK/cached_times"
 printf '%-22s %-36s %-42s %-8s %s\n' \
     "MODULE" "CONFIG" "EXPECT" "RESULT" "TIME"
 printf '%s\n' "------------------------------------------------------------------------------------------------------------"
@@ -398,15 +465,15 @@ while read -r module; do
     elif ! cmp -s "$WORK/pcal/$module.tla" "$module.tla"; then
         # The staging name is unique, so two runs in one checkout never
         # write the same file; a model that cannot be put back fails.
-        stage=$(mktemp "./.$module.tla.XXXXXX") &&
-            cp "$WORK/pcal/$module.tla" "$stage" &&
-            chmod 644 "$stage" && mv "$stage" "$module.tla" || {
-            [ -n "${stage:-}" ] && rm -f "$stage"
+        stage=
+        if ! { stage=$(mktemp "./.$module.tla.XXXXXX") &&
+               cp "$WORK/pcal/$module.tla" "$stage" &&
+               chmod 644 "$stage" && mv "$stage" "$module.tla"; }; then
+            [ -n "$stage" ] && rm -f "$stage"
             echo "error: could not put the translation back over $module.tla" \
                 >> "$WORK/${module}.pcal.log"
             printf '%s\n' "$module" >> "$WORK/pcal_failed"
-        }
-        stage=
+        fi
     fi
 done < "$WORK/pcal_modules"
 
@@ -420,7 +487,7 @@ done < "$WORK/pcal_modules"
 cat > "$WORK/check_one.sh" <<'ONE'
 #!/bin/sh
 # $1 module  $2 cfg  $3 expect  $4 kind  -- writes $WORK/res-<cfg>
-set -u
+set -eu
 module="$1"; cfg="$2"; expect="$3"; kind="$4"
 log="$WORK/${cfg}.log"
 md="$WORK/md-${cfg}"
@@ -436,40 +503,64 @@ case "$kind" in
 		;;
 esac
 
-# THE CACHE KEY, and the one shape that must never be cached.
+# THE CACHE KEY: every input the verdict depends on (the comment above the
+# table in run.sh lists them), hashed, each file behind its name and length.
 #
-# A model that extends only the standard modules has its own text as its whole
-# input.  One that extended a LOCAL module would have an input this key cannot
-# see, and an edit there would leave a stale verdict standing.
-# So the test is on the file rather than on a list of exceptions to remember:
-# anything but standard names, or any INSTANCE at all, is never cached.
+# The modules a check reads are taken as every model of this directory, not
+# as the ones its EXTENDS and INSTANCE lines appear to name: a guess at what
+# TLC reads is a list that can be wrong, and an edit to a model another one
+# reads must miss whichever model that is.  The price is that an edit to one
+# model reruns the others.  The worker's own text is in the key too: it is
+# what turns a log into a verdict, so a verdict an older reading produced (one
+# that took a crashed run for a pass, say) does not outlive the change.
+key_of() {
+	{
+		printf 'tool %s\nexpect %s\nkind %s\ntlc %s\n' \
+		    "$TOOL_KEY" "$expect" "$kind" "$tlc_args"
+		[ -z "$trace" ] || printf 'export %s\n' "$TRACE_KEY"
+		for _f in "$0" "$cfg" ./*.tla; do
+			printf 'file %s %s\n' "${_f##*/}" "$(wc -c < "$_f" | tr -d ' ')"
+			cat "$_f"
+		done
+	} | "$WORK/hash.sh"
+}
 cache_key=""
-if [ -n "${CACHE_DIR:-}" ]; then
-	cacheable=yes
-	grep -q "INSTANCE" "$module.tla" && cacheable=no
-	for _n in $(grep '^EXTENDS' "$module.tla" | sed 's/^EXTENDS//' |
-	    tr ',' ' '); do
-		case "$_n" in
-		Naturals|Integers|Reals|Sequences|FiniteSets|TLC|Bags) ;;
-		*) cacheable=no ;;
-		esac
-	done
-	[ -z "$trace" ] || cacheable=no
-	if [ "$cacheable" = yes ]; then
-		# This script's own text is in the key too: it is what turns a log
-		# into a verdict, so a verdict an older reading produced (one that
-		# took a crashed run for a pass, say) does not outlive the change.
-		cache_key=$( { printf '%s\n%s\n%s\n' "$TOOL_ID" "$expect" \
-		    "$JVM_ARGS $TLC_ARGS"
-		    cat "$0" "$module.tla" "$cfg"; } | "$WORK/hash.sh" |
-		    cut -d' ' -f1 )
-	fi
-fi
+[ -z "${CACHE_DIR:-}" ] || cache_key=$(key_of)
+
+# A trace reaches TRACE_DIR, which other runs may share, only as a whole file
+# under a name of its own, renamed over the target.
+publish_trace() {
+	mkdir -p "$TRACE_DIR" &&
+	    _part=$(mktemp "$TRACE_DIR/.${cfg%.cfg}.XXXXXX") &&
+	    if cp "$1" "$_part" && mv "$_part" "$trace"; then :; else
+		rm -f "$_part"
+		false
+	    fi
+}
+
+# A HIT.  An entry is one file: the seconds the check took when it ran, on
+# its first line, and for a trace row the trace after it, which is written
+# where an uncached run would write it.  An entry that does not read back
+# whole is a miss, never a pass.  A cached row writes a one-line log, so the
+# log a reader finds beside it is not an older run's.
 if [ -n "$cache_key" ] && [ -f "$CACHE_DIR/$cache_key" ]; then
-	printf '1\t%s\tcached\n' "$(cat "$CACHE_DIR/$cache_key")" \
-	    > "$WORK/res-$cfg"
-	printf '  [cached] %s\n' "$cfg" >&2
-	exit 0
+	hit_secs=$(sed -n 1p "$CACHE_DIR/$cache_key" 2>/dev/null) || hit_secs=
+	case "$hit_secs" in
+	''|*[!0-9.]*) hit_secs="" ;;
+	esac
+	if [ -n "$hit_secs" ] && [ -n "$trace" ]; then
+		if ! { sed 1d "$CACHE_DIR/$cache_key" > "$md/trace" &&
+		       [ -s "$md/trace" ] && publish_trace "$md/trace"; }; then
+			hit_secs=""
+		fi
+	fi
+	if [ -n "$hit_secs" ]; then
+		printf 'cached: not checked by this run (key %s, %ss when checked)\n' \
+		    "$cache_key" "$hit_secs" > "$log"
+		printf '1\t%s\tcached\n' "$hit_secs" > "$WORK/res-$cfg"
+		printf '  [cached] %s\n' "$cfg" >&2
+		exit 0
+	fi
 fi
 
 # A TEMP DIRECTORY OF ITS OWN, per check.
@@ -485,8 +576,9 @@ fi
 # failure appeared before anything here ran in parallel at all.
 mkdir -p "$md/tmp"
 start=$("$WORK/now_s.sh")
+# shellcheck disable=SC2086 # the flag strings split into words on purpose
 java $JVM_ARGS -Djava.io.tmpdir="$md/tmp" -cp "$JAR" tlc2.TLC \
-    $tlc_args -metadir "$md" -config "$cfg" "$module.tla" >"$log" 2>&1
+    $tlc_args -metadir "$md" -config "$cfg" "$module.tla" >"$log" 2>&1 || true
 end=$("$WORK/now_s.sh")
 secs=$(awk -v a="$start" -v b="$end" 'BEGIN{printf "%.1f", b-a}')
 
@@ -542,7 +634,7 @@ case "$expect" in
                         out = out (out == "" ? "" : " ") $i
                 }
             }
-            END { print out }' "$cfg" 2>/dev/null)
+            END { print out }' "$cfg" 2>/dev/null) || listed=
         if [ "$listed" != "$prop" ]; then
             detail="$cfg must list $prop as its only PROPERTY (it lists: ${listed:-none})"
         elif grep -qF "Temporal property $prop was violated." "$log"; then
@@ -576,18 +668,36 @@ if grep -qF "TLC threw an unexpected exception" "$log"; then
 	detail="TLC internal exception, no verdict (read the log): $(grep -F \
 	    -A1 'The exception was a' "$log" | tr -d '\n' | cut -c1-160)"
 fi
+# The trace is exported into this check's own directory first: the store
+# below files that private copy, never the shared TRACE_DIR, which another
+# run could have written in the meantime.
 if [ "$ok" = 1 ] && [ -n "$trace" ]; then
-	mkdir -p "$TRACE_DIR" &&
-	    "$RUBY" export_trace.rb "$log" "$kind" "$trace.part" 2>>"$log" &&
-	    mv "$trace.part" "$trace" || {
-		rm -f "$trace.part"
+	if ! { "$RUBY" export_trace.rb "$log" "$kind" "$md/trace" 2>>"$log" &&
+	       publish_trace "$md/trace"; }; then
 		ok=0
 		detail="no trace exported (see the end of the log)"
-	}
+	fi
 fi
 printf '%s\t%s\t%s\n' "$ok" "$secs" "$detail" > "$WORK/res-$cfg"
-if [ "$ok" = 1 ] && [ -n "$cache_key" ]; then
-	printf '%s' "$secs" > "$CACHE_DIR/$cache_key" 2>/dev/null || true
+
+# THE STORE, only for a met expectation, and only if the inputs read now
+# still hash to the key computed before TLC ran: a model edited while its
+# check ran is not filed under text TLC never read.  The entry is written
+# beside the cache under a name of its own and renamed into place, so it
+# appears whole or not at all, and any step that fails stops the store.  A
+# store that fails leaves the row uncached; the verdict of this run stands.
+store() {
+	_tmp=$(mktemp "$CACHE_DIR/.part.XXXXXX") || return 1
+	if { printf '%s\n' "$secs" &&
+	     { [ -z "$trace" ] || cat "$md/trace"; }; } > "$_tmp" &&
+	   mv "$_tmp" "$CACHE_DIR/$cache_key"; then
+		return 0
+	fi
+	rm -f "$_tmp"
+	return 1
+}
+if [ "$ok" = 1 ] && [ -n "$cache_key" ] && [ "$(key_of)" = "$cache_key" ]; then
+	store 2>/dev/null || true
 fi
 
 # PROGRESS ON STDERR, as each check lands.
@@ -607,41 +717,11 @@ fi
 ONE
 chmod +x "$WORK/check_one.sh"
 
-# A hasher, as a command, for the same reason as the clock below: the worker is
-# a separate shell.  No weak fallback -- a key that can collide is a green
-# nobody can account for -- so where neither tool exists the cache is simply
-# off.
-if command -v shasum >/dev/null 2>&1; then
-    printf '#!/bin/sh\nexec shasum -a 256\n' > "$WORK/hash.sh"
-elif command -v sha256sum >/dev/null 2>&1; then
-    printf '#!/bin/sh\nexec sha256sum\n' > "$WORK/hash.sh"
-else
-    CACHE_DIR=""
-    printf '#!/bin/sh\nexit 1\n' > "$WORK/hash.sh"
-fi
-chmod +x "$WORK/hash.sh"
-
-# The clock, as a command the worker script can call.  A shell variable is no
-# use here: each worker is a separate /bin/sh, so EPOCHREALTIME -- a bash
-# builtin -- is not there to read.  Resolution matters for the same reason it
-# does above: most checks cost one to two seconds.
-if command -v perl >/dev/null 2>&1; then
-    cat > "$WORK/now_s.sh" <<'CLK'
-#!/bin/sh
-perl -MTime::HiRes -e 'printf "%.3f", Time::HiRes::time()'
-CLK
-else
-    cat > "$WORK/now_s.sh" <<'CLK'
-#!/bin/sh
-date +%s
-CLK
-fi
-chmod +x "$WORK/now_s.sh"
-
-export WORK JAR WORKERS JVM_ARGS TLC_ARGS TRACE_TLC_ARGS CACHE_DIR TOOL_ID TRACE_DIR RUBY
+export WORK JAR JVM_ARGS TLC_ARGS TRACE_TLC_ARGS CACHE_DIR TOOL_KEY TRACE_KEY \
+    TRACE_DIR RUBY
 
 awk -F'\t' '{printf "%s\n%s\n%s\n%s\n", $1, $2, $3, $4}' "$WORK/rows" |
-    xargs -P "$JOBS" -n 4 "$WORK/check_one.sh"
+    xargs -P "$JOBS" -n 4 "$WORK/check_one.sh" || true
 
 # ---------------------------------------------------------------------------
 # Phase 3: report, in the order the CHECKS table lists.
@@ -662,11 +742,12 @@ while IFS='	' read -r module cfg expect kind; do
         fail=$((fail + 1))
         continue
     fi
-    IFS='	' read -r ok row_secs detail < "$WORK/res-$cfg"
+    IFS='	' read -r ok row_secs detail < "$WORK/res-$cfg" || true
     if [ "$detail" = cached ]; then
-        printf '%-22s %-36s %-42s %-8s %ss\n' \
+        # The time is the earlier run's, marked so: this run checked nothing.
+        printf '%-22s %-36s %-42s %-8s (%ss earlier)\n' \
             "$module" "$cfg" "$expect" "CACHED" "$row_secs"
-        pass=$((pass + 1))
+        printf '%s\n' "$row_secs" >> "$WORK/cached_times"
         cached=$((cached + 1))
         continue
     fi
@@ -687,20 +768,24 @@ while IFS='	' read -r module cfg expect kind; do
         fail=$((fail + 1))
     fi
 done < "$WORK/rows"
+RUN_END=$("$WORK/now_s.sh")
 
+# THE TOTALS keep what this run checked apart from what it carried over: a
+# cached row is reported as cached, never counted as a pass of this run.
 printf '%s\n' "------------------------------------------------------------------------------------------------------------"
-printf 'Total: %d passed, %d failed' "$pass" "$fail"
+printf 'Total: %d passed, %d cached, %d failed' "$pass" "$cached" "$fail"
 if [ "$tool" -gt 0 ]; then
     printf ', %d tool faults (TLC threw an exception: no verdict; see the log)' "$tool"
-fi
-if [ "$cached" -gt 0 ]; then
-    printf '  (%d checked here, %d unchanged since a previous run)' \
-        "$((pass - cached))" "$cached"
 fi
 printf '\n'
 if [ -s "$WORK/deep_skipped" ]; then
     printf 'Not run: %d deep rows (SPEC_DEEP=1, or make spec-deep, runs them)\n' \
         "$(wc -l < "$WORK/deep_skipped" | tr -d ' ')"
+fi
+if [ -n "$CACHE_DIR" ]; then
+    printf 'Cache: %s (TLA_NO_CACHE=1 checks every row)\n' "$CACHE_DIR"
+else
+    printf 'Cache: off; every row was checked by this run\n'
 fi
 
 # WHERE THE TIME WENT.  The suite's cost is concentrated, not spread: without
@@ -708,17 +793,24 @@ fi
 # tuning and which are already free, and "the suite is slow" is not an
 # actionable fact.  Printed every run, because a model that becomes expensive
 # should be visible in the run that made it so rather than the one that
-# finally provoked the question.
+# finally provoked the question.  Only the rows this run checked are timed
+# here; the cached rows' earlier times are summed apart.
 if [ -s "$TIMES" ]; then
-    printf '\n%s\n' "Wall time by check (slowest 15, and totals by module):"
+    printf '\n%s\n' "TLC time by check, rows checked by this run (slowest 15, and totals by module):"
     sort -rn "$TIMES" | head -15 |
         awk '{printf "  %8.1fs  %-22s %s\n", $1, $2, $3}'
     printf '\n%s\n' "  by module:"
     awk '{t[$2]+=$1; n[$2]++}
          END{for (m in t) printf "  %8.1fs  %-22s (%d checks)\n", t[m], m, n[m]}' \
         "$TIMES" | sort -rn | head -12
-    awk '{t+=$1} END{printf "\n  %8.1fs  TOTAL model checking\n", t}' "$TIMES"
+    awk '{t+=$1} END{printf "\n  %8.1fs  TOTAL model checking by this run\n", t}' "$TIMES"
 fi
+if [ -s "$WORK/cached_times" ]; then
+    awk '{t+=$1; n++} END{printf "  %8.1fs  carried over: %d cached rows took this when checked\n", t, n}' \
+        "$WORK/cached_times"
+fi
+awk -v a="$RUN_START" -v b="$RUN_END" -v j="$JOBS" \
+    'BEGIN{printf "  %8.1fs  wall time of this run (%d checks at a time)\n", b-a, j}'
 
 # Said last, where a reader who just saw a FAIL is looking.  Cached rows ran
 # nothing, so they have no log from this run.

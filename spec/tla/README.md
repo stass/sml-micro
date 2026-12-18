@@ -2,7 +2,8 @@
 
 This directory holds the TLA+ and PlusCal models of SMLMicro and `run.sh`, the
 runner that checks them with TLC. The runner was adapted from the owner's
-OpenBDB project. `Sched.tla` is the scheduler model and `SchedPair.tla` its
+OpenBDB project (its `specs/tla/run.sh`): the parallel checks, the cache and
+the timing report are that runner's design. `Sched.tla` is the scheduler model and `SchedPair.tla` its
 pair module (see "The scheduler model" below); `export_trace.rb` writes the
 model's exported traces. The ring model and the driver-ownership model will
 be added here.
@@ -12,8 +13,9 @@ be added here.
 The runner needs a JVM on `PATH` and the TLA+ tools jar, `tla2tools.jar`,
 release 1.8.0 or later (the [plan's toolchain
 table](../../docs/implementation-plan.md#2-repository-and-toolchain) gives the
-release URL, its SHA-256 and the reason for the floor). It looks for the jar at
-the macOS Toolbox path; set `TLA_TOOLS_JAR` to use another. It reads the
+release URL, its SHA-256 and the reason for the floor), named by
+`TLA_TOOLS_JAR`; unset, the runner stops and says so. It also needs Ruby
+(`RUBY`, default `ruby`) for its clock, its cache key and the trace export. It reads the
 version from TLC's banner (`TLC2 Version 2026.12.16...` for 1.8.0) and refuses
 an older jar, such as the Toolbox's 1.7.4, before checking anything.
 
@@ -70,8 +72,9 @@ TLA+ whose counterexample is exported as a trace (see "Exported traces"):
 such a row runs TLC with `-workers 1 -fp 7 -lncheck final`, so that neither
 worker scheduling, nor the fingerprint polynomial TLC otherwise draws at random,
 nor the moments TLC checks liveness during the search can change its
-counterexample: every run exports the same trace. It is never cached, and fails
-if the trace cannot be written. A
+counterexample: every run exports the same trace. Its cache entry keeps the
+trace, so a cached trace row writes it too; the row fails if the trace cannot
+be written. A
 kind the runner does not know stops the run. The last column is `always` for a row every run checks (`make spec`,
 and so `make gate`) and `deep` for a row too slow for every change: it runs
 only when `SPEC_DEEP` is set, which `make spec-deep` does, and the totals line
@@ -91,21 +94,47 @@ a temporal property under fairness; `RunnerSmokePcal.tla` is a PlusCal model.
 
 ## Cache
 
-A row that met its expectation is recorded in `.cache/` (ignored by git;
-`TLA_CACHE_DIR` moves it) under a hash of the module text after translation,
-the config text, the expectation, the tool version, the flags and the
-runner's per-check script, which is what reads a log as a verdict. A later run
-with the same inputs reports the row as `CACHED` and does not run TLC. Failures
-are never cached, nor is a module that uses `INSTANCE` or extends a
-non-standard module. `TLA_NO_CACHE=1` checks every row.
+A row that met its expectation is recorded in the cache under the SHA-256 of
+every input its verdict depends on: the config text, the text of the modules
+it reads (after the PlusCal translation), the expectation, the kind, the TLC
+flags, the TLC banner and the SHA-256 of the jar, the JVM options a caller
+passes in `TLA_JVM_MEM`, and the runner's per-check script, which is what reads
+a log as a verdict; a trace row adds `export_trace.rb` and the Ruby version,
+and its entry keeps the trace. The modules are every `.tla` here, not the ones
+a model's `EXTENDS` and `INSTANCE` lines appear to name, so an edit to one model
+reruns the others. A later run with the
+same inputs reports the row as `CACHED`, with the time it took when it was
+checked, and does not run TLC; a cached trace row writes its stored trace. An
+entry is stored only if the inputs still hash to the key after TLC ran, and
+is written whole or not at all, as one file (the seconds, then the trace).
+Failures and `TOOL` rows are never cached. A cached row's log says it was not
+checked by this run.
+
+The cache is a build output: `TLA_CACHE_DIR` names it; `make` sets
+`$(BUILD)/tla-cache` and exports it, so the runtime builds' trace export uses
+the same one. Without `TLA_CACHE_DIR` there is no cache: an entry is trusted, so
+the runner has no default in a shared place, and it does not use a directory
+this user does not own or others may write. `TLA_NO_CACHE=1` checks every row.
+A trace reaches `TLA_TRACE_DIR` only as a whole file renamed into place.
+
+## Timing
+
+Each checked row shows the wall time of its TLC run; a `CACHED` row shows the
+earlier run's time as `(Ns earlier)`. The totals line counts passed, cached and
+failed rows apart, so a cached row never reads as a pass of this run. Below
+it the runner lists the slowest checked rows, the time by module, the total
+TLC time of this run, the time the cached rows took when they were checked,
+and the run's own wall time.
 
 ## Logs
 
 Each check has its own state directory and log under a temporary directory
 outside the source tree, removed when the run ends. On exit the runner copies
-the logs to `${TMPDIR:-/tmp}/smlmicro-tla-logs/<config>.log` (`TLA_LOG_DIR`
-moves it), replacing those of the previous run, and prints the path. A cached
-row writes no log; rerun it with `TLA_NO_CACHE=1` to get one.
+the logs to `TLA_LOG_DIR/<config>.log` (`make` sets `$(BUILD)/tla-logs`; a
+bare `run.sh` uses `${TMPDIR:-/tmp}/smlmicro-tla-logs`), replacing those of
+the previous run, and prints the path. A cached row writes no log; rerun it
+with `TLA_NO_CACHE=1` to get one. Relative `TLA_CACHE_DIR`, `TLA_LOG_DIR` and
+`TLA_TRACE_DIR` are read from the directory the runner was started in.
 
 ## Reading a counterexample
 

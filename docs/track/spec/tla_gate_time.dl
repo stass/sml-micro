@@ -37,4 +37,6 @@ item(id: :tla_gate_time, title: "Every make gate runs the scheduler model's slow
        verdict: :inconclusive, evidence: "Stopped at 37.5 million (Sched_scopes) and 31.8 million (Sched) distinct states before finishing, with no full SafetyView baseline on the same tree to compare.").
   idea(name: :ticks_at_call_start, claim: "Inside a call only the alarm reads the clock, so ticks and publications taken only before a call's first unit (and at settling) remove interleavings, not behaviors, and shrink every configuration; settled by state counts and the broken configurations still failing",
        verdict: :untested, evidence: "").
+  idea(name: :verdict_cache_under_build, claim: "A cache of met expectations keyed on every input of a check (module texts, config, expectation, TLC flags, jar SHA-256, the verdict-reading script; for trace rows the exporter and the trace itself) lets a make spec or runtime build over unchanged models skip TLC; settled by a cold and a warm run of the Sched rows",
+       verdict: :implemented, evidence: "Mac, TLA+ tools 1.8.0, TLA_JOBS default (4): the 51 Sched/SchedPair rows of spec/tla/run.sh Sched took 342.6 s wall (1226.6 s TLC) cold and 2.7 s warm, all 51 CACHED, the six cached traces byte-identical to the fresh ones. A model edit still reruns every row (the key takes every .tla of the directory).").
 }

@@ -84,9 +84,10 @@ SPECS = $(patsubst spec/%/,%,$(sort $(dir $(wildcard spec/*/test_*.rb))))
 spec: $(addprefix check-spec/,$(SPECS)) check-tla
 	tools/track
 
-# The opt-in cases that are too slow for every change.
+# The opt-in cases that are too slow for every change.  Milestone evidence,
+# so every model is checked by this run, none carried over from the cache.
 spec-deep:
-	SPEC_DEEP=1 $(MAKE) --no-print-directory spec
+	SPEC_DEEP=1 TLA_NO_CACHE=1 $(MAKE) --no-print-directory spec
 
 check-spec/%:
 	$(RUBY) -I tools/strata/lib spec/$*/test_$*.rb
@@ -94,12 +95,18 @@ check-spec/%:
 # The scheduler model's exported traces are build outputs, for the engine's
 # tests (spec/tla/README.md, "Exported traces").
 TLA_TRACES = $(BUILD)/tla-traces
+# Its cache of met expectations is a build output too, exported so that the
+# runtime builds' trace export (runtime/test/CMakeLists.txt) reads the same
+# one: a trace row checked once is not checked again by every build.
+export TLA_CACHE_DIR ?= $(abspath $(BUILD))/tla-cache
 
 check-tla:
-	TLA_TRACE_DIR='$(TLA_TRACES)' RUBY='$(RUBY)' spec/tla/run.sh
+	TLA_TRACE_DIR='$(TLA_TRACES)' TLA_LOG_DIR='$(BUILD)/tla-logs' \
+	    RUBY='$(RUBY)' spec/tla/run.sh
 
 check-tla/%:
-	TLA_TRACE_DIR='$(TLA_TRACES)' RUBY='$(RUBY)' spec/tla/run.sh '$*'
+	TLA_TRACE_DIR='$(TLA_TRACES)' TLA_LOG_DIR='$(BUILD)/tla-logs' \
+	    RUBY='$(RUBY)' spec/tla/run.sh '$*'
 
 # The table generator, tools/gen/gen.rb.  Each build runs it into its own
 # build tree (runtime/CMakeLists.txt, compiler/lib/tables/dune); its tests

@@ -206,7 +206,9 @@ target_include_directories(smlm_sched_vectors INTERFACE
 # spec/tla/run.sh checks the trace rows, each of which writes its trace into
 # this build, and tools/gen/sched_traces.rb turns them into
 # smlm_sched_traces.h for test_sched_replay.  TLC runs on a JVM, from the jar
-# TLA_TOOLS_JAR names in the environment of the build (about a minute).
+# TLA_TOOLS_JAR names in the environment of the build (about a minute), or
+# from the runner's cache, which TLA_CACHE_DIR in that environment names
+# (make sets it under its BUILD, shared by every runtime build).
 set(smlm_trace_rows Sched_witness_grants Sched_witness_deadline
     Sched_witness_alarm Sched_broken_overdraw_deadline
     Sched_broken_slot_passed_over_16 Sched_owes_short_grant)
@@ -217,7 +219,7 @@ list(TRANSFORM smlm_trace_cfgs PREPEND ${smlm_root}/spec/tla/)
 add_custom_command(
     OUTPUT ${smlm_traces_dir}/smlm_sched_traces.h
     COMMAND ${CMAKE_COMMAND} -E env TLA_TRACE_DIR=${smlm_tla_dir}/traces
-        TLA_LOG_DIR=${smlm_tla_dir}/logs TLA_CACHE_DIR=${smlm_tla_dir}/cache
+        TLA_LOG_DIR=${smlm_tla_dir}/logs
         RUBY=${SMLM_RUBY} sh ${smlm_root}/spec/tla/run.sh ${smlm_trace_rows}
     COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/sched_traces.rb
         ${smlm_tla_dir}/traces ${smlm_traces_dir} ${smlm_trace_rows}

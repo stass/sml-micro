@@ -771,7 +771,8 @@ M0 in progress (repo + skeletons). Today:
   checks overtaking, books moved by a tranche, hand-outs, pass counts),
   `test_sched_replay` (G2 model's exported traces step by step; the
   runtime build runs the trace rows of spec/tla/run.sh, so it needs a JVM
-  + `TLA_TOOLS_JAR`; data from tools/gen/sched_traces.rb; map in
+  + `TLA_TOOLS_JAR`; cached rows copy their stored trace; data from
+  tools/gen/sched_traces.rb; map in
   spec/tla/README.md "The replay");
   seeded faults `SMLM_SCHED_SEED_*` compiled only into
   `test_sched_seed_*` (seed list in runtime/test/CMakeLists.txt names the
@@ -1110,8 +1111,14 @@ Run from repo root.
   test: add `-n test_name`. `ownership` ~1 min; its deep cases only w/
   `SPEC_DEEP=1` (milestone gates).
 * Models: `spec/tla/run.sh [filter]` (`deep` rows only w/ `SPEC_DEEP=1`);
-  `TLA_NO_CACHE=1` reruns all; logs under `${TMPDIR}/smlmicro-tla-logs/`; jar via `TLA_TOOLS_JAR` (default =
-  macOS Toolbox path); TLA+ tools >= 1.8.0 (plan 2: URL + SHA-256), older
+  cache of met expectations in `TLA_CACHE_DIR` (`make` exports
+  `$(BUILD)/tla-cache`, shared w/ runtime builds' trace export; key = every
+  input incl. every `.tla` in dir, jar SHA-256 + runner's check script; no
+  `TLA_CACHE_DIR` = no cache; row `CACHED` = not run by this run, totals
+  count it apart); `TLA_NO_CACHE=1` reruns all; logs in `TLA_LOG_DIR`
+  (`make`: `$(BUILD)/tla-logs`); `TLA_JOBS` checks at once; jar via
+  `TLA_TOOLS_JAR` (required, no default); needs Ruby; TLA+ tools >= 1.8.0
+  (plan 2: URL + SHA-256), older
   refused by banner (e.g. a 1.7.4 Toolbox jar). Trace rows (kind
   `scenario`/`fault`/`loop`/`owes`) run `-workers 1 -fp 7 -lncheck final`
   (same trace every run) and write to `TLA_TRACE_DIR` (`make` sets

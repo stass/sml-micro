@@ -1,5 +1,6 @@
 item(id: :tla_jar_default_path, title: "spec/tla/run.sh defaults TLA_TOOLS_JAR to the Toolbox jar, which its own floor refuses", severity: :low) {
   tag(name: :simplify).
+  closed(as: :done, note: "spec/tla/run.sh has no default jar: an unset TLA_TOOLS_JAR stops the run with a diagnostic naming the variable and release 1.8.0.").
   tag(name: :tooling).
   body(text: """
     Found by drift review 3 (records:reviews/2026-12-17-opus-drift-review-3-runtime-spec-tools.md@3000744).

@@ -1,0 +1,13 @@
+item(id: :sched_seed_sanitize_timeout, title: "Sanitizer build's scheduler seed tests run near the ctest timeout", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    In the sanitize runtime build, test_sched_seed_dispatch_first took 65.5 s and
+    test_sched_seed_no_carry 60.1 s on the Mac (plain build: 9.5 s), against a 120 s ctest
+    timeout. In one make check C=runtime on a fresh build directory, under the load of the
+    other builds, test_sched_seed_dispatch_first hit the timeout (120.3 s, reported Timeout);
+    the rerun on the same tree passed. A gate that fails by load alone reads as a scheduler
+    fault. Settle by finding what dominates the seeded runs under the sanitizers (a seeded
+    fault making a search run to its bound, say) and either shrinking it or giving these
+    tests a timeout that states its reason.
+    """).
+}
