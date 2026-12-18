@@ -532,7 +532,7 @@ say_schedule(const char *path, schedule_verdict_t v)
 	case SCHEDULE_READ:
 		return (true);
 	case SCHEDULE_REFUSED:
-		rule = schedule_rule_name(v.rule);
+		rule = smlm_trace_refusal_name(v.rule);
 		say_prefix(path);
 		if (rule != NULL)
 			fprintf(stderr, "refused at record %lu: %s\n",

@@ -14,12 +14,16 @@ interrupt handoff, reset paths. It establishes no timing (design section 15).
 | `uart.c` | The console on UART0, transmit by polling |
 | `clock.c` | The engine's clock (the system counter), its alarm (system timer 0) and handler, the one engine pointer the port's handlers use: `smlm_an547_init`, `smlm_an547_quiesce`, `smlm_an547_post` |
 | `idle.c` | The host loop's doorbell and race-free idle (system timer 1 wakes it) |
+| `script.c` | The scripted logical-time mode (design section 15, "Logical time on the bare-metal ports"): `smlm_an547_script` replays a schedule the firmware links in, its trace to the console in hex |
 | `an547.h` | The port's private interface and the device registers it touches |
 | `qemu_run.rb` | Runs one ELF under QEMU with a deadline, relays its output escaped, returns its status |
+| `script_check.rb` | Runs a scripted-mode firmware under QEMU and smlm on the same schedule, compares the traces byte for byte |
+| `schedules/` | The schedules `test_script.c` links in by `#embed`, one firmware each |
 | `test_*.c` | One firmware each, a test of its own; `test_an547.h` holds what they share |
 
 `make check C=qemu` builds and runs everything here. It needs `ARM_TOOLCHAIN`,
-the root of Arm Toolchain for Embedded (plan section 2, "Device").
+the root of Arm Toolchain for Embedded (plan section 2, "Device"). It also
+builds `smlm` for the host, which the scripted mode's tests compare with.
 
 ## Toolchain
 

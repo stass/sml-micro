@@ -1126,7 +1126,7 @@ M0 in progress (repo + skeletons). Today:
   `fuzz/container/`), `fuzz_container.{h,c}` (fuzz target: input = image
   bytes; seeds = the samples, written by `fuzz_container_seeds.c`),
   `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`; both
-  readers + text printer = host-only lib `smlm_trace_readers`, not in the
+  readers + text printer = lib `smlm_trace_readers` (host + device), not in the
   device archive `smlmicro`; a target reading traces links it: every
   vector of `smlm_trace_vectors.h` (type `trace_vectors.h`) gives the
   model's reading + refusal; fixture `spec/bytes/trace_base.hex`; replays
@@ -1474,7 +1474,22 @@ Run from repo root.
   replaced/disarmed is armed masked up to its replacement (else its time
   can pass first and fire). Stress a firmware: many parallel
   `qemu_run.rb` runs + CPU hogs. Tests reading engine internals: add
-  `src` + `smlm_tables` to the firmware (`CMakeLists.txt`, an547_post). ATfE ships as a macOS `.dmg`:
+  `src` + `smlm_tables` to the firmware (`CMakeLists.txt`, an547_post).
+  Scripted logical-time mode (`script.c`, `smlm_an547_script`; design 15
+  "Logical time on the bare-metal ports"): firmware links a schedule
+  (either form) by C23 `#embed` (`test_script.c`, macro
+  `SMLM_AN547_SCHEDULE`); reads it whole first (refusal -> "schedule:
+  refused at record N: RULE", status 2), then replays streaming, one
+  record held; trace = "trace HEX" console lines; diverged = status 4.
+  Engine via `smlm_an547_init_scripted` (alarm IRQ stays off). Add a case:
+  `schedules/NAME.sched` + `smlm_an547_script(NAME fw-status
+  smlm-status)` in `CMakeLists.txt`; `script_check.rb` runs QEMU + host
+  `smlm --schedule` (built by `check-qemu` in `BUILD/runtime/an547-host`,
+  passed as `SMLM_HOST_SMLM`) and compares traces byte for byte. Shared
+  w/ smlm (`runtime/src/trace_reader.h`): `smlm_trace_either_*` (form by
+  first byte), `smlm_trace_init_config`, `smlm_trace_refusal_name`,
+  `smlm_trace_either_refused_load`; readers lib `smlm_trace_readers`
+  built for the device too (not in the RT archive). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo

@@ -203,6 +203,20 @@ function(smlm_runtime_archive name)
 endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
+# The trace's readers, of its binary form (src/trace_reader.h) and its text
+# form (src/trace_text.h, with the printer): a library of their own, since
+# only a replay reads a trace (smlm in logical time, design section 21, and
+# a bare-metal port's scripted mode, section 15), so the archive a device's
+# firmware links keeps only the writer.  Freestanding like the runtime, so
+# the fuzz targets and tests reach the code a replay runs.
+add_library(smlm_trace_readers STATIC
+    ${PROJECT_SOURCE_DIR}/src/trace_reader.c
+    ${PROJECT_SOURCE_DIR}/src/trace_text.c)
+target_include_directories(smlm_trace_readers PUBLIC
+    ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(smlm_trace_readers PRIVATE smlm_tables)
+target_compile_options(smlm_trace_readers PRIVATE ${SMLM_FREESTANDING})
+
 # The host tools over the runtime, hosted C built for the machine the build
 # runs on, so a build for a device has none: smlm-verify judges an image file
 # by the runtime's container reader and admission
@@ -220,19 +234,6 @@ if(NOT CMAKE_CROSSCOMPILING)
 	# A file past 2 GiB is read on a 32-bit host as on a 64-bit one.
 	target_compile_definitions(smlm_section_file PRIVATE
 	    _FILE_OFFSET_BITS=64)
-
-	# The trace's readers, of its binary form (src/trace_reader.h) and its
-	# text form (src/trace_text.h, with the printer): host-only, since replay
-	# runs in smlm on a POSIX host (design section 17), so the archive a
-	# device links keeps only the writer.  Freestanding like the runtime, so
-	# the fuzz targets and tests reach the code smlm runs.
-	add_library(smlm_trace_readers STATIC
-	    ${PROJECT_SOURCE_DIR}/src/trace_reader.c
-	    ${PROJECT_SOURCE_DIR}/src/trace_text.c)
-	target_include_directories(smlm_trace_readers PUBLIC
-	    ${PROJECT_SOURCE_DIR}/include)
-	target_link_libraries(smlm_trace_readers PRIVATE smlm_tables)
-	target_compile_options(smlm_trace_readers PRIVATE ${SMLM_FREESTANDING})
 
 	# The verdict on an image and its words (verdict.h), which smlm-verify
 	# prints and smlm refuses by.

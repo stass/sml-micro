@@ -106,19 +106,13 @@ typedef struct schedule_verdict {
 /*
  * Reads size bytes at bytes under limits into *out, which holds a plan
  * exactly when the verdict is SCHEDULE_READ; otherwise *out holds nothing
- * to free.  The bytes are in the binary form when the first is init's kind
- * code (SMLM_TRACE_KIND_INIT), which no line of the text form starts with
- * (a kind's name, a comment's '#', an empty line's newline), and in the
- * text form otherwise.
+ * to free.  The bytes are in either form (smlm_trace_either_t).
  */
 schedule_verdict_t	schedule_read(const uint8_t *bytes, size_t size,
 			    const schedule_limits_t *limits, schedule_t *out);
 
 /* Releases a plan schedule_read() gave; a zeroed plan too. */
 void	schedule_free(schedule_t *s);
-
-/* The name spec/trace gives a refusal rule, or NULL for none. */
-const char	*schedule_rule_name(smlm_trace_refusal_rule_t rule);
 
 /*
  * The arenas, with null bases, of the classes an init record's set names

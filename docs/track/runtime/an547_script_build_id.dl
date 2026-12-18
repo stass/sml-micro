@@ -1,0 +1,13 @@
+item(id: :an547_script_build_id, title: "The scripted mode's trace comparison must leave out init's build identifier", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    runtime/ports/an547/script_check.rb compares the AN547 firmware's trace with smlm's of the
+    same schedule byte for byte. Design 17 ("Replaying") leaves init's build identifier out of a
+    replay's comparison, since it names the native build that wrote each trace; the comparison
+    holds whole only because this runtime writes 0 on every build (engine.c, smlm_trace_write_init).
+    Once builds write their own identifiers, the check must skip that field at the offset spec/trace
+    gives it, which Ruby has no generated table for: either the generator emits the offset for
+    Ruby, or a host tool prints a trace with the field left out. Settled by a case whose two builds
+    write different identifiers and still compare equal.
+    """).
+}

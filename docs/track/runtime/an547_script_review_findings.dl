@@ -1,0 +1,26 @@
+item(id: :an547_script_review_findings, title: "Open findings of the AN547 scripted mode's review", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    The deep review of the scripted logical-time mode (runtime/ports/an547/script.c, M2.6d) found no
+    CRITICAL or HIGH; fixed with the change: design 15 states that a scripted run grants no
+    authority, names the device's own limits, and states the images' target instead of the load
+    refusal; a static_assert pins the event copy's offset; a port that is not quiet is reported as
+    such. Open:
+    - MEDIUM: script_check.rb compares exit statuses and trace bytes only, never the record number
+      or rule a refusal or departure names; a planted off-by-one in depart()'s sequence passes.
+      Extract "at record N" and the rule or unsupported kind from the firmware's log and smlm's
+      standard error and compare them, with one seeded fault.
+    - MEDIUM: the reader limits smlm and the mode share by intent (records 2^20, line 4096) are
+      literals in both tools/smlm/smlm.c and script.c; one default in trace_reader.h. The fuel bound
+      differs on purpose (2^32 on the device, 2^40 in smlm).
+    - LOW: the link check (runtime/test/link_check.cmake) covers the smlmicro archive alone;
+      smlm_trace_readers is now linked into device firmware and should be checked too.
+    - LOW: script_check.rb spawns smlm with no deadline of its own (CTest's 120 s bounds it).
+    - LOW: no device case for a binary-form schedule, a stop_app, or a limit refusal; a schedule
+      naming the DMA class is refused as limit_memory, not as unsupported.
+    - LOW: check-qemu builds a host tree of its own for smlm, and the AN547 configure fails without
+      SMLM_HOST_SMLM; the existing host build could supply it, or the scripted cases could be skipped.
+    - LOW: script.c returns without parentheses (docs/c-style.md), like uart.c and clock.c.
+    - LOW: design 11 ("Logical time") still says a replay runs "in logical time on a host".
+    """).
+}

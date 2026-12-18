@@ -527,3 +527,120 @@ smlm_trace_offset(const smlm_trace_reader_t *r)
 {
 	return (r->at);
 }
+
+/* The first byte tells the forms apart: no text line starts with init's code. */
+static_assert((int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_COMMENT &&
+    (int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_NEWLINE &&
+    (SMLM_TRACE_KIND_INIT < 'a' || SMLM_TRACE_KIND_INIT > 'z'),
+    "init's kind code starts a line of the text form");
+
+void
+smlm_trace_either_init(smlm_trace_either_t *r, smlm_trace_mode_t mode,
+    const uint8_t *bytes, size_t size, const smlm_trace_limits_t *limits,
+    uint64_t line, const smlm_trace_engine_t *engine)
+{
+	r->binary = size > 0 && bytes[0] == SMLM_TRACE_KIND_INIT;
+	if (r->binary)
+		smlm_trace_reader_init(&r->text.reader, mode, bytes, size,
+		    limits, engine);
+	else
+		smlm_trace_text_reader_init(&r->text, mode, bytes, size, limits,
+		    line, engine);
+}
+
+smlm_trace_status_t
+smlm_trace_either_next(smlm_trace_either_t *r, smlm_trace_record_t *out)
+{
+	return (r->binary ? smlm_trace_next(&r->text.reader, out) :
+	    smlm_trace_text_next(&r->text, out));
+}
+
+const smlm_trace_reader_t *
+smlm_trace_either_reader(const smlm_trace_either_t *r)
+{
+	return (&r->text.reader);
+}
+
+bool
+smlm_trace_either_refused_load(const smlm_trace_either_t *r)
+{
+#define	NAME(member, name)	member == SMLM_TRACE_KIND_LOAD ? #name :
+	const char *const name = SMLM_TRACE_KIND_LIST(NAME) "";
+#undef NAME
+	const size_t n = __builtin_strlen(name);
+	const smlm_trace_reader_t *reader = &r->text.reader;
+	const uint8_t *bytes = reader->bytes;
+	const size_t size = reader->size, offset = reader->at;
+
+	if (reader->status != SMLM_TRACE_STATUS_REFUSED ||
+	    reader->rule != SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND)
+		return (false);
+	if (r->binary)
+		return (offset < size &&
+		    size - offset > SMLM_TRACE_HEADER_KIND_OFFSET &&
+		    bytes[offset + SMLM_TRACE_HEADER_KIND_OFFSET] ==
+		    SMLM_TRACE_KIND_LOAD);
+	return (offset <= size && size - offset >= n &&
+	    __builtin_memcmp(bytes + offset, name, n) == 0 &&
+	    (size - offset == n ||
+	    bytes[offset + n] == ' ' || bytes[offset + n] == '\n'));
+}
+
+const char *
+smlm_trace_refusal_name(smlm_trace_refusal_rule_t rule)
+{
+#define	NAME(member, name)	case member: return (#name);
+	switch (rule) {
+	SMLM_TRACE_REFUSAL_RULE_LIST(NAME)
+	default:
+		return (NULL);
+	}
+#undef NAME
+}
+
+/*
+ * Init's member of the configuration, at its width: the writer copies
+ * every member of smlm_config_t into init (trace_writer.c), and this reads
+ * each back.
+ */
+#define	CONFIG_FIELD(rec, cfg, member, NAME)				\
+	do {								\
+		static_assert(sizeof((cfg)->member) ==			\
+		    SMLM_TRACE_INIT_##NAME##_SIZE, #member "'s width");	\
+		(cfg)->member = (typeof((cfg)->member))		\
+		    smlm_trace_field((rec), SMLM_TRACE_INIT_##NAME##_OFFSET,	\
+		    SMLM_TRACE_INIT_##NAME##_SIZE);			\
+	} while (0)
+
+void
+smlm_trace_init_config(const uint8_t *init, smlm_config_t *cfg,
+    uint32_t *tick_hz, uint32_t *classes)
+{
+	const smlm_trace_record_t rec = { .payload = init,
+	    .length = SMLM_TRACE_INIT_SIZE, .kind = SMLM_TRACE_KIND_INIT };
+
+	*cfg = (smlm_config_t){ .apps = 0 };
+	CONFIG_FIELD(&rec, cfg, period, PERIOD);
+	CONFIG_FIELD(&rec, cfg, fast_bytes, FAST_BYTES);
+	CONFIG_FIELD(&rec, cfg, normal_bytes, NORMAL_BYTES);
+	CONFIG_FIELD(&rec, cfg, dma_bytes, DMA_BYTES);
+	CONFIG_FIELD(&rec, cfg, apps, APPS);
+	CONFIG_FIELD(&rec, cfg, queues, QUEUES);
+	CONFIG_FIELD(&rec, cfg, queue_records, QUEUE_RECORDS);
+	CONFIG_FIELD(&rec, cfg, service_cap, SERVICE_CAP);
+	CONFIG_FIELD(&rec, cfg, options, OPTIONS);
+	*tick_hz = (uint32_t)smlm_trace_field(&rec,
+	    SMLM_TRACE_INIT_TICK_HZ_OFFSET, SMLM_TRACE_INIT_TICK_HZ_SIZE);
+	*classes = (uint32_t)smlm_trace_field(&rec,
+	    SMLM_TRACE_INIT_ARENA_CLASSES_OFFSET,
+	    SMLM_TRACE_INIT_ARENA_CLASSES_SIZE);
+}
+#undef CONFIG_FIELD
+
+/* Every member of smlm_config_t is read back by smlm_trace_init_config(). */
+#define	CONFIG(m)	sizeof(((smlm_config_t *)0)->m)
+static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
+    CONFIG(normal_bytes) + CONFIG(dma_bytes) + CONFIG(apps) + CONFIG(queues) +
+    CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options),
+    "smlm_trace_init_config() reads every member of smlm_config_t");
+#undef CONFIG

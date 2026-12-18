@@ -181,6 +181,37 @@ quiet(void)
 	return true;
 }
 
+/*
+ * The one way to an engine, in either time: on a quiet machine with no
+ * engine served, the engine on port, stored for the port's handlers, and
+ * then, in real time alone, the alarm's interrupt enabled.
+ */
+static smlm_err
+attach(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
+    const smlm_config_t *cfg, const smlm_port_t *port, bool alarm)
+{
+	smlm_engine_t *engine;
+	smlm_err err;
+
+	if (atomic_load_explicit(&served, memory_order_relaxed) != NULL ||
+	    !quiet())
+		return SMLM_ERR_PORT;
+	err = smlm_init(&engine, arenas, count, cfg, port);
+	if (err != SMLM_OK)
+		return err;
+	atomic_store_explicit(&served, engine, memory_order_release);
+	if (alarm) {
+		/* The handler runs on this core: the store comes first. */
+		atomic_signal_fence(memory_order_seq_cst);
+		*smlm_an547_nvic_icpr = 1u << SMLM_AN547_IRQ_ALARM;
+		*smlm_an547_nvic_iser = 1u << SMLM_AN547_IRQ_ALARM;
+		__builtin_arm_dsb(0xf);
+		__builtin_arm_isb(0xf);
+	}
+	*out = engine;
+	return SMLM_OK;
+}
+
 smlm_err
 smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg)
@@ -190,24 +221,15 @@ smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
 		.alarm = port_alarm,
 		.tick_hz = SMLM_AN547_TICK_HZ,
 	};
-	smlm_engine_t *engine;
-	smlm_err err;
 
-	if (atomic_load_explicit(&served, memory_order_relaxed) != NULL ||
-	    !quiet())
-		return SMLM_ERR_PORT;
-	err = smlm_init(&engine, arenas, count, cfg, &port);
-	if (err != SMLM_OK)
-		return err;
-	atomic_store_explicit(&served, engine, memory_order_release);
-	/* The handler runs on this core: the store comes before the enable. */
-	atomic_signal_fence(memory_order_seq_cst);
-	*smlm_an547_nvic_icpr = 1u << SMLM_AN547_IRQ_ALARM;
-	*smlm_an547_nvic_iser = 1u << SMLM_AN547_IRQ_ALARM;
-	__builtin_arm_dsb(0xf);
-	__builtin_arm_isb(0xf);
-	*out = engine;
-	return SMLM_OK;
+	return attach(out, arenas, count, cfg, &port, true);
+}
+
+smlm_err
+smlm_an547_init_scripted(smlm_engine_t **out, const smlm_arena_t arenas[],
+    size_t count, const smlm_config_t *cfg, const smlm_port_t *port)
+{
+	return attach(out, arenas, count, cfg, port, false);
 }
 
 /*

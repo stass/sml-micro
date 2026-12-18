@@ -25,12 +25,6 @@
 #include "smlm_image.h"
 #include "smlm_trace.h"
 
-/* The form of a schedule's bytes; schedule_read() takes it from the first. */
-typedef enum schedule_form {
-	SCHEDULE_BINARY = 1,
-	SCHEDULE_TEXT,
-} schedule_form_t;
-
 /* One walk's place in the plan: the counts so far and the open admit. */
 typedef struct walk {
 	schedule_t	*s;		/* arrays NULL while counting */
@@ -41,72 +35,13 @@ typedef struct walk {
 	uint64_t	 records;	/* records read */
 } walk_t;
 
-/* The storage of either reader, which is too large for a small stack. */
-typedef union readers {
-	smlm_trace_reader_t		binary;
-	smlm_trace_text_reader_t	text;
-} readers_t;
-
-static void			 config_of(const uint8_t *init,
-				    smlm_config_t *cfg, uint32_t *tick_hz,
-				    uint32_t *classes);
-static bool			 is_load(const uint8_t *bytes, size_t size,
-				    schedule_form_t form, size_t offset);
 static uint64_t			 required(void *ctx, const uint8_t *init);
 static schedule_verdict_t	 take(walk_t *w,
 				    const smlm_trace_record_t *rec);
-static schedule_verdict_t	 walk(readers_t *r, const uint8_t *bytes,
-				    size_t size, schedule_form_t form,
+static schedule_verdict_t	 walk(smlm_trace_either_t *r,
+				    const uint8_t *bytes, size_t size,
 				    const schedule_limits_t *limits,
 				    walk_t *w);
-
-/*
- * Init's member of the configuration, at its width: the writer copies
- * every member of smlm_config_t into init (trace_writer.c), and this reads
- * each back.
- */
-#define	CONFIG_FIELD(rec, cfg, member, NAME)				\
-	do {								\
-		static_assert(sizeof((cfg)->member) ==			\
-		    SMLM_TRACE_INIT_##NAME##_SIZE, #member "'s width");	\
-		(cfg)->member = (typeof((cfg)->member))		\
-		    smlm_trace_field((rec), SMLM_TRACE_INIT_##NAME##_OFFSET,	\
-		    SMLM_TRACE_INIT_##NAME##_SIZE);			\
-	} while (0)
-
-/* The configuration, tick rate and arena classes of init's payload. */
-static void
-config_of(const uint8_t *init, smlm_config_t *cfg, uint32_t *tick_hz,
-    uint32_t *classes)
-{
-	const smlm_trace_record_t rec = { .payload = init,
-	    .length = SMLM_TRACE_INIT_SIZE, .kind = SMLM_TRACE_KIND_INIT };
-
-	*cfg = (smlm_config_t){ .apps = 0 };
-	CONFIG_FIELD(&rec, cfg, period, PERIOD);
-	CONFIG_FIELD(&rec, cfg, fast_bytes, FAST_BYTES);
-	CONFIG_FIELD(&rec, cfg, normal_bytes, NORMAL_BYTES);
-	CONFIG_FIELD(&rec, cfg, dma_bytes, DMA_BYTES);
-	CONFIG_FIELD(&rec, cfg, apps, APPS);
-	CONFIG_FIELD(&rec, cfg, queues, QUEUES);
-	CONFIG_FIELD(&rec, cfg, queue_records, QUEUE_RECORDS);
-	CONFIG_FIELD(&rec, cfg, service_cap, SERVICE_CAP);
-	CONFIG_FIELD(&rec, cfg, options, OPTIONS);
-	*tick_hz = (uint32_t)smlm_trace_field(&rec,
-	    SMLM_TRACE_INIT_TICK_HZ_OFFSET, SMLM_TRACE_INIT_TICK_HZ_SIZE);
-	*classes = (uint32_t)smlm_trace_field(&rec,
-	    SMLM_TRACE_INIT_ARENA_CLASSES_OFFSET,
-	    SMLM_TRACE_INIT_ARENA_CLASSES_SIZE);
-}
-#undef CONFIG_FIELD
-
-/* Every member of smlm_config_t is read back by config_of(). */
-#define	CONFIG(m)	sizeof(((smlm_config_t *)0)->m)
-static_assert(sizeof(smlm_config_t) == CONFIG(period) + CONFIG(fast_bytes) +
-    CONFIG(normal_bytes) + CONFIG(dma_bytes) + CONFIG(apps) + CONFIG(queues) +
-    CONFIG(queue_records) + CONFIG(service_cap) + CONFIG(options),
-    "config_of() reads every member of smlm_config_t");
-#undef CONFIG
 
 bool
 schedule_arenas(const smlm_config_t *cfg, uint32_t classes,
@@ -133,7 +68,7 @@ required(void *ctx, const uint8_t *init)
 	uint64_t sum;
 
 	(void)ctx;
-	config_of(init, &cfg, &tick_hz, &classes);
+	smlm_trace_init_config(init, &cfg, &tick_hz, &classes);
 	if (!schedule_arenas(&cfg, classes, arenas, &count))
 		return (UINT64_MAX);
 	sum = 0;
@@ -159,7 +94,7 @@ take(walk_t *w, const smlm_trace_record_t *rec)
 	w->records = (uint64_t)rec->sequence + 1;
 	switch (rec->kind) {
 	case SMLM_TRACE_KIND_INIT:
-		config_of(rec->payload, &s->config, &s->tick_hz,
+		smlm_trace_init_config(rec->payload, &s->config, &s->tick_hz,
 		    &s->arena_classes);
 		return ((schedule_verdict_t){ .kind = SCHEDULE_READ });
 	case SMLM_TRACE_KIND_LOAD:
@@ -250,37 +185,9 @@ take(walk_t *w, const smlm_trace_record_t *rec)
 	return ((schedule_verdict_t){ .kind = SCHEDULE_READ });
 }
 
-/*
- * Whether the record the reader refused as of no known kind is a load:
- * load is a kind of spec/trace, but its layout is open until gate G8a, so
- * every reader refuses it as unknown_kind (tracker
- * trace_open_layout_refusal).  smlm says such a schedule is unsupported,
- * not malformed.  The refused record or line starts at offset, which the
- * reader gives; in the text form its first word is the kind's name.
- * Reads only within size.
- */
-static bool
-is_load(const uint8_t *bytes, size_t size, schedule_form_t form,
-    size_t offset)
-{
-#define	NAME(member, name)	member == SMLM_TRACE_KIND_LOAD ? #name :
-	const char *const name = SMLM_TRACE_KIND_LIST(NAME) "";
-#undef NAME
-	const size_t n = strlen(name);
-
-	if (form == SCHEDULE_BINARY)
-		return (offset < size &&
-		    size - offset > SMLM_TRACE_HEADER_KIND_OFFSET &&
-		    bytes[offset + SMLM_TRACE_HEADER_KIND_OFFSET] ==
-		    SMLM_TRACE_KIND_LOAD);
-	return (offset <= size && size - offset >= n &&
-	    memcmp(bytes + offset, name, n) == 0 && (size - offset == n ||
-	    bytes[offset + n] == ' ' || bytes[offset + n] == '\n'));
-}
-
 /* Reads the whole schedule once, taking each record into w's plan. */
 static schedule_verdict_t
-walk(readers_t *r, const uint8_t *bytes, size_t size, schedule_form_t form,
+walk(smlm_trace_either_t *r, const uint8_t *bytes, size_t size,
     const schedule_limits_t *limits, walk_t *w)
 {
 	const smlm_trace_engine_t engine = {
@@ -288,35 +195,23 @@ walk(readers_t *r, const uint8_t *bytes, size_t size, schedule_form_t form,
 		.event_bytes = sizeof(smlm_event_t),
 		.required = required,
 	};
-	smlm_trace_reader_t *reader;
 	smlm_trace_record_t rec;
 	smlm_trace_status_t status;
 	schedule_verdict_t v = { .kind = SCHEDULE_READ };
 
-	if (form == SCHEDULE_TEXT) {
-		smlm_trace_text_reader_init(&r->text, SMLM_TRACE_MODE_SCHEDULE,
-		    bytes, size, &limits->trace, limits->line, &engine);
-		reader = &r->text.reader;
-	} else {
-		smlm_trace_reader_init(&r->binary, SMLM_TRACE_MODE_SCHEDULE,
-		    bytes, size, &limits->trace, &engine);
-		reader = &r->binary;
-	}
-	for (;;) {
-		status = form == SCHEDULE_TEXT ?
-		    smlm_trace_text_next(&r->text, &rec) :
-		    smlm_trace_next(&r->binary, &rec);
-		if (status != SMLM_TRACE_STATUS_RECORD)
-			break;
+	smlm_trace_either_init(r, SMLM_TRACE_MODE_SCHEDULE, bytes, size,
+	    &limits->trace, limits->line, &engine);
+	while ((status = smlm_trace_either_next(r, &rec)) ==
+	    SMLM_TRACE_STATUS_RECORD) {
 		v = take(w, &rec);
 		if (v.kind != SCHEDULE_READ)
 			return (v);
 	}
 	if (status == SMLM_TRACE_STATUS_REFUSED) {
 		v.kind = SCHEDULE_REFUSED;
-		v.rule = smlm_trace_refusal(reader, &v.sequence);
-		if (v.rule == SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND &&
-		    is_load(bytes, size, form, smlm_trace_offset(reader))) {
+		v.rule = smlm_trace_refusal(smlm_trace_either_reader(r),
+		    &v.sequence);
+		if (smlm_trace_either_refused_load(r)) {
 			v.kind = SCHEDULE_APPS;
 			v.record = SMLM_TRACE_KIND_LOAD;
 		}
@@ -326,27 +221,19 @@ walk(readers_t *r, const uint8_t *bytes, size_t size, schedule_form_t form,
 	return (v);
 }
 
-/* The first byte tells the forms apart: no text line starts with init's code. */
-static_assert((int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_COMMENT &&
-    (int)SMLM_TRACE_KIND_INIT != (int)SMLM_TRACE_TEXT_MARK_NEWLINE &&
-    (SMLM_TRACE_KIND_INIT < 'a' || SMLM_TRACE_KIND_INIT > 'z'),
-    "init's kind code starts a line of the text form");
-
 schedule_verdict_t
 schedule_read(const uint8_t *bytes, size_t size,
     const schedule_limits_t *limits, schedule_t *out)
 {
-	const schedule_form_t form = (size > 0 &&
-	    bytes[0] == SMLM_TRACE_KIND_INIT) ? SCHEDULE_BINARY : SCHEDULE_TEXT;
 	schedule_t s = { .calls = NULL };
 	walk_t w = { .s = &s };
 	schedule_verdict_t v;
-	readers_t *r = malloc(sizeof(*r));
+	smlm_trace_either_t *r = malloc(sizeof(*r));
 
 	*out = (schedule_t){ .calls = NULL };
 	if (r == NULL)
 		return ((schedule_verdict_t){ .kind = SCHEDULE_NO_MEMORY });
-	v = walk(r, bytes, size, form, limits, &w);
+	v = walk(r, bytes, size, limits, &w);
 	if (v.kind != SCHEDULE_READ) {
 		free(r);
 		return (v);
@@ -367,7 +254,7 @@ schedule_read(const uint8_t *bytes, size_t size,
 		return ((schedule_verdict_t){ .kind = SCHEDULE_NO_MEMORY });
 	}
 	w = (walk_t){ .s = &s };
-	v = walk(r, bytes, size, form, limits, &w);
+	v = walk(r, bytes, size, limits, &w);
 	free(r);
 	if (v.kind != SCHEDULE_READ || w.calls != s.call_count ||
 	    w.intakes != s.intake_count || w.events != s.event_count)
@@ -385,16 +272,4 @@ schedule_free(schedule_t *s)
 	free(s->origins);
 	free(s->events);
 	*s = (schedule_t){ .calls = NULL };
-}
-
-const char *
-schedule_rule_name(smlm_trace_refusal_rule_t rule)
-{
-#define	NAME(member, name)	case member: return (#name);
-	switch (rule) {
-	SMLM_TRACE_REFUSAL_RULE_LIST(NAME)
-	default:
-		return (NULL);
-	}
-#undef NAME
 }

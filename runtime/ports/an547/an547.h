@@ -232,6 +232,38 @@ void	smlm_an547_put_hex(uint32_t value);
  */
 smlm_err	smlm_an547_init(smlm_engine_t **out, const smlm_arena_t arenas[],
     size_t count, const smlm_config_t *cfg);
+
+/*
+ * The same in logical time, for the scripted mode (script.c): the engine on
+ * the scripted mode's port, whose clock, stop and trace come from its
+ * schedule, with the alarm's interrupt left disabled, since no alarm of a
+ * schedule fires.  The same refusals; smlm_an547_quiesce() forgets it.
+ */
+smlm_err	smlm_an547_init_scripted(smlm_engine_t **out,
+    const smlm_arena_t arenas[], size_t count, const smlm_config_t *cfg,
+    const smlm_port_t *port);
+
+/*
+ * The scripted logical-time mode (script.c; design section 15, "Logical
+ * time on the bare-metal ports"): replays the schedule of size bytes at
+ * schedule, which the firmware links in, as smlm does in logical time on a
+ * POSIX host (design section 21).  It reads the schedule whole first, with
+ * the runtime's readers of either form under the mode's limits, and runs
+ * nothing of one they refuse; then it makes the engine of its init in the
+ * arenas the linker script places, makes the schedule's host calls in
+ * order and answers every intake from the schedule.  Each record of the
+ * trace the engine writes goes to the console as it is written, one line
+ * "trace " followed by the record's bytes in lowercase hex.  Every other
+ * line it writes starts "schedule: "; none holds a byte of the schedule.
+ * Returns one of the statuses below.
+ */
+enum {
+	SMLM_AN547_SCRIPT_FOLLOWED = 0,	/* followed to its end */
+	SMLM_AN547_SCRIPT_REFUSED = 2,	/* refused, malformed or unsupported;
+					   or init's configuration refused */
+	SMLM_AN547_SCRIPT_DIVERGED = 4,	/* the run departed from it */
+};
+int	smlm_an547_script(const uint8_t *schedule, size_t size);
 void		smlm_an547_quiesce(void);
 bool		smlm_an547_post(uint32_t queue, const smlm_event_t *event);
 uint64_t	smlm_an547_now(void);

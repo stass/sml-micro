@@ -1,0 +1,23 @@
+item(id: :logical_time_follower_shared, title: "One port-neutral logical-time follower for smlm and the bare-metal ports", severity: :medium) {
+  tag(name: :simplify).
+  tag(name: :portability).
+  body(text: """
+    Two pieces answer a schedule's intakes the same way: the POSIX port's logical time
+    (runtime/ports/posix/port.c, logical_now and logical_poll over the flat smlm_posix_intake_t
+    list that tools/smlm/schedule.c builds in two readings with malloc) and the AN547 port's
+    scripted mode (runtime/ports/an547/script.c, which streams the records from the reader and
+    allocates nothing). Each decides the same departures: an observation that finds no observe
+    next, a stop taken when the fuel spent matches, an intake left after a call, a ring that
+    refuses a post named by its admit. They already differ on one: a run that observes more often
+    than its call allows (possible once a worker spends fuel) departs on the device at the next
+    call record and is stopped there, while the POSIX port takes the next call's observe across the
+    call boundary and smlm names that observe after the call (review of M2.6d, M1). Design 17
+    should name which record such a departure reports (the device's choice, the record found out
+    of turn, is the defensible one). The E8 bare-metal port would add a third. A freestanding,
+    port-neutral follower over smlm_trace_either_t (the streaming shape, which needs no plan and
+    no allocator) could serve all of them: smlm's plan, smlm_posix_intake_t and its separate kind
+    codes would go, and an admission could be checked whole against the ring's free space where
+    design 17 asks (tracker trace_spec_for_evaluator's note). Settled by smlm and the AN547 tests
+    passing unchanged on the one follower.
+    """).
+}

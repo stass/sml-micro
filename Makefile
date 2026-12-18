@@ -221,13 +221,19 @@ check-cbmc:
 # The AN547 port (runtime/ports/an547): the runtime and the port built for the
 # Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
 # for Embedded at ARM_TOOLCHAIN (plan section 2, "Device"), each firmware run
-# under QEMU, and the link check on the archive as built for the core.
+# under QEMU, and the link check on the archive as built for the core.  The
+# scripted mode's tests compare each trace with smlm's of the same schedule,
+# so smlm is built for this host first, in a build directory of its own.
 ARM_TOOLCHAIN ?=
 ARM_MULTILIB = lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned
 
 check-qemu:
 	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded (plan section 2)' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547-host' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/an547-host' --target smlm
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547' -G Ninja \
+	    '-DSMLM_HOST_SMLM=$(abspath $(BUILD))/runtime/an547-host/smlm' \
 	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=an547 \
 	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/an547/toolchain.cmake)' \
 	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \

@@ -39,6 +39,9 @@
 
 #include "smlm_trace.h"
 
+/* smlmicro.h's; named here so a reader's consumer needs no more of it. */
+struct smlm_config;
+
 /* What the bytes are: a trace, or a schedule, its input records alone. */
 typedef enum smlm_trace_mode {
 	SMLM_TRACE_MODE_TRACE = 1,
@@ -227,6 +230,57 @@ void	smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
  */
 smlm_trace_status_t smlm_trace_text_next(smlm_trace_text_reader_t *t,
 	    smlm_trace_record_t *out);
+
+/*
+ * A reader of either form, which tells them apart by the first byte: the
+ * binary form when it is init's kind code (SMLM_TRACE_KIND_INIT), which no
+ * line of the text form starts with (a kind's name, a comment's '#', an
+ * empty line's newline), and the text form otherwise.  In the binary form
+ * text.reader is the reader and the rest of text is unused.  The caller
+ * provides its storage, too large for a small stack, and touches no member.
+ */
+typedef struct smlm_trace_either smlm_trace_either_t;
+
+struct smlm_trace_either {
+	smlm_trace_text_reader_t text;
+	bool			 binary;
+};
+
+/*
+ * Starts reading the size bytes at bytes in their form, with the line
+ * bound of the text form; then the next record of either form, checked.
+ * smlm_trace_either_reader() gives the reader for smlm_trace_refusal() and
+ * smlm_trace_offset().
+ */
+void	smlm_trace_either_init(smlm_trace_either_t *r, smlm_trace_mode_t mode,
+	    const uint8_t *bytes, size_t size, const smlm_trace_limits_t *limits,
+	    uint64_t line, const smlm_trace_engine_t *engine);
+smlm_trace_status_t smlm_trace_either_next(smlm_trace_either_t *r,
+	    smlm_trace_record_t *out);
+const smlm_trace_reader_t *smlm_trace_either_reader(
+	    const smlm_trace_either_t *r);
+
+/*
+ * Whether the record r refused as of no known kind is a load: load is a
+ * kind of spec/trace, but its layout is open until gate G8a, so every
+ * reader refuses it as unknown_kind (tracker trace_open_layout_refusal),
+ * and a replay says such a schedule is unsupported, not malformed.  Reads
+ * the refused record's kind code, or its line's first word, within the
+ * bytes alone.
+ */
+bool	smlm_trace_either_refused_load(const smlm_trace_either_t *r);
+
+/* The name spec/trace gives a refusal rule, or NULL for none. */
+const char	*smlm_trace_refusal_name(smlm_trace_refusal_rule_t rule);
+
+/*
+ * Init's configuration, tick rate and set of arena classes (bit c for class
+ * code c), read back from an init payload the reader accepted
+ * (SMLM_TRACE_INIT_SIZE bytes), as the writer stored them (trace_writer.c):
+ * what a replay makes its engine with.
+ */
+void	smlm_trace_init_config(const uint8_t *init, struct smlm_config *cfg,
+	    uint32_t *tick_hz, uint32_t *classes);
 
 /*
  * The unsigned little-endian field of size bytes (1 to 8) at offset in a

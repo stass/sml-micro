@@ -27,9 +27,12 @@ endforeach()
 # The port's code: hosted by no C library, with the runtime's warnings.  A
 # port may hold static state (an interrupt handler has no argument to carry
 # a pointer), so the runtime's link rules do not apply to it.
-add_library(smlm_an547 STATIC startup.c uart.c clock.c idle.c)
+add_library(smlm_an547 STATIC startup.c uart.c clock.c idle.c script.c)
 target_compile_options(smlm_an547 PRIVATE ${SMLM_FREESTANDING})
-target_link_libraries(smlm_an547 PUBLIC smlmicro)
+# The scripted mode (script.c) reads schedules with the runtime's readers.
+target_include_directories(smlm_an547 PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_an547 PUBLIC smlmicro smlm_trace_readers
+    PRIVATE smlm_tables)
 
 # One firmware: a test program over the port and the runtime.  The link
 # takes nothing implicitly: the linker script places every section and
@@ -73,6 +76,41 @@ target_link_libraries(an547_post PRIVATE smlm_tables)
 smlm_an547_test(an547_post 0)
 smlm_an547_firmware(an547_reset test_reset.c)
 smlm_an547_test(an547_reset 0)
+
+# The scripted mode: one firmware per schedule of schedules/, which
+# test_script.c links in by #embed, each replayed under QEMU and by smlm of
+# this host, whose traces script_check.rb compares byte for byte.  The
+# Makefile builds that smlm for the host and names it in SMLM_HOST_SMLM.
+# Statuses: the firmware's (an547.h, SMLM_AN547_SCRIPT_) and smlm's
+# (tools/smlm/host_loop.h: 0, 118 refused, 120 diverged).
+set(SMLM_HOST_SMLM "" CACHE FILEPATH "smlm built for this host")
+if(NOT EXISTS "${SMLM_HOST_SMLM}")
+	message(FATAL_ERROR "The scripted mode's tests compare with smlm on "
+	    "this host: set SMLM_HOST_SMLM to it (make check C=qemu builds it)")
+endif()
+set(smlm_schedules follow malformed ring_full diverge load)
+list(TRANSFORM smlm_schedules PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/schedules/
+    OUTPUT_VARIABLE smlm_schedule_files)
+list(TRANSFORM smlm_schedule_files APPEND .sched)
+set_source_files_properties(test_script.c PROPERTIES
+    OBJECT_DEPENDS "${smlm_schedule_files}")
+function(smlm_an547_script name status smlm_status)
+	set(schedule ${CMAKE_CURRENT_SOURCE_DIR}/schedules/${name}.sched)
+	smlm_an547_firmware(an547_script_${name} test_script.c)
+	target_compile_definitions(an547_script_${name} PRIVATE
+	    SMLM_AN547_SCHEDULE="${schedule}")
+	add_test(NAME qemu_script_${name} COMMAND ${SMLM_RUBY}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/script_check.rb --qemu ${SMLM_QEMU}
+	    --timeout 60 --smlm ${SMLM_HOST_SMLM} --schedule ${schedule}
+	    --log ${CMAKE_CURRENT_BINARY_DIR}/an547_script_${name}.log
+	    --expect-status ${status} --expect-smlm-status ${smlm_status}
+	    $<TARGET_FILE:an547_script_${name}>)
+endfunction()
+smlm_an547_script(follow 0 0)
+smlm_an547_script(malformed 2 118)
+smlm_an547_script(ring_full 2 118)
+smlm_an547_script(diverge 4 120)
+smlm_an547_script(load 2 118)
 
 set(SMLM_SANITIZE OFF)
 include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)
