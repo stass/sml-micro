@@ -1,21 +1,39 @@
-item(id: :element_width_within_maxstep, title: "Nothing bounds an array element's slots, so an element load or store can exceed MAXSTEP", severity: :medium) {
+item(id: :element_width_within_maxstep, title: "What the language does with an array of an element wider than the element bound", severity: :medium) {
   tag(name: :design).
   body(text: """
-    Design 9 "Prices": an element load or store moves one whole element in one step, its width
-    derived from the shape, so its price (the :element kind) is the row's cost plus the element's
-    words, and every price must lie within MAXSTEP. Design 6 step 2 and spec/layout make an array
-    of a tuple or record a run of all its slots, with no bound short of the frame's 256 slots, so
-    an element of more than MAXSTEP less the row's cost slots (14 under cost profile 1 with a row
-    cost of 2) has no price. Admission must refuse such an instruction in any case (images are
-    untrusted); what is open is the bound and the compiler's answer for a wider element.
-    Options: (a) spec/layout boxes an element wider than the bound: the array holds one reference
-    per element to an object of the tuple's bitmap shape; no language rejection, one more
-    resolution only for wide elements; the bound derived from MAXSTEP and the element rows' cost.
-    (b) element instructions name a word within the element, as the field kind does, and move
-    one or two words at a table price; a k-word element costs k resolutions on every access, and
-    the element rows gain a second trailing unit. (c) refuse such arrays at compile time: a
-    language rejection, a scope fork for the owner.
-    Recommendation: (a), decided in design 6 and spec/layout before M5.1d3's element rows, with
-    a negative sample of an element shape one slot over the bound.
+    Design 9 "Shape operands" and "Bounds that follow": element loads and stores move one whole
+    element in one step at the :element price (row cost plus the element's words), and every
+    element row moves at most the element bound, a named bound of spec/layout, 12 words (the
+    words a call returns), stated as a figure and not derived from MAXSTEP less a provisional row
+    cost, so a price change never changes data layout or which programs compile. spec/isa refuses
+    a profile where an element row's cost plus the bound exceeds MAXSTEP; spec/image's
+    shape_too_large is extended to an array's element run (today only the 16-bit slots field
+    bounds it, up to 65,535 words), so no admitted shape prices an element step above MAXSTEP.
+    Open: an array of a tuple or record of more than 12 words. Costs below at element row cost
+    c = 2, LDF 2, for a k-word element (k = 20 where a figure is given).
+    (c) Refuse at compile time, a diagnostic beside the call limit's whose fix is the same (a
+    one-constructor datatype, boxed by step 6, an object with a stated place). Such a value
+    already cannot cross a real call (design 9 "Call and return", design 8), so no tabulate
+    callback can return it and no wrapper of sub can; only the Basis primitives reach it. No new
+    row, rule or layout; one comparison per array shape at load. A language narrowing: scope fork.
+    (b') Group rows (Astra): a second load/store pair with two trailing units (shape, starting word
+    index), moving min(14, slots - index) words; A the value, B the reference, B + 1 the index.
+    A k-word access is ceil(k/14) instructions of 3 units, ceil(k/14) steps, k + 2 ceil(k/14) fuel,
+    ceil(k/14) resolutions; 2 more rows, a second way to address an element; no rejection.
+    (b) Per-word rows for wide elements only (Opus-max's fallback): k steps, 2k fuel, 3k units, k
+    resolutions (k = 20: 20 steps, 40 fuel, 60 units); 2 rows with fixture, decoder, corpus entry.
+    Under (b') or (b) the refusal moves from the shape table to the whole-element rows, and
+    spec/layout gains a layout for wide runs.
+    Boxing (one reference per element) is rejected in design 9 Alternatives: every wide store
+    allocates (a collection point in a non-allocating row, refused under @noalloc and @noheap),
+    one array becomes n + 1 objects, codec and sendability must handle boxes, and the compiler
+    would invent an aggregate. Resumable whole-element moves: a new pending-operation phase with
+    a non-overlap rule for the reference and index slots, the most mechanism for the rarest case.
+    Recommendations: Opus-max (c) at 12, (b) if declined; Astra (b') with K = 14; coordinator (c).
+    M5.1d3 implements the bound and the shape_too_large extension, which fail safely under every
+    option; until the answer the compiler refuses such an array as not yet supported, naming the
+    bound. Admission samples: an element row naming a shape one slot over the bound
+    (shape_too_large); for (b'), a starting index past the element and the widest run.
     """).
+  asks(question: "An array whose element is a tuple or record of more than 12 words (the element bound): (c) refuse it at compile time with the call limit's datatype diagnostic, no new rows (recommended; Opus-max's choice); (b') add a pair of element rows moving up to 14 words from a word index, 3 code units and 1 step per 14 words (Astra's recommendation); or (b) add per-word element rows for wide elements only, 1 step and 2 fuel per word? Costs in the body.").
 }

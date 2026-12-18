@@ -1,6 +1,7 @@
 item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collection points and the balance rule", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
   needs(on: :object_family_field_encoding).
+  needs(on: :element_width_within_maxstep).
   tag(name: :spec).
   body(text: """
     Design section 6 (Reservations, The balance) and section 9 (30-3F): rows of the object family
@@ -118,5 +119,20 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     derived from the shape (its MAXSTEP bound: element_width_within_maxstep); LEN and the freeze
     are :table. M5.1d3's rows follow these; collection_point 1 for the heap allocation of computed
     length, 0 for the region one.
+    Operands (M5.1d3 consultation, records:reviews/2026-12-18-gpt-6.3-astra-m51d3-consult.md,
+    records:reviews/2026-12-18-opus-max-m51d3-consult.md; design 9 "Shape operands"): the
+    allocation of computed length has A the destination, written only in its last step, and the
+    :payload role generalized to a creation's inputs from B (a bitmap shape's payload, or an
+    element shape's length in B and one element in B + 1 ..), span 1 + the element's slots, kept
+    in the frame by slot_out_of_frame; no zero-initializing row (tabulate and fromList feed an
+    all-zero value). isa.dl's rule forbidding creation pricing without :payload changes with
+    that role. Element rows: A the value (the element's slots; unused and zero for an element of
+    no slot), B the reference, B + 1 the index. The element bound (12 words) is one bound in
+    spec/layout; spec/isa refuses a profile where an element row's cost plus it exceeds MAXSTEP
+    (broken variant: an element row one fuel too dear); spec/image's shape_too_large extends to
+    an array's element run, and spec/image README finding 2 ("the run ... no limit of its own")
+    changes with it. Forbidden samples: an element row naming a shape one slot over the bound,
+    an allocation whose request span ends one slot past the frame. Only the wide case (rows for
+    elements over the bound, if the owner chooses them) waits on element_width_within_maxstep.
     """).
 }
