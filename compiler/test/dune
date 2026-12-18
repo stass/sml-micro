@@ -81,7 +81,7 @@
 (executable
  (name smlnj_stub)
  (modules smlnj_stub)
- (libraries smlnj_oracle))
+ (libraries smlnj_oracle unix))
 
 (test
  (name test_smlnj)

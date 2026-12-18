@@ -69,13 +69,23 @@ let describe (o : Smlnj_oracle.outcome) =
     (String.concat " " o.case.arguments)
     (Smlnj_oracle.shown o.basis) (Smlnj_oracle.shown o.smlnj)
 
+(* The wall-clock time one SML/NJ run may take.  The comparison is one run
+   of about 160 CPU seconds; the limit is more than ten times that, so a
+   host loaded to many times its core count still finishes, while an
+   SML/NJ that hangs is killed after half an hour. *)
+let deadline_seconds = 1800.0
+
 let () =
   let directory =
     if Array.length Sys.argv = 2 then Sys.argv.(1)
     else fail "usage: smlnj_level1 DIRECTORY-OF-THE-ORACLE'S-SML-FILES"
   in
   let installation =
-    { Smlnj_oracle.program = installed (); environment = [ "PATH=/usr/bin:/bin" ] }
+    {
+      Smlnj_oracle.program = installed ();
+      environment = [ "PATH=/usr/bin:/bin" ];
+      seconds = deadline_seconds;
+    }
   in
   let qualified =
     match Smlnj_oracle.qualify installation with

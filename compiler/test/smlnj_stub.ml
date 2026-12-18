@@ -16,6 +16,8 @@
      stop_in_basis  qualifies, then answers up to the load mark of the
                     Basis file list.sml and exits 1, as SML/NJ does at a
                     file that does not type-check
+     hang           starts, then sleeps 30 seconds without output, as an
+                    SML/NJ that never finishes would
      no_int64       answers the probe of Int64 "no", as an installation
                     without Int64 would *)
 
@@ -85,6 +87,7 @@ let () =
   | Some ("silent" | "drop_last" | "stop_in_basis" | "no_int64") when probing ->
       qualify ()
   | Some "silent" -> ()
+  | Some "hang" -> Unix.sleepf 30.0
   | Some "drop_last" -> (
       print_string banner;
       match List.rev asked with
@@ -103,5 +106,5 @@ let () =
   | _ ->
       prerr_endline
         "smlnj_stub: SMLNJ_STUB is not no_banner, old, old_year, silent, \
-         drop_last, stop_in_basis or no_int64";
+         drop_last, stop_in_basis, hang or no_int64";
       exit 2

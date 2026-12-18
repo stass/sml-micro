@@ -85,9 +85,14 @@ type untrusted
 
 val shown : untrusted -> string
 
-(** An SML/NJ to run: the executable, never looked up in [PATH], and the
-    exact environment it runs in. *)
-type installation = { program : string; environment : string list }
+(** An SML/NJ to run: the executable, never looked up in [PATH], the
+    exact environment it runs in, and the wall-clock seconds one run of it
+    may take before it is killed and reported [Timed_out]. *)
+type installation = {
+  program : string;
+  environment : string list;
+  seconds : float;
+}
 
 (** Why a run gives no verdict: each is a failure, never agreement. *)
 type failure =

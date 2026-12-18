@@ -146,10 +146,11 @@ let test_reader () =
 
 (* SML/NJ replaced by the stub *)
 
-let stub mode =
+let stub ?(seconds = 600.0) mode =
   {
     Smlnj_oracle.program = "./smlnj_stub.exe";
     environment = [ "SMLNJ_STUB=" ^ mode ];
+    seconds;
   }
 
 let cases =
@@ -214,6 +215,15 @@ let test_below_floor () =
   Alcotest.(check string)
     "a year-numbered release" "SML/NJ 2026.2 is below the floor 2026.3"
     (qualified "old_year")
+
+(* An SML/NJ that never finishes is killed at its deadline and reported as
+   past it, never as a verdict. *)
+let test_hang () =
+  Alcotest.(check string)
+    "qualifying" "SML/NJ ran past its deadline"
+    (match Smlnj_oracle.qualify (stub ~seconds:0.3 "hang") with
+    | Ok _ -> "qualified"
+    | Error failure -> Smlnj_oracle.describe_failure failure)
 
 (* An installation whose probe finds no Int64 fails the qualifying step,
    naming the capability (design 18, "Tests"). *)
@@ -316,6 +326,7 @@ let () =
           Alcotest.test_case "stops in a Basis file" `Quick test_stop_in_basis;
           Alcotest.test_case "no cases" `Quick test_no_cases;
           Alcotest.test_case "below the floor" `Quick test_below_floor;
+          Alcotest.test_case "never finishes" `Quick test_hang;
           Alcotest.test_case "no Int64" `Quick test_no_int64;
         ] );
     ]

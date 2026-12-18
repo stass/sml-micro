@@ -230,7 +230,11 @@ let tail ?(n = 2000) text =
   let length = String.length text in
   if length <= n then text else String.sub text (length - n) n
 
-type installation = { program : string; environment : string list }
+type installation = {
+  program : string;
+  environment : string list;
+  seconds : float;
+}
 
 (* Plan 2's floor: 2026.3, the first release whose PackReal64Big and
    PackReal64Little keep their byte orders on a little-endian host.
@@ -501,7 +505,6 @@ let primitive_structure () =
 (* Running SML/NJ *)
 
 let output_limit = 32 * 1024 * 1024
-let seconds = 300.0
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
@@ -526,7 +529,8 @@ let run installation files =
     Fun.protect ~finally:remove (fun () ->
         List.iter2 (fun path (_, text) -> write_file path text) paths files;
         Spawn.run ~program:installation.program ~arguments:paths
-          ~environment:installation.environment ~output_limit ~seconds)
+          ~environment:installation.environment ~output_limit
+          ~seconds:installation.seconds)
   in
   match finished with
   | Error reason -> Error (Cannot_start reason)
