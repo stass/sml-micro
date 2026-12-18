@@ -17,6 +17,12 @@ item(id: :g8a_admission_activation, title: "G8a: admission, the selected catalog
     where they are rechecked if host policy lowers a stack.
     From the revised G6: sender identity numbering (at most 65,535), the admission checks, and an
     app starts only when every slot is empty.
+    From the image-storage decision (design 10, 14; records:reviews/2026-12-18-image-storage-consult.md): how a catalog
+    entry binds image identity, storage range and length so smlm_load takes the entry and an authorized
+    image cannot be loaded from other storage; how firmware-generated and POSIX catalogs give the same
+    authority without a second registry; the storage refusal and its place among argument, overlap,
+    container, identity and admission refusals; the loan's lifetime on a failed load. Until G8a, the
+    bring-up path (M2.4c, QEMU M2.7, E8 B1) designates its fixture storage explicitly.
     From the revised G2: smlm_load refuses an image overlapping engine memory and a duration of
     2^62 ticks or more; the window check's planning-test facts.
     From G1's second revision: a class whose entry function is not in its code is refused; M1's

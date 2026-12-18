@@ -1,0 +1,20 @@
+item(id: :m55_image_storage_protection, title: "The M55 ports keep image storage as design 14 requires, and the E8's writers of that storage are known", severity: :medium) {
+  tag(name: :security).
+  tag(name: :portability).
+  needs(on: :e8_documents_unread).
+  body(text: """
+    Design 14 "Who owns the memory": the host guarantees that a loaded image's bytes stay
+    readable and unchanged until the engine ends, whatever could write them. For the M55 ports
+    that means: no DMA channel or Ethos-U job is given an address in image storage; an update
+    writes only storage no loaded image occupies; a port that programs the MPU maps image
+    storage read-only (stops the core's own stray stores only); TrustZone-M and the memory
+    protection controllers keep Non-secure masters out where the platform has them. Unverified
+    until the Armv8-M manual and Alif's documents are read: that the MPU governs the core's
+    accesses alone, whether the E8's MRAM accepts plain stores from the M55, and which masters
+    (DMA, Ethos-U, other cores) can write it. Settle at B1, before images run from E8 storage.
+    Consultation: records:reviews/2026-12-18-image-storage-consult.md.
+    """).
+  idea(name: :copy_image_on_load_for_speed, claim: "On the E8, running bytecode and the tables a step reads from a host-made copy in DTCM is faster than reading them in place from MRAM (design 15 already asks for this comparison); the host then designates the copy, which also carries the storage guarantee; settled by the B1 interpreter benchmark, in place vs staged, cycles per bench program", verdict: :untested, evidence: "").
+  idea(name: :image_bytes_read_only_in_tests, claim: "Holding image bytes in read-only pages in host tests and smlm makes a runtime write to an image fault, catching the runtime breaking its side of the loan (design 9); settled by one seeded test that writes an image byte and faults", verdict: :untested, evidence: "").
+  idea(name: :esp32s3_flash_write_stalls_xip, claim: "On the ESP32-S3 an SPI flash write disables the cache, so an engine reading bytecode in place stalls during any flash write (unverified, from memory); settled by reading Espressif's documents when that port is designed", verdict: :untested, evidence: "").
+}
