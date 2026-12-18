@@ -564,6 +564,9 @@ class TestLayout < Minitest::Test
       scalar_only(type: :mixed).
     DL
     "arrays_vectors" => <<~DL,
+      scalar_only(type: :u8_record).
+      scalar_only(type: :u8_unit).
+      scalar_only(type: :u8_pair).
       shape(id: :u32_ref, kind: :cell) { box(words: 1, bytes: 8). bitmap(index: 0, bits: 0). }
       shape(id: :u8_array, kind: :array) { element_slots(slots: 1). packed(bytes: 1). count_word(word: 0). capacity(count: 262136). }
       shape(id: :u8_vector, kind: :vector) { element_slots(slots: 1). freezes(array: :u8_array). }
@@ -578,6 +581,9 @@ class TestLayout < Minitest::Test
         run(slots: ""). count_word(word: 0). capacity(count: 2147483647).
       }
       shape(id: :unit_vector, kind: :vector) { element_slots(slots: 0). freezes(array: :unit_array). }
+      shape(id: :u8_record_array, kind: :array) { element_slots(slots: 1). packed(bytes: 1). count_word(word: 0). capacity(count: 262136). }
+      shape(id: :u8_unit_array, kind: :array) { element_slots(slots: 1). packed(bytes: 1). count_word(word: 0). capacity(count: 262136). }
+      shape(id: :u8_pair_array, kind: :array) { element_slots(slots: 2). run(slots: "ss"). capacity(count: 32767). }
     DL
     "refs_closures" => <<~DL,
       shape(id: :u32_ref, kind: :cell) { box(words: 1, bytes: 8). bitmap(index: 0, bits: 0). }

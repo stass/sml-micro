@@ -1,5 +1,6 @@
 item(id: :packing_of_one_slot_products, title: "The compiler packs an element whose only slotted leaf is a u8; spec/layout runs it", severity: :medium) {
   tag(name: :spec).
+  closed(as: :done, note: "The compiler's answer is right: tuples and records are spread into leaves (design 8, Lower), so a product whose only slotted leaf is packable is that leaf, and an array of it packs as the leaf's array does (MLton flattens one-field products the same way). Design 6 (Object layout) states it; spec/layout's packing derives from packed_scalar and through a product from its only slotted component, with a case in arrays_vectors and Resolved 16 in the README. The layout dump cannot compare the case: a one-leaf element is stated as its leaf, so the compiler's program for {a : u8} array is the u8 array shape and the comparison would test the compiler against itself; carrying the product with its unit components to the dump is the labels work of layout_dump_follows_spec_shapes, which the case waits on. No objects.sml program added.").
   body(text: """
     Review of M5.3c2a (M1). The core IR holds a tuple or record as its leaves alone, and unit
     is no leaf, so `(u8 * unit) array` and `{a : u8} array` are the leaf list [u8], and

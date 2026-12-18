@@ -103,17 +103,31 @@ object_kind(id: :array).
 object_kind(id: :vector).
 
 # Object layout: "The description is a packed width of one or two bytes".
-# The element types packed at those widths: the integers of 8 and 16 bits
+# The scalar types packed at those widths: the integers of 8 and 16 bits
 # and `char`, an 8-bit type represented as a `u8` (section 4). Every other
 # element is a run of its slots (README, Open 6): object.dl's packed width
 # 0, which `run` states here, so a packing is one or two bytes.
+relation packed_scalar(type: type, bytes: 1..2) lone per type.
+
+packed_scalar(type: :char, bytes: 1).
+packed_scalar(type: :u8, bytes: 1).
+packed_scalar(type: :i8, bytes: 1).
+packed_scalar(type: :u16, bytes: 2).
+packed_scalar(type: :i16, bytes: 2).
+
+# An element's packing follows its leaves: a tuple or record is spread into
+# its leaves (section 8, "Lower"), so a product whose only slotted component
+# is packed is represented as that component and packs as it does. `unit`
+# has no slot, so `(u8 * unit)` and `{a : u8}` pack as `u8` (README, Open 6).
+# The product's own expansion is one slot exactly when the packed component
+# is its only slotted one. A datatype is a leaf and does not pack, whatever
+# its payload.
 relation packing(type: type, bytes: 1..2) lone per type.
 
-packing(type: :char, bytes: 1).
-packing(type: :u8, bytes: 1).
-packing(type: :i8, bytes: 1).
-packing(type: :u16, bytes: 2).
-packing(type: :i16, bytes: 2).
+packing(type: t, bytes: b) if packed_scalar(type: t, bytes: b).
+packing(type: t, bytes: b) if
+  type(id: t, form: :product), part(owner: t, type: c), packing(type: c, bytes: b),
+  expand(type: t, slots: "s").
 
 # Types every program has. Step 2 gives `unit` no slot ("`unit` none"; Slots:
 # "`unit` occupies no slot"): here it is the product without a component.

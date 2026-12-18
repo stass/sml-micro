@@ -14,7 +14,10 @@ item(id: :layout_dump_follows_spec_shapes, title: "The compiler's layout dump fo
     - Record labels: records state label or number_label for each field, so forbid label_order
       checks the compiler's field order. The core IR holds a record as its leaves alone, so the
       dump states no product of a payload and an element's product without labels; stating them
-      needs the field order Mono fixes carried to the dump with its labels.
+      needs the field order Mono fixes carried to the dump with its labels. The same carrying
+      would let check.rb compare spec/layout's packing of a product of one slotted packed
+      component (`{a : u8} array`, case arrays_vectors): the dump states such an element as
+      its leaf, so the compiler is compared with itself there.
     Done when the dump states closures and record labels and check.rb compares them.
     """).
 }

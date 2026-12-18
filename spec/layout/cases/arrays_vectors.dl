@@ -10,6 +10,7 @@
 #   u32 ref array, vector      a run of one reference word: 65,535
 #   real array                 a run of two scalar words: 32,767
 #   unit array, unit vector    no slot, a count word: the count of an int
+#   u8 record, u8 * unit       packed as u8 array is; u8 * u8 is a run s s
 
 product(id: :pair) {
   field(ord: 0, type: :u32). field(ord: 1, type: :bytes).
@@ -28,3 +29,16 @@ object_type(id: :ref_vector, kind: :vector, element: :u32_ref).
 object_type(id: :real_array, kind: :array, element: :real).
 object_type(id: :unit_array, kind: :array, element: :unit).
 object_type(id: :unit_vector, kind: :vector, element: :unit).
+
+# An element's packing follows its leaves (README, Open 6): a product whose
+# only slotted component is a packed scalar is that scalar. A record of one
+# u8 and a pair of a u8 and `unit` pack as `u8 array` does (packed at 8
+# bits, a count word: 262,136); a pair of two u8 has two slots, a run s s:
+# 32,767.
+product(id: :u8_record) { field(ord: 0, type: :u8). label(ord: 0, name: "a"). }
+product(id: :u8_unit) { field(ord: 0, type: :u8). field(ord: 1, type: :unit). }
+product(id: :u8_pair) { field(ord: 0, type: :u8). field(ord: 1, type: :u8). }
+
+object_type(id: :u8_record_array, kind: :array, element: :u8_record).
+object_type(id: :u8_unit_array, kind: :array, element: :u8_unit).
+object_type(id: :u8_pair_array, kind: :array, element: :u8_pair).
