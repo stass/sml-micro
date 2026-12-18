@@ -58,9 +58,10 @@ relation size_name(id: symbol).
 size_name(id: :region_mark).            # one region mark of a process
 size_name(id: :process_control_base).   # process control without its region marks
 size_name(id: :registration_header).    # registration state without its message
-size_name(id: :heap_reserve).           # offset-zero reservation of a heap space
+size_name(id: :heap_reserve).           # offset-zero reservation of the heap
 size_name(id: :object_header).          # header of one heap object
 size_name(id: :max_object).             # largest heap object without its header
+size_name(id: :mark_stack_entry).       # one entry of the collector's mark stack
 size_name(id: :app_control_base).       # app control without handles and process table
 size_name(id: :handle).                 # one import or route handle of an app
 size_name(id: :process_entry).          # one slot of an app's process table
@@ -70,11 +71,12 @@ size_name(id: :doorbell_record).        # one record of a driver's event ring
 size_name(id: :pool_class_header).      # pool metadata of one size class
 size_name(id: :pool_block_meta).        # pool metadata of one block
 
-# Section 16 "RAM": "The guard reserve and the number of region marks are
-# engine configuration."
+# Section 16 "RAM": "The guard reserve, the number of region marks and the
+# number of mark-stack entries are engine configuration."
 relation engine_config_name(id: symbol).
 engine_config_name(id: :region_marks).   # region marks of every process
 engine_config_name(id: :guard_reserve).  # alignment and guard reserve of an app, bytes
+engine_config_name(id: :mark_stack_entries). # entries of every process's mark stack
 
 # Section 16 "RAM": the engine-wide reservations the board states in bytes.
 relation reservation_kind(id: symbol).
@@ -102,15 +104,19 @@ placement(line: :diagnostics, memory: :normal, part: :diagnostics).
 placement(line: :loader_scratch, memory: :normal, part: :diagnostics).
 
 # Constants the design fixes: MAXSTEP of cost profile 1 (section 11), the
-# least fuel cap that lets an app take one step; the alignment of a heap
-# space in bytes; and the framing of a message in a mailbox ring, a fact
-# this specification owns (section 12 "Interfaces"); and
+# least fuel cap that lets an app take one step; the bytes of a word, the
+# unit of the heap, of the collector's bitmap and table and of a start map
+# (section 6); the
+# limit below which a process block lies (section 6 "References and
+# views"); the framing of a message in a mailbox ring, a fact this
+# specification owns (section 12 "Interfaces"); and
 # the largest heap object, 256 payload words (section 6 "Object layout").
 # Section 12 "Arrival order": ring space for one marker is set aside for
 # every configured registration slot, one 4-byte marker each.
 relation design_constant(name: symbol, value: integer) lone per name.
 design_constant(name: :MAXSTEP, value: 16).
-design_constant(name: :heap_align, value: 4).
+design_constant(name: :word_bytes, value: 4).
+design_constant(name: :process_block_limit, value: 2147483648).
 design_constant(name: :message_framing, value: 8).
 design_constant(name: :marker_bytes, value: 4).
 design_constant(name: :max_object_words, value: 256).
@@ -266,22 +272,50 @@ relation mailbox_message(process: process, schema: schema) one per process.
 relation process_line(process: process, line: symbol, bytes: integer)
   lone per (process, line).
 
-# "heap_space_bytes: one of two equal spaces".
-process_line(process: p, line: :heap_pair, bytes: 2 * h) if
+# The heap and the collector's working memory (section 6 "Collection";
+# section 16 "RAM", "Heap and collector"): the one heap of the process
+# (`heap_space_bytes`); a mark bitmap of one bit per heap word, in whole
+# words, the last word whole; a block table of one word per block, where a
+# block is the heap words of one bitmap word ("Compute": "one word of the
+# bitmap per block"), so a partial last block counts whole and a heap of
+# 1,026 words has 33 blocks; and a mark stack of `mark_stack_entries`
+# entries.
+process_line(process: p, line: :heap, bytes: h) if
   process(id: p, heap_space_bytes: h).
+process_line(process: p, line: :mark_bitmap, bytes: w * ((n + b - 1) / b)) if
+  process(id: p, heap_space_bytes: h),
+  design_constant(name: :word_bytes, value: w), b = 8 * w,
+  n = (h + w - 1) / w.
+process_line(process: p, line: :block_table, bytes: n) if
+  process_line(process: p, line: :mark_bitmap, bytes: n).
+process_line(process: p, line: :mark_stack, bytes: k * e) if
+  process(id: p),
+  engine_config(name: :mark_stack_entries, value: k),
+  size(name: :mark_stack_entry, bytes: e).
+# Section 6 "One resolver" and "What a process holds": the start maps of the
+# heap and of the scratch, one bit per word of each, in whole words. Section
+# 16 "RAM" gives them apart from its tables: "160 bytes for the process
+# above".
+process_line(process: p, line: :start_maps, bytes: w * ((n + b - 1) / b + (m + b - 1) / b)) if
+  process(id: p, heap_space_bytes: h, scratch_bytes: c),
+  design_constant(name: :word_bytes, value: w), b = 8 * w,
+  n = (h + w - 1) / w, m = (c + w - 1) / w.
 process_line(process: p, line: :stack, bytes: n) if
   process(id: p, stack_bytes: n).
 process_line(process: p, line: :scratch, bytes: n) if
   process(id: p, scratch_bytes: n).
 process_line(process: p, line: :mailbox, bytes: n) if
   process(id: p, mailbox_bytes: n).
-# "Four x 80: state plus an encoded message of at most 64 bytes".
+# "Four x 96: 32 bytes of state ... plus an encoded message of at most 64
+# bytes".
 process_line(process: p, line: :registrations, bytes: r * (h + m)) if
   process(id: p, app: a, registrations: r),
   app(id: a, max_message_bytes: m),
   size(name: :registration_header, bytes: h).
-# "Sixteen region marks, collector state, turn and wait state, high-water
-# marks".
+# "Sixteen region marks, the pending operation, turn and wait state,
+# high-water marks". The pending operation (section 6 "One pending
+# operation") is one of four, a collection carrying its request among them,
+# and has a fixed size, so it is part of the control base.
 process_line(process: p, line: :control, bytes: c + k * s) if
   process(id: p),
   size(name: :process_control_base, bytes: c),
@@ -298,6 +332,12 @@ process_block(process: p, app: a, memory: m, slots: s, block_bytes: b,
               reserved_bytes: b * s) if
   process(id: p, app: a, memory: m, slots: s),
   b = sum(n) { process_line(process: p, bytes: n) }.
+
+# Section 6 "References and views": a process block is "smaller than 2^31
+# bytes, so every offset in it is a reference word".
+forbid process_block_too_large if
+  process_block(process: p, block_bytes: b),
+  design_constant(name: :process_block_limit, value: l), b >= l.
 
 # ---------------------------------------------------------------------------
 # Ledger: one app (section 16 "RAM", second table).
@@ -561,7 +601,7 @@ heap_object_ledger(process: p, largest_object_bytes: u) if
 
 forbid heap_space_misaligned if
   process(id: p, heap_space_bytes: h),
-  design_constant(name: :heap_align, value: a), h mod a != 0.
+  design_constant(name: :word_bytes, value: a), h mod a != 0.
 
 # ---------------------------------------------------------------------------
 # Routes (section 12 "Routes between apps").

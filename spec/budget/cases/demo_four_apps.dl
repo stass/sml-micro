@@ -1,8 +1,10 @@
 # The illustration of design section 16 "RAM": four resident apps of two
 # processes each in a 128 KiB envelope. Every process has the numbers of the
-# first ledger table and every app those of the second. The structure sizes
-# are stand-ins chosen so that the lines the design gives only as totals
-# (process control 448, registration 80, app control 1,536, request
+# first ledger table and every app those of the second, and every process
+# also its start maps, which the design gives apart from the tables (160
+# bytes a process, 1,280 for the eight). The structure sizes are stand-ins
+# chosen so that the lines the design gives only as totals (process control
+# 448, registration 96, mark stack 32 x 8, app control 1,536, request
 # metadata 2 x 256, pool metadata 1,024) come out as printed: "The control
 # lines of the illustration stand in for structure sizes that do not exist
 # yet." Expected: no findings.
@@ -12,9 +14,11 @@
 engine_abi(version: 1).
 
 # "That total is the sum over the arenas of section 14." The three
-# capacities are the three requirements, so the sum is 131,072.
-arena(memory: :fast, bytes: 48128).
-arena(memory: :normal, bytes: 75392).
+# capacities sum to 131,072. The fast and dma capacities are what their
+# lines need, so the 27,392 bytes the design leaves unassigned ("26.75 KiB")
+# are in normal.
+arena(memory: :fast, bytes: 34688).
+arena(memory: :normal, bytes: 88832).
 arena(memory: :dma, bytes: 7552).
 
 # "Engine tables, transfer records and the event doorbells take 8 KiB":
@@ -25,7 +29,8 @@ reservation(kind: :diagnostics, bytes: 6144).
 reservation(kind: :loader_scratch, bytes: 2048).
 
 engine_config(name: :region_marks, value: 16).
-engine_config(name: :guard_reserve, value: 512).
+engine_config(name: :guard_reserve, value: 384).
+engine_config(name: :mark_stack_entries, value: 32).
 
 # "16 x 256 bytes plus 4 x 768 bytes plus 1,024 bytes of metadata". The
 # quotas and receive queues below take every block: small 8 + 8, large 2 + 2.
@@ -56,10 +61,11 @@ board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
 
 size(name: :region_mark, bytes: 12).            # 16 x 12 + 256 = 448
 size(name: :process_control_base, bytes: 256).
-size(name: :registration_header, bytes: 16).    # 16 + 64 = 80
+size(name: :registration_header, bytes: 32).    # 32 + 64 = 96
 size(name: :heap_reserve, bytes: 4).            # 4,096 - 4 = 4,092 usable
 size(name: :object_header, bytes: 4).
 size(name: :max_object, bytes: 1024).
+size(name: :mark_stack_entry, bytes: 8).       # 32 x 8 = 256
 size(name: :app_control_base, bytes: 1280).     # 1,280 + 4 x 32 + 2 x 64 = 1,536
 size(name: :handle, bytes: 32).
 size(name: :process_entry, bytes: 64).

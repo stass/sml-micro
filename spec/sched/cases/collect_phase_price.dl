@@ -1,0 +1,23 @@
+# Collector steps at the price of a phase (section 6, "The price of the next
+# step comes from its phase"; `collector_step` in sched.dl): every phase of
+# cost profile 1 is priced at 16, MAXSTEP. If a process of the second app
+# spends 96 of its 256 units collecting, six steps of 16, 160 remain for the
+# app's code. Steps of 16 leave no fragment at a poll boundary of 32. The
+# design's own constants.
+
+quantum(fuel: 128).
+maxstep(fuel: 16).
+poll(fuel: 32).
+
+app(id: :a, weight: 1, procs: 1) {
+  boot().
+  step_cost(fuel: 1).
+  expect_round(spent: 128, carry: 0).
+}
+app(id: :b, weight: 2, procs: 1) {
+  step_cost(fuel: 1).
+  collecting(fuel: 96, cost: 16).
+  expect_round(spent: 256, carry: 0).
+  expect_code(fuel: 160).
+}
+observe(what: :rounds).

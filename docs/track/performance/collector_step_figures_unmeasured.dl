@@ -1,0 +1,16 @@
+item(id: :collector_step_figures_unmeasured, title: "The collector's step figures in spec/sched are unmeasured choices", severity: :medium) {
+  tag(name: :hypothesis).
+  tag(name: :spec).
+  idea(name: :collector_prices_fit_cost_floor, claim: "A price of 16 for each phase covers the dearest step under the cost floor (12 units of marking with the room test and three counter updates; 16 bitmap words counted or references updated; 8 units of the slide, chunks of 8 words with their start bits, with the last publication, the completion of the collection point and the counters); the worst E8 cycles of each phase's dearest step divided by R (for the slide, 8 full chunks with the ending; its 64 words written are also checked against spec/sched's most words per step once that figure exists), measured once the collector exists (M5.6) and again at B-checkpoints, settle it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Design section 6 ("A step pays for advancing its cursor", "The price of the next step comes
+    from its phase") gives spec/sched the units a step of each phase takes, its price, the move
+    chunk and the stretch of a payload without references, with no figure. spec/sched
+    (README "The collector", section collector_figures) chooses 12, 16, 16 and 8 units for mark,
+    compute, update and slide, a price of 16 (MAXSTEP) for each, a move chunk of 8 words and a
+    stretch of 32. A phase whose dearest step needs more than 16 under the cost floor takes fewer
+    units per step; one that needs much less could take more, or a lower price. The figures change
+    in spec/sched with the measurement as their evidence.
+    """).
+}

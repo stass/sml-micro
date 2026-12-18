@@ -1,20 +1,23 @@
 # The variant of design section 16 "RAM", Sensitivity: "An app that runs as
-# a single process with a 16 KiB heap pair uses about 22.7 KiB of the same
-# envelope, a little less than the sum of the lines because app control
-# loses one process entry." Board and structure sizes are those of
+# a single process with an 8 KiB heap uses 15,232 bytes of the same
+# envelope, 14.9 KiB, a little less than the sum of the lines because app
+# control loses one process entry." Board and structure sizes are those of
 # demo_four_apps.dl; the app holds four handles, as each demo app does.
 #
-# The process block is 20,224 bytes. The sum of the lines of the
-# illustration would be 22,784; the app total derived here is 22,720, one
-# process entry (64 bytes with these sizes) less. That is 22.2 KiB, or 22.7
-# thousand bytes (README.md, Open). Expected: no findings.
+# The lines of the process table come to 12,864 bytes: a heap of 8,192 and
+# its bitmap, table and mark stack of 256 each, and the other lines as in
+# the illustration. The app total of those lines is 15,232, one process
+# entry (64 bytes with these sizes) less than the 15,296 of the second
+# table. The process also holds start maps of 288 bytes, which the
+# Sensitivity figure leaves out (README.md, Open), so the block is 13,152
+# and the app 15,520. Expected: no findings.
 
 # --- Board ---------------------------------------------------------------
 
 engine_abi(version: 1).
 
-arena(memory: :fast, bytes: 48128).
-arena(memory: :normal, bytes: 75392).
+arena(memory: :fast, bytes: 34688).
+arena(memory: :normal, bytes: 88832).
 arena(memory: :dma, bytes: 7552).
 
 reservation(kind: :engine_tables, bytes: 7424).
@@ -22,7 +25,8 @@ reservation(kind: :diagnostics, bytes: 6144).
 reservation(kind: :loader_scratch, bytes: 2048).
 
 engine_config(name: :region_marks, value: 16).
-engine_config(name: :guard_reserve, value: 512).
+engine_config(name: :guard_reserve, value: 384).
+engine_config(name: :mark_stack_entries, value: 32).
 
 pool_class(id: :small, block_bytes: 256, blocks: 16).
 pool_class(id: :large, block_bytes: 768, blocks: 4).
@@ -44,10 +48,11 @@ board_register(id: "led", resource: :gpio_a, offset: 0x14, width: 32,
 
 size(name: :region_mark, bytes: 12).
 size(name: :process_control_base, bytes: 256).
-size(name: :registration_header, bytes: 16).
+size(name: :registration_header, bytes: 32).
 size(name: :heap_reserve, bytes: 4).
 size(name: :object_header, bytes: 4).
 size(name: :max_object, bytes: 1024).
+size(name: :mark_stack_entry, bytes: 8).
 size(name: :app_control_base, bytes: 1280).
 size(name: :handle, bytes: 32).
 size(name: :process_entry, bytes: 64).

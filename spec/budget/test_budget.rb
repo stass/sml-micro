@@ -119,26 +119,38 @@ class BudgetTest < Minitest::Test
       findings: [[:arena_overcommitted, { m: :dma, c: 2048, n: 2176 }]]
     },
     # The second way to overcommit an arena. App sensor is optional too.
-    # Beside the engine-wide lines (7,712) sensor fits (9,376) and logger
-    # fits (8,672), but both together need 25,760. The design gives no order
-    # of admission, so neither app is named.
+    # Beside the engine-wide lines (7,712) sensor fits (8,048: two worker
+    # blocks of 2,728 and 2,592 of app lines) and logger fits (7,088), but
+    # both together need 22,848. The design gives no order of admission, so
+    # neither app is named.
     "optional_apps_do_not_fit_together" => {
-      edit: [[:set, :arena, { memory: :normal }, { bytes: 24_576 }],
+      edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }],
              [:set, :app, { id: :sensor }, { required: :false }]],
-      findings: [[:arena_overcommitted, { m: :normal, c: 24_576, n: 25_760 }]]
+      findings: [[:arena_overcommitted, { m: :normal, c: 20_480, n: 22_848 }]]
     },
     # An error (design section 16 "RAM"): the parser block of the required
-    # app sensor is 12,032 bytes.
+    # app sensor is 8,608 bytes: a heap of 4,096 with a bitmap and a table of
+    # 128 bytes each, a mark stack of 256 and start maps of 128 + 32, and the
+    # stack, scratch, mailbox, registrations and control of 3,840.
     "required_app_does_not_fit" => {
       edit: [[:set, :arena, { memory: :fast }, { bytes: 8192 }]],
-      findings: [[:required_app_does_not_fit, { a: :sensor, m: :fast, n: 12_032, c: 8192 }]]
+      findings: [[:required_app_does_not_fit, { a: :sensor, m: :fast, n: 8608, c: 8192 }]]
     },
     # A report. The engine-wide lines and the required app sensor need
-    # 17,088; with the optional app logger it would be 25,760. The app is
+    # 15,760; with the optional app logger it would be 22,848. The app is
     # left out and what remains fits, so the arena is not overcommitted.
     "optional_app_left_out" => {
-      edit: [[:set, :arena, { memory: :normal }, { bytes: 24_576 }]],
-      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 25_760, c: 24_576 }]]
+      edit: [[:set, :arena, { memory: :normal }, { bytes: 20_480 }]],
+      findings: [[:optional_app_left_out, { a: :logger, m: :normal, n: 22_848, c: 20_480 }]]
+    },
+    # A parser heap of 1,966,080,000 bytes takes 35/32 of that with its
+    # bitmap, table and start map, 2,150,400,000, so with its other lines
+    # the block passes 2^31 bytes. The fast arena is widened so that only
+    # the limit fires.
+    "process_block_too_large" => {
+      edit: [[:set, :process, { id: :sensor_parser }, { heap_space_bytes: 1_966_080_000 }],
+             [:set, :arena, { memory: :fast }, { bytes: 4_294_967_295 }]],
+      findings: [[:process_block_too_large, { p: :sensor_parser, b: 2_150_404_128, l: 2**31 }]]
     },
     # App sensor, which is granted the driver's import sensor.rx, has two
     # request slots.
@@ -295,7 +307,7 @@ class BudgetTest < Minitest::Test
   # constraints.
   def test_every_constraint_fires_alone
     constraints = File.read(RULES).scan(/^forbid ([a-z0-9_]+)/).flatten.map(&:to_sym).tally
-    assert_equal 15, constraints.size
+    assert_equal 16, constraints.size
     assert_equal({ spawned_class_restarts: 2 }, constraints.reject { |_, count| count == 1 })
     alone = BROKEN.values.map { _1.fetch(:findings) }.select { _1.size == 1 }.map(&:first)
     constraints.each do |label, count|
@@ -308,10 +320,14 @@ class BudgetTest < Minitest::Test
 
   # --- Design section 16 "RAM": the illustration ----------------------------
 
+  # The lines of the first table, "Heap and collector" split into its four
+  # parts, and the start maps the design gives apart from the table.
   PROCESS_LINES = {
-    heap_pair: 8192, stack: 1536, scratch: 1024, mailbox: 512,
-    registrations: 320, control: 448
+    heap: 4096, mark_bitmap: 128, block_table: 128, mark_stack: 256,
+    stack: 1536, scratch: 1024, mailbox: 512, registrations: 384, control: 448,
+    start_maps: 160
   }.freeze
+  COLLECTOR_LINES = %i[heap mark_bitmap block_table mark_stack].freeze
 
   def test_demo_process_table
     model = database("demo_four_apps").check!
@@ -320,9 +336,14 @@ class BudgetTest < Minitest::Test
     processes.each do |process|
       lines = model.rows(:process_line, process:).to_h { [_1.line, _1.bytes] }
       assert_equal PROCESS_LINES, lines, process
+      # "Heap and collector | 4,608"; "Process total | 8,512"; and "start
+      # maps ... 160 bytes for the process above".
+      assert_equal 4608, lines.slice(*COLLECTOR_LINES).values.sum
+      assert_equal 8512, lines.except(:start_maps).values.sum
       block = model.fetch(:process_block, process:)
-      assert_equal [1, 12_032, 12_032], [block.slots, block.block_bytes, block.reserved_bytes]
+      assert_equal [1, 8672, 8672], [block.slots, block.block_bytes, block.reserved_bytes]
     end
+    assert_equal 1280, processes.sum { model.fetch(:process_line, process: _1, line: :start_maps).bytes }
   end
 
   def test_demo_app_table
@@ -332,13 +353,16 @@ class BudgetTest < Minitest::Test
     apps.each do |app|
       lines = model.rows(:app_line, app:).to_h { [_1.line, _1.bytes] }
       assert_equal(
-        { processes: 24_064, app_control: 1536, request_metadata: 512, guard: 512 },
+        { processes: 17_344, app_control: 1536, request_metadata: 512, guard: 384 },
         lines, app
       )
-      assert_equal 26_624, model.fetch(:app_total, app:).bytes
-      assert_equal 26 * KIB, model.fetch(:app_total, app:).bytes
+      # "Total | 19,456 | 19 KiB per app", without the two processes' start
+      # maps.
+      assert_equal 19_776, model.fetch(:app_total, app:).bytes
+      assert_equal 19 * KIB, model.fetch(:app_total, app:).bytes - 2 * 160
     end
-    assert_equal 104 * KIB, model.rows(:app_total).sum(&:bytes)
+    # "Four apps take 76 KiB", and 1,280 bytes of start maps.
+    assert_equal 76 * KIB + 1280, model.rows(:app_total).sum(&:bytes)
   end
 
   def test_demo_engine_lines
@@ -362,27 +386,30 @@ class BudgetTest < Minitest::Test
     model = database("demo_four_apps").check!
     assert_equal(
       {
-        fast: [48_128, 48_128, 0, 48_128],
-        normal: [75_392, 58_368, 17_024, 75_392],
+        fast: [34_688, 34_688, 0, 34_688],
+        normal: [88_832, 44_416, 17_024, 61_440],
         dma: [7552, 0, 7552, 7552]
       },
       model.rows(:arena_ledger).to_h { [_1.memory, [_1.capacity, _1.apps, _1.engine, _1.reserved]] }
     )
     # "That total is the sum over the arenas of section 14."
+    # "for 100 KiB in total", and with the start maps "26.75 KiB of the
+    # envelope unassigned".
     total = model.fetch(:ledger_total)
-    assert_equal [128 * KIB, 128 * KIB], [total.capacity, total.reserved]
+    assert_equal [128 * KIB, 100 * KIB + 1280], [total.capacity, total.reserved]
+    assert_equal 26.75 * KIB, total.capacity - total.reserved
     # The engine-wide lines and the two required apps, per arena.
     assert_equal(
-      { fast: [0, 48_128], normal: [17_024, 22_144], dma: [7552, 7552] },
+      { fast: [0, 34_688], normal: [17_024, 21_888], dma: [7552, 7552] },
       model.rows(:arena_base).to_h { [_1.memory, [_1.engine, _1.required]] }
     )
     assert_equal %i[console control sensor telemetry], model.rows(:fitting).map(&:app)
     # Per app and memory class (section 16 "Planning report").
     assert_equal(
       {
-        %i[console normal] => 26_624, %i[control fast] => 24_064,
-        %i[control normal] => 2560, %i[sensor fast] => 24_064,
-        %i[sensor normal] => 2560, %i[telemetry normal] => 26_624
+        %i[console normal] => 19_776, %i[control fast] => 17_344,
+        %i[control normal] => 2432, %i[sensor fast] => 17_344,
+        %i[sensor normal] => 2432, %i[telemetry normal] => 19_776
       },
       model.rows(:app_memory).to_h { [[_1.app, _1.memory], _1.bytes] }
     )
@@ -390,7 +417,7 @@ class BudgetTest < Minitest::Test
 
   def test_demo_drivers_and_routes
     model = database("demo_four_apps").check!
-    # A 4,096-byte heap space holds the largest object, 1,024 bytes of
+    # A 4,096-byte heap holds the largest object, 1,024 bytes of
     # payload and its 4-byte header.
     assert_equal [1028], model.rows(:heap_object_ledger).map(&:largest_object_bytes).uniq
     assert_equal 8, model.rows(:heap_object_ledger).size
@@ -422,40 +449,58 @@ class BudgetTest < Minitest::Test
   def test_single_process_variant
     model = database("single_process").check!
     lines = model.rows(:process_line, process: :sensor_main).to_h { [_1.line, _1.bytes] }
-    assert_equal PROCESS_LINES.merge(heap_pair: 16 * KIB), lines
-    assert_equal 20_224, model.fetch(:process_block, process: :sensor_main).reserved_bytes
+    assert_equal(
+      PROCESS_LINES.merge(heap: 8 * KIB, mark_bitmap: 256, block_table: 256, start_maps: 288),
+      lines
+    )
+    assert_equal 13_152, model.fetch(:process_block, process: :sensor_main).reserved_bytes
 
     lines = model.rows(:app_line, app: :sensor).to_h { [_1.line, _1.bytes] }
     assert_equal(
-      { processes: 20_224, app_control: 1472, request_metadata: 512, guard: 512 },
+      { processes: 13_152, app_control: 1472, request_metadata: 512, guard: 384 },
       lines
     )
-    # "a little less than the sum of the lines because app control loses
-    # one process entry": the sum of the lines is 22,784.
+    # "uses 15,232 bytes of the same envelope, 14.9 KiB, a little less than
+    # the sum of the lines because app control loses one process entry":
+    # the lines of the second table less one entry, without the start maps
+    # (README.md, Open).
     total = model.fetch(:app_total, app: :sensor).bytes
-    assert_equal 22_720, total
-    assert_equal 22_784, total + model.fetch(:size, name: :process_entry).bytes
-    # The design prints "about 22.7 KiB". 22,720 bytes is 22.7 thousand
-    # bytes and 22.2 KiB (README.md, Open).
-    assert_equal 22.7, (total / 1000.0).round(1)
-    assert_equal 22.2, (total.to_f / KIB).round(1)
+    assert_equal 15_520, total
+    assert_equal 15_232, total - 288
+    assert_equal 15_296, total - 288 + model.fetch(:size, name: :process_entry).bytes
+    assert_equal 14.9, ((total - 288).to_f / KIB).round(1)
+  end
+
+  # Section 6 "Collection": the bitmap and the table count "a partial last
+  # block ... whole". A heap of 4,104 bytes is 1,026 words, 33 blocks, the
+  # last of two words: 132 bytes each, where 4,104 / 32 would give 128, and
+  # 132 more of start map for the heap.
+  def test_partial_last_block
+    db = database("manifest_example")
+    row = db.fetch(:process, id: :sensor_parser)
+    model = db.replace(row, row.with(heap_space_bytes: 4104)).check!
+    lines = model.rows(:process_line, process: :sensor_parser).to_h { [_1.line, _1.bytes] }
+    assert_equal(
+      { heap: 4104, mark_bitmap: 132, block_table: 132, start_maps: 132 + 32 },
+      lines.slice(:heap, :mark_bitmap, :block_table, :start_maps)
+    )
   end
 
   # --- The reference manifest example ---------------------------------------
 
   def test_manifest_example_ledger
-    # The 1,024-byte worker space less the 4-byte reservation: 1,020.
+    # The 1,024-byte worker heap less the 4-byte reservation: 1,020.
     assert_equal(
       { sensor_parser: 1028, sensor_worker: 1020, logger_main: 1028 },
       database("manifest_example").check!.rows(:heap_object_ledger).to_h { [_1.process, _1.largest_object_bytes] }
     )
     model = database("manifest_example").check!
     assert_equal(
-      { sensor_parser: [1, 12_032, 12_032], sensor_worker: [2, 3392, 6784], logger_main: [1, 6496, 6496] },
+      { sensor_parser: [1, 8608, 8608], sensor_worker: [2, 2728, 5456], logger_main: [1, 4912, 4912] },
       model.rows(:process_block).to_h { [_1.process, [_1.slots, _1.block_bytes, _1.reserved_bytes]] }
     )
     assert_equal(
-      { fast: [16_384, 12_032], normal: [32_768, 25_760], dma: [4096, 2176] },
+      { fast: [16_384, 8608], normal: [32_768, 22_848], dma: [4096, 2176] },
       model.rows(:arena_ledger).to_h { [_1.memory, [_1.capacity, _1.reserved]] }
     )
     # A key the example leaves out has no row: the worker has no restart

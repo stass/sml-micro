@@ -21,6 +21,7 @@ reservation(kind: :loader_scratch, bytes: 1024).
 
 engine_config(name: :region_marks, value: 16).
 engine_config(name: :guard_reserve, value: 512).
+engine_config(name: :mark_stack_entries, value: 32).
 
 pool_class(id: :small, block_bytes: 256, blocks: 8).
 
@@ -43,6 +44,7 @@ size(name: :registration_header, bytes: 16).
 size(name: :heap_reserve, bytes: 4).
 size(name: :object_header, bytes: 4).
 size(name: :max_object, bytes: 1024).
+size(name: :mark_stack_entry, bytes: 8).
 size(name: :app_control_base, bytes: 1280).
 size(name: :handle, bytes: 32).
 size(name: :process_entry, bytes: 64).

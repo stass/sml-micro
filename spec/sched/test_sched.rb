@@ -32,6 +32,7 @@ class TestSched < Minitest::Test
     "share_two_procs" => { states: 789, standings: %i[eligible retired] },
     "share_collect" => { states: 699, standings: %i[eligible retired] },
     "share_collect_fragment" => { states: 1_277, standings: %i[eligible retired] },
+    "collect_phase_price" => { states: 609, standings: %i[eligible retired] },
     "cutoff_78" => { states: 1_462, standings: %i[eligible retired waiting] },
     "cutoff_88" => { states: 333, standings: %i[eligible retired waiting] },
     "period_144" => { states: 1_531, standings: %i[asleep eligible retired waiting] },
@@ -96,7 +97,7 @@ class TestSched < Minitest::Test
 
   def test_every_variant_file_is_tested
     files = Dir[File.join(DIR, "variant_*.dl")].map { File.basename(_1, ".dl") }
-    assert_equal 18, files.size
+    assert_equal 19, files.size
     files.each { assert_respond_to self, :"test_#{_1}" }
   end
 
@@ -170,6 +171,19 @@ class TestSched < Minitest::Test
     m = model("share_collect_fragment")
     assert_equal [[:a, 128], [:b, 250], [:b, 266]], m.rows(:round_end).map { [_1.app, _1.spent] }.uniq.sort
     assert_equal [[:b, 160], [:b, 176]], m.rows(:round_code).map { [_1.app, _1.fuel] }.uniq.sort
+    m = model("collect_phase_price")
+    assert_equal [[:b, 160]], m.rows(:round_code).map { [_1.app, _1.fuel] }
+  end
+
+  # Section 6, "The price of the next step comes from its phase": `collecting`
+  # stands for the steps of every phase at one cost, which holds while every
+  # phase's price fits MAXSTEP. Each price has a case that collects at it
+  # and checks clean.
+  def test_collector_step_prices_have_cases
+    prices = model("collect_phase_price").rows(:collector_step).to_h { [_1.phase, _1.fuel] }
+    assert_equal({ mark: 16, compute: 16, update: 16, slide: 16 }, prices)
+    costs = CASES.keys.flat_map { |name| model(name).rows(:collecting).map(&:cost) }
+    prices.each_value { assert_includes costs, _1 }
   end
 
   # The round count of the exploration stays within a fragment of Q x w.
@@ -473,6 +487,11 @@ class TestSched < Minitest::Test
     assert_equal [], labels(database(variant("variant_first_in_line"), "remainder_two_procs"))
     db = database(variant("variant_first_in_line"), "remainder_three_procs")
     assert_equal %i[cursor_past_last cursor_past_last], labels(db)
+  end
+
+  def test_variant_collector_step_over_maxstep
+    db = database(variant("variant_collector_step_over_maxstep"), "review_cap17")
+    assert_equal %i[config_collector_step], labels(db)
   end
 
   def test_variant_halt_batch_over_maxstep

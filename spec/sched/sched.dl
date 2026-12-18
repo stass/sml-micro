@@ -70,7 +70,8 @@ relation cap(app: app, fuel: integer) lone per app.
 relation step_cost(app: app, fuel: integer).
 # Section 11, "Scheduling across apps": "A process that is collecting spends
 # its turns on the collector." The first `fuel` units the app spends in each
-# round are collector steps of `cost` units each.
+# round are collector steps of `cost` units each. One cost stands for the
+# price of whichever phase the steps are in (`collector_step` below).
 relation collecting(app: app, fuel: integer, cost: integer) lone per app.
 
 # The app at the ring cursor before the first round.
@@ -1033,6 +1034,49 @@ forbid config_halt_tranche if
   halt_batch(slots: b), halt_price(base: f, per_slot: g), maxstep(fuel: m), f + g * b > m.
 # An app that halts has a slot.
 forbid config_halting if halting(slots: s), s < 1.
+
+# ---------------------------------------------------------------------------
+# The collector's steps (section 6, "Collection": "A step pays for advancing
+# its cursor, not for what it finds", "The price of the next step comes from
+# its phase"). Not part of the turn model above, where `collecting` stands
+# for the steps of a collection. These are cost profile 1's figures, the same
+# in every case.
+# ---------------------------------------------------------------------------
+
+# The phases of a collection, in order.
+relation collector_phase(id: symbol).
+collector_phase(id: :mark).
+collector_phase(id: :compute).
+collector_phase(id: :update).
+collector_phase(id: :slide).
+
+# "Each phase has one price per step, which spec/sched states and which
+# covers the most units a step of that phase takes together with its
+# ending": the most `units` a step of the phase takes, and its price in
+# fuel. A unit is the fixed work that "A step pays for advancing its cursor"
+# lists, paid whether or not it finds what it looks for; the step that ends
+# marking also tests the request against the room and on `HeapLimit` updates
+# the three counters, and the step that ends the slide also publishes the
+# last object, completes the collection point (a `RESERVE` commits, or the
+# construction it hands over becomes the pending operation) and updates the
+# counters. The price is read from the phase alone, so a query with a
+# quantum of zero searches nothing. The chunk of a move and the stretch of a
+# payload without references, in words, bound the work of one unit.
+relation collector_step(phase: collector_phase, units: 1..64, fuel: 1..64) one per phase.
+relation move_chunk(words: 1..256) one.
+relation payload_stretch(words: 1..256) one.
+# @section collector_figures
+collector_step(phase: :mark, units: 12, fuel: 16).
+collector_step(phase: :compute, units: 16, fuel: 16).
+collector_step(phase: :update, units: 16, fuel: 16).
+collector_step(phase: :slide, units: 8, fuel: 16).
+move_chunk(words: 8).
+payload_stretch(words: 32).
+# @end collector_figures
+
+# Section 11, "Units and workers": a unit costs 1 to MAXSTEP, and a
+# collector step is a unit of its slot.
+forbid config_collector_step if collector_step(fuel: f), maxstep(fuel: m), f > m.
 
 # ---------------------------------------------------------------------------
 # Worked examples: the values a case expects are reached, and no others.

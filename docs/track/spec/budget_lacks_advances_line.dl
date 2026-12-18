@@ -6,5 +6,9 @@ item(id: :budget_lacks_advances_line, title: "spec/budget has no line for the ad
     supplies one and in normal otherwise, and the loader reserves no more than that line because
     it checks an image against its catalog entry first. spec/budget derives no such line and has
     no code size per image to derive it from. Aligned at the end of the current design revision.
+    The same holds for the other line of an image (design sections 6 and 16, from
+    budget_spec_lags_g4): the start map of its constant section, one bit per word, 2 KiB for a
+    section of 64 KiB, beside its advances, and the limit that a constant section is smaller than
+    2^31 bytes. Both need a constant-section size per image, as the advances need a code size.
     """).
 }

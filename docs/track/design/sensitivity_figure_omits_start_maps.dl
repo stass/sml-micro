@@ -1,0 +1,11 @@
+item(id: :sensitivity_figure_omits_start_maps, title: "Design 16's Sensitivity figure leaves out the process's start maps", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design section 16 "RAM", Sensitivity: "An app that runs as a single process with an 8 KiB heap
+    uses 15,232 bytes of the same envelope". Section 6 ("What a process holds") puts the start maps
+    of the heap and the scratch in the process block, and section 16 gives them apart from its
+    tables; with the 288 bytes of that process's maps the app takes 15,520 (spec/budget
+    single_process, README Open 1). Amend the sentence to say the figure counts the tables' lines,
+    or give the figure with the maps; then Open 1 closes.
+    """).
+}

@@ -12,9 +12,9 @@ ruby -I tools/strata/lib spec/budget/test_budget.rb
 |---|---|
 | `budget.dl` | The specification: vocabulary, fact declarations, ledger rules and constraints. |
 | `cases/demo_four_apps.dl` | The illustration of section 16 "RAM": four apps of two processes in 128 KiB. |
-| `cases/single_process.dl` | The one-process app with a 16 KiB heap pair of section 16, "Sensitivity". |
+| `cases/single_process.dl` | The one-process app with an 8 KiB heap of section 16, "Sensitivity". |
 | `cases/manifest_example.dl` | The reference manifest example, with its defaults applied, and a second app that receives its route. |
-| `test_budget.rb` | The table `BROKEN`: 31 broken configurations, each `manifest_example.dl` with one edit (two steps in five cases, where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 34 cases, the ledger rows of the three clean ones, and that every constraint has a case in which its finding is the only one, named after its label. |
+| `test_budget.rb` | The table `BROKEN`: 32 broken configurations, each `manifest_example.dl` with one edit (two steps in five cases, where one alone would bring an unrelated finding or cannot make the point). The edit and the expected findings of a case stand side by side there and nowhere else. The file asserts the complete findings of all 35 cases, the ledger rows of the three clean ones and of a heap whose last block is partial, and that every constraint has a case in which its finding is the only one, named after its label. |
 
 ## Fact schema
 
@@ -27,7 +27,7 @@ A facts file states the relations below and nothing else. The rows of one app ar
 | `engine_abi` | `version` | The import ABI of the engine (section 14 "Boot and update", Compatibility). Exactly one row. |
 | `arena` | `memory` (`fast`, `normal`, `dma`), `bytes` | One arena per memory class (section 14, Memory classes). One row per class; a class the board lacks has 0 bytes. |
 | `reservation` | `kind` (`engine_tables`, `diagnostics`, `loader_scratch`), `bytes` | The engine-wide lines of section 16 "RAM". One row per kind. |
-| `engine_config` | `name` (`region_marks`, `guard_reserve`), `value` | Engine configuration (section 16 "RAM"): the region marks of every process, and the alignment and guard reserve of one app in bytes. One row per name. |
+| `engine_config` | `name` (`region_marks`, `guard_reserve`, `mark_stack_entries`), `value` | Engine configuration (section 16 "RAM"): the region marks of every process, the alignment and guard reserve of one app in bytes, and the entries of every process's mark stack (section 6 "Collection"). One row per name. |
 | `pool_class` | `id`, `block_bytes`, `blocks` | One pool class of the board (section 16 "RAM", the example pool). |
 | `driver` | `id`, `transfer_records`, `receive_queue`, `doorbell_slots`, `pool_class` | One driver: its transfer records, its receive queue depth in blocks and the pool class it draws from (section 13 "Requests and transfers"), and the capacity of its event ring (Open 11). |
 | `board_import` | `id`, `shared` | One native operation of the board manifest and whether its device is shared between apps (section 13 "Imports"). |
@@ -42,13 +42,14 @@ A facts file states the relations below and nothing else. The rows of one app ar
 |---|---|
 | `region_mark`, `process_control_base` | Process control is the base plus `engine_config region_marks` marks. Stand-ins: 256 + 16 x 12 = 448. |
 | `registration_header` | A registration is the header plus the app's `max_message_bytes`. |
-| `heap_reserve`, `object_header`, `max_object` | The offset-zero reservation of a heap space (4), the header of an object (4) and the largest object without its header (1,024: 256 words). |
+| `heap_reserve`, `object_header`, `max_object` | The offset-zero reservation of the heap (4), the header of an object (4) and the largest object without its header (1,024: 256 words). |
 | `app_control_base`, `handle`, `process_entry` | App control is the base plus one handle per granted import and per route, plus one process-table entry per slot. Stand-ins: 1,280 + 4 x 32 + 2 x 64 = 1,536, which needs every demo app to hold four handles. |
+| `mark_stack_entry` | One entry of the collector's mark stack. Stand-in: 8, so 32 entries take 256 bytes as in section 16. |
 | `request_record` | Metadata of one request slot. |
 | `transfer_record`, `doorbell_record` | One transfer record, and one record of a driver's event ring. |
 | `pool_class_header`, `pool_block_meta` | Pool metadata per pool class and per block. |
 
-The framing of a message in a mailbox ring is not a structure size. The design fixes it at 8 bytes, and `budget.dl` states it as the `design_constant` `message_framing`, beside `MAXSTEP` (16), `heap_align` (4), `marker_bytes` (4, the ring space set aside per registration) and `max_object_words` (256).
+The framing of a message in a mailbox ring is not a structure size. `budget.dl` states it as the `design_constant` `message_framing`, beside `MAXSTEP` (16), `word_bytes` (4, the unit of the heap, of the collector's bitmap and table and of a start map), `process_block_limit` (2^31, section 6 "References and views"), `marker_bytes` (4, the ring space set aside per registration) and `max_object_words` (256).
 
 ### Manifests (section 12 "Manifest")
 
@@ -70,7 +71,7 @@ A column holds the value in force. For a key that has a default the tool that re
 | | `name`, `entry` | `[[process]] name`, `entry` |
 | | `start`, `slots` | `start`, `slots`; `slots` is at least 1 |
 | | `memory` | `memory`, `:fast` or `:normal` |
-| | `heap_space_bytes`, `stack_bytes`, `scratch_bytes`, `mailbox_bytes` | The keys of the same names |
+| | `heap_space_bytes`, `stack_bytes`, `scratch_bytes`, `mailbox_bytes` | The keys of the same names; `heap_space_bytes` is the one heap of the process (section 6 "Collection") |
 | | `registrations` | `registrations` |
 | | `on_fault` | `on_fault`: `:restart`, `:restart_app` (for "restart-app") or `:stop` |
 | | `on_exit` | `on_exit`: `:stop` or `:restart` |
@@ -94,8 +95,8 @@ A column holds the value in force. For a key that has a default the tool that re
 
 | Relation | Rule |
 |---|---|
-| `process_line` | `heap_pair` = 2 x `heap_space_bytes`; `stack`, `scratch`, `mailbox` are their keys; `registrations` = `registrations` x (`registration_header` + `max_message_bytes` of the app); `control` = `process_control_base` + `region_marks` x `region_mark`. |
-| `process_block` | `block_bytes` = the sum of the six lines; `reserved_bytes` = `block_bytes` x `slots`, in the class's `memory`. |
+| `process_line` | `heap` = `heap_space_bytes`; `mark_bitmap` = one bit per heap word, in whole words with a partial last word counted whole; `block_table` = one word per block, a block being the heap words of one bitmap word, so the same bytes as `mark_bitmap`; `mark_stack` = `mark_stack_entries` x `mark_stack_entry`; `start_maps` = one bit per word of the heap and of the scratch, each map in whole words; `stack`, `scratch`, `mailbox` are their keys; `registrations` = `registrations` x (`registration_header` + `max_message_bytes` of the app); `control` = `process_control_base` + `region_marks` x `region_mark`. |
+| `process_block` | `block_bytes` = the sum of its ten lines; `reserved_bytes` = `block_bytes` x `slots`, in the class's `memory`. |
 | `app_line` | `processes` = the sum of the app's reservations in one memory class; `app_control` = `app_control_base` + `handle` x (grants + routes) + `process_entry` x slots; `request_metadata` = `pending_io` x `request_record`; `guard` = `engine_config guard_reserve`. |
 | `app_memory`, `app_total` | The app's lines summed per memory class, and in all. |
 | `engine_line` | The three reservations; `transfer_records` = all drivers' records x `transfer_record`; `doorbells` = all drivers' `doorbell_slots` x `doorbell_record`; `pool_blocks` = the sum of `block_bytes` x `blocks`; `pool_metadata` = classes x `pool_class_header` + blocks x `pool_block_meta`. |
@@ -144,7 +145,8 @@ By constraints. Each label has a case named after it in which it is the only fin
 | `class_started_and_spawned` | A class with `start` above 0 has `slots` other than `start`. | 12 "Manifest" |
 | `spawned_class_restarts` | A class with `start = 0` has `on_fault` other than stop (a finding that names the value), or `on_exit = restart`. | 12 "Failure and supervision" |
 | `restart_bound_missing` | A class that restarts has no restart limit and window. | 12 "Manifest" |
-| `heap_space_misaligned` | `heap_space_bytes` is not a multiple of four. | 16 "RAM" |
+| `heap_space_misaligned` | `heap_space_bytes` is not a whole number of words (four bytes). | 16 "RAM" |
+| `process_block_too_large` | A process block is 2^31 bytes or more, so an offset in it would not be a reference word. | 6 "References and views" |
 | `route_bound_within_app` | A route is bound to a service of its own app. | 12 "Routes between apps" |
 | `route_schema_mismatch` | The two schemas of a bound route differ in type name, digest or maximum encoded size; one finding per field. | 12 "Routes between apps" |
 | `route_message_exceeds_limit` | The sender's maximum encoded size exceeds the receiver's `max_message_bytes`. | 12 "Routes between apps" |
@@ -182,6 +184,7 @@ Constraints of the earlier version that are gone, and why:
 - Spare transfer records for abandoned transfers. "It does not make every submission succeed": the check covers the request slots and no margin.
 - Alignment padding inside an arena, beyond the per-app guard reserve.
 - Flash.
+- The lines of an image: the advances of block fuel charging and the start map of its constant section (section 16 "RAM"). No fact here gives an image's code or constant-section size (tracker `budget_lacks_advances_line`).
 
 The weight interval 1..8 and MAXSTEP = 16 were given to this specification as section 11 values. Section 11 was not read for it.
 
@@ -197,7 +200,7 @@ Each entry gives the finding, the decision, the design sentence that states it, 
 2. **Placement of the ledger lines** [2]. Decision: a process block follows its class, pool blocks and transfer records are `dma`, the rest is `normal`. Section 16 "RAM": "A process block is in the arena of its class. Pool blocks and transfer records are in `dma`. Everything else, including app control, request metadata, pool metadata, doorbells, diagnostics and loader scratch, is in `normal`." The `placement` facts already said so; the guard reserve and the engine tables, which the sentence does not name, are "everything else".
 3. **Region marks have no key; the guard reserve is no structure** [3, 17]. Decision: both are engine configuration. Section 16 "RAM": "The guard reserve and the number of region marks are engine configuration." The relation `engine_config` replaces `limit` and the structure size `app_guard`.
 4. **App control is one number but holds tables** [4]. Decision: a base and per-entry sizes. Section 16 "RAM": "App control is a base plus one entry per handle and per process." The formula is unchanged. A handle is counted for each granted import and each route (section 12 "Manifest": "For each authorized import and bound route the host issues an opaque, typed, generation-checked handle"), and a process is one slot of a class.
-5. **The Sensitivity figure kept app control at the two-process value** [5]. Decision: the figure is the derived one. Section 16 "RAM": "An app that runs as a single process with a 16 KiB heap pair uses about 22.7 KiB of the same envelope, a little less than the sum of the lines because app control loses one process entry." The test asserts 22,720 bytes and that the sum of the lines, 22,784, is one `process_entry` more. The unit of the new figure is Open 1.
+5. **The Sensitivity figure kept app control at the two-process value** [5]. Decision: the figure is the derived one. Section 16 "RAM": "An app that runs as a single process with an 8 KiB heap uses 15,232 bytes of the same envelope, 14.9 KiB, a little less than the sum of the lines because app control loses one process entry." The test asserts that the lines of the tables come to 15,232 bytes and that their sum, 15,296, is one `process_entry` more; the start maps are Open 1.
 6. **Request metadata** [6]. Decision: one record per request slot, and the slots belong to the app. Section 16 "RAM": "Request metadata is one record per `pending_io` slot." Section 12 "Manifest", the comment on `pending_io = 2`: "request slots, shared by the app's processes". Section 13 "Scoped resources": "registrations per process, requests and owned blocks per app". Unchanged here: `pending_io` x `request_record`.
 7. **Requests per driver, and what "guaranteed" blocks are** [7]. Decision: the board names drivers and their capacities, and the checks are per driver and per pool class. Section 13 "Requests and transfers": "The board manifest names the driver of each asynchronous import and, for each driver, its transfer records, its receive queue depth and the pool class it draws from. Admission checks, per driver, that its transfer records cover the request slots of every app that is granted one of its imports. Per pool class it checks that the blocks cover the apps' quotas together with the drivers' receive queues. The check is a worst case, because `pending_io` is not divided between drivers." `driver` gains `receive_queue`, `pool_class` loses `guaranteed`, and `pool_blocks_short` replaces the two constraints on guaranteed blocks. `driver_records_short` is unchanged.
 8. **Pool quota was one number and was not checked** [8]. Decision: a table per pool class, covered by the pool. Section 12 "Manifest", the comment on `pool_blocks = { small = 2 }`: "owned blocks, per pool class of the board"; and the pool sentence of entry 7. The relation `app_pool_quota` replaces the column `app.pool_blocks`, and the quotas enter `pool_blocks_short`.
@@ -212,7 +215,7 @@ Each entry gives the finding, the decision, the design sentence that states it, 
 
 Places where the design is still ambiguous or silent, or where the new text raises a question, with the choice made here.
 
-1. **"About 22.7 KiB"** (16 "RAM", Sensitivity; new). 22,720 bytes is 22.2 KiB. It is 22.7 only in thousands of bytes, while the same section counts 26,624 as 26 KiB. Choice: the test asserts 22,720 bytes and both readings.
+1. **Start maps in the Sensitivity figure** (16 "RAM", Sensitivity; 6 "What a process holds"; new). Section 6 places the start maps of the heap and the scratch in the process block, and section 16 gives them apart from its tables (160 bytes for the illustrated process, 1,280 for the eight, which leave 26.75 KiB unassigned). The Sensitivity sentence, "uses 15,232 bytes of the same envelope", leaves out the 288 bytes of start maps of its 8 KiB heap and 1 KiB scratch; with them the app takes 15,520. Choice: a process block holds its start maps, so `app_total` is 15,520, and the test asserts 15,232 for the lines of the tables. (tracker `sensitivity_figure_omits_start_maps`)
 2. **Optional apps that fit one by one and not together** (16 "RAM"; from [18]). The design gives no order in which optional apps are admitted, so it does not say which one is left out. Choice: each optional app is tested alone beside the engine-wide lines and the required apps; if those that pass still exceed an arena, the finding is `arena_overcommitted`, an error that names no app.
 3. **What a left-out app still counts for** (16 "RAM"; 12 "Manifest"; new). An optional app that is left out holds no request slot, quota or exclusive device, and a route bound to one of its services has no receiver. The design says none of this. Choice: the driver, pool, import and route checks count every app of the build. Nor does the design say whether a missing grant or binding of an optional app is an error or a report. Choice: a finding either way, without regard to `required`.
 4. **A grant the manifest does not request** (12 "Manifest", "Routes between apps"; from [15]). "Host policy decides what each app receives" does not forbid it, but "the rights of an app are exactly its routes and imports". Choice: a finding. `grant` has the parent `app_import`, so such a grant dangles.

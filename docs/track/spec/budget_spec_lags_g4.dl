@@ -1,4 +1,4 @@
-item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the construction record and the 2^31-byte process block", severity: :medium) {
+item(id: :budget_spec_lags_g4, title: "spec/budget bounds the largest heap object by max_object and is a draft on stand-in sizes", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
   tag(name: :spec).
   body(text: """
@@ -6,8 +6,7 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     bit per word of the heap and of the scratch, the construction record and the collector's
     state; an admitted image gains the start map of its constant section, beside the advances. A
     process block is smaller than 2^31 bytes and so is a constant section (references are 31-bit
-    offsets); spec/budget accepts heap_space_bytes up to 2^32 - 1 today. Lines and limits with a
-    case each.
+    offsets). Lines and limits with a case each.
     Second revision (first external review of G4, M7): admission's working memory is two bits per
     code unit (instruction starts and branch targets). Design 16 names the per-process start maps
     of one heap and the scratch (160 bytes for its illustrated process, 1,280 for eight) and the
@@ -18,6 +17,12 @@ item(id: :budget_spec_lags_g4, title: "spec/budget lacks the start maps, the con
     Simplicity cuts of G4: the construction record and the collector's state are one pending
     operation in the saved state (none, a construction or a collection carrying its request), one
     line of the process block.
+    Done in the sliding-collector alignment (collector_specs_lag_sliding): process_line
+    start_maps (one bit per word of the heap and of the scratch, in whole words); the pending
+    operation as part of the control base, of fixed size; the block limit as
+    design_constant process_block_limit (2^31) and process_block_too_large, with a broken case.
+    The constant section's start map and its 2^31 limit are per-image lines and moved to
+    budget_lacks_advances_line. What remains here: heap_object_cap below and the status.
     Status: spec/budget is a draft on stand-in structure sizes (design section 18) and its
     control lines are illustrative until measured sizes exist; design 16 states the target
     only, and this item carries the status (drift review 3,

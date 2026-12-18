@@ -1,6 +1,6 @@
 # spec/sched: the fuel scheduler
 
-An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its hand-outs in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, figures of cost profile 1 that section 11 gives to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
+An executable model of the turn, round and period accounting of section 11 of the [design](../../docs/design/README.md), "Fuel and scheduling": weighted deficit round robin over apps with optional period caps, the books settled when an app's turn ends, the cursors over apps and process slots, the turn loop with its hand-outs in the ordinary and the single-step mode, host cutoffs and their resumption. `sched.dl` derives every reachable scheduler state of a small configuration and forbids the states that would break progress, the turn loop, cut-invariance, the rotation, the books, the accounting, the cap, the balances, the weighted share or the host cutoff rule. It also holds the halt batch and the price of a halt tranche by the slots it visits, and the units and the price of a step of each phase of a collection, figures of cost profile 1 that sections 6 and 11 give to this specification. Worked examples of the design's guarantees and the cases of its reviews are cases with the design's own numbers. M2's scheduler tests replay them.
 
 ```sh
 ruby -I tools/strata/lib spec/sched/test_sched.rb
@@ -12,11 +12,11 @@ The test takes about three and a half minutes.
 
 | File | Content |
 |---|---|
-| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, and 49 constraints under 42 labels. |
+| `sched.dl` | The names (closed domains), configuration relations, the transition rules (`reach`), the halt's tranches, the collector's steps, and 50 constraints under 43 labels. |
 | `cases/explore_*.dl` | Explorations over scaled constants. In every case the facts of one app are a block under its `app` fact. |
-| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
+| `cases/share_*.dl`, `cutoff_78.dl`, `cutoff_88.dl`, `period_144.dl`, `period_overshoot_q.dl`, `yield_112.dl`, `review_cap17.dl`, `books_in_flight.dl`, `collect_phase_price.dl`, `remainder_two_procs.dl`, `remainder_three_procs.dl`, `halt_20_slots.dl` | Worked examples with the design's constants, and the cases of the external reviews. |
 | `cases/cap_sweep.dl` | The base of the sweep over caps 16 to 32. |
-| `variant_*.dl` | Eighteen deliberately broken rule sets. |
+| `variant_*.dl` | Nineteen deliberately broken rule sets. |
 | `test_sched.rb` | For every case: no finding, the exact number of states, the standings reached. For every variant: the constraints that fire. |
 
 ## State encoding
@@ -77,6 +77,10 @@ A turn belongs to the period in which it was dispatched. Its credit was lent fro
 
 The processes of a halted app are ended by mandatory tranches in slot order. Every tranche but the last visits the halt batch, the last what remains, and a tranche costs a base plus a price per slot it visits. `sched.dl` states the batch (8 slots) and the price (1 plus 1 per slot, so a full batch costs 9) as facts, the same in every case, and derives the tranches of a halt (`halt_tranche`) from the slot count a case states (`halting`). The figures come from gate G6 (tracker `g6_messaging`); like every tranche price they are a hypothesis of the cost floor until B1 measures the tranche (`stop_interval_fits_target`). `config_halt_tranche` requires a full batch to fit `MAXSTEP`, read from the case, so it relies on every case stating the design's `MAXSTEP` (tracker `cost_profile_in_specs`); `variant_halt_batch_over_maxstep` (a batch of 16, 17 fuel) fires it alone. `halt_20_slots` is the app of the third external review of G2 (H1): tranches of 8, 8 and 4 slots at 9, 9 and 5 fuel, 23 in all, where a tranche allowed to visit fewer slots could take twenty tranches and 40. Where the traversal stands, the halt of an app that has halted, and how many traversals do work in one period are not stated here: the first two are the scheduler model's, the last `spec/budget`'s (H) with `spec/lifecycle`'s restart allowance.
 
+## The collector
+
+A collection runs in four phases, mark, compute, update and slide (section 6, "Collection"), and each phase's step has one price, read from the phase alone, so the price of a pending step is known without finding its work. `sched.dl` states, as facts the same in every case, the most units a step of each phase takes, a unit being the fixed work that section 6 lists and paid whether or not it finds what it looks for, with the step's price, which also covers the ending that the step ending mark or slide does (`collector_step`), the chunk of a move (8 words) and the stretch of a payload without references (32 words) that bound one unit. Section 6 states the structure and leaves every figure here: the choice is 12 units for marking, which leaves room for its ending, 16 for computing and updating, 8 for the slide, whose chunks are the dearest unit and whose ending the measurement must show fits beside them, and a price of 16, `MAXSTEP`, for every phase. Like every price of engine work they are a hypothesis of the cost floor until a measurement of the collector's dearest step on the reference board settles them (tracker `collector_step_figures_unmeasured`). `config_collector_step` requires every price to fit `MAXSTEP`; `variant_collector_step_over_maxstep` (a slide step at 17) fires it alone. The turn model's `collecting` stands for the steps of any phase at one cost, which holds while every price fits `MAXSTEP`; `collect_phase_price` collects at the price, 96 units in six steps leaving 160 for the code, and the test requires a case collecting at each phase's price. A round whose steps mix phases of different prices is not explored; with every price at 16 there is none, and this is an argument, not a check. Whether a step stays within its units is a run-time check (design 6, Verification).
+
 ## Scaling
 
 Every constant is a fact of the case (`quantum`, `maxstep`, `poll`); the carry limit is `MAXSTEP` - 1, derived. The largest offer is Q.
@@ -106,7 +110,7 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `explore_procs_cap` | 37,066 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
 | `explore_cut` | 12,520 | One app, a turn of four hand-outs, costs 5 and 16; cutoffs |
 | `share_128_256`, `share_two_procs` | 789 each | None (deterministic) |
-| `share_collect`, `share_collect_fragment` | 699, 1,277 | None (deterministic) |
+| `share_collect`, `share_collect_fragment`, `collect_phase_price` | 699, 1,277, 609 | None (deterministic) |
 | `cutoff_78` | 1,462 | A cutoff with 78 left or none |
 | `cutoff_88` | 333 | A cutoff with 40 left or none |
 | `period_144` | 1,531 | Cap 144; a cutoff with 18 left or none; period boundaries |
@@ -119,7 +123,7 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `halt_20_slots` | 2 | None (no process; the halt's tranches are derived, not explored) |
 | `cap_sweep`, caps 16 to 32 | 3,077 in 17 runs | Costs 1, 6, 16; cutoffs |
 
-That is 194,327 states under the rules of `sched.dl`, with no finding.
+That is 194,936 states under the rules of `sched.dl`, with no finding.
 
 The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary and with no cutoff, `period_144` with no cutoff, and `explore_cut` and `cutoff_88` in the single-step mode.
 
@@ -137,6 +141,7 @@ All of section 11, "Engine loop" and "Scheduling across apps".
 | Rule 4: a round, Q x w, one position further along; nothing replenished on a wakeup | `refill` (section `replenish`), `round_pair`, the two round rules of `:pick`, the wakeup rules |
 | "Every rotation is a cursor over a fixed order, and only a unit moves it"; "A holder that was chosen and did not run keeps no place" | `step_cursor`, `end_cursor` (section `cursor`), `first_ready`, `cursor_past_last`; `remainder_three_procs` |
 | "A halt is one bounded change": the halt batch and the price of a halt tranche by the slots it visits | `halt_batch`, `halt_price` (section `halt_figures`), `halt_tranche`, `config_halt_tranche`, `config_halting` |
+| Section 6, "A step pays for advancing its cursor", "The price of the next step comes from its phase": the units of each phase, one price per step covering its ending, the move chunk and the payload stretch | `collector_phase`, `collector_step`, `move_chunk`, `payload_stretch` (section `collector_figures`), `config_collector_step` |
 | The table of "The turn is judged when it is next": out of fuel, yielded, waiting, ended | The `:run` rules: unit, end (section `loop`), yield (section `yield`), the two waiting rules; section `kill` |
 | "Polls"; "Single-step mode" | `runs`, `ends`, `run_mode`, `poll_distance`, `turn_ends_early`, `negative_credit` |
 | "Common prefix": every division of fuel commits a prefix, in either mode | `lu`, `twin`, `cut_invariance_less`, `cut_invariance_more` |
@@ -170,6 +175,7 @@ A variant file begins with `# @replaces name`. The test builds its program from 
 | `variant_kill_unready` | A worker ended from outside stops being ready while its slot holds the saved turn | `saved_process_not_ready`, `running_process_not_ready` (`explore_procs`) |
 | `variant_first_in_line` | A worker chosen for a remainder that did not run is first in line: the end of the turn puts the cursor at it | `cursor_past_last` (`remainder_three_procs`; nothing on `remainder_two_procs`) |
 | `variant_halt_batch_over_maxstep` | A halt batch of 16, whose full tranche costs 17 | `config_halt_tranche` (`review_cap17`) |
+| `variant_collector_step_over_maxstep` | A slide step priced at 17 | `config_collector_step` (`review_cap17`) |
 
 Every constraint of `sched.dl` fires in some variant or configuration test. A constraint that follows from others is not stated: an app's spending in a round is bounded by `round_conservation` with `negative_deficit` and `negative_credit`, and a period's by `period_conservation` with `negative_allowance` and `negative_credit`.
 
@@ -188,7 +194,7 @@ Every constraint of `sched.dl` fires in some variant or configuration test. A co
 - **Cutoffs also fall before the first unit of a dispatched turn**, which the engine never does: it prices the first unit before the round and the dispatch, and the hand-out that follows the dispatch in the same pass commits it. The wider set is kept because `period_overshoot_q` reaches the overshoot of exactly Q through it. It is also why this model admits a scheduler that dispatches, lends the credit and only then finds that the grant cannot pay the first unit: every state such a scheduler passes through is a state here. The scheduler test's own cases catch that order (`runtime/test/test_sched.c`, `test_grant_dispatches_nothing` and the three after it), as the G2 model's Select and HandOut state it. Narrowing the model: tracker `sched_spec_cut_before_first_unit`.
 - **A period boundary is observed** at entry and at the end of a turn that committed a unit since the last observation, any number of times. Periods of every length are covered, including ones the real clock would never produce.
 - **A process becomes ready only between turns** (`:pick`, `:host`), not by a unit of the turn in flight. The state after a unit wakes a sibling is reached by a dispatch with both processes ready and the cursor at the waking one, and a wakeup of the other app is the same as one at the next `:pick`; this is an argument, not a check.
-- **The collector** takes the first units an app spends in each round, in steps of one fixed cost.
+- **The collector** takes the first units an app spends in each round, in steps of one fixed cost, which stands for the price of any phase ("The collector").
 - **Not modeled:** service work (mandatory and ordinary, the service cap and alternation; of the halt only the tranches' figures are stated), the stop flag, deadlines, the grant's own arithmetic, quotas, the host CPU window, overload, rule 5, weights above 2, a third app, and the contents of a unit. They belong to the scheduler model planned in `spec/tla` (tracker `sched_tla_model`).
 
 ## Findings

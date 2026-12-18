@@ -14,7 +14,9 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     of 12 words, the header counted first (a 257-word object in 22 steps, the last writing 5
     words); the most words any one step writes, with the message step that decodes a whole
     message as its own bound; and the price of each phase of the pending operation. The
-    collector's figures (its phases, their units, the move chunk) are collector_specs_lag_sliding's.
+    collector's figures (its phases, their units, one price per phase, the move chunk and the
+    payload stretch) are in spec/sched (README "The collector"), unmeasured
+    (collector_step_figures_unmeasured).
     From G2's fourth revision (round-3 H1): spec/sched holds the halt batch (every halt tranche but
     the last visits it) and the price by slots visited; spec/budget's mandatory figure counts as H
     the halts begun in the period under the restart rule, one carried in from the period before,
