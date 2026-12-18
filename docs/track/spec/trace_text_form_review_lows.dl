@@ -13,5 +13,8 @@ item(id: :trace_text_form_review_lows, title: "Low findings of the review of spe
     4. value_text writes the separator and assign mark as 2 and rec_bytes the newline as 1,
        where text_mark states them; the five value_text rules differ only in the spelling
        whose length they take, so derive that length once.
+    5. tools/smlm/schedule.c tells the forms apart by asserting init's kind code is not '#',
+       newline or a lowercase letter; that a kind's name starts lowercase is assumed, not
+       derived. Derive the first bytes a text line may hold from SMLM_TRACE_KIND_LIST's names.
     """).
 }

@@ -296,14 +296,19 @@ module TraceVectors
     skip = ->(index, nth, bytes) { "skipped_line(trace: :#{base}, index: #{index}, nth: #{nth}, bytes: #{bytes}).\n" }
     total = lines.sum { _1.bytesize + 1 }
     through3 = lines.take(4).sum { _1.bytesize + 1 }
-    [["comments", set_limit(text, :records, n) + skip.(0, 0, 30) + skip.(0, 1, 0) + skip.(5, 0, limit) + skip.(n, 0, 0)],
-     ["comment_long", text + skip.(3, 0, limit + 1)],
-     ["comment_long_last", text + skip.(n, 0, limit + 1)],
-     ["comment_past_records", set_limit(text, :records, 3) + skip.(3, 0, limit + 1)],
-     ["comment_bytes", set_limit(text, :bytes, total + 19) + skip.(n, 0, 9) + skip.(n, 1, 9)],
-     ["comment_bytes_early", set_limit(text, :bytes, through3 + 9) + skip.(3, 0, 9)],
-     ["only_comments", cut(text, 0) + skip.(0, 0, 12) + skip.(0, 1, 0)]].map { [*_1, NOTHING_PLANTED] } +
-      [["comment_cut", "#{text}trailing(trace: :#{base}, bytes: 5).\n", Planted.new(bad: {}, tail: comment(5))]]
+    edits = [["comments", set_limit(text, :records, n) + skip.(0, 0, 30) + skip.(0, 1, 0) + skip.(5, 0, limit) + skip.(n, 0, 0)],
+             ["comment_long", text + skip.(3, 0, limit + 1)],
+             ["comment_long_last", text + skip.(n, 0, limit + 1)],
+             ["comment_past_records", set_limit(text, :records, 3) + skip.(3, 0, limit + 1)],
+             ["comment_bytes", set_limit(text, :bytes, total + 19) + skip.(n, 0, 9) + skip.(n, 1, 9)],
+             ["comment_bytes_early", set_limit(text, :bytes, through3 + 9) + skip.(3, 0, 9)],
+             ["only_comments", cut(text, 0) + skip.(0, 0, 12) + skip.(0, 1, 0)]].map { [*_1, NOTHING_PLANTED] } +
+            [["comment_cut", "#{text}trailing(trace: :#{base}, bytes: 5).\n", Planted.new(bad: {}, tail: comment(5))]]
+    # vector() drops a case the model finds fault with; these must all stand.
+    edits.each do |name, t, _|
+      raise "#{base}: the edit #{name} is no valid case" unless PROGRAM.database(text: t, name:).check.findings.empty?
+    end
+    edits
   end
 
   def set_limit(text, name, value) = text.sub(/name: :#{name}, value: \d+\)/, "name: :#{name}, value: #{value})")
