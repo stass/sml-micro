@@ -10,4 +10,5 @@ item(id: :sched_seed_sanitize_timeout, title: "Sanitizer build's scheduler seed 
     fault making a search run to its bound, say) and either shrinking it or giving these
     tests a timeout that states its reason.
     """).
+  closed(as: :done, note: "The seeded scheduler tests run only the case or example that exposes them, with the sanitize build's seed count; each takes about 0.13 s under the sanitizers (was 45-270 s).").
 }
