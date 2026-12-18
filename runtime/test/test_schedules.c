@@ -1155,11 +1155,11 @@ branches(uint32_t op)
 	return (opcode_of(op).trailing == SMLM_ISA_TRAILING_S);
 }
 
-/* Whether op continues in its callee in the same frame, a tail call. */
+/* Whether op calls a function, in a new frame or, a tail call, in its own. */
 static bool
-tail_calls(uint32_t op)
+calls(uint32_t op)
 {
-	return (opcode_of(op).flow == SMLM_ISA_FLOW_TAIL);
+	return (opcode_of(op).trailing == SMLM_ISA_TRAILING_FN);
 }
 
 /*
@@ -1181,8 +1181,10 @@ mostly_ends(uint32_t op)
 
 /*
  * An opcode of the table: among those a straight-line program may hold,
- * which are no branch and no tail call (a random program has one function,
- * so its tail calls loop), or with loops among every one; with last, one
+ * which are no branch and no call (a random program has one function, so
+ * its tail calls loop and its calls recurse, each level costing its prefix
+ * of the function, until the stack runs out, which MAX_UNITS quanta of
+ * MAXSTEP need not reach), or with loops among every one; with last, one
  * that does not fall through.
  */
 static uint32_t
@@ -1196,7 +1198,7 @@ draw_opcode(rng_t *r, bool loops, bool last)
 		if (n == SMLM_ISA_WIDE_PREFIX ||
 		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
-		if ((!loops && (branches(n) || tail_calls(n))) ||
+		if ((!loops && (branches(n) || calls(n))) ||
 		    (last && falls_through(n)) ||
 		    (mostly_ends(n) && draw(r, 4) != 0))
 			continue;
@@ -1259,8 +1261,8 @@ draw_operands(rng_t *r, uint32_t op, uint32_t last_slot)
 /*
  * A random program of at most MAX_UNITS units, from the rows of the
  * generated opcode table, which admission must admit in the test role.  A
- * straight-line program has no branch and ends with an instruction that
- * does not fall through and is no branch: HALT.  A loop program has
+ * straight-line program has no branch and no call, and ends with an
+ * instruction that does not fall through and is no branch: HALT.  A loop program has
  * branches to any instruction, forward or back, and ends with any
  * instruction that does not fall through.  Its frame is 3 to 32 slots, or
  * sometimes 256, so that operands past 15 take a WIDE prefix.  Half the
