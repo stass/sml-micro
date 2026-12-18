@@ -139,4 +139,5 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     Recommendation of the alignment: the known-code reading, which gives the alias one verdict
     with its target as section 8 does for a fun; either way design 5 rule 4 should say which.
     """).
+  closed(as: :done, note: "G5 closed on 18 December 2026: design 5 (sixth revision and the owner's answers of 17 December, then the alias and call-environment sentences of 815f8a2) passed two external rounds, the simplicity reviews (records:reviews d2fd5aa) and the A3/H1 consultation (records:reviews/2026-12-18-g5-consult-a3-h1.md@839df07); spec/locality holds every fact design 5 lists (locality_spec_lags_g5 and locality_spec_review_round1 closed done); no CRITICAL or HIGH finding is open. Remaining mediums: locality_spec_review_round2. Compiler obligations: val_fn_alias_not_written_back, core_call_env_identity (M5).").
 }
