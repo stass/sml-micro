@@ -79,7 +79,32 @@ class TestGen < Minitest::Test
     encoded = specs.flat_map do |spec|
       encoded_layouts(spec).map { encoded_line(spec, *_1) }
     end
-    (expected + lists + encoded).sort
+    (expected + lists + encoded + specs.flat_map { text_lines(_1) }).sort
+  end
+
+  # The fields of each kind's line in the text form, from the model: each
+  # field's text name, place, offset, size, most bytes carried, form and
+  # one past its greatest named code, then each named code.
+  def text_lines(spec)
+    return [] unless spec.source.layouts == :indexed
+
+    s = spec.source.spec
+    m = spec.model
+    m.rows(:text_field).flat_map do |row|
+      code = m.rows(:kind, name: row.kind).first.code
+      field = m.rows(:field, layout: row.layout, name: row.field).first
+      offset = m.rows(:offset, layout: row.layout, index: field.index).first.offset
+      carried = field.type == :bytes
+      size = carried ? 0 : m.rows(:scalar, type: field.type).first.bytes
+      carry = carried ? m.rows(:max_carry, layout: row.layout).first.bytes : 0
+      form = m.rows(:field_form, layout: row.layout, field: row.field).first.form
+      named = m.rows(:enum_value, layout: row.layout, field: row.field).to_a
+      codes = named.empty? ? 0 : named.map(&:code).max + 1
+      ["#{s} text_field #{code} #{row.position} name=#{row.name} " \
+       "header=#{row.layout == :header ? 1 : 0} offset=#{offset} size=#{size} " \
+       "max_carry=#{carry} form=#{form} codes=#{codes}",
+       *named.map { "#{s} text_code #{code} #{row.position} #{_1.code} #{_1.name}" }]
+    end
   end
 
   # The layouts of a specification with encoders, each with its fields of
@@ -272,7 +297,8 @@ class TestGen < Minitest::Test
       constants = spec.model.rows(spec.source.constants).map(&:name)
       [*constants.map { c_constant_line(spec, _1, p) },
        *spec.source.enums.map { c_enum_lines(spec, _1, p) },
-       *layout_names(spec).map { c_layout_lines(spec, _1, p) }]
+       *layout_names(spec).map { c_layout_lines(spec, _1, p) },
+       *(c_text_lines(p) if spec.source.layouts == :indexed)]
     end
     <<~C
       #include <stdio.h>
@@ -432,6 +458,33 @@ class TestGen < Minitest::Test
     end
     "\tprintf(\"#{s} layout #{layout} %d\\n\", #{name}_SIZE);\n" \
       "#{carried}#{fields.join}#{codes.join}#{c_encoded_lines(spec, layout, p)}"
+  end
+
+  # Every field of every kind's line, and the name of every code from 0 to
+  # one past the field's greatest, so a name a field does not have, or a
+  # field past a line's last, prints a line no row expects.
+  def c_text_lines(p)
+    <<~C
+      \tfor (unsigned k = 0; k <= UINT8_MAX; k++) {
+      \t\tfor (size_t at = 0; at < 64; at++) {
+      \t\t\t#{p}_text_field_t f;
+      \t\t\t#{p}_value_form_info_t form = { .name = "none" };
+
+      \t\t\tif (!#{p}_text_field((uint8_t)k, at, &f))
+      \t\t\t\tcontinue;
+      \t\t\t(void)#{p}_value_form_lookup(f.form, &form);
+      \t\t\tprintf("trace text_field %u %zu name=%s header=%d offset=%d "
+      \t\t\t    "size=%d max_carry=%d form=%s codes=%u\\n", k, at, f.name,
+      \t\t\t    f.header, f.offset, f.size, f.max_carry, form.name, f.codes);
+      \t\t\tfor (uint64_t v = 0; v <= f.codes + 1; v++) {
+      \t\t\t\tconst char *name = #{p}_text_code((uint8_t)k, at, v);
+
+      \t\t\t\tif (name != NULL)
+      \t\t\t\t\tprintf("trace text_code %u %zu %llu %s\\n", k, at, (unsigned long long)v, name);
+      \t\t\t}
+      \t\t}
+      \t}
+    C
   end
 
   # Stores the values of encoded_value with the layout's encoder into a

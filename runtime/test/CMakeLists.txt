@@ -575,6 +575,8 @@ target_include_directories(smlm_fuzz_trace PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(smlm_fuzz_trace PRIVATE smlm_tables)
 target_link_libraries(test_trace_reader PRIVATE smlm_fuzz_trace
     smlm_trace_vectors)
+target_link_libraries(test_trace_text PRIVATE smlm_fuzz_trace
+    smlm_trace_vectors)
 target_compile_definitions(test_trace_reader PRIVATE
     "SMLM_FUZZ_TRACE_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/trace\""
     "SMLM_TRACE_BASE_HEX=\"${smlm_root}/spec/bytes/trace_base.hex\"")
@@ -593,7 +595,8 @@ foreach(seed_case IN ITEMS "width|test_round_trip" "offset|test_round_trip"
 	set(name test_trace_writer_seed_${seed})
 	add_executable(${name} test_trace_writer.c
 	    ${PROJECT_SOURCE_DIR}/src/trace_writer.c
-	    ${PROJECT_SOURCE_DIR}/src/trace_reader.c)
+	    ${PROJECT_SOURCE_DIR}/src/trace_reader.c
+	    ${PROJECT_SOURCE_DIR}/src/trace_text.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src
 	    ${PROJECT_SOURCE_DIR}/include)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables)

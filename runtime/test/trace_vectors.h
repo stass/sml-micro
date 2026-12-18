@@ -33,6 +33,7 @@ struct smlm_trace_vector {
 	smlm_trace_status_t	 reading;
 	smlm_trace_refusal_rule_t rule;
 	uint32_t		 sequence;
+	uint64_t		 line;		/* the line limit, text only */
 };
 
 #endif /* !SMLM_TEST_TRACE_VECTORS_H */

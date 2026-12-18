@@ -1,0 +1,28 @@
+item(id: :trace_text_reader_review_lows, title: "Findings of the review of the text form's reader and printer", severity: :medium) {
+  tag(name: :simplify).
+  tag(name: :tooling).
+  body(text: """
+    The review of the text reader and printer (runtime/src/trace_text.c, the text reader in
+    runtime/src/trace_reader.c, tools/gen/trace_vectors.rb) left these, none changing a reading:
+    1. The vectors pin adjacent ranks only where a case was written for them (line_too_long
+       before limit_bytes, at a line and at the end, has vectors now). Fix the class:
+       trace_vectors.rb's coverage check requires, for each pair of adjacent ranks the text
+       form can reach at one index, a vector whose refusal index carries both faults, so
+       swapping any two adjacent checks in judge() or finish() fails a vector (MEDIUM).
+    2. candidate_t states a line's verdict as three bools (known, too_long, malformed) with
+       illegal combinations ({known, malformed} with a zero info); one enum of what the line
+       was (record, too long, unknown kind, malformed), read by judge() at ranks 2, 5 and 6,
+       and an explicit `if (size > line_max) ... else switch (parse)` in
+       smlm_trace_text_next().
+    3. "Closed kind" is spelled in C twice (lookup && !open_layout, by name in trace_text.c
+       and by code in trace_reader.c's decode); spec/trace has closed_kind: generate a closed
+       flag or a by-name lookup, or keep one helper.
+    4. The text parser is in the smlmicro archive and smlm_trace_text_next in trace_reader.c,
+       so firmware linking the binary reader pulls trace_text.o unless gc-sections drops it;
+       the text form is smlm's. Move the text reader to its own source, or a host-only
+       library, if a firmware ever links the reader.
+    5. Names: in trace_text.c field() the pointer `at` collides with cursor_t.at (an offset),
+       and `code` means the kind's code in enumerated() and field(); rename to `base` and
+       `kind`. trace_vectors.rb's text_edits mixes eight edit families: one helper each.
+  """).
+}

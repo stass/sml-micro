@@ -38,6 +38,7 @@ module Gen
        *tables.enums.select { byte_keyed?(_1) }.map { by_key(_1, prefix) },
        *tables.layouts.map { layout(_1, prefix) },
        *(encoders(tables, prefix) if tables.encoders),
+       *(text_fields(tables, prefix) unless tables.text.empty?),
        "#endif /* !#{guard} */\n"].join("\n")
     end
 
@@ -288,6 +289,120 @@ module Gen
                     ["uint8_t *out", "const #{type} *v"])}
         {
         #{stores.join.chomp}
+        }
+      C
+    end
+
+    # The text form's fields: a structure describing one field of a line,
+    # a lookup of the field at each position of each kind's line, and a
+    # lookup of the name of each named code of an enumerated field. Both
+    # are switches, as the enumerations' lookups are.
+    def text_fields(tables, prefix)
+      type = "#{prefix.snake}_text_field"
+      form = "#{prefix.snake}_value_form_t"
+      decls = [["const char *", "name"], ["bool", "header"], ["uint16_t", "offset"],
+               ["uint8_t", "size"], ["uint16_t", "max_carry"], [form, "form"], ["uint32_t", "codes"]]
+      what = "A field of a line of the text form (text_field): its text name; " \
+             "whether it is in the record's header, else in its payload; its " \
+             "offset there and its size, 0 for the bytes a record carries, of " \
+             "which it holds at most max_carry; the form of its value; and for " \
+             "an enumerated field, one past its greatest named code."
+      kinds = tables.text.map { text_kind_case(_1, prefix, type) }
+      named = tables.text.filter_map { text_code_case(_1, prefix) }
+      [comment([what]) + <<~C, text_codes(named, prefix)]
+        typedef struct #{type} #{type}_t;
+
+        struct #{type} {
+        #{members(decls).chomp}
+        };
+
+        #{comment(["The field at position (from 0) of a line of the kind with " \
+                   "this code: fills *field and returns true, or returns false, " \
+                   "leaving *field unchanged, past the line's last field or for " \
+                   "a kind no line names."]).chomp}
+        static inline bool
+        #{signature("#{type}", ["uint8_t code", "size_t position", "#{type}_t *field"])}
+        {
+        \tswitch (code) {
+        #{kinds.join.chomp}
+        \tdefault:
+        \t\treturn (false);
+        \t}
+        }
+      C
+    end
+
+    def text_kind_case(kind, prefix, type)
+      cases = kind.fields.each_with_index.map do |f, i|
+        macro = (prefix + (f.header ? Name.of(:header) : kind.kind) + f.field.name).upper
+        codes = f.field.codes.empty? ? 0 : f.field.codes.map(&:value).max + 1
+        carry = f.max_carry ? "#{(prefix + kind.kind).upper}_MAX_CARRY" : "0"
+        <<~C
+          \t\tcase #{i}:
+          \t\t\t*field = (#{type}_t){
+          \t\t\t\t.name = "#{f.name}",
+          \t\t\t\t.header = #{f.header},
+          \t\t\t\t.offset = #{macro}_OFFSET,
+          \t\t\t\t.size = #{f.field.size ? "#{macro}_SIZE" : '0'},
+          \t\t\t\t.max_carry = #{carry},
+          \t\t\t\t.form = #{(prefix + Name.of(:value_form) + f.form).upper},
+          \t\t\t\t.codes = #{codes},
+          \t\t\t};
+          \t\t\treturn (true);
+        C
+      end
+      <<~C
+        \tcase #{(prefix + Name.of(:kind) + kind.kind).upper}:
+        \t\tswitch (position) {
+        #{cases.join.chomp}
+        \t\tdefault:
+        \t\t\treturn (false);
+        \t\t}
+      C
+    end
+
+    # The case of one kind in the lookup of code names, or nil for a kind
+    # with no enumerated field.
+    def text_code_case(kind, prefix)
+      fields = kind.fields.each_with_index.reject { |f, _| f.field.codes.empty? }
+      return nil if fields.empty?
+
+      positions = fields.map do |f, i|
+        names = f.field.codes.map do
+          "\t\t\tcase #{(prefix + kind.kind + f.field.name + _1.name).upper}:\n" \
+            "\t\t\t\treturn (\"#{_1.name.snake}\");\n"
+        end
+        <<~C
+          \t\tcase #{i}:
+          \t\t\tswitch (value) {
+          #{names.join.chomp}
+          \t\t\tdefault:
+          \t\t\t\treturn (NULL);
+          \t\t\t}
+        C
+      end
+      <<~C
+        \tcase #{(prefix + Name.of(:kind) + kind.kind).upper}:
+        \t\tswitch (position) {
+        #{positions.join.chomp}
+        \t\tdefault:
+        \t\t\treturn (NULL);
+        \t\t}
+      C
+    end
+
+    def text_codes(cases, prefix)
+      comment(["The name of value in the enumerated field at position of a " \
+               "line of the kind with this code, or NULL when the value has " \
+               "no name there."]) + <<~C
+        static inline const char *
+        #{signature("#{prefix.snake}_text_code", ['uint8_t code', 'size_t position', 'uint64_t value'])}
+        {
+        \tswitch (code) {
+        #{cases.join.chomp}
+        \tdefault:
+        \t\treturn (NULL);
+        \t}
         }
       C
     end

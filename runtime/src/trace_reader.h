@@ -5,9 +5,12 @@
  */
 
 /*
- * The reader of a replay trace or a schedule in its binary form (design
- * section 17, "Reading a trace"; the format, the grammar and the order of
- * the checks are spec/trace's, its tables generated into smlm_trace.h).
+ * The reader of a replay trace or a schedule in its binary form or in
+ * smlm's text form (design section 17, "Reading a trace"; the format, the
+ * text form, the grammar and the order of the checks are spec/trace's, its
+ * tables generated into smlm_trace.h).  The text reader reads each line as
+ * the record it is the text of (trace_text.h) and checks that record as
+ * the binary reader checks one; what follows holds for both.
  *
  * A trace is untrusted input.  The reader walks bytes the caller holds,
  * one record at a time: smlm_trace_next() checks the next record against
@@ -76,7 +79,7 @@ struct smlm_trace_engine {
 	void			*ctx;
 };
 
-/* What smlm_trace_next() gives. */
+/* What smlm_trace_next() and smlm_trace_text_next() give. */
 typedef enum smlm_trace_status {
 	/* *out holds the next record, checked. */
 	SMLM_TRACE_STATUS_RECORD = 1,
@@ -129,8 +132,7 @@ typedef enum smlm_trace_ctx {
 
 /*
  * A reader.  The caller provides its storage and touches no member: only
- * smlm_trace_reader_init(), smlm_trace_next() and smlm_trace_refusal()
- * read or write them.
+ * the functions this header declares read or write them.
  */
 typedef struct smlm_trace_reader smlm_trace_reader_t;
 
@@ -178,6 +180,44 @@ smlm_trace_status_t smlm_trace_next(smlm_trace_reader_t *r,
  */
 smlm_trace_refusal_rule_t smlm_trace_refusal(const smlm_trace_reader_t *r,
 	    uint32_t *sequence);
+
+/* The most bytes a record has in the binary form: its length is a u16. */
+#define	SMLM_TRACE_RECORD_BYTES_MAX	(SMLM_TRACE_HEADER_SIZE + UINT16_MAX)
+
+/*
+ * A reader of the text form (spec/trace, Part 3; trace_text.h): the binary
+ * reader's state and checks, with the limit on the bytes of a line before
+ * its newline and the record the last line read is the text of, in the
+ * binary form.  The caller provides its storage and touches no member.
+ */
+typedef struct smlm_trace_text_reader smlm_trace_text_reader_t;
+
+struct smlm_trace_text_reader {
+	smlm_trace_reader_t	 reader;
+	uint64_t		 line_max;
+	uint8_t			 record[SMLM_TRACE_RECORD_BYTES_MAX];
+};
+
+/*
+ * Starts reading the size bytes at bytes, in the text form, as a trace or
+ * a schedule; limits.bytes counts the text's bytes, and line bounds the
+ * bytes of each line before its newline.
+ */
+void	smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
+	    smlm_trace_mode_t mode, const uint8_t *bytes, size_t size,
+	    const smlm_trace_limits_t *limits, uint64_t line,
+	    const smlm_trace_engine_t *engine);
+
+/*
+ * Reads the next line as the record it is the text of and checks that
+ * record as smlm_trace_next() checks a binary one, after the text form's
+ * own two refusals (line_too_long, malformed_line) in their ranks.  *out's
+ * payload is t's record, which the next call overwrites.  The refusal is
+ * smlm_trace_refusal(&t->reader, ...), naming the line by its record's
+ * sequence number, one less than its line number.
+ */
+smlm_trace_status_t smlm_trace_text_next(smlm_trace_text_reader_t *t,
+	    smlm_trace_record_t *out);
 
 /*
  * The unsigned little-endian field of size bytes (1 to 8) at offset in a

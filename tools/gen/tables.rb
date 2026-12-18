@@ -79,8 +79,16 @@ module Gen
   Layout = Data.define(:name, :size, :fields, :max_carry)
   # encoders: whether the renderers also write each layout's fields, which
   # a writer of ours needs (spec/trace), or only give their offsets and
-  # sizes to readers.
-  Tables = Data.define(:spec, :path, :constants, :enums, :layouts, :encoders)
+  # sizes to readers. text: the TextKinds of a specification with a text
+  # form (spec/trace), by kind code; empty for the others.
+  Tables = Data.define(:spec, :path, :constants, :enums, :layouts, :encoders, :text)
+  # A field of a line of the text form (spec/trace, text_field): its text
+  # name, whether it is the header's (else its kind's payload's), the Field
+  # it spells there, the most bytes it carries (nil for a field of fixed
+  # size), and the Name of its value_form.
+  TextField = Data.define(:name, :header, :field, :max_carry, :form)
+  # The fields a line of one kind writes, in the line's order.
+  TextKind = Data.define(:kind, :fields)
 
   # Where a specification's tables are. path: its file; uses: files of
   # facts it shares with another specification, which its program loads
@@ -165,7 +173,9 @@ module Gen
       enums: [EnumSource.new(relation: :role, name: :name),
               EnumSource.new(relation: :kind, name: :name, key: :code,
                              of_layouts: true),
-              EnumSource.new(relation: :refusal_rule, name: :name, key: :rank)],
+              EnumSource.new(relation: :refusal_rule, name: :name, key: :rank),
+              EnumSource.new(relation: :value_form, name: :name),
+              EnumSource.new(relation: :text_mark, name: :name, key: :code)],
       layouts: :indexed
     )
   ].freeze
@@ -178,17 +188,37 @@ module Gen
     def read(source, program)
       model = program.database.check!
       enum_relations = source.enums.map(&:relation)
+      layouts = case source.layouts
+                in :sized then layouts(model)
+                in :indexed then indexed_layouts(model)
+                in false then []
+                end
       Tables.new(
         spec: Name.of(source.spec), path: source.path,
         constants: constants(source, program, model),
         enums: source.enums.map { enum(_1, program, model, enum_relations) },
-        layouts: case source.layouts
-                 in :sized then layouts(model)
-                 in :indexed then indexed_layouts(model)
-                 in false then []
-                 end,
-        encoders: source.layouts == :indexed
+        layouts:, encoders: source.layouts == :indexed,
+        text: source.layouts == :indexed ? text_kinds(model, layouts) : []
       )
+    end
+
+    # The fields each kind's line writes (text_field), each found among the
+    # layouts' Fields, so its offset and size are the ones its layout gives.
+    def text_kinds(model, layouts)
+      by_name = layouts.to_h { [_1.name, _1] }
+      kinds = model.rows(:text_field).group_by(&:kind)
+      kinds.sort_by { |kind, _| model.rows(:kind, name: kind).first.code }.map do |kind, rows|
+        TextKind.new(kind: Name.of(kind), fields: rows.sort_by(&:position).map { text_field(model, by_name, _1) })
+      end
+    end
+
+    def text_field(model, by_name, row)
+      layout = by_name.fetch(Name.of(row.layout))
+      field = layout.fields.find { _1.name == Name.of(row.field) }
+      form = model.rows(:field_form, layout: row.layout, field: row.field).first.form
+      TextField.new(name: Gen.plain(row.name.to_s, origin: "text_field #{row.kind} #{row.name}"),
+                    header: row.layout == :header, field:,
+                    max_carry: field.size ? nil : layout.max_carry, form: Name.of(form))
     end
 
     def constants(source, program, model)

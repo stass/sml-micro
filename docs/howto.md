@@ -1074,9 +1074,23 @@ M0 in progress (repo + skeletons). Today:
   `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`: every
   vector of `smlm_trace_vectors.h` (type `trace_vectors.h`) gives the
   model's reading + refusal; fixture `spec/bytes/trace_base.hex`; replays
-  `fuzz/trace/`), `fuzz_trace.{h,c}` (fuzz target: input read as trace +
-  as schedule; promises in header; seeds = the vectors, written by
-  `fuzz_trace_seeds.c`; soak name `trace`),
+  `fuzz/trace/`), `test_trace_text.c` (text form, spec/trace Part 3:
+  text reader `smlm_trace_text_next()` in `src/trace_reader.c` frames a
+  line, `src/trace_text.{h,c}` parses it into the binary record, then the
+  same `take()`/`judge()` as binary (no second copy of the checks; the two
+  text-only refusals = candidate flags at their ranks); printer
+  `smlm_trace_text_print()` = inverse, snprintf-style length; field table
+  `smlm_trace_text_field()` + `smlm_trace_text_code()` generated from
+  `text_field`/`field_form`/`enum_value` (tools/gen/c.rb, checked by
+  test_gen). Vectors `smlm_trace_text_vectors` (trace_vectors.rb: lines
+  spelled from the model, length checked vs `line_bytes`; bad lines from
+  `BREAKS`, given to the model as `bad_line`); binary -> text -> binary
+  round trip over every binary vector. Reader struct holds a 64 KiB record
+  buffer: host use (smlm), keep off small stacks),
+  `fuzz_trace.{h,c}` (fuzz target: input read binary + text, each as
+  trace + as schedule; accepted records round-trip through the printer;
+  seeds = binary + text vectors, written by `fuzz_trace_seeds.c`; soak
+  name `trace`),
   `test_trace_writer.c` (trace writer `src/trace_writer.{h,c}`: one
   function per closed kind, payload from the generated
   `smlm_trace_<layout>_fields_t` + `smlm_trace_put_<layout>`, overflow

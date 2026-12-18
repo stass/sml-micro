@@ -5,9 +5,13 @@
  */
 
 /*
- * The trace reader (trace_reader.h).  next() finds the next whole record or
- * the end of the bytes, then judge() tries every rule of spec/trace on it
- * in rank order and gives the first it breaks.  The grammar is step(): the
+ * The trace reader (trace_reader.h).  smlm_trace_next() finds the next
+ * whole record or the end of the bytes; smlm_trace_text_next() finds the
+ * next whole line or the end, and has trace_text.c write the record the
+ * line is the text of in the binary form, which decode() then reads as it
+ * reads a binary record.  Either way take() has judge() try every rule of
+ * spec/trace on the record in rank order, the text form's two among them,
+ * and give the first it breaks.  The grammar is step(): the
  * state after a record from the state before it, or none when the grammar
  * allows no such record there (spec/trace, `step`).  Lengths are checked
  * by subtraction from the bytes that remain, and sums against the limits
@@ -19,6 +23,7 @@
 #include "trace_reader.h"
 
 #include "smlmicro.h"
+#include "trace_text.h"
 
 static_assert(SMLM_TRACE_HEADER_SIZE == SMLM_TRACE_HEADER_BYTES,
     "the header's derived size is its stated size");
@@ -53,13 +58,20 @@ typedef struct step {
 	uint64_t		low;
 } step_t;
 
-/* The header and the facts of one whole record that the rules read. */
+/*
+ * The header and the facts of one whole record that the rules read, and
+ * where it ends in the form read: a binary record, or a line of the text
+ * form, which may instead be too long to read or the text of no record.
+ */
 typedef struct candidate {
 	smlm_trace_record_t	rec;
 	uint8_t			code;
 	uint8_t			zero;
-	bool			known;	/* a kind with a closed layout */
+	bool			known;		/* a kind with a closed layout */
+	bool			too_long;	/* a line past the line limit */
+	bool			malformed;	/* a line of no record of its kind */
 	smlm_trace_kind_info_t	info;
+	size_t			end;		/* the bytes read through it */
 } candidate_t;
 
 static uint64_t
@@ -268,11 +280,14 @@ judge(const smlm_trace_reader_t *r, const candidate_t *c, step_t *next)
 
 	if (rec->index >= r->limits.records)
 		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_RECORDS);
-	if ((uint64_t)r->at + SMLM_TRACE_HEADER_SIZE + rec->length >
-	    r->limits.bytes)
+	if (c->too_long)
+		return (SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG);
+	if ((uint64_t)c->end > r->limits.bytes)
 		return (SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES);
 	if (!c->known)
 		return (SMLM_TRACE_REFUSAL_RULE_UNKNOWN_KIND);
+	if (c->malformed)
+		return (SMLM_TRACE_REFUSAL_RULE_MALFORMED_LINE);
 	if (init && rec->length >= SMLM_TRACE_INIT_FORMAT_VERSION_SIZE &&
 	    u32(c, SMLM_TRACE_INIT_FORMAT_VERSION_OFFSET) !=
 	    SMLM_TRACE_FORMAT_VERSION)
@@ -327,12 +342,15 @@ refuse(smlm_trace_reader_t *r, smlm_trace_refusal_rule_t rule)
 
 /*
  * The end of the bytes, after r->index whole records and trailing bytes
- * that make no whole record.
+ * that make no whole record: in the text form a last line without its
+ * newline, which may be longer than the line limit.
  */
 static smlm_trace_status_t
-finish(smlm_trace_reader_t *r, size_t trailing)
+finish(smlm_trace_reader_t *r, size_t trailing, bool too_long)
 {
 	if (trailing > 0) {
+		if (too_long)
+			return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LINE_TOO_LONG));
 		if ((uint64_t)r->size > r->limits.bytes)
 			return (refuse(r, SMLM_TRACE_REFUSAL_RULE_LIMIT_BYTES));
 		return (refuse(r, SMLM_TRACE_REFUSAL_RULE_TRUNCATED));
@@ -360,22 +378,15 @@ take_init(smlm_trace_reader_t *r, const candidate_t *c)
 	r->event_bytes = u32(c, SMLM_TRACE_INIT_EVENT_BYTES_OFFSET);
 }
 
-smlm_trace_status_t
-smlm_trace_next(smlm_trace_reader_t *r, smlm_trace_record_t *out)
+/*
+ * The record whose binary form starts at h, its header whole: the next
+ * record of r, whether read from the bytes or written from a line.  The
+ * caller checks that its payload is whole before reading past the header.
+ */
+static candidate_t
+decode(const smlm_trace_reader_t *r, const uint8_t *h)
 {
-	const uint8_t *h;
-	size_t left;
-	candidate_t c;
-	step_t next = { .ok = false };
-	smlm_trace_refusal_rule_t rule;
-
-	if (r->status != SMLM_TRACE_STATUS_RECORD)
-		return (r->status);
-	left = r->size - r->at;
-	if (left < SMLM_TRACE_HEADER_SIZE)
-		return (finish(r, left));
-	h = r->bytes + r->at;
-	c = (candidate_t){
+	candidate_t c = {
 		.rec = {
 			.index = r->index,
 			.fuel = le(h + SMLM_TRACE_HEADER_FUEL_OFFSET, 8),
@@ -384,31 +395,109 @@ smlm_trace_next(smlm_trace_reader_t *r, smlm_trace_record_t *out)
 			    SMLM_TRACE_HEADER_SEQUENCE_OFFSET, 4),
 			.length = (uint16_t)le(h +
 			    SMLM_TRACE_HEADER_LENGTH_OFFSET, 2),
+			.kind = (smlm_trace_kind_t)h[SMLM_TRACE_HEADER_KIND_OFFSET],
 		},
 		.code = h[SMLM_TRACE_HEADER_KIND_OFFSET],
 		.zero = h[SMLM_TRACE_HEADER_ZERO_OFFSET],
 	};
-	if (left - SMLM_TRACE_HEADER_SIZE < c.rec.length)
-		return (finish(r, left));
+
 	c.known = smlm_trace_kind_lookup(c.code, &c.info) &&
 	    !c.info.open_layout;
-	c.rec.kind = (smlm_trace_kind_t)c.code;
+	return (c);
+}
 
-	rule = judge(r, &c, &next);
+/*
+ * Checks the next record, of either form, by every rule, and takes it
+ * when it breaks none: the grammar's state after it, init's values, its
+ * fuel and its bytes are counted, and *out gets it.
+ */
+static smlm_trace_status_t
+take(smlm_trace_reader_t *r, const candidate_t *c, smlm_trace_record_t *out)
+{
+	step_t next = { .ok = false };
+	smlm_trace_refusal_rule_t rule = judge(r, c, &next);
+
 	if (rule != 0)
 		return (refuse(r, rule));
-	if (c.rec.kind == SMLM_TRACE_KIND_INIT)
-		take_init(r, &c);
-	if (c.rec.kind == SMLM_TRACE_KIND_RUN)
-		r->fuel += u32(&c, SMLM_TRACE_RUN_FUEL_OFFSET);
+	if (c->rec.kind == SMLM_TRACE_KIND_INIT)
+		take_init(r, c);
+	if (c->rec.kind == SMLM_TRACE_KIND_RUN)
+		r->fuel += u32(c, SMLM_TRACE_RUN_FUEL_OFFSET);
 	r->ctx = next.ctx;
 	r->remain = next.remain;
 	r->queue = next.queue;
 	r->low = next.low;
-	r->at += SMLM_TRACE_HEADER_SIZE + c.rec.length;
+	r->at = c->end;
 	r->index++;
-	*out = c.rec;
+	*out = c->rec;
 	return (SMLM_TRACE_STATUS_RECORD);
+}
+
+smlm_trace_status_t
+smlm_trace_next(smlm_trace_reader_t *r, smlm_trace_record_t *out)
+{
+	size_t left;
+	candidate_t c;
+
+	if (r->status != SMLM_TRACE_STATUS_RECORD)
+		return (r->status);
+	left = r->size - r->at;
+	if (left < SMLM_TRACE_HEADER_SIZE)
+		return (finish(r, left, false));
+	c = decode(r, r->bytes + r->at);
+	if (left - SMLM_TRACE_HEADER_SIZE < c.rec.length)
+		return (finish(r, left, false));
+	c.end = r->at + SMLM_TRACE_HEADER_SIZE + c.rec.length;
+	return (take(r, &c, out));
+}
+
+void
+smlm_trace_text_reader_init(smlm_trace_text_reader_t *t,
+    smlm_trace_mode_t mode, const uint8_t *bytes, size_t size,
+    const smlm_trace_limits_t *limits, uint64_t line,
+    const smlm_trace_engine_t *engine)
+{
+	smlm_trace_reader_init(&t->reader, mode, bytes, size, limits, engine);
+	t->line_max = line;
+}
+
+/*
+ * A line is read up to its newline, and only a line with its newline is
+ * the text of a record; its length is judged before anything it holds, and
+ * only a line within the limit is parsed (spec/trace, Part 3).
+ */
+smlm_trace_status_t
+smlm_trace_text_next(smlm_trace_text_reader_t *t, smlm_trace_record_t *out)
+{
+	smlm_trace_reader_t *r = &t->reader;
+	const uint8_t *line = r->bytes + r->at;
+	size_t left = r->size - r->at;
+	size_t size = 0;
+	candidate_t c = { .too_long = true };
+
+	if (r->status != SMLM_TRACE_STATUS_RECORD)
+		return (r->status);
+	while (size < left && line[size] != SMLM_TRACE_TEXT_MARK_NEWLINE)
+		size++;
+	if (size == left)
+		return (finish(r, left, left > t->line_max));
+	if (size <= t->line_max) {
+		switch (smlm_trace_text_parse(line, size, (uint32_t)r->index,
+		    t->record)) {
+		case SMLM_TRACE_LINE_RECORD:
+			c = decode(r, t->record);
+			break;
+		case SMLM_TRACE_LINE_UNKNOWN_KIND:
+			c = (candidate_t){ .known = false };
+			break;
+		case SMLM_TRACE_LINE_MALFORMED:
+			c = (candidate_t){ .known = true, .malformed = true };
+			break;
+		}
+	}
+	c.rec.index = r->index;
+	c.end = r->at + size + 1;
+	return (take(r, &c, out));
 }
 
 smlm_trace_refusal_rule_t
