@@ -1,0 +1,34 @@
+item(id: :sched_replay_review, title: "Review findings of the G2 trace replay and the poll step left to fix", severity: :medium) {
+  body(text: """
+    The review of the replay (runtime/test/test_sched_replay.c) and the POLL step
+    (runtime/src/sched.c) found no CRITICAL or HIGH issues. These were left open:
+    (1) turn_step decides PASS before the next holder's fit: the model's Verdict passes only
+    if pend[NextHolder].c <= credit, else TurnEnd ("nofit"); the C takes PASS, ASK, END in one
+    pass where the model takes TurnEnd. The books agree, the step stream does not; no trace
+    row covers it. Fix: ASK the next holder (a judged ASK) and END or PASS on its fit; add a
+    case or trace row for nofit after a wait.
+    (2) The fault verdict accepts a departure of any cause in the last pass (unsupported,
+    unasked wait, observation, return mismatch); require a step or quantum departure and fail
+    on unsupported actions for every kind.
+    (3) The loop verdict accepts any departure naming a worker (PASS, an ASK of an unready
+    worker); require DISPATCH or HAND_OUT and give each failure its own message, the
+    slot_cursor_stuck seed's regex naming "does not depart".
+    (4) The service_round seed tells the trace a ROUND itself; a seed in select_dispatch
+    (d.round for a source) loops for ever (apply_round never satisfies it), so the seed needs
+    a terminating fault the loop emits naturally.
+    (5) Every runtime build with host tests reruns the trace rows on a JVM (about a minute
+    each: plain, sanitize, strategies, 32-bit); a missing TLA_TOOLS_JAR fails inside run.sh.
+    Export once into a shared directory or check the JVM and jar at configure time; record the
+    dependency in plan 2.
+    (6) mandatory_cost falls back to MAXSTEP and neither lookahead wraps a loop: depart instead.
+    (7) model_worker's UINT32_MAX is used as an index unchecked in call().
+    (8) sched_traces.rb: list() and pend() apply no MAX_VALUE, the app count is unbounded (more
+    than 8 apps raises an uncaught ArgumentError), w/p and step are not range-checked.
+    (9) Generated line initializers run past 80 columns; inrun and stutter are emitted unread.
+    (10) polled = false at END is dead (END comes only before the poll), and sched.h says the
+    end of a turn ends the pass where the model's TurnEnd continues to Poll.
+    (11) last_poll's comment says Poll or ReturnSTOP; the code counts Poll only.
+    (12) run.sh filters are substrings: a trace row name also selects a longer one.
+    (13) Comment lines over 80 columns at sched.c:76, sched.h:193.
+    """).
+}

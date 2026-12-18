@@ -148,20 +148,20 @@ min3(uint32_t a, uint32_t b, uint32_t c)
 
 	m = a < b ? a : b;
 	return (m < c ? m : c);
-}
+			}
 
 /* The member after i in a cyclic order of count members. */
 static uint32_t
 after(uint32_t i, uint32_t count)
 {
 	return (i + 1 == count ? 0 : i + 1);
-}
+			}
 
 static bool
 is_ready(const smlm_sched_rotation_t *r, uint32_t i)
 {
 	return ((r->ready[i / 32] >> (i % 32) & 1u) != 0);
-}
+			}
 
 static void
 set_ready(smlm_sched_rotation_t *r, uint32_t i)
@@ -170,7 +170,7 @@ set_ready(smlm_sched_rotation_t *r, uint32_t i)
 		r->ready[i / 32] |= 1u << (i % 32);
 		r->ready_count++;
 	}
-}
+			}
 
 /*
  * The first ready worker at or after the cursor, in the rotation's order
@@ -191,7 +191,7 @@ first_ready(const smlm_sched_rotation_t *r, uint32_t *at)
 		}
 	}
 	return (false);
-}
+			}
 
 /*
  * The rotation a slot or a source belongs to: its owner's, the app's or
@@ -203,7 +203,7 @@ owner_of(const smlm_sched_t *s, smlm_sched_worker_t w)
 	if (w.kind == SMLM_SCHED_SOURCE)
 		return (&s->service->sources);
 	return (&s->apps[w.app].slots);
-}
+			}
 
 /* A cost is known only for the worker it was asked of. */
 static bool
@@ -211,21 +211,21 @@ known(const smlm_sched_t *s, smlm_sched_worker_t w)
 {
 	return (s->cost_known && s->cost_of.kind == w.kind &&
 	    s->cost_of.app == w.app && s->cost_of.index == w.index);
-}
+			}
 
 /* An app without a cap is never limited by its allowance: Q stands in. */
 static uint32_t
 allowance_of(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
 	return (a->cap != 0 ? a->allowance : s->config.quantum);
-}
+			}
 
 /* Rule 1: the smallest of Q, the deficit and the allowance. */
 static uint32_t
 offer_of(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
 	return (min3(s->config.quantum, a->deficit, allowance_of(s, a)));
-}
+			}
 
 /*
  * A service turn's offer: the smaller of Q and the service allowance, Q
@@ -242,7 +242,7 @@ service_offer(const smlm_sched_t *s)
 	if (svc->cap == 0 || svc->allowance > s->config.quantum)
 		return (s->config.quantum);
 	return (svc->allowance);
-}
+			}
 
 /*
  * The ordinary mode's hand-out: the credit, but never more than POLL or
@@ -257,7 +257,7 @@ hand_out(const smlm_sched_t *s, uint32_t credit, uint32_t left)
 #else
 	return (min3(credit, s->config.poll, left));
 #endif
-}
+			}
 
 /* Rule 1: a ready process and an offer of at least MAXSTEP. */
 static bool
@@ -265,7 +265,7 @@ eligible(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
 	return (a->slots.ready_count != 0 &&
 	    offer_of(s, a) >= s->config.maxstep);
-}
+			}
 
 /* Rule 4: who joins a round, and the deficit a round leaves it. */
 static bool
@@ -273,7 +273,7 @@ joins_round(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
 	return (a->slots.ready_count != 0 &&
 	    allowance_of(s, a) >= s->config.maxstep);
-}
+			}
 
 static uint32_t
 refilled(const smlm_sched_t *s, const smlm_sched_app_t *a)
@@ -283,7 +283,7 @@ refilled(const smlm_sched_t *s, const smlm_sched_app_t *a)
 #else
 	return (a->deficit + s->config.quantum * a->weight);
 #endif
-}
+			}
 
 /* The ith app of the ring from the app from (rule 2's tie-break). */
 static uint32_t
@@ -296,7 +296,7 @@ at_ring(const smlm_sched_t *s, uint32_t from, uint32_t i)
 #else
 	return (from + i < s->app_count ? from + i : from + i - s->app_count);
 #endif
-}
+			}
 
 /*
  * Rule 2: the first eligible app at or after the ring cursor.  With none,
@@ -337,7 +337,7 @@ select_app(const smlm_sched_t *s, dispatch_t *d)
 		}
 	}
 	return (false);
-}
+			}
 
 /*
  * "Dispatch": a service turn if a source is ready, the service offer is at
@@ -365,7 +365,7 @@ select_dispatch(const smlm_sched_t *s, dispatch_t *d)
 		return (true);
 	}
 	return (app_can);
-}
+			}
 
 bool
 smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
@@ -411,7 +411,7 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 		.last_kind = SMLM_SCHED_SLOT,
 	};
 	return (true);
-}
+			}
 
 bool
 smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot)
@@ -420,7 +420,7 @@ smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot)
 		return (false);
 	set_ready(&s->apps[app].slots, slot);
 	return (true);
-}
+			}
 
 bool
 smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
@@ -429,13 +429,13 @@ smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
 		return (false);
 	set_ready(&s->service->sources, source);
 	return (true);
-}
+			}
 
 void
 smlm_sched_wake_mandatory(smlm_sched_t *s)
 {
 	s->mandatory = true;
-}
+			}
 
 /*
  * The mandatory queue's next tranche, paid from what is left of the grant
@@ -461,7 +461,7 @@ mandatory_step(const smlm_sched_t *s, uint32_t left)
 		    .fuel = s->cost });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
 	    .worker = mandatory_queue, .fuel = single ? s->cost : most });
-}
+			}
 
 /*
  * The turn in flight, judged on the state it is found in (design section
@@ -506,7 +506,7 @@ turn_step(const smlm_sched_t *s, uint32_t left)
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
 	    .worker = t->worker,
 	    .fuel = single ? s->cost : hand_out(s, t->credit, left) });
-}
+			}
 
 /*
  * With a turn in flight: the mandatory queue's tranches first, while it has
@@ -523,7 +523,7 @@ running_step(const smlm_sched_t *s, uint32_t left)
 	if (s->mandatory)
 		return (mandatory_step(s, left));
 	return (turn_step(s, left));
-}
+			}
 
 /*
  * What the pass does next, its poll aside: the turn judged, the mandatory
@@ -566,7 +566,7 @@ decide(const smlm_sched_t *s, uint32_t left)
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ROUND });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_DISPATCH,
 	    .worker = d.worker });
-}
+			}
 
 /*
  * Whether step judges the turn, which a pass does before its poll (the G2
@@ -595,7 +595,7 @@ judges_turn(const smlm_sched_t *s, smlm_sched_step_t step)
 		break;
 	}
 	return (false);
-}
+			}
 
 smlm_sched_step_t
 smlm_sched_next(const smlm_sched_t *s, uint32_t left, bool polled)
@@ -605,7 +605,7 @@ smlm_sched_next(const smlm_sched_t *s, uint32_t left, bool polled)
 	if (!polled && !judges_turn(s, step))
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_POLL });
 	return (step);
-}
+			}
 
 /*
  * Rule 2 and "Service turns": the offer is lent to a turn of the step's
@@ -636,7 +636,7 @@ apply_dispatch(smlm_sched_t *s, smlm_sched_step_t step)
 	s->turn = (smlm_sched_turn_t){ .worker = step.worker,
 	    .credit = offer };
 	s->phase = SMLM_SCHED_RUNNING;
-}
+			}
 
 /*
  * Rule 4: every app that joins the round adds Q x w to its deficit, and the
@@ -654,7 +654,7 @@ apply_round(smlm_sched_t *s)
 	}
 	s->round_first = after(s->round_first, s->app_count);
 	s->ring = s->round_first;
-}
+			}
 
 /*
  * Asks the cost of w's next unit: a call with a quantum of 0 commits
@@ -666,7 +666,7 @@ ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
 	s->cost = env->call(env->ctx, w, smlm_fuel(0)).cost.raw;
 	s->cost_of = w;
 	s->cost_known = true;
-}
+			}
 
 /*
  * Calls the step's worker on its quantum and applies its answer; the
@@ -696,7 +696,7 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 		}
 	}
 #endif
-}
+			}
 
 /*
  * The mandatory queue's answer.  Its tranches were paid from the grant
@@ -729,7 +729,7 @@ apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
 	case SMLM_SCHED_ENDED:
 		break;
 	}
-}
+			}
 
 /*
  * The answer of the turn's worker.  A call that spent fuel committed a
@@ -791,7 +791,7 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 		break;
 #endif
 	}
-}
+			}
 
 /*
  * The end of a turn, after the observation that follows its units: the
@@ -830,7 +830,7 @@ apply_end(smlm_sched_t *s)
 	s->turn = (smlm_sched_turn_t){ 0 };
 	/* A cost asked was the turn's; the next unit is another worker's. */
 	s->cost_known = false;
-}
+			}
 
 /*
  * A later period restores every allowance, the service allowance
@@ -859,14 +859,14 @@ apply_period(smlm_sched_t *s, uint64_t period)
 		if (cap != 0)
 			s->turn.old = true;
 	}
-}
+			}
 
 static void
 observe(smlm_sched_t *s, const smlm_sched_env_t *env)
 {
 	apply_period(s, env->observe(env->ctx));
 	s->unobserved = false;
-}
+			}
 
 smlm_sched_result_t
 smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
@@ -903,14 +903,14 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 			continue;
 		case SMLM_SCHED_DISPATCH:
 #ifdef SMLM_SCHED_SEED_SERVICE_ROUND
-if (step.worker.kind == SMLM_SCHED_SOURCE) {
-	if (env->trace != NULL)
-		env->trace(env->ctx, s, (smlm_sched_step_t){
-		    .kind = SMLM_SCHED_ROUND });
-	apply_round(s);
-}
+			if (step.worker.kind == SMLM_SCHED_SOURCE) {
+				if (env->trace != NULL)
+					env->trace(env->ctx, s, (smlm_sched_step_t){
+					    .kind = SMLM_SCHED_ROUND });
+				apply_round(s);
+			}
 #endif
-apply_dispatch(s, step);
+			apply_dispatch(s, step);
 			continue;
 		case SMLM_SCHED_PASS:
 			s->turn.worker = step.worker;
@@ -934,4 +934,4 @@ apply_dispatch(s, step);
 	}
 	result.spent = smlm_fuel(grant.raw - left);
 	return (result);
-}
+			}
