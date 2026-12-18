@@ -1,0 +1,17 @@
+item(id: :halt_tranche_one_slot, title: "spec/sched and spec/budget still state a halt batch; a halt tranche visits one slot", severity: :medium) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  idea(name: :halt_dispatch_overhead, claim: "Dispatching S one-slot halt tranches instead of a batch of eight per tranche costs nothing that matters at the slot counts an MCU app declares; a bench of a 64-slot halt on the E8, one slot per tranche against the batch, settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Cut 4 of the G6 simplicity review (records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be; adopted by records:reviews/2026-12-18-gpt-6.3-astra-g6-cuts.md@223e7be): each halt tranche
+    visits one slot at one price, so H halts of an app of S slots take H times S visits and as many
+    tranches (design 11, A halt is one bounded change). Under today's price, eight visits cost 16
+    fuel instead of 9. spec/sched drops halt_batch and the price by slots visited
+    (halt_figures, halt_tranche, config_halt_tranche, variant_halt_batch_over_maxstep,
+    cases/halt_20_slots) for one tranche price; spec/budget's halt fuel S + ceil(S/8) becomes S
+    tranches per halt; spec/tla already models one slot per tranche. stop_interval_fits_target
+    names an eight-slot halt tranche among the longest steps. Design 18's spec/sched row points
+    here until spec/sched aligns.
+    """).
+}

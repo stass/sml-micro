@@ -6,5 +6,10 @@ item(id: :plan_wording_after_g6, title: "Plan item M8.7 names origin and missed,
     serveFrom return the origin and count with the message, and the accessors origin and missed
     are removed (design section 12). Plan M8.7 still lists origin and missed; reword it, and M8.11
     for serveFrom beside Process.serve.
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, low): M8.5 still says generated encoders and decoders where the
+    design has one engine codec over checked tables; M8.7 names the removed accessors; M8.5 to M8.11
+    should name the generated tables, the origin-returning forms sharing their instructions with the
+    plain ones, monitor end kinds and reply-target tests. No plan row states a message width.
     """).
 }

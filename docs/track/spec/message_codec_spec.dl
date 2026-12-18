@@ -1,10 +1,10 @@
-item(id: :message_codec_spec, title: "The message codec's precise facts have no spec: wire table, canonical form, descriptor figures", severity: :high) {
+item(id: :message_codec_spec, title: "The message codec's precise facts have no spec: wire table, canonical form, descriptor figures", severity: :critical) {
   needs(on: :mailbox_spec_lags_g6).
   body(text: """
     Design section 12 names spec/image as the home of the message wire table (widths, tags, the
     bytes length, the pid and service forms, sign extension, what a malformed record is, the
     canonical form and its bound of 4,096 nodes and 32 levels) and spec/layout as the home of a
-    message type's descriptor (its five figures, the decoded bound w, the limits of 10 slots, 8
+    message type's descriptor (its five figures, the decoded bound w, the limits of 9 slots, 8
     objects and 128 words, the smallest encoding within the limit). Neither spec states them; the
     decisions are recorded in the retired G6 note (669bcae:docs/gates/g6-messaging.md), sections
     "The codec", "Bounds" and "What the verifier establishes". Write them as Strata facts with
@@ -66,11 +66,21 @@ item(id: :message_codec_spec, title: "The message codec's precise facts have no 
     records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors-round2.md@a3d3af7.
     Reply addresses (design section 12, "Replies" and "Security";
     records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies.md@738d3d5): spec/image gains
-    the wire form and canonical form of replyTo (owner incarnation, registration slot, reply serial
-    at the width G6 sets) and its descriptor entry, with the two sides' descriptors agreeing on it;
+    the wire form and canonical form of replyTo (process slot and registration slot in one word, then a 64-bit reply
+    serial) and its descriptor entry, with the two sides' descriptors agreeing on it;
     the exclusion that keeps pid, service and replyTo off a route at every depth (tuples, records,
     datatypes, vector elements), a spawn argument allowed to hold one. Cases: a route whose
     message type holds a replyTo in a vector element does not bind; a replyTo round-trips inside
     one app.
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, findings 1 and 2; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, round-3 table): round-3 C1
+    (critical) and H1 (high) stand and block M8. C1: a flat datatype of two nullary constructors
+    claims zero slots yet a decode writes its tag, so a receive at the end of a frame writes past its
+    admitted destination; the rule is that every alternative produces exactly the representation's
+    slot sequence, tag, unused slots and reference initialization included, a nullary one too, and
+    the span follows from that sequence; the old counterexample is a required rejection case. H1: a
+    boxed constructor holding a flat datatype followed by a scalar; the admitted structure must
+    determine which object owns every destination and where that ownership ends, inline
+    alternatives never changing it. The runtime room check stays as an independent boundary.
     """).
 }

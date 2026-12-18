@@ -83,5 +83,28 @@ item(id: :g6_messaging, title: "G6: messaging, with spec/mailbox rewritten for t
     the result is {message, origin} with Timer {token, missed}, Device {token, missed} and Monitor
     {token, ended}; the token width G6 sets must keep every origin, tag included, within three
     slots, so a receiveFrom result stays flat and allocation-free (receive_from_slot_limit).
+
+    Simplicity review done: records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, and Astra on each Opus cut, records:reviews/2026-12-18-gpt-6.3-astra-g6-cuts.md@223e7be.
+    Both keep the architecture. This revision of sections 11, 12, 18 and 20 settles: the reply
+    serial belongs to the process slot (64 bits, across process and app restarts, afresh only at
+    admission; exhaustion retires the slot), the address is the two slot numbers in one word and the
+    serial, so Reply.send takes nine slots; tokens are opaque and not sendable, so a wrapping
+    generation in one word suffices and the token width is settled; one receive family and a
+    sendable limit of nine slots (the owner, 18 December 2026; closes receive_from_slot_limit); a
+    halt tranche visits one slot (halt_tranche_one_slot); an app restart is charged once, to the
+    started slot whose policy asked for it, every history survives it, and H counts those histories
+    plus the one terminal escalation (round-3 H6 closed under the host contract: a second
+    smlm_start does nothing); an app's started slots are prepared by admission or their cleanup and
+    made live by the one start change (round-3 H4); a halted app is dispatched for its cleanups; the
+    marker-reuse exception stated as bounded protocol behavior; where a firing's time lives (Opus
+    L-B) and the zero-slot receiveFromBy wording (L-A). Kept, as rejected alternatives: the token of
+    receiveBy (cut 5, the owner's 17 December decision) and each item's arrival time (cut 6, the
+    health read needs the oldest item's age).
+    Still blocks closing G6: the codec admission proofs (message_codec_spec, round-3 C1 and H1); the
+    rewritten spec/mailbox (mailbox_spec_lags_g6) with verdicts for destructive_skip and
+    private_decode; spec/lifecycle (lifecycle_spec); the admission evidence for mailbox and spawn
+    capacity (budget_spec_lags_g6); and the due times this section adds (receiveBy, a restart's wait,
+    an app restart's), each with its worker, key and account under section 11's rule, which section
+    12 does not yet state (Astra finding 4; the G2 model keys receiveBy at 256 and backoff at 257).
     """).
 }

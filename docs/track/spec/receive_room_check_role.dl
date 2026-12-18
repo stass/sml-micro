@@ -1,0 +1,12 @@
+item(id: :receive_room_check_role, title: "Design 12 names two guarantees for a receive's room and does not say which the security argument rests on", severity: :low) {
+  needs(on: :g6_messaging).
+  tag(name: :design).
+  body(text: """
+    Opus L-C (records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be): section 12 says the receive checks its own room although the
+    reservation establishes it, so that a short reservation in a hand-built image is a fault, and
+    lists both the verifier's reservation balance and the step's check as what stops it. State
+    which one the security argument rests on and call the other defense in depth; Astra
+    (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, finding 1) keeps the run-time check as an independent memory-safety boundary.
+    Keep the compare either way: one comparison per receive.
+    """).
+}

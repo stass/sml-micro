@@ -1,6 +1,7 @@
 item(id: :receive_from_slot_limit, title: "receiveFrom results cap a message at nine slots while sendable types allow ten", severity: :medium) {
+  closed(as: :done, note: "The owner chose one receive family and a sendable limit of nine slots on 18 December 2026, after both simplicity reviews recommended it (design section 20, Decisions recorded; section 12, Events are messages and Alternatives considered). Each plain form shares its instruction with its receiveFrom form; Reply.send fits nine slots beside a three-word address. The zero-slot receiveFromBy wording is corrected in section 12. The spec/layout limit is message_codec_spec's and the instruction rows receive_span_includes_form_words.").
   idea(name: :sendable_cap_nine, claim: "Shape B plus a sendable cap of nine slots makes every receive form accept every sendable type; settled by tracing where the sendable limit of ten comes from (spec/layout, the call and result bounds of design 8 and 9, the receive forms' added words, Reply.send's address)",
-       verdict: :untested, evidence: "").
+       verdict: :confirmed, evidence: "Traced by both simplicity reviews (records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, cut 1; records:reviews/2026-12-18-gpt-6.3-astra-g6-cuts.md@223e7be): the limit comes from Reply.send, three address words in a call's twelve, so nine fits every form").
   body(text: """
     With the owner's answer to G6 question 1 (design section 12), receiveFrom, receiveFromIn,
     receiveFromBy and serveFrom return the message with its origin. A result has twelve words, and

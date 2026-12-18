@@ -62,5 +62,17 @@ item(id: :g7b_asynchronous_ownership, title: "G7b: asynchronous ownership, with 
     that adds a due time; each device record kind has a bounded, total validation and pricing, and
     a record the source cannot use is released by a charged tranche that reports it, with the
     treatment of what its transfer still owns.
+
+    From the G6 simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, remaining findings table; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, M-E), three
+    high findings of G6 round 3 (records:reviews/2026-12-16-gpt-6.3-astra-g6-round3.md@20ae2ec) are
+    G7b's and block the first asynchronous import, not M8 messaging. H2: an engine-held request link
+    outlives the request's generation; observation that releases a request should sever its
+    notification's link, so a pending notification holds only message data. H3: a reserved writer
+    and a timed-out request have no cancel transitions; the scope keeps a reserved writer until close
+    or abandonment, the driver keeps physical ownership until retirement, and ending notification
+    interest acquires neither release authority. H7: a registering native import has two prices
+    (section 12 prices registering by the message type, section 11 an import by its crossing plus a
+    declared step) and no combined one; one generated price for each atomic operation, its largest
+    path checked against MAXSTEP at admission, or a unit's cost can pass MAXSTEP.
     """).
 }

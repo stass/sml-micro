@@ -46,5 +46,10 @@ item(id: :late_reply_after_timeout, title: "A reply that arrives after its reque
     design wording to make explicit: the timeout guarantee is for an outstanding target; a
     receive naming an obsolete token (its reply already delivered by another receive) returns
     NONE as a plain mailbox timeout.
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, medium; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, L-D): the timeout guarantee holds for the
+    outstanding target the token names, not for a delivery history. User documentation should also
+    say that a client with two outstanding targets and one deadline names one token, and closes the
+    other in a second step, with the window the one-step close avoids for the first.
     """).
 }

@@ -6,5 +6,19 @@ item(id: :lifecycle_spec, title: "spec/lifecycle: the process slot and registrat
     and registrations with 12 constraints, each with a broken variant; it replaces the restart
     cases in spec/mailbox. Before M8.9.
     Third G6 revision: the halt tranche, two started processes, the cleared ending; 15 constraints.
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, findings 3 and 4; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, H-A, M-F; records:reviews/2026-12-18-gpt-6.3-astra-g6-cuts.md@223e7be), settled in
+    section 12: an app restart is charged once, to the started slot whose on_fault asked for it,
+    every slot's history survives it, and H is derived from the histories of the started slots
+    whose policy restarts the app plus one terminal escalation (spec/budget spawned_class_restarts
+    already keeps spawned classes out); broken variants: an app restart counted nowhere fails the H
+    bound, one charged to every started slot fails a sibling's allowance. Started slots are prepared
+    by admission or their cleanup and made live by the app's one start change; broken variant: a
+    slot-by-slot start, where a host stop between two slot starts leaves the app with no ready slot
+    outside its own turn. A halted app's ended slots stay ready for their cleanup. Serial
+    exhaustion retires the slot until re-admission. Cases: a stopped sibling, a spawned sibling, a
+    retired started slot, a second fault in backoff, a host stop during the start and during a
+    restart. If spec/sched models a starting app (a live slot of a starting app not ready), that
+    case gives way to the one start change.
     """).
 }

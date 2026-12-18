@@ -1,4 +1,4 @@
-item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: :medium) {
+item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: :high) {
   needs(on: :g6_messaging).
   tag(name: :spec).
   body(text: """
@@ -13,5 +13,16 @@ item(id: :budget_spec_lags_g6, title: "spec/budget lags the G6 note", severity: 
     of 384, so their process and app lines are design 16's; the framing is still 8 here).
     Third G6 revision: restart_limit 1 to 16 (restart_bound today allows 65,535), window at least
     1, halts per period, halt fuel S + ceil(S/8), the price per descriptor.
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, finding 6, high): admission cannot yet establish the promised
+    mailbox and spawn capacities. The model frames records in 8 bytes and the design's RAM
+    illustration in 12 (a 16-byte ring takes an 8-byte payload under the first, needs 20 bytes under
+    the second), and a spawned class can have a small message type and a wider argument type. One
+    derived usable capacity with marker space excluded; admission checks the largest ordinary
+    record and the argument record against it. From this revision: a sendable type of at most nine
+    slots; an app's process slots and a class's registration slots both fit one word together (the
+    sum of an app's slots is unbounded today; registrations allow 65,535); the halt figure H times
+    S tranches at the price of one slot (halt_tranche_one_slot replaces S + ceil(S/8)); H from the
+    restart histories of started slots whose policy restarts the app, plus one escalation.
     """).
 }

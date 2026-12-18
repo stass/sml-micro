@@ -16,5 +16,11 @@ item(id: :design_text_after_g6, title: "Design and plan text outside G6's sectio
 
     Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
     include reply-serial exhaustion in section 4's Quota row.
+
+    From the simplicity revision: section 4's Quota row also names the reply serial's exhaustion,
+    which retires the process slot until re-admission; section 4 or 8 states the sendable limit of
+    nine slots with its diagnostic (replacement: a wrapping datatype or a narrower type); section 9
+    states one receive instruction per heap or region and deadline, shared by the plain and
+    receiveFrom forms.
     """).
 }

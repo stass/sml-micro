@@ -1,0 +1,12 @@
+item(id: :registration_selection_cost, title: "Lowest-free-slot registration is priced as constant work over up to 65,535 slots", severity: :medium) {
+  tag(name: :hypothesis).
+  idea(name: :lowest_free_fits_step, claim: "Selecting the lowest free registration slot at the admitted maximum fits one constant-priced step; a counting test of Reply.expect and registering on a nearly full table at the admitted limit settles it, and a failure prices selection by the limit or lowers it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Astra, medium (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be): Reply.expect is priced as constant work and registering takes the
+    lowest free slot (design 12, Alternatives considered), while spec/budget allows 65,535
+    registrations per class. Derive the selection bound and its price from the admitted limit;
+    keep deterministic lowest-slot selection unless the measurement shows it cannot fit, and add no
+    second allocation structure without that evidence.
+    """).
+}

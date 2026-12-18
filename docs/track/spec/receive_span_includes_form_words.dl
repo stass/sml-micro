@@ -18,5 +18,12 @@ item(id: :receive_span_includes_form_words, title: "spec/isa's receive rows must
     Round 2 (records:reviews/2026-12-17-gpt-6.3-astra-review-messaging-replies-round2.md):
     remove the stale reference to a separate count when aligning the spec (shape B puts the
     count in the Timer and Device origins).
+
+    One receive family (the owner, 18 December 2026; design 12): each plain form shares its
+    instruction with its receiveFrom form, so the rows are one receive instruction per heap or
+    region and with or without a deadline, each delivering the three origin words and, with a
+    deadline, the outcome: up to thirteen slots beside a message of at most nine. The first
+    forbidden sample becomes a one-word message received by the plain receive into the last slot of
+    a frame. The nine-slot limit replaces neither the span check nor the reservation.
     """).
 }

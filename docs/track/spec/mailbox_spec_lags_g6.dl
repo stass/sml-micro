@@ -31,5 +31,21 @@ item(id: :mailbox_spec_lags_g6, title: "spec/mailbox lags the G6 note: rewrite f
     variant delivers a repeating kind's firing without its count;
     the refusal order (TooLarge before Closed; one Closed for every unavailable target, process and
     app restart included).
+
+    Simplicity review (records:reviews/2026-12-18-gpt-6.3-astra-g6-simplicity.md@223e7be, finding 5; records:reviews/2026-12-18-opus-g6-simplicity.md@223e7be, H-B): the model checks another protocol.
+    Delete sequence arithmetic, the mailbox's last-delivery state and the oldest-item stability
+    proof; model the physical queue with reserved markers, immediate slot reuse with a marker still
+    present, a timeout that closes its target, origin and count returned with the delivery,
+    detachment then paid cleanup, and reservation by the mailbox type; keep ghost accounting of
+    positions, firing obligations, accepted replies and discards. closed_registration_active and
+    no_effect_changed_state reject legitimate steps of the new protocol. Cases: cancel a pending
+    registration, reuse its slot for a reply target, fill the message area, answer the target; the
+    marker-reuse exception (section 12, Arrival order): a canceled marker ahead of a Stop message, a
+    new target in its slot answered after Stop arrived and delivered first, at most one such
+    delivery per registration slot ahead of a record. From this revision: the token is one word
+    (slot and wrapping generation); the reply serial belongs to the process slot, so an address kept
+    across its owner's restart is refused with Closed when the next incarnation opens a target in
+    the same registration slot (broken variant: a serial that starts again per incarnation), and
+    exhaustion retires the slot.
     """).
 }
