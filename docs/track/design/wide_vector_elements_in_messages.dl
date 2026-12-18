@@ -1,0 +1,15 @@
+item(id: :wide_vector_elements_in_messages, title: "Vectors of elements over 12 words cannot travel in messages", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    The element bound (design 8 "Lowering", design 9 "Elements wider than the bound") refuses
+    an array or vector whose element is more than 12 words; the owner applied it to vectors
+    "for now" (design 20, Decisions recorded). The datatype wrap that replaces such an element
+    makes each element an object, and a sendable vector holds none (design 12, "Sendable
+    types"), so a vector of wide records reaches a message only as a record of vectors, one
+    for each field, within the eight objects a decode may create. If programs need wide
+    vector elements in messages, the rows that move a group of words (Astra's option in the
+    consultation, records:reviews/2026-12-18-gpt-6.3-astra-m51d3-consult.md) would lift the
+    bound for arrays and vectors both.
+    """).
+  idea(name: :wide_message_vectors_needed, claim: "Real programs need vectors of elements over 12 words in messages; settled by counting refusals of the element bound in the examples, the bench programs and the SML/NJ corpus once M5.1d3c's check runs, and by any user report", verdict: :untested, evidence: "").
+}
