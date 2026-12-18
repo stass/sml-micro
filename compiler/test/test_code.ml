@@ -206,6 +206,12 @@ let wide_programs () =
   check_program ~name:"computed allocation"
     ~text:"ALLOCN r0,r0,4\nALLOCN r3,r3,6\nALLOCN r16,r17,4\nHALT r0\n"
     ~units:[ 0x3600; 0x0004; 0x3633; 0x0006; 0xFF11; 0x3601; 0x0004; 0x0700 ];
+  (* The region allocation of computed length, as spec/isa's
+     region_allocation case writes it: ALLOCN's encoding under its own
+     opcode. *)
+  check_program ~name:"region allocation"
+    ~text:"ALLOCRN r0,r0,4\nALLOCRN r1,r1,6\nALLOCRN r16,r17,4\nHALT r0\n"
+    ~units:[ 0x3700; 0x0004; 0x3711; 0x0006; 0xFF11; 0x3701; 0x0004; 0x0700 ];
   (* Element loads and stores, as spec/isa's elements case writes them: two
      units, the word and an array or vector shape ID; three under a prefix. *)
   check_program ~name:"elements"

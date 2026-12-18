@@ -139,9 +139,10 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 		p->object = *request.object;
 	/* The steps read the shape table through the process's own copy. */
 	p->objects = request.objects;
+	p->regions = smlm_regions_init(&p->regions_storage,
+	    request.scratch_bytes);
 	if (p->objects != NULL)
-		smlm_objects_bind(p->objects, p->code);
-	p->region.ceiling = request.scratch_bytes;
+		smlm_objects_bind(p->objects, p->code, p->regions);
 	p->pc = entry.entry;
 	p->status = SMLM_ISA_STATUS_READY;
 	*process = p;
@@ -588,23 +589,20 @@ smlm_process_base(const smlm_process_t *process)
 smlm_region_state_t
 smlm_process_region(const smlm_process_t *process)
 {
-	return (process->region);
+	return (smlm_region_now(process->regions));
 }
 
 uint32_t
 smlm_process_depth(const smlm_process_t *process)
 {
-	return (process->depth);
+	return (smlm_region_depth(process->regions));
 }
 
 bool
 smlm_process_mark(const smlm_process_t *process, uint32_t level,
     smlm_region_state_t *saved)
 {
-	if (level == 0 || level > process->depth)
-		return (false);
-	*saved = process->marks[level - 1];
-	return (true);
+	return (smlm_region_mark(process->regions, level, saved));
 }
 
 /*

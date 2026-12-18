@@ -916,12 +916,20 @@ M0 in progress (repo + skeletons). Today:
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
   (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes` makes it not plain
   (ends its run). ALLOCN (computed length, array shapes only): same
-  path (`create_in_heap` in steps.h: count from slot B, element from
+  path (`create_in` + `create_array` in steps.h: count from slot B, element from
   B + 1, a packed element = one slot whose low bits fill it,
   `packed_fill` in object.c); every step = cost + whole chunk (array =>
   `smlm_code_creation_words` gives the chunk); collection point =>
   balance `:ends`; its span in the frame = admission `creation_inputs`
   (spec/isa `inputs`, 1 + element slots; seed `no_length_slot`).
+  ALLOCRN (0x37) = ALLOCN into the scratch: RegionLimit past the
+  ceiling, no collection point, balance `:passes` (own clause).
+  Region state (bump, ceiling, marks) = `smlm_regions_t` in object.c
+  (opaque; process holds its storage, `smlm_objects_bind` links it): the
+  bump offset IS the scratch frontier (`frontier()`), ENTER/LEAVE =
+  `smlm_region_enter`/`_leave`, so LEAVE frees the region's objects.
+  Ceiling clamped to the scratch at bind; an unbound scratch has no room
+  (test fixtures bind one; seed `scratch_end`).
   Element width = ONE function, `smlm_element_slots` (admission.h: a
   packed element 1, else the run); every span, price + step reads it.
   LDE/STE (A = element, B = ref, B + 1 = index): `smlm_object_element_load`

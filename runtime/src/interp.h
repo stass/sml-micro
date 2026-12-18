@@ -55,7 +55,7 @@ typedef struct smlm_process smlm_process_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[144 +
+	_Alignas(uint64_t) unsigned char	interpreter_only[152 +
 	    8 * SMLM_ISA_REGION_MARKS];
 };
 
@@ -77,8 +77,10 @@ struct smlm_test_object {
 /*
  * What a process starts with: admitted code and the ID of its entry
  * function; a stack of stack_words words, which the start clears; the size
- * of its scratch reservation in bytes, a number with no memory behind it
- * while no instruction allocates; at most one test byte object, or NULL;
+ * of its scratch reservation in bytes, the region state's first ceiling,
+ * lowered to the object memory's scratch when there is one (ALLOCRN
+ * allocates there; without one it is a number with no memory behind it);
+ * at most one test byte object, or NULL;
  * and the object memory of the process, made for the same admitted code
  * (smlm_objects_init; the start refuses one made for other code, and binds
  * it to its own copy of the code, so a second start with it is refused and
@@ -124,17 +126,6 @@ struct smlm_start_outcome {
 	 * class rule the request breaks.
 	 */
 	smlm_isa_class_rule_t	 refused;
-};
-
-/*
- * A bump offset and a ceiling, in bytes of the scratch reservation: the
- * region state of a process, and what a region mark saves of it.
- */
-typedef struct smlm_region_state smlm_region_state_t;
-
-struct smlm_region_state {
-	uint32_t	bump;
-	uint32_t	ceiling;
 };
 
 /*

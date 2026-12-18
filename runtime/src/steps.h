@@ -93,9 +93,8 @@
  * base (slot 0 of the running frame is the stack word at the base), the
  * status, the payload of its end (the value of a HALT, the count of a RET
  * that ended it, the fault of a step that could not commit) and the region
- * state, which is the current bump offset and ceiling and
- * the marks in use, marks[0] the outermost and marks[depth - 1] the
- * innermost.  The words of the frame are the stack's.
+ * state, the allocation interface's (object.h), whose bump offset is the
+ * scratch's frontier.  The words of the frame are the stack's.
  */
 struct smlm_process {
 	smlm_code_storage_t	 code_storage;
@@ -103,10 +102,9 @@ struct smlm_process {
 	uint32_t		*stack;
 	smlm_test_object_t	 object;
 	smlm_objects_t		*objects;	/* NULL when it has none */
-	smlm_region_state_t	 marks[SMLM_ISA_REGION_MARKS];
-	smlm_region_state_t	 region;
+	smlm_regions_storage_t	 regions_storage;
+	smlm_regions_t		*regions;	/* in regions_storage */
 	smlm_words_t		 stack_words;
-	uint32_t		 depth;
 	smlm_code_units_t	 pc;
 	smlm_words_t		 base;
 	smlm_isa_status_t	 status;
@@ -506,44 +504,30 @@ meaning_ret(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 
 /*
  * ENTER k: a mark saves the region state, and the ceiling becomes the
- * smaller of the old ceiling and the bump offset plus k.  The ceiling is
- * never below the bump offset, so that is the bump offset plus the
- * smaller of k and the room left, and no sum wraps.  RegionLimit when
- * every mark is in use.
+ * smaller of the old ceiling and the bump offset plus k
+ * (smlm_region_enter).  RegionLimit when every mark is in use.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_enter(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
-	smlm_process_t *process;
-	uint32_t k, room;
-
-	process = r->process;
-	if (process->depth >= SMLM_ISA_REGION_MARKS)
+	if (!smlm_region_enter(r->process->regions, trailing(r, o)))
 		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
-	k = trailing(r, o);
-	process->marks[process->depth] = process->region;
-	process->depth++;
-	room = process->region.ceiling - process->region.bump;
-	process->region.ceiling = process->region.bump + (k < room ? k : room);
 	return (SMLM_STEP_GO_ON);
 }
 
 /*
- * LEAVE: the innermost mark restores the region state and is freed.
- * RegionLimit when no mark is in use; in the slice every mark is a
- * region's.
+ * LEAVE: the innermost mark restores the region state and is freed, which
+ * moves the scratch's frontier back to the mark and so releases every
+ * object of the region (smlm_region_leave).  RegionLimit when no mark is
+ * in use; in the slice every mark is a region's.  No construction is
+ * pending here: while one is, the PC stays at its allocation.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_leave(smlm_hot_t *r, const smlm_operands_t *o SMLM_UNUSED,
     uint32_t end SMLM_UNUSED)
 {
-	smlm_process_t *process;
-
-	process = r->process;
-	if (process->depth == 0)
+	if (!smlm_region_leave(r->process->regions))
 		return (fault(r, SMLM_ISA_FAULT_REGION_LIMIT));
-	process->depth--;
-	process->region = process->marks[process->depth];
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -719,12 +703,24 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 }
 
 /*
- * One step of a heap creation owned by the instruction at r->pc, ALLOC's
- * and ALLOCN's: of shape id (the trailing unit), of count elements for an
- * array, its source source_words words that a step reads from source.  The
- * step at the instruction's entry begins the construction, which tests the
- * room in one checked addition before it writes (HeapLimit where there is
- * none); every step, that one included, writes the next chunk of at most
+ * The word w read as a two's complement integer, with no conversion that C
+ * leaves to the implementation.
+ */
+[[gnu::always_inline]] static inline int32_t
+signed_word(uint32_t w)
+{
+	return (w <= INT32_MAX ? (int32_t)w :
+	    (int32_t)(w - (uint32_t)INT32_MAX - 1u) + INT32_MIN);
+}
+
+/*
+ * One step of a creation owned by the instruction at r->pc, in the heap
+ * (ALLOC's and ALLOCN's) or the scratch (ALLOCRN's): of shape id (the
+ * trailing unit), of count elements for an array, its source source_words
+ * words that a step reads from source.  The step at the instruction's entry
+ * begins the construction, which tests the room in one checked addition
+ * before it writes (limit, HeapLimit or RegionLimit, where there is none:
+ * in the scratch the room ends at the region's ceiling); every step, that one included, writes the next chunk of at most
  * SMLM_ISA_CREATION_CHUNK words.  While the construction is pending the PC
  * stays here, so the next step of the process is its next chunk at the
  * step's one price, and no other instruction of the process runs; the step
@@ -744,22 +740,25 @@ meaning_reserve(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
  * allocation interface names.
  */
 [[gnu::always_inline]] static inline smlm_step_next_t
-create_in_heap(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
-    int32_t count, uint32_t source_words, const uint32_t *source)
+create_in(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    smlm_space_kind_t space, int32_t count, uint32_t source_words,
+    const uint32_t *source)
 {
 	smlm_objects_t *objects = r->process->objects;
 	smlm_object_t object;
 	smlm_owner_t owner = { .kind = SMLM_PENDING_CREATION, .pc = r->pc };
+	smlm_isa_fault_t limit = space == SMLM_SPACE_HEAP ?
+	    SMLM_ISA_FAULT_HEAP_LIMIT : SMLM_ISA_FAULT_REGION_LIMIT;
 
 	if (objects == NULL)
-		return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+		return (fault(r, limit));
 	if (!smlm_creation_pending(objects)) {
-		switch (smlm_create_begin(objects, owner, SMLM_SPACE_HEAP,
+		switch (smlm_create_begin(objects, owner, space,
 		    smlm_shape_id(trailing(r, o)), count, source_words)) {
 		case SMLM_CREATE_STARTED:
 			break;
 		case SMLM_CREATE_NO_ROOM:
-			return (fault(r, SMLM_ISA_FAULT_HEAP_LIMIT));
+			return (fault(r, limit));
 		case SMLM_CREATE_TOO_LARGE:
 			return (fault(r, SMLM_ISA_FAULT_OBJECT_TOO_LARGE));
 		case SMLM_CREATE_BUSY:
@@ -793,7 +792,21 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 
 	(void)smlm_code_shape(r->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in_heap(r, o, end, 0, shape.slots, &r->slots[o->b]));
+	return (create_in(r, o, end, SMLM_SPACE_HEAP, 0, shape.slots,
+	    &r->slots[o->b]));
+}
+
+/* An array creation of ALLOCN or ALLOCRN in space: its inputs from B. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+create_array(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end,
+    smlm_space_kind_t space)
+{
+	smlm_shape_t shape = { .slots = 0 };
+
+	(void)smlm_code_shape(r->process->code,
+	    smlm_shape_id(trailing(r, o)), &shape);
+	return (create_in(r, o, end, space, signed_word(r->slots[o->b]),
+	    smlm_element_slots(&shape), &r->slots[o->b + 1]));
 }
 
 /*
@@ -815,12 +828,23 @@ meaning_alloc(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 {
-	smlm_shape_t shape = { .slots = 0 };
+	return (create_array(r, o, end, SMLM_SPACE_HEAP));
+}
 
-	(void)smlm_code_shape(r->process->code,
-	    smlm_shape_id(trailing(r, o)), &shape);
-	return (create_in_heap(r, o, end, (int32_t)r->slots[o->b],
-	    smlm_element_slots(&shape), &r->slots[o->b + 1]));
+/*
+ * ALLOCRN A,B,s: ALLOCN's array in the innermost region instead of the
+ * heap (design section 6, "Reservations", "The scratch's frontier is its
+ * bump offset"): the same inputs, steps and price, and the same faults
+ * before it writes, Bounds on a negative length and ObjectTooLarge above
+ * the element payload bound, but RegionLimit where its room passes the
+ * region's ceiling.  It is no collection point and takes nothing from the
+ * heap's reservation; the step that writes its last word moves the bump
+ * offset past the array, which the LEAVE of its region moves back.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_allocrn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
+{
+	return (create_array(r, o, end, SMLM_SPACE_SCRATCH));
 }
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */
@@ -862,17 +886,6 @@ meaning_or(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
  * before the operation, and every test that faults comes before the one
  * write.
  */
-
-/*
- * The word w read as a two's complement integer, with no conversion that C
- * leaves to the implementation.
- */
-[[gnu::always_inline]] static inline int32_t
-signed_word(uint32_t w)
-{
-	return (w <= INT32_MAX ? (int32_t)w :
-	    (int32_t)(w - (uint32_t)INT32_MAX - 1u) + INT32_MIN);
-}
 
 /*
  * w shifted right arithmetically by n, 0 to 31: the bits shifted in are

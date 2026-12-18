@@ -8,12 +8,15 @@
  * The object memory of a process (design section 6, "Object layout",
  * "Objects come into existence at the frontier", "One resolver"): its heap
  * and its scratch, each a space of words with a frontier and a start map,
- * and the constant section of its image; the one allocation interface,
- * which alone writes a header and moves a frontier; and the one resolver,
+ * and the constant section of its image; the region state, whose bump
+ * offset is the scratch's frontier; the one allocation interface, which
+ * alone writes a header and moves a frontier, ENTER's and LEAVE's included;
+ * and the one resolver,
  * which turns a reference word into an object for an access, or into
  * nothing.
  *
- * The object memory is complete in object.c alone, so no other code can
+ * The object memory and the region state are complete in object.c alone,
+ * so no other code can
  * move a frontier, write a start bit or a header, or make a creation under
  * way look finished.  The words of the spaces and of their start maps lie
  * in the process block, which the caller lends for as long as the object
@@ -149,6 +152,71 @@ struct smlm_constants {
 	uint32_t	 words;
 };
 
+/* ------------------------------------------------------------ regions */
+
+/*
+ * A bump offset and a ceiling, in bytes from the start of the scratch: the
+ * region state of a process, and what a region mark saves of it.  The bump
+ * offset is the scratch's frontier (design section 6, "The scratch's
+ * frontier is its bump offset"), a whole number of words, and never above
+ * the ceiling.
+ */
+typedef struct smlm_region_state smlm_region_state_t;
+
+struct smlm_region_state {
+	uint32_t	bump;
+	uint32_t	ceiling;
+};
+
+/*
+ * The region state of one process: the current bump offset and ceiling and
+ * the marks in use, complete in object.c alone, so only its making, the
+ * binding, ENTER, LEAVE and a creation in the scratch change it.  A process holds it whether or not it
+ * has object memory; the object memory bound to it reads its scratch's
+ * frontier and room from it.
+ */
+typedef struct smlm_regions smlm_regions_t;
+
+typedef struct smlm_regions_storage smlm_regions_storage_t;
+
+struct smlm_regions_storage {
+	_Alignas(uint32_t) unsigned char
+	    regions_only[(2 * SMLM_ISA_REGION_MARKS + 3) * sizeof(uint32_t)];
+};
+
+/*
+ * Makes in *storage the region state of a process whose scratch is
+ * scratch_bytes bytes: no region open, a bump offset of zero, the ceiling
+ * scratch_bytes (lowered to the object memory's scratch when one is bound).
+ */
+smlm_regions_t	*smlm_regions_init(smlm_regions_storage_t *storage,
+    uint32_t scratch_bytes);
+
+/*
+ * ENTER limit: saves the state in a new mark and lowers the ceiling to the
+ * bump offset plus the smaller of limit and the room left.  False, changing
+ * nothing, when every mark is in use (RegionLimit).
+ */
+bool		smlm_region_enter(smlm_regions_t *regions, uint32_t limit);
+
+/*
+ * LEAVE: restores the state the innermost mark saved and frees the mark, so
+ * the scratch's frontier moves back and every object of the region is gone.
+ * False, changing nothing, when no mark is in use (RegionLimit).
+ */
+bool		smlm_region_leave(smlm_regions_t *regions);
+
+smlm_region_state_t smlm_region_now(const smlm_regions_t *regions);
+/* The count of marks in use, from 0 to SMLM_ISA_REGION_MARKS. */
+uint32_t	smlm_region_depth(const smlm_regions_t *regions);
+/*
+ * Fills *saved with what the mark at level saved and returns true, or
+ * returns false if no mark is in use at level (levels from 1, the
+ * outermost, to the depth).
+ */
+bool		smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
+    smlm_region_state_t *saved);
+
 /* The object memory of one process; complete in object.c alone. */
 typedef struct smlm_objects smlm_objects_t;
 
@@ -183,10 +251,15 @@ bool		smlm_objects_for(const smlm_objects_t *objects,
  * (smlm_code_copy) that lives as long as objects is used: the process
  * start's, so the caller's code need not outlive the start, and a second
  * start with the same object memory, which names the caller's code, is
- * refused (smlm_objects_for).
+ * refused (smlm_objects_for).  Binds it also to regions, a region state
+ * with no region open and a bump offset of zero, which lives as long: its
+ * bump offset becomes the scratch's frontier, and its ceiling is lowered to
+ * the end of the scratch where it lies beyond, so no creation that the
+ * ceiling admits leaves the scratch.  Until it is bound, the scratch of
+ * objects is empty and has no room.
  */
 void		smlm_objects_bind(smlm_objects_t *objects,
-    const smlm_code_t *copy);
+    const smlm_code_t *copy, smlm_regions_t *regions);
 
 /*
  * What the resolver or a creation found: the object's space, the word
@@ -243,7 +316,10 @@ typedef enum smlm_create_outcome {
 	SMLM_CREATE_NEGATIVE,
 	/* Above the limit of the shape: ObjectTooLarge. */
 	SMLM_CREATE_TOO_LARGE,
-	/* No room in the space now: HeapLimit or RegionLimit. */
+	/*
+	 * No room in the space now: HeapLimit; RegionLimit in the scratch,
+	 * whose room ends at the ceiling.
+	 */
 	SMLM_CREATE_NO_ROOM,
 } smlm_create_outcome_t;
 

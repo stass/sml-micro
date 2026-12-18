@@ -13,7 +13,10 @@
  * space has a bit set exactly at each header.  A creation writes its object
  * beyond the frontier, at most SMLM_ISA_CREATION_CHUNK words a step, each word
  * with its start bit, and the step that writes the last word moves the
- * frontier past it; nothing else moves a frontier.  So the bits below a
+ * frontier past it; nothing else moves a frontier forward.  The scratch's
+ * frontier is the bump offset of the region state the object memory is
+ * bound to, so ENTER and LEAVE (smlm_region_enter, smlm_region_leave) move
+ * it too, LEAVE back to its mark, releasing the region's objects.  So the bits below a
  * frontier are exact, and the resolver, which reads a header only where
  * the map of a space below its frontier has a bit, reads only headers that
  * a creation wrote.  The maps are not cleared at the start: no bit beyond a
@@ -36,15 +39,32 @@
 #include "smlm_image.h"
 #include "units.h"
 
-/* A space of the block: words [at, at + words), complete below frontier. */
+/*
+ * A space of the block: words [at, at + words), complete below its frontier
+ * (frontier()), with its start map at map_at.
+ */
 typedef struct space space_t;
 
 struct space {
 	uint32_t	at;
 	uint32_t	words;
 	uint32_t	map_at;
-	uint32_t	frontier;
 };
+
+/*
+ * The region state (object.h): the current bump offset and ceiling, and the
+ * marks in use, marks[0] the outermost and marks[depth - 1] the innermost.
+ */
+struct smlm_regions {
+	smlm_region_state_t	now;
+	smlm_region_state_t	marks[SMLM_ISA_REGION_MARKS];
+	uint32_t		depth;
+};
+
+static_assert(sizeof(smlm_regions_t) <= sizeof(smlm_regions_storage_t),
+    "the region state fits its storage");
+static_assert(_Alignof(smlm_regions_t) <= _Alignof(smlm_regions_storage_t),
+    "the region state is aligned in its storage");
 
 /*
  * The creation under way, if any: the instruction that began it (owner),
@@ -79,6 +99,9 @@ struct smlm_objects {
 	smlm_constants_t	 constants;
 	space_t			 heap;
 	space_t			 scratch;
+	uint32_t		 heap_frontier;
+	/* The scratch's frontier and room; NULL until bound. */
+	smlm_regions_t		*regions;
 	creation_t		 creation;
 };
 
@@ -139,6 +162,10 @@ static uint32_t	payload_word(const smlm_objects_t *objects,
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
 static bool	reaches_image(const smlm_access_t *access);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
+static uint32_t	frontier(const smlm_objects_t *objects, smlm_space_kind_t space);
+static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space);
+static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
+    uint32_t end);
 static bool	same_description(const smlm_objects_t *objects,
     const description_t *d, const smlm_access_t *access);
 
@@ -152,6 +179,66 @@ smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
 	return (true);
 }
 
+smlm_regions_t *
+smlm_regions_init(smlm_regions_storage_t *storage, uint32_t scratch_bytes)
+{
+	smlm_regions_t *regions = (smlm_regions_t *)(void *)storage;
+
+	*regions = (smlm_regions_t){ .now = { .bump = 0,
+	    .ceiling = scratch_bytes } };
+	return (regions);
+}
+
+/*
+ * The ceiling is never below the bump offset, so the new one is the bump
+ * offset plus the smaller of limit and the room left, and no sum wraps.
+ */
+bool
+smlm_region_enter(smlm_regions_t *regions, uint32_t limit)
+{
+	uint32_t room;
+
+	if (regions->depth >= SMLM_ISA_REGION_MARKS)
+		return (false);
+	regions->marks[regions->depth] = regions->now;
+	regions->depth++;
+	room = regions->now.ceiling - regions->now.bump;
+	regions->now.ceiling = regions->now.bump + (limit < room ? limit : room);
+	return (true);
+}
+
+bool
+smlm_region_leave(smlm_regions_t *regions)
+{
+	if (regions->depth == 0)
+		return (false);
+	regions->depth--;
+	regions->now = regions->marks[regions->depth];
+	return (true);
+}
+
+smlm_region_state_t
+smlm_region_now(const smlm_regions_t *regions)
+{
+	return (regions->now);
+}
+
+uint32_t
+smlm_region_depth(const smlm_regions_t *regions)
+{
+	return (regions->depth);
+}
+
+bool
+smlm_region_mark(const smlm_regions_t *regions, uint32_t level,
+    smlm_region_state_t *saved)
+{
+	if (level == 0 || level > regions->depth)
+		return (false);
+	*saved = regions->marks[level - 1];
+	return (true);
+}
+
 bool
 smlm_objects_for(const smlm_objects_t *objects, const smlm_code_t *code)
 {
@@ -159,9 +246,16 @@ smlm_objects_for(const smlm_objects_t *objects, const smlm_code_t *code)
 }
 
 void
-smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy)
+smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
+    smlm_regions_t *regions)
 {
+	/* Below 2^31: the block is (smlm_objects_init). */
+	uint32_t scratch_bytes = objects->scratch.words * SMLM_IMAGE_WORD_BYTES;
+
 	objects->code = copy;
+	objects->regions = regions;
+	if (regions->now.ceiling > scratch_bytes)
+		regions->now.ceiling = scratch_bytes;
 	/*
 	 * The process's pending construction is the one creation under way, so
 	 * none begun before its start may be taken for it.
@@ -210,9 +304,10 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 		.code = code,
 		.constants = *constants,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
-		    .map_at = l.heap_map_at, .frontier = l.heap_at },
+		    .map_at = l.heap_map_at },
 		.scratch = { .at = l.scratch_at, .words = l.scratch_words,
-		    .map_at = l.scratch_map_at, .frontier = l.scratch_at },
+		    .map_at = l.scratch_map_at },
+		.heap_frontier = l.heap_at,
 	};
 	*objects = o;
 	return (true);
@@ -232,20 +327,18 @@ smlm_object_word(const smlm_object_t *object)
 uint32_t
 smlm_frontier(const smlm_objects_t *objects, smlm_space_kind_t space)
 {
-	if (space == SMLM_SPACE_HEAP)
-		return (objects->heap.frontier);
-	if (space == SMLM_SPACE_SCRATCH)
-		return (objects->scratch.frontier);
-	return (objects->constants.words);
+	if (space == SMLM_SPACE_IMAGE)
+		return (objects->constants.words);
+	return (frontier(objects, space));
 }
 
 bool
 smlm_heap_has_room(const smlm_objects_t *objects, uint32_t words)
 {
-	const space_t *s = &objects->heap;
 	uint32_t end;
 
-	return (!ckd_add(&end, s->frontier, words) && end <= s->at + s->words);
+	return (!ckd_add(&end, objects->heap_frontier, words) &&
+	    end <= room_end(objects, SMLM_SPACE_HEAP));
 }
 
 bool
@@ -262,7 +355,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 	description_t d;
 	smlm_header_t header;
 	space_t *s;
-	uint32_t end, size, total, unit;
+	uint32_t at, end, size, total, unit;
 
 	if (objects->creation.active)
 		return (SMLM_CREATE_BUSY);
@@ -282,7 +375,8 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 			return (SMLM_CREATE_TOO_LARGE);
 	}
 	total = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
-	if (ckd_add(&end, s->frontier, total) || end > s->at + s->words)
+	at = frontier(objects, space);
+	if (ckd_add(&end, at, total) || end > room_end(objects, space))
 		return (SMLM_CREATE_NO_ROOM);
 	/* Both fields fit (the assertions above): never refused here. */
 	if (!smlm_header_make(shape, size, &header))
@@ -295,7 +389,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 		.space = space,
 		.shape = shape,
 		.header = header,
-		.at = s->frontier,
+		.at = at,
 		.size = size,
 		.count = d.element ? (uint32_t)count : 0,
 		.source_words = source_words,
@@ -357,7 +451,7 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 	if (c->written < total)
 		return (SMLM_CREATE_MORE);
 
-	s->frontier = c->at + total;
+	publish(objects, c->space, c->at + total);
 	*object = (smlm_object_t){ .space = c->space, .at = c->at,
 	    .shape = c->shape, .size = c->size };
 	c->active = false;
@@ -378,7 +472,7 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 	const space_t *s;
 	smlm_header_t header;
 	smlm_object_t found;
-	uint32_t w;
+	uint32_t end, w;
 
 	if (word == 0 || word % SMLM_IMAGE_WORD_BYTES != 0)
 		return (false);
@@ -400,15 +494,17 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 		found.space = SMLM_SPACE_IMAGE;
 	} else {
 		w = word / SMLM_IMAGE_WORD_BYTES;
-		if (w >= objects->heap.at && w < objects->heap.frontier) {
+		if (w >= objects->heap.at &&
+		    w < frontier(objects, SMLM_SPACE_HEAP)) {
 			s = &objects->heap;
 			found.space = SMLM_SPACE_HEAP;
 		} else if (w >= objects->scratch.at &&
-		    w < objects->scratch.frontier) {
+		    w < frontier(objects, SMLM_SPACE_SCRATCH)) {
 			s = &objects->scratch;
 			found.space = SMLM_SPACE_SCRATCH;
 		} else
 			return (false);
+		end = frontier(objects, found.space);
 		if (!map_has(objects->block + s->map_at, w - s->at))
 			return (false);
 		header.raw = objects->block[w];
@@ -416,7 +512,7 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 		 * A payload ends below the frontier whatever the start map
 		 * holds, so no word of the block outside the space is reached.
 		 */
-		if (smlm_header_size(header) > s->frontier - w - 1)
+		if (smlm_header_size(header) > end - w - 1)
 			return (false);
 	}
 	found.at = w;
@@ -867,6 +963,57 @@ space_of(smlm_objects_t *objects, smlm_space_kind_t space)
 	if (space == SMLM_SPACE_SCRATCH)
 		return (&objects->scratch);
 	return (NULL);
+}
+
+/*
+ * The frontier of the heap or the scratch, in words of the block.  The
+ * scratch's is the bump offset of the region state (design section 6, "The
+ * scratch's frontier is its bump offset"), a whole number of words; an
+ * unbound scratch is empty.
+ */
+static uint32_t
+frontier(const smlm_objects_t *objects, smlm_space_kind_t space)
+{
+	if (space == SMLM_SPACE_HEAP)
+		return (objects->heap_frontier);
+	if (objects->regions == NULL)
+		return (objects->scratch.at);
+	return (objects->scratch.at +
+	    objects->regions->now.bump / SMLM_IMAGE_WORD_BYTES);
+}
+
+/*
+ * Where the room of the heap or the scratch ends, in words of the block:
+ * the end of the heap; the ceiling of the scratch, whole words under it,
+ * which the binding keeps within the scratch (smlm_objects_bind), and no
+ * room in an unbound scratch.  The seeded fault SMLM_OBJECT_SEED_SCRATCH_END
+ * (test/CMakeLists.txt) ends the scratch's room at the end of the scratch,
+ * so a region allocation passes its ceiling.
+ */
+static uint32_t
+room_end(const smlm_objects_t *objects, smlm_space_kind_t space)
+{
+	if (space == SMLM_SPACE_HEAP)
+		return (objects->heap.at + objects->heap.words);
+	if (objects->regions == NULL)
+		return (objects->scratch.at);
+#ifdef SMLM_OBJECT_SEED_SCRATCH_END
+	return (objects->scratch.at + objects->scratch.words);
+#else
+	return (objects->scratch.at +
+	    objects->regions->now.ceiling / SMLM_IMAGE_WORD_BYTES);
+#endif
+}
+
+/* Moves the frontier of the heap or the scratch forward to end. */
+static void
+publish(smlm_objects_t *objects, smlm_space_kind_t space, uint32_t end)
+{
+	if (space == SMLM_SPACE_HEAP)
+		objects->heap_frontier = end;
+	else
+		objects->regions->now.bump = (end - objects->scratch.at) *
+		    SMLM_IMAGE_WORD_BYTES;
 }
 
 /* Whether words [at, at + words) lie in the block and miss word 0. */

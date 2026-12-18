@@ -3,6 +3,7 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
   needs(on: :object_family_field_encoding).
   needs(on: :element_width_within_maxstep).
   tag(name: :spec).
+  closed(as: :done, note: "Every row of 30-3F is in spec/isa: the last, the region allocation of computed length (ALLOCRN 0x37), landed with M5.1d3b with its own balance clause (:passes), its case and samples, the byte fixture, the decoder check and the corpus entry through the generated vectors.").
   idea(name: :narrow_slots_field, claim: "With the element run bounded at the element bound (12) and a bitmap payload at 256 words, a shape entry's slots field needs 9 bits, not 16, and spec/image's slots_cannot_hold_run can be restated over those bounds, giving the bitmap index 7 more bits; spec/image's test_entry_constraints with the narrowed field settles it",
        verdict: :untested, evidence: "").
   body(text: """
@@ -179,6 +180,12 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     shape named; A past the frame, with and without WIDE; a nonzero B), the byte fixture
     (test_code.ml's freeze), the C decoder's check and the admission fuzz corpus entry through the
     generated vectors. The steps go through smlm_freeze, the resolver's freeze access; seed
-    freeze_any_object bites. What remains of this item is the region allocation.
+    freeze_any_object bites.
+    M5.1d3b: ALLOCRN (37) A,B,s, ALLOCN's operands and price, into the innermost region: no
+    collection point, RegionLimit past the ceiling, balance :passes through its own clause
+    (computed_length, not fixed_payload, collection_point 0). Samples: the region_allocation case
+    (with and without WIDE, an element of no slot, an ALLOC after it taking from the RESERVE
+    before it) and its refusals (a bitmap shape named; the span one slot past the frame, with and
+    without WIDE); the byte fixture in test_code.ml; seed scratch_end bites the ceiling test.
     """).
 }

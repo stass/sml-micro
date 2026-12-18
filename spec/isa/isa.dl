@@ -298,9 +298,19 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # HeapLimit where its room is short; it is a collection point, and before
 # the collector collects nothing (tracker reserve_before_collector_stopgap).
 # Every step of it, each fault included, costs 4 and a whole chunk, 16.
+# The region allocation of computed length (5 "Placing an allocation", 6
+# "Reservations", "The scratch's frontier is its bump offset"). ALLOCRN
+# A,B,s is ALLOCN in the innermost region: the same inputs, steps and
+# price, Bounds and ObjectTooLarge as ALLOCN's, and RegionLimit where the
+# array would pass the region's ceiling, each before it writes. It is no
+# collection point and takes nothing from the heap's reservation, which it
+# passes on; the step that writes its last word moves the bump offset, the
+# scratch's frontier, past the array, and the LEAVE of its region moves it
+# back.
 opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0, test_only: 0).
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
+opcode(number: 0x37, mnemonic: "ALLOCRN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 # Element loads and stores (9 "Shape operands", "Element loads and stores
 # and the freeze"). LDE A,B,s writes to the slots from A the element at the
 # index in slot B + 1 of the array or vector of exactly shape s that slot B
@@ -335,6 +345,7 @@ accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
 accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind: :cell).
 accepts(mnemonic: "ALLOC", kind: :closure).
 accepts(mnemonic: "ALLOCN", kind: :array).
+accepts(mnemonic: "ALLOCRN", kind: :array).
 accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
 accepts(mnemonic: "STE", kind: :array).
 accepts(mnemonic: "FREEZE", kind: :vector).
@@ -402,7 +413,8 @@ forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b:
 # object with the header; a call of any kind, a collection point other than
 # RESERVE (a heap allocation of computed size) and an instruction that does
 # not fall through end the reservation, leaving zero; every other passes it
-# on. The effect is a column of each opcode's row in the generated tables,
+# on, a region allocation of computed size among them, which tests its own
+# room against the ceiling. The effect is a column of each opcode's row in the generated tables,
 # which the verifier's pass reads (runtime/src/verifier.c).
 relation balance_action(name: symbol).
 balance_action(name: :sets). balance_action(name: :takes).
@@ -418,7 +430,7 @@ balance_effect(mnemonic: m, effect: :ends) if
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, collection_point: 1), m != "RESERVE".
 balance_effect(mnemonic: m, effect: :passes) if
-  opcode(mnemonic: m, flow: fl, collection_point: 0), not opcode(mnemonic: m, b: :payload),
+  opcode(mnemonic: m, flow: fl, collection_point: 0), not fixed_payload(mnemonic: m),
   flow(name: fl, falls_through: 1), fl != :call.
 
 # 9 "A named language fault": FAULT n ends the process with the language

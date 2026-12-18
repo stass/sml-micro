@@ -10,12 +10,15 @@ item(id: :allocn_review_followups, title: "Findings on the heap allocation of co
     object.c compares with it. A mismatch fails safe (Bounds). Fix: one function of the shape
     that admission and the allocation interface both use, the step passing no source size; that
     also drops the per-step shape lookup in meaning_alloc and meaning_allocn.
-    Cast: meaning_allocn converts the length slot with (int32_t), implementation-defined above
-    INT32_MAX; steps.h's signed_word() states the conversion and should be used.
     ObjectTooLarge: no step test maps a length above the element payload bound to ObjectTooLarge for ALLOCN.
     16-bit fill: packed_fill at 16 bits (HALVES) is untested; a value 0x1ABCD should fill 0xABCDABCD.
-    Region row: balance_effect gives a computed-length row :ends only through the collection-point
-    clause; a region allocation of computed length (M5.1d3b), not a collection point, matches no
-    clause, which spec/isa reports as a missing balance_effect: that row needs its own clause.
+    Region allocation (review of ALLOCRN, M5.1d3b; none critical or high). Ceiling by
+    construction: smlm_objects_bind lowers the ceiling of the region state it is handed, which
+    must be fresh (no mark saved an unlowered ceiling); smlm_regions_init taking the object
+    memory would make that unrepresentable. Order: no step test shows ObjectTooLarge before
+    RegionLimit for ALLOCRN (ENTER 0 and a length above the element payload bound). Duplication:
+    smlm_process_region/depth/mark only wrap smlm_region_now/depth/mark, and process->regions
+    always equals &process->regions_storage. Formatting: lines past 80 columns in object.c's
+    header and prototypes and steps.h's create_in comment; object.h's header not reflowed.
     """).
 }

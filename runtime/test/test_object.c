@@ -75,6 +75,8 @@ typedef struct fixture fixture_t;
 struct fixture {
 	smlm_code_storage_t	 code_storage;
 	smlm_objects_storage_t	 storage;
+	/* The region state the object memory is bound to until a start. */
+	smlm_regions_storage_t	 regions;
 	smlm_refusal_t		 refusal;
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
@@ -206,6 +208,9 @@ fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
 	if (!smlm_objects_init(&f->storage, f->block, BLOCK_WORDS, &LAYOUT,
 	    f->code, &constants, &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture refused"), exit(1);
+	/* The whole scratch, as the binding lowers the ceiling to it. */
+	smlm_objects_bind(f->objects, f->code,
+	    smlm_regions_init(&f->regions, UINT32_MAX));
 	return (f);
 }
 
@@ -778,7 +783,8 @@ step_fixture(smlm_unit_t *unit, program_t *p)
 
 /*
  * Runs function 0 of the fixture's code with the object memory objects
- * (NULL for none) on stack, until it ends.
+ * (NULL for none) on stack, until it ends.  Its scratch is the object
+ * memory's, all of it, and none without one.
  */
 static smlm_call_t
 run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
@@ -789,6 +795,7 @@ run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
 		.code = f->code, .objects = objects, .stack = stack,
 		.entry = smlm_function_id(0),
 		.stack_words = smlm_words(STEP_SLOTS),
+		.scratch_bytes = UINT32_MAX,
 	};
 
 	if (!smlm_process_start(&request, &f->process, &process).started)
@@ -1195,6 +1202,22 @@ emit_allocn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
 {
 	emit_word(p, SMLM_ISA_OPCODE_ALLOCN, a, b);
 	emit_unit(p, shape);
+}
+
+/* ALLOCRN A,B,s. */
+static void
+emit_allocrn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
+{
+	emit_word(p, SMLM_ISA_OPCODE_ALLOCRN, a, b);
+	emit_unit(p, shape);
+}
+
+/* ENTER k. */
+static void
+emit_enter(program_t *p, uint32_t k)
+{
+	emit_word(p, SMLM_ISA_OPCODE_ENTER, 0, 0);
+	emit_unit(p, k);
 }
 
 static bool
@@ -1643,6 +1666,191 @@ test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
 }
 
 /*
+ * A region's array lives until its LEAVE (design section 6, "The scratch's
+ * frontier is its bump offset"): ALLOCRN of 3 RUN elements, 7 words, at
+ * the scratch's first word; after LEAVE the frontier is back there, LEN on
+ * the reference kept across the LEAVE faults with Bounds, and the next
+ * region's array takes the same words.  An array of 10 elements, 21 words,
+ * takes two steps and lives below the frontier until its region ends.
+ */
+static void
+test_step_region_allocation(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	program_t q = { .units = 0 };
+	program_t r = { .units = 0 };
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(RUN) };
+	uint32_t first = 4 * SCRATCH_AT;
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t object;
+	uint32_t value;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_enter(&p, 64);
+	emit_li(&p, 1, 3);
+	emit_li(&p, 2, 0x77);
+	emit_allocrn(&p, 0, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	emit_enter(&p, 64);
+	emit_li(&p, 2, 0x99);
+	emit_allocrn(&p, 4, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == first && stack[4] == first);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+	    SCRATCH_AT + 7);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, first, &access, 0,
+	    &value) && value == 0x99);
+	release(f);
+
+	emit_enter(&q, 64);
+	emit_li(&q, 1, 3);
+	emit_allocrn(&q, 0, 1, RUN);
+	emit_word(&q, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	emit_word(&q, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &q);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == first);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+	    SCRATCH_AT);
+	SMLM_CHECK(unit, !smlm_resolve(f->objects, first, &access, &object));
+	release(f);
+
+	emit_enter(&r, 128);
+	emit_li(&r, 1, 10);
+	emit_allocrn(&r, 0, 1, RUN);
+	emit_word(&r, SMLM_ISA_OPCODE_LEN, 5, 0);
+	emit_unit(&r, RUN);
+	emit_word(&r, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	emit_word(&r, SMLM_ISA_OPCODE_LEN, 5, 0);
+	emit_unit(&r, RUN);
+	emit_word(&r, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &r);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[5] == 10);
+	release(f);
+}
+
+/*
+ * ALLOCRN tests its room against the region's ceiling, in whole words
+ * (design section 5): under ENTER 28 an array of 3 RUN elements, 7 words,
+ * fits exactly; under ENTER 27 and ENTER 24 it faults with RegionLimit,
+ * the bump offset unchanged and no word written, though the scratch has
+ * room.  Under ENTER 65535 an array larger than the scratch faults with
+ * RegionLimit and leaves the scratch's start map alone: the ceiling never
+ * passes the scratch.  A negative length faults with Bounds first, and a process without
+ * object memory has no scratch: RegionLimit.
+ */
+static void
+test_step_region_ceiling(smlm_unit_t *unit)
+{
+	static const struct {
+		uint32_t	limit;
+		uint32_t	length;
+		bool		fits;
+		smlm_isa_fault_t fault;
+	} cases[] = {
+		{ .limit = 28, .length = 3, .fits = true },
+		/* 41 words: past the scratch, under a limit far beyond it. */
+		{ 0xFFFF, 20, false, SMLM_ISA_FAULT_REGION_LIMIT },
+		{ 27, 3, false, SMLM_ISA_FAULT_REGION_LIMIT },
+		{ 24, 3, false, SMLM_ISA_FAULT_REGION_LIMIT },
+		{ 0, 1, false, SMLM_ISA_FAULT_BOUNDS },
+	};
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		program_t p = { .units = 0 };
+
+		emit_enter(&p, cases[i].limit);
+		emit_li(&p, 1, cases[i].length);
+		/* The last case's length, 1 - 2. */
+		if (i + 1 == sizeof(cases) / sizeof(cases[0])) {
+			emit_li(&p, 2, 2);
+			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+		}
+		emit_allocrn(&p, 0, 1, RUN);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		memset(f->block + SCRATCH_AT, 0xA5, SCRATCH_WORDS * 4);
+		f->block[SCRATCH_MAP_AT] = 0;
+		call = run_steps(unit, f, f->objects, stack);
+		if (cases[i].fits)
+			SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT + 7);
+		else
+			SMLM_CHECK(unit, faulted(call, cases[i].fault) &&
+			    smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+			    SCRATCH_AT &&
+			    f->block[SCRATCH_AT] == 0xA5A5A5A5 &&
+			    f->block[SCRATCH_MAP_AT] == 0);
+		release(f);
+	}
+
+	{
+		program_t p = { .units = 0 };
+
+		emit_li(&p, 1, 1);
+		emit_allocrn(&p, 0, 1, RUN);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		call = run_steps(unit, f, NULL, stack);
+		SMLM_CHECK(unit, faulted(call, SMLM_ISA_FAULT_REGION_LIMIT));
+		release(f);
+	}
+}
+
+/*
+ * Nested regions: LEAVE releases its own region's objects and nothing
+ * else.  X (3 RUN elements, 7 words) in the outer region, Y in the inner;
+ * after the inner LEAVE, Z takes Y's words, X still holds its values and
+ * the frontier is X's end plus Z's size.
+ */
+static void
+test_step_region_nested(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(RUN) };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_enter(&p, 128);
+	emit_li(&p, 1, 3);
+	emit_li(&p, 2, 0x11);
+	emit_allocrn(&p, 0, 1, RUN);
+	emit_enter(&p, 64);
+	emit_li(&p, 2, 0x22);
+	emit_allocrn(&p, 4, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_LEAVE, 0, 0);
+	emit_li(&p, 2, 0x33);
+	emit_allocrn(&p, 5, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 4 * SCRATCH_AT &&
+	    stack[4] == 4 * (SCRATCH_AT + 7) && stack[5] == stack[4]);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_SCRATCH) ==
+	    SCRATCH_AT + 14);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, 4 * SCRATCH_AT, &access,
+	    4, &value) && value == 0x11);
+	SMLM_CHECK(unit, smlm_object_load(f->objects, stack[5], &access, 0,
+	    &value) && value == 0x33);
+	release(f);
+}
+
+/*
  * A creation pending at one ALLOC, reached by another (design section 6,
  * "The pending operation names its owner").  The test begins BIG's
  * creation as the ALLOC at owner_pc, which the JMP passes over, and writes
@@ -1971,6 +2179,9 @@ test_step_freeze_faults(smlm_unit_t *unit)
 }
 
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_region_allocation),
+	SMLM_UNIT_CASE(test_step_region_ceiling),
+	SMLM_UNIT_CASE(test_step_region_nested),
 	SMLM_UNIT_CASE(test_step_freeze),
 	SMLM_UNIT_CASE(test_step_freeze_faults),
 	SMLM_UNIT_CASE(test_step_element_run),

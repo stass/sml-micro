@@ -395,8 +395,10 @@ endforeach()
 # length without the size test gives an image array a count its payload
 # does not hold, an element row without the index test reads past an
 # array's count, a freeze that accepts any object of the table changes an
-# array of another shape, and a verifier that carries the balance past
-# every edge target passes the allocation at a conditional branch's target.
+# array of another shape, a region allocation whose room ends at the end
+# of the scratch passes its region's ceiling, and a verifier that carries
+# the balance past every edge target passes the allocation at a
+# conditional branch's target.
 foreach(seed_case IN ITEMS
     "verifier|skip_target|test_verifier|test_vectors|reservation_branch"
     "admission|any_kind|test_admission|test_vectors|fields_store_constructor"
@@ -411,7 +413,8 @@ foreach(seed_case IN ITEMS
     "object|tag_any_kind|test_object|test_step_tag_faults|test_object\\.c:[0-9]+"
     "object|no_length_size|test_object|test_image_array_length|test_object\\.c:[0-9]+"
     "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+"
-    "object|freeze_any_object|test_object|test_step_freeze_faults|test_object\\.c:[0-9]+")
+    "object|freeze_any_object|test_object|test_step_freeze_faults|test_object\.c:[0-9]+"
+    "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)
