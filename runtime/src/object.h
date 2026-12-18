@@ -1,0 +1,323 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The object memory of a process (design section 6, "Object layout",
+ * "Objects come into existence at the frontier", "One resolver"): its heap
+ * and its scratch, each a space of words with a frontier and a start map,
+ * and the constant section of its image; the one allocation interface,
+ * which alone writes a header and moves a frontier; and the one resolver,
+ * which turns a reference word into an object for an access, or into
+ * nothing.
+ *
+ * The object memory is complete in object.c alone, so no other code can
+ * move a frontier, write a start bit or a header, or make a creation under
+ * way look finished.  The words of the spaces and of their start maps lie
+ * in the process block, which the caller lends for as long as the object
+ * memory is used and leaves alone; the maps lie outside every space, so no
+ * reference reaches them.
+ *
+ * The constant section and its start map come from the caller here: the
+ * admission of the constant section, which derives the map, binds both to
+ * admitted code (tracker item constants_bound_to_code).
+ */
+
+#ifndef SMLM_OBJECT_H
+#define SMLM_OBJECT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "admission.h"
+#include "smlm_image.h"
+#include "units.h"
+
+/*
+ * The most words one step of a creation writes, its header included
+ * (design section 6, "One way to create an object").  Design 6 names it a
+ * figure of spec/sched, which states none (tracker item
+ * creation_chunk_unstated); it is the chunk of the collector's move.
+ */
+#define	SMLM_CREATION_CHUNK	8
+
+/*
+ * A header (spec/layout/object.dl): the payload size in words in its low
+ * bits, the shape ID above them and the top bit clear.  Only the allocation
+ * interface makes one; the readers below take one apart.
+ */
+typedef struct smlm_header smlm_header_t;
+
+struct smlm_header {
+	uint32_t	raw;
+};
+
+static_assert(SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT ==
+    SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS &&
+    SMLM_IMAGE_OBJECT_HEADER_CLEAR_BIT ==
+    SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS + SMLM_IMAGE_OBJECT_HEADER_SHAPE_BITS &&
+    SMLM_IMAGE_OBJECT_HEADER_CLEAR_BIT == 31,
+    "a header is the size, the shape above it and a clear top bit");
+
+/*
+ * Makes the header of an object of shape and payload size, or returns false
+ * when either does not fit its field.
+ */
+bool		smlm_header_make(smlm_shape_id_t shape, uint32_t size,
+    smlm_header_t *header);
+
+static inline uint32_t
+smlm_header_size(smlm_header_t header)
+{
+	return (header.raw &
+	    ((UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SIZE_BITS) - 1));
+}
+
+static inline smlm_shape_id_t
+smlm_header_shape(smlm_header_t header)
+{
+	return (smlm_shape_id(header.raw >>
+	    SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT &
+	    ((UINT32_C(1) << SMLM_IMAGE_OBJECT_HEADER_SHAPE_BITS) - 1)));
+}
+
+/* The spaces a reference reaches. */
+typedef enum smlm_space_kind {
+	SMLM_SPACE_HEAP = 1,
+	SMLM_SPACE_SCRATCH,
+	SMLM_SPACE_IMAGE,
+} smlm_space_kind_t;
+
+/*
+ * Where the spaces and their start maps lie in the process block, in words
+ * from its start: the heap and the scratch, each of a count of words, and
+ * the start map of each, one bit per word of its space in
+ * smlm_start_map_words() words.  The four lie inside the block, apart,
+ * and none holds word 0, whose offset is null.
+ */
+typedef struct smlm_block_layout smlm_block_layout_t;
+
+struct smlm_block_layout {
+	uint32_t	heap_at;
+	uint32_t	heap_words;
+	uint32_t	heap_map_at;
+	uint32_t	scratch_at;
+	uint32_t	scratch_words;
+	uint32_t	scratch_map_at;
+};
+
+/* The words of the start map of a space of words words. */
+static inline uint32_t
+smlm_start_map_words(uint32_t words)
+{
+	return (words / 32 + (words % 32 != 0));
+}
+
+/*
+ * The constant section of an image: its bytes, at any address, a whole
+ * number of words, and its start map, one bit per word, bit i of word
+ * i / 32, set exactly at the header of each object.
+ */
+typedef struct smlm_constants smlm_constants_t;
+
+struct smlm_constants {
+	const uint8_t	*bytes;
+	const uint32_t	*starts;
+	uint32_t	 words;
+};
+
+/* The object memory of one process; complete in object.c alone. */
+typedef struct smlm_objects smlm_objects_t;
+
+typedef struct smlm_objects_storage smlm_objects_storage_t;
+
+struct smlm_objects_storage {
+	_Alignas(uint64_t) unsigned char	objects_only[160];
+};
+
+/*
+ * Makes the object memory of a block of block_words words at block, laid
+ * out as layout says, with the shapes of code and the constants, into
+ * *storage, and returns true with both spaces empty; or returns false,
+ * writing nothing, when the layout breaks its rule, the block is not
+ * smaller than 2^31 bytes, or the constant section is larger than an image
+ * reference reaches.
+ */
+bool		smlm_objects_init(smlm_objects_storage_t *storage,
+    uint32_t *block, uint32_t block_words, const smlm_block_layout_t *layout,
+    const smlm_code_t *code, const smlm_constants_t *constants,
+    smlm_objects_t **objects);
+
+/*
+ * What the resolver or a creation found: the object's space, the word
+ * offset of its header in the block or in the constant section, its shape
+ * and its payload size in words.  It is a report, true when given: no
+ * function reads or writes an object through one, so a report kept past a
+ * freeze or made up by its holder reaches nothing.  Every read and write of
+ * a payload word resolves its reference word in the same call.
+ */
+typedef struct smlm_object smlm_object_t;
+
+struct smlm_object {
+	smlm_space_kind_t	space;
+	uint32_t		at;
+	smlm_shape_id_t		shape;
+	uint32_t		size;
+};
+
+/* The reference word of an object: its byte offset, bit 31 for the image. */
+uint32_t	smlm_object_word(const smlm_object_t *object);
+
+/*
+ * The frontier of the space, in words from the start of the block: below
+ * it lie complete objects only.
+ */
+uint32_t	smlm_frontier(const smlm_objects_t *objects,
+    smlm_space_kind_t space);
+
+/* ------------------------------------------------------------ allocation */
+
+typedef enum smlm_create_outcome {
+	/* The creation is under way: step it until it is done. */
+	SMLM_CREATE_STARTED = 1,
+	/* A creation is under way already; nothing changed. */
+	SMLM_CREATE_BUSY,
+	/*
+	 * No allocation creates this: a records-of-a-scope shape, a shape the
+	 * code does not hold, the image as a space, or a source that is not
+	 * one element or the whole payload of the shape.
+	 */
+	SMLM_CREATE_REFUSED,
+	/* The count is negative: the access faults with Bounds. */
+	SMLM_CREATE_NEGATIVE,
+	/* Above the limit of the shape: ObjectTooLarge. */
+	SMLM_CREATE_TOO_LARGE,
+	/* No room in the space now: HeapLimit or RegionLimit. */
+	SMLM_CREATE_NO_ROOM,
+} smlm_create_outcome_t;
+
+/*
+ * Begins the creation of an object of shape in space, of count elements
+ * when the shape has an element description (ignored for a bitmap shape),
+ * with its payload taken from a source of source_words words in every
+ * step: none, for an object of zeros and nulls; the shape's payload words,
+ * for a bitmap shape; one element's slots, for a run of slots; or one word
+ * that fills the payload, for a packed object.  The size is derived from
+ * the count, and the room tested in one checked addition, before anything
+ * is written; the outcomes are tested in the order of the enumeration.
+ */
+smlm_create_outcome_t smlm_create_begin(smlm_objects_t *objects,
+    smlm_space_kind_t space, smlm_shape_id_t shape, int32_t count,
+    uint32_t source_words);
+
+typedef enum smlm_step_outcome {
+	/* The step wrote its chunk; the object does not exist yet. */
+	SMLM_CREATE_MORE = 1,
+	/* The step wrote the last word and moved the frontier past it. */
+	SMLM_CREATE_DONE,
+	/* No creation is under way. */
+	SMLM_CREATE_IDLE,
+} smlm_step_outcome_t;
+
+/*
+ * Writes the next chunk of the creation beyond the frontier, with the
+ * start bit of every word it writes, from source (source_words words, read
+ * in this step only, NULL when none).  The step that writes the last word
+ * moves the frontier past the object, fills *object and ends the creation.
+ */
+smlm_step_outcome_t smlm_create_step(smlm_objects_t *objects,
+    const uint32_t *source, smlm_object_t *object);
+
+/*
+ * Ends the creation under way, if any, without its object: the frontier
+ * has not moved, so nothing reads the words it wrote.
+ */
+void		smlm_create_abandon(smlm_objects_t *objects);
+
+/* ------------------------------------------------------------ resolver */
+
+/* The accesses of design section 6, "One resolver". */
+typedef enum smlm_access_kind {
+	/* A field, element or length: exactly the named table shape. */
+	SMLM_ACCESS_LOAD = 1,
+	/* A tag: any constructor shape. */
+	SMLM_ACCESS_TAG,
+	/* A store: exactly the named shape, which is writable; no image. */
+	SMLM_ACCESS_STORE,
+	/* A closure call: any closure shape. */
+	SMLM_ACCESS_CALL,
+	/* The freeze: the array shape the named vector shape names; no image. */
+	SMLM_ACCESS_FREEZE,
+	/*
+	 * An operand of a bulk kernel: an array or vector shape whose element
+	 * description is exactly the access's; a mutable array, outside the
+	 * image, where the access writes.
+	 */
+	SMLM_ACCESS_KERNEL,
+	/*
+	 * The owner lookup of a view: a byte or a bit string.  A loan
+	 * descriptor gives nothing: no scope is open in this build.
+	 */
+	SMLM_ACCESS_OWNER,
+	/* The collector: any object. */
+	SMLM_ACCESS_COLLECTOR,
+} smlm_access_kind_t;
+
+/*
+ * An access: its kind; the shape it names (LOAD, STORE, FREEZE); and for
+ * KERNEL whether it writes and the element description it moves: the
+ * packed width in bytes, or 0 and the slots of an element with their
+ * reference bits (bit i of word i / 32 of references).
+ */
+typedef struct smlm_access smlm_access_t;
+
+struct smlm_access {
+	smlm_access_kind_t	 kind;
+	smlm_shape_id_t		 shape;
+	bool			 writes;
+	uint32_t		 width;
+	uint32_t		 slots;
+	const uint32_t		*references;
+};
+
+/*
+ * Resolves word for the access: fills *object and returns true when word
+ * names the header of an object below the frontier of a space the access
+ * reaches, as that space's start map records, under a shape the access
+ * accepts; returns false for anything else (null, an offset that is not a
+ * multiple of four, the frame stack, the saved state, a start map, an
+ * interior word, storage beyond a frontier, another shape), and the
+ * access then faults with Bounds before it has any effect.
+ */
+bool		smlm_resolve(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, smlm_object_t *object);
+
+/*
+ * Resolves word for the access and reads payload word index of the object
+ * into *value; returns false, reading nothing, when the resolver refuses
+ * the word or index is not below the object's size.
+ */
+bool		smlm_object_load(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, uint32_t index, uint32_t *value);
+
+/*
+ * Resolves word for a store to the shape, which only a writable shape
+ * outside the image passes, and writes value to payload word index of the
+ * object; returns false, writing nothing, when the resolver refuses the
+ * word, index is not below the object's size, or index is its count word.
+ */
+bool		smlm_object_store(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t value);
+
+/*
+ * The freeze: resolves word as the array of the vector shape vector and
+ * changes the shape in its header to vector, or returns false having
+ * changed nothing.
+ */
+bool		smlm_freeze(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t vector);
+
+#endif

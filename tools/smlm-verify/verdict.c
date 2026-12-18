@@ -105,6 +105,15 @@ form_rule_name(smlm_image_form_rule_t rule)
 }
 
 static const char *
+shape_rule_name(smlm_image_shape_rule_t rule)
+{
+	switch (rule) {
+	SMLM_IMAGE_SHAPE_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_shape_rule");
+}
+
+static const char *
 reason_name(smlm_isa_reason_t reason)
 {
 	switch (reason) {
@@ -117,7 +126,7 @@ image_verdict_t
 image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 {
 	image_verdict_t v = { .kind = IMAGE_REFUSED };
-	smlm_container_section_t table, code;
+	smlm_container_section_t code, shapes, table;
 	smlm_container_t image;
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
@@ -133,9 +142,11 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	table = smlm_container_section(&image,
 	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
 	code = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_CODE);
+	shapes = smlm_container_section(&image, SMLM_IMAGE_SECTION_KIND_SHAPES);
 	sections = (smlm_sections_t){ .table = table.bytes,
-	    .code = code.bytes, .table_bytes = table.size,
-	    .code_bytes = code.size };
+	    .code = code.bytes, .shapes = shapes.bytes,
+	    .table_bytes = table.size, .code_bytes = code.size,
+	    .shapes_bytes = shapes.size };
 	scratch_bytes = smlm_admission_scratch_bytes(code.size);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
@@ -150,6 +161,7 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 		break;
 	case SMLM_REFUSED:
 		if (v.refusal.kind != SMLM_REFUSAL_FORM &&
+		    v.refusal.kind != SMLM_REFUSAL_SHAPE &&
 		    v.refusal.kind != SMLM_REFUSAL_INSTRUCTION)
 			v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,
 			    .unjudged = "admission gave a refusal of no known "
@@ -192,6 +204,14 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		if (v->refusal.form.names_function)
 			fprintf(stream, ", function %lu",
 			    (unsigned long)v->refusal.form.function.raw);
+		return;
+	}
+	if (v->refusal.kind == SMLM_REFUSAL_SHAPE) {
+		fprintf(stream, "refused: %s",
+		    shape_rule_name(v->refusal.shape.rule));
+		if (v->refusal.shape.names_shape)
+			fprintf(stream, ", shape %lu",
+			    (unsigned long)v->refusal.shape.shape.raw);
 		return;
 	}
 	fprintf(stream, "refused: %s, function %lu, pc %lu",

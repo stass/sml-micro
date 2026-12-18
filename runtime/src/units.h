@@ -62,6 +62,16 @@ struct smlm_function_id {
 };
 
 /*
+ * A shape ID: a built-in shape (below SMLM_IMAGE_BUILTIN_SHAPES), or the
+ * index of a shape in an image's shape table plus that count.
+ */
+typedef struct smlm_shape_id smlm_shape_id_t;
+
+struct smlm_shape_id {
+	uint32_t	raw;
+};
+
+/*
  * Fuel: a quantum given to the interpreter, the fuel a call leaves and the
  * fuel a step needs.  A quantum is any value from 0 to 2^32 - 1 (design
  * section 9, "Execution contract").
@@ -88,6 +98,12 @@ static inline smlm_function_id_t
 smlm_function_id(uint32_t raw)
 {
 	return ((smlm_function_id_t){ .raw = raw });
+}
+
+static inline smlm_shape_id_t
+smlm_shape_id(uint32_t raw)
+{
+	return ((smlm_shape_id_t){ .raw = raw });
 }
 
 static inline smlm_fuel_t

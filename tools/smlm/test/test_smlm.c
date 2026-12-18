@@ -98,11 +98,12 @@ path_of(char path[128], const char *name)
 
 /*
  * The image of the yield process, as an app may hold it (ret) or with its
- * HALT (refused by the verifier in the role app), with shapes bytes of
- * content in its Shapes section, which this build does not load.
+ * HALT (refused by the verifier in the role app), with a Shapes section of
+ * shapes bytes: contents, or the encoder's nonzero pattern when NULL.
  */
 static size_t
-yield_image(bool ret, uint32_t shapes, uint8_t out[SMLM_SAMPLE_MAX])
+yield_image(bool ret, uint32_t shapes, const uint8_t *contents,
+    uint8_t out[SMLM_SAMPLE_MAX])
 {
 	const smlm_vector_edit_t edit = { .at = 3, .was = 0x0700,
 	    .now = 0x2201 };
@@ -120,6 +121,7 @@ yield_image(bool ret, uint32_t shapes, uint8_t out[SMLM_SAMPLE_MAX])
 	    (uint32_t)v.table_bytes);
 	if (shapes != 0) {
 		s.records[2].bytes = shapes;
+		s.records[2].contents = contents;
 		for (int k = 3; k < 7; k++)
 			s.records[k].offset = s.total + shapes;
 		s.total += shapes;
@@ -144,11 +146,13 @@ write_file(smlm_unit_t *unit, const char *name, const uint8_t *bytes,
 }
 
 static void
-write_image(smlm_unit_t *unit, const char *name, bool ret, uint32_t shapes)
+write_image(smlm_unit_t *unit, const char *name, bool ret, uint32_t shapes,
+    const uint8_t *contents)
 {
 	uint8_t bytes[SMLM_SAMPLE_MAX];
 
-	write_file(unit, name, bytes, yield_image(ret, shapes, bytes));
+	write_file(unit, name, bytes, yield_image(ret, shapes, contents,
+	    bytes));
 }
 
 /* Reads up to room - 1 bytes of the file at path, NUL-terminated. */
@@ -226,8 +230,8 @@ exited(const outcome_t *o, int code)
 	return (WIFEXITED(status) && WEXITSTATUS(status) == code);
 }
 
-static const char *const files[] = { "good", "halt", "shapes", "stdout",
-    "stderr" };
+static const char *const files[] = { "good", "halt", "shapes", "empty",
+    "stdout", "stderr" };
 
 /* An admitted image loads; nothing runs, so smlm ends idle, silently. */
 static void
@@ -237,14 +241,14 @@ smlm_ends_idle(smlm_unit_t *unit)
 	outcome_t o;
 
 	dir_open(unit);
-	write_image(unit, "good", true, 0);
+	write_image(unit, "good", true, 0, NULL);
 	path_of(path, "good");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, path, NULL },
 	    false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
 	SMLM_CHECK(unit, o.err_bytes == 0);
 	SMLM_CHECK(unit, o.out_bytes == 0);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /* With its three standard descriptors closed, smlm still runs an image. */
@@ -255,11 +259,11 @@ smlm_runs_with_console_closed(smlm_unit_t *unit)
 	outcome_t o;
 
 	dir_open(unit);
-	write_image(unit, "good", true, 0);
+	write_image(unit, "good", true, 0, NULL);
 	path_of(path, "good");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, true);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /*
@@ -274,8 +278,8 @@ smlm_refuses_unverified(smlm_unit_t *unit)
 	outcome_t o;
 
 	dir_open(unit);
-	write_image(unit, "good", true, 0);
-	write_image(unit, "halt", false, 0);
+	write_image(unit, "good", true, 0, NULL);
+	write_image(unit, "halt", false, 0, NULL);
 	path_of(good, "good");
 	path_of(halt, "halt");
 	o = run_smlm(unit, (const char *const[]){ "smlm", good, halt, NULL },
@@ -285,7 +289,7 @@ smlm_refuses_unverified(smlm_unit_t *unit)
 	SMLM_CHECK(unit, strncmp(o.err, want, strlen(want)) == 0);
 	SMLM_CHECK(unit, strstr(o.err, ", function 0, pc ") != NULL);
 	SMLM_CHECK(unit, strchr(o.err, '\n') == o.err + o.err_bytes - 1);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /* A byte changed after the CRC was written: the container reader's rule. */
@@ -298,7 +302,7 @@ smlm_refuses_container(smlm_unit_t *unit)
 	outcome_t o;
 
 	dir_open(unit);
-	size = yield_image(true, 0, bytes);
+	size = yield_image(true, 0, NULL, bytes);
 	bytes[size - 1] ^= 0x01;
 	write_file(unit, "good", bytes, size);
 	path_of(path, "good");
@@ -307,29 +311,35 @@ smlm_refuses_container(smlm_unit_t *unit)
 	snprintf(want, sizeof(want), "smlm: %s: refused: crc_mismatch\n",
 	    path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /*
- * The verifier judges the code and function table; the loader refuses a
- * Shapes section this build does not load.  smlm names the image and ends
- * with the refusal status.
+ * A Shapes section is judged with the image: one whose head counts more
+ * shapes than the section holds is refused as an image error, naming the
+ * image and ending with the refusal status, and an empty table loads.
  */
 static void
 smlm_refuses_at_load(smlm_unit_t *unit)
 {
+	static const uint8_t empty[4];
 	char path[128], want[200];
 	outcome_t o;
 
 	dir_open(unit);
-	write_image(unit, "shapes", true, 8);
+	write_image(unit, "shapes", true, 8, NULL);
 	path_of(path, "shapes");
 	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
-	snprintf(want, sizeof(want), "smlm: %s: not loaded: ", path);
-	SMLM_CHECK(unit, strncmp(o.err, want, strlen(want)) == 0);
-	SMLM_CHECK(unit, strstr(o.err, "unsupported") != NULL);
-	dir_close(files, 5);
+	snprintf(want, sizeof(want), "smlm: %s: refused: shape_section_size\n",
+	    path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	write_image(unit, "empty", true, sizeof(empty), empty);
+	path_of(path, "empty");
+	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_IDLE));
+	SMLM_CHECK(unit, o.err_bytes == 0);
+	dir_close(files, 6);
 }
 
 /*
@@ -352,7 +362,7 @@ smlm_refuses_unreadable(smlm_unit_t *unit)
 	o = run_smlm(unit, (const char *const[]){ "smlm", dir, NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strncmp(o.err, "smlm: ", 6) == 0);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /*
@@ -385,7 +395,7 @@ smlm_refuses_large(smlm_unit_t *unit)
 	snprintf(want, sizeof(want), "smlm: %s: the image is larger than the "
 	    "most smlm reads\n", path);
 	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /*
@@ -408,7 +418,7 @@ smlm_usage(smlm_unit_t *unit)
 	    32) == 0);
 	SMLM_CHECK(unit, strchr(o.err, '\x1b') == NULL);
 	SMLM_CHECK(unit, strstr(o.err, "usage: smlm ") != NULL);
-	dir_close(files, 5);
+	dir_close(files, 6);
 }
 
 /* The loop's decision after each kind of run. */

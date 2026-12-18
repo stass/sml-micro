@@ -1,0 +1,13 @@
+item(id: :constants_extent_untested, title: "No test refuses a constant whose header runs past the section; a runtime global defined twice links", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    runtime/src/object.c smlm_resolve's extent test on the image path is the only bound on the
+    constant section's untrusted bytes, and no case breaks it: every constant header of
+    test_object.c fits, fuzz_shapes never reaches the image path, and fixture_t keeps constants[]
+    beside starts and block in one allocation, so ASan would miss an over-read. Add a case with a
+    start bit at a header whose size runs past the section (refused for every access) and give
+    the constants their own exact allocation. Separately, the link check that enforces the smlm_
+    prefix accepts a global defined in two runtime objects (an object-memory smlm_load beside
+    the loader's public smlm_load linked by archive order alone): make it reject duplicates.
+    """).
+}

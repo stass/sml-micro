@@ -1,0 +1,12 @@
+item(id: :shape_samples_outside_two_suites, title: "smlm-verify's test and the admission fuzz target do not run the shape samples", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    tools/gen/vectors.rb writes spec/image's shape samples as smlm_shape_vectors[], apart from
+    smlm_vectors[], because the input of fuzz_admission (header, table, schedule, code) has no
+    shape section and test_smlm_verify builds its images from table and code alone.
+    test_admission and test_fuzz_shapes run them; smlm-verify reads and reports the shape
+    section (verdict.c) but its test does not check that. Option: give test_smlm_verify's image
+    builder the shape section and merge the arrays; give fuzz_admission's input a shape-section
+    length byte pair. Found implementing M5.1d1.
+    """).
+}

@@ -841,12 +841,34 @@ M0 in progress (repo + skeletons). Today:
   and running only that case (unit case by argv; spec example by
   `SMLM_SCHED_SEED_EXAMPLE`); a `test_sched` example walk stops at its
   first finding;
+  `object.{h,c}` = M5.1d1 object memory of a process: `smlm_objects_t`
+  (complete only in `object.c`; negative compile seed
+  `frontier_moved`) over a caller-lent block (`smlm_block_layout_t`:
+  heap, scratch, a start map each, none holding word 0) + constants
+  (`smlm_constants_t`, caller's until M5.1d4); headers
+  `smlm_header_make/_size/_shape`; the one allocation interface
+  `smlm_create_begin/_step/_abandon` (size from count, room in one
+  checked add, `SMLM_CREATION_CHUNK` words a step, frontier moves on the
+  last); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
+  "One resolver" row; `smlm_object_load`/`_store`, `smlm_freeze` each take
+  the reference word + resolve it in the same call (`smlm_object_t` =
+  report only; nothing reads/writes through one: seed
+  `store_through_report`); bitmap bits `smlm_code_shape_bitmap(code, id,
+  index)` (admission.h, total). Object-header bounds = `object_header_*`
+  (`SMLM_IMAGE_OBJECT_HEADER_*`), never `SMLM_IMAGE_HEADER_*`, which
+  `container_chokepoint` reserves for container.c. Tests
+  `test_object.c`; fuzz target `fuzz_shapes` (shape section + objects;
+  seeds = shape vectors, `smlm_shape_vectors[]` of the generated
+  admission vectors, which only test_admission + test_fuzz_shapes read);
   `admission.{h,c}` = M1.1
-  decoder `smlm_admit`: role + function table + code section as bytes ->
+  decoder `smlm_admit`: role + function table + code section + shape
+  section (`shapes`, may be empty) as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written
   into caller's `smlm_code_storage_t`) or one `smlm_refusal_t` (form rule
-  of `smlm_image.h` w/ optional function, or `smlm_isa.h` reason w/
-  function + PC); queries `smlm_code_*` (role, length, functions; no
+  of `smlm_image.h` w/ optional function, shape rule w/ optional shape
+  ID (one pass, `shapes_admitted`), or `smlm_isa.h` reason w/
+  function + PC); queries `smlm_code_*` (role, length, functions,
+  `smlm_code_shape` + `_bitmap` over the admitted table; no
   instruction query: tests read instructions via `test/instr.h`),
   `smlm_code_copy` (copy of admitted code, for a process),
   `smlm_code_bytes` (code section, for the interpreter); block charging
@@ -1346,7 +1368,8 @@ Run from repo root.
   refused at configure; CC change -> remove `DIR/runtime/soak`).
   Fuzzing build `DIR/runtime/soak` (`SMLM_FUZZER=ON`: sanitizer build,
   all objects `-fsanitize=fuzzer-no-link`, libFuzzer binaries
-  `test/fuzz_admission`, `test/fuzz_container`); CMake target `soak` runs
+  `test/fuzz_admission`, `test/fuzz_container`, `test/fuzz_shapes`);
+  CMake target `soak` runs
   `runtime/test/soak.rb`, per target (`--fuzz NAME:FUZZER:SEEDS`): seeds
   afresh -> `test/soak/NAME/seeds/`, libFuzzer `SOAK_TIME` s (default
   600) w/ grown corpus `test/soak/NAME/corpus/`; then

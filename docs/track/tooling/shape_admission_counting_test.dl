@@ -1,0 +1,10 @@
+item(id: :shape_admission_counting_test, title: "No counting test pins the shape section's one pass", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Admission reads each shape entry once, in one pass, and one more entry for a vector's array
+    (runtime/src/admission.c shapes_admitted); no test counts those reads, because admission
+    reads bytes through smlm_load_le with no counting hook. A counting build of admission (as
+    smlmicro_counting counts the interpreter) would fail above count + vectors entry reads.
+    Found implementing M5.1d1.
+    """).
+}

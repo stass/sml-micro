@@ -51,15 +51,21 @@ add_test(NAME freestanding_refuses_libc_header COMMAND ${CMAKE_COMMAND}
 add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
     ${SMLM_C_STANDARD} -fsyntax-only ${libc_header})
 
-# Admitted code is made by admission alone, and a process by the
-# interpreter alone: outside admission.c and interp.c neither can be
-# declared or written (design section 9 "Execution contract"), and no other
-# source can include steps.h, where the process type is complete.  One seed
-# for each type: declaring one and writing a field of one fail for the one
-# reason that the type is incomplete.  test_admission.c and test_process.c
-# hold calls on both, which compile.
+# Admitted code is made by admission alone, a process by the interpreter
+# alone, and the object memory (object.h) by object.c alone: outside
+# admission.c, interp.c and object.c none can be declared or written (design
+# section 9 "Execution contract", section 6 "One way to create an object"),
+# and no other source can include steps.h, where the process type is
+# complete.  One seed for each type: declaring one or writing a field of
+# one fails for the one reason that the type is incomplete.  A store takes
+# the reference word, never a report of an object the resolver gave
+# (design section 6 "One resolver"): passing a report fails as no word.
+# test_admission.c, test_process.c and test_object.c hold the calls that
+# compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
+    "frontier_moved|incomplete definition of type"
     "process_declared|incomplete type"
+    "store_through_report|incompatible pointer to integer conversion"
     "steps_outside_interpreter|interpreter's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
@@ -481,6 +487,22 @@ target_include_directories(fuzz_admission_seeds PRIVATE
 target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
     smlm_support smlm_unit smlmicro_counting smlm_tables smlm_vectors)
 
+# The fuzz target of the shape section (fuzz_shapes.h), for
+# test_fuzz_shapes, which runs the shape vectors and the committed
+# findings, and for fuzz_shapes_seeds, which writes the corpus out.
+add_library(smlm_fuzz_shapes STATIC fuzz_shapes.c)
+target_include_directories(smlm_fuzz_shapes PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_fuzz_shapes PRIVATE smlmicro smlm_tables)
+target_link_libraries(test_fuzz_shapes PRIVATE smlm_fuzz_shapes)
+target_compile_definitions(test_fuzz_shapes PRIVATE
+    "SMLM_FUZZ_SHAPES_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/shapes\"")
+add_executable(fuzz_shapes_seeds fuzz_shapes_seeds.c)
+target_include_directories(fuzz_shapes_seeds PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(fuzz_shapes_seeds PRIVATE smlmicro smlm_tables
+    smlm_vectors)
+
 # The container reader's samples (container_samples.h) and its fuzz target
 # (fuzz_container.h), for test_container, which runs every sample, the
 # corpus and the committed findings, for fuzz_container_seeds, which
@@ -579,6 +601,11 @@ if(SMLM_FUZZER)
 	    smlmicro_counting smlm_tables)
 	target_compile_definitions(fuzz_admission PRIVATE SMLM_EVERY_DISPATCH)
 	target_link_options(fuzz_admission PRIVATE -fsanitize=fuzzer)
+	add_executable(fuzz_shapes fuzz_shapes.c)
+	target_include_directories(fuzz_shapes PRIVATE
+	    ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_shapes PRIVATE smlmicro smlm_tables)
+	target_link_options(fuzz_shapes PRIVATE -fsanitize=fuzzer)
 	add_executable(fuzz_container fuzz_container.c)
 	target_include_directories(fuzz_container PRIVATE
 	    ${PROJECT_SOURCE_DIR}/src)
@@ -595,11 +622,13 @@ if(SMLM_FUZZER)
 	        --fuzz admission:$<TARGET_FILE:fuzz_admission>:$<TARGET_FILE:fuzz_admission_seeds>
 	        --fuzz container:$<TARGET_FILE:fuzz_container>:$<TARGET_FILE:fuzz_container_seeds>
 	        --fuzz trace:$<TARGET_FILE:fuzz_trace>:$<TARGET_FILE:fuzz_trace_seeds>
+	        --fuzz shapes:$<TARGET_FILE:fuzz_shapes>:$<TARGET_FILE:fuzz_shapes_seeds>
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
 	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
+	    fuzz_shapes fuzz_shapes_seeds
 	    test_schedules)
 endif()
 

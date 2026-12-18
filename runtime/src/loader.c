@@ -9,17 +9,18 @@
  * validate, then reserve, then admit, and start nothing.
  *
  * The checks that need no memory come first, as pure decisions over the
- * image: that it lies outside every arena, its container (container.h),
- * and that it holds nothing this build cannot load.  What the app needs is
- * then stated whole and reserved through the engine's one funnel
- * (smlm_engine_load), which gives everything back when admission of the
- * code refuses it.  Admitted code borrows the image's code section and
- * function table: a load copies no byte of the image, and keeps in the
- * arenas only the admitted code and, under block charging, its advances.
+ * image: that it lies outside every arena, its container (container.h), and
+ * that it holds nothing this build cannot load. What the app needs is then
+ * stated whole and reserved through the engine's one funnel
+ * (smlm_engine_load), which gives everything back when admission of the code
+ * refuses it. Admitted code borrows the image's code section and function
+ * table, and its shape section: a load copies no byte of the image, and
+ * keeps in the arenas only the admitted code and, under block charging, its
+ * advances.
  *
  * This build offers no policy, no catalog and no imports (gate G8a): an
- * image that needs a section beyond its code, function table and debug
- * metadata is refused as unsupported, never loaded without it.  Nor does
+ * image that needs a section beyond its code, function table, shapes and
+ * debug metadata is refused as unsupported, never loaded without it.  Nor does
  * it read which processes an image starts: an app has none, or the one a
  * test descriptor gives it (engine.h, smlm_load_body), whose storage the
  * load reserves in the NORMAL block, its stack in the FAST block, and
@@ -88,6 +89,7 @@ loads_section(smlm_image_section_kind_t kind)
 {
 	return (kind == SMLM_IMAGE_SECTION_KIND_CODE ||
 	    kind == SMLM_IMAGE_SECTION_KIND_FUNCTIONS ||
+	    kind == SMLM_IMAGE_SECTION_KIND_SHAPES ||
 	    kind == SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA);
 }
 
@@ -181,7 +183,7 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, const smlm_body_t *body)
 {
 	smlm_container_t container;
-	smlm_container_section_t code, table;
+	smlm_container_section_t code, shapes, table;
 	smlm_demand_t demand;
 	smlm_image_t bytes;
 	smlm_body_t copy;
@@ -210,9 +212,12 @@ load_image(smlm_engine_t *e, const smlm_image_t *image,
 	code = smlm_container_section(&container, SMLM_IMAGE_SECTION_KIND_CODE);
 	table = smlm_container_section(&container,
 	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
+	shapes = smlm_container_section(&container,
+	    SMLM_IMAGE_SECTION_KIND_SHAPES);
 	load.sections = (smlm_sections_t){ .table = table.bytes,
-	    .code = code.bytes, .table_bytes = table.size,
-	    .code_bytes = code.size };
+	    .code = code.bytes, .shapes = shapes.bytes,
+	    .table_bytes = table.size, .code_bytes = code.size,
+	    .shapes_bytes = shapes.size };
 	load.advances = smlm_engine_charges_blocks(e);
 	demand = smlm_load_demand(code.size, load.advances);
 	load.body = NULL;

@@ -1,0 +1,24 @@
+item(id: :object_model_review_lows, title: "Low findings of the M5.1d1 review: per-resolve shape decode, fuzz reach", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    From the deep review of M5.1d1. Fixed with the object model: same_description compares a
+    bitmap word at a time (at most 2,048 words for the largest element), smlm_create_begin makes
+    the header and refuses when it does not fit, packed_widths_not_from_zero has its broken
+    sample, the shape vector functions of tools/gen/vectors.rb sit in their module, and the
+    temporal marks and overlong comments are gone. Open: (1) describe() in object.c re-decodes
+    the shape entry (and a vector's array entry) on every resolve. (2) fuzz_shapes never uses a
+    nonzero source, never feeds the resolver arbitrary words, and checks a refused creation only
+    by its frontier; test_fuzz_shapes assumes every shape sample has one function and reads
+    refusal.shape without its kind; abandon is tested after step 1 only. (3) smlm_frontier and
+    space_of chain ifs over smlm_space_kind_t (an exhaustive switch would let -Wswitch-enum
+    catch a new space; smlm_frontier's image answer is a section count, not a block offset).
+    (4) Readability: smlm_create_step's per-word choice and smlm_create_begin's size want
+    helpers; smlm_objects_init's positional at[4]/words[4]; description_t.slots repeats
+    shape.slots; same_description writes 32 for SMLM_IMAGE_BITMAP_WORD_BITS; test_object's
+    put_entry hand-packs entries; fuzz_shapes hand-decodes the count; test_smlm repeats the
+    files[] length; test_resolver_refusals' comment names a case it does not check. (5)
+    smlm_access_t states no length for a KERNEL access's references. (6) The new tracker bodies
+    name the review and milestone they came from, and object.h, object.c cite tracker ids.
+    """).
+  idea(name: :resolve_decode_cost, claim: "Decoding a shape entry on every resolve costs a measurable share of a field load on the E8; a decoded-geometry cache in admitted code would remove it; the bench/ field-load loop with and without the cache settles it", verdict: :untested, evidence: "").
+}

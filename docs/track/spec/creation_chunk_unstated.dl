@@ -1,0 +1,11 @@
+item(id: :creation_chunk_unstated, title: "spec/sched states no creation chunk, which design 6 says it does", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Design 6 ("Objects come into existence at the frontier") has an allocation write its object
+    in steps of at most the creation chunk that spec/sched states; spec/sched states move_chunk
+    and payload_stretch for the collector and no creation chunk. runtime/src/object.h holds
+    SMLM_CREATION_CHUNK = 8 (the move chunk) as a plain constant. State the fact in spec/sched
+    (with the price of a creation step, which the allocation rows of M5.1d2 need), generate it
+    into the C tables, and have object.h read it. Found implementing M5.1d1.
+    """).
+}

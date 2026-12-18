@@ -10,26 +10,27 @@
  * and spec/image (`form_rule`, ranked), whose generated tables this file
  * reads.
  *
- * The input is untrusted.  Admission first judges the form of the two
+ * The input is untrusted. Admission first judges the form of the two
  * sections from their byte counts and the entries of the function table,
- * then admits the functions in the order of the table, each with its own
- * code and its own frame, in two passes.  The first walks the function's
- * units in order, ignoring control flow, decodes one instruction after
- * another and marks each start in the instruction-start map; the second
- * checks every branch target against that map, and the end of the code.
- * The refusal is the first rule broken in that order: the first function,
- * then the first pass, then the lowest PC, and at one PC the rule of lowest
- * rank.  At one PC every rule is judged and the one of least rank is kept,
- * so the order at a PC is the generated one.
+ * then the shape section by the shape rules of spec/image (`shape_rule`,
+ * ranked; shapes_admitted), then admits the functions in the order of the
+ * table, each with its own code and its own frame, in two passes. The first
+ * walks the function's units in order, ignoring control flow, decodes one
+ * instruction after another and marks each start in the instruction-start
+ * map; the second checks every branch target against that map, and the end
+ * of the code. The refusal is the first rule broken in that order: the first
+ * function, then the first pass, then the lowest PC, and at one PC the rule
+ * of lowest rank. At one PC every rule is judged and the one of least rank
+ * is kept, so the order at a PC is the generated one.
  *
  * Once every function has been admitted, and only then, admission derives
  * the advances of block fuel charging when its caller lends storage for
  * them (derive_advances), so refused code leaves none behind.
  *
  * Every field position, width, opcode, operand role, flow and bound comes
- * from the generated tables; a code unit and a function word are read through the
- * one load function (load.h), byte by byte, so the sections may lie at any
- * address.
+ * from the generated tables; a code unit and a function word are read
+ * through the one load function (load.h), byte by byte, so the sections may
+ * lie at any address.
  */
 
 #include <stdbool.h>
@@ -43,16 +44,22 @@
 #include "units.h"
 
 /*
- * Admitted code.  Its counts were judged by the rules on form, so the count
- * of functions (up to 65,536, one more than a function ID) and the count of
- * units (up to 2^24) both fit in 32 bits.  The role is one of the two.
- * The advances, when the code has them, are one entry for each unit.
+ * Admitted code. Its counts were judged by the rules on form and shapes, so
+ * the count of functions (up to 65,536, one more than a function ID) and the
+ * count of units (up to 2^24) both fit in 32 bits. The role is one of the
+ * two. The advances, when the code has them, are one entry for each unit.
+ * The shape table is shape_count entries after the head of the shape
+ * section, then bitmap_words words of bitmaps (held at UINT32_MAX;
+ * shapes_admitted).
  */
 struct smlm_code {
 	const uint8_t		*table;
 	const uint8_t		*code;
 	const smlm_advance_t	*advances;	/* NULL: none */
+	const uint8_t		*shapes;
 	uint32_t		 functions;
+	uint32_t		 shape_count;
+	uint32_t		 bitmap_words;
 	uint32_t		 units;
 	smlm_isa_role_t		 role;
 };
@@ -73,6 +80,9 @@ _Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
  * spec/isa ranks rules from 1, so no rule has the value 0.
  */
 #define	NO_BREACH	((smlm_isa_reason_t)0)
+
+/* No shape rule broken: spec/image ranks the shape rules from 1. */
+#define	NO_SHAPE_BREACH	((smlm_image_shape_rule_t)0)
 
 /*
  * An instruction as the passes decode it: its row of the opcode table; its
@@ -131,6 +141,17 @@ static void	refuse_form(smlm_refusal_t *refusal,
 static void	refuse_instruction(smlm_refusal_t *refusal,
     smlm_isa_reason_t rule, smlm_function_id_t function,
     smlm_code_units_t pc);
+static void	refuse_shape(smlm_refusal_t *refusal,
+    smlm_image_shape_rule_t rule, bool names_shape, smlm_shape_id_t shape);
+static void	shape_at(const smlm_code_t *code, uint32_t x,
+    smlm_shape_t *shape);
+static smlm_image_shape_rule_t shape_breach(const smlm_code_t *code,
+    uint32_t x);
+static uint32_t	shape_entry_bytes(void);
+static uint32_t	shape_field(uint32_t word, smlm_image_word_field_t field);
+static uint32_t	shape_word_bytes(smlm_image_word_t word);
+static bool	shapes_admitted(const smlm_sections_t *sections,
+    smlm_code_t *code, smlm_refusal_t *refusal);
 static bool	second_pass(const smlm_code_t *code,
     const smlm_function_t *function, const uint8_t *map, uint32_t *pc,
     smlm_isa_reason_t *rule);
@@ -186,7 +207,8 @@ smlm_admit(smlm_isa_role_t role, const smlm_sections_t *sections, void *scratch,
 	    smlm_admission_advance_count(sections->code_bytes))
 		return (SMLM_ADVANCES_TOO_SMALL);
 
-	if (!form_admitted(role, sections, &candidate, refusal))
+	if (!form_admitted(role, sections, &candidate, refusal) ||
+	    !shapes_admitted(sections, &candidate, refusal))
 		return (SMLM_REFUSED);
 
 	map = scratch;
@@ -262,6 +284,40 @@ smlm_code_function(const smlm_code_t *code, smlm_function_id_t id,
 		return (false);
 	function_of(code, id.raw, function);
 	return (true);
+}
+
+bool
+smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_shape_t *shape)
+{
+	if (id.raw < SMLM_IMAGE_BUILTIN_SHAPES ||
+	    id.raw - SMLM_IMAGE_BUILTIN_SHAPES >= code->shape_count)
+		return (false);
+	shape_at(code, id.raw - SMLM_IMAGE_BUILTIN_SHAPES, shape);
+	return (true);
+}
+
+uint32_t
+smlm_code_shape_bitmap(const smlm_code_t *code, smlm_shape_id_t id,
+    uint32_t index)
+{
+	smlm_shape_t shape;
+	uint32_t left, word;
+
+	if (!smlm_code_shape(code, id, &shape) ||
+	    index >= shape.slots / SMLM_IMAGE_BITMAP_WORD_BITS +
+	    (shape.slots % SMLM_IMAGE_BITMAP_WORD_BITS != 0))
+		return (0);
+	/* Admission kept every bit of the shape's bitmap inside the section. */
+	word = smlm_load_le(code->shapes + SMLM_IMAGE_SHAPE_HEAD_SIZE +
+	    (size_t)code->shape_count * shape_entry_bytes() +
+	    ((size_t)shape.bitmap_index + index) * SMLM_IMAGE_WORD_BYTES,
+	    SMLM_IMAGE_WORD_BYTES);
+	/* The last word's bits past the slots are no slots: clear them. */
+	left = shape.slots - index * SMLM_IMAGE_BITMAP_WORD_BITS;
+	if (left < SMLM_IMAGE_BITMAP_WORD_BITS)
+		word &= (UINT32_C(1) << left) - 1;
+	return (word);
 }
 
 /*
@@ -702,6 +758,9 @@ store(smlm_code_storage_t *storage, const smlm_code_t *code)
 	stored->table = code->table;
 	stored->code = code->code;
 	stored->advances = code->advances;
+	stored->shapes = code->shapes;
+	stored->shape_count = code->shape_count;
+	stored->bitmap_words = code->bitmap_words;
 	stored->functions = code->functions;
 	stored->units = code->units;
 	stored->role = code->role;
@@ -797,4 +856,187 @@ static bool
 map_has(const uint8_t *map, uint32_t pc)
 {
 	return ((map[pc / 8] >> pc % 8 & 1u) != 0);
+}
+
+/*
+ * The shape rules of spec/image (part 4), in one pass over the shape
+ * section, once the rules on form have passed and before any function is
+ * admitted, since the closure rule reads the count of functions.  The
+ * section's size is judged first, from its byte count and the count in its
+ * head alone; then each entry is read once, in table order, and the rule
+ * of least rank it breaks is kept when it ranks below every rule an entry
+ * before it broke, so the refusal is the first rule by rank at the least
+ * shape ID that breaks it.  The one other read is the kind of the shape a
+ * vector names.  On success *code holds the table.
+ */
+static bool
+shapes_admitted(const smlm_sections_t *sections, smlm_code_t *code,
+    smlm_refusal_t *refusal)
+{
+	smlm_image_shape_rule_t least, rule;
+	uint32_t at, count, x;
+	size_t bytes, end;
+
+	bytes = sections->shapes_bytes;
+	code->shapes = sections->shapes;
+	code->shape_count = 0;
+	code->bitmap_words = 0;
+	if (bytes == 0)
+		return (true);
+	if (bytes < SMLM_IMAGE_SHAPE_HEAD_SIZE ||
+	    bytes % SMLM_IMAGE_WORD_BYTES != 0) {
+		refuse_shape(refusal, SMLM_IMAGE_SHAPE_RULE_SHAPE_SECTION_SIZE,
+		    false, smlm_shape_id(0));
+		return (false);
+	}
+	count = smlm_load_le(sections->shapes +
+	    SMLM_IMAGE_SHAPE_HEAD_SHAPE_COUNT_OFFSET,
+	    SMLM_IMAGE_SHAPE_HEAD_SHAPE_COUNT_SIZE);
+	/* The count is tested against its bound before the end is computed. */
+	end = count > SMLM_IMAGE_MAX_TABLE_SHAPES ? 0 :
+	    SMLM_IMAGE_SHAPE_HEAD_SIZE + (size_t)count * shape_entry_bytes();
+	if (count > SMLM_IMAGE_MAX_TABLE_SHAPES || end > bytes) {
+		refuse_shape(refusal, SMLM_IMAGE_SHAPE_RULE_SHAPE_SECTION_SIZE,
+		    false, smlm_shape_id(0));
+		return (false);
+	}
+	code->shape_count = count;
+	/*
+	 * Every bitmap a shape can name ends below 2^27 + 2^11 words, so a
+	 * count of bitmap words held at UINT32_MAX gives the verdict that the
+	 * true count of a larger section gives.
+	 */
+	code->bitmap_words = (bytes - end) / SMLM_IMAGE_WORD_BYTES > UINT32_MAX ?
+	    UINT32_MAX : (uint32_t)((bytes - end) / SMLM_IMAGE_WORD_BYTES);
+
+	least = NO_SHAPE_BREACH;
+	at = 0;
+	for (x = 0; x < count; x++) {
+		rule = shape_breach(code, x);
+		if (rule != NO_SHAPE_BREACH &&
+		    (least == NO_SHAPE_BREACH || rule < least)) {
+			least = rule;
+			at = x;
+		}
+	}
+	if (least != NO_SHAPE_BREACH) {
+		refuse_shape(refusal, least, true,
+		    smlm_shape_id(at + SMLM_IMAGE_BUILTIN_SHAPES));
+		return (false);
+	}
+	return (true);
+}
+
+/*
+ * The rule of least rank that the entry at index x breaks, or
+ * NO_SHAPE_BREACH: the shape rules of spec/image that are about one shape,
+ * each as its rule there states it, tried from the least rank.
+ */
+static smlm_image_shape_rule_t
+shape_breach(const smlm_code_t *code, uint32_t x)
+{
+	smlm_image_kind_fields_info_t uses = { .width = false };
+	smlm_image_shape_kind_info_t kind = { .writable = false };
+	smlm_shape_t s, target;
+
+	shape_at(code, x, &s);
+	if (!smlm_image_shape_kind_lookup((uint8_t)s.kind, &kind) ||
+	    !smlm_image_kind_fields_lookup((uint8_t)s.kind, &uses))
+		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_KIND_UNKNOWN);
+	if (s.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY &&
+	    s.width > SMLM_IMAGE_MAX_PACKED_WIDTH)
+		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_WIDTH_UNKNOWN);
+	/*
+	 * A field the kind does not use, slots of a packed array, or a bitmap
+	 * index where no bitmap is read.
+	 */
+	if ((!uses.width && s.width != 0) || (!uses.slots && s.slots != 0) ||
+	    (!uses.bitmap_index && s.bitmap_index != 0) ||
+	    (!uses.link && s.link != 0) || (s.width > 0 && s.slots != 0) ||
+	    (s.slots == 0 && s.bitmap_index != 0))
+		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_FIELD_UNUSED);
+	if (kind.described == SMLM_IMAGE_DESCRIPTION_BITMAP &&
+	    s.slots > SMLM_IMAGE_OBJECT_PAYLOAD_WORDS)
+		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_TOO_LARGE);
+	/* At most 2^27 - 1 plus 2^11: no overflow in 32 bits. */
+	if (s.slots > 0 && s.bitmap_index + (s.slots +
+	    SMLM_IMAGE_BITMAP_WORD_BITS - 1) / SMLM_IMAGE_BITMAP_WORD_BITS >
+	    code->bitmap_words)
+		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_BITMAP_OUTSIDE);
+	if (s.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE &&
+	    s.link >= code->functions)
+		return (SMLM_IMAGE_SHAPE_RULE_CLOSURE_FUNCTION_MISSING);
+	if (s.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR) {
+		if (s.link < SMLM_IMAGE_BUILTIN_SHAPES ||
+		    s.link - SMLM_IMAGE_BUILTIN_SHAPES >= code->shape_count)
+			return (SMLM_IMAGE_SHAPE_RULE_VECTOR_NAMES_NO_ARRAY);
+		shape_at(code, s.link - SMLM_IMAGE_BUILTIN_SHAPES, &target);
+		if (target.kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
+			return (SMLM_IMAGE_SHAPE_RULE_VECTOR_NAMES_NO_ARRAY);
+	}
+	return (NO_SHAPE_BREACH);
+}
+
+/* The entry at index x of the table, which the table holds, decoded. */
+static void
+shape_at(const smlm_code_t *code, uint32_t x, smlm_shape_t *shape)
+{
+	const uint8_t *entry;
+	uint32_t form, form_bytes, names;
+
+	form_bytes = shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_FORM);
+	entry = code->shapes + SMLM_IMAGE_SHAPE_HEAD_SIZE +
+	    (size_t)x * shape_entry_bytes();
+	form = smlm_load_le(entry, form_bytes);
+	names = smlm_load_le(entry + form_bytes,
+	    shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_NAMES));
+	*shape = (smlm_shape_t){
+		.kind = (smlm_image_shape_kind_t)shape_field(form,
+		    SMLM_IMAGE_WORD_FIELD_KIND),
+		.width = shape_field(form, SMLM_IMAGE_WORD_FIELD_WIDTH),
+		.bitmap_index = shape_field(form,
+		    SMLM_IMAGE_WORD_FIELD_BITMAP_INDEX),
+		.slots = shape_field(names, SMLM_IMAGE_WORD_FIELD_SLOTS),
+		.link = shape_field(names, SMLM_IMAGE_WORD_FIELD_LINK),
+	};
+}
+
+static uint32_t
+shape_field(uint32_t word, smlm_image_word_field_t field)
+{
+	smlm_image_word_field_info_t info = { .width = 0 };
+
+	(void)smlm_image_word_field_lookup(field, &info);
+	return (smlm_bits(word, info.shift, info.width));
+}
+
+static uint32_t
+shape_word_bytes(smlm_image_word_t word)
+{
+	smlm_image_word_info_t info = { .bytes = 0 };
+
+	(void)smlm_image_word_lookup(word, &info);
+	return (info.bytes);
+}
+
+/* The bytes of an entry: its form word and its names word. */
+static uint32_t
+shape_entry_bytes(void)
+{
+	return (shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_FORM) +
+	    shape_word_bytes(SMLM_IMAGE_WORD_SHAPE_NAMES));
+}
+
+static void
+refuse_shape(smlm_refusal_t *refusal, smlm_image_shape_rule_t rule,
+    bool names_shape, smlm_shape_id_t shape)
+{
+	*refusal = (smlm_refusal_t){
+		.kind = SMLM_REFUSAL_SHAPE,
+		.shape = {
+			.rule = rule,
+			.names_shape = names_shape,
+			.shape = shape,
+		},
+	};
 }

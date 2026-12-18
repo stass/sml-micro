@@ -36,6 +36,8 @@
 #include "vectors.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+#define	SHAPE_VECTOR_COUNT \
+	(sizeof(smlm_shape_vectors) / sizeof(smlm_shape_vectors[0]))
 
 /* The byte the storage of the advances holds before admission. */
 #define	PATTERN		0xa5
@@ -52,6 +54,7 @@ struct admission {
 	const smlm_code_t		*code;
 	uint8_t				*table;
 	uint8_t				*code_bytes;
+	uint8_t				*shapes;
 	smlm_admission_outcome_t	 outcome;
 	/*
 	 * The admission without advances is the one above.  The one with
@@ -99,19 +102,20 @@ untouched(const smlm_advance_t *advances, size_t count)
  */
 static void
 admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
-    const uint8_t *code, size_t code_bytes, size_t offset,
-    admission_t *out)
+    const uint8_t *code, size_t code_bytes, const uint8_t *shapes,
+    size_t shapes_bytes, size_t offset, admission_t *out)
 {
 	smlm_code_storage_t storage;
 	smlm_admission_outcome_t outcome;
 	smlm_refusal_t refusal;
 	smlm_sections_t sections;
 	const smlm_code_t *with;
-	uint8_t *code_copy, *scratch, *table_copy;
+	uint8_t *code_copy, *scratch, *shapes_copy, *table_copy;
 	size_t count, scratch_bytes;
 
 	table_copy = copy_at(table, table_bytes, offset);
 	code_copy = copy_at(code, code_bytes, offset);
+	shapes_copy = copy_at(shapes, shapes_bytes, offset);
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
 	/*
 	 * An exact allocation: an access past the map is a sanitizer report.
@@ -125,8 +129,11 @@ admit_at(smlm_isa_role_t role, const uint8_t *table, size_t table_bytes,
 		.code = code_copy + offset,
 		.table_bytes = table_bytes,
 		.code_bytes = code_bytes,
+		.shapes = shapes_copy + offset,
+		.shapes_bytes = shapes_bytes,
 	};
 	out->code = NULL;
+	out->shapes = shapes_copy;
 	out->table = table_copy;
 	out->code_bytes = code_copy;
 	out->outcome = smlm_admit(role, &sections, scratch, scratch_bytes,
@@ -162,6 +169,7 @@ release(admission_t *a)
 {
 	free(a->advances);
 	free(a->code_bytes);
+	free(a->shapes);
 	free(a->table);
 }
 
@@ -218,7 +226,7 @@ static void
 admit_vector(const smlm_vector_t *v, size_t offset, admission_t *out)
 {
 	admit_at(v->role, v->table, v->table_bytes, v->code, v->code_bytes,
-	    offset, out);
+	    v->shapes, v->shapes_bytes, offset, out);
 }
 
 static bool
@@ -238,6 +246,10 @@ refusal_is(const smlm_refusal_t *got, const smlm_refusal_t *want)
 		    got->instruction.function.raw ==
 		    want->instruction.function.raw &&
 		    got->instruction.pc.raw == want->instruction.pc.raw);
+	case SMLM_REFUSAL_SHAPE:
+		return (got->shape.rule == want->shape.rule &&
+		    got->shape.names_shape == want->shape.names_shape &&
+		    got->shape.shape.raw == want->shape.shape.raw);
 	default:
 		return (false);
 	}
@@ -521,7 +533,7 @@ admit_run(size_t units, admission_t *out)
 	put_op(code, RUN_LEAD - 1, SMLM_ISA_OPCODE_YIELD, op.shift);
 	put_op(code, units - 1, SMLM_ISA_OPCODE_HALT, op.shift);
 	admit_at(SMLM_ISA_ROLE_TEST, table, word.bytes, code,
-	    units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
+	    units * SMLM_ISA_CODE_UNIT_BYTES, NULL, 0, 0, out);
 	free(code);
 	free(table);
 }
@@ -648,7 +660,7 @@ admit_entries(uint32_t functions, uint32_t step, size_t units,
 			    (uint8_t)(value >> 8 * i);
 	}
 	admit_at(SMLM_ISA_ROLE_TEST, table, (size_t)functions * word.bytes,
-	    code, units * SMLM_ISA_CODE_UNIT_BYTES, 0, out);
+	    code, units * SMLM_ISA_CODE_UNIT_BYTES, NULL, 0, 0, out);
 	release(out);
 	free(code);
 	free(table);
@@ -721,7 +733,7 @@ test_role_fails_closed(smlm_unit_t *unit)
 	admission_t a;
 
 	admit_at((smlm_isa_role_t)0, halt->table, halt->table_bytes, halt->code,
-	    halt->code_bytes, 0, &a);
+	    halt->code_bytes, NULL, 0, 0, &a);
 	release(&a);
 	SMLM_CHECK_EQ(unit, a.outcome, SMLM_REFUSED);
 	SMLM_CHECK_EQ(unit, a.refusal.kind, SMLM_REFUSAL_INSTRUCTION);
@@ -729,7 +741,7 @@ test_role_fails_closed(smlm_unit_t *unit)
 	    SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
 	admit_at((smlm_isa_role_t)0, jumps->table, jumps->table_bytes,
-	    jumps->code, jumps->code_bytes, 0, &a);
+	    jumps->code, jumps->code_bytes, NULL, 0, 0, &a);
 	role = a.outcome == SMLM_ADMITTED ? smlm_code_role(a.code) :
 	    SMLM_ISA_ROLE_TEST;
 	release(&a);
@@ -793,8 +805,63 @@ test_code_copy(smlm_unit_t *unit)
 	release(&a);
 }
 
+/*
+ * Every sample of spec/image's shape rules, at an even and at an odd
+ * address: refused with exactly the first shape rule by rank and the least
+ * shape that breaks it, or, well formed, passed on to the functions.  The
+ * refused samples reach every shape rule, so each has a forbidden sample.
+ * The sample every_kind, with the golden program's functions, is admitted
+ * and each of its shapes reads back as the sample states it.
+ */
+static void
+test_shape_vectors(smlm_unit_t *unit)
+{
+	const smlm_vector_t *golden = smlm_vector_named("isa/golden/golden");
+	bool reached[SMLM_IMAGE_SHAPE_RULE_COUNT + 1] = { false };
+	const smlm_vector_t *v, *every = NULL;
+	smlm_shape_t shape;
+	admission_t a;
+	size_t i;
+
+	for (i = 0; i < SHAPE_VECTOR_COUNT; i++) {
+		v = &smlm_shape_vectors[i];
+		if (!verdict_holds(v, 0) || !verdict_holds(v, 1))
+			smlm_unit_fail(unit, __FILE__, __LINE__, v->name);
+		if (v->verdict == SMLM_VECTOR_REFUSED &&
+		    v->refusal.kind == SMLM_REFUSAL_SHAPE)
+			reached[v->refusal.shape.rule] = true;
+		if (strcmp(v->name, "image/shape/every_kind") == 0)
+			every = v;
+	}
+	for (i = 1; i <= SMLM_IMAGE_SHAPE_RULE_COUNT; i++)
+		SMLM_CHECK(unit, reached[i]);
+
+	SMLM_CHECK(unit, every != NULL);
+	admit_at(golden->role, golden->table, golden->table_bytes, golden->code,
+	    golden->code_bytes, every->shapes, every->shapes_bytes, 0, &a);
+	SMLM_CHECK(unit, a.outcome == SMLM_ADMITTED);
+	for (i = 0; i < SMLM_IMAGE_BUILTIN_SHAPES; i++)
+		SMLM_CHECK(unit, !smlm_code_shape(a.code,
+		    smlm_shape_id((uint32_t)i), &shape));
+	SMLM_CHECK(unit, smlm_code_shape(a.code, smlm_shape_id(4), &shape) &&
+	    shape.kind == SMLM_IMAGE_SHAPE_KIND_CONSTRUCTOR && shape.slots == 3 &&
+	    shape.link == 1 &&
+	    smlm_code_shape_bitmap(a.code, smlm_shape_id(4), 0) == 0 &&
+	    smlm_code_shape_bitmap(a.code, smlm_shape_id(4), 1) == 0);
+	SMLM_CHECK(unit, smlm_code_shape(a.code, smlm_shape_id(6), &shape) &&
+	    shape.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE && shape.slots == 2 &&
+	    shape.bitmap_index == 1 && shape.link == 0);
+	SMLM_CHECK(unit, smlm_code_shape(a.code, smlm_shape_id(9), &shape) &&
+	    shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY && shape.width == 2);
+	SMLM_CHECK(unit, smlm_code_shape(a.code, smlm_shape_id(11), &shape) &&
+	    shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR && shape.link == 8);
+	SMLM_CHECK(unit, !smlm_code_shape(a.code, smlm_shape_id(12), &shape));
+	release(&a);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
+	SMLM_UNIT_CASE(test_shape_vectors),
 	SMLM_UNIT_CASE(test_sections_at_any_address),
 	SMLM_UNIT_CASE(test_scratch_too_small),
 	SMLM_UNIT_CASE(test_advances_too_small),

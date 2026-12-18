@@ -301,7 +301,10 @@ test_load_failures_leave_nothing(smlm_unit_t *unit)
 	crc.size = 0;
 	check_fails(unit, cfg, 0, &crc, SMLM_ERR_IMAGE);
 
-	/* A shapes section is a section this build does not load. */
+	/*
+	 * A shapes section is admitted with the code: one whose head counts
+	 * more shapes than it holds (the pattern of the encoder) is refused.
+	 */
 	samples = smlm_samples(&count);
 	SMLM_CHECK(unit, count > 0 && strcmp(samples[0].name, "empty") == 0);
 	s = samples[0].sample;
@@ -311,7 +314,7 @@ test_load_failures_leave_nothing(smlm_unit_t *unit)
 	s.total = 120;
 	shapes.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
 	shapes.size = smlm_sample_encode(&s, shapes.bytes);
-	check_fails(unit, cfg, 0, &shapes, SMLM_ERR_UNSUPPORTED);
+	check_fails(unit, cfg, 0, &shapes, SMLM_ERR_IMAGE);
 
 	free(shapes.bytes);
 	free(crc.bytes);

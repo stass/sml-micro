@@ -5,14 +5,15 @@
  */
 
 /*
- * Admission of code.  Admission takes a role, the bytes of a function table
- * and of a code section, and scratch memory for the instruction-start map,
- * and gives admitted code or one refusal: the rule and the place it is
- * about.  Admitted code is the only thing the interpreter runs, and only
- * admission makes it: its type is complete in admission.c alone, so no
- * other code can declare one, fill one in or name a field of one.
+ * Admission of code. Admission takes a role, the bytes of a function table,
+ * of a code section and of a shape section, and scratch memory for the
+ * instruction-start map, and gives admitted code or one refusal: the rule
+ * and the place it is about. Admitted code is the only thing the interpreter
+ * runs, and only admission makes it: its type is complete in admission.c
+ * alone, so no other code can declare one, fill one in or name a field of
+ * one.
  *
- * Admitted code borrows its storage.  The bytes of the two sections are not
+ * Admitted code borrows its storage.  The bytes of the three sections are not
  * written from the call of smlm_admit until the last use of the admitted
  * code.  The storage that admitted code is written into is the caller's,
  * as a process's storage is: the caller lends it for as long and leaves its
@@ -58,12 +59,13 @@ typedef struct smlm_code smlm_code_t;
 typedef struct smlm_code_storage smlm_code_storage_t;
 
 struct smlm_code_storage {
-	_Alignas(uint64_t) unsigned char	admission_only[40];
+	_Alignas(uint64_t) unsigned char	admission_only[64];
 };
 
 /*
- * The input of admission: the function table and the code section, each a
- * run of little-endian bytes at any address.
+ * The input of admission: the function table, the code section and the
+ * shape section, each a run of little-endian bytes at any address.  A shape
+ * section of no bytes holds no shape (spec/image, part 4).
  */
 typedef struct smlm_sections smlm_sections_t;
 
@@ -89,8 +91,10 @@ static_assert(SMLM_ISA_POLL <= SMLM_ADVANCE_MAX,
 struct smlm_sections {
 	const uint8_t	*table;
 	const uint8_t	*code;
+	const uint8_t	*shapes;
 	size_t		 table_bytes;
 	size_t		 code_bytes;
+	size_t		 shapes_bytes;
 };
 
 typedef enum smlm_admission_outcome {
@@ -115,14 +119,16 @@ typedef enum smlm_admission_outcome {
 
 /*
  * A refusal names a rule and the place the rule is about, and the kind of
- * rule fixes the kind of place: a rule on the form of the two sections
- * names a function only where it concerns one; an instruction rule names
+ * rule fixes the kind of place: a rule on the form of the sections names
+ * a function only where it concerns one; a shape rule names a shape only
+ * where it concerns one, by its shape ID; an instruction rule names
  * the function and the PC of the instruction, which is its prefix when it
  * has one, counted from the start of the code section.
  */
 typedef enum smlm_refusal_kind {
 	SMLM_REFUSAL_FORM = 1,
 	SMLM_REFUSAL_INSTRUCTION,
+	SMLM_REFUSAL_SHAPE,
 } smlm_refusal_kind_t;
 
 typedef struct smlm_refusal smlm_refusal_t;
@@ -142,6 +148,12 @@ struct smlm_refusal {
 			smlm_function_id_t	 function;
 			smlm_code_units_t	 pc;
 		} instruction;
+		/* kind SMLM_REFUSAL_SHAPE */
+		struct {
+			smlm_image_shape_rule_t	 rule;
+			bool			 names_shape;
+			smlm_shape_id_t		 shape;
+		} shape;
 	};
 };
 
@@ -176,6 +188,7 @@ size_t		smlm_admission_advance_count(size_t code_bytes);
  * Admits the sections in the role.  Returns SMLM_ADMITTED with *code set
  * to the admitted code, written into *storage; SMLM_REFUSED with *refusal
  * set to the first rule the input breaks: the rules on form by rank, then
+ * the shape rules by rank, each at the least shape ID that breaks it, then
  * the functions in table order, the first pass before the second, the
  * lowest PC and the instruction rule of lowest rank; or
  * SMLM_SCRATCH_TOO_SMALL or SMLM_ADVANCES_TOO_SMALL, in that order.
@@ -190,10 +203,10 @@ smlm_admission_outcome_t smlm_admit(smlm_isa_role_t role,
     smlm_refusal_t *refusal);
 
 /*
- * Copies admitted code into *storage and returns the copy, which is the
- * same admitted code: it borrows the same sections under the same loan.
- * The start of a process keeps its code this way, so that the storage of
- * the admitted code it was given need not outlive the start.  Only admitted code can be
+ * Copies admitted code into *storage and returns the copy, which is the same
+ * admitted code: it borrows the same sections under the same loan. The start
+ * of a process keeps its code this way, so that the storage of the admitted
+ * code it was given need not outlive the start. Only admitted code can be
  * copied, so the copy, like the original, is made by admission alone.
  */
 const smlm_code_t *smlm_code_copy(const smlm_code_t *code,
@@ -215,6 +228,44 @@ const uint8_t	*smlm_code_bytes(const smlm_code_t *code);
  */
 const smlm_advance_t *smlm_code_advances(const smlm_code_t *code);
 uint32_t	smlm_code_function_count(const smlm_code_t *code);
+
+/*
+ * A shape of the table of admitted code, decoded: its kind, and the fields
+ * spec/image says the kind uses (every other field is zero): the packed
+ * width of an array in bytes, or 0 for a run of slots; the payload words
+ * of a bitmap shape or the slots of one element of a run; the index of its
+ * first bitmap word; and its link, the tag of a constructor, the function
+ * of a closure or the array shape of a vector.  Admission has checked each
+ * against spec/image's shape rules, so a closure names a function of the
+ * code, a vector a mutable array shape of the table, and every bit of a
+ * bitmap lies inside the section.
+ */
+typedef struct smlm_shape smlm_shape_t;
+
+struct smlm_shape {
+	smlm_image_shape_kind_t	kind;
+	uint32_t		width;
+	uint32_t		slots;
+	uint32_t		bitmap_index;
+	uint32_t		link;
+};
+
+/*
+ * Fills *shape with the shape of ID id and returns true, or returns false
+ * when the table holds no such shape: a built-in shape, which no table
+ * holds, or an ID past the table.
+ */
+bool		smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_shape_t *shape);
+
+/*
+ * Word index of the reference bitmap of the shape of ID id: bit i is set
+ * when slot 32 * index + i holds a reference.  A slot past the shape's
+ * slots, an index past its bitmap and an ID the table does not hold give
+ * clear bits, so every ID and index may be asked.
+ */
+uint32_t	smlm_code_shape_bitmap(const smlm_code_t *code,
+    smlm_shape_id_t id, uint32_t index);
 
 /*
  * Fills *function with function id and returns true, or returns false if

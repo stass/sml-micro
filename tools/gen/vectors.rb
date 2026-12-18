@@ -30,7 +30,9 @@ module Gen
     # [:admitted, instrs], [:refused, refusal initializer text] or
     # [:well_formed] (no rule on form refuses it; spec/image says nothing of
     # its instructions).
-    Vector = Data.define(:name, :role, :table, :code, :verdict)
+    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes) do
+      def initialize(shapes: [], **rest) = super
+    end
 
     # One process: name, the name of its program's vector, its entry
     # function and scratch size, its test byte object (owner 0 and no bytes
@@ -199,6 +201,56 @@ module Gen
       end
     end
 
+    # A shape sample's sections are those of a form sample, and its shape
+    # section the bytes its model states: the count in the head when the
+    # case has one, each entry's two words, and the bitmap words the case
+    # names, each little-endian, in a section of the bytes the model
+    # derives, so a sample shorter than its parts is cut.
+    def image_shapes
+      ImageSamples.shape_samples.map do |name, image|
+        model = ImageSamples.form_database(**image).check!
+        table = model.rows(:function_word, image: :f).sort_by(&:fn).flat_map { le(_1.value, function_word_bytes) }
+        code = [0] * model.fetch(:code_section, image: :f).bytes
+        Vector.new(name: "image/shape/#{name}", role: :test, table:, code:,
+                   shapes: shape_bytes(model), verdict: shape_verdict(model))
+      end
+    end
+
+    def shape_bytes(model)
+      facts = ImageSamples.program.database.check!
+      word = facts.fetch(:bound, id: :word_bytes).n
+      head = facts.fetch(:layout, name: :shape_head).bytes
+      form = facts.fetch(:word, name: :shape_form).bytes
+      names = facts.fetch(:word, name: :shape_names).bytes
+      bytes = model.fetch(:shape_section, image: :f).bytes
+      count = model.rows(:shape_count, image: :f).first
+      entries = model.rows(:shape_entry, image: :f).sort_by(&:index)
+      out = count ? le(count.count, head) : []
+      entries.each { out += le(_1.form, form) + le(_1.names, names) }
+      model.rows(:shape_bitmap, image: :f).each do |b|
+        at = head + (form + names) * entries.size + word * b.index
+        out += [0] * (at + word - out.size) if out.size < at + word
+        out[at, word] = le(b.value, word)
+      end
+      (out + [0] * bytes).first(bytes)
+    end
+
+    # The verdict of a shape sample: the first shape rule by rank and the
+    # least shape that breaks it, or well formed when no rule on form or
+    # on shapes refuses it.
+    def shape_verdict(model)
+      form = form_verdict(model)
+      return form unless form == [:well_formed]
+
+      first = model.rows(:first_shape_refusal, image: :f).first
+      return [:well_formed] unless first
+
+      shape = model.rows(:first_shape_refusal_shape, image: :f).first
+      [:refused, refusal("SMLM_REFUSAL_SHAPE", "shape",
+                         rule: c_name("smlm_image_shape_rule", first.rule),
+                         names_shape: shape ? "true" : "false", shape: braced(shape ? shape.shape : 0))]
+    end
+
     def form_verdict(model)
       first = model.rows(:first_refusal, image: :f).first
       return [:well_formed] unless first
@@ -226,13 +278,18 @@ module Gen
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
     def render(vectors, processes, starts, schedules)
-      { "smlm_admission_vectors.h" => render_admission(vectors),
+      { "smlm_admission_vectors.h" => render_admission(vectors, image_shapes),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
-    def render_admission(vectors)
-      arrays = vectors.each_with_index.flat_map { |v, i| arrays(v, i) }
+    # The shape samples are an array of their own, after the others and
+    # numbered on from them: only the admission test reads them, since the
+    # admission fuzz target and the smlm-verify test take no shape section.
+    def render_admission(vectors, shape_vectors)
+      all = vectors + shape_vectors
+      arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
+      shape_rows = shape_vectors.each_with_index.map { |v, i| row(v, vectors.size + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -281,6 +338,8 @@ module Gen
         \tconst smlm_vector_instr_t\t*instrs;
         \tsize_t\t\t\t\t table_bytes;
         \tsize_t\t\t\t\t code_bytes;
+        \tconst uint8_t\t\t\t*shapes;
+        \tsize_t\t\t\t\t shapes_bytes;
         \tsize_t\t\t\t\t instr_count;
         \tsmlm_refusal_t\t\t\t refusal;
         \tsmlm_isa_role_t\t\t\t role;
@@ -290,6 +349,10 @@ module Gen
         #{arrays.join("\n")}
         static const smlm_vector_t smlm_vectors[] = {
         #{rows.join}};
+
+        /* The samples of spec/image's shape rules (part 4). */
+        static const smlm_vector_t smlm_shape_vectors[] = {
+        #{shape_rows.join}};
 
         #endif /* !SMLM_ADMISSION_VECTORS_H */
       C
@@ -500,6 +563,7 @@ module Gen
       out = []
       out << bytes_array("table", index, vector.table) unless vector.table.empty?
       out << bytes_array("code", index, vector.code) unless vector.code.empty?
+      out << bytes_array("shapes", index, vector.shapes) unless vector.shapes.empty?
       if vector.verdict.first == :admitted
         lines = vector.verdict.last.map do |pc, op, a, b, imm, units|
           "\t{ .pc = #{pc}, .op = #{op}, .imm = #{imm}, .a = #{a}, .b = #{b}, .units = #{units} },\n"
@@ -517,6 +581,7 @@ module Gen
     def row(vector, index)
       table = vector.table.empty? ? "NULL" : "smlm_vector_#{index}_table"
       code = vector.code.empty? ? "NULL" : "smlm_vector_#{index}_code"
+      shapes = vector.shapes.empty? ? "NULL" : "smlm_vector_#{index}_shapes"
       kind, detail = vector.verdict
       instrs = kind == :admitted ? "smlm_vector_#{index}_instrs" : "NULL"
       count = kind == :admitted ? detail.size : 0
@@ -524,6 +589,7 @@ module Gen
       "\t{\n\t\t.name = \"#{Gen.plain(vector.name, origin: 'vector name')}\",\n" \
         "\t\t.table = #{table}, .table_bytes = #{vector.table.size},\n" \
         "\t\t.code = #{code}, .code_bytes = #{vector.code.size},\n" \
+        "\t\t.shapes = #{shapes}, .shapes_bytes = #{vector.shapes.size},\n" \
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \
         "\t\t.role = #{c_name('smlm_isa_role', vector.role)},\n" \

@@ -276,7 +276,7 @@ load_refusal(smlm_err err)
 	case SMLM_ERR_UNSUPPORTED:
 		return ("not loaded: it needs what this build does not offer "
 		    "(unsupported): a policy, or a section beyond its code, "
-		    "function table and debug metadata");
+		    "function table, shapes and debug metadata");
 	case SMLM_ERR_IMAGE:
 		return ("not loaded: the loader refused the image");
 	case SMLM_ERR_ARENA_OVERLAP:
