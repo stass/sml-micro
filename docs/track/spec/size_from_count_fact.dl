@@ -1,0 +1,14 @@
+item(id: :size_from_count_fact, title: "The size of an element-described object from its count lives only in a constant rule", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/image's constant_size_mismatch holds the formula an element-described object's size
+    follows from its count (a count word and the whole words count * element bits fill, or count *
+    slots for a run of slots), and element_of says which elements carry a count word. An
+    allocation of computed length, the codec and the compiler's constant writer need the same
+    fact. State it once, as a named derivation beside count_word in object.dl (or spec/layout),
+    and have the rule compare against it. Also: the generator emits the checker enumeration but
+    no table says which constant rules admission runs, so the runtime would restate it; emit
+    checked_by with constant_rule (or a derived last admission rank) when M5.1e first reads the
+    table. Review of M5.1b (deep reviewer, findings L3 and L4).
+    """).
+}

@@ -591,7 +591,9 @@ constant_rule(name: :constant_reference_not_start, rank: 7, place: :constant, ch
 
 # The verifier tries every rule and admission the rules it runs, both in
 # rank order; with every verifier rule after every admission rule, the two
-# report the same first refusal whenever admission refuses.
+# report the same refusal whenever admission refuses the constant section.
+# An image admission refuses later, at a function, the verifier may refuse
+# here (README, finding 7 of the constant section).
 forbid verifier_rule_before_admission_rule if
   constant_rule(checked_by: :verifier, rank: a),
   b = max(r) { constant_rule(checked_by: :admission, rank: r) }, a < b.
@@ -642,8 +644,8 @@ constant_object(image: i, offset: o, size: band(h, shl(1, s) - 1), shape: shr(h,
   bound(id: :header_shape_shift, n: t).
 
 # The element of every element-described shape: its bits when packed (0
-# for a run of slots), the slots of one element and the index of their
-# bitmap. An array's are its entry's, a vector's those of the array it names,
+# for a run of slots and for an element of no slot), the slots of one
+# element (0 when packed or of no slot) and the index of their bitmap. An array's are its entry's, a vector's those of the array it names,
 # a built-in string's object.dl's.
 relation element_of(image: image, shape: integer, bits: integer, slots: integer,
                     bitmap_index: integer)
@@ -661,12 +663,13 @@ element_of(image: i, shape: x, bits: e, slots: 0, bitmap_index: 0) if
 
 # Structural words: an element that occupies no slot, packed or of no
 # slot, gives its object a count word; a run of slots gives none, its count
-# being the size over the slots.
+# being the size over the slots. `at` is where the count word lies, read
+# only in a complete object, so never past the section.
 relation count_offset(image: image, offset: integer, at: integer) lone per (image, offset).
 count_offset(image: i, offset: o, at: o + z * (1 + c)) if
   constant_object(image: i, offset: o, size: s, shape: x), s > 0,
   element_of(image: i, shape: x, slots: 0), bound(id: :word_bytes, n: z),
-  bound(id: :count_word, n: c).
+  bound(id: :count_word, n: c), constant_section(image: i, bytes: b), o + z * (1 + s) <= b.
 relation constant_count(image: image, offset: integer, count: integer) lone per (image, offset).
 constant_count(image: i, offset: o, count: v) if
   count_offset(image: i, offset: o, at: q), stated_at(image: i, offset: q, value: v).
@@ -732,8 +735,8 @@ constant_breach_at(image: i, rule: :constant_count_out_of_range, offset: o) if
   constant_count(image: i, offset: o, count: c), bound(id: :max_count, n: m), c > m.
 # A size other than the shape's: a bitmap shape's payload, a count word
 # and the whole words that the count's elements fill, or whole elements of
-# a run of slots. count * bits can exceed 32 bits, so a reader computes it
-# with checked arithmetic.
+# a run of slots. count * bits can reach 2^36, so a reader computes it in
+# 64 bits.
 constant_breach_at(image: i, rule: :constant_size_mismatch, offset: o) if
   constant_object(image: i, offset: o, size: s, shape: x),
   shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),

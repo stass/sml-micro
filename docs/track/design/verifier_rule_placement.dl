@@ -1,0 +1,15 @@
+item(id: :verifier_rule_placement, title: "Where the verifier tries its own rules is not stated, so it and admission can refuse one image differently", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 10 "Verification" has the verifier check the form of the constant section before the
+    functions, and design 6 "What admission binds" makes constant_reference_not_start a rule of
+    the verifier only. spec/image ranks it after every admission rule of the constant section
+    (verifier_rule_before_admission_rule), so the two agree whenever admission refuses the
+    section. An image that also breaks a rule of a function is refused by the verifier at the
+    constant and by admission at the function. If a differential test compares the two, or one
+    refusal per image is meant across both checks, the verifier should try every rule of its own
+    after the last admission rule of the image; design 10 then says so and spec/image orders the
+    rules that way. Decide before M5.1e (the runtime admits constants) and smlm-verify's
+    constant check. Review of M5.1b (deep reviewer, finding M1).
+    """).
+}

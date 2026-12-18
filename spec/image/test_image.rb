@@ -694,6 +694,7 @@ class TestImage < Minitest::Test
     assert_constants_admitted(:shared)
     assert_equal [0, 0, 0, 0], constant_model(:shared).rows(:reference_word).map { _1.value - ImageSamples.ref(0) }
     assert_constants_admitted(:cycle)
+    assert_constants_admitted(:nulls)
     assert_constants_admitted(:no_constant)
   end
 
@@ -711,6 +712,7 @@ class TestImage < Minitest::Test
 
   def test_constant_incomplete
     assert_constant_refused(:constant_incomplete, 0, :incomplete)
+    assert_constant_refused(:constant_incomplete, 8, :incomplete_count_word)
   end
 
   def test_constant_shape_unknown
@@ -738,8 +740,8 @@ class TestImage < Minitest::Test
 
   # A verifier rule: admission admits the section, the verifier refuses it.
   def test_constant_reference_not_start
-    { reference_inside: 12, reference_to_process: 0, reference_past_section: 0, reference_in_element: 8 }
-      .each do |name, offset|
+    { reference_inside: 12, reference_unaligned: 8, reference_to_process: 0, reference_past_section: 0,
+      reference_in_element: 8 }.each do |name, offset|
         rule = :constant_reference_not_start
         assert_equal [[rule, offset], [rule], [[rule, offset]], true, false], constant_verdict(name), name
       end

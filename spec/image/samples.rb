@@ -254,7 +254,7 @@ module ImageSamples
     bytes, bits = builtin(:byte_string), builtin(:bit_string)
     @constant_samples ||= {
       # One constant of every shape a constant may have; the byte string at
-      # 0 and the record at 32 each have two references.
+      # 0 and the record at 32 are each named by two references.
       every_constant: with_constants(
         object(bytes, [3, 0x636261]),                 # 0: "abc"
         object(bits, [33, 0xffffffff, 1]),            # 12: 33 bits
@@ -272,10 +272,14 @@ module ImageSamples
       shared: with_constants(object(bytes, [1, 0x41]), object(4, [ref(0), 0]), object(4, [ref(0), 0]),
                         object(9, [ref(0), 0, ref(0), 0])),
       cycle: with_constants(object(4, [ref(0), 0]), object(4, [ref(24), 0]), object(4, [ref(12), 0])),
+      # Null in every reference slot.
+      nulls: with_constants(object(4, [0, 0]), object(5, [0]), object(9, [0, 0, 0, 0])),
       no_constant: with_constants,
       partial_word: with_constants(bytes: 6),
       past_bound: with_constants(bytes: bound(:max_constant_bytes) + bound(:word_bytes)),
       incomplete: with_constants(object(bytes, [8], size: 3), bytes: 12),
+      # The count word of an incomplete object would lie at the end of the section.
+      incomplete_count_word: with_constants(object(bytes, [0]), object(bytes, [], size: 2), bytes: 12),
       shape_past_table: with_constants(object(16)),
       header_clear_bit_set: with_constants([1 << bound(:header_clear_bit), 0, []]),
       cell: with_constants(object(12, [0])),
@@ -289,7 +293,8 @@ module ImageSamples
       bit_string_size: with_constants(object(bits, [33, 0])),
       no_count_word: with_constants(object(7)),
       part_of_element: with_constants(object(9, [0, 0, 0])),
-      reference_inside: with_constants(object(bytes, [3, 0x636261]), object(4, [ref(4), 0])),
+      reference_inside: with_constants(object(bytes, [3, 0x636261]), object(4, [ref(8), 0])),
+      reference_unaligned: with_constants(object(bytes, [0]), object(4, [ref(2), 0])),
       reference_to_process: with_constants(object(4, [8, 0])),
       reference_past_section: with_constants(object(4, [ref(12), 0])),
       reference_in_element: with_constants(object(bytes, [0]), object(9, [ref(0), 0, ref(4), 0])),
