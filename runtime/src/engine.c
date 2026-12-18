@@ -94,9 +94,10 @@ struct smlm_engine {
 	smlm_space_t		 arenas[CLASSES];
 	/*
 	 * What each class, by class less 1, has left of its share of the
-	 * configuration.  smlm_init() checked that each arena holds the shares
-	 * of the classes it holds, and a load takes no more than these, so no
-	 * space's used passes its bytes.
+	 * configuration, exactly as configured: the padding that rounds an
+	 * arena up is not room.  smlm_init() checked that each arena holds
+	 * the shares of the classes it holds rounded up, and a load takes no
+	 * more than these, so no space's used passes its bytes.
 	 */
 	size_t			 room[CLASSES];
 	smlm_app_slot_t		*apps;
@@ -442,9 +443,9 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 			e->arenas[i] = (smlm_space_t){ .base = by_class[i]->base,
 			    .bytes = by_class[i]->bytes };
 	e->arenas[SMLM_MEMORY_NORMAL - 1].used = layout.tables_end;
-	e->room[SMLM_MEMORY_FAST - 1] = layout.fast;
-	e->room[SMLM_MEMORY_NORMAL - 1] = layout.normal - layout.tables_end;
-	e->room[SMLM_MEMORY_DMA - 1] = layout.dma;
+	e->room[SMLM_MEMORY_FAST - 1] = config.fast_bytes;
+	e->room[SMLM_MEMORY_NORMAL - 1] = config.normal_bytes;
+	e->room[SMLM_MEMORY_DMA - 1] = config.dma_bytes;
 	e->apps = (void *)(base + layout.apps_at);
 	init_sched(e, (void *)(base + layout.books_at));
 	*out = e;

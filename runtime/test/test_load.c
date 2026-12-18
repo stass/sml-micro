@@ -320,6 +320,44 @@ test_load_failures_leave_nothing(smlm_unit_t *unit)
 }
 
 /*
+ * A share is exact: the padding that rounds an arena up to the alignment
+ * is not available to a load.  A load that needs all of a share is
+ * refused by a share one byte short, however far below the alignment, and
+ * admitted by the exact one; this holds for FAST, for NORMAL's kept block
+ * and for admission's working memory, which counts against NORMAL.
+ */
+static void
+test_load_share_is_exact(smlm_unit_t *unit)
+{
+	image_t small = program(SMALL, true);
+	size_t normal = normal_kept() + scratch(SMALL);
+	struct {
+		uint32_t	fast;
+		uint32_t	normal;
+		smlm_err	want;
+	} cases[] = {
+		{ 1, (uint32_t)normal, SMLM_ERR_MEMORY },
+		{ (uint32_t)fast_kept(SMALL) - 1, (uint32_t)normal,
+		    SMLM_ERR_MEMORY },
+		{ (uint32_t)fast_kept(SMALL), (uint32_t)normal - 1,
+		    SMLM_ERR_MEMORY },
+		{ (uint32_t)fast_kept(SMALL), (uint32_t)normal, SMLM_OK },
+	};
+	fixture_t f;
+
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		smlm_config_t cfg = small_config();
+
+		cfg.fast_bytes = cases[i].fast;
+		cfg.normal_bytes = cases[i].normal;
+		fixture_init(unit, &f, cfg);
+		SMLM_CHECK_EQ(unit, load(&f, &small), cases[i].want);
+		fixture_free(&f);
+	}
+	free(small.bytes);
+}
+
+/*
  * The checks on the host's arguments: a null image, a policy this build
  * does not offer, and an image that shares a byte with an arena or wraps
  * the address space, refused before any byte of it is read.
@@ -362,6 +400,7 @@ test_load_refuses_arguments(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_copies_nothing),
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
+	SMLM_UNIT_CASE(test_load_share_is_exact),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 };
 

@@ -126,7 +126,7 @@ struct smlm_arena {
  */
 struct smlm_config {
 	uint64_t	period;		/* ticks in a period, below 2^62; 0: none */
-	uint32_t	fast_bytes;	/* room for what smlm_load reserves in FAST */
+	uint32_t	fast_bytes;	/* exact room in FAST */
 	uint32_t	normal_bytes;	/* ... in NORMAL */
 	uint32_t	dma_bytes;	/* ... in DMA */
 	uint32_t	apps;		/* app slots, at least 1 */

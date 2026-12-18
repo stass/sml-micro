@@ -18,5 +18,5 @@ item(id: :engine_reservation_rules, title: "Reservation in the arenas needs a ro
     (docs/c-style.md "Values that must not be mixed"), as smlm_layout_t's offsets do once a
     second module reads them.
     """).
-  closed(as: :done, note: "Design 14 'Reservation' settles the three rules: smlm_engine_load is the one funnel, taking a load's demand whole, clearing it, and giving back to marks of its own when the load fails; each class is held to its configured share; blocks are cleared when handed out. No byte offset crosses modules: the funnel hands out addresses. Tests: test_placement, test_capacity and test_rollback in test_engine, and test_load.").
+  closed(as: :done, note: "Design 14 'Reservation' settles the three rules: smlm_engine_load is the one funnel, taking a load's demand whole, clearing it, and giving back to marks of its own when the load fails; each class is held to its configured share; blocks are cleared when handed out. No byte offset crosses modules: the funnel hands out addresses. A share is exact: the padding that rounds an arena up is not room, so a FAST share of 1 refuses a load that needs 8 (test_load_share_is_exact). Tests: test_placement, test_capacity and test_rollback in test_engine, and test_load.").
 }
