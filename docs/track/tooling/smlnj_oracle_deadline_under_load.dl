@@ -1,0 +1,14 @@
+item(id: :smlnj_oracle_deadline_under_load, title: "The SML/NJ oracle's wall-clock deadline fails the gate on a loaded host", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    compiler/test/smlnj_oracle.ml runs SML/NJ under a 300-second wall-clock deadline
+    (`seconds`). A full gate on the Mac failed check-smlnj with "SML/NJ ran past its deadline"
+    while several agents built at once (load average about 60 on 32 cores); the same suite,
+    rerun alone on the same tree, passed (5,123 cases of 193 bindings agree). A gate failure that
+    depends on host load says nothing about the tree, and an agent may misread it as a defect.
+    Settle the deadline from a measurement: the suite's own time on an idle host, then either a
+    margin that holds under the gate's expected load, or a deadline on CPU time rather than
+    wall-clock time, so a hung SML/NJ is still killed.
+    """).
+  idea(name: :cpu_time_deadline, claim: "A deadline on SML/NJ's CPU time, with a generous wall-clock backstop, keeps the hang protection and stops load-caused gate failures; settled by running check-smlnj under load average above 2x the core count with both deadlines and comparing", verdict: :untested, evidence: "").
+}
