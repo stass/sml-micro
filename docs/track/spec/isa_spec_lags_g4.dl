@@ -67,5 +67,13 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     in the change that implements it, and every family so far landed its rows with its steps. So
     the rows, their admission rules and the balance land with the runtime's steps (plan M5.1d) or
     plan M5.1c is re-split around that; the field rows wait for object_family_field_encoding.
+    Field encoding (object_family_field_encoding, done): the trailing relation's unit domain
+    widens to 0..2 with a kind :shape of one unit and a kind :field of two (shape ID, then word
+    index), the truncation rule reading the kind's count; each row that names a shape gets a
+    column of the shape kinds it accepts, one admission rule over it (a shape of the table of an
+    accepted kind, so no built-in shape) and one over a field's words inside the payload, with
+    forbidden samples of a store naming a constructor shape and the loan descriptor's ID. The
+    store into a ref names a cell shape and writes from word 0. The plan lands the rows with
+    their steps: M5.1d1 to M5.1d3 (M5.1c is the design revision).
     """).
 }

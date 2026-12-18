@@ -15,5 +15,10 @@ item(id: :layout_object_kind_holds_unstated, title: "spec/layout derives a wrong
     column) and derive or check `described` from it, so any change fires. Related polish:
     packing.bytes and packed.bytes restate object.dl's nonzero packed widths as 1..2.
     Found by the review of the spec/layout fix commits on 919163e.
+    Decided with the object family's field encoding: design 6 (Object layout) states what an
+    object of each kind holds (a constructor its fields, a ref its one value, a closure its
+    captured words, an array its elements, a vector its array's) and that spec/layout states it
+    and derives `described` from it. What remains is the spec change: the column, the
+    derivation, and a broken variant per kind.
     """).
 }

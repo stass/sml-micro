@@ -1,5 +1,6 @@
 item(id: :object_family_field_encoding, title: "A field load names a value, a reference, a shape and a word index, which one trailing unit cannot carry", severity: :high) {
   tag(name: :design).
+  closed(as: :done, note: "Design 9 (Operands and prices: trailing kinds, Shape operands; Encoding; the 30-3F row; Naming a field) and design 6 (Object layout, Every access names its shape, One resolver, Resolution) take option A: a trailing kind has a fixed count of units that the kind states, the field load's kind is two units (shape ID, word index), a store into a ref names a cell shape and writes from word 0, and the shape a row names is checked against an allow-list of the kinds it accepts. The rows wait in isa_spec_lags_g4 (plan M5.1d).").
   idea(name: :field_load_three_units_cost, claim: "Field loads of three code units (option A below) add a small share to the code size of the compiled corpus; the size report of the M5.3c corpus with and without the second unit settles it against a field table (option C)",
     verdict: :untested, evidence: "").
   body(text: """
