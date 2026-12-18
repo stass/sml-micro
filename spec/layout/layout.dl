@@ -672,14 +672,14 @@ bitmap(shape: x, index: k, bits: b) if
   b = sum(v) { ref_bit(shape: x, index: k, bit: v) }.
 
 # Object layout: an element description "is a packed width of one or two
-# bytes, or a run of slots with the kinds of its words". An object type of
-# a kind object.dl describes by an element description (an array) of an
-# element of `packing` is packed at its width; any other is a run of
-# its element's slots, an `f32` element one scalar word, a `real` two, a
-# reference element one reference word (README, Open 6). The byte and bit
-# strings are packed a byte wide (object.dl), the bit string's count in
-# bits ("in bits for a bit string"). Vectors: a vector shape has no
-# description of its own.
+# bytes, or a run of slots with the kinds of its words". The rules key on
+# object.dl's `described`: an object type whose kind has an element
+# description (an array) is packed when its element has a `packing`, at
+# that width, and otherwise is a run of its element's slots: an `f32`
+# element one scalar word, a `real` two, a reference element one reference
+# word (README, Open 6). The byte and bit strings, which object.dl names,
+# are packed a byte wide, the bit string's count in bits ("in bits for a
+# bit string"). Vectors: a vector shape has no description of its own.
 relation packed(shape: shape, bytes: 1..2) lone per shape.
 relation run(shape: shape, slots: string) lone per shape.
 relation bit_count(shape: shape).
@@ -705,10 +705,10 @@ relation count_word(shape: shape, word: integer) lone per shape.
 count_word(shape: x, word: 0) if packed(shape: x).
 count_word(shape: x, word: 0) if run(shape: x, slots: "").
 
-# Vectors: the vector shape of an element (a kind object.dl describes by a
-# named array) names the array shape of that element (the kind with an
-# element description), whose description every reader of the vector
-# takes.
+# Vectors: the vector shape of an element names the array shape of that
+# element, whose description every reader of the vector takes. object.dl's
+# `described` says which kind names an array (:named_array) and which kind
+# is that array (:element).
 relation freezes(vector: shape, array: shape) lone per vector.
 
 freezes(vector: v, array: a) if

@@ -131,7 +131,7 @@ Results:
 | Structural words, Limits: creation derives the size from the count; a negative count is `Bounds`, one above the limit `ObjectTooLarge`, in every location | `request`, `described_by`, `elements`, `created`, `refused`, `refusal` (spec/isa's fault names) |
 | Section 12, Costs: no reference in the representation, no allocation | `scalar_only` |
 
-Malformed input is reported by the key of `name` (types, constructors and closures share one name space, so a constructor or closure named as a type, or a closure named as a constructor, is a duplicate), by `forbid component_order`, `constructor_order`, `infinite_type`, `label_order` and `shape_without_description` (a vector without the array type of its element), by the key of `shape` (an object type or closure named like a built-in shape), by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
+Malformed input is reported by the key of `name` (types, constructors and closures share one name space, so a constructor or closure named as a type, or a closure named as a constructor, is a duplicate), by `forbid component_order`, `constructor_order`, `infinite_type`, `label_order` and `shape_without_description` (a vector without the array type of its element), by the key of `shape` (an object type, closure or constructor named like a built-in shape), by the `type` columns of `field` and `arg` (a component of an undeclared type), and by the clauses of the input relations (a datatype without a constructor, a type declared twice).
 
 ### Why the rules walk the constructors
 

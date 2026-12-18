@@ -1,0 +1,19 @@
+item(id: :layout_object_kind_holds_unstated, title: "spec/layout derives a wrong layout, with no finding, when object.dl changes a ref, array or vector kind's description", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/layout keys payload, packed, run, freezes and element_slots on object.dl's
+    shape_kind.described, and forbid shape_without_description reports a table shape its kind's
+    description leaves undescribed. That catches a record or closure kind given an element
+    description, but not an object type's kind: with cell described :element every ref becomes
+    an array of its element (run, count word, capacity, requests accepted); with vector described
+    :element each vector gets a description of its own and freezes goes (design 6: a vector
+    holds none); with array described :bitmap arrays become one-value boxes, caught only through
+    a vector that loses its array. In each case some rule derives a plausible wrong layout.
+    What an object of the kind holds (one value, a count of elements, a frozen array) is a fact
+    of design 6 (Slots, Vectors) the specification does not state, so nothing checks
+    `described` against it. Option: state it once (an object_kind column or an object.dl
+    column) and derive or check `described` from it, so any change fires. Related polish:
+    packing.bytes and packed.bytes restate object.dl's nonzero packed widths as 1..2.
+    Found by the review of the spec/layout fix commits on 919163e.
+    """).
+}

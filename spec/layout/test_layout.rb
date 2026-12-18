@@ -770,8 +770,8 @@ class TestLayout < Minitest::Test
     end
   end
 
-  EDITED.each do |file, text, replacement, name, expected|
-    define_method("test_edited_#{File.basename(file, ".dl")}_on_#{name}") do
+  EDITED.each_with_index do |(file, text, replacement, name, expected), i|
+    define_method("test_edited_#{i}_#{File.basename(file, ".dl")}_on_#{name}") do
       sources = [OBJECT, RULES].to_h { [_1, File.read(_1)] }
       assert_equal 1, sources[file].scan(text).size, "the edited text occurs once"
       sources[file] = sources[file].sub(text, replacement)

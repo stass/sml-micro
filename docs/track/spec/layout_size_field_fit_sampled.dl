@@ -1,0 +1,11 @@
+item(id: :layout_size_field_fit_sampled, title: "spec/layout checks the size-field fit only for the requests a case lists", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    forbid created_beyond_size_field compares the payload words of each created request with
+    object.dl's element_payload_words, so a capacity rule that forgets the count word is caught
+    only by a case that lists a request just above the true capacity (case requests: bytes_over,
+    u16_over). Computing the words of an object at its capacity for every shape with an element
+    description, the built-in byte and bit strings included, would check it in every case
+    without listed requests. Found by the review of the spec/layout fix commits on 919163e.
+    """).
+}
