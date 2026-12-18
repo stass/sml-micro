@@ -203,33 +203,39 @@ belongs(id: r, fn: f) if region(id: r, fn: f).
 belongs(id: c, fn: f) if call(id: c, fn: f).
 belongs(id: s, fn: f) if store(id: s, fn: f).
 
-# A row of function `fn` names `id` as an operand, an enclosing block or a
-# region.
+# The one list of the value operands of a site: what a call, a store or
+# the definition of a value reads. `names`, `used` and `operand` are
+# derived from it.
+relation reads(site: symbol, value: value).
+reads(site: c, value: v) if call_arg(call: c, value: v).
+reads(site: c, value: v) if call_env(call: c, value: v).
+reads(site: c, value: v) if indirect(call: c, target: v).
+reads(site: s, value: v) if store(id: s, target: v).
+reads(site: s, value: v) if store(id: s, value: v).
+reads(site: w, value: v) if part(whole: w, part: v).
+reads(site: k, value: v) if capture(closure: k, value: v).
+reads(site: t, value: v) if flow(from: v, to: t).
+
+# A row of function `fn` names `id` as an operand, a result, an enclosing
+# block or a region.
 relation names(fn: fn, id: symbol).
-names(fn: f, id: v) if call_arg(call: c, value: v), call(id: c, fn: f).
-names(fn: f, id: v) if call_env(call: c, value: v), call(id: c, fn: f).
+names(fn: f, id: v) if reads(site: s, value: v), belongs(id: s, fn: f).
 names(fn: f, id: v) if call_result(call: c, value: v), call(id: c, fn: f).
-names(fn: f, id: v) if indirect(call: c, target: v), call(id: c, fn: f).
 names(fn: f, id: r) if call_region(call: c, region: r), call(id: c, fn: f).
 names(fn: f, id: v) if block_result(block: b, value: v), block(id: b, fn: f).
 names(fn: f, id: v) if block_result(block: b, out: v), block(id: b, fn: f).
 names(fn: f, id: b) if within(site: s, block: b), belongs(id: s, fn: f).
-names(fn: f, id: v) if capture(closure: c, value: v), value(id: c, fn: f).
-names(fn: f, id: p) if part(whole: w, part: p), value(id: w, fn: f).
-names(fn: f, id: t) if store(fn: f, target: t).
-names(fn: f, id: v) if store(fn: f, value: v).
-names(fn: f, id: v) if flow(from: v, to: t), value(id: t, fn: f).
 names(fn: f, id: r) if region_alloc(value: v, region: r), value(id: v, fn: f).
-
-# `inner` is `outer` or a block nested in it.
-relation encloses(outer: symbol, inner: symbol).
-encloses(outer: b, inner: b) if block(id: b).
-encloses(outer: a, inner: c) if block(id: c), within(site: c, block: p), encloses(outer: a, inner: p).
 
 # A block nested in `outer`, at any depth.
 relation nested(inner: block, outer: block).
 nested(inner: b, outer: p) if block(id: b), within(site: b, block: p).
 nested(inner: b, outer: q) if nested(inner: b, outer: p), within(site: p, block: q).
+
+# `inner` is `outer` or a block nested in it.
+relation encloses(outer: symbol, inner: symbol).
+encloses(outer: b, inner: b) if block(id: b).
+encloses(outer: a, inner: b) if nested(inner: b, outer: a).
 
 # The block a site or a value lies in.
 relation lies(id: symbol, block: block).
@@ -244,14 +250,7 @@ at(id: s, place: f) if belongs(id: s, fn: f), not lies(id: s).
 
 # The place at which a value is used as an operand.
 relation used(value: symbol, place: symbol).
-used(value: v, place: p) if call_arg(call: c, value: v), at(id: c, place: p).
-used(value: v, place: p) if call_env(call: c, value: v), at(id: c, place: p).
-used(value: v, place: p) if indirect(call: c, target: v), at(id: c, place: p).
-used(value: v, place: p) if flow(from: v, to: t), at(id: t, place: p).
-used(value: v, place: p) if part(whole: w, part: v), at(id: w, place: p).
-used(value: v, place: p) if capture(closure: c, value: v), at(id: c, place: p).
-used(value: t, place: p) if store(id: s, target: t), at(id: s, place: p).
-used(value: v, place: p) if store(id: s, value: v), at(id: s, place: p).
+used(value: v, place: p) if reads(site: s, value: v), at(id: s, place: p).
 used(value: v, place: b) if block_result(block: b, value: v).
 used(value: v, place: f) if return(fn: f, value: v).
 
@@ -358,13 +357,9 @@ forbid value_defined_twice if
 # when it is built, and no closure captures itself or a member of its
 # recursive group (D5 rule 2), so a capture is an operand like any other.
 relation operand(value: value, on: value).
-operand(value: v, on: u) if flow(from: u, to: v).
-operand(value: x, on: u) if call_result(call: c, value: x), call_arg(call: c, value: u).
-operand(value: x, on: u) if call_result(call: c, value: x), call_env(call: c, value: u).
-operand(value: x, on: u) if call_result(call: c, value: x), indirect(call: c, target: u).
+operand(value: v, on: u) if reads(site: v, value: u), value(id: v).
+operand(value: x, on: u) if call_result(call: c, value: x), reads(site: c, value: u).
 operand(value: o, on: u) if block_result(value: u, out: o).
-operand(value: w, on: u) if part(whole: w, part: u).
-operand(value: k, on: u) if capture(closure: k, value: u).
 
 relation depends(value: value, on: value).
 depends(value: v, on: u) if operand(value: v, on: u).
@@ -667,15 +662,16 @@ forbid fn_use_retains_local_param if
 # "A result that can borrow from a marked parameter, from the region
 # parameter, or from the environment of a region closure that holds a local
 # value or a value with an open origin, is marked." The captures of a heap
-# closure, and of a closure whose code retains its environment, are sinks,
-# so a local one is reported there and an open one is retained.
+# closure are sinks, so a local one is reported there and an open one is
+# retained. A region closure whose code also retains its environment is
+# held to the rule as written, though its captures are sinks as well.
 relation local_borrow(code: fn, type: fntype, result: integer).
 local_borrow(code: g, type: t, result: j) if
   built(code: g, type: t), borrows(fn: g, result: j, index: i), type_param(type: t, index: i, mark: :local).
 local_borrow(code: g, type: t, result: j) if built(code: g, type: t), borrows_region(fn: g, result: j).
 local_borrow(code: g, type: t, result: j) if
   closure(value: c, code: g, type: t), region_alloc(value: c), borrows_env(fn: g, result: j),
-  not retains_env(fn: g), capture(closure: c, value: v), provenance(value: v).
+  capture(closure: c, value: v), provenance(value: v).
 
 forbid fn_use_result_borrows if
   built(code: g, type: t), type_result(type: t, index: j, mark: :plain), local_borrow(code: g, type: t, result: j).

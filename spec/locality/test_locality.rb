@@ -281,10 +281,20 @@ class TestLocality < Minitest::Test
     FACTS
   end
 
-  # The three properties of a scoped callback type, each broken on the loan
-  # callback of R3. The code of `fn frame => ...` keeps the marks it was
-  # built with, so where its type changes positions_differ says so too.
+  # The three properties of a scoped callback type, each broken alone on a
+  # scoped type no code is built at, then on the loan callback of R3, whose
+  # code keeps the marks it was built with. The finding of the base stays.
   integrity("scoped_parameter_unmarked", "reject_r3_loan_callback_returns_slice",
+            [v(:scoped_parameter_not_local, t: :other_cb, i: 1), v(:fn_use_result_borrows, g: :cb, t: :frame_cb, j: 1)]) do |db|
+    db.with(text: "fntype(id: :other_cb) { scoped(). type_param(index: 1, mark: :plain). }")
+  end
+
+  integrity("scoped_takes_region_alone", "reject_r3_loan_callback_returns_slice",
+            [v(:scoped_takes_region, t: :other_cb), v(:fn_use_result_borrows, g: :cb, t: :frame_cb, j: 1)]) do |db|
+    db.with(text: "fntype(id: :other_cb) { scoped(). type_region(). }")
+  end
+
+  integrity("scoped_parameter_unmarked_on_the_callback", "reject_r3_loan_callback_returns_slice",
             [v(:scoped_parameter_not_local, t: :frame_cb, i: 1),
              v(:positions_differ, g: :cb, t: :frame_cb, i: 1, m: :local, n: :plain)]) do |db|
     old = db.fetch(:type_param, type: :frame_cb, index: 1)
@@ -396,6 +406,91 @@ class TestLocality < Minitest::Test
       value(id: :use, fn: :f) { closure(code: :use_code, type: :use_t). standalone(). }
       within(site: :use, block: :r).
     FACTS
+  end
+
+  # --- one edit for each clause of the call and position constraints --------
+
+  # A call with two targets has no positions, so the escape of the base is
+  # no longer derived.
+  integrity("call_with_both_targets", "reject_r1_higher_order", [v(:call_target, c: :c_f)]) do |db|
+    db.with(text: "direct(call: :c_f, callee: :choose_code).")
+  end
+
+  # The target of the call in `apply` with no function type: the call has
+  # no positions, and the edge from `choose` names a type at one end only.
+  integrity("call_target_of_no_function_type", "reject_r1_higher_order",
+            [v(:call_target, c: :c_f, v: :f), v(:function_type_differs, a: :choose, b: :f, t: :choose_t)]) do |db|
+    db.without(db.fetch(:function, value: :f))
+  end
+
+  integrity("call_arg_at_no_position", "accept_first_returns_outer", [v(:call_args, c: :c_first, i: 3)]) do |db|
+    db.with(text: "call_arg(call: :c_first, index: 3, value: :outer).")
+  end
+
+  # An environment on a call of code that is no closure's: the operand
+  # cannot hold the identity of code no closure has, so the identity clause
+  # fires with the one this edit aims at.
+  integrity("call_env_on_known_code", "accept_first_returns_outer",
+            [v(:call_env_operand, c: :c_first),
+             v(:call_env_operand, c: :c_first, v: :outer, g: :first)]) do |db|
+    db.with(text: "call_env(call: :c_first, value: :outer).")
+  end
+
+  integrity("call_region_where_none_is_taken", "accept_first_returns_outer",
+            [v(:call_region_operand, c: :c_first)]) do |db|
+    db.with(text: "call_region(call: :c_first, region: :r).")
+  end
+
+  # The escape of the base stays.
+  integrity("capture_at_no_slot", "reject_r1_closure_returns_capture",
+            [v(:captures, k: :choose, i: 2, g: :choose_code), v(:block_result_borrows_block, b: :r, v: :chosen)]) do |db|
+    db.with(text: "capture(closure: :choose, index: 2, value: :younger).")
+  end
+
+  # The four position clauses on the closure `show`, of a type with no
+  # position, and on `pick`.
+  integrity("code_parameter_not_in_type", "accept_known_closure_through_lifted_parameter",
+            [v(:positions_differ, g: :show_code, t: :show_t, i: 1), v(:call_args, c: :c_show, i: 1)]) do |db|
+    db.with(text: "value(id: :show_x, fn: :show_code) { param(index: 1, mark: :plain). }")
+  end
+
+  integrity("type_parameter_not_in_code", "accept_known_closure_through_lifted_parameter",
+            [v(:positions_differ, g: :show_code, t: :show_t, i: 1)]) do |db|
+    db.with(text: "type_param(type: :show_t, index: 1, mark: :plain).")
+  end
+
+  integrity("code_result_not_in_type", "accept_known_closure_through_lifted_parameter",
+            [v(:positions_differ, g: :pick_code, t: :pick_t, i: 1)]) do |db|
+    db.without(db.fetch(:type_result, type: :pick_t))
+  end
+
+  integrity("type_result_not_in_code", "accept_known_closure_through_lifted_parameter",
+            [v(:positions_differ, g: :show_code, t: :show_t, i: 1)]) do |db|
+    db.with(text: "type_result(type: :show_t, index: 1, mark: :plain).")
+  end
+
+  integrity("code_region_not_in_type", "accept_known_closure_through_lifted_parameter",
+            [v(:positions_differ, g: :show_code, t: :show_t), v(:call_region_operand, c: :c_show)]) do |db|
+    db.with(text: "region_param(fn: :show_code, id: :show_r).")
+  end
+
+  # A function value at a parameter of a type that holds no function value,
+  # at the call through it and in the code built at it. The escape stays.
+  # The other three position clauses: handed_out_function_of_another_type
+  # and writer_callback_closure_removed.
+  integrity("function_at_a_data_parameter", "reject_through_escape",
+            [v(:function_type_differs, v: :id, t: :pass_t, i: 1, u: :ll_t),
+             v(:function_type_differs, v: :pf, t: :pass_t, i: 1, u: :ll_t),
+             v(:block_result_borrows_block, b: :r, v: :got)]) do |db|
+    db.without(db.fetch(:type_param_function, type: :pass_t))
+  end
+
+  # The block's result handed back into the call that defines it: a cycle
+  # of two.
+  integrity("argument_is_block_result", "accept_first_returns_outer",
+            [v(:value_defined_by_itself, v: :picked), v(:value_defined_by_itself, v: :res)]) do |db|
+    old = db.fetch(:call_arg, call: :c_first, index: 1)
+    db.replace(old, old.with(value: :res))
   end
 
   # The lifted parameter that no longer says what it stands for.
@@ -569,6 +664,9 @@ class TestLocality < Minitest::Test
       "one store" => ["reject_heap_ref_holds_region_value", ->(db) { db.without(db.fetch(:store, id: :s_set)) }],
       "the one part" => ["reject_heap_object_holds_region_value", ->(db) { db.without(db.fetch(:part, whole: :boxed)) }],
       "the scoped row" => ["reject_r3_loan_callback_returns_slice", ->(db) { db.without(db.fetch(:scoped, type: :frame_cb)) }],
+      "a function projected out of a datatype at another type" => ["reject_writer_escapes_callback", lambda { |db|
+        db.with(text: "value(id: :back, fn: :cb4) { flow(from: :err). function(type: :cb_t). }")
+      }],
       "an operand of the same block" => ["accept_first_returns_outer", lambda { |db|
         old = db.fetch(:call_arg, call: :c_first, index: 1)
         db.replace(old, old.with(value: :tmp))
