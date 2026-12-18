@@ -1,0 +1,12 @@
+item(id: :fuzz_pc_names_its_function, title: "The admission fuzzer checks the PC against every function's starts, not the running function's", severity: :low) {
+  body(text: """
+    check_call in runtime/test/fuzz_admission.c requires only that the PC after a call is an
+    instruction start of some function of the code, since a call may end in any function
+    reached by CALL or TAILCALL (a TAILCALL at frame base 0 leaves the entry frame running
+    another function, so "entry function when the base is 0" does not hold). A PC at a start of
+    the wrong function passes. Two checks that do hold: on RETURNED, the frame base is 0 and the
+    instruction at the PC is RET (a few lines); and with starts turned into a map from PC to its
+    function, the running function's frame fits the stack above the base. Deep review of the
+    out_of_fuel_in_callee fix.
+    """).
+}

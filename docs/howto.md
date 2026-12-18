@@ -1429,7 +1429,12 @@ Run from repo root.
   `test/soak/NAME/findings/`, report prints replay + minimize commands
   (w/ the run's ASan + UBSan options); one run per DIR at a time;
   minimize, fix, commit minimized file to `runtime/test/fuzz/NAME/`
-  (gate replays it) w/ fix, by hand. Schedules failure -> rerun
+  (gate replays it) w/ fix, by hand. Trap: a target's `require` abort
+  in the soak log's stack may name another function than the one whose
+  `require` failed (identical-code folding); trust the printed
+  `<target>: <promise>` line, replay to confirm. `-minimize_crash`
+  may not shrink a fuel-schedule input: hand-cut it (header, table,
+  schedule, code). Schedules failure -> rerun
   `SMLM_SEED=<seed>`, pin as regression.
 * CBMC (M2.9): `make check C=cbmc BUILD=DIR` (in `make gate`) =
   `runtime/test/cbmc/run.rb DIR/cbmc`: refuses cbmc < 6.6.0 (`CBMC=`

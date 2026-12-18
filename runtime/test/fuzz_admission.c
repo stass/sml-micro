@@ -18,8 +18,9 @@
  *   refuses code with no function 0 with entry_function_missing;
  * - every call: it leaves at most its quantum; its result agrees with the
  *   status; the readers of the region marks agree with the depth; the PC is
- *   an instruction start of the entry function; out of fuel names the cost
- *   of the pending step, which is more than the fuel left;
+ *   an instruction start of a function of the code (the entry function or
+ *   one reached from it by CALL or TAILCALL); out of fuel names the cost of
+ *   the pending step, which is more than the fuel left;
  * - the dispatch strategies (design section 9, "Dispatch strategies"): the
  *   code admitted with advances runs under the schedule once for each,
  *   side by side, and every call gives the same answer and fuel work under
@@ -73,8 +74,7 @@ struct fuzz_schedule {
 static void	*allocate(size_t n);
 static bool	 branches_land(const smlm_code_t *code,
     const smlm_function_t *function, const bool *starts);
-static void	 check_call(const smlm_code_t *code,
-    const smlm_function_t *entry, const bool *starts,
+static void	 check_call(const smlm_code_t *code, const bool *starts,
     const smlm_process_t *process, smlm_fuel_t given,
     const smlm_call_t *call);
 static uint8_t	*copy(const uint8_t *bytes, size_t n);
@@ -91,8 +91,7 @@ static void	 run_entry_function(const smlm_code_t *charged,
     smlm_fuzz_report_t *report);
 static uint32_t	 run_reference(smlm_process_t *process, uint32_t fuel,
     smlm_call_t *last);
-static uint32_t	 run_scheduled(const smlm_code_t *code,
-    const smlm_function_t *entry, const bool *starts,
+static uint32_t	 run_scheduled(const smlm_code_t *code, const bool *starts,
     fuzz_process_t *scheduled, uint32_t words,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last);
@@ -397,7 +396,7 @@ run_entry_function(const smlm_code_t *charged, const smlm_code_t *per_step,
 	if (started == SMLM_STRATEGIES) {
 		require(lend(&reference, per_step, object, words).started,
 		    "a second start of the same code was refused");
-		spent = run_scheduled(charged, &entry, starts, scheduled, words,
+		spent = run_scheduled(charged, starts, scheduled, words,
 		    schedule, report, &last);
 		require(run_reference(reference.process, spent,
 		    &reference_last) == spent,
@@ -464,8 +463,8 @@ release(fuzz_process_t *p)
  * in *last.
  */
 static uint32_t
-run_scheduled(const smlm_code_t *code, const smlm_function_t *entry,
-    const bool *starts, fuzz_process_t *scheduled, uint32_t words,
+run_scheduled(const smlm_code_t *code, const bool *starts,
+    fuzz_process_t *scheduled, uint32_t words,
     const fuzz_schedule_t *schedule, smlm_fuzz_report_t *report,
     smlm_call_t *last)
 {
@@ -483,7 +482,7 @@ run_scheduled(const smlm_code_t *code, const smlm_function_t *entry,
 			watch = scheduled_watch(i, call);
 			got[i] = smlm_watched_interpret(&watch,
 			    scheduled[i].process, q, &work[i]);
-			check_call(code, entry, starts, scheduled[i].process, q,
+			check_call(code, starts, scheduled[i].process, q,
 			    &got[i]);
 			require(smlm_same_answer(&got[i], &got[0]) &&
 			    smlm_same_work(&work[i], &work[0]),
@@ -528,10 +527,6 @@ scheduled_watch(size_t i, uint32_t call)
 }
 
 /*
- * The promises of one call on a process of the entry function, made with
- * the quantum given.
- */
-/*
  * The price of a step of instr in code, from spec/isa's row apart from
  * smlm_price() (design section 9, "Prices"): the cost, plus B for a count,
  * plus the created object's words with its header, up to the creation
@@ -560,9 +555,16 @@ step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
 	return ((uint32_t)instr->opcode.cost);
 }
 
+/*
+ * The promises of one call on a process of the entry function, made with
+ * the quantum given.  The call may end in any function reached from the
+ * entry function by CALL or TAILCALL (design section 9, "Call and return"),
+ * so the PC is an instruction start of any function of the code:
+ * walk_admitted marked every function's starts.
+ */
 static void
-check_call(const smlm_code_t *code, const smlm_function_t *entry,
-    const bool *starts, const smlm_process_t *process, smlm_fuel_t given,
+check_call(const smlm_code_t *code, const bool *starts,
+    const smlm_process_t *process, smlm_fuel_t given,
     const smlm_call_t *call)
 {
 	smlm_isa_status_t status, want;
@@ -595,8 +597,8 @@ check_call(const smlm_code_t *code, const smlm_function_t *entry,
 	require(smlm_read_saved(process, &saved),
 	    "the region marks read otherwise than the depth says");
 	pc = smlm_process_pc(process).raw;
-	require(pc >= entry->entry.raw && pc < entry->end.raw && starts[pc],
-	    "the PC is not an instruction start of the entry function");
+	require(pc < smlm_code_length(code).raw && starts[pc],
+	    "the PC is not an instruction start of the code");
 	if (call->result != SMLM_ISA_RESULT_OUT_OF_FUEL)
 		return;
 	require(call->needed.raw > call->left.raw,
