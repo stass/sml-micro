@@ -227,7 +227,7 @@ let layouts_of ty =
                 | Some ty -> leaves instances ty) })
           datatype.constructors }
   in
-  { layout = Layout.program (List.map declaration datatypes); instances }
+  { layout = Result.get_ok (Layout.program (List.map declaration datatypes)); instances }
 
 (* The low [bits] bits of [word] read as a signed number. *)
 let signed_of bits word =

@@ -514,10 +514,18 @@ M0 in progress (repo + skeletons). Today:
   `Nullable_reference`); `Nullable {null}` / `Boxed {null; _}` name the
   null constructor, `null_constructor` (one source: Select.is_null,
   Emit.nonzero, placements, constants) asks it. Trap: never infer null
-  from payload leaves (`Empty of z`, `z = Z`, is nullary). Frame words
-  only; boxed objects' layout comes with their code. Tests:
-  `test/test_layout.ml` (spec/layout vectors restated by hand, `obj` =
-  4-word boxed stand-in for a reference: tracker
+  from payload leaves (`Empty of z`, `z = Z`, is nullary). Boxed
+  objects (M5.3a): `expansion` / `object_words` per constructor number
+  (payload word 0 first, tag in the shape); `program` returns `Error
+  too_large` past 256 payload words, Mono refuses it as
+  `Object_too_large` at the declaration. `Layout_facts` (lib `core`) =
+  the layout as spec/layout facts (`declarations`, `results`; instances
+  `d<i>`, constructors `d<i>_<k>`). Tests: `test/layout_facts/` (dune
+  runtest: `dump.exe` compiles each `*.sml` there w/ Basis through Mono,
+  `check.rb` runs spec/layout over the dumped declarations, results must
+  equal derived rows; add a program there for a new layout case; `obj` =
+  4-word boxed stand-in for a reference until M5.3c);
+  `test/test_layout.ml` (vectors restated by hand: tracker
   `layout_vectors_not_generated`).
   `lib/ssa/` (lib `ssa`, unwrapped, pure; M4.5a) = design 8 "SSA and
   slots": `Ssa_ir` (type-only: blocks w/ parameters, block 0 = entry,

@@ -1,0 +1,12 @@
+item(id: :layout_dump_readability, title: "The layout dump's comparison and printer are hard to read and to diagnose", severity: :low) {
+  body(text: """
+    Review of M5.3a (findings L1, L6): compiler/test/layout_facts/check.rb reports an extra row
+    without naming it and labels every Strata error as a missing row (a duplicated row, an
+    empty results file); computing the difference both ways and printing the rows would say
+    which. Layout_facts.repr_and_layout returns an anonymous pair of a string and an optional
+    pair; datatype_results mixes per-datatype and per-constructor rows in one function ending
+    in an unparenthesized match; the module header does not name its caller (dump.ml); some new
+    lines pass 80 columns; check.rb uses numbered block parameters. Settle together with
+    layout_object_answers_in_dump, which rewrites most of Layout_facts.
+    """).
+}

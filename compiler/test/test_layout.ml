@@ -85,7 +85,7 @@ let shown : Layout.representation -> string = function
    representation and the words stated, and null_constructor agrees with
    the representation. *)
 let vector declarations expected =
-  let t = Layout.program (obj_declaration :: declarations) in
+  let t = Result.get_ok (Layout.program (obj_declaration :: declarations)) in
   List.iter
     (fun (datatype, representation, words) ->
       let name = Core_type.datatype_text datatype in
@@ -107,7 +107,7 @@ let vector declarations expected =
     expected
 
 let scalars () =
-  let t = Layout.program [] in
+  let t = Result.get_ok (Layout.program []) in
   List.iter
     (fun (leaf, words) ->
       Alcotest.(check string)

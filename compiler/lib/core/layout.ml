@@ -9,7 +9,10 @@
    instance on demand ([representation_of]), expanding the payload of
    each constructor into words and representing a payload instance first;
    a boxed instance's null constructor is found by occupancy
-   ([occupies]), without expanding its payloads.
+   ([occupies]), without expanding its payloads.  Once every instance is
+   represented, a boxed constructor's object is its expansion
+   ([object_words]), and [program] refuses the first whose object exceeds
+   the limit of a shape with a reference bitmap ([oversized]).
 
    Invariants.  Once step 1's instances are taken out, the graph of
    payloads has no cycle, since every cycle holds an instance of a
@@ -42,11 +45,25 @@ module Datatype_set = Set.Make (struct
   let compare = Core_type.compare_datatype
 end)
 
-type t = representation Datatype_map.t
+type t = {
+  representations : representation Datatype_map.t;
+  constructors : Core_ir.constructor_declaration array Datatype_map.t;
+      (* each instance's constructors by number, read in constant time *)
+  declarations : Core_ir.datatype_declaration list;
+}
+
+type too_large = {
+  datatype : Core_type.datatype;
+  constructor : string;
+  words : int;
+}
 
 (* spec/layout's bound flat_payload_slots: "no payload needs more than
    three slots" (step 3). *)
 let max_flat_payload = 3
+
+(* spec/layout's bound object_payload_words (Object layout, Limits). *)
+let max_object_payload_words = 256
 
 let representation_words = function
   | Enumeration -> [ Scalar ]
@@ -287,6 +304,67 @@ let occupancy declared boxed =
   in
   occupies
 
+let representation t datatype =
+  match Datatype_map.find_opt datatype t.representations with
+  | Some representation -> representation
+  | None ->
+      Internal_error.at
+        (Core_type.datatype_span datatype)
+        "a datatype instance layout was not given"
+
+let constructor_declaration t datatype number =
+  let span = Core_type.datatype_span datatype in
+  match Datatype_map.find_opt datatype t.constructors with
+  | None -> Internal_error.at span "a datatype instance was not declared"
+  | Some constructors ->
+      if number >= 0 && number < Array.length constructors then
+        constructors.(number)
+      else Internal_error.at span "a constructor number out of range"
+
+(* Step 2: the expanded payload of a constructor, its leaves' words in
+   order.  Once every instance is represented this needs no recursion
+   through the payload: a boxed payload instance is one word. *)
+let expansion t datatype number =
+  List.concat_map
+    (leaf_words (representation t))
+    (constructor_declaration t datatype number).payload_types
+
+(* Step 6 and "Object layout": the payload of a boxed constructor's object
+   is its expanded payload, the tag being the shape's and not a payload
+   word; a constructor without payload words builds no object. *)
+let object_words t datatype number =
+  match representation t datatype with
+  | Boxed _ -> (
+      match expansion t datatype number with
+      | [] -> None
+      | words -> Some words)
+  | Enumeration | Nullable _ | Flat _ ->
+      Internal_error.at
+        (Core_type.datatype_span datatype)
+        "an object asked of a datatype that is not boxed"
+
+(* Limits: "A type whose boxed representation would exceed 256 payload
+   words is rejected at compile time", the first such constructor in
+   declaration order. *)
+let oversized t (declaration : Core_ir.datatype_declaration) =
+  match representation t declaration.declared with
+  | Enumeration | Nullable _ | Flat _ -> None
+  | Boxed _ ->
+      List.find_map
+        (fun (number, (constructor : Core_ir.constructor_declaration)) ->
+          let words =
+            List.length (expansion t declaration.declared number)
+          in
+          if words > max_object_payload_words then
+            Some
+              {
+                datatype = declaration.declared;
+                constructor = constructor.constructor_name;
+                words;
+              }
+          else None)
+        (List.mapi (fun number c -> (number, c)) declaration.constructors)
+
 let program declarations =
   let declared =
     List.fold_left
@@ -332,15 +410,18 @@ let program declarations =
   Datatype_map.iter
     (fun datatype _ -> ignore (representation_of datatype))
     declared;
-  !laid_out
+  let constructors =
+    Datatype_map.map
+      (fun (declaration : Core_ir.datatype_declaration) ->
+        Array.of_list declaration.constructors)
+      declared
+  in
+  let t = { representations = !laid_out; constructors; declarations } in
+  match List.find_map (oversized t) declarations with
+  | Some too_large -> Error too_large
+  | None -> Ok t
 
-let representation t datatype =
-  match Datatype_map.find_opt datatype t with
-  | Some representation -> representation
-  | None ->
-      Internal_error.at
-        (Core_type.datatype_span datatype)
-        "a datatype instance layout was not given"
+let declarations t = t.declarations
 
 let null_constructor t datatype =
   match representation t datatype with

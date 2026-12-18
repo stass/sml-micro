@@ -828,7 +828,7 @@ let named_fault () =
   let program : Ssa_ir.program =
     { datatypes = []; functions = [ faulting "f" 1 Bounds; faulting "g" 2 Quota ] }
   in
-  let layout = Layout.program [] in
+  let layout = Result.get_ok (Layout.program []) in
   let checked =
     match Ssa_check.check program with
     | Ok checked -> checked

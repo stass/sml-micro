@@ -527,7 +527,7 @@ let instance_cap () =
       Alcotest.(check (pair int int))
         "at the declaration" (1, 1)
         (error.span.start.line, error.span.start.column)
-  | Too_many_leaves | Too_many_nodes | Unsupported _ ->
+  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* A built-in datatype counts as one declaration, named as built in. *)
@@ -540,7 +540,7 @@ let cap_names_declarations () =
       Alcotest.(check (list string))
         "most" [ "t (test.sml:1:1)"; "list (built in)"; "main (test.sml:2:5)" ]
         (List.map fst most)
-  | Too_many_leaves | Too_many_nodes | Unsupported _ ->
+  | Too_many_leaves | Too_many_nodes | Object_too_large _ | Unsupported _ ->
       Alcotest.fail (Mono.describe_error (Walk error))
 
 (* Not yet compiled *)
@@ -551,6 +551,25 @@ let unsupported () =
   check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
     ~column:16
     "a string or ref value is not compiled yet; instantiation path: main.0"
+
+(* Design 6, "Limits": "A type whose boxed representation would exceed 256
+   payload words is rejected at compile time", at the datatype's
+   declaration; 256 words are within the limit.  Each [u64] is two words,
+   so the frame's limit on leaves is not what refuses. *)
+let wide_datatype count =
+  Printf.sprintf
+    "datatype big = Small | Big of %s\n\
+     fun any () = any ()\n\
+     fun pick (b : big) = 1\n\
+     fun main () = pick (any ())\n"
+    (String.concat " * " (List.init count (fun _ -> "u64")))
+
+let object_too_large () =
+  ignore (settled_exn (wide_datatype 128));
+  check_refusal (wide_datatype 129) ~line:1 ~column:1
+    "the constructor Big of this datatype needs an object of 258 payload \
+     words, more than the 256 a boxed datatype's object may hold; \
+     instantiation path: big.0"
 
 (* A top-level value the evaluator computed with a function inside data
    (design 8, "Top-level values") is refused at its use, as every function
@@ -699,6 +718,7 @@ let () =
           Alcotest.test_case "cap names declarations" `Quick
             cap_names_declarations;
           Alcotest.test_case "unsupported" `Quick unsupported;
+          Alcotest.test_case "object too large" `Quick object_too_large;
           Alcotest.test_case "function in a value" `Quick function_in_value;
           Alcotest.test_case "alias of a function" `Quick alias_of_function;
           Alcotest.test_case "captured value" `Quick captured_value;

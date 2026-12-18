@@ -1,0 +1,31 @@
+; The layout dump: dump.exe compiles each program here
+; through monomorphization and writes its layouts as spec/layout's facts;
+; check.rb runs the specification over the dumped declarations and requires
+; the dumped results to be exactly what it derives (design 6,
+; "Representation of datatypes": spec/layout is the normative form).
+
+(executable
+ (name dump)
+ (modules dump)
+ (libraries syntax typing core eval lower basis_testing))
+
+(rule
+ (alias runtest)
+ (deps
+  dump.exe
+  check.rb
+  (glob_files *.sml)
+  %{workspace_root}/spec/layout/layout.dl
+  (source_tree %{workspace_root}/tools/strata/lib))
+ (action
+  (progn
+   (run rm -rf facts)
+   (run mkdir facts)
+   (run ./dump.exe facts .)
+   (run
+    %{env:RUBY=ruby}
+    -I
+    %{workspace_root}/tools/strata/lib
+    check.rb
+    %{workspace_root}/spec/layout/layout.dl
+    facts))))

@@ -1,0 +1,15 @@
+item(id: :layout_object_answers_in_dump, title: "Bitmaps, object sizes, tag roles and singletons are decided in Layout_facts, not Layout", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Review of M5.3a (finding M2): Layout_facts computes the reference bitmap, the object's byte
+    size, the role of each constructor's number (tag, value, shape, none for null), the layout
+    row of an enumeration and of a nullable reference, and which nullary constructors are
+    singletons, and restates spec/layout's bounds header_words, word_bytes and
+    bitmap_word_bits. The dump comparison then proves that Layout_facts agrees with
+    spec/layout, not that the compiler's own answers do, and shape emission (M5.3c) would need
+    a second copy of the bitmap and tag rules that nothing compares. Fix: Layout answers them
+    (an object shape per constructor: payload words, bitmap, size; the stored role of a
+    constructor's number; whether a nullary constructor is a singleton), oversized measures
+    object_words, and Layout_facts only prints. Before M5.3c emits shapes.
+    """).
+}

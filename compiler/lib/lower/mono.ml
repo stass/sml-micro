@@ -42,6 +42,7 @@ type reason =
       values : int;
       most : (string * int) list;
     }
+  | Object_too_large of { constructor : string; words : int }
   | Unsupported of unsupported
 
 type walk_error = { reason : reason; span : Span.t; path : step list }
@@ -339,6 +340,11 @@ let reason_text = function
          functions and values (made: %d datatype, %d function and %d value \
          instances; most: %s)"
         max_instances datatypes functions values (most_text most)
+  | Object_too_large { constructor; words } ->
+      Printf.sprintf
+        "the constructor %s of this datatype needs an object of %d payload \
+         words, more than the %d a boxed datatype's object may hold"
+        constructor words Layout.max_object_payload_words
   | Unsupported unsupported -> unsupported_text unsupported
 
 let entry_text entry_name = function
@@ -1288,6 +1294,22 @@ let by_binding values =
         map)
     Binding_map.empty (List.rev values)
 
+(* The layout of the settled instances, or the refusal of a datatype
+   whose object exceeds the limit (design 6, "Limits"), at its
+   declaration. *)
+let laid_out declarations =
+  match Layout.program declarations with
+  | Ok layout -> layout
+  | Error { datatype; constructor; words } ->
+      raise
+        (Refused
+           {
+             reason = Object_too_large { constructor; words };
+             span = Core_type.datatype_span datatype;
+             path =
+               [ { instance = Core_type.datatype_text datatype; reached_at = None } ];
+           })
+
 let collect names written roots =
   let program = Write_back.typed written in
   let state =
@@ -1318,7 +1340,7 @@ let collect names written roots =
     settled_values = state.value_table;
     by_binding = by_binding values_made;
     in_order;
-    layout = Layout.program (List.map snd in_order);
+    layout = laid_out (List.map snd in_order);
     instances = List.rev state.made_functions;
     entries =
       List.map

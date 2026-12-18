@@ -6,10 +6,11 @@
     these words and slot assignment takes them as they are.  The core IR
     itself names no slot.
 
-    Only the words a value occupies in a frame, or as a component of a
-    flat payload, are computed here.  The objects of boxed datatypes
-    (payload words, shapes, reference bitmaps) join with the code that
-    builds them. *)
+    It also gives the payload words of the object each constructor of a
+    boxed datatype builds, from which its reference bitmap follows, and
+    refuses a datatype whose object would exceed the limit of a shape with
+    a reference bitmap.  [Layout_facts] writes all of it as
+    [spec/layout]'s facts. *)
 
 (** One 32-bit word of a value: a scalar, a reference that is never null,
     or a reference that may be null ([spec/layout]'s letters [s], [r] and
@@ -44,11 +45,29 @@ type representation =
 (** The layouts of one program's datatype instances. *)
 type t
 
+(** The payload words a shape with a reference bitmap holds at most
+    (design 6, "Limits"; [spec/layout]'s bound [object_payload_words]). *)
+val max_object_payload_words : int
+
+(** A constructor of a boxed datatype whose object would need [words]
+    payload words, more than [max_object_payload_words]. *)
+type too_large = {
+  datatype : Core_type.datatype;
+  constructor : string;
+  words : int;
+}
+
 (** [program declarations] lays out every instance of [declarations], a
     program's datatype instances in any order, in time linear in the
-    instances and their payloads.  A payload naming an instance with no
+    instances and their payloads, or gives the first boxed constructor, in
+    the order of [declarations], whose object exceeds the limit (design 6:
+    "A type whose boxed representation would exceed 256 payload words is
+    rejected at compile time").  A payload naming an instance with no
     declaration stops as an internal error. *)
-val program : Core_ir.datatype_declaration list -> t
+val program : Core_ir.datatype_declaration list -> (t, too_large) result
+
+(** The declarations [program] was given, in the order given. *)
+val declarations : t -> Core_ir.datatype_declaration list
 
 (** [representation t datatype]: an instance not among the program's
     declarations stops as an internal error. *)
@@ -66,6 +85,20 @@ val null_constructor : t -> Core_type.datatype -> int option
     64-bit integer (low word first), and a datatype's by its
     representation, a flat one's tag first. *)
 val words : t -> Core_type.leaf -> word list
+
+(** [expansion t datatype number] is the words of the payload of
+    constructor [number] (from zero, in declaration order) of [datatype],
+    in order: step 2's expansion, whatever the datatype's representation.
+    A payload without words is nullary. *)
+val expansion : t -> Core_type.datatype -> int -> word list
+
+(** [object_words t datatype number] is the payload words, word 0 first,
+    of the object constructor [number] of a [Boxed] [datatype] builds: its
+    expansion, since the tag is in the shape and not in the payload.  None
+    for a constructor without payload words, which is the null constructor
+    or an image singleton.  A datatype that is not [Boxed] stops as an
+    internal error. *)
+val object_words : t -> Core_type.datatype -> int -> word list option
 
 (** [count t leaves] is the number of words of a sequence of leaves. *)
 val count : t -> Core_type.leaf list -> int

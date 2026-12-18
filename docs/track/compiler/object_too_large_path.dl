@@ -1,0 +1,11 @@
+item(id: :object_too_large_path, title: "The refusal of an oversized boxed datatype names no use that made the instance", severity: :low) {
+  body(text: """
+    Review of M5.3a (finding M3): Mono's laid_out refuses Object_too_large with the path of the
+    instance alone (mono.ml, laid_out). For an instance of a polymorphic declaration, such as
+    'a box = B of 'a * 'a * u32 | C used at a tuple of 129 u64, the message reads
+    "instantiation path: box.0" and does not say which use made it; for option the span is a
+    use while the text says "this datatype". Too_many_leaves names the path from the entry.
+    Fix: map the Core_type.datatype back to its Mono instance and raise with its path from the
+    entry, with a test over a polymorphic instance.
+    """).
+}

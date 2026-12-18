@@ -63,6 +63,11 @@ type reason =
           (** the declarations with the most instances, at most three,
               each named with where it is declared, most first *)
     }
+  | Object_too_large of { constructor : string; words : int }
+      (** a constructor of a boxed datatype instance whose object needs
+          [words] payload words, more than [Layout.max_object_payload_words]
+          (design 6, "Limits"); refused at the datatype's declaration, its
+          path the instance alone *)
   | Unsupported of unsupported
 
 (** A refusal at the construct [span] covers: the expression or pattern

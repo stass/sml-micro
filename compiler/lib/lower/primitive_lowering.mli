@@ -58,6 +58,6 @@ type form =
   | Object_operation
       (** an operation on a ref, an array or a vector, which never reaches
           Lower: Mono refuses every [ref], [array] and [vector] type as an
-          object type not compiled yet (plan M5.3) *)
+          object type not compiled yet (plan M5.3c) *)
 
 val form : Primitive.t -> form

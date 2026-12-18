@@ -1,7 +1,8 @@
 ; The core IR (design 8, "Core IR"): leaf types and datatype instances
 ; (Core_type), variables and functions (Core_name), the program
 ; (Core_ir, type-only), the checker of its invariants (Core_check) and
-; its printer (Core_print), the words of every leaf type (Layout), and
+; its printer (Core_print), the words of every leaf type and the objects of
+; boxed datatypes (Layout), the layouts as spec/layout facts (Layout_facts), and
 ; match compilation (Match_compile), the
 ; pass of design 8 step 3 that replaces each match by a decision.  Pure: no I/O.
 

@@ -58,7 +58,10 @@ let lexeme = declare "lexeme" [ ("Eof", []); ("Comma", []); ("Word", four) ]
 let pair = declare "pair" [ ("A", [ Integer I32 ]); ("B", [ Integer I32; Integer I32 ]) ]
 let large = declare "large" [ ("P", [ Integer I64 ]); ("Q", []) ]
 let wrap = declare "wrap" [ ("W", [ Integer I32; Bool ]) ]
-let layout = Layout.program [ colour; list; big; maybe; list_option; lexeme; pair; large; wrap ]
+let layout =
+  Result.get_ok
+    (Layout.program
+       [ colour; list; big; maybe; list_option; lexeme; pair; large; wrap ])
 let var name leaf : Core_ir.operand = Var (Core_name.var names name leaf span)
 let integer integer value : Core_ir.operand = Constant (Integer { integer; value = Exact.of_int value })
 
