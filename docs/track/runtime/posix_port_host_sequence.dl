@@ -11,7 +11,7 @@ item(id: :posix_port_host_sequence, title: "The POSIX port leaves the order of i
     that does not read smlm_posix_schedule_status spins too (returning the end of the clock's
     range after a departure would end the engine's time instead, a change to design 17's
     replay contract). Found by the deep review of M2.5a. The decision belongs with smlm
-    (M2.5b), the port's first caller: an smlm_posix_init wrapping smlm_init and attach, and an
+    (M2.5b, M2.5c), the port's first caller: an smlm_posix_init wrapping smlm_init and attach, and an
     smlm_posix_run wrapping clear, smlm_run and flush, would leave idle as the loop's one other
     call (CLAUDE.md "Decisions are pure; effects at the edge": a caller stringing helpers in
     order is the sequencing-bug shape).

@@ -13,7 +13,7 @@ item(id: :differential_runner_stopgap, title: "The differential harness runs pro
     knows no type or value. It never grows: a feature that needs more (output, processes,
     grants, images) waits for M4.8b.
 
-    Replace at M4.8b, after M2.5b: smlm takes the runner's place in the harness, with the
+    Replace at M4.8b, after M2.5c: smlm takes the runner's place in the harness, with the
     grant sweep and the QEMU subset; the runner is deleted once smlm gives the same verdicts
     over the harness's corpus (parity). Reading smlm's trace from the harness needs the
     process model of M8.4, which the plan puts there.

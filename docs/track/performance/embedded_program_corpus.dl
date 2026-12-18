@@ -14,7 +14,7 @@ item(id: :embedded_program_corpus, title: "No corpus of embedded-style programs 
     httpz note does), CRC and checksum loops, a ring buffer and a framing state machine, a PID
     or sensor filter loop in fixed point, a command interpreter over bytes; each grows with
     the features milestones add. Measured with dynamic step counts per opcode once `smlm` or
-    a step counter exists (plan M2.5b, M4.8b), static counts before. The record states the
+    a step counter exists (plan M2.5c, M4.8b), static counts before. The record states the
     corpus's commit beside each figure.
     Needed before the instruction set is frozen (plan M10.3); the ideas above wait on it.
     One corpus walk settles the related instruction-set questions (OCaml bytecode lessons,
