@@ -1,0 +1,18 @@
+item(id: :smlnj_small_ints_unnamed, title: "Level 1's Small_ints input class is named by no design and hides the evaluator's size-fault disagreement", severity: :medium) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, A).
+    Design 18:92 says level-1 inputs include "each width's extremes". Small_ints
+    (compiler/test/smlnj_inputs.ml:42-47) drops the int extremes for Array.array,
+    List.tabulate and Vector.tabulate (classification:16, :269, :440). The stated reason, that
+    the maximum would build a list of 2^31 elements, holds only for List.tabulate. For
+    Array.array and Vector.tabulate, SML/NJ raises Size at once on a length past its maxLen;
+    our evaluator instead runs one step per element until it hits the step bound
+    (eval_object_size_faults). So the restriction hides a known disagreement on exactly the
+    edge design 4:175 defines: a length above the largest vector faults with ObjectTooLarge.
+    Fix: one sentence in design 18 naming the input class and the reason, limited to calls
+    whose SML/NJ allocation is unbounded (List.tabulate); put the extremes back for Array and
+    Vector once eval_object_size_faults is fixed. Smaller point: the verdicts pair_no_nan and
+    pair_small_ints combine a verdict with an input class; a `pair` verdict with an
+    input-class column avoids a further verb for every new combination.
+    """).
+}

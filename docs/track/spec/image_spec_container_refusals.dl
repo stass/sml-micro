@@ -16,5 +16,8 @@ item(id: :image_spec_container_refusals, title: "spec/image states the container
     byte-level model of the header (with header_values_per_field's header_value relation),
     the generator emitting the rules and the vectors, and the reader's test iterating them in
     place of the hand-written expectations. Found by M2.4a.
+    Drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 3c):
+    SMLM_CONTAINER_RULE_LAST (runtime/src/container.h:93-94), which exists "for tests that walk
+    them all", retires with the generated enumeration.
   """).
 }

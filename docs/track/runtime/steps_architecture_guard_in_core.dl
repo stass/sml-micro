@@ -1,0 +1,12 @@
+item(id: :steps_architecture_guard_in_core, title: "steps.h names an architecture in core runtime source", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 2e).
+    runtime/src/steps.h:92-101 has `#if defined(__i386__) && !defined(__SSE2_MATH__) #error`,
+    and runtime/CMakeLists.txt uses check_symbol_exists(__i386__) to add -msse2 -mfpmath=sse.
+    That is an architecture fact in core runtime sources ("Port neutrality"). The host32 test
+    build arguably falls under the target-test exception, but the guard sits in steps.h,
+    which every device build compiles. Fix: keep the flag in CMake and move the guard into a
+    configure-time check there, so steps.h names no architecture. The x87 seeds move with it.
+    """).
+}

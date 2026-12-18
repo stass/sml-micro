@@ -1,0 +1,14 @@
+item(id: :float_vectors_parsed_twice, title: "spec/isa/float_vectors.txt is parsed twice in compiler/test", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, B).
+    test_float_arithmetic.ml:376-410 and float_programs.ml:103-170 each split a line and
+    decode the format from the 64 suffix. Each keeps its own list of mnemonics it leaves out:
+    test_float_arithmetic.ml:407-408 (FSQRT, FRI*) and float_programs.ml:95-100 (FSQRT, UL2*,
+    F2L*, D2L*, FRI*). float_programs.ml:86-91 restates the mapping from rounding letter to
+    name that Float_rounding.name already gives (float_rounding.ml:158-161). Fix: one reader
+    in compiler/test that turns each line into a record of mnemonic, format, operation and
+    rounding; derive "the Basis names it" from Primitive.all rather than a hand list.
+    float_programs_review_followups (4) covers only the readability of one of the two parsers.
+    """).
+}

@@ -1,0 +1,13 @@
+item(id: :sched_trace_vocabulary_restated, title: "The G2 model's trace vocabulary is restated by hand in the trace generator", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 2c).
+    tools/gen/sched_traces.rb:25-57 holds ACTIONS (36 actions with their parameter lists) and
+    EFFECTS (15), restating Sched.tla TraceArg (Sched.tla:1197) and its effect sets. An action
+    the model adds fails loudly, because the generator refuses the trace. An action the model
+    drops, or a parameter it renames, stays listed silently, and the C enum still carries it.
+    Fix: export_trace.rb writes the vocabulary with the traces, or the generator reads the
+    action and parameter names from the model's TraceArg. sched_replay_review covers only
+    value bounds.
+    """).
+}

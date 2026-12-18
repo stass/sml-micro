@@ -1,0 +1,17 @@
+item(id: :an547_core_configuration_one_home, title: "The M55 core configuration is stated in five places, and the plan row disagrees with the toolchain file", severity: :low) {
+  tag(name: :portability).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 2a).
+    The multilib armv8.1m.main_hard_fpdp_nomve_unaligned appears at Makefile:226
+    (ARM_MULTILIB), runtime/ports/an547/CMakeLists.txt:14 (cache doc) and :22 (error text),
+    runtime/ports/an547/README.md:31 and implementation-plan.md:54. The compile flags and
+    triple are in runtime/ports/an547/toolchain.cmake:21-22 (thumbv8.1m.main-none-eabihf,
+    -mcpu=cortex-m55+nomve -mfloat-abi=hard). The plan row "Device" (:54) disagrees: it says
+    thumbv8.1m.main-none-eabi and -mcpu=cortex-m55, with no +nomve and no hard-float ABI. A
+    changed core configuration that misses one home links a runtime library built for another
+    ABI, and the Makefile line puts a core-specific fact outside runtime/ports/ ("Port
+    neutrality"). Fix: the port's CMake derives the multilib from ARM_TOOLCHAIN in one
+    variable beside the flags; the Makefile passes only the toolchain root; the plan row
+    names the port's toolchain file instead of restating it.
+    """).
+}

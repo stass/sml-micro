@@ -1,0 +1,17 @@
+item(id: :container_chokepoint_design_text, title: "Design 10 states no rule that only the container reader reads the header and directory", severity: :low) {
+  tag(name: :design).
+  idea(name: :container_layout_header, claim: "A generated header holding the container header and directory layout names, included only by runtime/src/container.c and the sample builder, makes the chokepoint hold by construction (a second reader cannot name the fields) and retires the name scan in runtime/test/chokepoint_check.rb; compiling a read of the directory through a file that does not include it settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 1a).
+    runtime/test/chokepoint_check.rb (CMakeLists.txt:491-499) enforces that only container.c
+    names SMLM_IMAGE_HEADER_* and SMLM_IMAGE_DIRECTORY_RECORD_*. No design states this
+    chokepoint: a grep of docs/design for "chokepoint", "header and directory" and "only ...
+    reads the header" finds only design 11:190 and :236, which concern intakes. CLAUDE.md:
+    "Chokepoints are build checks ... Added w/ the design text stating it". Add one sentence
+    to design 10 "Container version 1": only the container reader reads the header and the
+    directory. The name scan is partial: its own comment (chokepoint_check.rb:9-10) admits a
+    read at a literal offset passes. The idea above holds the rule by construction ("Make
+    misuse impossible to write").
+    """).
+}

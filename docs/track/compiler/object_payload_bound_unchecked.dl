@@ -1,0 +1,13 @@
+item(id: :object_payload_bound_unchecked, title: "The object payload bound is copied into the compiler and nothing checks the copy", severity: :low) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, C).
+    Layout.max_object_payload_words = 256 (compiler/lib/core/layout.ml:66) restates
+    spec/layout's bound(id: :object_payload_words, n: 256) (spec/layout/object.dl:41). The
+    dump comparison never sees a refused program, because Mono refuses before dump.ml writes
+    anything; test_mono.ml:621-626 pins 256 and 258 by hand. So "one source for every fact"
+    holds only by agreement between two hand-written numbers. A disagreement is safe (it shows
+    up as a verifier refusal, which is a compiler bug). Fix: dump.ml also writes the
+    declarations of one oversized program, and check.rb requires spec/layout's
+    object_too_large finding on it; alternatively the bound is generated into OCaml.
+    """).
+}

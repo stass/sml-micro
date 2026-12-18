@@ -1,0 +1,11 @@
+item(id: :sched_traces_per_runtime_build, title: "Every runtime build configuration runs TLC and generates the same trace header", severity: :low) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, section 5).
+    runtime/test/CMakeLists.txt:190-218 runs spec/tla/run.sh (TLC on a JVM) plus
+    sched_traces.rb in each runtime host build: plain, sanitize, host32 and the FreeBSD
+    builds. The output is the same for all of them. The shared verdict cache makes repeats
+    cheap, but `make check C=runtime` needs a JVM and the 1.8.0 jar on a cold cache. Fix:
+    generate smlm_sched_traces.h once under $(BUILD)/gen and have each runtime configuration
+    include it ("No wasted work": work done once).
+    """).
+}

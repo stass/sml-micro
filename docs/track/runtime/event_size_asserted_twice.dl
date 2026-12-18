@@ -1,0 +1,9 @@
+item(id: :event_size_asserted_twice, title: "ring.c repeats the event size assertion that smlmicro.h already makes", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 2b and 3a).
+    runtime/src/ring.c:39-40 static_assert(sizeof(smlm_event_t) == 2 * sizeof(uint32_t))
+    repeats include/smlmicro.h:218-219, SMLM_LAYOUT_CHECK(event_value/event_size), which every
+    translation unit already compiles. The ring.c copy prevents nothing new. Delete it.
+    """).
+}

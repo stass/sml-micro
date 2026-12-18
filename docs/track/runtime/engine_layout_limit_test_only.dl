@@ -1,0 +1,11 @@
+item(id: :engine_layout_limit_test_only, title: "The limit parameter of smlm_engine_layout serves only one test", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 3b).
+    engine.h:57-64: every production call of smlm_engine_layout passes SIZE_MAX (engine.c:227
+    and :261); only runtime/test/test_engine.c:225-246 passes anything else, to imitate a
+    32-bit size_t. The host32 build (Linux and FreeBSD) and the QEMU suite now run the real
+    32-bit arithmetic. "Rule only its own test needs -> delete": delete the parameter and the
+    imitation test.
+    """).
+}

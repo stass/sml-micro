@@ -1,0 +1,12 @@
+item(id: :diagnostic_names_unbound_basis, title: "Refusals and value text propose Basis names that the Basis does not bind", severity: :low) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, E).
+    type_error.ml's On_vector proposes Vector.collate; basis/vector.sml binds only fromList,
+    tabulate, sub and length. On_text proposes String.compare, and there is no
+    basis/string.sml. value_text.mli prints arrays as Array.fromList [..]; basis/array.sml has
+    no fromList. "Familiar only where true": a proposed replacement the program cannot call
+    is a false promise. Fix: one test that every name a refusal or value text proposes
+    resolves in the Basis; until the Basis has it, the diagnostic says that no comparison is
+    offered yet. The On_array wording is tracked in ref_equality_diagnostic.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :layout_facts_in_compiler_lib, title: "Layout_facts, a test-only printer, is in compiler lib core and linked into smlmc", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, D).
+    Layout_facts sits in compiler/lib/core (see the dune comment there) and is linked into
+    smlmc. Its only caller is compiler/test/layout_facts/dump.ml:62-63. Layout.expansion,
+    Layout.object_words and Layout.declarations (layout.mli:69-100) have Layout_facts as their
+    only consumer. Fix: move Layout_facts beside dump.ml under compiler/test/layout_facts/;
+    keep the three Layout functions only once M5.3c shape emission uses them. This can be
+    folded into layout_object_answers_in_dump if that item is worked first.
+    """).
+}

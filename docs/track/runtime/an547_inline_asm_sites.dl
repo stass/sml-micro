@@ -1,0 +1,12 @@
+item(id: :an547_inline_asm_sites, title: "Inline assembly in the AN547 port has no named sites and copies the interrupt-mask sequence", severity: :low) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 1b).
+    Inline assembly appears in runtime/ports/an547 clock.c:147-152, idle.c:79-84 and
+    startup.c:114-150, plus test_clock.c, test_loop.c and test_reset.c. The PRIMASK save,
+    cpsid i and restore sequence is copied verbatim in clock.c and idle.c. No design names
+    which port functions may hold asm; design 15 mentions none, while CLAUDE.md lists "only
+    listed functions hold inline asm" as a chokepoint build check. Fix: one port-private
+    critical-section helper; design 15 names the asm sites (semihosting exit, MSPLIM,
+    interrupt mask, wait); a build check that fails on a new site, with a seed proving it.
+    """).
+}

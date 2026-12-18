@@ -6,5 +6,9 @@ item(id: :ref_equality_diagnostic, title: "The refusal of `=` on refs proposes c
     ("Familiar only where true"). The diagnostic should say refs have no `=` and that identity
     is not offered, or name a replacement that keeps the meaning. Reachable since the
     evaluator and typing create refs. Found by the code review of the evaluator's refs.
+    Drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-compiler.md, E): On_array
+    reads "arrays, which have no comparison", but SML's `=` on arrays also compares identity;
+    give it the same wording as On_ref. On_vector and On_text name proposals the Basis does not
+    bind: see diagnostic_names_unbound_basis.
     """).
 }

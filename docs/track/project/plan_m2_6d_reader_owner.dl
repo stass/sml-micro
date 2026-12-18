@@ -1,0 +1,12 @@
+item(id: :plan_m2_6d_reader_owner, title: "Plan M2.6d credits the trace reader to M2.5a, which has none", severity: :low) {
+  body(text: """
+    Found by drift review 4 (records:reviews/2026-12-17-opus-drift-review-4-runtime-spec-tools.md, 2d).
+    implementation-plan.md:186 says the scripted mode "reads the format spec/trace settles ...
+    through the reader M2.5a uses". M2.5a has no trace reader: it takes decoded
+    smlm_posix_intake_t, and its intake kinds 1..3 at runtime/ports/posix smlm_posix.h:60-62
+    are a separate enumeration from spec/trace's observe=7, admit=8 and stop=10.
+    trace_spec_for_evaluator and trace_reader_and_decoder put the reader in M2.5b. Fix: the
+    plan wording names M2.5b's reader. When that reader lands, the decoded-intake codes come
+    from spec/trace or disappear.
+    """).
+}
