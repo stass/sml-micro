@@ -15,5 +15,8 @@ item(id: :sched_poll_as_step, title: "The scheduler's once-per-pass poll is orde
     POLL step it returns once per pass, after END and the turn's ASK and before the
     candidate's ASK; the loop then only applies steps. Found by the review of the fix for
     sched_dispatch_before_fuel. Settle with M2.3, which adds step kinds, or with the replay.
+    M2.3 added two kinds and left the list: PASS (a judged turn's remainder to the owner's
+    next ready worker) joins END and ASK before the poll, and the mandatory queue's
+    HAND_OUT polls like any hand-out; the replay (M2.2c) settles it.
     """).
 }

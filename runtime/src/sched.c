@@ -5,26 +5,43 @@
  */
 
 /*
- * The app scheduler (sched.h; design section 11).
+ * The scheduler (sched.h; design section 11).
  *
- * smlm_sched_next() is the rule: from the state alone it decides whether
- * the turn in flight goes on, ends or waits for a larger grant, and with no
- * turn whether an app is dispatched, a round starts or nothing is
- * runnable.  The apply functions below change the state as one step says,
- * and smlm_sched_run() strings them together with the calls to the edge.
+ * smlm_sched_next() is the rule (design section 11, "The rule"): the next
+ * unit is the mandatory queue's next tranche if it has work; else the
+ * pending unit of the turn in flight, once the turn is judged; else the
+ * first unit of the worker a dispatch selects; else none.  The apply
+ * functions below change the state as one step says, and smlm_sched_run()
+ * strings them together with the calls to the edge.
+ *
+ * The mandatory queue holds no turn and no credit: its tranches are handed
+ * at most POLL and what is left of the grant and move no book and no
+ * cursor, so they are paid from the grant alone and never wait for an
+ * app's fuel or the service allowance.  While it has work the turn in
+ * flight is left as it is and judged once on the state the tranches leave
+ * ("The turn is judged when it is next"): a worker that waited passes the
+ * turn's remainder (PASS) or the turn ends (END) only then.
  *
  * With no turn in flight the next unit is the first unit of the worker a
- * dispatch selects (design section 11, "The rule"), and it is priced like
- * any other before anything is lent: a run that cannot pay it returns
- * GRANT with no round started and no turn dispatched.  Each pass polls
- * once, after judging the turn and before applying what the selection
- * decides (the G2 model's Settle, Poll, Select), so a stop leaves the same.
- * The next run selects again from the state it finds.
+ * dispatch selects, and it is priced like any other before anything is
+ * lent: a run that cannot pay it returns GRANT with no round started and no
+ * turn dispatched.  A service turn is dispatched when a source is ready and
+ * the service offer is at least MAXSTEP, and either the last turn to commit
+ * a unit was an app's or no app's turn can be dispatched ("Dispatch",
+ * "Alternation"); it starts no round.  Each pass polls once, after judging
+ * the turn and before applying what the selection decides (the G2 model's
+ * Settle, Poll, Select), so a stop leaves the same.  The next run selects
+ * again from the state it finds.
  *
- * Only a unit moves a cursor: a call that committed a unit puts its app's
- * cursor just past the worker and the ring cursor just past the app, and
- * nothing else does but the start of a round.  A worker chosen for a
- * remainder whose unit does not fit therefore keeps no place.
+ * Only a unit moves a cursor: a call that committed a unit puts its owner's
+ * cursor just past the worker, and for an app's turn the ring cursor just
+ * past the app, and nothing else does but the start of a round.  A worker
+ * chosen for a remainder whose unit does not fit therefore keeps no place.
+ *
+ * A cost is used only for the worker it was asked of (cost_of) and only
+ * from the call just before: every answer forgets the cost it does not
+ * report, so a unit of another worker in between, a mandatory tranche
+ * included, makes the loop ask again.
  *
  * Every book stays bounded with no checked arithmetic: a deficit only
  * grows by a round, which only an app whose deficit is below MAXSTEP
@@ -32,8 +49,8 @@
  * smlm_sched_init() checks fits; an allowance never passes its cap; a
  * credit and what it returns never pass the offer it was lent.
  *
- * Seeded faults, compiled only into test builds, show that the test
- * catches a scheduler that breaks a rule: SMLM_SCHED_SEED_FIRST_IN_LINE
+ * Seeded faults, compiled only into test builds, show that the tests
+ * catch a scheduler that breaks a rule: SMLM_SCHED_SEED_FIRST_IN_LINE
  * puts the cursor at a worker that was chosen and did not run,
  * SMLM_SCHED_SEED_CHARGE_AFTER charges the books after each call instead
  * of lending the credit at dispatch, SMLM_SCHED_SEED_NO_PERIOD ignores a
@@ -41,11 +58,19 @@
  * ready and in the turn, SMLM_SCHED_SEED_NO_POLL hands out more than
  * POLL, SMLM_SCHED_SEED_RING_FROM_ZERO breaks the tie between eligible
  * apps by the app's index instead of the ring cursor,
- * SMLM_SCHED_SEED_NO_CARRY drops the deficit a round adds to, and
+ * SMLM_SCHED_SEED_NO_CARRY drops the deficit a round adds to,
  * SMLM_SCHED_SEED_ENDED_WAITS takes a worker that ended for one that
- * waits, so its slot loses the turn kept for its cleanup, and
+ * waits, so its slot loses the turn kept for its cleanup,
  * SMLM_SCHED_SEED_DISPATCH_FIRST dispatches a turn before pricing its first
- * unit, asking the cost only once the credit is lent.
+ * unit, asking the cost only once the credit is lent.  For service work:
+ * SMLM_SCHED_SEED_TURN_FIRST runs the turn in flight ahead of the mandatory
+ * queue, SMLM_SCHED_SEED_MAND_CREDIT charges a mandatory tranche to the
+ * turn in flight, SMLM_SCHED_SEED_JUDGE_EVERY_CALL judges the turn after
+ * every call instead of once the mandatory queue is empty,
+ * SMLM_SCHED_SEED_SERVICE_UNCAPPED offers a service turn Q whatever the
+ * service allowance, SMLM_SCHED_SEED_SOURCE_CURSOR_STUCK leaves the source
+ * cursor where it is after a tranche, and SMLM_SCHED_SEED_NO_ALTERNATION
+ * dispatches a service turn whenever one can be.
  */
 
 #include <stdbool.h>
@@ -55,44 +80,62 @@
 #include "sched.h"
 #include "units.h"
 
-/* The dispatch rules 2 and 4 select with no turn in flight. */
+/* What a dispatch with no turn in flight selects. */
 typedef struct {
-	uint32_t	app;
-	uint32_t	slot;		/* the worker */
-	bool		round;		/* after starting a round */
+	smlm_sched_worker_t	worker;
+	bool			round;		/* after starting a round */
 } dispatch_t;
 
+static uint32_t		 after(uint32_t i, uint32_t count);
 static uint32_t		 allowance_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static uint32_t		 at_ring(const smlm_sched_t *s, uint32_t from,
     uint32_t i);
 static bool		 eligible(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
-static bool		 first_ready(const smlm_sched_app_t *a,
-    uint32_t *slot);
-static uint32_t		 hand_out(const smlm_sched_t *s, uint32_t left);
+static bool		 first_ready(const smlm_sched_rotation_t *r,
+    uint32_t *at);
+static uint32_t		 hand_out(const smlm_sched_t *s, uint32_t credit,
+    uint32_t left);
+static bool		 is_ready(const smlm_sched_rotation_t *r, uint32_t i);
 static bool		 joins_round(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
+static bool		 known(const smlm_sched_t *s, smlm_sched_worker_t w);
+static smlm_sched_step_t mandatory_step(const smlm_sched_t *s,
+    uint32_t left);
 static uint32_t		 min3(uint32_t a, uint32_t b, uint32_t c);
 static uint32_t		 offer_of(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
+static smlm_sched_rotation_t *owner_of(const smlm_sched_t *s,
+    smlm_sched_worker_t w);
 static uint32_t		 refilled(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
+static smlm_sched_step_t running_step(const smlm_sched_t *s,
+    uint32_t left);
+static bool		 select_app(const smlm_sched_t *s, dispatch_t *d);
 static bool		 select_dispatch(const smlm_sched_t *s,
     dispatch_t *d);
+static uint32_t		 service_offer(const smlm_sched_t *s);
+static void		 set_ready(smlm_sched_rotation_t *r, uint32_t i);
+static smlm_sched_step_t turn_step(const smlm_sched_t *s, uint32_t left);
 static void		 apply_answer(smlm_sched_t *s,
     smlm_sched_answer_t answer);
-static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
-    uint32_t app, uint32_t slot);
-static void		 call_worker(smlm_sched_t *s,
-    const smlm_sched_env_t *env, uint32_t quantum, uint32_t *left);
 static void		 apply_dispatch(smlm_sched_t *s,
     smlm_sched_step_t step);
 static void		 apply_end(smlm_sched_t *s);
+static void		 apply_mandatory(smlm_sched_t *s,
+    smlm_sched_answer_t answer);
 static void		 apply_period(smlm_sched_t *s, uint64_t period);
 static void		 apply_round(smlm_sched_t *s);
-static bool		 is_ready(const smlm_sched_app_t *a, uint32_t slot);
+static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_worker_t w);
+static void		 call_worker(smlm_sched_t *s,
+    const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
+
+static const smlm_sched_worker_t mandatory_queue = {
+	.kind = SMLM_SCHED_MANDATORY,
+};
 
 static uint32_t
 min3(uint32_t a, uint32_t b, uint32_t c)
@@ -103,31 +146,67 @@ min3(uint32_t a, uint32_t b, uint32_t c)
 	return (m < c ? m : c);
 }
 
-static bool
-is_ready(const smlm_sched_app_t *a, uint32_t slot)
+/* The member after i in a cyclic order of count members. */
+static uint32_t
+after(uint32_t i, uint32_t count)
 {
-	return ((a->ready[slot / 32] >> (slot % 32) & 1u) != 0);
+	return (i + 1 == count ? 0 : i + 1);
+}
+
+static bool
+is_ready(const smlm_sched_rotation_t *r, uint32_t i)
+{
+	return ((r->ready[i / 32] >> (i % 32) & 1u) != 0);
+}
+
+static void
+set_ready(smlm_sched_rotation_t *r, uint32_t i)
+{
+	if (!is_ready(r, i)) {
+		r->ready[i / 32] |= 1u << (i % 32);
+		r->ready_count++;
+	}
 }
 
 /*
- * The first ready slot at or after the cursor, in slot order and around:
- * the next worker of the app (design section 11, "Every rotation is a
- * cursor over a fixed order").
+ * The first ready worker at or after the cursor, in the rotation's order
+ * and around (design section 11, "Every rotation is a cursor over a fixed
+ * order").
  */
 static bool
-first_ready(const smlm_sched_app_t *a, uint32_t *slot)
+first_ready(const smlm_sched_rotation_t *r, uint32_t *at)
 {
-	for (uint32_t i = 0; i < a->slots; i++) {
-		uint32_t at = a->cursor + i;
+	for (uint32_t i = 0; i < r->count; i++) {
+		uint32_t w = r->cursor + i;
 
-		if (at >= a->slots)
-			at -= a->slots;
-		if (is_ready(a, at)) {
-			*slot = at;
+		if (w >= r->count)
+			w -= r->count;
+		if (is_ready(r, w)) {
+			*at = w;
 			return (true);
 		}
 	}
 	return (false);
+}
+
+/*
+ * The rotation a slot or a source belongs to: its owner's, the app's or
+ * the service's.  The rotations are the host's memory, not s's.
+ */
+static smlm_sched_rotation_t *
+owner_of(const smlm_sched_t *s, smlm_sched_worker_t w)
+{
+	if (w.kind == SMLM_SCHED_SOURCE)
+		return (&s->service->sources);
+	return (&s->apps[w.app].slots);
+}
+
+/* A cost is known only for the worker it was asked of. */
+static bool
+known(const smlm_sched_t *s, smlm_sched_worker_t w)
+{
+	return (s->cost_known && s->cost_of.kind == w.kind &&
+	    s->cost_of.app == w.app && s->cost_of.index == w.index);
 }
 
 /* An app without a cap is never limited by its allowance: Q stands in. */
@@ -145,16 +224,34 @@ offer_of(const smlm_sched_t *s, const smlm_sched_app_t *a)
 }
 
 /*
- * The ordinary mode's hand-out: the turn's credit, but never more than POLL
- * or what is left of the grant ("Polls": at most POLL between two polls).
+ * A service turn's offer: the smaller of Q and the service allowance, Q
+ * with no service cap ("Dispatch", "Service turns").
  */
 static uint32_t
-hand_out(const smlm_sched_t *s, uint32_t left)
+service_offer(const smlm_sched_t *s)
+{
+	const smlm_sched_service_t *svc = s->service;
+
+#ifdef SMLM_SCHED_SEED_SERVICE_UNCAPPED
+	return (s->config.quantum);
+#endif
+	if (svc->cap == 0 || svc->allowance > s->config.quantum)
+		return (s->config.quantum);
+	return (svc->allowance);
+}
+
+/*
+ * The ordinary mode's hand-out: the credit, but never more than POLL or
+ * what is left of the grant ("Polls": at most POLL between two polls).
+ */
+static uint32_t
+hand_out(const smlm_sched_t *s, uint32_t credit, uint32_t left)
 {
 #ifdef SMLM_SCHED_SEED_NO_POLL
-	return (min3(s->turn.credit, left, left));
+	(void)s;
+	return (min3(credit, left, left));
 #else
-	return (min3(s->turn.credit, s->config.poll, left));
+	return (min3(credit, s->config.poll, left));
 #endif
 }
 
@@ -162,14 +259,15 @@ hand_out(const smlm_sched_t *s, uint32_t left)
 static bool
 eligible(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
-	return (a->ready_count != 0 && offer_of(s, a) >= s->config.maxstep);
+	return (a->slots.ready_count != 0 &&
+	    offer_of(s, a) >= s->config.maxstep);
 }
 
 /* Rule 4: who joins a round, and the deficit a round leaves it. */
 static bool
 joins_round(const smlm_sched_t *s, const smlm_sched_app_t *a)
 {
-	return (a->ready_count != 0 &&
+	return (a->slots.ready_count != 0 &&
 	    allowance_of(s, a) >= s->config.maxstep);
 }
 
@@ -202,25 +300,25 @@ at_ring(const smlm_sched_t *s, uint32_t from, uint32_t i)
  * an app that joins it has a ready process, an allowance of at least
  * MAXSTEP and a deficit of at least Q, so it is eligible, and one that does
  * not is not, so the dispatch goes to the first app that joins at or after
- * the round's start.  With no app to join either, nothing is runnable.  The
- * worker is the app's first ready slot at or after its cursor: an eligible
- * app has one, as its ready_count, which is not 0, counts the bits set.
+ * the round's start.  With no app to join either, no app's turn can be
+ * dispatched.  The worker is the app's first ready slot at or after its
+ * cursor: an eligible app has one, as its ready_count, which is not 0,
+ * counts the bits set.
  */
 static bool
-select_dispatch(const smlm_sched_t *s, dispatch_t *d)
+select_app(const smlm_sched_t *s, dispatch_t *d)
 {
-	uint32_t start = s->round_first + 1 == s->app_count ? 0 :
-	    s->round_first + 1;
+	uint32_t start = after(s->round_first, s->app_count);
 	const smlm_sched_app_t *a;
 	uint32_t app;
 
-	*d = (dispatch_t){ 0 };
+	*d = (dispatch_t){ .worker = { .kind = SMLM_SCHED_SLOT } };
 	for (uint32_t i = 0; i < s->app_count; i++) {
 		app = at_ring(s, s->ring, i);
 		a = &s->apps[app];
 		if (eligible(s, a)) {
-			d->app = app;
-			first_ready(a, &d->slot);
+			d->worker.app = app;
+			first_ready(&a->slots, &d->worker.index);
 			return (true);
 		}
 	}
@@ -228,19 +326,49 @@ select_dispatch(const smlm_sched_t *s, dispatch_t *d)
 		app = at_ring(s, start, i);
 		a = &s->apps[app];
 		if (joins_round(s, a)) {
-			d->app = app;
+			d->worker.app = app;
 			d->round = true;
-			first_ready(a, &d->slot);
+			first_ready(&a->slots, &d->worker.index);
 			return (true);
 		}
 	}
 	return (false);
 }
 
+/*
+ * "Dispatch": a service turn if a source is ready, the service offer is at
+ * least MAXSTEP, and either the last turn that committed a unit was an
+ * app's or no app's turn can be dispatched; otherwise an app's turn.  The
+ * source is the first ready one at or after the source cursor.  A round
+ * keeps the selection: it is started only for an app's turn and changes
+ * neither the sources nor the kind of the last turn.
+ */
+static bool
+select_dispatch(const smlm_sched_t *s, dispatch_t *d)
+{
+	const smlm_sched_rotation_t *src = &s->service->sources;
+	bool app_can, service_can;
+
+	app_can = select_app(s, d);
+	service_can = src->ready_count != 0 &&
+	    service_offer(s) >= s->config.maxstep;
+#ifdef SMLM_SCHED_SEED_NO_ALTERNATION
+	app_can = false;
+#endif
+	if (service_can && (s->last_kind == SMLM_SCHED_SLOT || !app_can)) {
+		*d = (dispatch_t){ .worker = { .kind = SMLM_SCHED_SOURCE } };
+		first_ready(src, &d->worker.index);
+		return (true);
+	}
+	return (app_can);
+}
+
 bool
 smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
-    smlm_sched_app_t *apps, uint32_t app_count)
+    smlm_sched_app_t *apps, uint32_t app_count,
+    smlm_sched_service_t *service)
 {
+	smlm_sched_rotation_t *r;
 	uint32_t grant, bound;
 
 	if (cfg->maxstep == 0 || cfg->maxstep > cfg->quantum ||
@@ -250,25 +378,33 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 	if (ckd_mul(&grant, cfg->quantum, SMLM_SCHED_WEIGHT_MAX) ||
 	    ckd_add(&bound, grant, cfg->maxstep))
 		return (false);
+	if (service->cap != 0 && service->cap < cfg->maxstep)
+		return (false);
 	for (uint32_t i = 0; i < app_count; i++)
 		if (apps[i].weight == 0 ||
 		    apps[i].weight > SMLM_SCHED_WEIGHT_MAX ||
 		    (apps[i].cap != 0 && apps[i].cap < cfg->maxstep))
 			return (false);
+	for (uint32_t i = 0; i <= app_count; i++) {
+		r = i < app_count ? &apps[i].slots : &service->sources;
+		for (uint32_t w = 0; w < (r->count + 31) / 32; w++)
+			r->ready[w] = 0;
+		r->cursor = 0;
+		r->ready_count = 0;
+	}
 	for (uint32_t i = 0; i < app_count; i++) {
-		for (uint32_t w = 0; w < (apps[i].slots + 31) / 32; w++)
-			apps[i].ready[w] = 0;
 		apps[i].deficit = 0;
 		apps[i].allowance = apps[i].cap;
-		apps[i].cursor = 0;
-		apps[i].ready_count = 0;
 	}
+	service->allowance = service->cap;
 	*s = (smlm_sched_t){
 		.config = *cfg,
 		.apps = apps,
 		.app_count = app_count,
+		.service = service,
 		/* The first round starts at app 0, one past this. */
 		.round_first = app_count - 1,
+		.last_kind = SMLM_SCHED_SLOT,
 	};
 	return (true);
 }
@@ -276,52 +412,132 @@ smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
 bool
 smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot)
 {
-	smlm_sched_app_t *a;
-
-	if (app >= s->app_count || slot >= s->apps[app].slots)
+	if (app >= s->app_count || slot >= s->apps[app].slots.count)
 		return (false);
-	a = &s->apps[app];
-	if (!is_ready(a, slot)) {
-		a->ready[slot / 32] |= 1u << (slot % 32);
-		a->ready_count++;
-	}
+	set_ready(&s->apps[app].slots, slot);
 	return (true);
+}
+
+bool
+smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
+{
+	if (source >= s->service->sources.count)
+		return (false);
+	set_ready(&s->service->sources, source);
+	return (true);
+}
+
+void
+smlm_sched_wake_mandatory(smlm_sched_t *s)
+{
+	s->mandatory = true;
+}
+
+/*
+ * The mandatory queue's next tranche, paid from what is left of the grant
+ * alone: no credit limits its hand-out.  In the ordinary mode a hand-out
+ * of at least MAXSTEP fits any tranche, so the cost need not be asked.
+ */
+static smlm_sched_step_t
+mandatory_step(const smlm_sched_t *s, uint32_t left)
+{
+	uint32_t poll = s->config.poll;
+	bool single = s->config.single_step;
+
+	uint32_t most = poll < left ? poll : left;
+
+	if (!known(s, mandatory_queue)) {
+		if (single || left < s->config.maxstep)
+			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
+			    .worker = mandatory_queue });
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
+		    .worker = mandatory_queue, .fuel = most });
+	}
+	if (s->cost > left)
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_GRANT,
+		    .fuel = s->cost });
+	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
+	    .worker = mandatory_queue, .fuel = single ? s->cost : most });
+}
+
+/*
+ * The turn in flight, judged on the state it is found in (design section
+ * 11, the table of "The turn is judged when it is next"): a worker that is
+ * no longer ready passes the remainder to its owner's first ready worker
+ * at or after the cursor, or with none the turn ends; a unit above the
+ * credit ends it; a unit above what is left returns GRANT; else the worker
+ * is handed fuel.
+ */
+static smlm_sched_step_t
+turn_step(const smlm_sched_t *s, uint32_t left)
+{
+	const smlm_sched_turn_t *t = &s->turn;
+	const smlm_sched_rotation_t *r = owner_of(s, t->worker);
+	uint32_t maxstep = s->config.maxstep;
+	bool single = s->config.single_step;
+	smlm_sched_worker_t next = t->worker;
+
+	if (!is_ready(r, t->worker.index)) {
+		if (!first_ready(r, &next.index))
+			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_END });
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_PASS,
+		    .worker = next });
+	}
+	if (!known(s, t->worker)) {
+		/*
+		 * Every unit fits a hand-out of at least MAXSTEP, so the
+		 * ordinary mode need not ask.
+		 */
+		if (!single && t->credit >= maxstep && left >= maxstep)
+			return ((smlm_sched_step_t){
+			    .kind = SMLM_SCHED_HAND_OUT, .worker = t->worker,
+			    .fuel = hand_out(s, t->credit, left) });
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
+		    .worker = t->worker });
+	}
+	if (s->cost > t->credit)
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_END });
+	if (s->cost > left)
+		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_GRANT,
+		    .fuel = s->cost });
+	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
+	    .worker = t->worker,
+	    .fuel = single ? s->cost : hand_out(s, t->credit, left) });
+}
+
+/*
+ * With a turn in flight: the mandatory queue's tranches first, while it has
+ * work, leaving the turn as it is; then the turn, judged once on the state
+ * the tranches leave.
+ */
+static smlm_sched_step_t
+running_step(const smlm_sched_t *s, uint32_t left)
+{
+#ifdef SMLM_SCHED_SEED_TURN_FIRST
+	if (is_ready(owner_of(s, s->turn.worker), s->turn.worker.index))
+		return (turn_step(s, left));
+#endif
+	if (s->mandatory)
+		return (mandatory_step(s, left));
+	return (turn_step(s, left));
 }
 
 smlm_sched_step_t
 smlm_sched_next(const smlm_sched_t *s, uint32_t left)
 {
-	const smlm_sched_turn_t *t = &s->turn;
-	uint32_t maxstep = s->config.maxstep;
-	bool single = s->config.single_step;
 	dispatch_t d;
 
 	switch (s->phase) {
 	case SMLM_SCHED_OVER:
+		/* A yield ends the turn with the call ("Polls"). */
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_END });
 	case SMLM_SCHED_RUNNING:
-		if (!s->cost_known) {
-			/*
-			 * Every unit fits a hand-out of at least MAXSTEP, so
-			 * the ordinary mode need not ask.
-			 */
-			if (!single && t->credit >= maxstep && left >= maxstep)
-				return ((smlm_sched_step_t){
-				    .kind = SMLM_SCHED_HAND_OUT,
-				    .fuel = hand_out(s, left) });
-			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
-			    .app = t->app, .slot = t->worker });
-		}
-		if (s->cost > t->credit)
-			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_END });
-		if (s->cost > left)
-			return ((smlm_sched_step_t){ .kind = SMLM_SCHED_GRANT,
-			    .fuel = s->cost });
-		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_HAND_OUT,
-		    .fuel = single ? s->cost : hand_out(s, left) });
+		return (running_step(s, left));
 	case SMLM_SCHED_NONE:
 		break;
 	}
+	if (s->mandatory)
+		return (mandatory_step(s, left));
 	if (!select_dispatch(s, &d))
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_IDLE });
 	/*
@@ -331,36 +547,47 @@ smlm_sched_next(const smlm_sched_t *s, uint32_t left)
 	 * round leaves the selection and the cost as they are.
 	 */
 #ifndef SMLM_SCHED_SEED_DISPATCH_FIRST
-	if (!s->cost_known && (single || left < maxstep))
+	if (!known(s, d.worker) &&
+	    (s->config.single_step || left < s->config.maxstep))
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ASK,
-		    .app = d.app, .slot = d.slot, .round = d.round });
-	if (s->cost_known && s->cost > left)
+		    .worker = d.worker, .round = d.round });
+	if (known(s, d.worker) && s->cost > left)
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_GRANT,
 		    .fuel = s->cost });
 #endif
 	if (d.round)
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_ROUND });
 	return ((smlm_sched_step_t){ .kind = SMLM_SCHED_DISPATCH,
-	    .app = d.app, .slot = d.slot });
+	    .worker = d.worker });
 }
 
 /*
- * Rule 2: the offer is lent from the deficit and the allowance to a turn of
- * the step's worker.  A cost asked for it stays known: it is the turn's.
+ * Rule 2 and "Service turns": the offer is lent to a turn of the step's
+ * worker, an app's from its deficit and allowance, a service turn's from
+ * the service allowance.  A cost asked for the worker stays known: it is
+ * the turn's.
  */
 static void
 apply_dispatch(smlm_sched_t *s, smlm_sched_step_t step)
 {
-	smlm_sched_app_t *a = &s->apps[step.app];
+	smlm_sched_service_t *svc = s->service;
+	smlm_sched_app_t *a;
 	uint32_t offer;
 
-	offer = offer_of(s, a);
+	if (step.worker.kind == SMLM_SCHED_SOURCE) {
+		offer = service_offer(s);
+		if (svc->cap != 0)
+			svc->allowance -= offer;
+	} else {
+		a = &s->apps[step.worker.app];
+		offer = offer_of(s, a);
 #ifndef SMLM_SCHED_SEED_CHARGE_AFTER
-	a->deficit -= offer;
-	if (a->cap != 0)
-		a->allowance -= offer;
+		a->deficit -= offer;
+		if (a->cap != 0)
+			a->allowance -= offer;
 #endif
-	s->turn = (smlm_sched_turn_t){ .app = step.app, .worker = step.slot,
+	}
+	s->turn = (smlm_sched_turn_t){ .worker = step.worker,
 	    .credit = offer };
 	s->phase = SMLM_SCHED_RUNNING;
 }
@@ -379,65 +606,124 @@ apply_round(smlm_sched_t *s)
 		if (joins_round(s, a))
 			a->deficit = refilled(s, a);
 	}
-	s->round_first = s->round_first + 1 == s->app_count ? 0 :
-	    s->round_first + 1;
+	s->round_first = after(s->round_first, s->app_count);
 	s->ring = s->round_first;
 }
 
 /*
- * Asks the cost of the next unit of app's slot: a call with a quantum of 0
- * commits nothing and answers the cost (sched.h).
+ * Asks the cost of w's next unit: a call with a quantum of 0 commits
+ * nothing and answers the cost (sched.h).
  */
 static void
-ask(smlm_sched_t *s, const smlm_sched_env_t *env, uint32_t app,
-    uint32_t slot)
+ask(smlm_sched_t *s, const smlm_sched_env_t *env, smlm_sched_worker_t w)
 {
-	s->cost = env->call(env->ctx, app, slot, smlm_fuel(0)).cost.raw;
+	s->cost = env->call(env->ctx, w, smlm_fuel(0)).cost.raw;
+	s->cost_of = w;
 	s->cost_known = true;
 }
 
 /*
- * Calls the turn's worker on quantum and applies its answer; the worker
- * spends at most quantum (sched.h).
+ * Calls the step's worker on its quantum and applies its answer; the
+ * worker spends at most the quantum (sched.h).
  */
 static void
-call_worker(smlm_sched_t *s, const smlm_sched_env_t *env, uint32_t quantum,
-    uint32_t *left)
+call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_step_t step, uint32_t *left)
 {
 	smlm_sched_answer_t answer;
 
-	answer = env->call(env->ctx, s->turn.app, s->turn.worker,
-	    smlm_fuel(quantum));
+	answer = env->call(env->ctx, step.worker, smlm_fuel(step.fuel));
 	*left -= answer.spent.raw;
-	apply_answer(s, answer);
+	if (step.worker.kind != SMLM_SCHED_MANDATORY) {
+		apply_answer(s, answer);
+		return;
+	}
+	apply_mandatory(s, answer);
+#ifdef SMLM_SCHED_SEED_JUDGE_EVERY_CALL
+	if (s->phase == SMLM_SCHED_RUNNING &&
+	    is_ready(owner_of(s, s->turn.worker), s->turn.worker.index)) {
+		ask(s, env, s->turn.worker);
+		if (s->cost > s->turn.credit) {
+			if (s->unobserved)
+				observe(s, env);
+			apply_end(s);
+		}
+	}
+#endif
 }
 
 /*
- * A worker's answer.  A call that spent fuel committed a unit, which moves
- * the cursors; the answer then says whether the turn goes on with the same
- * worker, passes its remainder to the app's next ready worker, or is over.
+ * The mandatory queue's answer.  Its tranches were paid from the grant
+ * alone; they move no book, no credit and no cursor.  It stays ready until
+ * it answers that it has no work: an answer it does not give (sched.h)
+ * leaves it ready, so no work is ever skipped.
+ */
+static void
+apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
+{
+	s->cost_known = false;
+	if (answer.spent.raw != 0) {
+		s->unobserved = true;
+#ifdef SMLM_SCHED_SEED_MAND_CREDIT
+		if (s->phase != SMLM_SCHED_NONE)
+			s->turn.credit -= answer.spent.raw < s->turn.credit ?
+			    answer.spent.raw : s->turn.credit;
+#endif
+	}
+	switch (answer.kind) {
+	case SMLM_SCHED_OUT_OF_FUEL:
+		s->cost = answer.cost.raw;
+		s->cost_of = mandatory_queue;
+		s->cost_known = true;
+		break;
+	case SMLM_SCHED_WAITING:
+		s->mandatory = false;
+		break;
+	case SMLM_SCHED_YIELDED:
+	case SMLM_SCHED_ENDED:
+		break;
+	}
+}
+
+/*
+ * The answer of the turn's worker.  A call that spent fuel committed a
+ * unit, which moves the cursors and makes the turn's kind the last that
+ * ran; the answer then says whether the worker is still ready and whether
+ * the turn is over.  Which worker takes a remainder is judged when the
+ * turn is next (smlm_sched_next()).
  */
 static void
 apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 {
 	smlm_sched_turn_t *t = &s->turn;
-	smlm_sched_app_t *a = &s->apps[t->app];
+	smlm_sched_rotation_t *r = owner_of(s, t->worker);
+	uint32_t w = t->worker.index;
 
 	s->cost_known = false;
 	if (answer.spent.raw != 0) {
 		t->credit -= answer.spent.raw;
 #ifdef SMLM_SCHED_SEED_CHARGE_AFTER
-		a->deficit -= answer.spent.raw;
-		if (a->cap != 0 && !t->old)
-			a->allowance -= answer.spent.raw;
+		if (t->worker.kind == SMLM_SCHED_SLOT) {
+			smlm_sched_app_t *a = &s->apps[t->worker.app];
+
+			a->deficit -= answer.spent.raw;
+			if (a->cap != 0 && !t->old)
+				a->allowance -= answer.spent.raw;
+		}
 #endif
 		s->unobserved = true;
-		a->cursor = t->worker + 1 == a->slots ? 0 : t->worker + 1;
-		s->ring = t->app + 1 == s->app_count ? 0 : t->app + 1;
+		s->last_kind = t->worker.kind;
+#ifdef SMLM_SCHED_SEED_SOURCE_CURSOR_STUCK
+		if (t->worker.kind != SMLM_SCHED_SOURCE)
+#endif
+			r->cursor = after(w, r->count);
+		if (t->worker.kind == SMLM_SCHED_SLOT)
+			s->ring = after(t->worker.app, s->app_count);
 	}
 	switch (answer.kind) {
 	case SMLM_SCHED_OUT_OF_FUEL:
 		s->cost = answer.cost.raw;
+		s->cost_of = t->worker;
 		s->cost_known = true;
 		break;
 	case SMLM_SCHED_YIELDED:
@@ -448,10 +734,8 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 #endif
 	case SMLM_SCHED_WAITING:
 #ifndef SMLM_SCHED_SEED_IGNORE_WAITING
-		a->ready[t->worker / 32] &= ~(1u << (t->worker % 32));
-		a->ready_count--;
-		if (!first_ready(a, &t->worker))
-			s->phase = SMLM_SCHED_OVER;
+		r->ready[w / 32] &= ~(1u << (w % 32));
+		r->ready_count--;
 #endif
 		break;
 #ifndef SMLM_SCHED_SEED_ENDED_WAITS
@@ -463,42 +747,55 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
 
 /*
  * The end of a turn, after the observation that follows its units: the
- * credit returns to the deficit, and to the allowance only if the turn was
- * dispatched in this period; then rule 3 settles the books, and an app with
- * no ready process or an allowance below MAXSTEP gives up its deficit.
+ * credit returns to what it was lent from, to an allowance only if the
+ * turn was dispatched in this period; then for an app's turn rule 3
+ * settles the books, and an app with no ready process or an allowance below
+ * MAXSTEP gives up its deficit.
  */
 static void
 apply_end(smlm_sched_t *s)
 {
 	smlm_sched_turn_t *t = &s->turn;
-	smlm_sched_app_t *a = &s->apps[t->app];
+	smlm_sched_service_t *svc = s->service;
+	smlm_sched_app_t *a;
 
+	if (t->worker.kind == SMLM_SCHED_SOURCE) {
+		if (svc->cap != 0 && !t->old)
+			svc->allowance += t->credit;
+	} else {
+		a = &s->apps[t->worker.app];
 #ifdef SMLM_SCHED_SEED_FIRST_IN_LINE
-	if (s->phase == SMLM_SCHED_RUNNING &&
-	    a->cursor != (t->worker + 1 == a->slots ? 0 : t->worker + 1))
-		a->cursor = t->worker;
+		if (s->phase == SMLM_SCHED_RUNNING &&
+		    a->slots.cursor != after(t->worker.index, a->slots.count))
+			a->slots.cursor = t->worker.index;
 #endif
 #ifndef SMLM_SCHED_SEED_CHARGE_AFTER
-	a->deficit += t->credit;
-	if (a->cap != 0 && !t->old)
-		a->allowance += t->credit;
+		a->deficit += t->credit;
+		if (a->cap != 0 && !t->old)
+			a->allowance += t->credit;
 #endif
-	if (a->ready_count == 0 || allowance_of(s, a) < s->config.maxstep)
-		a->deficit = 0;
+		if (a->slots.ready_count == 0 ||
+		    allowance_of(s, a) < s->config.maxstep)
+			a->deficit = 0;
+	}
 	s->phase = SMLM_SCHED_NONE;
 	s->turn = (smlm_sched_turn_t){ 0 };
-	/* A cost asked was the turn's; the next unit is a dispatch's. */
+	/* A cost asked was the turn's; the next unit is another worker's. */
 	s->cost_known = false;
 }
 
 /*
- * A later period restores every allowance to its cap, once however many
- * periods passed, and a turn in flight or saved is from then on a turn of
- * an earlier period: nothing it leaves returns to the new allowance.
+ * A later period restores every allowance, the service allowance
+ * included, to its cap, once however many periods passed, and a turn in
+ * flight or saved is from then on a turn of an earlier period: nothing it
+ * leaves returns to the new allowance.
  */
 static void
 apply_period(smlm_sched_t *s, uint64_t period)
 {
+	const smlm_sched_turn_t *t = &s->turn;
+	uint32_t cap;
+
 #ifdef SMLM_SCHED_SEED_NO_PERIOD
 	period = s->period;
 #endif
@@ -507,8 +804,13 @@ apply_period(smlm_sched_t *s, uint64_t period)
 	s->period = period;
 	for (uint32_t i = 0; i < s->app_count; i++)
 		s->apps[i].allowance = s->apps[i].cap;
-	if (s->phase != SMLM_SCHED_NONE && s->apps[s->turn.app].cap != 0)
-		s->turn.old = true;
+	s->service->allowance = s->service->cap;
+	if (s->phase != SMLM_SCHED_NONE) {
+		cap = t->worker.kind == SMLM_SCHED_SOURCE ? s->service->cap :
+		    s->apps[t->worker.app].cap;
+		if (cap != 0)
+			s->turn.old = true;
+	}
 }
 
 static void
@@ -535,13 +837,14 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 		if (env->trace != NULL)
 			env->trace(env->ctx, s, step);
 		/*
-		 * A pass ends the turn if it is over and asks the costs it
-		 * needs (END, ASK), which change nothing the selection reads,
-		 * then polls once before applying the selection's outcome: a
-		 * stop returns before a return, a round, a dispatch or a
-		 * hand-out.  The call a hand-out makes ends the pass.
+		 * A pass judges the turn (END, PASS) and asks the costs it
+		 * needs (ASK), which change nothing the selection reads, then
+		 * polls once before applying the selection's outcome: a stop
+		 * returns before a return, a round, a dispatch or a hand-out.
+		 * The call a hand-out makes ends the pass.
 		 */
 		if (!polled && step.kind != SMLM_SCHED_END &&
+		    step.kind != SMLM_SCHED_PASS &&
 		    step.kind != SMLM_SCHED_ASK) {
 			polled = true;
 			if (env->poll(env->ctx)) {
@@ -554,7 +857,7 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 			result.reason = SMLM_SCHED_RETURN_IDLE;
 			break;
 		case SMLM_SCHED_ASK:
-			ask(s, env, step.app, step.slot);
+			ask(s, env, step.worker);
 			continue;
 		case SMLM_SCHED_ROUND:
 			apply_round(s);
@@ -562,8 +865,11 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 		case SMLM_SCHED_DISPATCH:
 			apply_dispatch(s, step);
 			continue;
+		case SMLM_SCHED_PASS:
+			s->turn.worker = step.worker;
+			continue;
 		case SMLM_SCHED_HAND_OUT:
-			call_worker(s, env, step.fuel, &left);
+			call_worker(s, env, step, &left);
 			polled = false;
 			continue;
 		case SMLM_SCHED_GRANT:

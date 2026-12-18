@@ -5,27 +5,36 @@
  */
 
 /*
- * The app scheduler (design section 11, "Engine loop" and "Scheduling
- * across apps"): weighted deficit round robin over apps with optional
- * period caps, one turn at a time handed to one process slot of the app.
+ * The scheduler (design section 11, "Engine loop", "Scheduling across
+ * apps" and "Service work"): weighted deficit round robin over apps with
+ * optional period caps, one turn at a time handed to one process slot of
+ * the app; service turns, lent from the service allowance, that alternate
+ * with app turns; and the mandatory queue ahead of everything.
  *
  * The decisions are pure: smlm_sched_next() reads the state and returns the
  * next step, and smlm_sched_run() is the thin loop that applies each step,
  * calling the workers, the observation and the poll through the
- * environment it is given.  spec/sched states the same rules as a model;
- * the scheduler test checks that every state the loop passes through is a
- * state of that model.
+ * environment it is given.  spec/sched states the app rules as a model; the
+ * scheduler test checks that every state the loop passes through is a state
+ * of that model.  The G2 model (spec/tla/Sched.tla) states the service
+ * rules as well.
  *
  * Fuel exists only in the grant of a run.  A turn's credit, an app's
- * deficit and its allowance are limits on spending: the credit is lent
- * from the deficit and the allowance at dispatch, before any unit runs,
- * and what the turn leaves unspent returns when it ends.  A worker is
- * handed at most the credit, POLL and what is left of the grant, and
- * commits a unit only if its whole cost fits what it was handed, so no
- * book is ever overdrawn.
+ * deficit and allowance and the service allowance are limits on spending:
+ * the credit is lent at dispatch, before any unit runs, and what the turn
+ * leaves unspent returns when it ends.  A worker is handed at most the
+ * credit, POLL and what is left of the grant, and commits a unit only if
+ * its whole cost fits what it was handed, so no book is ever overdrawn.
+ * The mandatory queue holds no turn: it is handed at most POLL and what is
+ * left, and its tranches touch no book.
  *
- * Service work, the mandatory queue, deadlines and the engine's clock are
- * the engine's; here an observation only reports the period.
+ * Three kinds of worker (design section 11, "Units and workers"): a process
+ * slot, a service source and the mandatory queue.  What a unit does, which
+ * account it names, the scopes, deadlines and the engine's clock are the
+ * engine's; the scheduler sees only whether a worker is ready and what its
+ * calls answer.  A worker becomes ready by a wake function, which the host
+ * calls between runs and the engine calls from a unit or an observation
+ * that makes work pending; it stops being ready only by its own answer.
  */
 
 #ifndef SMLM_SCHED_H
@@ -43,8 +52,11 @@ typedef struct smlm_sched_app smlm_sched_app_t;
 typedef struct smlm_sched_config smlm_sched_config_t;
 typedef struct smlm_sched_env smlm_sched_env_t;
 typedef struct smlm_sched_result smlm_sched_result_t;
+typedef struct smlm_sched_rotation smlm_sched_rotation_t;
+typedef struct smlm_sched_service smlm_sched_service_t;
 typedef struct smlm_sched_step smlm_sched_step_t;
 typedef struct smlm_sched_turn smlm_sched_turn_t;
+typedef struct smlm_sched_worker smlm_sched_worker_t;
 
 /* The largest weight of an app. */
 #define SMLM_SCHED_WEIGHT_MAX	8u
@@ -58,20 +70,59 @@ struct smlm_sched_config {
 };
 
 /*
+ * A rotation: a cursor over a fixed order of workers, with a bit for each
+ * worker that has a pending unit (design section 11, "Every rotation is a
+ * cursor over a fixed order").  The host passes count and ready,
+ * (count + 31) / 32 words; smlm_sched_init() clears them and sets the
+ * rest.  ready_count is the number of bits set: a wake function and the
+ * worker's waiting answer are its only writers.
+ */
+struct smlm_sched_rotation {
+	uint32_t	 count;		/* workers */
+	uint32_t	 cursor;	/* next worker at or after */
+	uint32_t	 ready_count;	/* workers with a pending unit */
+	uint32_t	*ready;		/* a bit per worker */
+};
+
+/*
  * An app's books and the rotation over its process slots.  The host passes
- * weight, cap, slots and ready, (slots + 31) / 32 words; smlm_sched_init()
- * clears them and sets the rest.  ready_count is the number of bits set:
- * smlm_sched_wake() and a worker's waiting answer are its only writers.
+ * weight, cap and the rotation's count and ready.
  */
 struct smlm_sched_app {
-	uint32_t	 weight;	/* 1 to SMLM_SCHED_WEIGHT_MAX */
-	uint32_t	 cap;		/* fuel per period; 0 is no cap */
-	uint32_t	 deficit;	/* from rounds; lent to turns */
-	uint32_t	 allowance;	/* from periods; if capped */
-	uint32_t	 slots;		/* process slots */
-	uint32_t	 cursor;	/* next worker at or after */
-	uint32_t	 ready_count;	/* slots with a pending unit */
-	uint32_t	*ready;		/* a bit per slot */
+	uint32_t		weight;		/* 1 to SMLM_SCHED_WEIGHT_MAX */
+	uint32_t		cap;		/* fuel per period; 0 is no cap */
+	uint32_t		deficit;	/* from rounds; lent to turns */
+	uint32_t		allowance;	/* from periods; if capped */
+	smlm_sched_rotation_t	slots;		/* over the process slots */
+};
+
+/*
+ * The service sources and their allowance (design section 11, "Service
+ * turns"): a closed set fixed at initialization, one per port queue in
+ * queue order, then the engine's own.  The host passes cap and the
+ * rotation's count, 0 for none, and ready.
+ */
+struct smlm_sched_service {
+	uint32_t		cap;		/* fuel per period; 0 is no cap */
+	uint32_t		allowance;	/* from periods; if capped */
+	smlm_sched_rotation_t	sources;	/* over the sources */
+};
+
+/*
+ * A worker (design section 11, "Units and workers"): a process slot of an
+ * app, a service source, or the mandatory queue.  app is a slot's only;
+ * index is the slot or the source, 0 for the mandatory queue.
+ */
+typedef enum smlm_sched_worker_kind {
+	SMLM_SCHED_SLOT = 1,
+	SMLM_SCHED_SOURCE,
+	SMLM_SCHED_MANDATORY,
+} smlm_sched_worker_kind_t;
+
+struct smlm_sched_worker {
+	smlm_sched_worker_kind_t kind;
+	uint32_t		 app;
+	uint32_t		 index;
 };
 
 /* Where the turn is. */
@@ -79,41 +130,56 @@ typedef enum smlm_sched_phase {
 	SMLM_SCHED_NONE = 0,	/* no turn: the next step prices or
 				   dispatches one */
 	SMLM_SCHED_RUNNING,	/* a turn in flight, or saved across a return */
-	SMLM_SCHED_OVER,	/* its worker yielded or its app has no ready
-				   slot: the next step ends it */
+	SMLM_SCHED_OVER,	/* its worker yielded: the next step ends it */
 } smlm_sched_phase_t;
 
+/*
+ * A turn goes to a process slot (an app's turn) or to a source (a service
+ * turn); its worker says which.
+ */
 struct smlm_sched_turn {
-	uint32_t	app;
-	uint32_t	worker;		/* the process slot */
-	uint32_t	credit;		/* what the turn may still spend */
-	bool		old;		/* of an earlier period */
+	smlm_sched_worker_t	worker;
+	uint32_t		credit;		/* what the turn may still spend */
+	bool			old;		/* of an earlier period */
 };
 
 struct smlm_sched {
 	smlm_sched_config_t	 config;
 	smlm_sched_app_t	*apps;
 	uint32_t		 app_count;
+	smlm_sched_service_t	*service;
 	uint32_t		 ring;		/* cursor over the apps */
 	uint32_t		 round_first;	/* where the last round began */
 	uint64_t		 period;	/* the period last observed */
 	bool			 unobserved;	/* a unit since observing */
+	bool			 mandatory;	/* the mandatory queue has work */
+	/*
+	 * The kind of the last turn that committed a unit, SMLM_SCHED_SLOT
+	 * for an app's turn or SMLM_SCHED_SOURCE for a service turn; an
+	 * app's before the first.
+	 */
+	smlm_sched_worker_kind_t last_kind;
 	smlm_sched_phase_t	 phase;
 	smlm_sched_turn_t	 turn;		/* unless phase is NONE */
 	/*
-	 * The cost of the next unit, if cost_known: the pending unit of the
-	 * turn's worker, or with no turn the first unit of the worker a
-	 * dispatch selects, as the call just before answered it.
+	 * The cost of cost_of's next unit, if cost_known, as the call just
+	 * before answered it; it holds for that worker only.
 	 */
+	smlm_sched_worker_t	 cost_of;
 	uint32_t		 cost;
 	bool			 cost_known;
 };
 
-/* A worker's answer to a call (design section 11, "Units and workers"). */
+/*
+ * A worker's answer to a call (design section 11, "Units and workers").  A
+ * slot answers any of the four; a source never ends, and the mandatory
+ * queue answers SMLM_SCHED_OUT_OF_FUEL while it has work and
+ * SMLM_SCHED_WAITING once it has none.
+ */
 typedef enum smlm_sched_answer_kind {
 	SMLM_SCHED_OUT_OF_FUEL = 1,	/* the pending unit costs cost */
 	SMLM_SCHED_YIELDED,		/* the turn ends */
-	SMLM_SCHED_WAITING,		/* the slot is no longer ready */
+	SMLM_SCHED_WAITING,		/* the worker is no longer ready */
 	SMLM_SCHED_ENDED,		/* the slot keeps the turn */
 } smlm_sched_answer_kind_t;
 
@@ -125,29 +191,31 @@ struct smlm_sched_answer {
 
 /*
  * What the loop applies next.  A step's kind says what the state is when it
- * is decided: DISPATCH, ROUND and IDLE with no turn in flight; HAND_OUT
- * with a turn in flight; END with a turn in flight or over; ASK and GRANT
- * with either, pricing the next unit: the pending unit of the turn's
- * worker, or with no turn the first unit of the worker the dispatch would
- * select, before any round starts or credit is lent.  A pass of the loop
- * ends the turn if it is over and asks the costs it needs, then polls
- * once, then returns, or starts a round, dispatches and hands out; the
- * hand-out's call ends the pass.
+ * is decided: DISPATCH, ROUND and IDLE with no turn in flight; PASS with a
+ * turn in flight whose worker is no longer ready; END with a turn in flight
+ * or over; ASK, HAND_OUT and GRANT with either, pricing or running the next
+ * unit: the mandatory queue's next tranche if it has work, else the
+ * pending unit of the turn's worker, else the first unit of the worker the
+ * dispatch would select, before any round starts or credit is lent.  A
+ * pass of the loop ends the turn if it is over or judges it (END, PASS)
+ * once the mandatory queue has no work, and asks the costs it needs, then
+ * polls once, then returns, or starts a round, dispatches and hands out;
+ * the hand-out's call ends the pass.
  */
 typedef enum smlm_sched_step_kind {
-	SMLM_SCHED_DISPATCH = 1,	/* lend app's offer to a turn of slot */
+	SMLM_SCHED_DISPATCH = 1,	/* lend an offer to a turn of worker */
 	SMLM_SCHED_ROUND,		/* start a round */
 	SMLM_SCHED_IDLE,		/* return: nothing is runnable */
-	SMLM_SCHED_ASK,			/* call app's slot with a quantum of 0 */
-	SMLM_SCHED_HAND_OUT,		/* call the turn's worker with fuel */
+	SMLM_SCHED_ASK,			/* call worker with a quantum of 0 */
+	SMLM_SCHED_HAND_OUT,		/* call worker with fuel */
 	SMLM_SCHED_GRANT,		/* return: fuel is the unit's cost */
 	SMLM_SCHED_END,			/* end the turn and settle the books */
+	SMLM_SCHED_PASS,		/* the turn's remainder to worker */
 } smlm_sched_step_kind_t;
 
 struct smlm_sched_step {
 	smlm_sched_step_kind_t	kind;
-	uint32_t		app;	/* DISPATCH and ASK */
-	uint32_t		slot;	/* DISPATCH and ASK */
+	smlm_sched_worker_t	worker;	/* DISPATCH, ASK, HAND_OUT, PASS */
 	bool			round;	/* ASK with no turn: the priced unit
 					   runs in the round the dispatch
 					   starts (for the trace) */
@@ -159,17 +227,18 @@ struct smlm_sched_step {
  * section 9: it commits units while each fits and spends at most the
  * quantum; a quantum of 0 commits nothing and answers
  * SMLM_SCHED_OUT_OF_FUEL with the cost; a cost it answers is 1 to MAXSTEP;
- * its answer is one of the four kinds.  The scheduler relies on these and
- * does not check them: a worker that spends more breaks the books, and one
- * that answers a cost above the credit of every turn is dispatched again
- * and again with no poll.  observe
- * reads the clock and returns its period, which never goes back.  poll
- * reads the stop flag.  trace, if not NULL, is told every step before it
- * is applied.
+ * its answer is one its kind gives (smlm_sched_answer_kind_t); a call ends
+ * after a unit that makes the mandatory queue ready.  The scheduler relies
+ * on these and does not check them: a worker that spends more breaks the
+ * books, and one that answers a cost above the credit of every turn is
+ * dispatched again and again with no poll.  observe reads the clock and
+ * returns its period, which never goes back; it wakes the workers the
+ * reading makes ready.  poll reads the stop flag.  trace, if not NULL, is
+ * told every step before it is applied.
  */
 struct smlm_sched_env {
 	void		*ctx;
-	smlm_sched_answer_t (*call)(void *ctx, uint32_t app, uint32_t slot,
+	smlm_sched_answer_t (*call)(void *ctx, smlm_sched_worker_t worker,
 	    smlm_fuel_t quantum);
 	uint64_t	(*observe)(void *ctx);
 	bool		(*poll)(void *ctx);
@@ -191,21 +260,26 @@ struct smlm_sched_result {
 };
 
 /*
- * Sets up s over apps[0, app_count), the ring in that order, with empty
- * books, every allowance its cap, every cursor at slot 0 and no slot
- * ready.  False, writing nothing, when the configuration breaks a rule of
- * design section 11: 1 <= MAXSTEP <= Q and MAXSTEP <= POLL, a weight of 1
- * to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at least MAXSTEP, no app.
+ * Sets up s over apps[0, app_count), the ring in that order, and service,
+ * with empty books, every allowance its cap, every cursor at 0, no worker
+ * ready and the mandatory queue empty.  False, writing nothing, when the
+ * configuration breaks a rule of design section 11: 1 <= MAXSTEP <= Q and
+ * MAXSTEP <= POLL, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
+ * least MAXSTEP, no app.
  */
 bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
-    smlm_sched_app_t *apps, uint32_t app_count);
+    smlm_sched_app_t *apps, uint32_t app_count,
+    smlm_sched_service_t *service);
 
 /*
- * A host call: the process in slot of app becomes ready.  Nothing is
- * replenished (rule 4), and the cursor stays where it is.  False, changing
- * nothing, when app or slot is out of range.
+ * The wake functions: the process in slot of app, the source, or the
+ * mandatory queue has a pending unit.  Nothing is replenished (rule 4),
+ * no cursor moves, and a turn in flight is not taken over.  False,
+ * changing nothing, when app, slot or source is out of range.
  */
 bool		smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot);
+bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
+void		smlm_sched_wake_mandatory(smlm_sched_t *s);
 
 /* The next step, from the state and what is left of the grant. */
 smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left);
@@ -213,7 +287,8 @@ smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left);
 /*
  * Runs on a grant until a step returns.  The entry observation comes
  * first; a saved turn resumes with its credit and worker, whatever the
- * grant.  spent + left = grant at the return.
+ * grant, once the mandatory queue has no work.  spent + left = grant at
+ * the return.
  */
 smlm_sched_result_t smlm_sched_run(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_fuel_t grant);

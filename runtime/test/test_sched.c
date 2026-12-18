@@ -93,6 +93,7 @@ typedef struct {
 	const smlm_sched_case_t	*example;
 	smlm_sched_t		 sched;
 	smlm_sched_app_t	 apps[2];
+	smlm_sched_service_t	 service;	/* no source */
 	uint32_t		 ready_bits[2];
 	harness_app_t		 seen[2];
 	uint64_t		 rng;
@@ -106,9 +107,10 @@ typedef struct {
 	/*
 	 * The steps since the last hand-out, by kind, and whether a pass
 	 * did more uncharged work than design section 11's "Costs" allow:
-	 * two askings of a cost, one end of a turn, one dispatch, one round.
+	 * two askings of a cost, one end of a turn, one dispatch, one round,
+	 * one pass of a remainder.
 	 */
-	uint32_t		 since_hand_out[SMLM_SCHED_END + 1];
+	uint32_t		 since_hand_out[SMLM_SCHED_PASS + 1];
 	bool			 overworked;
 	/* The step is an ask whose dispatch starts a round. */
 	bool			 round_ahead;
@@ -170,7 +172,7 @@ app_columns(const harness_t *h, uint32_t app)
 
 	return ((app_columns_t){ .d = a->deficit,
 	    .a = a->cap != 0 ? a->allowance : h->sched.config.quantum,
-	    .m = seen->ready, .k = a->cursor, .l = seen->last,
+	    .m = seen->ready, .k = a->slots.cursor, .l = seen->last,
 	    .q = seen->q });
 }
 
@@ -179,14 +181,15 @@ static smlm_sched_state_t
 project(const harness_t *h, uint32_t ph)
 {
 	const smlm_sched_t *s = &h->sched;
-	uint32_t me = s->phase == SMLM_SCHED_NONE ? s->ring : s->turn.app;
+	uint32_t me = s->phase == SMLM_SCHED_NONE ? s->ring :
+	    s->turn.worker.app;
 	app_columns_t x = app_columns(h, me), y = app_columns(h, 1 - me);
 	smlm_sched_state_t state = { .ph = ph, .me = me,
 	    .dx = x.d, .ax = x.a, .mx = x.m, .kx = x.k, .lx = x.l, .qx = x.q,
 	    .dy = y.d, .ay = y.a, .my = y.m, .ky = y.k, .ly = y.l, .qy = y.q };
 
 	if (s->phase != SMLM_SCHED_NONE) {
-		state.px = s->turn.worker;
+		state.px = s->turn.worker.index;
 		state.cr = s->turn.credit;
 		state.ex = h->ex;
 	}
@@ -237,15 +240,23 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 	} else {
 		n[step.kind]++;
 		if (n[SMLM_SCHED_ASK] > 2 || n[SMLM_SCHED_END] > 1 ||
-		    n[SMLM_SCHED_DISPATCH] > 1 || n[SMLM_SCHED_ROUND] > 1)
+		    n[SMLM_SCHED_DISPATCH] > 1 || n[SMLM_SCHED_ROUND] > 1 ||
+		    n[SMLM_SCHED_PASS] > 1)
 			h->overworked = true;
 	}
 	/* The unit an ask prices runs in the round its dispatch starts. */
 	h->round_ahead = step.kind == SMLM_SCHED_ASK && step.round;
-	/* A turn that is over is in the model's phase :end, not sampled. */
+	/*
+	 * A turn that is over, or whose worker waited and is yet to be
+	 * judged, is in the model's phase :end, not sampled.
+	 */
 	if (s->phase == SMLM_SCHED_NONE)
 		sample(h, SMLM_SCHED_PICK);
-	else if (s->phase == SMLM_SCHED_RUNNING)
+	else if (s->phase == SMLM_SCHED_RUNNING &&
+	    step.kind != SMLM_SCHED_PASS &&
+	    (step.kind != SMLM_SCHED_END ||
+	    (h->seen[s->turn.worker.app].ready >> s->turn.worker.index &
+	    1u) != 0))
 		sample(h, SMLM_SCHED_RUN);
 	if (step.kind == SMLM_SCHED_DISPATCH) {
 		h->turn_period = h->observed;
@@ -260,8 +271,8 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 	 * collector steps it starts with.
 	 */
 	if (step.kind == SMLM_SCHED_END)
-		memset(h->seen[s->turn.app].pending, 0,
-		    sizeof(h->seen[s->turn.app].pending));
+		memset(h->seen[s->turn.worker.app].pending, 0,
+		    sizeof(h->seen[s->turn.worker.app].pending));
 }
 
 /*
@@ -295,9 +306,10 @@ charge_ghosts(harness_t *h, uint32_t app, uint32_t cost)
 }
 
 static smlm_sched_answer_t
-call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
+call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	harness_t *h = ctx;
+	uint32_t app = worker.app, slot = worker.index;
 	const smlm_sched_case_app_t *a = &h->example->apps[app];
 	harness_app_t *seen = &h->seen[app];
 	uint32_t *pending = &seen->pending[slot];
@@ -419,13 +431,13 @@ setup(harness_t *h, const smlm_sched_case_t *c, bool single_step,
 		uint32_t procs = c->apps[i].procs;
 
 		h->apps[i] = (smlm_sched_app_t){ .weight = c->apps[i].weight,
-		    .cap = c->apps[i].cap, .slots = procs,
-		    .ready = &h->ready_bits[i] };
+		    .cap = c->apps[i].cap,
+		    .slots = { .count = procs, .ready = &h->ready_bits[i] } };
 		h->seen[i] = (harness_app_t){ .ready = (1u << procs) - 1,
 		    .last = procs > 0 ? procs - 1 : 0,
 		    .q = c->apps[i].cap != 0 ? c->apps[i].cap : c->quantum };
 	}
-	if (!smlm_sched_init(&h->sched, &cfg, h->apps, 2))
+	if (!smlm_sched_init(&h->sched, &cfg, h->apps, 2, &h->service))
 		abort();
 	for (uint32_t i = 0; i < 2; i++)
 		for (uint32_t slot = 0; slot < c->apps[i].procs; slot++)
@@ -442,10 +454,10 @@ static void
 end_worker(harness_t *h)
 {
 	const smlm_sched_turn_t *t = &h->sched.turn;
-	const smlm_sched_case_app_t *a = &h->example->apps[t->app];
-	harness_app_t *seen = &h->seen[t->app];
+	const smlm_sched_case_app_t *a = &h->example->apps[t->worker.app];
+	harness_app_t *seen = &h->seen[t->worker.app];
 
-	seen->pending[t->worker] = a->costs[draw(h, a->cost_count)];
+	seen->pending[t->worker.index] = a->costs[draw(h, a->cost_count)];
 }
 
 /*
@@ -672,14 +684,17 @@ test_cutoff_resumes_turn(smlm_unit_t *unit)
 	}
 	SMLM_CHECK_EQ(unit, cut.units, uncut.units);
 	SMLM_CHECK_EQ(unit, cut.sched.phase, uncut.sched.phase);
-	SMLM_CHECK_EQ(unit, cut.sched.turn.app, uncut.sched.turn.app);
-	SMLM_CHECK_EQ(unit, cut.sched.turn.worker, uncut.sched.turn.worker);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.worker.app,
+	    uncut.sched.turn.worker.app);
+	SMLM_CHECK_EQ(unit, cut.sched.turn.worker.index,
+	    uncut.sched.turn.worker.index);
 	SMLM_CHECK_EQ(unit, cut.sched.turn.credit, uncut.sched.turn.credit);
 	SMLM_CHECK(unit, !cut.bad_hand_out && !uncut.bad_hand_out);
 	for (int i = 0; i < 2; i++) {
 		SMLM_CHECK_EQ(unit, cut.apps[i].deficit,
 		    uncut.apps[i].deficit);
-		SMLM_CHECK_EQ(unit, cut.apps[i].cursor, uncut.apps[i].cursor);
+		SMLM_CHECK_EQ(unit, cut.apps[i].slots.cursor,
+		    uncut.apps[i].slots.cursor);
 	}
 	SMLM_CHECK_EQ(unit, cut.sched.ring, uncut.sched.ring);
 }
@@ -695,6 +710,7 @@ test_cutoff_resumes_turn(smlm_unit_t *unit)
 typedef struct {
 	smlm_sched_t		sched;
 	smlm_sched_app_t	apps[2];
+	smlm_sched_service_t	service;	/* no source */
 	uint32_t		ready[2];
 	uint64_t		period;
 	bool			stop;
@@ -703,11 +719,11 @@ typedef struct {
 } script_t;
 
 static smlm_sched_answer_t
-script_call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
+script_call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 {
 	script_t *sc = ctx;
+	uint32_t slot = worker.index;
 
-	(void)app;
 	if (quantum.raw < SCRIPT_COST)
 		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
 		    .cost = smlm_fuel(SCRIPT_COST) });
@@ -740,11 +756,11 @@ script_setup(script_t *sc, bool single_step, uint32_t cap)
 	    .poll = 32, .single_step = single_step };
 
 	*sc = (script_t){ 0 };
-	sc->apps[0] = (smlm_sched_app_t){ .weight = 1, .cap = cap, .slots = 2,
-	    .ready = &sc->ready[0] };
-	sc->apps[1] = (smlm_sched_app_t){ .weight = 1, .slots = 1,
-	    .ready = &sc->ready[1] };
-	if (!smlm_sched_init(&sc->sched, &cfg, sc->apps, 2))
+	sc->apps[0] = (smlm_sched_app_t){ .weight = 1, .cap = cap,
+	    .slots = { .count = 2, .ready = &sc->ready[0] } };
+	sc->apps[1] = (smlm_sched_app_t){ .weight = 1,
+	    .slots = { .count = 1, .ready = &sc->ready[1] } };
+	if (!smlm_sched_init(&sc->sched, &cfg, sc->apps, 2, &sc->service))
 		abort();
 }
 
@@ -857,40 +873,52 @@ test_stop_before_dispatch(smlm_unit_t *unit)
 static void
 test_refusals(smlm_unit_t *unit)
 {
-	uint32_t ready = 0;
-	smlm_sched_app_t app = { .weight = 1, .slots = 1, .ready = &ready };
+	uint32_t ready = 0, source_ready = 0;
+	smlm_sched_app_t app = { .weight = 1,
+	    .slots = { .count = 1, .ready = &ready } };
+	smlm_sched_service_t svc = {
+	    .sources = { .count = 1, .ready = &source_ready } };
 	smlm_sched_config_t good = { .quantum = 128, .maxstep = 16,
 	    .poll = 32 }, cfg;
 	smlm_sched_t s;
 
-	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1));
+	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1, &svc));
 	SMLM_CHECK(unit, !smlm_sched_wake(&s, 1, 0));
 	SMLM_CHECK(unit, !smlm_sched_wake(&s, 0, 1));
 	SMLM_CHECK(unit, smlm_sched_wake(&s, 0, 0));
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 0));
+	SMLM_CHECK(unit, !smlm_sched_wake_source(&s, 1));
+	SMLM_CHECK(unit, smlm_sched_wake_source(&s, 0));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 0, &svc));
 	cfg = good;
 	cfg.maxstep = 0;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	cfg = good;
 	cfg.quantum = 8;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	cfg = good;
 	cfg.poll = 8;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	cfg = good;
 	cfg.quantum = UINT32_MAX / 4;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &cfg, &app, 1, &svc));
 	app.weight = SMLM_SCHED_WEIGHT_MAX + 1;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1));
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1, &svc));
 	app.weight = 1;
 	app.cap = 15;
-	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1));
-	/* A stale bit is cleared, so the count and the bits agree. */
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1, &svc));
+	/* "Time and overload": a service cap too is 0 or at least MAXSTEP. */
 	app.cap = 0;
+	svc.cap = 15;
+	SMLM_CHECK(unit, !smlm_sched_init(&s, &good, &app, 1, &svc));
+	/* A stale bit is cleared, so the count and the bits agree. */
+	svc.cap = 0;
 	ready = 1;
-	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1));
+	source_ready = 1;
+	SMLM_CHECK(unit, smlm_sched_init(&s, &good, &app, 1, &svc));
 	SMLM_CHECK_EQ(unit, ready, 0);
-	SMLM_CHECK_EQ(unit, app.ready_count, 0);
+	SMLM_CHECK_EQ(unit, app.slots.ready_count, 0);
+	SMLM_CHECK_EQ(unit, source_ready, 0);
+	SMLM_CHECK_EQ(unit, svc.sources.ready_count, 0);
 }
 
 static const smlm_unit_case_t cases[] = {

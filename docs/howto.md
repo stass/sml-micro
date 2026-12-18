@@ -738,17 +738,26 @@ M0 in progress (repo + skeletons). Today:
   open: `engine_reservation_rules`); `smlm_init` checks copies of cfg,
   port, descriptors (stored = checked); queues + `smlm_start`/`load` unsupported
   (`engine_queue_rings`); other unoffered calls return
-  `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a app
+  `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
   scheduler: pure `smlm_sched_next(s, left)` -> step (DISPATCH, ROUND,
-  IDLE, ASK, HAND_OUT, GRANT, END); `smlm_sched_run` = loop applying
-  steps via `smlm_sched_env_t` (worker `call`, `observe` -> period,
-  `poll`, optional `trace` told every step); books lent at dispatch,
-  returned at END; only a call that spent fuel moves cursors; not yet
-  driven by `smlm_run` (`engine_runs_scheduler`); seeded faults
-  `SMLM_SCHED_SEED_*` (first_in_line, charge_after, no_period,
-  ignore_waiting, no_poll, ring_from_zero, no_carry, ended_waits) compiled
-  only into `test_sched_seed_*`, each passing
-  only if `test_sched` reports its failure on its named example;
+  IDLE, ASK, HAND_OUT, GRANT, END, PASS); `smlm_sched_run` = loop applying
+  steps via `smlm_sched_env_t` (worker `call(smlm_sched_worker_t)`: kind
+  SLOT (app, slot), SOURCE, MANDATORY; `observe` -> period; `poll`;
+  optional `trace` told every step); workers made ready only by
+  `smlm_sched_wake{,_source,_mandatory}` (host between runs; engine from a
+  unit or observation), unready only by own WAITING answer; mandatory
+  queue first, paid from `left` alone, no book/cursor; service turns lent
+  from `smlm_sched_service_t` allowance, alternate w/ app turns
+  (`last_kind`); a waited worker's turn judged in `next()` (PASS/END) only
+  once the mandatory queue is empty; a cost holds only for `cost_of`;
+  books lent at dispatch, returned at END; only a call that spent fuel
+  moves cursors; not yet driven by `smlm_run` (`engine_runs_scheduler`);
+  tests: `test_sched` (spec/sched oracle, apps only), `test_sched_service`
+  (synthetic engine "rig": slots, scopes, mandatory queue, sources; rig
+  checks overtaking, books moved by a tranche, hand-outs, pass counts);
+  seeded faults `SMLM_SCHED_SEED_*` compiled only into
+  `test_sched_seed_*` (seed list in runtime/test/CMakeLists.txt names the
+  test file + case), each passing only if its test reports its failure;
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section as bytes ->
   admitted code (`smlm_code_t`, complete only in `admission.c`, written

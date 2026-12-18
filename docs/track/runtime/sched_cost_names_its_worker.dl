@@ -9,4 +9,5 @@ item(id: :sched_cost_names_its_worker, title: "The scheduler's asked cost is not
     slot beside the cost and treat it as known only for that worker, so the clears stop
     carrying the proof. Found by the review of the fix for sched_dispatch_before_fuel.
     """).
+  closed(as: :done, note: "M2.3 stores the worker beside the cost (smlm_sched_t's cost_of, a smlm_sched_worker_t of slot, source or mandatory queue) and known() treats the cost as known for that worker only; three kinds of worker now share the one cost, so identity is by construction. The clears remain as the rule that a cost holds only from the call just before.").
 }

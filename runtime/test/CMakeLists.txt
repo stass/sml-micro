@@ -237,26 +237,37 @@ target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 # the failure that exposes it on its case: a state outside spec/sched or a
 # hand-out beyond design section 11's bounds on a spec example, or a failed
 # check of a unit case, whose line names the case after FAIL.
+#
+# The seeds of service work run test_sched_service, whose failed check names
+# the case after FAIL and its line.
 set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
 set(smlm_sched_hand_out "a hand-out broke")
 set(smlm_sched_check ".*test_sched\.c:[0-9]+")
+set(smlm_service_check ".*test_sched_service\.c:[0-9]+")
 foreach(seed_case IN ITEMS
-    "first_in_line|remainder_three_procs|${smlm_sched_miss}"
-    "charge_after|share_128_256|${smlm_sched_miss}"
-    "no_period|period_144|${smlm_sched_miss}"
-    "ignore_waiting|remainder_two_procs|${smlm_sched_miss}"
-    "no_poll|share_128_256|${smlm_sched_hand_out}"
-    "ring_from_zero|explore_both|${smlm_sched_miss}"
-    "no_carry|explore_caps|${smlm_sched_miss}"
-    "ended_waits|explore_procs|${smlm_sched_miss}"
-    "dispatch_first|FAIL test_grant_dispatches_nothing|${smlm_sched_check}")
+    "first_in_line|test_sched|remainder_three_procs|${smlm_sched_miss}"
+    "charge_after|test_sched|share_128_256|${smlm_sched_miss}"
+    "no_period|test_sched|period_144|${smlm_sched_miss}"
+    "ignore_waiting|test_sched|remainder_two_procs|${smlm_sched_miss}"
+    "no_poll|test_sched|share_128_256|${smlm_sched_hand_out}"
+    "ring_from_zero|test_sched|explore_both|${smlm_sched_miss}"
+    "no_carry|test_sched|explore_caps|${smlm_sched_miss}"
+    "ended_waits|test_sched|explore_procs|${smlm_sched_miss}"
+    "dispatch_first|test_sched|FAIL test_grant_dispatches_nothing|${smlm_sched_check}"
+    "turn_first|test_sched_service|FAIL test_mandatory_goes_first|${smlm_service_check}"
+    "mand_credit|test_sched_service|FAIL test_mandatory_goes_first|${smlm_service_check}"
+    "judge_every_call|test_sched_service|FAIL test_turn_judged_when_next|${smlm_service_check}"
+    "service_uncapped|test_sched_service|FAIL test_service_cap|${smlm_service_check}"
+    "source_cursor_stuck|test_sched_service|FAIL test_sources_rotate|${smlm_service_check}"
+    "no_alternation|test_sched_service|FAIL test_service_alternates|${smlm_service_check}")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
-	list(GET seed_case 1 case)
-	list(GET seed_case 2 failure)
+	list(GET seed_case 1 test)
+	list(GET seed_case 2 case)
+	list(GET seed_case 3 failure)
 	string(TOUPPER "${seed}" seed_macro)
 	set(name test_sched_seed_${seed})
-	add_executable(${name} test_sched.c ${PROJECT_SOURCE_DIR}/src/sched.c)
+	add_executable(${name} ${test}.c ${PROJECT_SOURCE_DIR}/src/sched.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
 	    smlm_vectors smlm_sched_vectors)
