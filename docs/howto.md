@@ -1293,7 +1293,12 @@ Run from repo root.
   engine -> false), never hold the engine. `smlm_an547_quiesce` = all
   timers + lines off, then forget engine; reset calls it masked first.
   Warm-reset test: `.noinit` keeps state, re-enter reset by `msr msp`
-  + `bx` (`test_reset.c`). Tests reading engine internals: add
+  + `bx` (`test_reset.c`). Trap (`test_clock.c`): same lost-firing race
+  as the POSIX port's -> a case polling w/ zero-fuel runs arms before
+  every poll; QEMU gives no step-to-step bound -> a setting to be
+  replaced/disarmed is armed masked up to its replacement (else its time
+  can pass first and fire). Stress a firmware: many parallel
+  `qemu_run.rb` runs + CPU hogs. Tests reading engine internals: add
   `src` + `smlm_tables` to the firmware (`CMakeLists.txt`, an547_post). ATfE ships as a macOS `.dmg`:
   `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
   (3 symlink errors for clang++ etc. are harmless: only `lib/` used).

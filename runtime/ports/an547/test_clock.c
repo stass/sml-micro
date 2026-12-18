@@ -9,12 +9,23 @@
  * functions and an engine with nothing loaded.  The test plays the engine:
  * it arms the alarm before the slice the alarm limits, as smlm_run does
  * before a hand-out of fuel, and polls the stop flag with smlm_run, which
- * returns SMLM_RUN_STOP when the flag is set and consumes it, and
- * SMLM_RUN_IDLE otherwise.
+ * returns SMLM_RUN_STOP when the flag is set and SMLM_RUN_IDLE otherwise.
+ *
+ * Every poll is a run of its own, and every return of a run consumes the
+ * stop flag, STOP or not (design section 11, "The stop flag"), while a
+ * firing is one request: one the handler makes after a poll has read the
+ * flag and before that run returns is consumed by a run that returns IDLE.
+ * So a case that waits for a firing arms the alarm before every poll, as
+ * the engine arms before every run that hands out fuel: arming again makes
+ * the timer fire again, at once if its time has passed.
  *
  * QEMU's time is the host's, so no check here is a duration (design section
  * 15): a firing before its time fails, and a firing that has not come by a
- * second of counter time after its time is taken never to come.
+ * second of counter time after its time is taken never to come.  Nor does
+ * a check assume how soon the guest gets from one step to the next: a
+ * setting to be replaced or disarmed is armed with interrupts masked up to
+ * the replacement, so that even when its time passes first, its pending
+ * entry finds the setting gone and requests no stop.
  *
  * The counter is moved forward to just below a carry of its low word before
  * each test that reads or arms across one, so a read that tears the two
@@ -43,6 +54,21 @@ static bool
 poll_stop(void)
 {
 	return (smlm_run(engine, 0, SMLM_NEVER).reason == SMLM_RUN_STOP);
+}
+
+/* Interrupts masked: a firing stays pending until unmask(). */
+static void
+mask(void)
+{
+	__asm__ volatile ("cpsid i" : : : "memory");
+}
+
+/* Interrupts unmasked; a pending entry is taken before the return. */
+static void
+unmask(void)
+{
+	__asm__ volatile ("cpsie i" : : : "memory");
+	__builtin_arm_isb(0xf);
 }
 
 /* The counter set to count; it reads at least that afterwards. */
@@ -96,9 +122,9 @@ test_clock_reads_whole(void)
 }
 
 /*
- * A slice of short units, each followed by a poll, armed to end a
- * millisecond after it starts and long enough to run for a second: the
- * alarm cuts it short.  Fails when the alarm never fires.
+ * A slice of short units, each armed (the file comment) and followed by a
+ * poll, to end a millisecond after it starts and long enough to run for a
+ * second: the alarm cuts it short.  Fails when the alarm never fires.
  */
 static bool
 test_alarm_cuts_slice_short(void)
@@ -110,10 +136,11 @@ test_alarm_cuts_slice_short(void)
 		return false;
 	start = smlm_an547_now();
 	at = start + MS;
-	smlm_an547_alarm(at);
 	for (;;) {
-		uint64_t unit = smlm_an547_now();
+		uint64_t unit;
 
+		smlm_an547_alarm(at);
+		unit = smlm_an547_now();
 		if (unit >= at + NEVER_BOUND) {
 			smlm_an547_alarm(SMLM_NEVER);
 			return test_fail(name,
@@ -139,11 +166,13 @@ test_alarm_not_early(void)
 	if (!set_counter(name, below_carry(18, MS / 2)))
 		return false;
 	at = smlm_an547_now() + MS;
-	smlm_an547_alarm(at);
 	for (;;) {
-		bool stopped = poll_stop();
-		uint64_t reading = smlm_an547_now();
+		bool stopped;
+		uint64_t reading;
 
+		smlm_an547_alarm(at);
+		stopped = poll_stop();
+		reading = smlm_an547_now();
 		if (stopped && reading < at) {
 			smlm_an547_alarm(SMLM_NEVER);
 			return test_fail(name, "fired early, ticks before",
@@ -178,7 +207,9 @@ test_alarm_passed_stops_first_poll(void)
 
 /*
  * Arming replaces the time armed, and SMLM_NEVER disarms: neither the
- * replaced time nor a disarmed one stops a run.
+ * replaced time nor a disarmed one stops a run.  Each setting that goes is
+ * armed masked (the file comment), so its own time passing before the
+ * guest replaces it is no firing.
  */
 static bool
 test_alarm_replaced_and_disarmed(void)
@@ -187,12 +218,15 @@ test_alarm_replaced_and_disarmed(void)
 	uint64_t at, reading;
 
 	at = smlm_an547_now() + 3 * MS;
+	mask();
 	smlm_an547_alarm(at - 2 * MS);
 	smlm_an547_alarm(at);
+	unmask();
 	do {
 		reading = smlm_an547_now();
 		if (reading >= at + NEVER_BOUND)
 			return test_fail(name, "the replacement never fired", 0);
+		smlm_an547_alarm(at);
 	} while (!poll_stop());
 	reading = smlm_an547_now();
 	if (reading < at)
@@ -200,8 +234,10 @@ test_alarm_replaced_and_disarmed(void)
 		    (uint32_t)(at - reading));
 
 	at = smlm_an547_now() + MS;
+	mask();
 	smlm_an547_alarm(at);
 	smlm_an547_alarm(SMLM_NEVER);
+	unmask();
 	while (smlm_an547_now() < at + 2 * MS)
 		if (poll_stop())
 			return test_fail(name, "a disarmed alarm fired", 0);
@@ -211,7 +247,9 @@ test_alarm_replaced_and_disarmed(void)
 /*
  * A setting that fires while its handler cannot run, and is then replaced
  * by a later time or disarmed, leaves its interrupt pending; the handler
- * that pending entry runs finds the setting gone and requests no stop.
+ * that pending entry runs finds the setting gone and requests no stop.  A
+ * stop the poll sees at or after the later time is that time's own firing,
+ * not the replaced setting's.
  */
 static bool
 test_replaced_firing_requests_no_stop(void)
@@ -220,18 +258,17 @@ test_replaced_firing_requests_no_stop(void)
 	const uint64_t replacements[] = { 0, SMLM_NEVER };
 
 	for (size_t i = 0; i < 2; i++) {
-		uint64_t later = smlm_an547_now() + 100 * MS;
+		uint64_t later = smlm_an547_now() + NEVER_BOUND;
 		bool stopped;
 
-		__asm__ volatile ("cpsid i" : : : "memory");
+		mask();
 		smlm_an547_alarm(smlm_an547_now() - 1);
 		while ((*smlm_an547_nvic_ispr &
 		    (1u << SMLM_AN547_IRQ_ALARM)) == 0)
 			;
 		smlm_an547_alarm(replacements[i] == 0 ? later : SMLM_NEVER);
-		__asm__ volatile ("cpsie i" : : : "memory");
-		__builtin_arm_isb(0xf);
-		stopped = poll_stop();
+		unmask();
+		stopped = poll_stop() && smlm_an547_now() < later;
 		smlm_an547_alarm(SMLM_NEVER);
 		if (stopped)
 			return test_fail(name, "a replaced setting stopped, case",
