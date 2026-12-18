@@ -19,11 +19,13 @@
  * each end smlm with the refusal status and one diagnostic, and a path's
  * bytes reach the diagnostic escaped.
  *
- * Three seeded faults (runtime/CMakeLists.txt, SMLM_SMLM_SEED_*) prove the
+ * Five seeded faults (runtime/CMakeLists.txt, SMLM_SMLM_SEED_*) prove the
  * checks bite: with the bound on an image removed, smlm_refuses_large fails;
  * with a path printed past the escaping funnel, smlm_usage fails; with the
  * loop's decision ending on an idle run that has a wake time,
- * loop_decides fails.
+ * loop_decides fails; with a run's intake count unchecked,
+ * smlm_refuses_schedule fails; with a partial trace passed as complete,
+ * smlm_reports_partial_trace fails.
  *
  * The admitted image is the process "yield" of spec/isa with its HALT,
  * which an app may not hold, made RET r0,1 (as in test_run.c); the image
@@ -664,6 +666,63 @@ smlm_refuses_schedule(smlm_unit_t *unit)
 }
 
 /*
+ * A run that admits more records than smlm's trace buffer holds (a queue
+ * of 65536 records, about 1 MiB of trace) fills the sink: the trace ends
+ * with overflow, and smlm says it is partial and ends with the partial
+ * status, not with success, though the run followed its schedule.  A
+ * refusal keeps its own status and is still reported partial: a second
+ * run whose admission the full ring refuses ends smlm refused.
+ */
+static void
+smlm_reports_partial_trace(smlm_unit_t *unit)
+{
+	static const char init[] = "init at=0 format_version=1 "
+	    "cost_profile=1 tick_hz=1000 event_bytes=8 period=1000 "
+	    "fast_bytes=0 normal_bytes=4194304 dma_bytes=0 apps=1 queues=1 "
+	    "queue_records=65536 service_cap=0 options=0 arena_classes=4 "
+	    "build_id=0\n"
+	    "start at=0\n"
+	    "run at=0 fuel=100 deadline=500\n"
+	    "observe at=0 clock=3\n"
+	    "admit at=0 queue=0 count=65536\n";
+	static const char record[] =
+	    "record at=0 queue=0 event=0100000002000000\n";
+	static const char refused[] = "run at=0 fuel=100 deadline=500\n"
+	    "observe at=0 clock=7\n"
+	    "admit at=0 queue=0 count=1\n"
+	    "record at=0 queue=0 event=0100000002000000\n";
+	static char schedule[sizeof(init) + 65536 * sizeof(record) +
+	    sizeof(refused)];
+	char path[128], want[256];
+	size_t size = sizeof(init) - 1;
+	outcome_t o;
+
+	memcpy(schedule, init, size);
+	for (size_t i = 0; i < 65536; i++) {
+		memcpy(schedule + size, record, sizeof(record) - 1);
+		size += sizeof(record) - 1;
+	}
+	dir_open(unit);
+	write_file(unit, "schedule", (const uint8_t *)schedule, size);
+	o = run_schedule(unit, "--schedule-text", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_PARTIAL));
+	path_of(path, "trace");
+	snprintf(want, sizeof(want), "smlm: %s: the trace is partial: the "
+	    "trace buffer overflowed\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+
+	memcpy(schedule + size, refused, sizeof(refused) - 1);
+	size += sizeof(refused) - 1;
+	write_file(unit, "schedule", (const uint8_t *)schedule, size);
+	SMLM_CHECK_EQ(unit, unlink(path), 0);
+	o = run_schedule(unit, "--schedule-text", "trace");
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strstr(o.err, ": refused at record 65543: ") != NULL);
+	SMLM_CHECK(unit, strstr(o.err, want) != NULL);
+	dir_close(schedule_files, 5);
+}
+
+/*
  * A schedule that loads an image is refused as unsupported, by its record,
  * as is an image named beside a schedule, and a trace or a limit without
  * one.
@@ -823,6 +882,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_follows_schedule),
 	SMLM_UNIT_CASE(smlm_schedule_repeats),
 	SMLM_UNIT_CASE(smlm_refuses_schedule),
+	SMLM_UNIT_CASE(smlm_reports_partial_trace),
 	SMLM_UNIT_CASE(smlm_refuses_load),
 };
 

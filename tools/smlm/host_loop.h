@@ -50,6 +50,12 @@ enum {
 	 * next, or not every intake the schedule gives it.
 	 */
 	HOST_EXIT_DIVERGED = 3,
+	/*
+	 * In logical time, the trace ended with overflow (design section 17)
+	 * and the run otherwise followed its schedule: the trace holds only
+	 * the records before the overflow.
+	 */
+	HOST_EXIT_PARTIAL = 4,
 };
 
 /* What the loop does after a run. */

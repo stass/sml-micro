@@ -1297,7 +1297,9 @@ M0 in progress (repo + skeletons). Today:
   `is_load` peeks, `trace_open_layout_refusal`); `follow()` checks after
   each call port took exactly its intakes; exits 0 followed, 2
   refused (rule + record no., never line text), 3 diverged
-  (`HOST_EXIT_DIVERGED`). Limit defaults = `LIMIT_*` in smlm.c. Hosted C over `smlmicro.h` + POSIX
+  (`HOST_EXIT_DIVERGED`), 4 trace partial (`HOST_EXIT_PARTIAL`: sink
+  refused a record, `smlm_posix_trace_partial()`; replaces 0 only; design
+  21 "Ending in logical time"). Limit defaults = `LIMIT_*` in smlm.c. Hosted C over `smlmicro.h` + POSIX
   port + `src/engine.h` (`smlm_load_demand()`, the loader's own statement
   of a load's room, sizes the config's shares). Built by the RT CMake as
   `$BUILD/runtime/<plain|sanitize>/smlm`. Order: hold closed fds 0-2 on

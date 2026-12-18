@@ -596,6 +596,12 @@ smlm_posix_flush(smlm_posix_t *p)
 	return (0);
 }
 
+bool
+smlm_posix_trace_partial(const smlm_posix_t *p)
+{
+	return (p->trace_refused);
+}
+
 uint32_t
 smlm_posix_schedule_status(const smlm_posix_t *p, size_t *next)
 {

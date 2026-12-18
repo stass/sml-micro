@@ -64,11 +64,14 @@
  * fuel and deadline.  After each call it checks that the run took exactly
  * the schedule's intakes up to the next call.  It ends with HOST_EXIT_IDLE
  * once the schedule is followed to its end; HOST_EXIT_DIVERGED at the
- * first departure, named by its record's sequence number; and
+ * first departure, named by its record's sequence number;
  * HOST_EXIT_REFUSED at a schedule the reader refuses (its rule and the
  * sequence number of the record, never the record's text), one that loads
  * an image or stops an app (not run by this build), a schedule a ring
- * finds malformed, or a configuration the engine refuses.
+ * finds malformed, a configuration the engine refuses, or a trace that
+ * cannot be written; and HOST_EXIT_PARTIAL, in place of HOST_EXIT_IDLE,
+ * when the trace ended with overflow, which smlm reports whatever the
+ * status (design section 21, "Ending in logical time").
  * Images on the command line wait, with load, for gate G8a.
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
@@ -628,7 +631,8 @@ follow(const options_t *o, const schedule_t *plan, smlm_posix_t *p,
 /*
  * Logical time: reads the schedule whole under the limits, makes the
  * engine of its init on a port that answers from it, and follows it.  The
- * trace collected is written out on every path after the engine exists.
+ * trace collected is written out on every path after the engine exists,
+ * and one that ended with overflow is reported as partial.
  */
 static int
 run_schedule(held_t *h, const options_t *o)
@@ -718,8 +722,18 @@ run_schedule(held_t *h, const options_t *o)
 	if (rc != 0) {
 		say_prefix(o->trace);
 		fprintf(stderr, "cannot write the trace: %s\n", strerror(rc));
-		return (HOST_EXIT_REFUSED);
+		status = HOST_EXIT_REFUSED;
 	}
+#ifndef SMLM_SMLM_SEED_PARTIAL_UNREPORTED
+	/* Never passed off as complete; a failure keeps its own status. */
+	if (smlm_posix_trace_partial(h->port)) {
+		say_prefix(o->trace);
+		fputs("the trace is partial: the trace buffer overflowed\n",
+		    stderr);
+		if (status == HOST_EXIT_IDLE)
+			status = HOST_EXIT_PARTIAL;
+	}
+#endif
 	return (status);
 }
 

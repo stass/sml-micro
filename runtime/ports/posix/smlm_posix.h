@@ -48,6 +48,7 @@
 #ifndef SMLM_POSIX_H
 #define SMLM_POSIX_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -157,6 +158,14 @@ void	smlm_posix_idle(smlm_posix_t *p, uint64_t wake);
  * write that failed, and then the records stay collected.
  */
 int	smlm_posix_flush(smlm_posix_t *p);
+
+/*
+ * Whether the trace sink has refused a record.  The trace then ends with
+ * overflow (design section 17), or is empty when the record refused was the
+ * first, and every record after it is dropped: the trace is partial, which
+ * the host reports.  False on a port with no sink.
+ */
+bool	smlm_posix_trace_partial(const smlm_posix_t *p);
 
 /*
  * In logical time, the schedule's state and the index of the next intake

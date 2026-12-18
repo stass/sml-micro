@@ -351,7 +351,9 @@ scratch_path(char dir[], size_t dir_bytes, char path[], size_t path_bytes)
 /*
  * The sink takes records until one would leave less than its reserve,
  * refuses that one, takes the next into the reserve, which holds exactly an
- * overflow record (SMLM_TRACE_SINK_RESERVE), and refuses everything after.  A flush writes exactly what it took, to a file readable
+ * overflow record (SMLM_TRACE_SINK_RESERVE), and refuses everything after;
+ * the port reports the trace partial from the first refusal, and through
+ * every flush.  A flush writes exactly what it took, to a file readable
  * only by its user, which the port created new.
  */
 static void
@@ -375,13 +377,17 @@ trace_sink_to_file(smlm_unit_t *unit)
 	port = smlm_posix_port(p);
 	SMLM_CHECK(unit, port->trace(port->ctx, rec, 40));
 	SMLM_CHECK(unit, port->trace(port->ctx, rec, 40));
+	SMLM_CHECK(unit, !smlm_posix_trace_partial(p));
 	SMLM_CHECK(unit, !port->trace(port->ctx, rec, 1));
+	SMLM_CHECK(unit, smlm_posix_trace_partial(p));
 	SMLM_CHECK(unit, port->trace(port->ctx, rec, RESERVE));
 	SMLM_CHECK(unit, !port->trace(port->ctx, rec, 1));
 	SMLM_CHECK_EQ(unit, smlm_posix_flush(p), 0);
 	SMLM_CHECK_EQ(unit, smlm_posix_flush(p), 0);
+	SMLM_CHECK(unit, smlm_posix_trace_partial(p));
 
 	SMLM_CHECK_EQ(unit, smlm_posix_create_real(&q), 0);
+	SMLM_CHECK(unit, !smlm_posix_trace_partial(q));
 	SMLM_CHECK_EQ(unit, smlm_posix_trace_to(q, path, 4096), EEXIST);
 	smlm_posix_destroy(q);
 	smlm_posix_destroy(p);

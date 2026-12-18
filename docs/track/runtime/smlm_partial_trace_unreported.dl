@@ -1,5 +1,6 @@
 item(id: :smlm_partial_trace_unreported, title: "smlm ends with success when its trace ended with overflow", severity: :medium) {
   tag(name: :tooling).
+  closed(as: :done, note: "The port tells its host whether its sink refused a record (smlm_posix_trace_partial); after the final flush smlm says the trace is partial and ends with HOST_EXIT_PARTIAL (4) in place of success, a departure or refusal keeping its own status (design 21, Ending in logical time). test_smlm smlm_reports_partial_trace runs a schedule admitting 65536 records; seed partial_unreported (the check dropped) fails it; test_posix trace_sink_to_file checks the query.").
   body(text: """
     Design 17 has the tool report a partial trace as partial (Never fabricate). smlm's trace
     buffer (tools/smlm/smlm.c, TRACE_BUFFER, 1 MiB) holds one run's records; a schedule whose

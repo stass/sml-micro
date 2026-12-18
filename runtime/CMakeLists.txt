@@ -279,12 +279,14 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	# the named case fails on the named check of test_smlm.c: no bound on an
 	# image file, a path printed past the escaping funnel, an idle run with
 	# a wake time taken for the end, a run that leaves intakes of its
-	# schedule untaken passed as followed.
+	# schedule untaken passed as followed, a partial trace passed as
+	# complete.
 	foreach(seed_case IN ITEMS
 	    "no_image_bound|smlm_refuses_large|strcmp.o.err, want."
 	    "raw_path|smlm_usage|strncmp.o.err, .smlm: -x"
 	    "idle_wake_ends|loop_decides|host_loop_next.timer, false. is 2"
-	    "status_only|smlm_refuses_schedule|exited.&o, HOST_EXIT_DIVERGED.")
+	    "status_only|smlm_refuses_schedule|exited.&o, HOST_EXIT_DIVERGED."
+	    "partial_unreported|smlm_reports_partial_trace|exited.&o, HOST_EXIT_PARTIAL.")
 		string(REPLACE "|" ";" seed_case "${seed_case}")
 		list(GET seed_case 0 seed)
 		list(GET seed_case 1 case)
