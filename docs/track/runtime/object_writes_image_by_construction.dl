@@ -1,0 +1,25 @@
+item(id: :object_writes_image_by_construction, title: "Object writes keep off the image only by reaches_image's list", severity: :medium) {
+  tag(name: :security).
+  idea(name: :writable_object_handle, claim: "A resolver result for a writing access (store, element store, freeze, writing kernel) as a distinct type that only the heap or scratch can produce, with smlm_freeze, smlm_object_store and smlm_object_element_store writing through one helper mapping that handle's space to its block range, makes an image write impossible to write; a negative compile test passing an image smlm_object_t to the helper settles it",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Findings of the review of FREEZE (M5.1d3e); none critical or high.
+    Image writes: smlm_freeze, smlm_object_store and smlm_object_element_store (object.c) write
+    objects->block[at ...] without looking at the object's space; for an image object at is an
+    index into the constant section, not the block. Only reaches_image()'s answer for the
+    writing accesses keeps the image out. An edit moving SMLM_ACCESS_FREEZE (or STORE) into its
+    true group would let a hostile image's FREEZE on an image reference write a header into the
+    frame records, a start map or past the block, and no test would fail: no test freezes or
+    stores through an image reference, and test_object's constant section holds no RUN array.
+    Fix: a RUN array in the fixture's constants with a FREEZE and an STE step case on its image
+    word expecting Bounds and nothing changed; then the idea above.
+    Test gaps: test_step_freeze_faults' frontier case is storage at the frontier with a clear
+    start bit, so the map test alone refuses it; a pending creation (one step of a creation
+    run, its header and start bit at the frontier) would test the resolver's frontier bound
+    for the freeze. No step or resolver test freezes an array in the scratch, which design 6's
+    resolver table allows.
+    One fact twice: FREEZE accepting only a vector is spec/isa's accepts row and also the
+    resolver's named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR (object.c accepts()); admission
+    already guarantees it, so the C check is a backstop the spec does not generate.
+    """).
+}

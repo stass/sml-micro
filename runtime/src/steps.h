@@ -676,6 +676,25 @@ meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
+ * FREEZE A,s: the array that A names, of exactly the array shape that the
+ * vector shape s names, takes s as its shape in place (design section 6,
+ * "Vectors").  Anything else the resolver refuses, a vector already frozen
+ * or an object still being created included, faults with Bounds, changing
+ * nothing; a store that names the array shape then faults the same way.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_freeze(smlm_hot_t *r, const smlm_operands_t *o,
+    uint32_t end SMLM_UNUSED)
+{
+	smlm_objects_t *objects = r->process->objects;
+
+	if (objects == NULL || !smlm_freeze(objects, r->slots[o->a],
+	    smlm_shape_id(trailing(r, o))))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * Static allocation (design section 6, "Reservations", "Objects come into
  * existence at the frontier", "One pending operation").  Neither step is
  * plain, so each moves its own PC.

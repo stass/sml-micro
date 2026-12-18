@@ -35,4 +35,11 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     spec/isa's freeze row (M5.1d3e). The element store (STE, M5.1d3c) accepts the array kind
     only, and store_accepts_unwritable keeps every store row off an immutable kind.
     """).
+  closed(as: :done, note: """
+    spec/isa states the freeze row (FREEZE 3A: A the reference, s the vector shape, priced by the
+    table, faulting with Bounds), its allow-list of the vector kind with
+    freeze_of_unnamed_array, and the freeze case with samples naming a closure, the array and
+    the bit string shape; the steps resolve through the resolver's freeze access, and a store
+    after the freeze faults (M5.1d3e).
+    """).
 }

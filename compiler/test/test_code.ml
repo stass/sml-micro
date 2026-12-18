@@ -212,7 +212,11 @@ let wide_programs () =
     ~text:"LDE r3,r4,4\nSTE r3,r4,4\nLDE r3,r0,5\nLDE r0,r4,7\nLDE r17,r18,4\nHALT r0\n"
     ~units:
       [ 0x3834; 0x0004; 0x3934; 0x0004; 0x3830; 0x0005; 0x3804; 0x0007;
-        0xFF11; 0x3812; 0x0004; 0x0700 ]
+        0xFF11; 0x3812; 0x0004; 0x0700 ];
+  (* The freeze, as spec/isa's freeze case writes it: two units, the word
+     and the vector shape ID; three under a prefix, which widens only A. *)
+  check_program ~name:"freeze" ~text:"FREEZE r2,5\nFREEZE r17,5\nHALT r0\n"
+    ~units:[ 0x3A20; 0x0005; 0xFF10; 0x3A10; 0x0005; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

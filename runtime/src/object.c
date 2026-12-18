@@ -597,9 +597,15 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 	case SMLM_ACCESS_CALL:
 		return (table && d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CLOSURE);
 	case SMLM_ACCESS_FREEZE:
+#ifdef SMLM_OBJECT_SEED_FREEZE_ANY_OBJECT
+		/* The seeded fault of test/CMakeLists.txt: any table object. */
+		(void)named;
+		return (table);
+#else
 		return (table && smlm_code_shape(objects->code, access->shape,
 		    &named) && named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
 		    object->shape.raw == named.link);
+#endif
 	case SMLM_ACCESS_KERNEL:
 		return (table && d.element &&
 		    (!access->writes || d.writable) &&

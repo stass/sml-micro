@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, *0x30..0x36, 0x38, 0x39, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0x30..0x36, 0x38, 0x39, 0x3A, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -126,7 +126,7 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOC ALLOCN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x3A, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -156,7 +156,7 @@ class TestIsa < Minitest::Test
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ALLOC ALLOCN CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDE LDF LEAVE LEN MOD MOD64 MULO
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 FREEZE GET8 LDE LDF LEAVE LEN MOD MOD64 MULO
                     MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STE STF SUBO SUBO64 TAG TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
@@ -909,6 +909,35 @@ class TestIsa < Minitest::Test
                  kinds(db(rules: patched(len => len.sub("b: :read", "b: :element_in")))).sort
     assert_equal [%i[violation packed_not_one_slot_array]],
                  kinds(db("elements").with(text: "packed(prog: :elements, shape: 4, width: 2)."))
+  end
+
+  # The freeze (design 6 "Vectors", 9 "Element loads and stores and the
+  # freeze"): FREEZE names the vector shape and reads its reference from A,
+  # with and without the prefix; it is priced by the table, takes no
+  # reservation, is no collection point and faults. Refused: a closure, the
+  # array itself and the bit string shape named; the reference one slot past
+  # the frame, with and without the prefix; a nonzero B. Seeded failure: the
+  # freeze accepting the array, a kind that names no array.
+  def test_freeze
+    m = model("freeze")
+    assert_equal [], refusals(m, :freeze)
+    assert_equal [], verifier_breaches(m, :freeze)
+    row = m.fetch(:opcode, mnemonic: "FREEZE")
+    assert_equal [0x3A, :table, 2, 1, 0], [row.number, row.pricing, row.cost, row.faults, row.collection_point]
+    assert_equal :passes, m.fetch(:balance_effect, mnemonic: "FREEZE").effect
+    {
+      freeze_closure: [0, 0, :shape_not_accepted],
+      freeze_array: [0, 0, :shape_not_accepted],
+      freeze_bit_string: [0, 0, :shape_not_accepted],
+      freeze_past_frame: [0, 0, :slot_out_of_frame],
+      freeze_wide_past_frame: [1, 3, :slot_out_of_frame],
+      freeze_b_nonzero: [0, 0, :unused_field_nonzero]
+    }.each do |name, (fn, pc, reason)|
+      assert_refused(sample(name), :freeze, [[fn, 1, pc, reason]], [fn, pc, reason])
+    end
+    freeze = 'accepts(mnemonic: "FREEZE", kind: :vector).'
+    assert_equal [%i[violation freeze_of_unnamed_array]],
+                 kinds(db(rules: patched(freeze => "#{freeze} accepts(mnemonic: \"FREEZE\", kind: :array).")))
   end
 
   # The creation price (design 9 "Prices"): ALLOC and ALLOCN are priced by it.

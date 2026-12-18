@@ -1801,6 +1801,26 @@ test_step_element_packed(smlm_unit_t *unit)
 }
 
 /*
+ * The objects that the fault tests' code names, in the heap from HEAP_AT:
+ * an array of RUN of three elements (words HEAP_AT to HEAP_AT + 6), one of
+ * UNITS of four (HEAP_AT + 7, + 8), and one of RUN of two frozen into
+ * FROZEN (HEAP_AT + 9 to + 13), the heap's frontier at HEAP_AT + 14.
+ */
+static bool
+fault_objects(fixture_t *f)
+{
+	smlm_object_t run, units, frozen;
+
+	return (create(f, SMLM_SPACE_HEAP, RUN, 3, NULL, 0, &run) > 0 &&
+	    create(f, SMLM_SPACE_HEAP, UNITS, 4, NULL, 0, &units) > 0 &&
+	    create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &frozen) > 0 &&
+	    smlm_object_word(&frozen) == 4 * (HEAP_AT + 9) &&
+	    smlm_freeze(f->objects, smlm_object_word(&frozen),
+	    smlm_shape_id(FROZEN)) &&
+	    smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT + 14);
+}
+
+/*
  * Element rows that fault with Bounds and write nothing: an index equal to
  * the count, a negative index, an index whose product with the element's
  * slots wraps to 0, an element of no slot at its count, a store into a
@@ -1828,7 +1848,6 @@ test_step_element_faults(smlm_unit_t *unit)
 		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF + 4, 0 },
 	};
 	uint32_t stack[STEP_SLOTS], before[HEAP_WORDS];
-	smlm_object_t run, units, frozen;
 	smlm_call_t call;
 	fixture_t *f;
 
@@ -1846,13 +1865,7 @@ test_step_element_faults(smlm_unit_t *unit)
 		emit_word(&p, cases[i].op, 0, 1);
 		emit_unit(&p, cases[i].shape);
 		f = step_fixture(unit, &p);
-		SMLM_CHECK(unit,
-		    create(f, SMLM_SPACE_HEAP, RUN, 3, NULL, 0, &run) > 0 &&
-		    create(f, SMLM_SPACE_HEAP, UNITS, 4, NULL, 0, &units) > 0 &&
-		    create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &frozen) > 0 &&
-		    smlm_object_word(&frozen) == 4 * (HEAP_AT + 9) &&
-		    smlm_freeze(f->objects, smlm_object_word(&frozen),
-		    smlm_shape_id(FROZEN)));
+		SMLM_CHECK(unit, fault_objects(f));
 		memcpy(before, &f->block[HEAP_AT], sizeof(before));
 		call = run_steps(unit, f, f->objects, stack);
 		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77 &&
@@ -1862,7 +1875,104 @@ test_step_element_faults(smlm_unit_t *unit)
 	}
 }
 
+/*
+ * FREEZE (design section 6, "Vectors"): the array keeps its place, size and
+ * elements and takes the vector shape, so LEN and LDE then read it under
+ * FROZEN, and an element store under RUN, the array's shape, faults with
+ * Bounds and writes nothing.  The freeze is priced by its row alone.
+ */
+static void
+test_step_freeze(smlm_unit_t *unit)
+{
+	const uint32_t fill[2] = { 3, 0 };
+	smlm_isa_opcode_info_t freeze = { .cost = 0 };
+	program_t p = { .units = 0 }, stored = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_operands_t o;
+	smlm_object_t run;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, FIRST_REF);
+	emit_li(&p, 2, 1);
+	emit_li(&p, 4, 9);
+	emit_word(&p, SMLM_ISA_OPCODE_STE, 4, 1);
+	emit_unit(&p, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_FREEZE, 1, 0);
+	emit_unit(&p, FROZEN);
+	emit_word(&p, SMLM_ISA_OPCODE_LEN, 3, 1);
+	emit_unit(&p, FROZEN);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 6, 1);
+	emit_unit(&p, FROZEN);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
+	    smlm_object_word(&run) == FIRST_REF);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    stack[3] == 2 && stack[6] == 9);
+	SMLM_CHECK(unit, f->block[HEAP_AT] == header(FROZEN, 4) &&
+	    f->block[HEAP_AT + 1] == 3 && f->block[HEAP_AT + 3] == 9 &&
+	    smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT + 5);
+	smlm_operands_at(smlm_code_bytes(f->code), 8, &o);
+	(void)smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_FREEZE, &freeze);
+	SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_FREEZE, &o) ==
+	    (uint32_t)freeze.cost);
+	release(f);
+
+	emit_li(&stored, 1, FIRST_REF);
+	emit_li(&stored, 2, 0);
+	emit_li(&stored, 4, 9);
+	emit_word(&stored, SMLM_ISA_OPCODE_FREEZE, 1, 0);
+	emit_unit(&stored, FROZEN);
+	emit_word(&stored, SMLM_ISA_OPCODE_STE, 4, 1);
+	emit_unit(&stored, RUN);
+	f = step_fixture(unit, &stored);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, fill, 2, &run) > 0 &&
+	    smlm_object_word(&run) == FIRST_REF);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) &&
+	    f->block[HEAP_AT] == header(FROZEN, 4) && f->block[HEAP_AT + 1] == 3);
+	release(f);
+}
+
+/*
+ * FREEZE faults with Bounds and changes nothing where the resolver refuses
+ * its reference under the array shape that FROZEN names: null, an interior
+ * word, an array of another shape, the vector already frozen, and storage
+ * at the heap's frontier.  The seeded fault SMLM_OBJECT_SEED_FREEZE_ANY_OBJECT
+ * (test/CMakeLists.txt) accepts any object of the table: the third case then
+ * rewrites the other array's header, and the fourth commits without a fault.
+ */
+static void
+test_step_freeze_faults(smlm_unit_t *unit)
+{
+	static const uint32_t refs[] = {
+		0, FIRST_REF + 4, 4 * (HEAP_AT + 7), 4 * (HEAP_AT + 9),
+		4 * (HEAP_AT + 14),
+	};
+	uint32_t stack[STEP_SLOTS], before[HEAP_WORDS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(refs) / sizeof(refs[0]); i++) {
+		program_t p = { .units = 0 };
+
+		emit_li(&p, 1, refs[i]);
+		emit_word(&p, SMLM_ISA_OPCODE_FREEZE, 1, 0);
+		emit_unit(&p, FROZEN);
+		f = step_fixture(unit, &p);
+		SMLM_CHECK(unit, fault_objects(f));
+		memcpy(before, &f->block[HEAP_AT], sizeof(before));
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, faulted_bounds(call) &&
+		    memcmp(before, &f->block[HEAP_AT], sizeof(before)) == 0);
+		release(f);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_freeze),
+	SMLM_UNIT_CASE(test_step_freeze_faults),
 	SMLM_UNIT_CASE(test_step_element_run),
 	SMLM_UNIT_CASE(test_step_element_packed),
 	SMLM_UNIT_CASE(test_step_element_faults),

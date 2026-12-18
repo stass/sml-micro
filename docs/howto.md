@@ -897,6 +897,12 @@ M0 in progress (repo + skeletons). Today:
   (12); spec/image `shape_too_large` refuses a longer array run; spec/isa
   `element_above_maxstep` keeps cost + bound <= MAXSTEP. spec/isa
   `packed(shape:, width:)` makes vectors.rb lay out a packed array.
+  FREEZE A,s (3A; A = ref, s = vector shape): `meaning_freeze` ->
+  `smlm_freeze` (object.c), resolver access `SMLM_ACCESS_FREEZE` = exactly
+  the array shape s names, never the image (seed `freeze_any_object`);
+  admission only the generic allow-list (`accepts` vector; spec/isa rule
+  `freeze_of_unnamed_array`). Frozen object in step tests: test_object.c
+  `fault_objects`.
   Balance = spec/isa `balance_effect` (enum
   `balance_action`, generated as opcode column `balance_effect` by
   tables.rb's `JoinColumn`) + verifier rule `allocation_exceeds_reservation`

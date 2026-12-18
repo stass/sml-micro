@@ -20,7 +20,8 @@ module IsaSamples
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    allocation alu calls checked classes division division_edges edges elements enter_first faults fields get8 golden jump_forward_after_jmp leave_unopened
+    allocation alu calls checked classes division division_edges edges elements enter_first faults fields freeze get8 golden
+    jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
@@ -188,17 +189,26 @@ module IsaSamples
     computed_allocation_past_frame: ["allocation", :computed_allocation, [[:recode, 0, 0x3601]]],
     computed_allocation_wide_past_frame: ["allocation", :computed_allocation, [[:recode, 1, 0x3602, 1]]],
     computed_allocation_packed_past_frame: ["allocation", :computed_allocation, [[:recode, 4, 0x3633]]],
-# An element row naming the bit string shape, a cell, and a store naming
-# the vector; an element one slot past the frame, an index past it, a
-# nonzero A for an element of no slot, and a value past the frame under
-# the prefix.
-elements_bit_string: ["elements", :elements, [[:recode, 1, 0x0001]]],
-elements_cell: ["elements", :elements, [[:recode, 1, 0x0008]]],
-elements_store_vector: ["elements", :elements, [[:recode, 3, 0x0005]]],
-elements_value_past_frame: ["elements", :elements, [[:recode, 0, 0x3844]]],
-elements_index_past_frame: ["elements", :elements, [[:recode, 0, 0x3835]]],
-elements_zero_slot_a: ["elements", :elements, [[:recode, 10, 0x3814]]],
-elements_wide_past_frame: ["elements", :elements, [[:recode, 1, 0x3822, 1]]]
+    # An element row naming the bit string shape, a cell, and a store naming
+    # the vector; an element one slot past the frame, an index past it, a
+    # nonzero A for an element of no slot, and a value past the frame under
+    # the prefix.
+    elements_bit_string: ["elements", :elements, [[:recode, 1, 0x0001]]],
+    elements_cell: ["elements", :elements, [[:recode, 1, 0x0008]]],
+    elements_store_vector: ["elements", :elements, [[:recode, 3, 0x0005]]],
+    elements_value_past_frame: ["elements", :elements, [[:recode, 0, 0x3844]]],
+    elements_index_past_frame: ["elements", :elements, [[:recode, 0, 0x3835]]],
+    elements_zero_slot_a: ["elements", :elements, [[:recode, 10, 0x3814]]],
+    elements_wide_past_frame: ["elements", :elements, [[:recode, 1, 0x3822, 1]]],
+    # A freeze naming a closure, the array itself and the bit string shape;
+    # its reference one slot past the frame, with and without the prefix;
+    # a nonzero B, which it does not use.
+    freeze_closure: ["freeze", :freeze, [[:recode, 1, 0x0006]]],
+    freeze_array: ["freeze", :freeze, [[:recode, 1, 0x0004]]],
+    freeze_bit_string: ["freeze", :freeze, [[:recode, 1, 0x0001]]],
+    freeze_past_frame: ["freeze", :freeze, [[:recode, 0, 0x3A30]]],
+    freeze_wide_past_frame: ["freeze", :freeze, [[:recode, 1, 0x3A20, 1]]],
+    freeze_b_nonzero: ["freeze", :freeze, [[:recode, 0, 0x3A22]]]
   }.freeze
 
   module_function

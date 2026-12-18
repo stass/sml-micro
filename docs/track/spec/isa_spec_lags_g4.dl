@@ -171,6 +171,14 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     an element of no slot, a value past the frame under WIDE); its units are the byte fixture
     (test_code.ml's elements), the C decoder's check (test_admission over the generated vectors)
     and the admission fuzz corpus entry (the shaped programs). Seeds no_element_rule and
-    no_element_bound bite. What remains of this item is the region allocation and the freeze.
+    no_element_bound bite.
+    M5.1d3e: FREEZE (3A) A,s, A the reference and s the vector shape, B unused; priced by the
+    table (2), no collection point, faults with Bounds. It accepts the vector kind only, and
+    freeze_of_unnamed_array keeps the row off every kind that names no array. Samples: the freeze
+    case (with and without WIDE) and its refusals (a closure, the array itself and the bit string
+    shape named; A past the frame, with and without WIDE; a nonzero B), the byte fixture
+    (test_code.ml's freeze), the C decoder's check and the admission fuzz corpus entry through the
+    generated vectors. The steps go through smlm_freeze, the resolver's freeze access; seed
+    freeze_any_object bites. What remains of this item is the region allocation.
     """).
 }

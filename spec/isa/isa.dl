@@ -313,6 +313,16 @@ opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payloa
 # element's words: 3 for a one-word element, 14 at the element bound.
 opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+# The freeze (6 "Vectors", 9 "Element loads and stores and the freeze").
+# FREEZE A,s changes the shape in the header of the array that slot A names
+# to the vector shape s, in place: the object keeps its words, its size and
+# its reference. It resolves A under exactly the array shape that s names,
+# in the heap or the scratch, never the image, and faults with Bounds,
+# changing nothing, where the resolver gives no object: null, an object of
+# any other shape, a vector already frozen, an object still being created.
+# It writes one header after one resolution at any size, so it is of the
+# table kind, and it allocates nothing.
+opcode(number: 0x3A, mnemonic: "FREEZE", trailing: :shape, a: :read, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
 # 9 "Shape operands": the kinds of shape that each row naming a shape
 # accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
@@ -327,6 +337,7 @@ accepts(mnemonic: "ALLOC", kind: :closure).
 accepts(mnemonic: "ALLOCN", kind: :array).
 accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
 accepts(mnemonic: "STE", kind: :array).
+accepts(mnemonic: "FREEZE", kind: :vector).
 
 relation names_shape(trailing: trailing).
 names_shape(trailing: :shape). names_shape(trailing: :field).
@@ -346,6 +357,11 @@ relation stores(mnemonic: opcode).
 stores(mnemonic: "STF"). stores(mnemonic: "STE").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
+# 6 "Vectors": the freeze resolves its object under the array shape that its
+# operand names, so it accepts only a kind that names an array; any other
+# would leave it no shape to resolve under.
+forbid freeze_of_unnamed_array if
+  accepts(mnemonic: "FREEZE", kind: k), shape_kind(name: k, described: d), d != :named_array.
 
 # The words a field row moves: the span of its value operand A.
 relation moves(mnemonic: opcode, words: integer) lone per mnemonic.
