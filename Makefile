@@ -125,7 +125,9 @@ check-end-to-end:
 # evaluator and, compiled, on the differential test runner of the plain
 # runtime build (runtime/test/differential_runner.c), which is run where
 # the build leaves it and never staged in $(BUILD)/bin; the results
-# compared (compiler/test/differential.ml).
+# compared (compiler/test/differential.ml).  The float vectors of spec/isa
+# run there as programs too (plan M4.13c), and on a runner whose float
+# steps keep a NaN's pattern, which they must catch.
 check-differential:
 	mkdir -p '$(abspath $(BUILD))/differential'
 	RUBY='$(RUBY)' $(DUNE) build --root . \
@@ -133,10 +135,13 @@ check-differential:
 	$(CMAKE) -S runtime -B '$(BUILD)/runtime/plain' -G Ninja \
 	    -DSMLM_HOST_TESTS=ON '-DSMLM_RUBY:STRING=$(RUBY)' $(RUNTIME_FLAGS_plain)
 	$(CMAKE) --build '$(BUILD)/runtime/plain' \
-	    --target differential_runner differential_runner_seeded
+	    --target differential_runner differential_runner_seeded \
+	    differential_runner_seeded_nan
 	'$(abspath $(BUILD))/compiler/default/compiler/test/differential.exe' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner' \
 	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded' \
+	    '$(abspath $(BUILD))/runtime/plain/test/differential_runner_seeded_nan' \
+	    spec/isa/float_vectors.txt \
 	    '$(abspath $(BUILD))/differential'
 
 # The Basis against SML/NJ's, level 1 of design 18 (plan M4.14b): every

@@ -1254,8 +1254,12 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * bit; nothing else here holds a float.  Each meaning reads its operands
  * into locals before it writes A, as the integer steps do.
  *
- * Seeded faults, compiled only into the 32-bit x86 test build, show that
- * its float vectors catch the x87 (design section 9, "Tests"):
+ * Seeded faults show that the float vectors catch a broken step (design
+ * section 9, "Tests").  SMLM_STEPS_SEED_NAN_TEST drops the NaN test, so a
+ * NaN result keeps the pattern the core gives it; the compiler's
+ * differential test runs its float programs on a runner built with it.
+ * Compiled only into the 32-bit x86 test build, which shows that its float
+ * vectors catch the x87:
  * SMLM_STEPS_SEED_X87 drops the assertions below, so a build for the x87
  * compiles and rounds a real sum twice, and SMLM_STEPS_SEED_CAST converts
  * a u64 to an f32 with C's conversion in place of the runtime's routine.
@@ -1306,8 +1310,12 @@ set_f32(uint32_t *slots, uint32_t i, float x)
 	uint32_t bits;
 
 	bits = ((smlm_f32_t){ .value = x }).bits;
+#if defined(SMLM_STEPS_SEED_NAN_TEST)
+	slots[i] = bits;
+#else
 	slots[i] = (bits & 0x7FFFFFFFu) > 0x7F800000u ?
 	    SMLM_ISA_CANONICAL_NAN_F32 : bits;
+#endif
 }
 
 /* Slots i and i + 1 become the pattern of x, canonical if x is a NaN. */
@@ -1317,9 +1325,13 @@ set_f64(uint32_t *slots, uint32_t i, double x)
 	uint64_t bits;
 
 	bits = ((smlm_f64_t){ .value = x }).bits;
+#if defined(SMLM_STEPS_SEED_NAN_TEST)
+	set_pair(slots, i, bits);
+#else
 	set_pair(slots, i, (bits & UINT64_C(0x7FFFFFFFFFFFFFFF)) >
 	    UINT64_C(0x7FF0000000000000) ?
 	    (uint64_t)SMLM_ISA_CANONICAL_NAN_REAL_HIGH << 32 : bits);
+#endif
 }
 
 /* FADD, FSUB, FMUL, FDIV A,B: A becomes A op B, rounded once. */

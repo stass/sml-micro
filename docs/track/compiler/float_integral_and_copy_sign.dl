@@ -8,5 +8,8 @@ item(id: :float_integral_and_copy_sign, title: "Rounding to an integral value an
     Float_rounding, which returns the operand for a NaN or an infinity as SML's REAL says, a
     NaN made canonical; copySign on the pattern), bound in basis/real.sml, with hand vectors.
     From the review of M4.11c.
+    Design 9's bit-operation vector that copies a negative sign onto `7f800001` (giving
+    `ff800001`) waits for copySign: it then joins Float_programs.bit_operations
+    (compiler/test/float_programs.ml).
     """).
 }

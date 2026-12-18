@@ -29,6 +29,13 @@
    differs; that run must agree with the evaluator as the first must,
    and may give no verdict, as when it stops earlier on a limit.
 
+   The float programs (Float_programs; plan M4.13c) are judged otherwise:
+   design 9's float vectors and bit-operation vectors, each computed by a
+   top-level value and at run time, every result compared bit for bit
+   with the pattern the vector writes down, on the evaluator and on the
+   build and the VM alike; and each of their seeded faults must show as
+   the one failure it causes.
+
    The evaluator runs a generated program without the Basis, as the
    generator's tests type it (its programs name nothing of the Basis), and
    a written one after it (they name [Real.fromBits]); the compiler builds
@@ -47,7 +54,7 @@
    deterministic; the runner's seeded build, whose modes disagree by
    construction, is run once to see the runner catch it.
 
-     differential.exe RUNNER SEEDED_RUNNER WORK_DIR [COUNT]
+     differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS WORK_DIR [COUNT]
 
    Run by [make check-differential], which builds the runners. *)
 
@@ -367,9 +374,10 @@ type oracle =
    own after the program. *)
 let result_binder = "differential_result"
 
-(* [oracle ~basis ty text]: a generated program names nothing of the
-   Basis and runs without it; a written one may name it ([Real.fromBits]),
-   and runs after it, as the compiler builds every program. *)
+(* [oracle ~basis ty text]: the program after the declarations [basis].  A
+   generated program names nothing of the Basis and runs without it ([]);
+   a written one may name it ([Real.fromBits]), and runs after it, as the
+   compiler builds every program; a seeded fault may change it. *)
 let oracle ~basis ty text =
   let text = text ^ "\nval " ^ result_binder ^ " = main ()\n" in
   let result_line = List.length (String.split_on_char '\n' text) - 1 in
@@ -377,11 +385,7 @@ let oracle ~basis ty text =
     match Parse.program ~path:"generated.sml" text with
     | Error error -> failwith (Parse.describe error)
     | Ok program -> (
-        let closed =
-          if basis then Basis_fixture.closed program
-          else Infer.program ~basis:[] program
-        in
-        match closed with
+        match Infer.program ~basis program with
         | Error error -> failwith (Type_error.describe error)
         | Ok closed -> (
             match Match_check.closed closed with
@@ -577,7 +581,7 @@ let print_counts table =
 
 let property runner (generated : Program_gen.t) =
   match
-    check runner ~basis:false (main_result generated)
+    check runner ~basis:[] (main_result generated)
       (Pretty.program generated.program)
   with
   | Agreed kind ->
@@ -847,7 +851,7 @@ let faulting_programs : (string * string) list =
 let written_programs_agree runner =
   List.iter
     (fun (name, ty, text) ->
-      match check runner ~basis:true ty text with
+      match check runner ~basis:(Basis.declarations ()) ty text with
       | Agreed _ -> ()
       | No_verdict why ->
           prerr_endline (Printf.sprintf "differential: %s gives no verdict: %s" name why);
@@ -858,7 +862,7 @@ let written_programs_agree runner =
     written_programs;
   List.iter
     (fun (name, text) ->
-      match check runner ~basis:true (Integer I32) text with
+      match check runner ~basis:(Basis.declarations ()) (Integer I32) text with
       | Agreed "fault" -> ()
       | Agreed kind ->
           prerr_endline (Printf.sprintf "differential: %s gives %s, not a fault" name kind);
@@ -870,6 +874,235 @@ let written_programs_agree runner =
           prerr_endline (Printf.sprintf "differential: %s: %s" name why);
           exit 1)
     faulting_programs
+
+(* The float programs (Float_programs; plan M4.13c; design 9, "Floating
+   point", "Tests"): each vector run by the evaluator, by the build's
+   evaluation of top-level values and by the VM, and each result compared
+   bit for bit with the pattern the vector writes down, not with another
+   side's.  A component at an even place of a program's result is its
+   vector's top-level value, at an odd place the call in [main]. *)
+
+let observed_of : Float_programs.result -> observed = function
+  | Pattern pattern -> Flt pattern
+  | Truth holds -> Con ((if holds then 1 else 0), None)
+  | Integer n -> Int n
+
+(* A float as its pattern in hex, as the vectors write it. *)
+let component_text = function
+  | Flt pattern -> (
+      match Float_pattern.format pattern with
+      | F32 -> Printf.sprintf "%08Lx" (Float_pattern.bits pattern)
+      | F64 -> Printf.sprintf "%016Lx" (Float_pattern.bits pattern))
+  | (Int _ | Con _ | Tup _) as other -> observed_text other
+
+(* [mismatches ~top_level ~run_time program got]: each component of [got]
+   that is not the expected one, named by its vector and by what computed
+   it. *)
+let mismatches ~top_level ~run_time (program : Float_programs.program) got =
+  let expected = List.map observed_of program.expected in
+  match got with
+  | Tup parts when List.compare_lengths parts expected = 0 ->
+      List.concat
+        (List.mapi
+           (fun index (got, want) ->
+             if observed_equal got want then []
+             else
+               [ Printf.sprintf "%s of %s gives %s, expected %s"
+                   (if index mod 2 = 0 then top_level else run_time)
+                   (List.nth program.names (index / 2))
+                   (component_text got) (component_text want) ])
+           (List.combine parts expected))
+  | (Int _ | Flt _ | Con _ | Tup _) as other ->
+      [ Printf.sprintf "%s gives %s, not its tuple" run_time (observed_text other) ]
+
+(* [float_program_failures runner ~basis program]: what differs from the
+   expected results on the evaluator, over the declarations [basis], and
+   on the build and the VM, each line naming the program. *)
+let float_program_failures runner ~basis (program : Float_programs.program) =
+  let evaluator =
+    match oracle ~basis program.ty program.text with
+    | Answer (Value got) ->
+        mismatches ~top_level:"the evaluator's top-level value"
+          ~run_time:"the evaluator's call in main" program got
+    | Answer (Fault fault) -> [ "the evaluator faults " ^ fault_text fault ]
+    | Build_fault why -> [ "the evaluator stops a top-level value: " ^ why ]
+    | Oracle_no_verdict why -> [ "the evaluator gives no verdict: " ^ why ]
+    | exception Failure why -> [ "the evaluator refuses the program: " ^ why ]
+  in
+  let vm =
+    match Driver.program Search_tree ~path:"float.sml" program.text with
+    | Error (Internal why) -> [ "internal error of the compiler: " ^ why ]
+    | Error (Refused why) -> [ "the build refuses: " ^ String.concat "; " why ]
+    | Ok compiled -> (
+        match run_vm runner (Driver.sections compiled) with
+        | Returned words -> (
+            match decode_result (layouts_of program.ty) program.ty words with
+            | Ok got ->
+                mismatches ~top_level:"the build's top-level value"
+                  ~run_time:"the VM's call in main" program got
+            | Error _ -> [ "the VM returned words that do not decode: " ^ words_text words ])
+        | Faulted fault -> [ "the VM faults " ^ fault_text fault ]
+        | Vm_no_verdict line -> [ "the VM gives no verdict: " ^ line ]
+        | exception Failed why -> [ why ])
+  in
+  List.map (fun failure -> program.program_name ^ ": " ^ failure) (evaluator @ vm)
+
+let overflow : Isa.fault -> bool = function
+  | Overflow -> true
+  | Divide_by_zero | Bounds | Loan_expired | Quota | Unreachable | Region_limit
+  | Heap_limit | Stack_limit | Object_too_large ->
+      false
+
+(* [faulting_failures runner vector]: a vector that overflows must fault
+   with [Overflow] in [main], on the evaluator and the VM, and a top-level
+   value that applies it must stop the evaluator and the build. *)
+let faulting_failures runner (vector : Float_programs.vector) =
+  let basis = Basis.declarations () in
+  let in_main, at_top = Float_programs.faulting vector in
+  let evaluator =
+    match oracle ~basis (Integer I32) in_main with
+    | Answer (Fault fault) when overflow fault -> []
+    | Answer (Value _ | Fault _) | Build_fault _ | Oracle_no_verdict _ | (exception Failure _) -> [ "the evaluator does not fault with Overflow in main" ]
+  in
+  let vm =
+    match Driver.program Search_tree ~path:"float.sml" in_main with
+    | Ok compiled -> (
+        match run_vm runner (Driver.sections compiled) with
+        | Faulted fault when overflow fault -> []
+        | Returned _ | Faulted _ | Vm_no_verdict _ | (exception Failed _) -> [ "the VM does not fault with Overflow" ])
+    | Error _ -> [ "the build refuses the program that faults in main" ]
+  in
+  let top_level =
+    match
+      ( oracle ~basis (Integer I32) at_top,
+        Driver.program Search_tree ~path:"float.sml" at_top )
+    with
+    | Build_fault _, Error (Refused _) -> []
+    | (Answer _ | Build_fault _ | Oracle_no_verdict _), (Ok _ | Error (Internal _ | Refused _))
+    | (exception Failure _) ->
+        [ "the build does not refuse the top-level value" ]
+  in
+  List.map (fun failure -> vector.name ^ ": " ^ failure) (evaluator @ vm @ top_level)
+
+(* The Basis with one seeded fault: [F32.~] computed as an arithmetic
+   step, [0.0 - x], which makes a NaN canonical (design 9, test row "Bit
+   operations on NaNs"). *)
+let seeded_basis () =
+  let sound = "  val ~ : f32 -> f32 = ~\n" in
+  let seeded = "  val ~ : f32 -> f32 = fn x => (0.0 : f32) - x\n" in
+  let seed text =
+    let at =
+      Seq.find
+        (fun i -> String.sub text i (String.length sound) = sound)
+        (Seq.init (String.length text - String.length sound + 1) Fun.id)
+    in
+    match at with
+    | None -> failwith "differential: the seeded Basis finds no F32.~"
+    | Some i ->
+        String.sub text 0 i ^ seeded
+        ^ String.sub text (i + String.length sound)
+            (String.length text - i - String.length sound)
+  in
+  List.concat_map
+    (fun (path, text) ->
+      let text = if String.ends_with ~suffix:"real.sml" path then seed text else text in
+      match Parse.program ~path text with
+      | Ok declarations -> declarations
+      | Error error -> failwith (Parse.describe error))
+    Basis_text.files
+
+(* The seeded faults the float programs must catch, each by the one
+   failure it causes:
+
+   - the runtime's NaN test removed (the runner built with
+     SMLM_STEPS_SEED_NAN_TEST): the 64-bit host's addition passes a quiet
+     NaN operand's payload on, which this control case confirms on
+     operands the C compiler cannot fold, so the call in main gives
+     7fc00042 where the build's constant is 7fc00000;
+   - the evaluator's negation computed as an arithmetic step (the seeded
+     Basis): the evaluator gives 7fc00000 for both of design 9's negated
+     NaN computed twice, and the build and the VM, over the sound Basis,
+     still agree with the vector. *)
+let float_seeds_caught runner ~seeded_nan ~vectors =
+  let control = "FADD 7fc00042 3f800000 7fc00000" in
+  let nan_test =
+    match List.find_opt (fun (v : Float_programs.vector) -> v.name = control) vectors with
+    | None -> [ "the vectors have no " ^ control ]
+    | Some vector ->
+        let got =
+          List.concat_map
+            (float_program_failures seeded_nan ~basis:(Basis.declarations ()))
+            (Float_programs.programs [ vector ])
+        in
+        let want =
+          [ control ^ ": the VM's call in main of " ^ control
+            ^ " gives 7fc00042, expected 7fc00000" ]
+        in
+        if got = want then []
+        else [ "the runner without the NaN test gives: " ^ String.concat "; " got ]
+  in
+  let negation =
+    let got =
+      List.concat_map
+        (float_program_failures runner ~basis:(seeded_basis ()))
+        (Float_programs.programs Float_programs.computed_twice)
+    in
+    let named = "a negated NaN with a payload" in
+    let want =
+      List.map
+        (fun side ->
+          Printf.sprintf "%s and 2 more: %s of %s gives 7fc00000, expected ffc00042" named
+            side named)
+        [ "the evaluator's top-level value"; "the evaluator's call in main" ]
+    in
+    if got = want then []
+    else [ "the evaluator with the seeded negation gives: " ^ String.concat "; " got ]
+  in
+  nan_test @ negation
+
+(* [awaiting_failures runner program]: a program of
+   [Float_programs.awaiting_function_values] must give its results on the
+   evaluator and be refused by the build for a function value, nothing
+   else. *)
+let awaiting_failures runner (program : Float_programs.program) =
+  let mark = "a function value is not compiled yet" in
+  let rec found failure i =
+    i + String.length mark <= String.length failure
+    && (String.sub failure i (String.length mark) = mark || found failure (i + 1))
+  in
+  match float_program_failures runner ~basis:(Basis.declarations ()) program with
+  | [ failure ] when found failure 0 -> []
+  | [] -> [ program.program_name ^ ": compiled; move it to Float_programs.basis_members" ]
+  | failures -> failures
+
+(* Every float program gives its vectors' results, every overflowing
+   vector faults, and each seeded fault is caught; then a line of counts. *)
+let float_programs_hold runner ~seeded_nan ~vectors_file =
+  let vectors, left_out =
+    Float_programs.isa_vectors (In_channel.with_open_bin vectors_file In_channel.input_all)
+  in
+  let all =
+    vectors @ Float_programs.bit_operations @ Float_programs.computed_twice
+    @ Float_programs.basis_members
+  in
+  let programs = Float_programs.programs all in
+  let overflowing =
+    List.filter (fun (v : Float_programs.vector) -> v.outcome = Overflows) all
+  in
+  let failures =
+    List.concat_map (float_program_failures runner ~basis:(Basis.declarations ())) programs
+    @ List.concat_map (faulting_failures runner) overflowing
+    @ List.concat_map (awaiting_failures runner)
+        (Float_programs.programs Float_programs.awaiting_function_values)
+    @ float_seeds_caught runner ~seeded_nan ~vectors
+  in
+  List.iter (fun failure -> prerr_endline ("differential: " ^ failure)) failures;
+  if failures <> [] then exit 1;
+  Printf.printf
+    "differential: %d float vectors as %d programs and %d that fault; left to spec/isa and \
+     the runtime: %s\n"
+    (List.length all) (List.length programs) (List.length overflowing)
+    (String.concat " " left_out)
 
 (* The runner's seeded build makes one mode spend one more fuel: on a
    program that ends, it must report modes that disagree. *)
@@ -886,15 +1119,19 @@ let seeded_runner_bites seeded =
 
 let () =
   let usage () =
-    prerr_endline "usage: differential.exe RUNNER SEEDED_RUNNER WORK_DIR [COUNT]";
+    prerr_endline
+      "usage: differential.exe RUNNER SEEDED_RUNNER NAN_SEEDED_RUNNER VECTORS WORK_DIR \
+       [COUNT]";
     exit 2
   in
-  let runner, seeded, work_dir, count =
+  let runner, seeded, seeded_nan, vectors_file, work_dir, count =
     match Array.to_list Sys.argv with
-    | [ _; runner; seeded; work_dir ] -> (runner, seeded, work_dir, default_count)
-    | [ _; runner; seeded; work_dir; count ] -> (
+    | [ _; runner; seeded; seeded_nan; vectors_file; work_dir ] ->
+        (runner, seeded, seeded_nan, vectors_file, work_dir, default_count)
+    | [ _; runner; seeded; seeded_nan; vectors_file; work_dir; count ] -> (
         match int_of_string_opt count with
-        | Some count when count > 0 -> (runner, seeded, work_dir, count)
+        | Some count when count > 0 ->
+            (runner, seeded, seeded_nan, vectors_file, work_dir, count)
         | _ -> usage ())
     | _ -> usage ()
   in
@@ -905,6 +1142,8 @@ let () =
     prerr_endline "differential: the seeded runner's disagreeing modes were not caught";
     exit 1);
   written_programs_agree { path = runner; work_dir };
+  float_programs_hold { path = runner; work_dir }
+    ~seeded_nan:{ path = seeded_nan; work_dir } ~vectors_file;
   let test =
     QCheck2.Test.make ~count ~name:"the VM agrees with the evaluator"
       ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)

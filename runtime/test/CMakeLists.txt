@@ -345,6 +345,21 @@ foreach(runner IN ITEMS differential_runner differential_runner_seeded)
 endforeach()
 target_compile_definitions(differential_runner_seeded PRIVATE
     SMLM_DIFFERENTIAL_SEED_DISAGREE)
+# Its NaN-test seeded build runs a runtime whose float steps keep the NaN
+# a core gives (src/steps.h, SMLM_STEPS_SEED_NAN_TEST), so the harness sees
+# its float programs catch a step that does not make a NaN canonical.  It
+# compiles the test support itself, as the x87 seeds do, so the seeded
+# archive is the only runtime it links.
+smlm_runtime_archive(smlmicro_seed_nan_test ${SMLM_DISPATCH_DEFINITION}
+    SMLM_EVERY_DISPATCH SMLM_STEPS_SEED_NAN_TEST)
+add_executable(differential_runner_seeded_nan differential_runner.c
+    support.c modes.c)
+target_include_directories(differential_runner_seeded_nan PRIVATE
+    ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(differential_runner_seeded_nan PRIVATE
+    smlm_section_file smlm_unit smlmicro_seed_nan_test smlm_tables)
+target_compile_definitions(differential_runner_seeded_nan PRIVATE
+    SMLM_EVERY_DISPATCH)
 
 # The fuzz target of admission (fuzz_admission.h) and its seed corpus
 # (fuzz_seeds.h), for test_fuzz_admission, which runs the corpus and the

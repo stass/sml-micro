@@ -1,0 +1,16 @@
+item(id: :basis_not_function_value, title: "The top-level not is a function value, so Real and F32 members that call it do not compile", severity: :medium) {
+  body(text: """
+    basis/bool.sml binds SML's top-level `not` as `val not = Bool.not`, a top-level value
+    whose value is a function. Lowering refuses a function value until closures are compiled
+    (plan M5.4; mono.ml, "a function value is not compiled yet"), so every program that
+    reaches `not` is refused by the build: among them `Real.!=`, `F32.!=`, `isNan`, `min` and
+    `max` of both structures (basis/real.sml), which plan M4.13c asks to compile whole. The
+    evaluator runs them. The differential test keeps them in
+    Float_programs.awaiting_function_values: their results must hold on the evaluator and the
+    build must refuse them with that diagnostic, so the test fails once they compile. Fix:
+    either a top-level value that names a known function compiles as that function (the
+    class: any `val f = g` alias of a top-level `fun`), or M5.4's closures; then move those
+    vectors to Float_programs.basis_members. Changing the Basis to `fun not x = ...` would
+    work around the compiler, not fix it.
+    """).
+}

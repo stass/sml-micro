@@ -1,0 +1,11 @@
+item(id: :float_computed_twice_through_process, title: "Design 9's value computed twice is not yet sent to a process", severity: :low) {
+  body(text: """
+    Design 9's test row "One value computed twice" sends the top-level value and the value a
+    function computes at run time to a process that receives them and reports their patterns.
+    The compiler does not compile processes yet, so the float programs of the differential
+    test (compiler/test/float_programs.ml, computed_twice) return both from main and compare
+    them with the written patterns: the constant the build wrote and the run-time result are
+    checked, the message copy of a float is not. Fix: once spawn, send and receive compile,
+    a float program that sends both values to a process and returns what it received.
+    """).
+}

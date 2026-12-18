@@ -1,0 +1,23 @@
+item(id: :float_programs_review_followups, title: "The float programs' evaluator seed misses the build's constant, and smaller review findings", severity: :medium) {
+  body(text: """
+    From the review of the float programs (compiler/test/float_programs.ml, differential.ml).
+    (1) Medium: design 9's seed for "one value computed twice" is the evaluator's own
+    negation computed as an arithmetic step, so the image constant is wrong while the VM's
+    run-time value is right. The test seeds the Basis instead (F32.~ as 0.0 - x), for the
+    oracle alone: it proves the evaluator-side comparison bites, not that the comparison of
+    the build's constant catches an evaluator fault. Widening the Basis seed to the build
+    cannot do it, since 0.0 - x compiles to FSUB and the VM's value goes wrong too. Fix: a
+    test-only seed of Eval's f32 negation reaching both the oracle and Driver (three failure
+    lines expected), or design 9's seed column changed to the Basis stand-in first.
+    (2) Low: the top-level half of faulting_failures accepts any evaluator stop and any
+    build refusal; require that both name Overflow.
+    (3) Low: the NaN-test seed assumes the host's addition passes a quiet NaN's payload on
+    (x86-64 SSE; AArch64 with FPCR.DN clear, unverified on an arm64 host); a host with the
+    default NaN fails the run loudly. State it in the comment or condition it on the host.
+    (4) Low, readability: isa_vector selects by character positions of the mnemonic, where
+    a table from base mnemonic to operation reads better; reaches_not parses the body text,
+    where a literal list would show intent; two hand-written substring searches in
+    differential.ml want one helper; about 60 added lines exceed 80 columns.
+    """).
+  tag(name: :simplify).
+}

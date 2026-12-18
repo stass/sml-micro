@@ -296,8 +296,9 @@
 
 (executable
  (name differential)
- (modules differential)
+ (modules differential float_programs)
  (libraries
+  basis
   syntax
   typing
   eval

@@ -77,13 +77,13 @@ M0 in progress (repo + skeletons). Today:
   admission is tested only there.
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
-  `differential_runner{,_seeded}` (`runtime/test/differential_runner.c`,
+  `differential_runner{,_seeded,_seeded_nan}` (`runtime/test/differential_runner.c`,
   stopgap `differential_runner_stopgap`; never staged in `$BUILD/bin`);
   2000 `Program_gen.generate ~floats:true` programs (seed 4808, ~25 s)
   + `written_programs` (floats at NaN payloads, zeros, infinities,
   subnormals; w/ Basis, each <= 12 result words = a call's limit, else
   refused): evaluator (`val differential_result = main ()` appended,
-  `~basis:[]`; written: `Basis_fixture`) vs
+  `~basis:[]`; written: `Basis.declarations ()`) vs
   `Driver.program`, both `Emit.switch_search`es (chain run only where its code differs) -> runner `FUNCTIONS CODE 0` (main = function 0).
   Words decoded by main's result type via a `Layout` the harness builds
   from the generator's datatypes (never lowering's constants); floats
@@ -91,7 +91,16 @@ M0 in progress (repo + skeletons). Today:
   non-canonical word = failure; resource fault = stopped earlier;
   no-verdict kinds counted, run fails above 10%; QCheck shrinks a
   failure to its smallest program. Seeded runner must say modes
-  disagree. Ad hoc: `differential.exe RUNNER SEEDED DIR [COUNT]`.
+  disagree. Float programs (M4.13c, `test/float_programs.ml`): every
+  `spec/isa/float_vectors.txt` line the Basis names an op for + bit-op,
+  computed-twice, every other `Real`/`F32` member, each as `fun stepN`
+  applied by a top-level `val` (build-time constant) and in `main`;
+  evaluator + VM each vs the written pattern (not vs each other);
+  overflow -> fault in main, build refusal at top level. Seeds: runner
+  `_seeded_nan` (`SMLM_STEPS_SEED_NAN_TEST`, steps.h) and a Basis w/
+  `F32.~` as `0.0 - x` (evaluator only), each caught by exactly its one
+  expected failure line. Ad hoc: `differential.exe RUNNER SEEDED
+  NAN_SEEDED VECTORS DIR [COUNT]`.
   SML/NJ oracle, level 1 (M4.14a-b, design 18): `test/smlnj_oracle.ml`
   (public bindings from `Infer.program`'s env minus `Initial`'s;
   classification check; `Primitive` structure written from
