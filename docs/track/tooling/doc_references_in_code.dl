@@ -1,0 +1,15 @@
+item(id: :doc_references_in_code, title: "Comments in the code cite design sections and other files", severity: :medium) {
+  tag(name: :tooling).
+  body(text: """
+    docs/style.md "Self-contained" forbids pointers to a design document, a section number or a
+    link in a comment: a comment states its contract or invariant itself (the owner restated
+    this on 18 December 2026). About 223 comments in the C, OCaml, Ruby and SML sources break it,
+    in the shape "(ring.h; design section 14, "The queues")" or "design 8 'SSA and slots'", and
+    readability reviews did not catch them. Remove them, rewriting each comment that leaned on
+    the pointer to state what it pointed at, and add a gate check that fails on a new one, with
+    a test showing it catches a planted reference. Exempt by the style guide: a function naming
+    the rule or algorithm it implements by its own name, and spec rules (spec/*.dl), which name
+    the design section they state. Do the sweep after the agents writing code now have landed,
+    so it conflicts with none of them.
+    """).
+}
