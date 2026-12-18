@@ -117,9 +117,9 @@ module ImageSamples
 
   # One entry as [form, names]: kind is a shape_kind name or, for a kind
   # that object.dl does not have, its number.
-  def entry(kind, width: 0, slots: 0, bitmap: 0, link: 0)
+  def entry(kind, width: 0, slots: 0, bitmap_index: 0, link: 0)
     k = kind.is_a?(Integer) ? kind : kind_id(kind)
-    [pack(:shape_form, kind: k, width:, slots:), pack(:shape_names, bitmap:, link:)]
+    [pack(:shape_form, kind: k, width:, slots:), pack(:shape_names, bitmap_index:, link:)]
   end
 
   # The shape ID of the entry at index x.
@@ -151,7 +151,7 @@ module ImageSamples
       # of the byte array (shape ID 8).
       every_kind: shapes(bitmap_words: 2, entries: [
         entry(:record, slots: 3, link: 1), entry(:cell, slots: 1),
-        entry(:closure, slots: 2, bitmap: 1, link: 0), entry(:array, slots: 2),
+        entry(:closure, slots: 2, bitmap_index: 1, link: 0), entry(:array, slots: 2),
         entry(:array, width: 1), entry(:array, width: 2), entry(:array),
         entry(:vector, link: shape_id(4))
       ]),
@@ -164,14 +164,14 @@ module ImageSamples
       width_on_record: shapes(entries: [entry(:record, width: 1)]),
       link_on_array: shapes(entries: [entry(:array, link: 1)]),
       slots_on_packed_array: shapes(bitmap_words: 1, entries: [entry(:array, width: 2, slots: 1)]),
-      bitmap_without_slots: shapes(bitmap_words: 2, entries: [entry(:record, bitmap: 1)]),
+      bitmap_without_slots: shapes(bitmap_words: 2, entries: [entry(:record, bitmap_index: 1)]),
       record_too_large: shapes(bitmap_words: 9, entries: [entry(:record, slots: bound(:object_payload_words) + 1)]),
       record_at_limit: shapes(bitmap_words: 8, entries: [entry(:record, slots: bound(:object_payload_words))]),
       run_too_large: shapes(bitmap_words: 2049,
                             entries: [entry(:array, slots: bound(:element_payload_words) + 1)]),
       run_at_limit: shapes(bitmap_words: 2048, entries: [entry(:array, slots: bound(:element_payload_words))]),
       bitmap_outside: shapes(bitmap_words: 1, entries: [entry(:record, slots: 33)]),
-      bitmap_index_outside: shapes(bitmap_words: 1, entries: [entry(:cell, slots: 1, bitmap: 1)]),
+      bitmap_index_outside: shapes(bitmap_words: 1, entries: [entry(:cell, slots: 1, bitmap_index: 1)]),
       closure_function_missing: shapes(entries: [entry(:closure, link: 1)]),
       vector_of_byte_string: shapes(entries: [entry(:vector, link: facts.fetch(:builtin_shape, name: :byte_string).id)]),
       vector_of_vector: shapes(entries: [entry(:array), entry(:vector, link: shape_id(0)),

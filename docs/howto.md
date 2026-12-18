@@ -1138,7 +1138,12 @@ M0 in progress (repo + skeletons). Today:
   `spec/image` models (`SOURCES`: which relations are constants,
   enumerations, layouts; columns + types from declarations; an
   enumeration's info = its relation's own columns, so a fact every member
-  needs is a column, never a side relation); `c.rb` ->
+  needs is a column, never a side relation). Trap: an OCaml constructor
+  shared by two enumerations of one spec gets its enumeration's prefix in
+  both (`Word_field_entry`), so a new member can rename another
+  enumeration's constructors and break compiler code: pick member names
+  no other enumeration of the spec uses; a column named for an OCaml
+  keyword (`mutable`) does not compile. `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
   runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`

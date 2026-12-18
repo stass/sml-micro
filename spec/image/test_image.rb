@@ -507,7 +507,7 @@ class TestImage < Minitest::Test
     assert_equal [[4, :record], [5, :cell], [6, :closure], [7, :array], [8, :array], [9, :array],
                   [10, :array], [11, :vector]],
                  m.rows(:shape_is).map { [_1.shape, _1.kind] }.sort
-    assert_equal [[:bitmap, 0], [:link, 1], [:slots, 3], [:width, 0]],
+    assert_equal [[:bitmap_index, 0], [:link, 1], [:slots, 3], [:width, 0]],
                  m.rows(:shape_field, shape: 4).reject { _1.field == :kind }.map { [_1.field, _1.value] }.sort
   end
 

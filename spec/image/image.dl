@@ -369,7 +369,7 @@ word_field(name: :width, word: :shape_form, shift: 3, width: 2,
 word_field(name: :slots, word: :shape_form, shift: 5, width: 27,
            meaning: "The payload words of a bitmap shape, or the slots of one element of an array of a run of slots.").
 word(name: :shape_names, bytes: 4).
-word_field(name: :bitmap, word: :shape_names, shift: 0, width: 16,
+word_field(name: :bitmap_index, word: :shape_names, shift: 0, width: 16,
            meaning: "The index of the first bitmap word of the shape.").
 word_field(name: :link, word: :shape_names, shift: 16, width: 16,
            meaning: "The tag of a record or a cell, the function ID of a closure, the shape ID of the array of a vector.").
@@ -380,14 +380,14 @@ entry_bytes(bytes: a + b) if word(name: :shape_form, bytes: a), word(name: :shap
 # The fields each kind uses; every other field but the kind is zero, so a
 # shape has one encoding. A packed array uses no slot and no bitmap (below).
 relation kind_uses(kind: shape_kind, field: word_field).
-kind_uses(kind: :record,  field: :slots). kind_uses(kind: :record,  field: :bitmap).
+kind_uses(kind: :record,  field: :slots). kind_uses(kind: :record,  field: :bitmap_index).
 kind_uses(kind: :record,  field: :link).
-kind_uses(kind: :cell,    field: :slots). kind_uses(kind: :cell,    field: :bitmap).
+kind_uses(kind: :cell,    field: :slots). kind_uses(kind: :cell,    field: :bitmap_index).
 kind_uses(kind: :cell,    field: :link).
-kind_uses(kind: :closure, field: :slots). kind_uses(kind: :closure, field: :bitmap).
+kind_uses(kind: :closure, field: :slots). kind_uses(kind: :closure, field: :bitmap_index).
 kind_uses(kind: :closure, field: :link).
 kind_uses(kind: :array,   field: :width). kind_uses(kind: :array,   field: :slots).
-kind_uses(kind: :array,   field: :bitmap).
+kind_uses(kind: :array,   field: :bitmap_index).
 kind_uses(kind: :vector,  field: :link).
 
 # The kind field holds the id of every kind of object.dl, and a link holds
@@ -502,7 +502,7 @@ shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
 shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
   shape_is(image: i, shape: x),
   shape_field(image: i, shape: x, field: :slots, value: 0),
-  shape_field(image: i, shape: x, field: :bitmap, value: p), p != 0.
+  shape_field(image: i, shape: x, field: :bitmap_index, value: p), p != 0.
 # Above the limit of the kind's description: a bitmap shape's payload, or a
 # run whose one element would not fit the size field of a header.
 shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
@@ -517,7 +517,7 @@ shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
 shape_breach_at(image: i, rule: :shape_bitmap_outside, shape: x) if
   shape_is(image: i, shape: x),
   shape_field(image: i, shape: x, field: :slots, value: n), n > 0,
-  shape_field(image: i, shape: x, field: :bitmap, value: p),
+  shape_field(image: i, shape: x, field: :bitmap_index, value: p),
   bound(id: :bitmap_word_bits, n: z), bitmap_words(image: i, count: c),
   p + (n + z - 1) / z > c.
 # A closure that names no function of the image.
