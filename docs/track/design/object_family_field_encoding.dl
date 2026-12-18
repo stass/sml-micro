@@ -1,0 +1,31 @@
+item(id: :object_family_field_encoding, title: "A field load names a value, a reference, a shape and a word index, which one trailing unit cannot carry", severity: :high) {
+  tag(name: :design).
+  idea(name: :field_load_three_units_cost, claim: "Field loads of three code units (option A below) add a small share to the code size of the compiled corpus; the size report of the M5.3c corpus with and without the second unit settles it against a field table (option C)",
+    verdict: :untested, evidence: "").
+  body(text: """
+    Design 9 (Operands and prices) allows a form at most one trailing unit, and design 6 (Every
+    access names its shape) has a field access name its shape and check that the field lies inside
+    that shape's fixed payload. A field load must then name the value's first slot (A), the
+    reference (B), a shape ID (up to 2^15) and the word index of the field (0 to 255): more than
+    A, B and one 16-bit unit hold, with or without WIDE. Every other row of the family fits one
+    trailing unit or none (tag load none; static allocation, element load and store, length,
+    freeze and the array allocation of computed length a shape; RESERVE a count).
+    Consulted (Astra high, Opus max; briefs and answers kept for the records repo, from
+    /Volumes/Optaine/smlmicro-scratch/m51c/: encoding-q.md, astra-encoding.md,
+    opus-max-encoding.md). Both recommend option A: one trailing kind of two units, the shape ID
+    then the word index, for the field load only, and a one-unit shape kind for the rest; the
+    truncation rule reads the kind's unit count, so admission gains no rule. Rejected by both: the
+    value tied to the reference (B: a match taking k fields costs 2k - 1 steps on the commonest
+    path), a per-image field table (C: a section with its rules, tools and a dependent load per
+    access, to save seven bits), packed or implied shapes (D: a refusal that only works around the
+    encoding, or loss of the exact-shape test). Opus adds: the only writable bitmap kind is a
+    cell, whose payload is its one value, so a store names a cell shape and writes from word 0 in
+    two units; and the rule on a named shape must be an allow-list of the kinds each row accepts,
+    since a deny-list of immutable kinds would let a store name a built-in shape (the loan
+    descriptor, whose words the owner lookup trusts as the bytes lent).
+    Needs a revision of design 9 (the trailing kinds, the length of an instruction, the family row
+    and its alternatives; the reasons that cite a single trailing unit for constants restated on
+    their own cost) and of design 6 (Every access names its shape: the word index, the store
+    into a cell), reviewed as the project's design rule says, before spec/isa states the rows.
+    """).
+}

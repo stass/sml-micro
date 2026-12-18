@@ -1,5 +1,6 @@
 item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collection points and the balance rule", severity: :medium) {
   needs(on: :g4_memory_abi_allocation).
+  needs(on: :object_family_field_encoding).
   tag(name: :spec).
   body(text: """
     Design section 6 (Reservations, The balance) and section 9 (30-3F): rows of the object family
@@ -18,7 +19,9 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     are the B3 loop, a short RESERVE before a receive, and an allocation at the target of a
     conditional branch after a RESERVE (refused; the fall-through allocation admitted). Collection
     points are RESERVE and heap allocations of computed size only; a region allocation of computed
-    size is not one. Every field, element and length row names a shape operand from which admission
+    size is not one. The tag load names no shape, accepts only a constructor shape and faults with
+    Bounds on any other (design 6, One resolver), so admission derives no shape operand for it.
+    Every field, element and length row names a shape operand from which admission
     derives the span of the value operand; admission checks a field inside the named shape and
     refuses a store that names an immutable shape (rule names and samples). The step that finishes a
     collection completes the collection point; the resumable phases of creation and collection
@@ -55,5 +58,14 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     not an admission refusal, and admission marks no edge targets. The forbidden samples above
     are the verifier's; an image that bypasses the verifier faults with HeapLimit at the
     allocation its reservation does not cover (design 6), with a case for that (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda).
+    The rows cannot land in spec/isa alone. Every opcode row is a member of the generated
+    enumeration that each dispatch strategy reaches with no default (runtime/src/interp.c, a
+    meaning_ per mnemonic in runtime/src/steps.h, -Wswitch-enum with -Werror), the compiler's
+    select.ml matches every opcode with no wildcard, a new trailing kind breaks the switch in
+    runtime/src/admission.c and the matches of compiler/lib/code/instruction.ml, and
+    spec/isa/test_isa.rb lists the opcode numbers; design 9 says a family's rows enter the table
+    in the change that implements it, and every family so far landed its rows with its steps. So
+    the rows, their admission rules and the balance land with the runtime's steps (plan M5.1d) or
+    plan M5.1c is re-split around that; the field rows wait for object_family_field_encoding.
     """).
 }
