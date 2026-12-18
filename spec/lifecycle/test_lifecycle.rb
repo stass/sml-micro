@@ -55,11 +55,13 @@ class TestLifecycle < Minitest::Test
   # one the design refuses.
   ENDS = {
     "backoff_sibling" => [11, :stopped],
+    "pending_restart_canceled" => [10, :running],
     "reach_ended" => [2, :running],
     "reach_halted" => [2, :restarting],
     "restart_loop" => [15, :stopped],
     "retired_before_decision" => [8, :stopped],
     "retired_during_halt" => [7, :stopped],
+    "retired_spawned_slot" => [12, :running],
     "sibling_expiry" => [10, :running],
     "spawned_cleanup_pending" => [9, :restarting],
     "spawned_sibling" => [11, :running],
@@ -77,10 +79,12 @@ class TestLifecycle < Minitest::Test
     app_restart_uncharged: [:halts_over_allowance, []],
     cleanup_keeps_registrations: [:registration_outlives_cleanup, %w[stopped_sibling]],
     cleanup_only_running: [:halted_cleanup_withheld, %w[stop_after_start]],
+    halted_cleanup_waits: [:lifecycle_restart_liveness, %w[pending_restart_canceled]],
     halted_expiry_decides: [:halted_end_decides, %w[sibling_expiry]],
     reach_halted_app: [:reached_after_end, %w[reach_halted]],
     reach_ended_slot: [:reached_after_end, %w[reach_ended]],
     restart_skips_retired: [:restart_waits_on_retired, %w[retired_before_decision retired_during_halt]],
+    retired_not_empty: [:lifecycle_restart_liveness, %w[retired_spawned_slot]],
     retirement_forgotten: [:retired_slot_used, %w[retired_before_decision retired_during_halt]],
     start_slot_by_slot: [:ready_lost, %w[stop_after_start]],
     start_when_started_prepared: [:start_before_empty, %w[spawned_cleanup_pending]],
@@ -133,6 +137,16 @@ class TestLifecycle < Minitest::Test
     assert_equal [1, 1, :ending], [state.h1, state.h2, state.k2]
     state = last("sibling_expiry")
     assert_equal [1, 0], [state.h1, state.h2]
+  end
+
+  def test_a_halt_cancels_a_pending_process_restart_which_stays_charged
+    state = last("pending_restart_canceled")
+    assert_equal [1, 1, :live], [state.h1, state.h2, state.k2]
+  end
+
+  def test_a_retired_spawned_slot_stays_retired_across_an_app_restart
+    state = last("retired_spawned_slot")
+    assert_equal [0, :retired], [state.lost, state.k3]
   end
 
   def test_a_traversal_visits_each_slot_once_across_a_host_stop

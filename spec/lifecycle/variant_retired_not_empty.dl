@@ -1,0 +1,10 @@
+# Broken variant: a retired slot is not empty for the start condition, so an
+# app whose spawned slot is retired waits to restart for good.
+#
+# Loaded after lifecycle.dl. It replaces the rule that a retired slot is
+# empty for the start condition.
+#
+# Expected: lifecycle_restart_liveness (case retired_spawned_slot, and the
+# exploration).
+
+replaced(rule: :retired_is_empty).

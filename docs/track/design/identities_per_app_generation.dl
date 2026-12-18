@@ -1,0 +1,15 @@
+item(id: :identities_per_app_generation, title: "Scope process slot identities by app generation so an app restart clears retirement", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Design 12 keeps a process slot's generation and reply serial for as long as its app stays
+    admitted, so a retired slot stays retired across app restarts. Scoping both by app generation
+    would let an app restart clear retirement: it would delete the retirement row of the
+    app-restart decision, the app's record of a retirement and the rule applied after every
+    detachment, and give a restarted app the spawn capacity of its first start. It changes the
+    scope of the rules "It is never reused" (design 12, Security) and "retired until its app is
+    re-admitted" (design 13, Identity). Design 12's argument for admission (no address of the
+    app survives) holds at an app restart too, since the start condition ends every incarnation
+    first. From records:reviews/2026-12-18-opus-max-lifecycle-cases.md@e6207b6, case 2 option C.
+    """).
+  idea(name: :app_generation_scope, claim: "no identity naming a process slot outlives its app's processes without the app generation beside it; settled by section 13's identity table, with routes checked in particular, since a route that remembered a (process slot, generation, registration slot) could reach whatever a new incarnation registered there after the reset", verdict: :untested, evidence: "").
+}

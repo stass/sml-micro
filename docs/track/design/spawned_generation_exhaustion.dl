@@ -1,0 +1,14 @@
+item(id: :spawned_generation_exhaustion, title: "A busy spawned slot exhausts its 32-bit process generation in weeks", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 13 "Identity" gives process generations 32 bits and retires a slot whose generation
+    would wrap until its app is admitted again, with the figure of 136 years at one restart or
+    spawn per second. One spawned slot reused 1,000 times a second exhausts 2^32 generations in
+    about 50 days, and the slot then stays retired: design 12 counts it as empty for the start
+    condition, so a restarted app runs with that much less spawn capacity until re-admission
+    (design 12, "Risks and open questions"). Found by the consultation at
+    records:reviews/2026-12-18-opus-max-lifecycle-cases.md@e6207b6.
+    """).
+  idea(name: :wide_generation, claim: "a 64-bit process generation, as the reply serial has, removes the loss for any plausible uptime; settled by the cost in section 13's identity table (the width of a pid and of every identity tuple that carries the generation) against design 13's stated figures", verdict: :untested, evidence: "").
+  idea(name: :planning_figure, claim: "a planning report figure (days to exhaustion of the busiest spawned class at its declared spawn rate) plus a published limitation suffices; settled if no example or plan workload reaches exhaustion within a stated service life", verdict: :untested, evidence: "").
+}

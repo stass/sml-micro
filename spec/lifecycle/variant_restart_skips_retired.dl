@@ -1,11 +1,15 @@
 # Broken variant: a restart that needs a retired started slot is not turned
-# into an escalation: the decision makes it, and a tranche that retires a
-# started slot leaves it waiting.
+# into an escalation: the decision makes it, a tranche that retires a started
+# slot leaves it waiting, and the start change skips the retired slot,
+# starting the app without it.
 #
 # Loaded after lifecycle.dl. It replaces the rule that a restart needing a
-# retired started slot escalates.
+# retired started slot escalates, and lets the start change leave a retired
+# started slot as it is.
 #
 # Expected: restart_waits_on_retired (cases retired_before_decision and
 # retired_during_halt, and the exploration).
 
 replaced(rule: :retired_escalates).
+
+start_map(k: :retired, becomes: :retired, r: 0).

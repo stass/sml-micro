@@ -1,0 +1,15 @@
+# A spawned process returns and its detachment retires the spawned slot; s1
+# then restarts the app. The retired slot is empty for the start condition,
+# so the app starts again without it.
+script(at: 1, kind: :start, slot: :app, how: :none, retires: 0).
+script(at: 2, kind: :spawn, slot: :p, how: :none, retires: 0).
+script(at: 3, kind: :end, slot: :p, how: :return, retires: 1).
+script(at: 4, kind: :cleanup, slot: :p, how: :none, retires: 0).
+script(at: 5, kind: :end, slot: :s1, how: :fault, retires: 0).
+script(at: 6, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 7, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 8, kind: :tranche, slot: :app, how: :none, retires: 0).
+script(at: 9, kind: :cleanup, slot: :s1, how: :none, retires: 0).
+script(at: 10, kind: :cleanup, slot: :s2, how: :none, retires: 0).
+script(at: 11, kind: :app_wait, slot: :app, how: :none, retires: 0).
+script(at: 12, kind: :start, slot: :app, how: :none, retires: 0).

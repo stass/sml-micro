@@ -1,0 +1,13 @@
+# Broken variant: a halt does not cancel a process restart decided before it.
+# The cleanup that finishes while the app is halted leaves the slot waiting to
+# restart, which only a tranche empties, and the traversal has passed it, so
+# the app waits to restart for good.
+#
+# Loaded after lifecycle.dl. It replaces what such a cleanup leaves.
+#
+# Expected: lifecycle_restart_liveness (case pending_restart_canceled, and
+# the exploration).
+
+replaced(rule: :halt_cancels_restart).
+
+cleanup_ends(app: a, p: 1, x: 0, becomes: :backoff) if halted(name: a).

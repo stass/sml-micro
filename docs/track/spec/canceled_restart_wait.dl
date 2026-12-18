@@ -1,0 +1,14 @@
+item(id: :canceled_restart_wait, title: "A process restart wait canceled by a halt must never act later", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    Design 12 "A stop overrides a restart": a halt cancels every pending process restart, and a
+    wake acts only on a waiting slot of the generation it was set for. The timer of a canceled
+    wait can still fire after the app restart, when its wait is longer than the app's, and could
+    make a slot live or shorten a later wait of the same slot. spec/lifecycle abstracts the
+    timer (its wake is enabled by the slot's state alone) and says so under "What is
+    abstracted". To do: bind the restart wake to the slot's generation in the scheduler, with a
+    runtime test when the scheduler lands: a slot's restart wait canceled by an app restart,
+    then the slot ends again and waits anew, and the first timer fires inside the second wait
+    and is ignored.
+    """).
+}

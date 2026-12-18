@@ -1,0 +1,12 @@
+item(id: :halt_causes_omit_retired_escalation, title: "Design 11 lists the policy halts without the escalation of a restart that needs a retired slot", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design 11 "A halt is one bounded change" names the halts an app makes by its own policy as a
+    fault whose policy restarts the app, or a restart past the allowance, the escalation that
+    stops it. Design 12 "Failure and supervision" also stops a running app as an escalation when a
+    restart it asks for, of the process or of the app, would need a retired started slot. H is
+    unchanged (one escalation per app), but the list in design 11 is incomplete: refer to
+    section 12's escalation in general instead of naming its causes. Found by the Astra review
+    of the lifecycle decisions in design 12.
+    """).
+}
