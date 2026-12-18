@@ -19,5 +19,17 @@ item(id: :logical_time_follower_shared, title: "One port-neutral logical-time fo
     codes would go, and an admission could be checked whole against the ring's free space where
     design 17 asks (tracker trace_spec_for_evaluator's note). Settled by smlm and the AN547 tests
     passing unchanged on the one follower.
+
+    Design half (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128): design 15 (docs/design/15-cortex-m55.md:81-87) states the scripted
+    logical-time mode, a cross-port contract, in the M55 section, which makes each port the owner
+    of the follower; a replay of one schedule on two targets can then name different records for
+    the same departure, and byte-equal traces (script_check.rb) do not catch it. Design 17
+    "Replaying" names one port-neutral follower over smlm_trace_either_t in the readers library,
+    holding the departure rules and the memory measure; each replay host supplies only its clock,
+    console and arena placement; section 15 keeps only the M55 facts (the schedule is linked in,
+    the trace goes out as console hex). The same follower takes the duplicated reader callback
+    required() (tools/smlm/schedule.c:61-79, runtime/ports/an547/script.c:153-170: init's
+    configuration read back, sized with smlm_size_arenas, summed), the arena-set builders
+    (schedule_arenas, arenas_of) and the reader limits.
     """).
 }

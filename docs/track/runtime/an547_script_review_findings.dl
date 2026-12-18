@@ -22,5 +22,11 @@ item(id: :an547_script_review_findings, title: "Open findings of the AN547 scrip
       SMLM_HOST_SMLM; the existing host build could supply it, or the scripted cases could be skipped.
     - LOW: script.c returns without parentheses (docs/c-style.md), like uart.c and clock.c.
     - LOW: design 11 ("Logical time") still says a replay runs "in logical time on a host".
+    - LOW (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128): runtime/ports/an547/CMakeLists.txt:85,109-113 writes smlm's band numbers (118,
+      120) and the firmware's (0, 2, 4, beside the SMLM_AN547_SCRIPT_* enum in an547.h) as literals,
+      against design 21:110 ("The band's numbers are stated once, in smlm's source"). Moving the
+      band breaks qemu_script_* with "smlm ended with N, expected M". script_check.rb should compare
+      the outcome, the record number and the rule both sides name, and drop --expect-status and
+      --expect-smlm-status; one change with the MEDIUM above on depart()'s sequence.
     """).
 }

@@ -1,0 +1,13 @@
+item(id: :leaf_uses_wildcard_fields, title: "Leaf_uses matches four constructors by wildcard against its each-field-named claim", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/lib/core/leaf_uses.ml:1-4 says every record is destructured with each field named,
+    so a new place does not compile until the walk names it; line 11 (Pat_constant _) and line 31
+    (Fault _ | Call _ | Construct _) match by wildcard. Today they hide only operands and
+    constants, which name no object type, but a field later added to Call or Construct that
+    carries a leaf type would compile without being visited. The guarantee that no object type
+    escapes the element bound and the not-compiled stopgap (design 8 "Lowering") rests on this
+    walk. Destructure each record with its fields named (Call { callee = _; arguments = _ } and so
+    on): a wide, shallow edit that fails loudly. Found by drift review 7 (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128).
+    """).
+}

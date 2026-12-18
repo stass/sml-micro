@@ -10,5 +10,11 @@ item(id: :trace_open_layout_refusal, title: "The trace readers refuse a load, a 
     or the first word of the refused line). Either spec/trace names a refusal of its own for
     a kind with an open layout (a rule, its rank, vectors), which smlm then reads, or G8a
     closes load's layout and is_load goes; deleting is_load is the measure.
+
+    Drift review 7 (records:reviews/2026-12-18-opus-drift-review-7.md@3c73128): the special case now lives in the shared readers library as the
+    public smlm_trace_either_refused_load (runtime/src/trace_reader.h:258-266), with two
+    consumers (tools/smlm/schedule.c:214, runtime/ports/an547/script.c:347); each further replay
+    host inherits it. The rule's refusal replaces the function; deleting
+    smlm_trace_either_refused_load is the measure.
     """).
 }
