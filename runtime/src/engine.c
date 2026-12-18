@@ -6,8 +6,9 @@
 
 /*
  * The engine core (design sections 11 and 14): the checks of smlm_init()
- * on what the host passes, the placement of the engine in its arenas, and
- * smlm_run() over an engine with no worker.
+ * on what the host passes, the placement of the engine in its arenas, the
+ * funnel through which a load reserves, and smlm_run() over an engine with
+ * no worker.
  *
  * Everything the host passes is checked before anything is written: each
  * check is a pure function of the arguments that returns its refusal, and
@@ -16,8 +17,8 @@
  * computed with checked arithmetic against the largest size of the target,
  * so nothing wraps on a 32-bit target either.
  *
- * This build loads no app, so no worker ever becomes ready: smlm_start()
- * is unsupported, a run finds nothing runnable, and a run's grant is never
+ * This build loads apps but starts none, so no worker ever becomes ready:
+ * smlm_start() is unsupported, a run finds nothing runnable, and a run's grant is never
  * handed out, so the alarm is never armed.  Queues are not offered either.
  */
 
@@ -45,9 +46,9 @@
 typedef struct smlm_app_slot smlm_app_slot_t;
 typedef struct smlm_space smlm_space_t;
 
-/* An app slot.  A zeroed slot holds no app; smlm_load() fills one. */
+/* An app slot.  A zeroed slot holds no app; smlm_engine_load() fills one. */
 struct smlm_app_slot {
-	uint32_t	state;
+	const smlm_code_t	*code;
 };
 
 /* One arena as the engine takes from it: bytes [0, used) are taken. */
@@ -66,6 +67,13 @@ struct smlm_engine {
 	smlm_port_t		 port;
 	/* The arenas by class less 1; one the host did not pass is empty. */
 	smlm_space_t		 arenas[CLASSES];
+	/*
+	 * What each class, by class less 1, has left of its share of the
+	 * configuration.  smlm_init() checked that each arena holds the shares
+	 * of the classes it holds, and a load takes no more than these, so no
+	 * space's used passes its bytes.
+	 */
+	size_t			 room[CLASSES];
 	smlm_app_slot_t		*apps;
 	/* The largest clock reading so far, at most CLOCK_END. */
 	uint64_t		 clock;
@@ -393,31 +401,117 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 			e->arenas[i] = (smlm_space_t){ .base = by_class[i]->base,
 			    .bytes = by_class[i]->bytes };
 	e->arenas[SMLM_MEMORY_NORMAL - 1].used = layout.tables_end;
+	e->room[SMLM_MEMORY_FAST - 1] = layout.fast;
+	e->room[SMLM_MEMORY_NORMAL - 1] = layout.normal - layout.tables_end;
+	e->room[SMLM_MEMORY_DMA - 1] = layout.dma;
 	e->apps = (void *)(base + layout.apps_at);
 	*out = e;
 	return (SMLM_OK);
 }
 
-void *
-smlm_engine_reserve(smlm_engine_t *e, smlm_memory_class cls, size_t bytes)
+/* The space that holds class cls: NORMAL's for FAST without a FAST arena. */
+static smlm_space_t *
+space_of(smlm_engine_t *e, smlm_memory_class cls)
 {
-	smlm_space_t *space;
-	uint64_t used;
-	size_t at;
+	if (cls == SMLM_MEMORY_FAST && e->arenas[cls - 1].base == NULL)
+		cls = SMLM_MEMORY_NORMAL;
+	return (&e->arenas[cls - 1]);
+}
 
-	if (cls < SMLM_MEMORY_FAST || cls > SMLM_MEMORY_DMA)
-		return (NULL);
-	space = &e->arenas[cls - 1];
-	if (cls == SMLM_MEMORY_FAST && space->base == NULL)
-		space = &e->arenas[SMLM_MEMORY_NORMAL - 1];
-	if (space->base == NULL)
-		return (NULL);
-	at = space->used;
-	used = at;
-	if (!grow(&used, bytes, space->bytes))
-		return (NULL);
-	space->used = (size_t)used;
-	return (space->base + at);
+/*
+ * Takes bytes, a multiple of SMLM_ARENA_ALIGN that the caller has checked
+ * against the room of the class, from the front of what is free in space,
+ * and clears them (design section 14, "Reservation").
+ */
+static void *
+take(smlm_space_t *space, size_t bytes)
+{
+	uint8_t *at;
+
+	at = space->base + space->used;
+	__builtin_memset(at, 0, bytes);
+	space->used += bytes;
+	return (at);
+}
+
+smlm_err
+smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
+    smlm_fill_t *fill, void *ctx)
+{
+	const smlm_code_t *code;
+	smlm_space_t *fast_space, *normal_space;
+	uint64_t fast, kept, normal;
+	size_t fast_mark, normal_mark, slot;
+	smlm_grant_t grant;
+	smlm_err err;
+
+	/* The whole demand is checked before anything is taken. */
+	slot = 0;
+	while (slot < e->config.apps && e->apps[slot].code != NULL)
+		slot++;
+	if (slot == e->config.apps)
+		return (SMLM_ERR_APPS);
+	fast = 0;
+	kept = 0;
+	if (!grow(&fast, demand->fast, e->room[SMLM_MEMORY_FAST - 1]) ||
+	    !grow(&kept, demand->normal, e->room[SMLM_MEMORY_NORMAL - 1]))
+		return (SMLM_ERR_MEMORY);
+	normal = kept;
+	if (!grow(&normal, demand->scratch, e->room[SMLM_MEMORY_NORMAL - 1]))
+		return (SMLM_ERR_MEMORY);
+
+	/*
+	 * The marks are taken before either block, so giving back to them
+	 * is right whether FAST has its own space or shares NORMAL's.  The
+	 * working memory is taken last, so that keeping the rest gives back
+	 * the end of NORMAL's space alone.
+	 */
+	fast_space = space_of(e, SMLM_MEMORY_FAST);
+	normal_space = space_of(e, SMLM_MEMORY_NORMAL);
+	fast_mark = fast_space->used;
+	normal_mark = normal_space->used;
+	grant.normal = take(normal_space, (size_t)kept);
+	grant.fast = take(fast_space, (size_t)fast);
+	grant.scratch = take(normal_space, (size_t)(normal - kept));
+	code = NULL;
+	err = fill(ctx, &grant, &code);
+	if (err != SMLM_OK) {
+		fast_space->used = fast_mark;
+		normal_space->used = normal_mark;
+		return (err);
+	}
+	normal_space->used -= (size_t)(normal - kept);
+	e->room[SMLM_MEMORY_FAST - 1] -= (size_t)fast;
+	e->room[SMLM_MEMORY_NORMAL - 1] -= (size_t)kept;
+	e->apps[slot].code = code;
+	return (SMLM_OK);
+}
+
+bool
+smlm_engine_charges_blocks(const smlm_engine_t *e)
+{
+	return ((e->config.options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0);
+}
+
+bool
+smlm_engine_overlaps(const smlm_engine_t *e, const void *bytes, size_t size)
+{
+	range_t image;
+
+	image.start = (uintptr_t)bytes;
+	if (ckd_add(&image.end, image.start, size))
+		return (true);
+	for (size_t i = 0; i < CLASSES; i++)
+		if (shares_byte(image, object_range(e->arenas[i].base,
+		    e->arenas[i].bytes)))
+			return (true);
+	return (false);
+}
+
+const smlm_code_t *
+smlm_engine_app(const smlm_engine_t *e, uint32_t slot)
+{
+	return (slot < e->config.apps ? e->apps[slot].code : NULL);
 }
 
 /*

@@ -27,13 +27,6 @@ test_verify_is_unsupported(smlm_unit_t *unit)
 }
 
 static void
-test_load_is_unsupported(smlm_unit_t *unit)
-{
-	SMLM_CHECK_EQ(unit, smlm_load(NULL, NULL, NULL, NULL),
-	    SMLM_ERR_UNSUPPORTED);
-}
-
-static void
 test_start_is_unsupported(smlm_unit_t *unit)
 {
 	SMLM_CHECK_EQ(unit, smlm_start(NULL), SMLM_ERR_UNSUPPORTED);
@@ -41,7 +34,6 @@ test_start_is_unsupported(smlm_unit_t *unit)
 
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_verify_is_unsupported),
-	SMLM_UNIT_CASE(test_load_is_unsupported),
 	SMLM_UNIT_CASE(test_start_is_unsupported),
 };
 

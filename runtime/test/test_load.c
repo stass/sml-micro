@@ -1,0 +1,368 @@
+/*
+ * Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * smlm_load (design section 14, "Reservation"; section 10, "Verification"):
+ * an image is admitted in place, keeping in the arenas only its admitted
+ * code and its advances; every failure, before reservation or after it,
+ * leaves the engine as it found it.
+ *
+ * The engine's tables hold every mark, room and slot it has, so a failed
+ * load is shown to leave nothing reserved by comparing them byte for byte,
+ * and by the next load being given the blocks a fresh engine would give.
+ * Images are built by the container samples (container_samples.h) in
+ * memory of their own, outside every arena.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "admission.h"
+#include "container_samples.h"
+#include "defs.h"
+#include "engine.h"
+#include "smlm_image.h"
+#include "smlm_isa.h"
+#include "smlmicro.h"
+#include "unit.h"
+
+/* Units of the program most cases load, and of one that needs more. */
+#define SMALL		8
+#define LARGE		80
+
+/* An image in memory of its own. */
+typedef struct {
+	uint8_t		*bytes;
+	size_t		 size;
+} image_t;
+
+/* An engine whose arenas are exactly the sizes smlm_required() gives. */
+typedef struct {
+	smlm_config_t	 cfg;
+	smlm_layout_t	 layout;
+	uint8_t		*normal;
+	uint8_t		*fast;
+	smlm_engine_t	*e;
+} fixture_t;
+
+static uint64_t
+now_zero(void *ctx SMLM_UNUSED)
+{
+	return (0);
+}
+
+static void
+alarm_none(void *ctx SMLM_UNUSED, uint64_t at SMLM_UNUSED)
+{
+}
+
+static size_t
+round_up(size_t n)
+{
+	return ((n + SMLM_ARENA_ALIGN - 1) / SMLM_ARENA_ALIGN *
+	    SMLM_ARENA_ALIGN);
+}
+
+/* The FAST share a program of units code units keeps: its advances. */
+static size_t
+fast_kept(size_t units)
+{
+	return (round_up(units * sizeof(smlm_advance_t)));
+}
+
+/* The NORMAL share one load keeps: its admitted code, whatever its size. */
+static size_t
+normal_kept(void)
+{
+	return (round_up(sizeof(smlm_code_storage_t)));
+}
+
+/* Admission's working memory for a program of units code units. */
+static size_t
+scratch(size_t units)
+{
+	return (round_up(smlm_admission_scratch_bytes(units *
+	    SMLM_ISA_CODE_UNIT_BYTES)));
+}
+
+/* A configuration with room for exactly one load of SMALL units. */
+static smlm_config_t
+small_config(void)
+{
+	return ((smlm_config_t){ .apps = 2, .fast_bytes =
+	    (uint32_t)fast_kept(SMALL), .normal_bytes =
+	    (uint32_t)(normal_kept() + scratch(SMALL)) });
+}
+
+static void
+fixture_init(smlm_unit_t *unit, fixture_t *f, smlm_config_t cfg)
+{
+	smlm_arena_t arenas[2];
+	smlm_port_t port = { .now = now_zero, .alarm = alarm_none,
+	    .tick_hz = 1000000 };
+	size_t count;
+
+	*f = (fixture_t){ .cfg = cfg };
+	(void)smlm_engine_layout(&cfg, SIZE_MAX, &f->layout);
+	f->normal = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_NORMAL));
+	f->fast = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_FAST));
+	arenas[0] = (smlm_arena_t){ .base = f->normal,
+	    .bytes = smlm_required(&cfg, SMLM_MEMORY_NORMAL),
+	    .memory_class = SMLM_MEMORY_NORMAL };
+	arenas[1] = (smlm_arena_t){ .base = f->fast,
+	    .bytes = smlm_required(&cfg, SMLM_MEMORY_FAST),
+	    .memory_class = SMLM_MEMORY_FAST };
+	count = arenas[1].bytes != 0 ? 2 : 1;
+	SMLM_CHECK_EQ(unit, smlm_init(&f->e, arenas, count, &cfg, &port),
+	    SMLM_OK);
+}
+
+static void
+fixture_free(fixture_t *f)
+{
+	free(f->normal);
+	free(f->fast);
+}
+
+/* Sets the unit at pc to op with operand B b. */
+static void
+put_unit(uint8_t *code, size_t pc, uint32_t op, uint32_t b)
+{
+	smlm_isa_word_field_info_t opf = { .width = 0 }, bf = { .width = 0 };
+	uint32_t unit;
+
+	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_OP, &opf);
+	(void)smlm_isa_word_field_lookup(SMLM_ISA_WORD_FIELD_B, &bf);
+	unit = op << opf.shift | b << bf.shift;
+	for (size_t i = 0; i < SMLM_ISA_CODE_UNIT_BYTES; i++)
+		code[pc * SMLM_ISA_CODE_UNIT_BYTES + i] = (uint8_t)(unit >> 8 * i);
+}
+
+/*
+ * An image of one function of units code units: NOPs (a unit of zero) and,
+ * when ends is true, a FAULT 1 in its last unit; without it the function
+ * runs off its end, which admission refuses.
+ */
+static image_t
+program(size_t units, bool ends)
+{
+	smlm_image_word_info_t word = { .bytes = 0 };
+	uint8_t code[2 * LARGE * SMLM_ISA_CODE_UNIT_BYTES] = { 0 };
+	uint8_t table[16] = { 0 };
+	image_t image;
+
+	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
+	if (ends)
+		put_unit(code, units - 1, SMLM_ISA_OPCODE_FAULT, 1);
+	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
+	image.size = smlm_sample_program(code, units *
+	    SMLM_ISA_CODE_UNIT_BYTES, table, word.bytes, image.bytes);
+	return (image);
+}
+
+static smlm_err
+load(fixture_t *f, const image_t *image)
+{
+	smlm_image_t host = { .bytes = image->bytes, .size = image->size };
+
+	return (smlm_load(f->e, &host, NULL, NULL));
+}
+
+/*
+ * Whether the last load filled slot with code borrowing the image's code
+ * section, and its advances lie at advances.
+ */
+static bool
+loaded_at(const fixture_t *f, uint32_t slot, const image_t *image,
+    const void *advances)
+{
+	const smlm_code_t *code = smlm_engine_app(f->e, slot);
+
+	return (code != NULL && smlm_code_bytes(code) == image->bytes + 116 &&
+	    (const void *)smlm_code_advances(code) == advances);
+}
+
+/*
+ * The counting test: a load keeps in NORMAL its admitted code alone and in
+ * FAST one entry for each code unit, and copies no byte of the image: the
+ * admitted code reads the image's own code section, and the image is
+ * unchanged.  The shares are exact, so a load that kept anything more
+ * would fail, and with one alignment unit less the second load does.
+ */
+static void
+test_load_copies_nothing(smlm_unit_t *unit)
+{
+	image_t large = program(LARGE, true);
+	smlm_config_t cfg = { .apps = 2,
+	    .fast_bytes = (uint32_t)(2 * fast_kept(LARGE)),
+	    .normal_bytes = (uint32_t)(2 * normal_kept() + scratch(LARGE)) };
+	uint8_t *copy;
+	fixture_t f;
+
+	copy = smlm_unit_alloc(large.size);
+	memcpy(copy, large.bytes, large.size);
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &large), SMLM_OK);
+	SMLM_CHECK(unit, loaded_at(&f, 0, &large, f.fast));
+	SMLM_CHECK_EQ(unit, load(&f, &large), SMLM_OK);
+	SMLM_CHECK(unit, loaded_at(&f, 1, &large, f.fast +
+	    fast_kept(LARGE)));
+	SMLM_CHECK(unit, memcmp(copy, large.bytes, large.size) == 0);
+	fixture_free(&f);
+
+	cfg.normal_bytes -= SMLM_ARENA_ALIGN;
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &large), SMLM_OK);
+	SMLM_CHECK_EQ(unit, load(&f, &large), SMLM_ERR_MEMORY);
+	fixture_free(&f);
+
+	/* Without block charging nothing is kept in FAST. */
+	cfg = (smlm_config_t){ .apps = 1, .options =
+	    SMLM_OPTION_NO_BLOCK_CHARGING, .normal_bytes =
+	    (uint32_t)(normal_kept() + scratch(LARGE)) };
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &large), SMLM_OK);
+	SMLM_CHECK(unit, loaded_at(&f, 0, &large, NULL));
+	fixture_free(&f);
+	free(copy);
+	free(large.bytes);
+}
+
+/*
+ * Loads image into a fresh engine of cfg, preceded by `before` loads of
+ * the small program, and expects want; then checks that the engine's tables
+ * are as they were before the failed load and, when the configuration has
+ * the room, that the small program is then given the blocks the first load
+ * of a fresh engine would be.
+ */
+static void
+check_fails(smlm_unit_t *unit, smlm_config_t cfg, int before,
+    const image_t *image, smlm_err want)
+{
+	image_t small = program(SMALL, true);
+	uint8_t tables[4096];
+	fixture_t f;
+
+	fixture_init(unit, &f, cfg);
+	for (int i = 0; i < before; i++)
+		SMLM_CHECK_EQ(unit, load(&f, &small), SMLM_OK);
+	memcpy(tables, f.normal, f.layout.tables_end);
+	SMLM_CHECK_EQ(unit, load(&f, image), want);
+	SMLM_CHECK(unit, memcmp(tables, f.normal, f.layout.tables_end) == 0);
+	SMLM_CHECK(unit, smlm_engine_app(f.e, (uint32_t)before) == NULL);
+	if (before == 0) {
+		SMLM_CHECK_EQ(unit, load(&f, &small), SMLM_OK);
+		SMLM_CHECK(unit, loaded_at(&f, 0, &small, f.fast));
+	}
+	fixture_free(&f);
+	free(small.bytes);
+}
+
+/*
+ * Each reservation fails in turn, the app slot, FAST, NORMAL, and then
+ * admission after everything is taken; and each check before reservation
+ * refuses.  None leaves anything reserved.
+ */
+static void
+test_load_failures_leave_nothing(smlm_unit_t *unit)
+{
+	image_t large = program(LARGE, true);
+	image_t open_end = program(SMALL, false);
+	smlm_config_t cfg = small_config();
+	smlm_config_t one = small_config();
+	smlm_config_t wide = small_config();
+	const smlm_named_sample_t *samples;
+	smlm_sample_t s;
+	image_t shapes, crc;
+	size_t count;
+
+	one.apps = 1;
+	check_fails(unit, one, 1, &large, SMLM_ERR_APPS);
+	/* LARGE needs more of both shares; FAST is short first. */
+	check_fails(unit, cfg, 0, &large, SMLM_ERR_MEMORY);
+	wide.fast_bytes = (uint32_t)fast_kept(LARGE);
+	check_fails(unit, wide, 0, &large, SMLM_ERR_MEMORY);
+	check_fails(unit, cfg, 0, &open_end, SMLM_ERR_IMAGE);
+
+	crc = program(SMALL, true);
+	crc.bytes[crc.size - 1] ^= 1;
+	check_fails(unit, cfg, 0, &crc, SMLM_ERR_IMAGE);
+	crc.size = 0;
+	check_fails(unit, cfg, 0, &crc, SMLM_ERR_IMAGE);
+
+	/* A shapes section is a section this build does not load. */
+	samples = smlm_samples(&count);
+	SMLM_CHECK(unit, count > 0 && strcmp(samples[0].name, "empty") == 0);
+	s = samples[0].sample;
+	s.records[2].bytes = 4;
+	for (size_t k = 3; k < 7; k++)
+		s.records[k].offset = 120;
+	s.total = 120;
+	shapes.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
+	shapes.size = smlm_sample_encode(&s, shapes.bytes);
+	check_fails(unit, cfg, 0, &shapes, SMLM_ERR_UNSUPPORTED);
+
+	free(shapes.bytes);
+	free(crc.bytes);
+	free(open_end.bytes);
+	free(large.bytes);
+}
+
+/*
+ * The checks on the host's arguments: a null image, a policy this build
+ * does not offer, and an image that shares a byte with an arena or wraps
+ * the address space, refused before any byte of it is read.
+ */
+static void
+test_load_refuses_arguments(smlm_unit_t *unit)
+{
+	image_t small = program(SMALL, true);
+	smlm_image_t host = { .bytes = small.bytes, .size = small.size };
+	const uint8_t policy = 0;
+	uint8_t tables[4096];
+	fixture_t f;
+
+	fixture_init(unit, &f, small_config());
+	memcpy(tables, f.normal, f.layout.tables_end);
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, NULL, NULL, NULL), SMLM_ERR_IMAGE);
+	host.bytes = NULL;
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL), SMLM_ERR_IMAGE);
+	host.bytes = small.bytes;
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host,
+	    (const smlm_policy_t *)(const void *)&policy, NULL),
+	    SMLM_ERR_UNSUPPORTED);
+	host = (smlm_image_t){ .bytes = f.normal + f.layout.tables_end,
+	    .size = 1 };
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL),
+	    SMLM_ERR_ARENA_OVERLAP);
+	host = (smlm_image_t){ .bytes = (const void *)((uintptr_t)f.fast - 1),
+	    .size = 2 };
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL),
+	    SMLM_ERR_ARENA_OVERLAP);
+	host = (smlm_image_t){ .bytes = (const void *)(UINTPTR_MAX - 3),
+	    .size = 8 };
+	SMLM_CHECK_EQ(unit, smlm_load(f.e, &host, NULL, NULL),
+	    SMLM_ERR_ARENA_OVERLAP);
+	SMLM_CHECK(unit, memcmp(tables, f.normal, f.layout.tables_end) == 0);
+	fixture_free(&f);
+	free(small.bytes);
+}
+
+static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_load_copies_nothing),
+	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
+	SMLM_UNIT_CASE(test_load_refuses_arguments),
+};
+
+int
+main(int argc, char *argv[])
+{
+	return (smlm_unit_main(cases, sizeof(cases) / sizeof(cases[0]), argc,
+	    argv));
+}

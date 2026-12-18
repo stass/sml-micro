@@ -50,10 +50,19 @@ enum {
 	SMLM_ERR_ARENA_CLASS,
 	/* smlm_init(): an arena's base is null or misaligned. */
 	SMLM_ERR_ARENA_ALIGN,
-	/* smlm_init(): an arena shares a byte with something else, or wraps. */
+	/*
+	 * smlm_init(): an arena shares a byte with something else, or wraps.
+	 * smlm_load(): the image shares a byte with an arena, or wraps.
+	 */
 	SMLM_ERR_ARENA_OVERLAP,
 	/* smlm_init(): an arena is smaller than smlm_required() gives. */
 	SMLM_ERR_ARENA_SIZE,
+	/* smlm_load(): the image is null, or its container or code is refused. */
+	SMLM_ERR_IMAGE,
+	/* smlm_load(): every app slot holds an app. */
+	SMLM_ERR_APPS,
+	/* smlm_load(): the app needs more of a class than its share has left. */
+	SMLM_ERR_MEMORY,
 };
 
 /*
@@ -190,8 +199,17 @@ typedef struct smlm_engine smlm_engine_t;
 /* A fixed-size event record posted from an interrupt handler: gate G8b. */
 typedef struct smlm_event smlm_event_t;
 
-/* An app's image as the loader receives it: gate G8a. */
+/*
+ * An app's image as the loader receives it: its bytes, which the host owns,
+ * lie outside every arena and leaves unchanged until the engine ends, and
+ * their count.  Gate G8a decides what else the loader receives with them.
+ */
 typedef struct smlm_image smlm_image_t;
+
+struct smlm_image {
+	const void	*bytes;
+	size_t		 size;
+};
 
 /* The imports and limits the host grants an app: gate G8a. */
 typedef struct smlm_policy smlm_policy_t;
@@ -229,7 +247,11 @@ smlm_err	smlm_verify(const void *image, size_t bytes, void *scratch,
 
 /*
  * Validates an app's image against policy and reserves everything it needs;
- * starts nothing.
+ * starts nothing.  A load that fails gives back everything it took.  This
+ * build offers no policy: policy is null, and an image that needs one, or
+ * any section beyond its code, function table and debug metadata, is
+ * SMLM_ERR_UNSUPPORTED.  The app's identity is gate G8a's, so *out is not
+ * written.
  */
 smlm_err	smlm_load(smlm_engine_t *e, const smlm_image_t *image,
     const smlm_policy_t *policy, smlm_app_id *out);

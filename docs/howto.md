@@ -751,10 +751,19 @@ M0 in progress (repo + skeletons). Today:
   (entry observation -> ENDED/STOP/DEADLINE/IDLE; never arms alarm),
   `smlm_request_stop`; internal `smlm_engine_layout(cfg, limit, ...)` =
   the one size computation (limit = target SIZE_MAX; tests pass
-  `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_reserve` (front
-  of class arena; FAST w/o arena -> NORMAL; rollback, clearing, capacity
-  open: `engine_reservation_rules`); `smlm_init` checks copies of cfg,
-  port, descriptors (stored = checked); queues + `smlm_start`/`load` unsupported
+  `UINT32_MAX` to check 32-bit arithmetic), `smlm_engine_load(e, demand,
+  fill, ctx)` = the one reservation funnel (design 14 "Reservation"):
+  demand {fast, normal, scratch} checked whole vs each class's room (its
+  configured share, not the arena), taken cleared (FAST w/o arena ->
+  NORMAL, scratch last), `fill` runs, failure -> marks restored + no
+  slot, success -> scratch given back + slot holds code; no other
+  reserver; `smlm_engine_app(e, slot)`; `smlm_init` checks copies of cfg,
+  port, descriptors (stored = checked); `loader.c` = M2.4b `smlm_load`:
+  image outside arenas -> container -> no policy, sections 3-7 empty
+  (else UNSUPPORTED) -> funnel w/ admission (app role, advances in FAST
+  when charging) as fill; code borrowed from image (no copy); `*out` not
+  written (G8a); test `test_load.c` (images: `smlm_sample_program` in
+  `container_samples.c`); queues + `smlm_start` unsupported
   (`engine_queue_rings`); other unoffered calls return
   `SMLM_ERR_UNSUPPORTED` or stay undefined; `sched.{h,c}` = M2.2a/M2.3
   scheduler: pure `smlm_sched_next(s, left, polled)` -> step (DISPATCH, ROUND,

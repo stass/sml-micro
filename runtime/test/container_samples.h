@@ -103,4 +103,12 @@ size_t	smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out,
 smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
     const uint8_t *table, uint32_t table_bytes);
 
+/*
+ * Writes to out an accepted image whose code section and function table
+ * hold the given bytes, the other required sections empty and no debug
+ * section, and returns its size; 0, writing nothing, when it does not fit.
+ */
+size_t	smlm_sample_program(const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, uint8_t out[SMLM_SAMPLE_MAX]);
+
 #endif

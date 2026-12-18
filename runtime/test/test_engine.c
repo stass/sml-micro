@@ -492,62 +492,178 @@ test_init_writes_only_tables(smlm_unit_t *unit)
 }
 
 /*
- * Reservations come from the front of their class's arena in order of the
- * calls, FAST from NORMAL when there is no FAST arena; a reservation that
- * does not fit takes nothing.
+ * A load's work as the funnel tests see it: it records its grant, checks
+ * that every block reached it cleared, fills the blocks with a mark, and
+ * fails with fail when that is not SMLM_OK.
+ */
+typedef struct {
+	smlm_demand_t	demand;
+	smlm_grant_t	grant;
+	smlm_err	fail;
+	bool		cleared;
+} work_t;
+
+/* What the app slot of a successful fill keeps; the engine never reads it. */
+static const uint8_t fake_code;
+
+static bool
+all_zero(const void *block, size_t bytes)
+{
+	const uint8_t *p = block;
+
+	for (size_t i = 0; i < bytes; i++)
+		if (p[i] != 0)
+			return (false);
+	return (true);
+}
+
+static smlm_err
+fake_fill(void *ctx, const smlm_grant_t *grant, const smlm_code_t **code)
+{
+	work_t *w = ctx;
+
+	w->grant = *grant;
+	w->cleared = all_zero(grant->fast, w->demand.fast) &&
+	    all_zero(grant->normal, w->demand.normal) &&
+	    all_zero(grant->scratch, w->demand.scratch);
+	memset(grant->fast, 0xEE, w->demand.fast);
+	memset(grant->normal, 0xEE, w->demand.normal);
+	memset(grant->scratch, 0xEE, w->demand.scratch);
+	if (w->fail != SMLM_OK)
+		return (w->fail);
+	*code = (const smlm_code_t *)(const void *)&fake_code;
+	return (SMLM_OK);
+}
+
+/* Calls the funnel with a demand, recording the grant in *w. */
+static smlm_err
+take(smlm_engine_t *e, work_t *w, size_t fast, size_t normal, size_t scratch,
+    smlm_err fail)
+{
+	*w = (work_t){ .demand = { .fast = fast, .normal = normal,
+	    .scratch = scratch }, .fail = fail };
+	return (smlm_engine_load(e, &w->demand, fake_fill, w));
+}
+
+/*
+ * A load's blocks come from the front of their class's arena in the order
+ * of the loads, cleared, the kept NORMAL block before the working memory,
+ * which the next load takes again; a load takes a slot, and one that finds
+ * none, or a class without the room, takes nothing.
  */
 static void
 test_placement(smlm_unit_t *unit)
 {
 	smlm_layout_t layout;
-	uint8_t *dma, *fast, *normal;
+	uint8_t *fast, *normal;
 	fixture_t f;
+	work_t w;
 
 	fixture_init(&f, base_config());
 	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
 	SMLM_CHECK(unit, smlm_engine_layout(&f.cfg, SIZE_MAX, &layout));
 	normal = (uint8_t *)f.arenas[0].base + layout.tables_end;
 	fast = f.arenas[1].base;
-	dma = f.arenas[2].base;
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 10) ==
-	    fast);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_NORMAL, 1) ==
-	    normal);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 1) ==
-	    fast + 16);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_DMA, 16) ==
-	    dma);
-	/* FAST has 32 bytes: 8 are left, so 9 do not fit and 8 do. */
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 9) ==
-	    NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 8) ==
-	    fast + 24);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 1) ==
-	    NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_DMA, 1) ==
-	    NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_NORMAL,
-	    SIZE_MAX) == NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, 0, 8) == NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_NORMAL, 1) ==
-	    normal + 8);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 10, 1, 9, SMLM_OK), SMLM_OK);
+	SMLM_CHECK(unit, w.grant.fast == fast);
+	SMLM_CHECK(unit, w.grant.normal == normal);
+	SMLM_CHECK(unit, w.grant.scratch == normal + 8);
+	SMLM_CHECK(unit, w.cleared);
+	SMLM_CHECK(unit, smlm_engine_app(f.out, 0) ==
+	    (const void *)&fake_code);
+	SMLM_CHECK(unit, smlm_engine_app(f.out, 1) == NULL);
+	SMLM_CHECK(unit, smlm_engine_app(f.out, 2) == NULL);
+	/* FAST has 32 bytes and 16 are kept: 17 do not fit, 16 do. */
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 17, 0, 0, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	/* NORMAL has 64 and 8 are kept: the working memory counts too. */
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, 8, 49, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, SIZE_MAX, 0, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 16, 8, 48, SMLM_OK), SMLM_OK);
+	SMLM_CHECK(unit, w.grant.fast == fast + 16);
+	SMLM_CHECK(unit, w.grant.normal == normal + 8);
+	SMLM_CHECK(unit, w.grant.scratch == normal + 16);
+	SMLM_CHECK(unit, w.cleared);
+	SMLM_CHECK(unit, smlm_engine_app(f.out, 1) != NULL);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, 0, 0, SMLM_OK), SMLM_ERR_APPS);
+	free(f.pool);
+}
 
-	/* NORMAL alone: FAST comes from it, in call order; DMA has none. */
-	fixture_again(&f, (smlm_config_t){ .apps = 1, .fast_bytes = 8,
+/*
+ * Without a FAST arena, FAST blocks come from NORMAL's arena but from
+ * FAST's share: an arena larger than required lends no more, so a load's
+ * outcome does not depend on it.
+ */
+static void
+test_capacity(smlm_unit_t *unit)
+{
+	uint8_t *normal;
+	fixture_t f;
+	work_t w;
+
+	fixture_init(&f, (smlm_config_t){ .apps = 2, .fast_bytes = 8,
 	    .normal_bytes = 8 });
-	f.arenas[0].bytes = tables_alone(1) + 16;
+	f.arenas[0].bytes = tables_alone(2) + 256;
 	f.count = 1;
 	SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
-	normal = (uint8_t *)f.arenas[0].base + tables_alone(1);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 8) ==
-	    normal);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_DMA, 0) ==
-	    NULL);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_NORMAL, 8) ==
-	    normal + 8);
-	SMLM_CHECK(unit, smlm_engine_reserve(f.out, SMLM_MEMORY_FAST, 1) ==
-	    NULL);
+	normal = (uint8_t *)f.arenas[0].base + tables_alone(2);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 9, 0, 0, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, 9, 0, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 8, 8, 0, SMLM_OK), SMLM_OK);
+	SMLM_CHECK(unit, w.grant.normal == normal);
+	SMLM_CHECK(unit, w.grant.fast == normal + 8);
+	SMLM_CHECK(unit, w.grant.scratch == normal + 16);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, 0, 1, SMLM_OK),
+	    SMLM_ERR_MEMORY);
+	SMLM_CHECK_EQ(unit, take(f.out, &w, 0, 0, 0, SMLM_OK), SMLM_OK);
 	free(f.pool);
+}
+
+/*
+ * A load whose fill fails leaves the engine as it found it: its tables,
+ * which hold every mark, room and slot, are unchanged byte for byte, and
+ * the next load is given the same blocks, cleared again.  Each of the
+ * arena layouts is tried, FAST in its own arena and FAST in NORMAL's.
+ */
+static void
+test_rollback(smlm_unit_t *unit)
+{
+	uint8_t before[POOL];
+	smlm_layout_t layout;
+	smlm_grant_t failed;
+	fixture_t f;
+	work_t w;
+
+	for (int alone = 0; alone < 2; alone++) {
+		fixture_init(&f, base_config());
+		if (alone) {
+			f.arenas[0].bytes += f.arenas[1].bytes;
+			f.arenas[1] = f.arenas[2];
+			f.count = 2;
+		}
+		SMLM_CHECK_EQ(unit, fixture_call(&f), SMLM_OK);
+		SMLM_CHECK(unit, smlm_engine_layout(&f.cfg, SIZE_MAX,
+		    &layout));
+		SMLM_CHECK_EQ(unit, take(f.out, &w, 8, 8, 8, SMLM_OK),
+		    SMLM_OK);
+		memcpy(before, f.arenas[0].base, layout.tables_end);
+		SMLM_CHECK_EQ(unit, take(f.out, &w, 24, 56, 0,
+		    SMLM_ERR_IMAGE), SMLM_ERR_IMAGE);
+		SMLM_CHECK(unit, memcmp(before, f.arenas[0].base,
+		    layout.tables_end) == 0);
+		SMLM_CHECK(unit, smlm_engine_app(f.out, 1) == NULL);
+		failed = w.grant;
+		SMLM_CHECK_EQ(unit, take(f.out, &w, 24, 56, 0, SMLM_OK),
+		    SMLM_OK);
+		SMLM_CHECK(unit, w.grant.fast == failed.fast);
+		SMLM_CHECK(unit, w.grant.normal == failed.normal);
+		SMLM_CHECK(unit, w.cleared);
+		free(f.pool);
+	}
 }
 
 static smlm_engine_t *
@@ -685,6 +801,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_init_refuses_size),
 	SMLM_UNIT_CASE(test_init_writes_only_tables),
 	SMLM_UNIT_CASE(test_placement),
+	SMLM_UNIT_CASE(test_capacity),
+	SMLM_UNIT_CASE(test_rollback),
 	SMLM_UNIT_CASE(test_run_empty),
 	SMLM_UNIT_CASE(test_run_ended),
 	SMLM_UNIT_CASE(test_two_engines),

@@ -449,14 +449,16 @@ target_link_libraries(fuzz_admission_seeds PRIVATE smlm_fuzz_admission
 
 # The container reader's samples (container_samples.h) and its fuzz target
 # (fuzz_container.h), for test_container, which runs every sample, the
-# corpus and the committed findings, and for fuzz_container_seeds, which
-# writes the samples out as the corpus of a fuzzing engine.
+# corpus and the committed findings, for fuzz_container_seeds, which
+# writes the samples out as the corpus of a fuzzing engine, and for
+# test_load, which loads images built by them.
 add_library(smlm_container_samples STATIC container_samples.c
     fuzz_container.c)
 target_include_directories(smlm_container_samples PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(smlm_container_samples PRIVATE smlmicro smlm_tables)
 target_link_libraries(test_container PRIVATE smlm_container_samples)
+target_link_libraries(test_load PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
     "SMLM_EMPTY_IMAGE_HEX=\"${smlm_root}/spec/bytes/empty_image.hex\"")
