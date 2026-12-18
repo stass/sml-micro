@@ -8,7 +8,8 @@ item(id: :smlnj_freebsd_patches_upstream, title: "Offer SML/NJ the five FreeBSD 
     records:tools/smlnj-2026.3-freebsd/@11bf977. Each later SML/NJ release must be rebuilt with
     them until upstream carries them. Offering them upstream is an outward-facing act: it needs
     the owner's OK (CLAUDE.md, pushes). Also left as shipped: asdl's libasdl.a is not built on
-    FreeBSD (its configure leaves the archiver empty), which the oracle does not use.
+    FreeBSD (its configure leaves the archiver empty), which the oracle does not use. The owner answered (2026-12-17): offer them; the owner files
+    the submission. The package is records:tools/smlnj-2026.3-freebsd/upstream/SUBMISSION.md;
+    this item closes when upstream carries the patches or declines them.
     """).
-  asks(question: "May the five FreeBSD build patches for SML/NJ 2026.3 (records:tools/smlnj-2026.3-freebsd/) be offered to the SML/NJ project upstream, as an issue or pull request you file, or should they stay local?").
 }
