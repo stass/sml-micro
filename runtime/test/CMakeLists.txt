@@ -234,10 +234,12 @@ target_link_libraries(test_sched PRIVATE smlm_sched_vectors)
 
 # The seeded faults of the scheduler (src/sched.c): test_sched built over a
 # scheduler compiled with one fault, which passes only if the test reports
-# the failure that exposes it on its case: a state outside spec/sched, or a
-# hand-out beyond design section 11's bounds.
+# the failure that exposes it on its case: a state outside spec/sched or a
+# hand-out beyond design section 11's bounds on a spec example, or a failed
+# check of a unit case, whose line names the case after FAIL.
 set(smlm_sched_miss "[a-z]+ state not a state of spec/sched")
 set(smlm_sched_hand_out "a hand-out broke")
+set(smlm_sched_check ".*test_sched\.c:[0-9]+")
 foreach(seed_case IN ITEMS
     "first_in_line|remainder_three_procs|${smlm_sched_miss}"
     "charge_after|share_128_256|${smlm_sched_miss}"
@@ -246,7 +248,8 @@ foreach(seed_case IN ITEMS
     "no_poll|share_128_256|${smlm_sched_hand_out}"
     "ring_from_zero|explore_both|${smlm_sched_miss}"
     "no_carry|explore_caps|${smlm_sched_miss}"
-    "ended_waits|explore_procs|${smlm_sched_miss}")
+    "ended_waits|explore_procs|${smlm_sched_miss}"
+    "dispatch_first|FAIL test_grant_dispatches_nothing|${smlm_sched_check}")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 seed)
 	list(GET seed_case 1 case)

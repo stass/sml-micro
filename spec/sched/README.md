@@ -96,15 +96,15 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 
 | Case | Reachable states | What varies |
 |---|---|---|
-| `explore_basic` | 7,974 | App a draws costs 1, 6, 16; app b only 16; cutoffs |
-| `explore_mirror` | 19,714 | The same with the apps exchanged |
-| `explore_both` | 24,420 | a draws 6 and 16, b 10 and 16; cutoffs |
+| `explore_basic` | 8,194 | App a draws costs 1, 6, 16; app b only 16; cutoffs |
+| `explore_mirror` | 19,934 | The same with the apps exchanged |
+| `explore_both` | 25,868 | a draws 6 and 16, b 10 and 16; cutoffs |
 | `explore_share` | 2,653 | Round count on; a draws 4 and 16, b 8 and 16 |
-| `explore_caps` | 10,475 | Cap 21 on a; costs 5, 16; period boundaries; cutoffs |
-| `explore_caps_both` | 8,592 | Caps 24 and 40; costs 8 and 16; period boundaries; cutoffs |
-| `explore_procs` | 24,028 | Two processes in a (costs 6, 16); processes wait and wake; a saved turn's worker is ended; cutoffs |
-| `explore_procs_cap` | 36,411 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
-| `explore_cut` | 12,427 | One app, a turn of four hand-outs, costs 5 and 16; cutoffs |
+| `explore_caps` | 10,876 | Cap 21 on a; costs 5, 16; period boundaries; cutoffs |
+| `explore_caps_both` | 9,149 | Caps 24 and 40; costs 8 and 16; period boundaries; cutoffs |
+| `explore_procs` | 25,482 | Two processes in a (costs 6, 16); processes wait and wake; a saved turn's worker is ended; cutoffs |
+| `explore_procs_cap` | 37,066 | The same under a cap of 40 with period boundaries, one app, costs 4 and 16 |
+| `explore_cut` | 12,520 | One app, a turn of four hand-outs, costs 5 and 16; cutoffs |
 | `share_128_256`, `share_two_procs` | 789 each | None (deterministic) |
 | `share_collect`, `share_collect_fragment` | 699, 1,277 | None (deterministic) |
 | `cutoff_78` | 1,462 | A cutoff with 78 left or none |
@@ -117,9 +117,9 @@ The scaling keeps: Q is a multiple of `MAXSTEP` and at least twice it, so a turn
 | `remainder_two_procs` | 6,431 | Cap 17; two processes, costs 2 and 16; processes wait and wake; period boundaries |
 | `remainder_three_procs` | 20,314 | The same with three processes |
 | `halt_20_slots` | 2 | None (no process; the halt's tranches are derived, not explored) |
-| `cap_sweep`, caps 16 to 32 | 3,043 in 17 runs | Costs 1, 6, 16; cutoffs |
+| `cap_sweep`, caps 16 to 32 | 3,077 in 17 runs | Costs 1, 6, 16; cutoffs |
 
-That is 189,245 states under the rules of `sched.dl`, with no finding.
+That is 194,327 states under the rules of `sched.dl`, with no finding.
 
 The test asserts each count. It also checks `cutoff_78` with the host cutting at every step boundary and with no cutoff, `period_144` with no cutoff, and `explore_cut` and `cutoff_88` in the single-step mode.
 
@@ -184,7 +184,8 @@ Every constraint of `sched.dl` fires in some variant or configuration test. A co
 
 - **Unit costs have no memory within a run.** Each unit draws its cost from the app's set. A cost asked before a host cutoff is kept (`nc`), because "a cost holds for the state it was asked in": a resumed turn runs that unit unless a host call (`:kill`) changed it. The reachable behaviors are a superset of the real ones.
 - **Processes are interchangeable.** A process is ready or not. Waiting and finishing a cleanup are the same event, and so are waking and spawning. A process stops being ready only by a unit of its own; one ended from outside keeps its slot ready, so `:kill` changes only the pending unit.
-- **Cutoffs fall at any step boundary** with a pending unit that fits the credit, before the first unit of a dispatched turn too. This covers a stop request seen at a poll and a host grant of any size running out: whatever the grant, a run returns at a step boundary. The host grant is therefore not a column.
+- **Cutoffs fall at any step boundary** with a pending unit that fits the credit, and at `:pick`, where no turn is in flight, before a round or a dispatch: a stop seen at the poll, or a first unit that costs more than what is left, returns with nothing lent. This covers a stop request seen at a poll and a host grant of any size running out: whatever the grant, a run returns at a step boundary. The host grant is therefore not a column.
+- **Cutoffs also fall before the first unit of a dispatched turn**, which the engine never does: it prices the first unit before the round and the dispatch, and the hand-out that follows the dispatch in the same pass commits it. The wider set is kept because `period_overshoot_q` reaches the overshoot of exactly Q through it. It is also why this model admits a scheduler that dispatches, lends the credit and only then finds that the grant cannot pay the first unit: every state such a scheduler passes through is a state here. The scheduler test's own cases catch that order (`runtime/test/test_sched.c`, `test_grant_dispatches_nothing` and the three after it), as the G2 model's Select and HandOut state it. Narrowing the model: tracker `sched_spec_cut_before_first_unit`.
 - **A period boundary is observed** at entry and at the end of a turn that committed a unit since the last observation, any number of times. Periods of every length are covered, including ones the real clock would never produce.
 - **A process becomes ready only between turns** (`:pick`, `:host`), not by a unit of the turn in flight. The state after a unit wakes a sibling is reached by a dispatch with both processes ready and the cursor at the waking one, and a wakeup of the other app is the same as one at the next `:pick`; this is an argument, not a check.
 - **The collector** takes the first units an app spends in each round, in steps of one fixed cost.

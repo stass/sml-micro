@@ -427,6 +427,20 @@ reach(ph: :host, me:, fst:,
   verdict(app: me, d: dx, al: ax, ready: mx, st: sx),
   verdict(app: o, d: dy, al: ay, ready: my, st: sy), idle_pair(a: sx, b: sy).
 
+# The host cuts where no turn is in flight, before a round or a dispatch:
+# "A poll ... precedes every hand-out", and the next unit, the first unit of
+# the worker a dispatch selects, "is priced before it is paid"; a run that
+# cannot pay it returns GRANT "with the agenda as it was". Nothing is lent,
+# so a later run selects again from the state it finds.
+reach(ph: :host, me:, fst:,
+      dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+      dy:, ay:, my:, ky:, ly:, by:, qy:, uy:,
+      px: 0, cr: 0, lf: 0, lu: 0, nc: 0, ran: 0, old: 0, ex: 0) if
+  allow(event: :cutoff), not cut_at(),
+  reach(ph: :pick, me:, fst:,
+        dx:, ax:, mx:, kx:, lx:, bx:, qx:, ux:,
+        dy:, ay:, my:, ky:, ly:, by:, qy:, uy:).
+
 # ---------------------------------------------------------------------------
 # Processes that become ready (section 11, "Units and workers": "A process
 # becomes ready only by a unit or a host call"). The model lets one become

@@ -1,0 +1,24 @@
+item(id: :sched_spec_cut_before_first_unit, title: "spec/sched lets the host cut a turn before its first unit, which the engine never does", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    spec/sched/sched.dl's cutoff rule (cut_here, the :run to :host rule) cuts at any step
+    boundary of a turn, ran = 0 included: after the dispatch and before its first unit. The
+    engine never returns there: it prices the first unit of the worker a dispatch selects
+    before the round and the dispatch (design section 11, "The next unit is priced before it
+    is paid"; the G2 model's Select), and the hand-out that follows the dispatch in the same
+    pass commits it. The wider abstraction is why spec/sched admitted a scheduler that
+    dispatched before pricing: every state that scheduler passed through was a state of the
+    model. runtime/test/test_sched.c's unit cases (test_grant_dispatches_nothing and the
+    three after it, seed SMLM_SCHED_SEED_DISPATCH_FIRST) catch that order instead.
+    Narrowing: forbid the cut where ran = 0, so a run state reached by a dispatch is cut only
+    after a unit. What it costs: period_overshoot_q reaches the overshoot of exactly Q by
+    cutting a turn before its first unit; under the narrowing the largest overshoot a turn
+    can carry across a boundary is Q less its first unit's cost, so the case and the
+    period_overspend constraint's witness move with it (the design's "at most Q" stays a
+    bound, no longer reached). Settled by narrowing the rule and checking that every case,
+    variant and the scheduler test's seeds still give their stated findings, with
+    SMLM_SCHED_SEED_DISPATCH_FIRST then also caught by test_spec_examples.
+    """).
+  idea(name: :narrow_cut_to_ran, claim: "Forbidding the :run to :host cut where ran = 0 makes test_spec_examples catch SMLM_SCHED_SEED_DISPATCH_FIRST on an example with free cutoffs (explore_cut), at the cost of period_overshoot_q reaching Q less one unit; settled by making the change and running spec/sched and the scheduler seeds",
+    verdict: :untested, evidence: "").
+}

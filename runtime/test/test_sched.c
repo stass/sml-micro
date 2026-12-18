@@ -110,6 +110,8 @@ typedef struct {
 	 */
 	uint32_t		 since_hand_out[SMLM_SCHED_END + 1];
 	bool			 overworked;
+	/* The step is an ask whose dispatch starts a round. */
+	bool			 round_ahead;
 	/*
 	 * What is left of the run's grant, whether a poll came since the last
 	 * hand-out, and whether a hand-out broke "Polls" or the single-step
@@ -238,6 +240,8 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 		    n[SMLM_SCHED_DISPATCH] > 1 || n[SMLM_SCHED_ROUND] > 1)
 			h->overworked = true;
 	}
+	/* The unit an ask prices runs in the round its dispatch starts. */
+	h->round_ahead = step.kind == SMLM_SCHED_ASK && step.round;
 	/* A turn that is over is in the model's phase :end, not sampled. */
 	if (s->phase == SMLM_SCHED_NONE)
 		sample(h, SMLM_SCHED_PICK);
@@ -262,15 +266,15 @@ trace(void *ctx, const smlm_sched_t *s, smlm_sched_step_t step)
 
 /*
  * The cost of an app's next unit: a collector step while its units have
- * spent less than the collector's share of this round, else one of its
- * costs.
+ * spent less than the collector's share of the round it runs in, else one
+ * of its costs.
  */
 static uint32_t
 draw_cost(harness_t *h, uint32_t app)
 {
 	const smlm_sched_case_app_t *a = &h->example->apps[app];
 
-	if (h->seen[app].round_spent < a->collect_fuel)
+	if ((h->round_ahead ? 0 : h->seen[app].round_spent) < a->collect_fuel)
 		return (a->collect_cost);
 	return (a->costs[draw(h, a->cost_count)]);
 }
@@ -680,6 +684,175 @@ test_cutoff_resumes_turn(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, cut.sched.ring, uncut.sched.ring);
 }
 
+/*
+ * A scripted host for the tests of what a return leaves: every unit costs
+ * SCRIPT_COST, and its slot waits after it.  The test sets the period and
+ * the stop flag between runs; the calls count the units and record the
+ * slot of the first.
+ */
+#define SCRIPT_COST	4
+
+typedef struct {
+	smlm_sched_t		sched;
+	smlm_sched_app_t	apps[2];
+	uint32_t		ready[2];
+	uint64_t		period;
+	bool			stop;
+	uint32_t		units;
+	uint32_t		first_slot;	/* of the first unit */
+} script_t;
+
+static smlm_sched_answer_t
+script_call(void *ctx, uint32_t app, uint32_t slot, smlm_fuel_t quantum)
+{
+	script_t *sc = ctx;
+
+	(void)app;
+	if (quantum.raw < SCRIPT_COST)
+		return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_OUT_OF_FUEL,
+		    .cost = smlm_fuel(SCRIPT_COST) });
+	if (sc->units++ == 0)
+		sc->first_slot = slot;
+	return ((smlm_sched_answer_t){ .kind = SMLM_SCHED_WAITING,
+	    .spent = smlm_fuel(SCRIPT_COST) });
+}
+
+static uint64_t
+script_observe(void *ctx)
+{
+	return (((script_t *)ctx)->period);
+}
+
+static bool
+script_poll(void *ctx)
+{
+	return (((script_t *)ctx)->stop);
+}
+
+/*
+ * App 0 has two slots and the given cap; app 1 has one slot and is never
+ * ready, so only app 0 joins a round, and a round moves round_first.
+ */
+static void
+script_setup(script_t *sc, bool single_step, uint32_t cap)
+{
+	smlm_sched_config_t cfg = { .quantum = 32, .maxstep = SCRIPT_COST,
+	    .poll = 32, .single_step = single_step };
+
+	*sc = (script_t){ 0 };
+	sc->apps[0] = (smlm_sched_app_t){ .weight = 1, .cap = cap, .slots = 2,
+	    .ready = &sc->ready[0] };
+	sc->apps[1] = (smlm_sched_app_t){ .weight = 1, .slots = 1,
+	    .ready = &sc->ready[1] };
+	if (!smlm_sched_init(&sc->sched, &cfg, sc->apps, 2))
+		abort();
+}
+
+static smlm_sched_result_t
+script_run(script_t *sc, uint32_t grant)
+{
+	const smlm_sched_env_t env = { .ctx = sc, .call = script_call,
+	    .observe = script_observe, .poll = script_poll };
+
+	return (smlm_sched_run(&sc->sched, &env, smlm_fuel(grant)));
+}
+
+/*
+ * The tests below take design section 11's "The next unit is priced before
+ * it is paid" and "Polls" as the G2 model's Poll and Select do: the run
+ * polls, then prices the first unit of the worker a dispatch would select,
+ * and returns GRANT before any round starts or turn is lent.  Each runs in
+ * both modes.
+ */
+
+/* A run that cannot pay the first unit leaves the agenda as it was. */
+static void
+test_grant_dispatches_nothing(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	script_t sc;
+
+	for (int mode = 0; mode < 2; mode++) {
+		script_setup(&sc, mode == 1, 0);
+		smlm_sched_wake(&sc.sched, 0, 0);
+		r = script_run(&sc, SCRIPT_COST - 1);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		SMLM_CHECK_EQ(unit, r.needed.raw, SCRIPT_COST);
+		SMLM_CHECK_EQ(unit, r.spent.raw, 0);
+		SMLM_CHECK_EQ(unit, sc.sched.phase, SMLM_SCHED_NONE);
+		/* No round: no refill, and the next round starts where it would. */
+		SMLM_CHECK_EQ(unit, sc.apps[0].deficit, 0);
+		SMLM_CHECK_EQ(unit, sc.sched.round_first, 1);
+	}
+}
+
+/*
+ * A process woken between the runs at the cursor, before the worker the
+ * first run priced, takes the turn: the second run selects from the state
+ * it finds.
+ */
+static void
+test_grant_then_wakeup(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	script_t sc;
+
+	for (int mode = 0; mode < 2; mode++) {
+		script_setup(&sc, mode == 1, 0);
+		smlm_sched_wake(&sc.sched, 0, 1);
+		r = script_run(&sc, SCRIPT_COST - 1);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		smlm_sched_wake(&sc.sched, 0, 0);
+		r = script_run(&sc, 100);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
+		SMLM_CHECK_EQ(unit, sc.units, 2);
+		SMLM_CHECK_EQ(unit, sc.first_slot, 0);
+	}
+}
+
+/*
+ * A period boundary between the runs: the turn of the second run is lent
+ * from the new period's allowance, which its unit is charged to.
+ */
+static void
+test_grant_then_period(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	script_t sc;
+
+	for (int mode = 0; mode < 2; mode++) {
+		script_setup(&sc, mode == 1, 16);
+		smlm_sched_wake(&sc.sched, 0, 0);
+		r = script_run(&sc, SCRIPT_COST - 1);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
+		sc.period = 1;
+		r = script_run(&sc, 100);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_IDLE);
+		SMLM_CHECK_EQ(unit, sc.units, 1);
+		SMLM_CHECK_EQ(unit, sc.apps[0].allowance, 16 - SCRIPT_COST);
+	}
+}
+
+/* A stop found at the poll before a dispatch lends no turn. */
+static void
+test_stop_before_dispatch(smlm_unit_t *unit)
+{
+	smlm_sched_result_t r;
+	script_t sc;
+
+	for (int mode = 0; mode < 2; mode++) {
+		script_setup(&sc, mode == 1, 0);
+		smlm_sched_wake(&sc.sched, 0, 0);
+		sc.stop = true;
+		r = script_run(&sc, 100);
+		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_STOP);
+		SMLM_CHECK_EQ(unit, sc.units, 0);
+		SMLM_CHECK_EQ(unit, sc.sched.phase, SMLM_SCHED_NONE);
+		SMLM_CHECK_EQ(unit, sc.apps[0].deficit, 0);
+		SMLM_CHECK_EQ(unit, sc.sched.round_first, 1);
+	}
+}
+
 /* What smlm_sched_init() and smlm_sched_wake() refuse. */
 static void
 test_refusals(smlm_unit_t *unit)
@@ -724,6 +897,10 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_spec_examples),
 	SMLM_UNIT_CASE(test_busy_app_cannot_starve),
 	SMLM_UNIT_CASE(test_cutoff_resumes_turn),
+	SMLM_UNIT_CASE(test_grant_dispatches_nothing),
+	SMLM_UNIT_CASE(test_grant_then_wakeup),
+	SMLM_UNIT_CASE(test_grant_then_period),
+	SMLM_UNIT_CASE(test_stop_before_dispatch),
 	SMLM_UNIT_CASE(test_refusals),
 };
 

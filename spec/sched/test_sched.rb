@@ -19,15 +19,15 @@ class TestSched < Minitest::Test
   # reach. The counts are exact: a change of the rules that changes them is
   # meant to be noticed.
   CASES = {
-    "explore_basic" => { states: 7_974, standings: %i[eligible retired] },
-    "explore_mirror" => { states: 19_714, standings: %i[eligible retired] },
-    "explore_both" => { states: 24_420, standings: %i[eligible retired] },
+    "explore_basic" => { states: 8_194, standings: %i[eligible retired] },
+    "explore_mirror" => { states: 19_934, standings: %i[eligible retired] },
+    "explore_both" => { states: 25_868, standings: %i[eligible retired] },
     "explore_share" => { states: 2_653, standings: %i[eligible retired] },
-    "explore_caps" => { states: 10_475, standings: %i[asleep eligible retired] },
-    "explore_caps_both" => { states: 8_592, standings: %i[asleep eligible retired] },
-    "explore_procs" => { states: 24_028, standings: %i[eligible retired waiting] },
-    "explore_procs_cap" => { states: 36_411, standings: %i[asleep eligible retired waiting] },
-    "explore_cut" => { states: 12_427, standings: %i[eligible retired waiting] },
+    "explore_caps" => { states: 10_876, standings: %i[asleep eligible retired] },
+    "explore_caps_both" => { states: 9_149, standings: %i[asleep eligible retired] },
+    "explore_procs" => { states: 25_482, standings: %i[eligible retired waiting] },
+    "explore_procs_cap" => { states: 37_066, standings: %i[asleep eligible retired waiting] },
+    "explore_cut" => { states: 12_520, standings: %i[eligible retired waiting] },
     "share_128_256" => { states: 789, standings: %i[eligible retired] },
     "share_two_procs" => { states: 789, standings: %i[eligible retired] },
     "share_collect" => { states: 699, standings: %i[eligible retired] },
@@ -41,7 +41,7 @@ class TestSched < Minitest::Test
     "remainder_two_procs" => { states: 6_431, standings: %i[asleep eligible retired waiting] },
     "remainder_three_procs" => { states: 20_314, standings: %i[asleep eligible retired waiting] },
     "yield_112" => { states: 79, standings: %i[eligible retired waiting] },
-    "cap_sweep" => { states: 123, standings: %i[asleep eligible retired waiting] },
+    "cap_sweep" => { states: 125, standings: %i[asleep eligible retired waiting] },
     "halt_20_slots" => { states: 2, standings: %i[waiting] }
   }.freeze
 
@@ -195,7 +195,7 @@ class TestSched < Minitest::Test
     assert_equal [250, 265, 270], rounds.map(&:first).uniq
     assert_equal rounds, m.rows(:round_end).map { [_1.spent, _1.carry] }.uniq.sort
     assert_equal rounds, anywhere.rows(:round_end).map { [_1.spent, _1.carry] }.uniq.sort
-    assert_equal [1462, 950, 5788], [m, uncut, anywhere].map { _1.rows(:reach).count }
+    assert_equal [1462, 950, 5843], [m, uncut, anywhere].map { _1.rows(:reach).count }
   end
 
   # Cut-invariance, the worked example: a 128-unit turn cut after 88 units
@@ -213,7 +213,7 @@ class TestSched < Minitest::Test
   # resumed turns run through every pair of quantum positions that differ.
   def test_cut_invariance_exploration
     m = model("explore_cut")
-    saved = m.rows(:reach, ph: :host).map(&:cr).uniq.sort
+    saved = m.rows(:reach, ph: :host).map(&:cr).uniq.reject(&:zero?).sort
     assert_equal [[5, 6, 7], 64], [saved.first(3), saved.last]
     pairs = m.rows(:reach, ph: :run, ran: 1).map { [_1.lf, _1.lu] }.uniq
     assert_equal 28, pairs.count { _1 != _2 }
@@ -227,7 +227,7 @@ class TestSched < Minitest::Test
     m = checked(database(program, "explore_cut").with(text: SINGLE), "explore_cut single")
     assert_equal [0], m.rows(:reach, ph: :run).map(&:lf).uniq
     refute_empty m.rows(:reach, ph: :run).select { _1.lu != 0 }
-    assert_equal 10_081, m.rows(:reach).count
+    assert_equal 10_174, m.rows(:reach).count
     m = checked(database(program, "cutoff_88").with(text: SINGLE), "cutoff_88 single")
     assert_equal [[:a, 128, 0]], m.rows(:round_end).map { [_1.app, _1.spent, _1.carry] }.uniq
   end
@@ -362,7 +362,7 @@ class TestSched < Minitest::Test
       assert_equal [0], asleep.map(&:d).uniq, "cap #{cap}: settled"
       assert_equal %i[dispatch_below_maxstep no_progress], labels(old.with(text: fact)), "cap #{cap}"
     end
-    assert_equal 3043, states
+    assert_equal 3077, states
   end
 
   # An earlier rule 1 on the case of the review: the app with allowance 1

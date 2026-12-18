@@ -9,8 +9,13 @@ item(id: :sched_g2_trace_replay, title: "The app scheduler does not yet replay t
     turns (Dispatch kind=svc, Release), Sched_witness_deadline, Sched_witness_alarm and
     Sched_broken_overdraw_deadline scopes, the mandatory queue and the alarm (Expire,
     RemoveMark, AlarmFire). They replay once M2.3 joins service work to the loop.
-    (2) The loop trace departs at its first GRANT return, before the fault it exposes:
-    sched_dispatch_before_fuel.
+    (2) The scheduler prices the first unit of a dispatch before the round and the
+    dispatch, and polls once per pass before the selection's outcome, as Select and Poll
+    do; focused cases in runtime/test/test_sched.c (test_grant_dispatches_nothing and
+    the three after it) pin each observable difference. The replay itself remains: it is
+    the check that the C loop and the model's actions agree step for step, including where
+    a stop set while a GRANT or IDLE return is due now returns STOP, as the model's Poll
+    before Select does.
     (3) A trace does not carry the configuration the test must set up (Q, MAXSTEP, POLL, the
     mode, PERIOD, each slot's owner, each app's weight and cap). Recording them in TraceInit's
     arg works with TLC 1.8.0 (a recursive NumStr beside PendStr, as `q=128 poll=32 maxstep=16
@@ -29,7 +34,6 @@ item(id: :sched_g2_trace_replay, title: "The app scheduler does not yet replay t
     and commit a unit of a worker the trace never steps, within a stated number of runs; a
     seed that keeps the cursor still (the model's pcur_stuck) must fail it.
     """).
-  needs(on: :sched_dispatch_before_fuel).
   idea(name: :app_only_scenario, claim: "A scenario row of the G2 model with two apps, a cap, period boundaries, a host cutoff and a process that waits and wakes, all within the app scheduler's job, gives a trace the C scheduler must follow to its end, where the loop trace checks only a prefix and a departure; settled by writing the row and replaying it",
     verdict: :untested, evidence: "").
 }

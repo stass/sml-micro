@@ -1,0 +1,19 @@
+item(id: :sched_poll_as_step, title: "The scheduler's once-per-pass poll is ordered by the run loop, not decided by smlm_sched_next()", severity: :medium) {
+  tag(name: :simplify).
+  body(text: """
+    smlm_sched_run() (runtime/src/sched.c) keeps a local `polled` and polls before the first
+    step of a pass that is not END or ASK. The order of the pass (judge the turn, poll, select:
+    the G2 model's Settle, Poll, Select) is therefore split between the pure decision and a
+    list of step kinds in the loop. Consequences: the trace reports a selection outcome
+    (ROUND, DISPATCH, GRANT, IDLE) before the poll that may stop it and shows no poll, so the
+    G2 trace replay (sched_g2_trace_replay) cannot pair a Poll action with a step; a new step
+    kind (mandatory tranche, service dispatch, M2.3) lands after the poll by default; the ASK
+    that prices a dispatch's first unit runs before the poll, so a stop costs one quantum-0
+    call (not observable). A worker that breaks the contract with a cost above every credit
+    loops ASK, DISPATCH, END with no poll.
+    Fix: pass whether the pass has polled into smlm_sched_next() (as `left` is) and add a
+    POLL step it returns once per pass, after END and the turn's ASK and before the
+    candidate's ASK; the loop then only applies steps. Found by the review of the fix for
+    sched_dispatch_before_fuel. Settle with M2.3, which adds step kinds, or with the replay.
+    """).
+}

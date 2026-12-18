@@ -76,7 +76,8 @@ struct smlm_sched_app {
 
 /* Where the turn is. */
 typedef enum smlm_sched_phase {
-	SMLM_SCHED_NONE = 0,	/* no turn: the next step dispatches */
+	SMLM_SCHED_NONE = 0,	/* no turn: the next step prices or
+				   dispatches one */
 	SMLM_SCHED_RUNNING,	/* a turn in flight, or saved across a return */
 	SMLM_SCHED_OVER,	/* its worker yielded or its app has no ready
 				   slot: the next step ends it */
@@ -86,8 +87,6 @@ struct smlm_sched_turn {
 	uint32_t	app;
 	uint32_t	worker;		/* the process slot */
 	uint32_t	credit;		/* what the turn may still spend */
-	uint32_t	cost;		/* the pending unit's, if cost_known */
-	bool		cost_known;	/* answered this run */
 	bool		old;		/* of an earlier period */
 };
 
@@ -101,6 +100,13 @@ struct smlm_sched {
 	bool			 unobserved;	/* a unit since observing */
 	smlm_sched_phase_t	 phase;
 	smlm_sched_turn_t	 turn;		/* unless phase is NONE */
+	/*
+	 * The cost of the next unit, if cost_known: the pending unit of the
+	 * turn's worker, or with no turn the first unit of the worker a
+	 * dispatch selects, as the call just before answered it.
+	 */
+	uint32_t		 cost;
+	bool			 cost_known;
 };
 
 /* A worker's answer to a call (design section 11, "Units and workers"). */
@@ -119,34 +125,44 @@ struct smlm_sched_answer {
 
 /*
  * What the loop applies next.  A step's kind says what the state is when it
- * is decided: DISPATCH, ROUND and IDLE with no turn in flight; ASK,
- * HAND_OUT and GRANT with a turn in flight; END with a turn in flight or
- * over.
+ * is decided: DISPATCH, ROUND and IDLE with no turn in flight; HAND_OUT
+ * with a turn in flight; END with a turn in flight or over; ASK and GRANT
+ * with either, pricing the next unit: the pending unit of the turn's
+ * worker, or with no turn the first unit of the worker the dispatch would
+ * select, before any round starts or credit is lent.  A pass of the loop
+ * ends the turn if it is over and asks the costs it needs, then polls
+ * once, then returns, or starts a round, dispatches and hands out; the
+ * hand-out's call ends the pass.
  */
 typedef enum smlm_sched_step_kind {
-	SMLM_SCHED_DISPATCH = 1,	/* lend app's offer to a turn */
+	SMLM_SCHED_DISPATCH = 1,	/* lend app's offer to a turn of slot */
 	SMLM_SCHED_ROUND,		/* start a round */
 	SMLM_SCHED_IDLE,		/* return: nothing is runnable */
-	SMLM_SCHED_ASK,			/* call with a quantum of 0 */
-	SMLM_SCHED_HAND_OUT,		/* poll, then call with fuel */
+	SMLM_SCHED_ASK,			/* call app's slot with a quantum of 0 */
+	SMLM_SCHED_HAND_OUT,		/* call the turn's worker with fuel */
 	SMLM_SCHED_GRANT,		/* return: fuel is the unit's cost */
 	SMLM_SCHED_END,			/* end the turn and settle the books */
 } smlm_sched_step_kind_t;
 
 struct smlm_sched_step {
 	smlm_sched_step_kind_t	kind;
-	uint32_t		app;	/* DISPATCH */
+	uint32_t		app;	/* DISPATCH and ASK */
+	uint32_t		slot;	/* DISPATCH and ASK */
+	bool			round;	/* ASK with no turn: the priced unit
+					   runs in the round the dispatch
+					   starts (for the trace) */
 	uint32_t		fuel;	/* the quantum; GRANT: needed */
 };
 
 /*
  * The edge.  call runs a worker on a quantum under the contract of design
  * section 9: it commits units while each fits and spends at most the
- * quantum; a quantum of 0 commits nothing and answers the cost; a cost it
- * answers is 1 to MAXSTEP; its answer is one of the four kinds.  The
- * scheduler relies on these and does not check them: a worker that spends
- * more breaks the books, and one that answers a cost above the credit of
- * every turn is dispatched again and again with no poll.  observe
+ * quantum; a quantum of 0 commits nothing and answers
+ * SMLM_SCHED_OUT_OF_FUEL with the cost; a cost it answers is 1 to MAXSTEP;
+ * its answer is one of the four kinds.  The scheduler relies on these and
+ * does not check them: a worker that spends more breaks the books, and one
+ * that answers a cost above the credit of every turn is dispatched again
+ * and again with no poll.  observe
  * reads the clock and returns its period, which never goes back.  poll
  * reads the stop flag.  trace, if not NULL, is told every step before it
  * is applied.
