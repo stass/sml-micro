@@ -1,0 +1,14 @@
+item(id: :emit_counting_helper_shared, title: "test_emit's two counting tests each carry their own copy of the step-count helper", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    compiler/test/test_emit.ml: sign_operation_steps (~:746-752) and integer_negation_steps
+    (~:787-792) each define a local count that compiles f against fun f x = x and returns the
+    difference in instruction lines; the copies differ only in the call arguments' text. A
+    change to how instructions are counted (a header line, the listing format) must be made in
+    both. Share one helper (for example steps_beyond_identity ~arguments source) used by both.
+    Also: the floats test comment has one line left unwrapped after a hand reflow. The integer
+    test checks int, i64 and i8 for the row's classes (int, 64-bit, narrow); add u64 or i16
+    only if emission can differ by type. Sonnet review of the integer negation counting test,
+    17 December 2026.
+    """).
+}
