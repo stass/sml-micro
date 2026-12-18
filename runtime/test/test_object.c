@@ -1006,6 +1006,85 @@ test_step_length(smlm_unit_t *unit)
 }
 
 /*
+ * Whether the length of the image's object at word 0, restated as an
+ * object of shape and size whose first payload word is first, is given,
+ * and as *count.
+ */
+static bool
+image_length(smlm_unit_t *unit, uint32_t shape, uint32_t size, uint32_t first,
+    uint32_t *count)
+{
+	program_t p = { .units = 0 };
+	fixture_t *f;
+	bool given;
+
+	f = step_fixture(unit, &p);
+	put_le(f->constants, header(shape, size));
+	put_le(f->constants + 4, first);
+	f->starts[0] = 1u << 0;
+	given = smlm_object_length(f->objects, IMAGE(0), smlm_shape_id(shape),
+	    count);
+	release(f);
+	return (given);
+}
+
+/*
+ * LEN of an image array gives its count only when the size that count
+ * gives, by the computation a creation uses, is the object's: the loader
+ * does not judge a constant's size against its shape (tracker item
+ * constants_bound_to_code).  A size of no count word, a count too large
+ * for the payload or for a slot, a payload past the count's, and a run of
+ * slots that is not a whole number of elements are refused, so LEN faults
+ * with Bounds.
+ */
+static void
+test_image_array_length(smlm_unit_t *unit)
+{
+	uint32_t count = 77;
+
+	SMLM_CHECK(unit, image_length(unit, HALVES, 2, 2, &count) &&
+	    count == 2);
+	SMLM_CHECK(unit, image_length(unit, RUN, 4, 0, &count) && count == 2);
+	SMLM_CHECK(unit, image_length(unit, RUN, 0, 0, &count) && count == 0);
+	SMLM_CHECK(unit, image_length(unit, UNITS, 1, 5, &count) &&
+	    count == 5);
+	count = 77;
+	SMLM_CHECK(unit, !image_length(unit, HALVES, 0, 0, &count));
+	SMLM_CHECK(unit, !image_length(unit, HALVES, 2, 1000000, &count));
+	SMLM_CHECK(unit, !image_length(unit, HALVES, 3, 2, &count));
+	SMLM_CHECK(unit, !image_length(unit, RUN, 3, 0, &count));
+	SMLM_CHECK(unit, !image_length(unit, UNITS, 2, 5, &count));
+	SMLM_CHECK(unit, !image_length(unit, UNITS, 1, UINT32_C(1) << 31,
+	    &count));
+	SMLM_CHECK(unit, count == 77);
+}
+
+/*
+ * LEN naming the vector shape of an array not yet frozen faults with Bounds
+ * and writes nothing: the resolver gives an object only under exactly the
+ * shape an access names (design section 6, "Every access names its shape").
+ */
+static void
+test_step_length_vector_of_array(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 0, 77);
+	emit_li(&p, 1, FIRST_REF);
+	emit_word(&p, SMLM_ISA_OPCODE_LEN, 0, 1);
+	emit_unit(&p, FROZEN);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &o) > 0);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
+	release(f);
+}
+
+/*
  * A null reference faults with Bounds and writes nothing, and so does a
  * reference to an object in a process given no object memory.
  */
@@ -1095,6 +1174,8 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_store_then_load),
 	SMLM_UNIT_CASE(test_step_store_faults),
 	SMLM_UNIT_CASE(test_step_length),
+	SMLM_UNIT_CASE(test_image_array_length),
+	SMLM_UNIT_CASE(test_step_length_vector_of_array),
 	SMLM_UNIT_CASE(test_step_null_faults),
 	SMLM_UNIT_CASE(test_start_objects_of_other_code),
 };

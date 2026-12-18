@@ -12,4 +12,5 @@ item(id: :length_of_image_constant, title: "LEN of an image constant returns a c
     under the vector shape of an unfrozen array. Deep review of M5.1d2a, finding M2.
     """).
   tag(name: :security).
+  closed(as: :done, note: "smlm_object_length derives the size from the count it reads (the count word, or a run of slots' size over its slots) with element_size, the one computation smlm_create_begin uses, and refuses the object, so LEN faults with Bounds, unless that size is the object's; a count above 2^31 - 1, which no creation takes, is refused too. test_object's test_image_array_length covers size 0, a count too large, a payload past the count's and a run of slots not a whole number of elements; test_step_length_vector_of_array shows LEN under the vector shape of an unfrozen array faults with Bounds (design 6, Every access names its shape); the seeded fault no_length_size drops the check.").
 }

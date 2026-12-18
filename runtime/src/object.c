@@ -119,6 +119,8 @@ static bool	describe(const smlm_objects_t *objects, smlm_shape_id_t id,
     description_t *d);
 static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
+static bool	element_size(const description_t *d, uint32_t count,
+    uint32_t *size);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
@@ -229,8 +231,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 	description_t d;
 	smlm_header_t header;
 	space_t *s;
-	uint64_t size;
-	uint32_t end, total, unit;
+	uint32_t end, size, total, unit;
 
 	if (objects->creation.active)
 		return (SMLM_CREATE_BUSY);
@@ -246,21 +247,14 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 	if (d.element) {
 		if (count < 0)
 			return (SMLM_CREATE_NEGATIVE);
-		/* At most 2^31 - 1 elements of at most 2^16 slots or bits. */
-		if (d.element_bits > 0)
-			size = 1 + ((uint64_t)count * d.element_bits + 31) / 32;
-		else if (d.count_word)
-			size = 1;
-		else
-			size = (uint64_t)count * d.slots;
-		if (size > SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS)
+		if (!element_size(&d, (uint32_t)count, &size))
 			return (SMLM_CREATE_TOO_LARGE);
 	}
-	total = (uint32_t)size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
+	total = size + SMLM_IMAGE_OBJECT_HEADER_WORDS;
 	if (ckd_add(&end, s->frontier, total) || end > s->at + s->words)
 		return (SMLM_CREATE_NO_ROOM);
 	/* Both fields fit (the assertions above): never refused here. */
-	if (!smlm_header_make(shape, (uint32_t)size, &header))
+	if (!smlm_header_make(shape, size, &header))
 		return (SMLM_CREATE_REFUSED);
 
 	objects->creation = (creation_t){
@@ -270,7 +264,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_space_kind_t space,
 		.shape = shape,
 		.header = header,
 		.at = s->frontier,
-		.size = (uint32_t)size,
+		.size = size,
 		.count = d.element ? (uint32_t)count : 0,
 		.source_words = source_words,
 		.tail_mask = d.element && d.element_bits > 0 ?
@@ -432,22 +426,34 @@ smlm_object_length(const smlm_objects_t *objects, uint32_t word,
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
 	description_t d;
 	smlm_object_t o;
+	uint32_t n;
+	[[maybe_unused]] uint32_t size;	/* unused under the seeded fault */
 
 	if (!smlm_resolve(objects, word, &access, &o) ||
 	    !describe(objects, o.shape, &d) || !d.element)
 		return (false);
-	if (!d.count_word) {
-		/* A run of slots: count_word is clear only when slots > 0. */
-		*count = o.size / d.slots;
-		return (true);
-	}
 	/*
-	 * A creation writes the count word, but an image object's size is
-	 * not judged (tracker item constants_bound_to_code): test it.
+	 * The count: of a run of slots, its size over its slots (count_word
+	 * is clear only when slots > 0); else its count word, if it has one.
 	 */
-	if (o.size <= SMLM_IMAGE_COUNT_WORD)
+	if (!d.count_word)
+		n = o.size / d.slots;
+	else if (o.size > SMLM_IMAGE_COUNT_WORD)
+		n = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
+	else
 		return (false);
-	*count = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
+	/*
+	 * A creation gives an object the size its count gives, but an image
+	 * object's size is not judged (tracker item constants_bound_to_code),
+	 * so the count is the object's only where its size is.  The seeded
+	 * fault SMLM_OBJECT_SEED_NO_LENGTH_SIZE (test/CMakeLists.txt) drops
+	 * this test.
+	 */
+#ifndef SMLM_OBJECT_SEED_NO_LENGTH_SIZE
+	if (!element_size(&d, n, &size) || size != o.size)
+		return (false);
+#endif
+	*count = n;
 	return (true);
 }
 
@@ -542,6 +548,34 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
 		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
 		    SMLM_IMAGE_WORD_BYTES));
 	return (objects->block[object->at + 1 + index]);
+}
+
+/*
+ * The payload size of an object of the element description d holding
+ * count elements, the one size a creation gives it: a count word and the
+ * whole words the packed elements fill, the count word alone where the
+ * elements occupy no slot, or the slots of each element of a run.  False
+ * past the element payload limit, or for a count above 2^31 - 1, which no
+ * creation takes.
+ */
+static bool
+element_size(const description_t *d, uint32_t count, uint32_t *size)
+{
+	uint64_t words;
+
+	/* At most 2^31 - 1 elements of at most 2^16 slots or bits. */
+	if (count > (uint32_t)INT32_MAX)
+		return (false);
+	if (d->element_bits > 0)
+		words = 1 + ((uint64_t)count * d->element_bits + 31) / 32;
+	else if (d->count_word)
+		words = 1;
+	else
+		words = (uint64_t)count * d->slots;
+	if (words > SMLM_IMAGE_ELEMENT_PAYLOAD_WORDS)
+		return (false);
+	*size = (uint32_t)words;
+	return (true);
 }
 
 /*
