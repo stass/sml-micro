@@ -531,12 +531,17 @@ shape_breach_at(image: i, rule: :shape_field_unused, shape: x) if
   shape_is(image: i, shape: x),
   shape_field(image: i, shape: x, field: :slots, value: 0),
   shape_field(image: i, shape: x, field: :bitmap_index, value: p), p != 0.
-# Above the limit of a bitmap shape's payload. A run of an array's element
-# is bounded by the width of its field (slots_cannot_hold_run).
+# Above the limit of a bitmap shape's payload, or an array's element run
+# above the element bound (design 9 "Shape operands"), which keeps every
+# admitted element row's price within MAXSTEP.
 shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
   shape_is(image: i, shape: x, kind: k), shape_kind(name: k, described: :bitmap),
   shape_field(image: i, shape: x, field: :slots, value: n),
   bound(id: :object_payload_words, n: m), n > m.
+shape_breach_at(image: i, rule: :shape_too_large, shape: x) if
+  shape_is(image: i, shape: x, kind: :array),
+  shape_field(image: i, shape: x, field: :slots, value: n),
+  bound(id: :element_words, n: m), n > m.
 # A bitmap that runs past the bitmap words.
 shape_breach_at(image: i, rule: :shape_bitmap_outside, shape: x) if
   shape_is(image: i, shape: x),

@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, *0x30..0x36, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0x30..0x36, 0x38, 0x39, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -126,7 +126,7 @@ class TestIsa < Minitest::Test
     assert_equal %w[ALLOC ALLOCN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x38, 0x39, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x35, 0x36, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -147,7 +147,8 @@ class TestIsa < Minitest::Test
     assert_equal({ none: [0, 0, 0, 0], read: [1, 0, 0, 0], write: [0, 1, 0, 0], update: [1, 1, 0, 0],
                    view: [3, 0, 0, 0], immediate: [0, 0, 1, 0], read_pair: [2, 0, 0, 0],
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
-                   moved: [0, 0, 0, 1], payload: [1, 0, 0, 0] },
+                   moved: [0, 0, 0, 1], payload: [1, 0, 0, 0], element_in: [1, 0, 0, 0],
+                   element_out: [0, 1, 0, 0], indexed: [2, 0, 0, 0] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
     assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
@@ -155,8 +156,8 @@ class TestIsa < Minitest::Test
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 ALLOC ALLOCN CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDF LEAVE LEN MOD MOD64 MULO
-                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STF SUBO SUBO64 TAG TAILCALL],
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDE LDF LEAVE LEN MOD MOD64 MULO
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STE STF SUBO SUBO64 TAG TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -838,19 +839,76 @@ class TestIsa < Minitest::Test
     assert_equal [], refusals(m, :computed_allocation)
     assert_equal [], verifier_breaches(m, :computed_allocation)
     assert_equal :ends, m.fetch(:balance_effect, mnemonic: "ALLOCN").effect
-    assert_equal [[0, 0, 4], [0, 2, 1], [1, 5, 4]],
+    assert_equal [[0, 0, 4], [0, 2, 1], [0, 4, 2], [1, 7, 4]],
                  m.rows(:inputs, prog: :computed_allocation).map { [_1.fn, _1.pc, _1.span] }.sort
     assert_refused(sample(:computed_allocation_bitmap), :computed_allocation,
                    [[0, 1, 0, :shape_not_accepted]], [0, 0, :shape_not_accepted])
     assert_refused(sample(:computed_allocation_past_frame), :computed_allocation,
                    [[0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
     assert_refused(sample(:computed_allocation_wide_past_frame), :computed_allocation,
-                   [[1, 1, 5, :slot_out_of_frame]], [1, 5, :slot_out_of_frame])
+                   [[1, 1, 7, :slot_out_of_frame]], [1, 7, :slot_out_of_frame])
+    assert_refused(sample(:computed_allocation_packed_past_frame), :computed_allocation,
+                   [[0, 1, 4, :slot_out_of_frame]], [0, 4, :slot_out_of_frame])
     both = 'accepts(mnemonic: "ALLOCN", kind: :array).'
     assert_equal [%i[violation creation_of_both_forms]],
                  kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :cell).")))
     assert_equal [%i[violation payload_of_unsized_kind]],
                  kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :vector).")))
+  end
+
+  # Element loads and stores (design 9 "Shape operands"): admitted with the
+  # value ending in the frame's last slot and overlapping the reference and
+  # index, through a vector, a packed element and one of no slot, with and
+  # without the prefix; they take no reservation. Refused: the bit string
+  # shape and a cell named, a store naming the vector, the value or the
+  # index one slot past the frame (with and without the prefix), and a
+  # nonzero A for an element of no slot.
+  def test_elements
+    m = model("elements")
+    assert_equal [], refusals(m, :elements)
+    assert_equal [], verifier_breaches(m, :elements)
+    assert_equal %i[passes passes], %w[LDE STE].map { m.fetch(:balance_effect, mnemonic: _1).effect }
+    {
+      elements_bit_string: [0, 0, :shape_not_accepted],
+      elements_cell: [0, 0, :shape_not_accepted],
+      elements_store_vector: [0, 2, :shape_not_accepted],
+      elements_value_past_frame: [0, 0, :slot_out_of_frame],
+      elements_index_past_frame: [0, 0, :slot_out_of_frame],
+      elements_zero_slot_a: [0, 10, :unused_field_nonzero],
+      elements_wide_past_frame: [1, 15, :slot_out_of_frame]
+    }.each do |name, (fn, pc, reason)|
+      assert_refused(sample(name), :elements, [[fn, 1, pc, reason]], [fn, pc, reason])
+    end
+  end
+
+  # The element price and the element bound (design 9 "Bounds that follow"):
+  # LDE and STE are priced by the element kind. Seeded failures: a cost of 5,
+  # so the widest element costs MAXSTEP plus one; LDE priced by the table;
+  # LEN priced by the element; LDE's index in a plain read; STE accepting
+  # the cell; LDE naming no shape; LEN's B an element value; a packed shape
+  # that is not an array of one slot.
+  def test_element_rules
+    assert_equal %w[LDE STE], model.rows(:opcode, pricing: :element).map(&:mnemonic).sort
+    lde = 'mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element,'
+    assert_equal [[:violation, :element_above_maxstep, { n: 0x38, c: 5, m: 16, e: 12 }]],
+                 findings(db(rules: patched(lde => lde.sub("cost: 2", "cost: 5"))))
+    assert_equal [%i[violation element_without_its_price]],
+                 kinds(db(rules: patched(lde => lde.sub(":element,", ":table,"))))
+    len = 'mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table,'
+    assert_equal [%i[violation price_without_its_element]],
+                 kinds(db(rules: patched(len => len.sub(":table,", ":element,"))))
+    assert_equal [%i[violation element_without_index]],
+                 kinds(db(rules: patched(lde => lde.sub("b: :indexed", "b: :read_pair"))))
+    store = 'accepts(mnemonic: "STE", kind: :array).'
+    assert_equal [%i[violation element_of_unsized_kind]],
+                 kinds(db(rules: patched(store => "#{store} accepts(mnemonic: \"STE\", kind: :cell).")))
+    lde_kinds = 'accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).'
+    assert_equal [%i[violation element_without_shape]],
+                 kinds(db(rules: patched(lde => lde.sub("trailing: :shape", "trailing: :k"), lde_kinds => ""))).sort
+    assert_equal [%i[violation element_value_in_b]],
+                 kinds(db(rules: patched(len => len.sub("b: :read", "b: :element_in")))).sort
+    assert_equal [%i[violation packed_not_one_slot_array]],
+                 kinds(db("elements").with(text: "packed(prog: :elements, shape: 4, width: 2)."))
   end
 
   # The creation price (design 9 "Prices"): ALLOC and ALLOCN are priced by it.
@@ -893,7 +951,7 @@ class TestIsa < Minitest::Test
   # Seeded failures, each breaking one constraint on the rows or the table:
   # a store row accepting the constructor; a field row accepting the array;
   # LEN accepting nothing; TAG accepting a kind with no shape operand; a
-  # shape at a built-in's ID, after a gap, and an array with payload words.
+  # shape at a built-in's ID and after a gap.
   def test_fields_variants
     store = 'accepts(mnemonic: "STF", kind: :cell).'
     assert_equal [%i[violation store_accepts_unwritable]],
@@ -906,8 +964,7 @@ class TestIsa < Minitest::Test
                  kinds(db("fields", rules: patched(store => "#{store} accepts(mnemonic: \"TAG\", kind: :constructor).")))
     {
       "shape(prog: :fields, id: 3, kind: :cell, words: 1)." => :shape_id_builtin,
-      "shape(prog: :fields, id: 11, kind: :cell, words: 1)." => :shape_gap,
-      "shape(prog: :fields, id: 10, kind: :vector, words: 1)." => :shape_words_without_bitmap
+      "shape(prog: :fields, id: 11, kind: :cell, words: 1)." => :shape_gap
     }.each do |fact, rule|
       assert_equal [[:violation, rule]], kinds(db("fields").with(text: fact)), fact
     end

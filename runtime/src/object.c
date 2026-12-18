@@ -123,6 +123,11 @@ static bool	describe(const smlm_objects_t *objects, smlm_shape_id_t id,
     description_t *d);
 static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
+static bool	element_count(const smlm_objects_t *objects,
+    const smlm_object_t *object, const description_t *d, uint32_t *count);
+static bool	element_of(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, uint32_t index, smlm_object_t *object,
+    description_t *d);
 static bool	element_size(const description_t *d, uint32_t count,
     uint32_t *size);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
@@ -466,34 +471,68 @@ smlm_object_length(const smlm_objects_t *objects, uint32_t word,
 	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
 	description_t d;
 	smlm_object_t o;
-	uint32_t n;
-	[[maybe_unused]] uint32_t size;	/* unused under the seeded fault */
 
-	if (!smlm_resolve(objects, word, &access, &o) ||
-	    !describe(objects, o.shape, &d) || !d.element)
+	return (smlm_resolve(objects, word, &access, &o) &&
+	    describe(objects, o.shape, &d) && d.element &&
+	    element_count(objects, &o, &d, count));
+}
+
+/*
+ * A packed element lies inside one payload word: its width in bits
+ * divides 32, so neither element step shifts a word by 32 or reads a
+ * second word for one element.
+ */
+static_assert(SMLM_IMAGE_MAX_PACKED_WIDTH <= 2,
+    "a packed width of 3 bytes would cross a payload word");
+
+bool
+smlm_object_element_load(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, uint32_t *value)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	description_t d;
+	smlm_object_t o;
+	uint32_t bit, i, slots;
+
+	if (!element_of(objects, word, &access, index, &o, &d))
 		return (false);
-	/*
-	 * The count: of a run of slots, its size over its slots (count_word
-	 * is clear only when slots > 0); else its count word, if it has one.
-	 */
-	if (!d.count_word)
-		n = o.size / d.slots;
-	else if (o.size > SMLM_IMAGE_COUNT_WORD)
-		n = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
-	else
+	if (d.element_bits > 0) {
+		/* The element's bits, zero-extended; element 0 at the low end. */
+		bit = index * d.element_bits;
+		value[0] = (payload_word(objects, &o, 1 + bit / 32) >>
+		    (bit % 32)) & ((UINT32_C(1) << d.element_bits) - 1);
+		return (true);
+	}
+	slots = smlm_element_slots(&d.shape);
+	for (i = 0; i < slots; i++)
+		value[i] = payload_word(objects, &o, index * slots + i);
+	return (true);
+}
+
+bool
+smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, const uint32_t *value)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
+	description_t d;
+	smlm_object_t o;
+	uint32_t bit, i, mask, slots, *payload;
+
+	/* The resolver passes a writable shape outside the image only. */
+	if (!element_of(objects, word, &access, index, &o, &d))
 		return (false);
-	/*
-	 * A creation gives an object the size its count gives, but an image
-	 * object's size is not judged (tracker item constants_bound_to_code),
-	 * so the count is the object's only where its size is.  The seeded
-	 * fault SMLM_OBJECT_SEED_NO_LENGTH_SIZE (test/CMakeLists.txt) drops
-	 * this test.
-	 */
-#ifndef SMLM_OBJECT_SEED_NO_LENGTH_SIZE
-	if (!element_size(&d, n, &size) || size != o.size)
-		return (false);
-#endif
-	*count = n;
+	payload = &objects->block[o.at + 1];
+	if (d.element_bits > 0) {
+		/* Only the element's low bits enter the object. */
+		bit = index * d.element_bits;
+		mask = ((UINT32_C(1) << d.element_bits) - 1) << bit % 32;
+		payload[1 + bit / 32] = (payload[1 + bit / 32] & ~mask) |
+		    ((value[0] << (bit % 32)) & mask);
+		return (true);
+	}
+	slots = smlm_element_slots(&d.shape);
+	for (i = 0; i < slots; i++)
+		payload[index * slots + i] = value[i];
 	return (true);
 }
 
@@ -588,6 +627,70 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
 		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
 		    SMLM_IMAGE_WORD_BYTES));
 	return (objects->block[object->at + 1 + index]);
+}
+
+/*
+ * The count of elements of an object of the element description d that
+ * the resolver found: of a run of slots, its size over its slots
+ * (count_word is clear only when slots > 0); else its count word, if it
+ * has one.  False, giving nothing, where the object has no count word or
+ * its size is not the one its count gives.  A creation gives an object
+ * that size, but an image object's size is not judged (tracker item
+ * constants_bound_to_code), so the count is the object's only where its
+ * size is.  The seeded fault SMLM_OBJECT_SEED_NO_LENGTH_SIZE
+ * (test/CMakeLists.txt) drops the size test.
+ */
+static bool
+element_count(const smlm_objects_t *objects, const smlm_object_t *object,
+    const description_t *d, uint32_t *count)
+{
+	uint32_t n;
+	[[maybe_unused]] uint32_t size;	/* unused under the seeded fault */
+
+	if (!d->count_word)
+		n = object->size / d->slots;
+	else if (object->size > SMLM_IMAGE_COUNT_WORD)
+		n = payload_word(objects, object, SMLM_IMAGE_COUNT_WORD);
+	else
+		return (false);
+#ifndef SMLM_OBJECT_SEED_NO_LENGTH_SIZE
+	if (!element_size(d, n, &size) || size != object->size)
+		return (false);
+#endif
+	*count = n;
+	return (true);
+}
+
+/*
+ * Resolves word for the element access of an element row (design section
+ * 9, "Element loads and stores") and fills *object and *d, or returns
+ * false when the resolver refuses the word or index, read unsigned, is
+ * not below the object's count.  Below the count the element lies inside
+ * the payload: a run's index times its slots plus its slots is at most
+ * the size, and a packed element's bit lies below the count's bits, which
+ * element_size() keeps inside the payload, so neither product wraps.  The
+ * seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt)
+ * drops the index test.
+ */
+static bool
+element_of(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, uint32_t index, smlm_object_t *object,
+    description_t *d)
+{
+	uint32_t count;
+
+	if (!smlm_resolve(objects, word, access, object) ||
+	    !describe(objects, object->shape, d) || !d->element ||
+	    !element_count(objects, object, d, &count))
+		return (false);
+#ifndef SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
+	if (index >= count)
+		return (false);
+#else
+	(void)count;
+	(void)index;
+#endif
+	return (true);
 }
 
 /*

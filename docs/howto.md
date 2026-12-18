@@ -885,6 +885,18 @@ M0 in progress (repo + skeletons). Today:
   `smlm_code_creation_words` gives the chunk); collection point =>
   balance `:ends`; its span in the frame = admission `creation_inputs`
   (spec/isa `inputs`, 1 + element slots; seed `no_length_slot`).
+  Element width = ONE function, `smlm_element_slots` (admission.h: a
+  packed element 1, else the run); every span, price + step reads it.
+  LDE/STE (A = element, B = ref, B + 1 = index): `smlm_object_element_load`
+  / `_store` in object.c (one funnel `element_of`: resolve exact shape,
+  then index < count from `element_count`, which LEN shares; seed
+  `no_element_bound`); a vector's element = its array's
+  (admission.c `code_element_shape`; object.c `describe`); price kind `:element` = cost +
+  `smlm_code_element_words`; A's span = admission `shape_operand_breach`
+  (seed `no_element_rule`). Element bound = spec/layout `element_words`
+  (12); spec/image `shape_too_large` refuses a longer array run; spec/isa
+  `element_above_maxstep` keeps cost + bound <= MAXSTEP. spec/isa
+  `packed(shape:, width:)` makes vectors.rb lay out a packed array.
   Balance = spec/isa `balance_effect` (enum
   `balance_action`, generated as opcode column `balance_effect` by
   tables.rb's `JoinColumn`) + verifier rule `allocation_exceeds_reservation`

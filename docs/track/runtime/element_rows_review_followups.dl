@@ -1,0 +1,20 @@
+item(id: :element_rows_review_followups, title: "Findings on the element loads and stores", severity: :low) {
+  tag(name: :simplify).
+  idea(name: :element_step_one_describe, claim: "An element step reads the shape table two to four times (smlm_resolve's accepts() describes the shape, then element_of describes it again); handing the resolver's description to element_of makes it one, and a bench/ count of shape-table reads per LDE before and after settles whether it matters",
+       verdict: :untested, evidence: "").
+  body(text: """
+    Findings of the review of LDE and STE; none critical or high.
+    Element roles by hand: shape_operand_breach (runtime/src/admission.c) tests opcode.a against
+    SMLM_ISA_OPERAND_ELEMENT_IN and _OUT, restating spec/isa's element_value relation; a third
+    element role in the spec would get only the generic one-slot span. Fix: a generated element
+    column on operand (as counted is), tested for each field, which also lets spec/isa drop
+    element_value_in_b.
+    Vector to array twice: describe() (object.c) and code_element_shape() (admission.c) each
+    follow a vector's link to its array; the span admission checks and the slots the step writes
+    rest on both agreeing. Fix: one function of the shape table that both use.
+    Test gaps: test_step_element_faults has no out-of-range packed load or store (the same
+    element_of test guards both kinds today); spec/isa cannot state a vector of a packed array
+    (tools/gen/vectors.rb's array_of compares a width a vector never has), so no generated vector
+    runs LDE through one.
+    """).
+}

@@ -1689,7 +1689,183 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 	release(f);
 }
 
+/*
+ * Element loads and stores (design section 9, "Element loads and stores"):
+ * STE writes element 1 of an array of three five-slot elements from slots
+ * 10 to 14, and LDE reads it back into slots 1 to 5, over its own reference
+ * and index, and element 2 into slots 20 to 24, which the store left as
+ * the creation's initial value.  Each step is priced the row's cost plus
+ * the element's slots: five here, one for a packed element, none for an
+ * element of no slot, and a vector's through its array.
+ */
+static void
+test_step_element_run(smlm_unit_t *unit)
+{
+	const uint32_t fill[5] = { 1, 2, 3, 4, 5 };
+	const uint32_t shapes[4] = { FIVE, BYTES, UNITS, FROZEN };
+	const uint32_t slots[4] = { 5, 1, 0, 2 };
+	smlm_isa_opcode_info_t lde = { .cost = 0 };
+	program_t p = { .units = 0 }, priced = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_operands_t o;
+	smlm_object_t run;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (uint32_t i = 0; i < 5; i++)
+		emit_li(&p, 10 + i, 10 + i);
+	emit_li(&p, 1, FIRST_REF);
+	emit_li(&p, 2, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_STE, 10, 1);
+	emit_unit(&p, FIVE);
+	emit_li(&p, 7, 2);
+	emit_li(&p, 6, FIRST_REF);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 1, 1);
+	emit_unit(&p, FIVE);
+	/* LDE r20,r6,FIVE under the prefix: A 20, B 6. */
+	emit_unit(&p, isa_field(SMLM_ISA_WORD_FIELD_OP, SMLM_ISA_WIDE_PREFIX) |
+	    isa_field(SMLM_ISA_WORD_FIELD_A, 1));
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 6);
+	emit_unit(&p, FIVE);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, FIVE, 3, fill, 5, &run) > 0 &&
+	    smlm_object_word(&run) == FIRST_REF);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED);
+	for (uint32_t i = 0; i < 5; i++)
+		SMLM_CHECK(unit, stack[1 + i] == 10 + i && stack[20 + i] == 1 + i);
+	release(f);
+
+	(void)smlm_isa_opcode_lookup(SMLM_ISA_OPCODE_LDE, &lde);
+	for (uint32_t i = 0; i < 4; i++) {
+		emit_word(&priced, SMLM_ISA_OPCODE_LDE, 0, 1);
+		emit_unit(&priced, shapes[i]);
+	}
+	f = step_fixture(unit, &priced);
+	for (uint32_t i = 0; i < 4; i++) {
+		smlm_operands_at(smlm_code_bytes(f->code), 2 * i, &o);
+		SMLM_CHECK(unit, smlm_price(f->code, SMLM_ISA_OPCODE_LDE, &o) ==
+		    (uint32_t)lde.cost + slots[i]);
+	}
+	release(f);
+}
+
+/*
+ * A packed element: STE writes only the element's low bits, and LDE gives
+ * them zero-extended, a byte of 0xAB as 0xAB and not sign-extended; the
+ * neighbors keep the creation's value.  The same for two-byte elements.
+ */
+static void
+test_step_element_packed(smlm_unit_t *unit)
+{
+	const uint32_t byte = 0x1AB, half = 0x1ABCD;
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t bytes, halves;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, FIRST_REF);
+	emit_li(&p, 2, 2);
+	emit_li(&p, 0, 0xFF7F);
+	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 1);
+	emit_unit(&p, BYTES);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 3, 1);
+	emit_unit(&p, BYTES);
+	emit_li(&p, 2, 4);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 4, 1);
+	emit_unit(&p, BYTES);
+	emit_li(&p, 6, 4 * (HEAP_AT + 4));
+	emit_li(&p, 7, 1);
+	emit_li(&p, 0, 0x1234);
+	emit_word(&p, SMLM_ISA_OPCODE_STE, 0, 6);
+	emit_unit(&p, HALVES);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 8, 6);
+	emit_unit(&p, HALVES);
+	emit_li(&p, 7, 2);
+	emit_word(&p, SMLM_ISA_OPCODE_LDE, 9, 6);
+	emit_unit(&p, HALVES);
+	f = step_fixture(unit, &p);
+	/* Five bytes: a count word and two payload words; three halves. */
+	SMLM_CHECK(unit,
+	    create(f, SMLM_SPACE_HEAP, BYTES, 5, &byte, 1, &bytes) > 0 &&
+	    create(f, SMLM_SPACE_HEAP, HALVES, 3, &half, 1, &halves) > 0 &&
+	    smlm_object_word(&halves) == 4 * (HEAP_AT + 4));
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    stack[3] == 0x7F && stack[4] == 0xAB && stack[8] == 0x1234 &&
+	    stack[9] == 0xABCD);
+	SMLM_CHECK(unit, f->block[HEAP_AT + 2] == 0xAB7FABAB &&
+	    f->block[HEAP_AT + 3] == 0xAB);
+	release(f);
+}
+
+/*
+ * Element rows that fault with Bounds and write nothing: an index equal to
+ * the count, a negative index, an index whose product with the element's
+ * slots wraps to 0, an element of no slot at its count, a store into a
+ * frozen array under the array's shape, a load under another array shape,
+ * and a reference that names no object (null, an interior word).  Each
+ * program writes 77 to slot 0, the load's destination.  The seeded fault
+ * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt) drops the index
+ * test, which the first three cases then pass.
+ */
+static void
+test_step_element_faults(smlm_unit_t *unit)
+{
+	static const struct {
+		smlm_isa_opcode_t	op;
+		uint32_t		shape, ref, index;
+	} cases[] = {
+		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF, 3 },
+		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF, UINT32_MAX },
+		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF, UINT32_C(0x80000000) },
+		{ SMLM_ISA_OPCODE_STE, RUN, FIRST_REF, UINT32_C(0x80000000) },
+		{ SMLM_ISA_OPCODE_LDE, UNITS, 4 * (HEAP_AT + 7), 4 },
+		{ SMLM_ISA_OPCODE_STE, RUN, 4 * (HEAP_AT + 9), 0 },
+		{ SMLM_ISA_OPCODE_LDE, FIVE, FIRST_REF, 0 },
+		{ SMLM_ISA_OPCODE_LDE, RUN, 0, 0 },
+		{ SMLM_ISA_OPCODE_LDE, RUN, FIRST_REF + 4, 0 },
+	};
+	uint32_t stack[STEP_SLOTS], before[HEAP_WORDS];
+	smlm_object_t run, units, frozen;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		program_t p = { .units = 0 };
+
+		emit_li(&p, 0, 77);
+		emit_li(&p, 1, cases[i].ref & 0xFFFF);
+		emit_li(&p, 2, cases[i].index & 0xFFFF);
+		emit_li(&p, 3, cases[i].index >> 16);
+		/* Slot 2 becomes the index: its high half shifted in. */
+		emit_word(&p, SMLM_ISA_OPCODE_SHL, 3, 15);
+		emit_word(&p, SMLM_ISA_OPCODE_SHL, 3, 1);
+		emit_word(&p, SMLM_ISA_OPCODE_OR, 2, 3);
+		emit_word(&p, cases[i].op, 0, 1);
+		emit_unit(&p, cases[i].shape);
+		f = step_fixture(unit, &p);
+		SMLM_CHECK(unit,
+		    create(f, SMLM_SPACE_HEAP, RUN, 3, NULL, 0, &run) > 0 &&
+		    create(f, SMLM_SPACE_HEAP, UNITS, 4, NULL, 0, &units) > 0 &&
+		    create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &frozen) > 0 &&
+		    smlm_object_word(&frozen) == 4 * (HEAP_AT + 9) &&
+		    smlm_freeze(f->objects, smlm_object_word(&frozen),
+		    smlm_shape_id(FROZEN)));
+		memcpy(before, &f->block[HEAP_AT], sizeof(before));
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77 &&
+		    stack[2] == cases[i].index &&
+		    memcmp(before, &f->block[HEAP_AT], sizeof(before)) == 0);
+		release(f);
+	}
+}
+
 static const smlm_unit_case_t cases[] = {
+	SMLM_UNIT_CASE(test_step_element_run),
+	SMLM_UNIT_CASE(test_step_element_packed),
+	SMLM_UNIT_CASE(test_step_element_faults),
 	SMLM_UNIT_CASE(test_step_alloc_price),
 	SMLM_UNIT_CASE(test_step_alloc_other_owner),
 	SMLM_UNIT_CASE(test_step_allocn_run),

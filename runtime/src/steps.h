@@ -639,6 +639,43 @@ meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 }
 
 /*
+ * LDE A,B,s: the slots from A become the element at the index in slot
+ * B + 1 of the array or vector of exactly shape s that slot B names (design
+ * section 9, "Element loads and stores"): a packed element zero-extended
+ * into A, nothing for an element of no slot.  The reference and the index
+ * are read before A is written, so A may overlap them; admission keeps the
+ * element's slots from A, which the object memory writes, in the frame.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_lde(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->process->objects;
+
+	if (objects == NULL || !smlm_object_element_load(objects,
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
+	    &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * STE A,B,s: the element at the index in slot B + 1 of the array of exactly
+ * shape s that slot B names becomes the element in the slots from A, of a
+ * packed element only its low bits.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ste(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	smlm_objects_t *objects = r->process->objects;
+
+	if (objects == NULL || !smlm_object_element_store(objects,
+	    r->slots[o->b], smlm_shape_id(trailing(r, o)), r->slots[o->b + 1],
+	    &r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
  * Static allocation (design section 6, "Reservations", "Objects come into
  * existence at the frontier", "One pending operation").  Neither step is
  * plain, so each moves its own PC.
@@ -764,7 +801,7 @@ meaning_allocn(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end)
 	(void)smlm_code_shape(r->process->code,
 	    smlm_shape_id(trailing(r, o)), &shape);
 	return (create_in_heap(r, o, end, (int32_t)r->slots[o->b],
-	    shape.width > 0 ? 1 : shape.slots, &r->slots[o->b + 1]));
+	    smlm_element_slots(&shape), &r->slots[o->b + 1]));
 }
 
 /* EQ A,B: A becomes 1 if A equals B, otherwise 0. */

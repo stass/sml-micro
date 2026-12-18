@@ -3,6 +3,8 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
   needs(on: :object_family_field_encoding).
   needs(on: :element_width_within_maxstep).
   tag(name: :spec).
+  idea(name: :narrow_slots_field, claim: "With the element run bounded at the element bound (12) and a bitmap payload at 256 words, a shape entry's slots field needs 9 bits, not 16, and spec/image's slots_cannot_hold_run can be restated over those bounds, giving the bitmap index 7 more bits; spec/image's test_entry_constraints with the narrowed field settles it",
+       verdict: :untested, evidence: "").
   body(text: """
     Design section 6 (Reservations, The balance) and section 9 (30-3F): rows of the object family
     with their prices within MAXSTEP and the step size of a creation (12 words, header counted);
@@ -154,5 +156,21 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     fixture (test_code.ml's computed allocation), the C decoder's check (test_admission over the
     generated vectors) and the admission fuzz corpus entry (the shaped programs). The region
     allocation, the element rows and the freeze remain M5.1d3b's, M5.1d3c's and M5.1d3e's.
+    The element rows (M5.1d3c): LDE A,B,s (0x38, A :element_out) and STE A,B,s (0x39, A
+    :element_in), B :indexed (the reference, then the index), one :shape unit accepting array
+    and vector (LDE) or array (STE), priced by the :element kind (cost 2 plus the element's
+    words, provisional, unmeasured). spec/layout's element_words (12) is the element bound;
+    spec/isa's element_above_maxstep refuses a profile where cost plus it exceeds MAXSTEP, and
+    element_without_shape, element_of_unsized_kind, element_value_in_b, element_without_index,
+    element_without_its_price and price_without_its_element tie the roles to the kind; spec/image's
+    shape_too_large refuses an array run over the bound (sample run_too_large), closing spec/image
+    README finding 2 by design change. spec/isa's packed(shape:, width:) gives a packed array its
+    width so the generated vectors lay it out. Samples: the elements case (a run ending in the
+    last slot, a vector, a packed and a zero-slot element, WIDE) and its refusals (the bit string
+    shape, a cell, a store naming a vector, a value and an index past the frame, a nonzero A for
+    an element of no slot, a value past the frame under WIDE); its units are the byte fixture
+    (test_code.ml's elements), the C decoder's check (test_admission over the generated vectors)
+    and the admission fuzz corpus entry (the shaped programs). Seeds no_element_rule and
+    no_element_bound bite. What remains of this item is the region allocation and the freeze.
     """).
 }

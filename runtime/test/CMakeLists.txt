@@ -385,13 +385,16 @@ endforeach()
 # admits index 0xFFFF, admission without the payload's span admits an
 # allocation whose payload runs past the frame, admission that leaves the
 # length slot out of an allocation of computed length's span admits one
-# whose element ends one slot past the frame, a creation priced by its
+# whose element ends one slot past the frame, admission without the
+# element's span admits a load whose element ends one slot past the frame,
+# a creation priced by its
 # row's cost alone runs a step that the creation price would not fit, an
 # allocation that continues any creation under way faults with no Bounds,
 # a field load without its bound reads past an image
 # constant's payload, a tag load of any kind reads a closure's, and a
 # length without the size test gives an image array a count its payload
-# does not hold, and a verifier that carries the balance past every edge
+# does not hold, an element row without the index test reads past an
+# array's count, and a verifier that carries the balance past every edge
 # target passes the allocation at a conditional branch's target.
 foreach(seed_case IN ITEMS
     "verifier|skip_target|test_verifier|test_vectors|reservation_branch"
@@ -400,11 +403,13 @@ foreach(seed_case IN ITEMS
     "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"
     "admission|no_payload_rule|test_admission|test_vectors|allocation_payload_past_frame"
     "admission|no_length_slot|test_admission|test_vectors|computed_allocation_past_frame"
+    "admission|no_element_rule|test_admission|test_vectors|elements_value_past_frame"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
     "object|no_load_bound|test_object|test_step_load_past_size|test_object\\.c:[0-9]+"
     "object|tag_any_kind|test_object|test_step_tag_faults|test_object\\.c:[0-9]+"
-    "object|no_length_size|test_object|test_image_array_length|test_object\\.c:[0-9]+")
+    "object|no_length_size|test_object|test_image_array_length|test_object\\.c:[0-9]+"
+    "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+")
 	string(REPLACE "|" ";" seed_case "${seed_case}")
 	list(GET seed_case 0 module)
 	list(GET seed_case 1 seed)

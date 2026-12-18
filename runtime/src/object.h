@@ -377,6 +377,30 @@ bool		smlm_object_length(const smlm_objects_t *objects,
     uint32_t word, smlm_shape_id_t shape, uint32_t *count);
 
 /*
+ * The element load (design section 9, "Element loads and stores"):
+ * resolves word for a load of exactly the array or vector shape and
+ * writes the element at index, read unsigned, to value: a packed
+ * element's bits zero-extended into value[0], or the smlm_element_slots()
+ * words of a run, nothing for an element of no slot.  Returns false,
+ * writing nothing, when the resolver refuses the word or index is not
+ * below the object's count (smlm_object_length()).  word and index are
+ * read before value is written, so value may hold the slots they came
+ * from.
+ */
+bool		smlm_object_element_load(const smlm_objects_t *objects,
+    uint32_t word, smlm_shape_id_t shape, uint32_t index, uint32_t *value);
+
+/*
+ * The element store: resolves word for a store to the array shape, which
+ * only a writable shape outside the image passes, and writes the element
+ * in value at index: of a packed element only the low bits of value[0],
+ * else the smlm_element_slots() words of a run.  Returns false, writing
+ * nothing, where smlm_object_element_load() would.
+ */
+bool		smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t index, const uint32_t *value);
+
+/*
  * Resolves word for a store to the shape, which only a writable shape
  * outside the image passes, and writes value to payload word index of the
  * object; returns false, writing nothing, when the resolver refuses the

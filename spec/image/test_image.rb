@@ -494,11 +494,11 @@ class TestImage < Minitest::Test
     assert_equal({ object_payload_words: 256, bitmap_words: 8, element_payload_words: 65_535,
                    element_payload_bytes: 262_136, element_payload_bits: 2_097_088,
                    max_count: 2_147_483_647, max_shapes: 32_768, builtin_shapes: 4,
-                   max_table_shapes: 32_764 },
+                   max_table_shapes: 32_764, element_words: 12 },
                  db.check!.rows(:constant).to_h { [_1.name, _1.value] }
                    .slice(:object_payload_words, :bitmap_words, :element_payload_words,
                           :element_payload_bytes, :element_payload_bits, :max_count, :max_shapes,
-                          :builtin_shapes, :max_table_shapes))
+                          :builtin_shapes, :max_table_shapes, :element_words))
   end
 
   def test_every_kind_admitted
@@ -546,12 +546,13 @@ class TestImage < Minitest::Test
     end
   end
 
-  # 256 payload words and a run of 65,535 slots are admitted; one more word is
-  # refused, and the slots field holds no longer run (slots_cannot_hold_run).
+  # 256 payload words and an element run at the element bound are admitted;
+  # one more word is refused.
   def test_limits
     assert_shapes_admitted(:constructor_at_limit)
     assert_shapes_admitted(:run_at_limit)
     assert_refused_at(:shape_too_large, 4, :constructor_too_large)
+    assert_refused_at(:shape_too_large, 4, :run_too_large)
   end
 
   def test_bitmap_outside

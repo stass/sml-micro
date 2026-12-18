@@ -115,6 +115,14 @@ operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # 
 # slots from B + 1. Its span is derived from the shape (the inputs clause of
 # slot_out_of_frame below); it reads at least its first slot.
 operand(name: :payload,      reads: 1, writes: 0, immediate: 0, counted: 0).
+# An element row's value A (9 "Shape operands"): the element's slots, which
+# a store reads and a load writes, a packed element one slot. Its span is
+# derived from the shape (the element clause of slot_out_of_frame below);
+# each judges at least its first slot, and an element of no slot names
+# none, so its A is zero. Its B is :indexed: the reference, then the index.
+operand(name: :element_in,   reads: 1, writes: 0, immediate: 0, counted: 0).
+operand(name: :element_out,  reads: 0, writes: 1, immediate: 0, counted: 0).
+operand(name: :indexed,      reads: 2, writes: 0, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
@@ -155,7 +163,8 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # the words of the object its shape names, header included, up to the
 # creation chunk; for an allocation of computed length, the cost plus the
 # whole chunk, whatever the length; every step of the creation pays it.
-# All three are fixed: the opcode, the operands and the admitted shape
+# :element: the cost plus the words of one element of the shape the row
+# names, at most the element bound. All four are fixed: the opcode, the operands and the admitted shape
 # table they name give the price, and one function of them prices a step
 # for the advances,
 # the per-step charge and the give-back of a fault. A family whose price the
@@ -167,6 +176,7 @@ relation pricing(name: symbol).
 pricing(name: :table).
 pricing(name: :table_plus_count).
 pricing(name: :creation).
+pricing(name: :element).
 
 # ---------------------------------------------------------------------------
 # Opcode table (design 9 "Bring-up instruction slice", "Operands and
@@ -291,6 +301,18 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0, test_only: 0).
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
 opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
+# Element loads and stores (9 "Shape operands", "Element loads and stores
+# and the freeze"). LDE A,B,s writes to the slots from A the element at the
+# index in slot B + 1 of the array or vector of exactly shape s that slot B
+# names, after it has read B and B + 1, so A may overlap them; STE A,B,s
+# writes the element in the slots from A to that index of the array of
+# exactly shape s. Each faults with Bounds, writing nothing, where the
+# resolver gives no object or the index, read unsigned, is not below the
+# count. A packed element is one slot: a load writes its bits
+# zero-extended, a store writes only its low bits. Each costs 2 and the
+# element's words: 3 for a one-word element, 14 at the element bound.
+opcode(number: 0x38, mnemonic: "LDE", trailing: :shape, a: :element_out, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
+opcode(number: 0x39, mnemonic: "STE", trailing: :shape, a: :element_in, b: :indexed, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :element, intake: 0, collection_point: 0, resumes: 0, test_only: 0).
 
 # 9 "Shape operands": the kinds of shape that each row naming a shape
 # accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
@@ -303,6 +325,8 @@ accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
 accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind: :cell).
 accepts(mnemonic: "ALLOC", kind: :closure).
 accepts(mnemonic: "ALLOCN", kind: :array).
+accepts(mnemonic: "LDE", kind: :array). accepts(mnemonic: "LDE", kind: :vector).
+accepts(mnemonic: "STE", kind: :array).
 
 relation names_shape(trailing: trailing).
 names_shape(trailing: :shape). names_shape(trailing: :field).
@@ -319,7 +343,7 @@ forbid field_of_unsized_kind if
   shape_kind(name: k, described: d), d != :bitmap.
 # 6: no store accepts a kind that is not writable.
 relation stores(mnemonic: opcode).
-stores(mnemonic: "STF").
+stores(mnemonic: "STF"). stores(mnemonic: "STE").
 forbid store_accepts_unwritable if
   stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
 
@@ -343,6 +367,18 @@ forbid payload_of_unsized_kind if
   opcode(mnemonic: m, b: :payload), accepts(mnemonic: m, kind: k),
   shape_kind(name: k, described: d), d != :bitmap, k != :array.
 forbid creation_of_both_forms if fixed_payload(mnemonic: m), computed_length(mnemonic: m).
+# An element row's value follows from the element of the shape its row
+# names, so the row names a shape and accepts only kinds with an element.
+relation element_value(name: operand).
+element_value(name: :element_in). element_value(name: :element_out).
+relation element_row(mnemonic: opcode).
+element_row(mnemonic: m) if opcode(mnemonic: m, a: o), element_value(name: o).
+forbid element_without_shape if
+  element_row(mnemonic: m), opcode(mnemonic: m, trailing: t), not names_shape(trailing: t).
+forbid element_of_unsized_kind if
+  element_row(mnemonic: m), accepts(mnemonic: m, kind: k), k != :array, k != :vector.
+forbid element_value_in_b if opcode(number: n, b: o), element_value(name: o).
+forbid element_without_index if element_row(mnemonic: m), opcode(mnemonic: m, b: b), b != :indexed.
 
 # 6 "Reservations", "The balance": what each instruction does to the
 # balance of reserved words, the verifier's at build. RESERVE sets it to its
@@ -529,6 +565,16 @@ forbid creation_without_resumes if opcode(number: n, pricing: :creation, resumes
 forbid creation_above_maxstep if
   opcode(number: n, pricing: :creation, cost: c), constant(name: :maxstep, value: m),
   constant(name: :creation_chunk, value: k), c + k > m.
+# 9 "Prices": an element row is priced by the element kind, and only such a
+# row is: else it would move words that no price covers.
+forbid element_without_its_price if element_row(mnemonic: m), opcode(mnemonic: m, pricing: k), k != :element.
+forbid price_without_its_element if opcode(mnemonic: m, pricing: :element), not element_row(mnemonic: m).
+# 9 "Bounds that follow": an element row moves at most the element bound
+# (spec/layout), which spec/image keeps every admitted array's element
+# within, so its price at the widest element is at most MAXSTEP.
+forbid element_above_maxstep if
+  opcode(number: n, pricing: :element, cost: c), constant(name: :maxstep, value: m),
+  bound(id: :element_words, n: e), c + e > m.
 
 # 9 "Bounds that follow": the range of each row's immediate. Every price lies
 # between 1 and MAXSTEP, so the top of a count that the price includes is
@@ -538,6 +584,7 @@ relation range(mnemonic: opcode, low: integer, high: integer)
   one per mnemonic, in opcode(mnemonic).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :table).
 range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :creation).
+range(mnemonic: name, low: lo, high: hi) if opcode(mnemonic: name, low: lo, high: hi, pricing: :element).
 range(mnemonic: name, low: lo, high: m - c) if
   opcode(mnemonic: name, low: lo, cost: c, pricing: :table_plus_count),
   constant(name: :maxstep, value: m).
@@ -700,8 +747,10 @@ relation code(prog: program, fn: integer, at: 0..16777215, value: 0..65535)
 # The shape table of a program, as admission reads it from the shape
 # section (spec/image): each shape by its ID, its kind and, for a kind
 # described by a reference bitmap, its fixed payload in words; for an
-# array, the slots of its element, a packed element one (0 for every other
-# kind). The IDs follow the built-in shapes (spec/layout), which no
+# array, the slots of its element, a packed element one, and for a vector
+# its array's (0 for every other kind); `packed` gives a packed array its
+# width in bytes, which the spans here do not read and the vectors' shape
+# sections carry. The IDs follow the built-in shapes (spec/layout), which no
 # table holds, with no gap.
 relation shape(prog: program, id: 0..65535, kind: shape_kind, words: 0..65535)
   lone per (prog, id), in program(prog).
@@ -710,9 +759,9 @@ forbid shape_id_builtin if
 forbid shape_gap if
   shape(prog: p, id: i), bound(id: :builtin_shapes, n: b), i > b, j = i - 1,
   not shape(prog: p, id: j).
-forbid shape_words_without_bitmap if
-  shape(kind: k, words: w), w > 0, shape_kind(name: k, described: d), d != :bitmap,
-  k != :array.
+relation packed(prog: program, shape: integer, width: 1..2) lone per (prog, shape).
+forbid packed_not_one_slot_array if
+  packed(prog: p, shape: s), not shape(prog: p, id: s, kind: :array, words: 1).
 
 # Functions and units are numbered from zero with no gap.
 forbid function_gap if
@@ -948,6 +997,16 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload), v != 0,
   inputs(prog: p, fn: f, pc: pc, span: 0).
+# An element row's value spans the accepted shape's element slots: a slot
+# of them lies past the function's last slot, or an element of no slot
+# names none and its A is not zero.
+breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
+  operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: o), element_value(name: o),
+  accepted(prog: p, fn: f, pc: pc, words: w), w > 0,
+  function(prog: p, id: f, last_slot: l), v + w - 1 > l.
+breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
+  operand_at(prog: p, fn: f, pc: pc, field: :a, value: v, operand: o), element_value(name: o),
+  v != 0, accepted(prog: p, fn: f, pc: pc, words: 0).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),

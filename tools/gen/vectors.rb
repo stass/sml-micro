@@ -198,26 +198,29 @@ module Gen
     # entries take a layout spec/image admits: every bitmap shape reads
     # bitmap word 0, whose bits are clear (no field holds a reference); a
     # constructor's tag is its index in the table; a closure names function
-    # 0; an array is a run of elements of its words (spec/isa's element
-    # slots, a packed element's one slot taken as a run of one); and a
-    # vector names the first array shape of the table. spec/image's model of that section
+    # 0; an array is packed at the width spec/isa's `packed` gives it, else a
+    # run of elements of its words (spec/isa's element slots); and a vector
+    # names the first array shape of the table of its words and width, so an
+    # element row reads one element description through either. spec/image's model of that section
     # must find it well formed, so no vector carries a section C admission
     # would refuse for a reason the program's verdict does not state.
     def isa_shapes(name, model, prog)
       shapes = model.rows(:shape, prog:).sort_by(&:id)
       return [] if shapes.empty?
 
-      first_array = shapes.find { _1.kind == :array }
+      width = model.rows(:packed, prog:).to_h { [_1.shape, _1.width] }
+      array_of = ->(s) { shapes.find { _1.kind == :array && _1.words == s.words && width[_1.id] == width[s.id] } }
       entries = shapes.each_with_index.map do |s, x|
         case s.kind
         in :constructor then ImageSamples.entry(:constructor, slots: s.words, link: x)
         in :cell then ImageSamples.entry(:cell, slots: s.words)
         in :closure then ImageSamples.entry(:closure, slots: s.words, link: 0)
+        in :array if width[s.id] then ImageSamples.entry(:array, width: width[s.id])
         in :array then ImageSamples.entry(:array, slots: s.words)
-        in :vector if first_array then ImageSamples.entry(:vector, link: first_array.id)
+        in :vector if array_of.(s) then ImageSamples.entry(:vector, link: array_of.(s).id)
         end
       end
-      bitmap_words = shapes.any? { _1.words.positive? } ? 1 : 0
+      bitmap_words = shapes.any? { _1.words.positive? && !width[_1.id] } ? 1 : 0
       image = ImageSamples.shapes(bitmap_words:, entries:)
       section = ImageSamples.form_database(**image).check!
       unless shape_verdict(section) == [:well_formed]

@@ -205,7 +205,14 @@ let wide_programs () =
      shape ID; three under a prefix. *)
   check_program ~name:"computed allocation"
     ~text:"ALLOCN r0,r0,4\nALLOCN r3,r3,6\nALLOCN r16,r17,4\nHALT r0\n"
-    ~units:[ 0x3600; 0x0004; 0x3633; 0x0006; 0xFF11; 0x3601; 0x0004; 0x0700 ]
+    ~units:[ 0x3600; 0x0004; 0x3633; 0x0006; 0xFF11; 0x3601; 0x0004; 0x0700 ];
+  (* Element loads and stores, as spec/isa's elements case writes them: two
+     units, the word and an array or vector shape ID; three under a prefix. *)
+  check_program ~name:"elements"
+    ~text:"LDE r3,r4,4\nSTE r3,r4,4\nLDE r3,r0,5\nLDE r0,r4,7\nLDE r17,r18,4\nHALT r0\n"
+    ~units:
+      [ 0x3834; 0x0004; 0x3934; 0x0004; 0x3830; 0x0005; 0x3804; 0x0007;
+        0xFF11; 0x3812; 0x0004; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

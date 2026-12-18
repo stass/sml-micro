@@ -260,6 +260,20 @@ bool		smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
     smlm_shape_t *shape);
 
 /*
+ * The slots of one element of the array shape *array (design section 9,
+ * "Shape operands"): one for a packed element, else its run, 0 for an
+ * element of no slot.  The one rule that the spans admission derives, the
+ * element price and the words an element step moves all read, so none of
+ * them can disagree on an element's width.  spec/image keeps a run at most
+ * SMLM_IMAGE_ELEMENT_WORDS.
+ */
+static inline uint32_t
+smlm_element_slots(const smlm_shape_t *array)
+{
+	return (array->width > 0 ? 1 : array->slots);
+}
+
+/*
  * Word index of the reference bitmap of the shape of ID id: bit i is set
  * when slot 32 * index + i holds a reference.  A slot past the shape's
  * slots, an index past its bitmap and an ID the table does not hold give
@@ -328,25 +342,38 @@ uint32_t	smlm_code_creation_words(const smlm_code_t *code,
     const smlm_operands_t *o);
 
 /*
+ * The words of one element of the shape that the element instruction whose
+ * operands are *o names, in code (design section 9, "Prices"):
+ * smlm_element_slots() of its array shape.  An ID that names no array or
+ * vector, which admission refuses, gives the element bound, so a price
+ * never falls short of the words a step moves.
+ */
+uint32_t	smlm_code_element_words(const smlm_code_t *code,
+    const smlm_operands_t *o);
+
+/*
  * The price of a step of op whose operands are *o, in code (design section
  * 9, "Prices"): the row's cost; plus B for the kind that includes a count;
- * plus smlm_code_creation_words() for a creation.  This is the one price
+ * plus smlm_code_creation_words() for a creation; plus
+ * smlm_code_element_words() for an element.  This is the one price
  * function: admission sums it into the advances, the per-step path charges
  * it and a fault inside a paid run gives back the advance less it, so no
  * two of them can price a step differently.  Every kind of spec/isa is
  * fixed, the opcode, the operands and the admitted shape table giving the
  * price; the assertion fails the build when a kind is added, so that this
  * function and smlm_plain() learn whether it is.  Admission keeps a count
- * at most MAXSTEP less the cost, and spec/isa a creation's cost plus its
- * chunk at most MAXSTEP, so the price is at most MAXSTEP.  Called with a
- * constant op, it folds to the cost, the cost plus B or the creation call.
+ * at most MAXSTEP less the cost, spec/isa a creation's cost plus its
+ * chunk and an element row's cost plus the element bound at most MAXSTEP,
+ * and spec/image an element at most that bound, so the price is at most
+ * MAXSTEP.  Called with a constant op, it folds to the cost, the cost plus
+ * B, the creation call or the element call.
  * The seeded fault SMLM_ADMISSION_SEED_ROW_PRICE (test/CMakeLists.txt)
  * prices a creation step by the row's cost alone.
  */
-static_assert(SMLM_ISA_PRICING_COUNT == 3,
+static_assert(SMLM_ISA_PRICING_COUNT == 4,
     "smlm_price(), smlm_plain() and derive_advances() know the fixed "
-    "kinds table, table_plus_count and creation only; a kind the state "
-    "sets belongs to no run");
+    "kinds table, table_plus_count, creation and element only; a kind the "
+    "state sets belongs to no run");
 
 static inline uint32_t
 smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
@@ -367,6 +394,8 @@ smlm_price(const smlm_code_t *code, smlm_isa_opcode_t op,
 		(void)code;
 		break;
 #endif
+	case SMLM_ISA_PRICING_ELEMENT:
+		return ((uint32_t)info.cost + smlm_code_element_words(code, o));
 	}
 	return ((uint32_t)info.cost);
 }

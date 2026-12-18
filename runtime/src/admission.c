@@ -111,6 +111,8 @@ struct smlm_decoded {
 static bool	branch_lands(const smlm_function_t *function,
     const uint8_t *map, const smlm_decoded_t *decoded);
 static void	breach(smlm_isa_reason_t *least, smlm_isa_reason_t rule);
+static bool	code_element_shape(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_shape_t *array);
 static bool	decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule);
 static void	derive_advances(const smlm_code_t *code, const uint8_t *map,
@@ -325,6 +327,36 @@ smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
 	words = shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS;
 	return (words < SMLM_ISA_CREATION_CHUNK ? words :
 	    SMLM_ISA_CREATION_CHUNK);
+}
+
+/*
+ * Fills *array with the array shape that describes the elements of the
+ * shape of ID id, the shape itself for an array and the array it names for
+ * a vector, and returns true; false for every other ID.
+ */
+static bool
+code_element_shape(const smlm_code_t *code, smlm_shape_id_t id,
+    smlm_shape_t *array)
+{
+	if (!smlm_code_shape(code, id, array))
+		return (false);
+	/* Admission: a vector names an array shape of the table. */
+	if (array->kind == SMLM_IMAGE_SHAPE_KIND_VECTOR &&
+	    !smlm_code_shape(code, smlm_shape_id(array->link), array))
+		return (false);
+	return (array->kind == SMLM_IMAGE_SHAPE_KIND_ARRAY);
+}
+
+/* Its trailing unit, the shape ID, lies in the code: decode() admitted it. */
+uint32_t
+smlm_code_element_words(const smlm_code_t *code, const smlm_operands_t *o)
+{
+	smlm_shape_t array;
+
+	if (!code_element_shape(code,
+	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)), &array))
+		return (SMLM_IMAGE_ELEMENT_WORDS);
+	return (smlm_element_slots(&array));
 }
 
 uint32_t
@@ -719,20 +751,24 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * an allocation's inputs from B (creation_inputs()) lie in the frame
  * (slot_out_of_frame; its first slot field_breach judges as any read's), so
  * no step reads a word past the frame; inputs of no words name no slot, so
- * their B is zero (unused_field_nonzero).  A row names a shape exactly
+ * their B is zero (unused_field_nonzero); an element row's value A spans
+ * the element's slots (smlm_element_slots() of the array shape, a vector
+ * read through the array it names), which lie in the frame, and an element
+ * of no slot names none, so its A is zero.  A row names a shape exactly
  * when it accepts a kind, which spec/isa checks both ways, so the generated
- * mask of accepted kinds decides it.  The mask
- * has bit n for the kind numbered n in a shape entry, as the decoded kind
- * is.  The index is below 2^16 and a span at most 2, so their sum is exact.
+ * mask of accepted kinds decides it.  The mask has bit n for the kind
+ * numbered n in a shape entry, as the decoded kind is.  The index is below
+ * 2^16 and a span at most 2, so their sum is exact.
  * The seeded faults of the admission tests (test/CMakeLists.txt) drop one
  * rule each: SMLM_ADMISSION_SEED_ANY_KIND skips the row's kinds,
  * SMLM_ADMISSION_SEED_NO_FIELD_RULE the field's extent, and
  * SMLM_ADMISSION_SEED_NARROW_SUM sums the extent in 16 bits, and
  * SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE drops the inputs' span, and
  * SMLM_ADMISSION_SEED_NO_LENGTH_SLOT leaves the length slot out of an
- * allocation of computed length's span.  B is below
- * SMLM_ISA_B_VALUES and a span at most one more than the 16-bit slots
- * field, so the sum is exact.
+ * allocation of computed length's span, and
+ * SMLM_ADMISSION_SEED_NO_ELEMENT_RULE drops the element's span.  A and B
+ * are below SMLM_ISA_B_VALUES and a span at most one more than the 16-bit
+ * slots field, so each sum is exact.
  */
 static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
     8 * sizeof(((smlm_isa_opcode_info_t *)0)->accepts),
@@ -751,9 +787,9 @@ creation_inputs(const smlm_shape_t *shape)
 	if (shape->kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
 		return (shape->slots);
 #ifdef SMLM_ADMISSION_SEED_NO_LENGTH_SLOT
-	return (shape->width > 0 ? 1 : shape->slots);
+	return (smlm_element_slots(shape));
 #else
-	return (1 + (shape->width > 0 ? 1 : shape->slots));
+	return (1 + smlm_element_slots(shape));
 #endif
 }
 
@@ -762,8 +798,8 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
     const smlm_decoded_t *decoded, uint32_t last_slot)
 {
 	smlm_isa_operand_info_t value = { .reads = 0 };
-	smlm_shape_t shape;
-	uint32_t inputs;
+	smlm_shape_t shape, array;
+	uint32_t inputs, element;
 	bool accepted;
 
 	if (decoded->opcode.accepts == 0)
@@ -785,9 +821,19 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && inputs > 0 &&
 	    decoded->b + inputs - 1 > last_slot)
 		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
-#else
-	(void)last_slot;
 #endif
+	if ((decoded->opcode.a == SMLM_ISA_OPERAND_ELEMENT_IN ||
+	    decoded->opcode.a == SMLM_ISA_OPERAND_ELEMENT_OUT) &&
+	    code_element_shape(code,
+	    smlm_shape_id((uint32_t)decoded->imm), &array)) {
+		element = smlm_element_slots(&array);
+		if (element == 0 && decoded->a != 0)
+			breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
+#ifndef SMLM_ADMISSION_SEED_NO_ELEMENT_RULE
+		if (element > 0 && decoded->a + element - 1 > last_slot)
+			breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
+#endif
+	}
 	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_FIELD)
 		return;
 	(void)smlm_isa_operand_lookup(decoded->opcode.a, &value);
@@ -1095,8 +1141,15 @@ shape_breach(const smlm_code_t *code, uint32_t x)
 	    (!uses.link && s.link != 0) || (s.width > 0 && s.slots != 0) ||
 	    (s.slots == 0 && s.bitmap_index != 0))
 		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_FIELD_UNUSED);
-	if (kind.described == SMLM_IMAGE_DESCRIPTION_BITMAP &&
-	    s.slots > SMLM_IMAGE_OBJECT_PAYLOAD_WORDS)
+	/*
+	 * A bitmap shape's payload over its limit, or an array's element run
+	 * over the element bound, which keeps an element row's price within
+	 * MAXSTEP (design section 9, "Shape operands").
+	 */
+	if ((kind.described == SMLM_IMAGE_DESCRIPTION_BITMAP &&
+	    s.slots > SMLM_IMAGE_OBJECT_PAYLOAD_WORDS) ||
+	    (s.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY &&
+	    s.slots > SMLM_IMAGE_ELEMENT_WORDS))
 		return (SMLM_IMAGE_SHAPE_RULE_SHAPE_TOO_LARGE);
 	/* At most 2^27 - 1 plus 2^11: no overflow in 32 bits. */
 	if (s.slots > 0 && s.bitmap_index + (s.slots +

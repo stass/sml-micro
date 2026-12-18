@@ -571,8 +571,9 @@ scheduled_watch(size_t i, uint32_t call)
  * smlm_price() (design section 9, "Prices"): the cost, plus B for a count,
  * plus the created object's words with its header, up to the creation
  * chunk, for a creation, or the whole chunk for an array, whose length a
- * slot gives.  A creation's shape is of the table: admission
- * checked it.
+ * slot gives; plus one element's slots for an element row, one for a
+ * packed element and a vector's through its array.  A creation's shape
+ * is of the table: admission checked it.
  */
 static uint32_t
 step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
@@ -593,6 +594,14 @@ step_price(const smlm_code_t *code, const smlm_test_instr_t *instr)
 		    shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
 			words = SMLM_ISA_CREATION_CHUNK;
 		return ((uint32_t)instr->opcode.cost + words);
+	case SMLM_ISA_PRICING_ELEMENT:
+		require(smlm_code_shape(code, smlm_shape_id((uint32_t)instr->imm),
+		    &shape), "an element row names no shape of the table");
+		if (shape.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR)
+			require(smlm_code_shape(code, smlm_shape_id(shape.link),
+			    &shape), "a vector names no shape of the table");
+		return ((uint32_t)instr->opcode.cost +
+		    (shape.width > 0 ? 1 : shape.slots));
 	}
 	return ((uint32_t)instr->opcode.cost);
 }

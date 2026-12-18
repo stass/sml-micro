@@ -3,20 +3,13 @@ item(id: :allocn_review_followups, title: "Findings on the heap allocation of co
   tag(name: :simplify).
   body(text: """
     Findings of the review of ALLOCN; none critical or high.
-    Packed span: the packed element's admission span (creation_inputs in runtime/src/admission.c, one slot
-    for a packed element) has no forbidden sample. spec/isa's shape relation has no width, so
-    tools/gen/vectors.rb writes every array as a run of slots and no generated vector reaches the
-    packed branch; changing it to the element's slots (0 for a packed array) would admit a packed
-    ALLOCN with B at the last slot, whose step reads one slot past the frame, and no test would
-    fail. Fix: give spec/isa's shape a packed width so the generated vectors include a packed
-    array admitted with B one below the last slot and refused at the last slot.
-    Source rule written three times: the rule "a creation's source is one slot for a packed element, else the element's
-    slots" is written three times: creation_inputs (admission.c), meaning_allocn (steps.h) and
-    smlm_create_begin's unit (object.c). A mismatch between the step and object.c fails safe
-    (Bounds), but nothing ties admission's bound to what smlm_create_step reads. Fix: one
-    function of the shape that both admission and the allocation interface use, the step passing
-    no source size; that also drops the per-step shape lookup in meaning_alloc and
-    meaning_allocn.
+    Source rule: smlm_element_slots (admission.h) is the one rule for an element's slots that
+    creation_inputs, meaning_allocn, the element price and the element steps read, but
+    smlm_create_begin (object.c) states the unit of one source read again from the element
+    description (which also covers the built-in strings), and the step passes a source size that
+    object.c compares with it. A mismatch fails safe (Bounds). Fix: one function of the shape
+    that admission and the allocation interface both use, the step passing no source size; that
+    also drops the per-step shape lookup in meaning_alloc and meaning_allocn.
     Cast: meaning_allocn converts the length slot with (int32_t), implementation-defined above
     INT32_MAX; steps.h's signed_word() states the conversion and should be used.
     ObjectTooLarge: no step test maps a length above the element payload bound to ObjectTooLarge for ALLOCN.
