@@ -1,0 +1,63 @@
+# D5 "Leaves": "A datatype value, flat or boxed, is one value with the
+# union of the provenances of its fields, and a field taken from it has the
+# provenance of the whole." The documented limit of `keep` with `swap`
+# (accept_results_by_position): the pair as a datatype.
+#
+#   datatype pair = P of u32 array * u32 array
+#
+#   fun swapP (P (x, y)) = P (y, x)
+#
+#   fun keepP outer =
+#     region r limit 128 in
+#       let
+#         val tmp = Array.newIn (r, 4, 0w0 : u32)
+#         val P (_, a) = swapP (P (outer, tmp))
+#       in
+#         a
+#       end
+#     end
+#
+# `pair` is flat: one constructor, two reference slots (design section 6).
+# `P (outer, tmp)` is a value with both in its fields, the result of
+# `swapP` borrows from its one parameter, and `a` has the provenance of the
+# whole, `r` among it. Rejected by rule 5.
+
+# Array.newIn : region * int * u32 -> local u32 array. The count and the
+# initial element are data leaves at positions 2 and 3.
+fntype(id: :newIn_t) {
+  type_region().
+  type_result(index: 1, mark: :local).
+}
+fn(id: :newIn) { native(type: :newIn_t). }
+
+fn(id: :swapP) {
+  value(id: :pp) { param(index: 1, mark: :plain). }
+  value(id: :px) { flow(from: :pp). }
+  value(id: :py) { flow(from: :pp). }
+  value(id: :swapped) { flow(from: :py). flow(from: :px). return(index: 1). }
+}
+
+fn(id: :keepP) {
+  value(id: :outer) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :a, out: :res).
+  }
+  call(id: :c_new) {
+    direct(callee: :newIn).
+    call_region(region: :r).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  value(id: :both) { flow(from: :outer). flow(from: :tmp). within(block: :r). }
+  call(id: :c_swap) {
+    direct(callee: :swapP).
+    call_arg(index: 1, value: :both).
+    call_result(index: 1, value: :got).
+    within(block: :r).
+  }
+  value(id: :got).
+  value(id: :a) { flow(from: :got). within(block: :r). }
+  value(id: :res) { return(index: 1). }
+}

@@ -1,0 +1,22 @@
+# D5 "Borrowing types" and "Every value has exactly one definition": a
+# flat datatype that borrows has values built from data alone, and such a
+# value is made from nothing of a borrowing type.
+#
+#   datatype t = Count of int | Both of int * int ref
+#
+#   fun make n = Count n
+#   fun both (n, cell) = Both (n, cell)
+#
+# `t` borrows, because `Both` holds a ref, and is flat. `Count n` is built
+# from an `int` alone: `standalone`, global, and `make` borrows nothing.
+# `Both (n, cell)` has `cell` in a field: `both` borrows from it.
+
+fn(id: :make) {
+  value(id: :counted) { standalone(). return(index: 1). }
+}
+
+# `n` is a data leaf at position 1.
+fn(id: :both) {
+  value(id: :cell) { param(index: 2, mark: :plain). }
+  value(id: :pair) { flow(from: :cell). return(index: 1). }
+}

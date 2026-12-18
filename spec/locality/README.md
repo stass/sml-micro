@@ -140,6 +140,18 @@ The matrix:
 | Region closure returns a captured region value | `reject_r1_closure_returns_capture`, `reject_r1_higher_order` |
 | Loan callback returns a slice of the loaned frame | `reject_r3_loan_callback_returns_slice` |
 | Local value sent in a message | `accept_send_local` |
+| Results and joins by position (`keep` with `swap`, a join of two pairs); the pair as a datatype is one value | `accept_results_by_position`, `reject_keep_pair_datatype` |
+| A known function of two arguments used with one, at a type that marks it (`lengthLater`), and called with both | `reject_length_later_as_local_value` |
+| A writer inside its callback, stored, captured, returned in an error | `accept_writer_used_in_callback`, `reject_writer_escapes_callback`, `reject_writer_returned_in_err` |
+| An abstract type through a signature, unmarked and marked (`pack`) | `reject_pack_ascribed_unmarked`, `reject_pack_escape` |
+| A function value handed out by a call through a type (`through`) | `reject_through_escape` |
+| `List.map` checked through its body | `reject_list_map_retains_list` |
+| The number of arguments through a signature (`later`, `second`) | `reject_later_by_arity` |
+| A call through an unmarked type, which inlining would make direct (`use` and `demo`) | `accept_use_demo` |
+| A borrowing flat datatype built from data (`Count`) | `accept_count_standalone` |
+| A region closure that stores one capture and reads another | `reject_region_closure_stores_one_capture_reads_another` |
+| A placed closure over a lifted recursive function | `reject_region_closure_over_recursive_function_escapes`, `accept_region_closure_over_recursive_function` |
+| Top-level aliases of a `fun` and of a `val`-bound `fn` | `reject_call_through_alias_of_val_bound_fn` |
 
 ## Abstractions
 
@@ -177,7 +189,7 @@ Where the design text was ambiguous, incomplete or wrong. Each is closed by a de
 
 - **A1. Whether the region component of an argument tuple is a leaf.** D5 "Leaves" numbers positions by one expansion and gives `unit` no leaf; it does not say whether a `region` component takes a number. *Choice:* it takes a number and is no position (`Bytes.copyIn`'s view is position 2). The verdict does not depend on it, only the agreement of printer and specification.
 - **A2. An array element write reports under rule 3.** Rule 6 names an array element, and the write is a native call whose element parameter is unmarked, so a local element is `local_argument_retained` at the write, not `local_in_mutable_field` (`reject_local_stored_in_array`). Same verdict, another label; the diagnostic of rule 6 is the front end's to word.
-- **A3. A top-level alias of a `val`-bound `fn`.** Rule 4 makes "a top-level `val g = f` whose value is a top-level `fun`" that function, and calls a name bound by `val` directly to a `fn` a known function; it does not say whether `val g = id` over `val id = fn x => x` is an alias of known code or a function value. The retired G5 note expected `g tmp` to fail `local_argument_retained`, which holds only under the second reading.
+- **A3. A top-level alias of a `val`-bound `fn`.** Rule 4 makes "a top-level `val g = f` whose value is a top-level `fun`" that function, and calls a name bound by `val` directly to a `fn` a known function; it does not say whether `val g = id` over `val id = fn x => x` is an alias of known code or a function value. Design section 8 ("From value to constant") writes a function value with an empty environment back as "that function at the type its position has", and draws the direct call only for an alias of a `fun`. *Choice until decided:* the more conservative reading, a function value called through its type, under which `g tmp` with a local `tmp` fails `local_argument_retained` (`reject_call_through_alias_of_val_bound_fn`); as an alias of known code it would be accepted. `reject_through_escape` has one verdict under both readings.
 - **A4. The position of a parameter added by lifting.** D5 "What the rules are checked on" adds the variables a nested `fun` uses as parameters "to its declaration and to every call", without saying where among its own. *Choice:* after its own parameters, in the order of the variables' first use (`skip`, `loop`). The verdict does not depend on it, only the agreement of printer and specification.
 
 Nothing in D5 was beyond Strata.

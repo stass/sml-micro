@@ -39,6 +39,10 @@ class TestLocality < Minitest::Test
     "accept_mutual_recursion" => [],
     "accept_call_after_block" => [],
     "accept_region_closure_over_recursive_function" => [],
+    "accept_results_by_position" => [],
+    "accept_writer_used_in_callback" => [],
+    "accept_use_demo" => [],
+    "accept_count_standalone" => [],
 
     # --- rejected: the matrix programs of README.md --------------------------
     # `tmp` is `Bytes.copyIn (r, input)` with `input` marked `local`: by rule
@@ -131,6 +135,52 @@ class TestLocality < Minitest::Test
       v(:local_argument_retained, c: :c_use, i: 2, a: :tmp, o: :r),
       v(:local_argument_retained, c: :c_use, i: 2, a: :tmp, o: :outer),
       v(:block_result_borrows_block, b: :r, v: :got)
+    ],
+    # A datatype is one value: `a` has the provenance of the whole pair.
+    "reject_keep_pair_datatype" => [
+      v(:block_result_borrows_block, b: :r, v: :a)
+    ],
+    # The `fn` for the missing argument marks `x`; the inner heap closure
+    # captures it.
+    "reject_length_later_as_local_value" => [
+      v(:heap_closure_captures_local, c: :k, v: :x, o: :x)
+    ],
+    "reject_writer_returned_in_err" => [
+      v(:fn_use_result_borrows, g: :cb, t: :cb_t, j: 1)
+    ],
+    "reject_writer_escapes_callback" => [
+      v(:local_in_mutable_field, t: :cell_e, v: :w1, o: :w1),
+      v(:local_in_mutable_field, t: :saved_e, v: :some_w, o: :w2),
+      v(:heap_closure_captures_local, c: :k3, v: :w3, o: :w3),
+      v(:heap_closure_captures_local, c: :k4, v: :w4, o: :w4)
+    ],
+    "reject_pack_ascribed_unmarked" => [
+      v(:fn_use_result_borrows, g: :pack_code, t: :pack_t, j: 2)
+    ],
+    "reject_pack_escape" => [
+      v(:block_result_borrows_block, b: :r, v: :packed)
+    ],
+    "reject_through_escape" => [
+      v(:block_result_borrows_block, b: :r, v: :got)
+    ],
+    # `leak`'s list lies in `r` (`input` is unmarked); `save`'s also holds
+    # `frame`. `bump` has no finding.
+    "reject_list_map_retains_list" => [
+      v(:local_argument_retained, c: :c_map, i: 2, a: :xs, o: :r),
+      v(:local_argument_retained, c: :c_smap, i: 2, a: :sxs, o: :sr),
+      v(:local_argument_retained, c: :c_smap, i: 2, a: :sxs, o: :frame)
+    ],
+    # `A.later tmp` on the client's side, and the ascription of `C.second`.
+    "reject_later_by_arity" => [
+      v(:heap_closure_captures_local, c: :k, v: :tmp, o: :r),
+      v(:fn_use_result_borrows, g: :c_second_code, t: :c_second_t, j: 1)
+    ],
+    "reject_region_closure_stores_one_capture_reads_another" => [
+      v(:closure_retains_local_capture, c: :k, v: :tmp, g: :k_code, o: :r)
+    ],
+    # README A3: `g` read as a function value.
+    "reject_call_through_alias_of_val_bound_fn" => [
+      v(:local_argument_retained, c: :c_g, i: 1, a: :tmp, o: :r)
     ],
     "reject_tail_call_in_region" => [
       v(:region_never_left, c: :c_again, f: :pump, b: :r, g: :again)
@@ -297,6 +347,67 @@ class TestLocality < Minitest::Test
              v(:block_result_borrows_block, b: :r, v: :got)]) do |db|
     old = db.fetch(:capture, closure: :w, index: 1)
     db.replace(old, old.with(value: :w))
+  end
+
+  # The field binding of `keepP` without its source: `a` is global for want
+  # of a statement, and the escape of the base is no longer derived.
+  integrity("pair_field_flow_removed", "reject_keep_pair_datatype", [v(:value_undefined, v: :a)]) do |db|
+    db.without(db.fetch(:flow, to: :a))
+  end
+
+  integrity("pair_field_flows_from_itself", "reject_keep_pair_datatype",
+            [v(:value_defined_by_itself, v: :a)]) do |db|
+    old = db.fetch(:flow, to: :a)
+    db.replace(old, old.with(from: :a))
+  end
+
+  integrity("swap_result_moved", "accept_results_by_position", [v(:call_results, c: :c_swap, j: 3)]) do |db|
+    old = db.fetch(:call_result, call: :c_swap)
+    db.replace(old, old.with(index: 3))
+  end
+
+  # A second definition of `tmp`, as a result of the call of `swap`, is a
+  # schema finding: the engine skips what reads `call_result`.
+  integrity("call_result_names_another_value", "accept_results_by_position",
+            [[:duplicate, :call_result, { value: :tmp }]]) do |db|
+    db.with(text: "call_result(call: :c_swap, index: 1, value: :tmp).")
+  end
+
+  # A joined leaf that lost its block: its source, which lies in the block,
+  # is used where the function stands.
+  integrity("joined_leaf_within_removed", "accept_results_by_position",
+            [v(:operand_outside_its_block, v: :p_tmp, p: :pickJoined, b: :pr)]) do |db|
+    db.without(db.fetch(:within, site: :jy))
+  end
+
+  # The client calls a function with no contract: it has no positions. The
+  # escape of the base is no longer derived.
+  integrity("ascribed_removed", "reject_pack_escape",
+            [v(:call_args, c: :c_pack, i: 1), v(:call_results, c: :c_pack, j: 2)]) do |db|
+    db.without(db.fetch(:ascribed, fn: :pack))
+  end
+
+  # The function value handed out by `through` given the type of `other`,
+  # where the type of `through` states another. The result of `f tmp` is
+  # unmarked under it, and the escape of the base is no longer derived.
+  integrity("handed_out_function_of_another_type", "reject_through_escape",
+            [v(:function_type_differs, v: :f, t: :pass_t, i: 1, u: :other_t),
+             v(:function_type_differs, v: :f, t: :pass_t, i: 1, u: :ll_t)]) do |db|
+    old = db.fetch(:function, value: :f)
+    db.replace(old, old.with(type: :other_t))
+  end
+
+  # The callback returns at a position its type lacks; the check of its
+  # result against the type has lost its premise.
+  integrity("writer_callback_result_removed", "reject_writer_returned_in_err",
+            [v(:positions_differ, g: :cb, t: :cb_t, i: 1)]) do |db|
+    db.without(db.fetch(:type_result, type: :cb_t))
+  end
+
+  # The callback is no function value where `Tx.send` takes one.
+  integrity("writer_callback_closure_removed", "accept_writer_used_in_callback",
+            [v(:function_type_differs, v: :k, t: :send_t, i: 3, u: :cb_t)]) do |db|
+    db.without(db.fetch(:closure, value: :k))
   end
 
   integrity("blocks_in_a_cycle", "reject_alloc_in_outer_region",
@@ -516,6 +627,31 @@ class TestLocality < Minitest::Test
     assert_equal [:go_code], m.rows(:retains_env).map(&:fn)
     assert_equal [1, 2], column(m, :retains, :index, fn: :f)
     assert_equal %i[banner cell r], column(m, :provenance, :origin, value: :go)
+  end
+
+  # Rule 3 by result position, and joins by leaf.
+  def test_results_and_joins_are_by_position
+    m = model("accept_results_by_position")
+    assert_equal [[1, 2], [2, 1]], m.rows(:borrows, fn: :swap).map { [_1.result, _1.index] }.sort
+    assert_equal [:outer], column(m, :provenance, :origin, value: :a)
+    assert_equal %i[p_other p_outer], column(m, :provenance, :origin, value: :jx)
+    assert_equal %i[p_outer pr], column(m, :provenance, :origin, value: :jy)
+  end
+
+  # A call through an unmarked type retains its argument and gives a global
+  # result, which the region closure may return at an unmarked type.
+  def test_call_through_unmarked_type_retains_and_gives_global
+    m = model("accept_use_demo")
+    assert_equal [2], column(m, :retains, :index, fn: :use)
+    assert_equal [1], column(m, :retains, :index, fn: :demo)
+    assert_empty column(m, :provenance, :origin, value: :y)
+    assert_empty m.rows(:local_borrow).to_a
+  end
+
+  def test_value_built_from_data_borrows_nothing
+    m = model("accept_count_standalone")
+    assert_empty m.rows(:borrows, fn: :make).to_a
+    assert_equal [[1, 2]], m.rows(:borrows, fn: :both).map { [_1.result, _1.index] }
   end
 
   # --- the matrix itself -----------------------------------------------------

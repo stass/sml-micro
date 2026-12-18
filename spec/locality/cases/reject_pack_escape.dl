@@ -1,0 +1,83 @@
+# D5 rule 8: "A mark written on a tuple, a record, a type parameter or an
+# abstract type applies to every leaf it expands to." The program of
+# reject_pack_ascribed_unmarked with the result of `pack` marked.
+#
+#   structure M :> sig
+#     type t
+#     val pack : local bytes -> local t
+#     val get : t -> bytes
+#   end = struct
+#     type t = int * bytes
+#     fun pack x = (0, x)
+#     fun get (_, x) = x
+#   end
+#
+#   fun escape input =
+#     let
+#       val a = region r limit 128 in M.pack (Bytes.copyIn (r, input)) end
+#     in
+#       M.get a
+#     end
+#
+# The ascription passes. Result 2 of `M.pack` borrows from its argument,
+# which lies in `r`, and it leaves the block: rejected by rule 5.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# local bytes -> local t
+fntype(id: :pack_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 2, mark: :local).
+}
+
+# t -> bytes
+fntype(id: :get_t) {
+  type_param(index: 2, mark: :plain).
+  type_result(index: 1, mark: :plain).
+}
+
+fn(id: :pack) { ascribed(code: :pack_code, type: :pack_t). }
+fn(id: :pack_code) {
+  value(id: :px) { param(index: 1, mark: :plain). return(index: 2). }
+}
+
+fn(id: :get) { ascribed(code: :get_code, type: :get_t). }
+fn(id: :get_code) {
+  value(id: :gx) { param(index: 2, mark: :plain). return(index: 1). }
+}
+
+fn(id: :escape) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    block_result(index: 2, value: :packed, out: :a).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  call(id: :c_pack) {
+    direct(callee: :pack).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 2, value: :packed).
+    within(block: :r).
+    tail().
+  }
+  value(id: :packed).
+  value(id: :a).
+  call(id: :c_get) {
+    direct(callee: :get).
+    call_arg(index: 2, value: :a).
+    call_result(index: 1, value: :got).
+    tail().
+  }
+  value(id: :got) { return(index: 1). }
+}

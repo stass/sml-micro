@@ -1,0 +1,86 @@
+# D5 rule 8: "Ascription checks the implementation's summary against the
+# marks by rule 4, leaf by leaf of the implementation's types, an abstract
+# type standing for its definition"; an unmarked result is taken as global.
+#
+#   structure M :> sig
+#     type t
+#     val pack : local bytes -> t
+#     val get : t -> bytes
+#   end = struct
+#     type t = int * bytes
+#     fun pack x = (0, x)
+#     fun get (_, x) = x
+#   end
+#
+#   fun escape input =
+#     let
+#       val a = region r limit 128 in M.pack (Bytes.copyIn (r, input)) end
+#     in
+#       M.get a
+#     end
+#
+# `t` expands to an `int` at position 1 and a `bytes` at position 2. The
+# summary of `pack` has result 2 borrowing from parameter 1, which the
+# specification marks while it leaves result 2 unmarked: the ascription is
+# rejected at result position 2. `escape` has no finding of its own: the
+# result of `M.pack` is global by the specification.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# local bytes -> t
+fntype(id: :pack_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 2, mark: :plain).
+}
+
+# t -> bytes
+fntype(id: :get_t) {
+  type_param(index: 2, mark: :plain).
+  type_result(index: 1, mark: :plain).
+}
+
+fn(id: :pack) { ascribed(code: :pack_code, type: :pack_t). }
+fn(id: :pack_code) {
+  value(id: :px) { param(index: 1, mark: :plain). return(index: 2). }
+}
+
+fn(id: :get) { ascribed(code: :get_code, type: :get_t). }
+fn(id: :get_code) {
+  value(id: :gx) { param(index: 2, mark: :plain). return(index: 1). }
+}
+
+fn(id: :escape) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    block_result(index: 2, value: :packed, out: :a).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  call(id: :c_pack) {
+    direct(callee: :pack).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 2, value: :packed).
+    within(block: :r).
+    tail().
+  }
+  value(id: :packed).
+  value(id: :a).
+  call(id: :c_get) {
+    direct(callee: :get).
+    call_arg(index: 2, value: :a).
+    call_result(index: 1, value: :got).
+    tail().
+  }
+  value(id: :got) { return(index: 1). }
+}

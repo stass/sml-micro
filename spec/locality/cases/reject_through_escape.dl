@@ -1,0 +1,121 @@
+# D5 rule 4: a function value is called through its type, and "a marked
+# result [borrows] from every marked argument, the closure and the region
+# argument". A function value handed out by another call keeps the type
+# that the type of that call states for its position.
+#
+#   val id : local bytes -> local bytes = fn x => x
+#   val pass : (local bytes -> local bytes) -> (local bytes -> local bytes) =
+#     fn f => f
+#   val through = pass
+#   val other : local bytes -> bytes = fn x => Bytes.copyHeap x
+#
+#   fun escape input =
+#     region r limit 128 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val f = through id
+#         val h = other tmp
+#       in
+#         f tmp
+#       end
+#     end
+#
+# `through` is an alias of a `val`-bound `fn`, a function value (README
+# A3), so `through id` is a call through its type; its one result position
+# holds a function value, unmarked, of type `local bytes -> local bytes`.
+# `f tmp` borrows from `tmp`, and the block's result borrows from the block:
+# rejected by rule 5. Read as a direct call of `pass`, `f` would borrow from
+# `id`, a global image constant, and the verdict is the same. `other` gives
+# the type `local bytes -> bytes` its rows, for the integrity case that
+# changes the type of `f` to it. The top-level `fn`s capture nothing; each
+# use is a value of `escape` that is an image constant.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# local bytes -> bytes, the type of `other` and of Bytes.copyHeap.
+fntype(id: :other_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :plain).
+}
+fn(id: :copyHeap) { native(type: :other_t). }
+
+# local bytes -> local bytes
+fntype(id: :ll_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+
+# (local bytes -> local bytes) -> (local bytes -> local bytes)
+fntype(id: :pass_t) {
+  type_param(index: 1, mark: :plain).
+  type_param_function(index: 1, of: :ll_t).
+  type_result(index: 1, mark: :plain).
+  type_result_function(index: 1, of: :ll_t).
+}
+
+fn(id: :id_code) {
+  value(id: :ix) { param(index: 1, mark: :local). return(index: 1). }
+}
+
+fn(id: :pass_code) {
+  value(id: :pf) { param(index: 1, mark: :plain). function(type: :ll_t). return(index: 1). }
+}
+
+fn(id: :other_code) {
+  value(id: :ox) { param(index: 1, mark: :local). }
+  call(id: :c_heap) {
+    direct(callee: :copyHeap).
+    call_arg(index: 1, value: :ox).
+    call_result(index: 1, value: :copied).
+    tail().
+  }
+  value(id: :copied) { return(index: 1). }
+}
+
+fn(id: :escape) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :got, out: :res).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  value(id: :through) { closure(code: :pass_code, type: :pass_t). standalone(). within(block: :r). }
+  value(id: :id) { closure(code: :id_code, type: :ll_t). standalone(). within(block: :r). }
+  value(id: :other) { closure(code: :other_code, type: :other_t). standalone(). within(block: :r). }
+  call(id: :c_through) {
+    indirect(target: :through).
+    call_arg(index: 1, value: :id).
+    call_result(index: 1, value: :f).
+    within(block: :r).
+  }
+  value(id: :f) { function(type: :ll_t). }
+  call(id: :c_other) {
+    direct(callee: :other_code).
+    call_env(value: :other).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :h).
+    within(block: :r).
+  }
+  value(id: :h).
+  call(id: :c_f) {
+    indirect(target: :f).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(index: 1). }
+}

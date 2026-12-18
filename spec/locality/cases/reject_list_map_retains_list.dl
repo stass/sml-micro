@@ -1,0 +1,166 @@
+# D5 rule 8: "A Basis function written in SMLMicro is checked through its
+# body like any other, so `List.map` retains its list when the function
+# given may retain its argument."
+#
+#   fun map f xs = case xs of [] => [] | x :: rest => f x :: map f rest
+#
+#   fun leak input =
+#     region r limit 256 in
+#       let val b = Bytes.copyIn (r, input)
+#           val xs = (b :: []) at r
+#       in List.map (fn x => x) xs end
+#     end
+#
+#   fun save (cell : bytes list ref, frame : local bytes) =
+#     region r limit 128 in
+#       let val xs = (frame :: []) at r
+#       in cell := List.map (fn x => x) xs end
+#     end
+#
+#   fun bump input =
+#     region r limit 256 in
+#       let val xs = (1 :: []) at r
+#       in List.map (fn n => n + 1) xs end
+#     end
+#
+# At the instance `bytes` to `bytes` nothing marks the parameter of `f`, so
+# `map` retains its list, an element being a field of the list and one
+# value with it. `leak` passes a list of `r` (`input` is unmarked) and
+# `save` one of `r` holding `frame`: rejected once for each strict origin.
+# At the instance `int` to `int` the elements are data, `map` retains
+# nothing, and the heap list of integers leaves `r`: `bump` is accepted.
+# A cons cell is a heap or region object whose parts are its fields of a
+# borrowing type; `[]` is a value made from nothing.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# bytes -> bytes
+fntype(id: :bb_t) {
+  type_param(index: 1, mark: :plain).
+  type_result(index: 1, mark: :plain).
+}
+
+# int -> int
+fntype(id: :ii_t) {}
+
+# List.map at bytes -> bytes.
+fn(id: :map_b) {
+  value(id: :mf) { param(index: 1, mark: :plain). function(type: :bb_t). }
+  value(id: :mxs) { param(index: 2, mark: :plain). }
+  value(id: :mnil) { standalone(). }
+  value(id: :mx) { flow(from: :mxs). }
+  value(id: :mrest) { flow(from: :mxs). }
+  call(id: :c_mf) {
+    indirect(target: :mf).
+    call_arg(index: 1, value: :mx).
+    call_result(index: 1, value: :my).
+  }
+  value(id: :my).
+  call(id: :c_mmap) {
+    direct(callee: :map_b).
+    call_arg(index: 1, value: :mf).
+    call_arg(index: 2, value: :mrest).
+    call_result(index: 1, value: :mtail).
+  }
+  value(id: :mtail).
+  value(id: :mcons) { heap_alloc(). part(part: :my). part(part: :mtail). }
+  value(id: :mres) { flow(from: :mnil). flow(from: :mcons). return(index: 1). }
+}
+
+# List.map at int -> int: the elements are data leaves.
+fn(id: :map_i) {
+  value(id: :nf) { param(index: 1, mark: :plain). function(type: :ii_t). }
+  value(id: :nxs) { param(index: 2, mark: :plain). }
+  value(id: :nnil) { standalone(). }
+  value(id: :nrest) { flow(from: :nxs). }
+  call(id: :c_nf) { indirect(target: :nf). }
+  call(id: :c_nmap) {
+    direct(callee: :map_i).
+    call_arg(index: 1, value: :nf).
+    call_arg(index: 2, value: :nrest).
+    call_result(index: 1, value: :ntail).
+  }
+  value(id: :ntail).
+  value(id: :ncons) { heap_alloc(). part(part: :ntail). }
+  value(id: :nres) { flow(from: :nnil). flow(from: :ncons). return(index: 1). }
+}
+
+fn(id: :id1_code) {
+  value(id: :i1) { param(index: 1, mark: :plain). return(index: 1). }
+}
+fn(id: :id2_code) {
+  value(id: :i2) { param(index: 1, mark: :plain). return(index: 1). }
+}
+fn(id: :succ_code) {}
+
+fn(id: :leak) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :mapped, out: :res).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :b).
+    within(block: :r).
+  }
+  value(id: :b).
+  value(id: :nil1) { standalone(). within(block: :r). }
+  value(id: :xs) { region_alloc(region: :r). within(block: :r). part(part: :b). part(part: :nil1). }
+  value(id: :id1) { closure(code: :id1_code, type: :bb_t). standalone(). within(block: :r). }
+  call(id: :c_map) {
+    direct(callee: :map_b).
+    call_arg(index: 1, value: :id1).
+    call_arg(index: 2, value: :xs).
+    call_result(index: 1, value: :mapped).
+    within(block: :r).
+    tail().
+  }
+  value(id: :mapped).
+  value(id: :res) { return(index: 1). }
+}
+
+fn(id: :save) {
+  value(id: :cell) { param(index: 1, mark: :plain). }
+  value(id: :frame) { param(index: 2, mark: :local). }
+  block(id: :sr) { tail(). }
+  value(id: :nil2) { standalone(). within(block: :sr). }
+  value(id: :sxs) { region_alloc(region: :sr). within(block: :sr). part(part: :frame). part(part: :nil2). }
+  value(id: :id2) { closure(code: :id2_code, type: :bb_t). standalone(). within(block: :sr). }
+  call(id: :c_smap) {
+    direct(callee: :map_b).
+    call_arg(index: 1, value: :id2).
+    call_arg(index: 2, value: :sxs).
+    call_result(index: 1, value: :smapped).
+    within(block: :sr).
+  }
+  value(id: :smapped).
+  store(id: :s_cell, target: :cell, value: :smapped) { within(block: :sr). }
+}
+
+fn(id: :bump) {
+  block(id: :br) {
+    tail().
+    block_result(index: 1, value: :bmapped, out: :bres).
+  }
+  value(id: :nil3) { standalone(). within(block: :br). }
+  value(id: :bxs) { region_alloc(region: :br). within(block: :br). part(part: :nil3). }
+  value(id: :succ) { closure(code: :succ_code, type: :ii_t). standalone(). within(block: :br). }
+  call(id: :c_bmap) {
+    direct(callee: :map_i).
+    call_arg(index: 1, value: :succ).
+    call_arg(index: 2, value: :bxs).
+    call_result(index: 1, value: :bmapped).
+    within(block: :br).
+    tail().
+  }
+  value(id: :bmapped).
+  value(id: :bres) { return(index: 1). }
+}

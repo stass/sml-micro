@@ -1,0 +1,42 @@
+# D5 "Every scoped operation is confined the same way": "no callback
+# result position is marked `local`". A callback that returns its writer
+# inside an error borrows from its marked parameter through an unmarked
+# result. Rejected by rule 4 where the callback is built.
+#
+#   fun leak (tx, done) = Tx.send (tx, done, fn w => Err w)
+#
+# `(unit, writer) result` borrows, because a writer is a capability, and
+# `Err w` is a flat datatype value with `w` in its field. As in
+# accept_writer_used_in_callback, `tx`, `done` and the result of `Tx.send`
+# are data leaves.
+
+# The scoped callback type: local writer -> (unit, writer) result.
+fntype(id: :cb_t) {
+  scoped().
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :plain).
+}
+
+# Tx.send : tx * done * (local writer -> (unit, writer) result) -> status
+fntype(id: :send_t) {
+  type_param(index: 3, mark: :plain).
+  type_param_function(index: 3, of: :cb_t).
+}
+fn(id: :txSend) { native(type: :send_t). }
+
+fn(id: :cb) {
+  value(id: :w) { param(index: 1, mark: :local). }
+  value(id: :err) { flow(from: :w). return(index: 1). }
+}
+
+fn(id: :leak) {
+  value(id: :k) {
+    closure(code: :cb, type: :cb_t).
+    standalone().
+  }
+  call(id: :c_send) {
+    direct(callee: :txSend).
+    call_arg(index: 3, value: :k).
+    tail().
+  }
+}

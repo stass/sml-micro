@@ -1,0 +1,159 @@
+# D5 rule 8: "A signature hides types and not the number of arguments a
+# function is declared with: a function declared with `n` arguments is
+# called with `n` in one direct call by every client, its specification is
+# read as one contract for that call, whose parameter positions are the
+# leaves of its first `n` argument types and whose result positions are the
+# leaves of what remains, and a use with fewer arguments builds its closure
+# on the client's side."
+#
+#   structure A :> sig val later : local bytes -> unit -> int end = struct
+#     fun later b () = Bytes.length b
+#   end
+#   structure B :> sig val later : local bytes -> unit -> int end = struct
+#     fun later b = let val n = Bytes.length b in fn () => n end
+#   end
+#   structure C :> sig val second : int -> local bytes -> bytes end = struct
+#     fun second i x = x
+#   end
+#
+#   fun client input =
+#     region r limit 128 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#         val n = A.later tmp ()
+#         val k = A.later tmp
+#         val m = B.later tmp ()
+#       in
+#         B.later tmp
+#       end
+#     end
+#
+# `A.later tmp ()` is one call of the contract of two arrows, which marks
+# its one parameter: accepted. `A.later tmp` is `fn () => A.later tmp ()`
+# on the client's side, a heap closure that captures `tmp`: rejected by
+# rule 2. `B.later` declares one argument: its contract has one marked
+# parameter and one unmarked result, the function, so `B.later tmp` is a
+# global function value that may leave `r`, and `B.later tmp ()` is that
+# call and a call through `unit -> int`: both accepted. The contract of
+# `C.second` has parameter position 2, marked, and result position 1,
+# unmarked, which borrows from it: the ascription is rejected. The heap
+# closure in `B` captures an `int`, a data leaf, and has no capture row.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Bytes.length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :length) { native(type: :length_t). }
+
+# unit -> int
+fntype(id: :thunk_t) {}
+
+# A.later, one contract for two arguments: local bytes, unit; result int.
+fntype(id: :a_later_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :a_later) { ascribed(code: :a_later_code, type: :a_later_t). }
+fn(id: :a_later_code) {
+  value(id: :ab) { param(index: 1, mark: :plain). }
+  call(id: :c_alen) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :ab).
+    tail().
+  }
+}
+
+# B.later, one contract for one argument: local bytes; result unit -> int.
+fntype(id: :b_later_t) {
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :plain).
+  type_result_function(index: 1, of: :thunk_t).
+}
+fn(id: :b_later) { ascribed(code: :b_later_code, type: :b_later_t). }
+fn(id: :b_later_code) {
+  value(id: :bb) { param(index: 1, mark: :plain). }
+  call(id: :c_blen) {
+    direct(callee: :length).
+    call_arg(index: 1, value: :bb).
+  }
+  value(id: :bk) {
+    closure(code: :b_inner_code, type: :thunk_t).
+    heap_alloc().
+    return(index: 1).
+  }
+}
+# `fn () => n`: its one environment slot holds a data leaf.
+fn(id: :b_inner_code) {}
+
+# C.second, one contract for two arguments: int, local bytes; result bytes.
+fntype(id: :c_second_t) {
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :plain).
+}
+fn(id: :c_second) { ascribed(code: :c_second_code, type: :c_second_t). }
+fn(id: :c_second_code) {
+  value(id: :cx) { param(index: 2, mark: :plain). return(index: 1). }
+}
+
+# The client's `fn () => A.later tmp ()`. Environment slot 1 holds `tmp`.
+fn(id: :k_code) {
+  value(id: :tmp_e) { env(index: 1). }
+  call(id: :c_ka) {
+    direct(callee: :a_later).
+    call_arg(index: 1, value: :tmp_e).
+    tail().
+  }
+}
+
+fn(id: :client) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :g2, out: :res).
+  }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  call(id: :c_a) {
+    direct(callee: :a_later).
+    call_arg(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :k) {
+    closure(code: :k_code, type: :thunk_t).
+    heap_alloc().
+    within(block: :r).
+    capture(index: 1, value: :tmp).
+  }
+  call(id: :c_b1) {
+    direct(callee: :b_later).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :g1).
+    within(block: :r).
+  }
+  value(id: :g1) { function(type: :thunk_t). }
+  call(id: :c_g1) {
+    indirect(target: :g1).
+    within(block: :r).
+  }
+  call(id: :c_b2) {
+    direct(callee: :b_later).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :g2).
+    within(block: :r).
+    tail().
+  }
+  value(id: :g2) { function(type: :thunk_t). }
+  value(id: :res) { function(type: :thunk_t). return(index: 1). }
+}

@@ -1,0 +1,85 @@
+# D5 "After the verdict": "The rules are not run again on the lowered
+# program, because a correct transformation can make them stricter: a call
+# through an unmarked type makes its caller retain the argument, and the
+# same call made direct by inlining retains nothing."
+#
+#   fun use (f : bytes -> bytes, x : bytes) =
+#     region r limit 64 in
+#       let
+#         val y = f x
+#         val get : unit -> bytes = (fn () => y) at r
+#       in
+#         get ()
+#       end
+#     end
+#
+#   fun demo x = use (fn z => z, x)
+#
+# In the core program `f x` is a call through `bytes -> bytes`: `use`
+# retains `x`, and `y`, at an unmarked result, is global. `get` captures a
+# global value and fits `unit -> bytes`. `demo` retains its `x`. Accepted.
+# Inlined, with the call of `f` made direct, `get` would return a value of
+# an open origin through an unmarked result and be refused.
+
+# bytes -> bytes
+fntype(id: :bb_t) {
+  type_param(index: 1, mark: :plain).
+  type_result(index: 1, mark: :plain).
+}
+
+# unit -> bytes
+fntype(id: :get_t) {
+  type_result(index: 1, mark: :plain).
+}
+
+fn(id: :get_code) {
+  value(id: :y_e) { env(index: 1). return(index: 1). }
+}
+
+fn(id: :use) {
+  value(id: :f) { param(index: 1, mark: :plain). function(type: :bb_t). }
+  value(id: :x) { param(index: 2, mark: :plain). }
+  block(id: :r) {
+    tail().
+    block_result(index: 1, value: :got, out: :res).
+  }
+  call(id: :c_f) {
+    indirect(target: :f).
+    call_arg(index: 1, value: :x).
+    call_result(index: 1, value: :y).
+    within(block: :r).
+  }
+  value(id: :y).
+  value(id: :get) {
+    closure(code: :get_code, type: :get_t).
+    region_alloc(region: :r).
+    within(block: :r).
+    capture(index: 1, value: :y).
+  }
+  call(id: :c_get) {
+    direct(callee: :get_code).
+    call_env(value: :get).
+    call_result(index: 1, value: :got).
+    within(block: :r).
+    tail().
+  }
+  value(id: :got).
+  value(id: :res) { return(index: 1). }
+}
+
+fn(id: :ident_code) {
+  value(id: :z) { param(index: 1, mark: :plain). return(index: 1). }
+}
+
+fn(id: :demo) {
+  value(id: :dx) { param(index: 1, mark: :plain). }
+  value(id: :ident) { closure(code: :ident_code, type: :bb_t). standalone(). }
+  call(id: :c_use) {
+    direct(callee: :use).
+    call_arg(index: 1, value: :ident).
+    call_arg(index: 2, value: :dx).
+    call_result(index: 1, value: :used).
+    tail().
+  }
+  value(id: :used) { return(index: 1). }
+}

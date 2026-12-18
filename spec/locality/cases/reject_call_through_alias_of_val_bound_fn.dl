@@ -1,0 +1,94 @@
+# D5 rule 4: "A name bound by `fun`, or by `val` directly to a `fn`, is a
+# known function: each call of it is direct under rule 3 whatever type is
+# written for it", and "a top-level `val g = f` whose value is a top-level
+# `fun` is that function there, so a call of `g` is a direct call of `f`".
+#
+#   val id : bytes -> bytes = fn x => x
+#   val g = id
+#   fun idf x = x
+#   val h = idf
+#
+#   fun f input =
+#     region r limit 128 in
+#       let
+#         val tmp = Bytes.copyIn (r, input)
+#       in
+#         Bytes.length (id tmp) + Bytes.length (h tmp) + Bytes.length (g tmp)
+#       end
+#     end
+#
+# `id tmp` is a direct call of known code, checked with its summary, which
+# retains nothing: accepted. `h` is a top-level alias of a `fun`, so `h tmp`
+# is a direct call of `idf`: accepted. `g` aliases a `val`-bound `fn`,
+# which D5 does not name a known function; read as a function value (README
+# A3), `g tmp` is a call through `bytes -> bytes`, which may retain its
+# argument: rejected by rule 3. Read as an alias of known code it would be
+# accepted as `id tmp` is. The closure of `id` captures nothing and is an
+# image constant; each use of it is a value of `f`.
+
+fntype(id: :copyIn_t) {
+  type_region().
+  type_param(index: 2, mark: :local).
+  type_result(index: 1, mark: :local).
+}
+fn(id: :copyIn) { native(type: :copyIn_t). }
+
+# Bytes.length : local bytes -> int
+fntype(id: :length_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :length) { native(type: :length_t). }
+
+# bytes -> bytes
+fntype(id: :bb_t) {
+  type_param(index: 1, mark: :plain).
+  type_result(index: 1, mark: :plain).
+}
+
+fn(id: :id_code) {
+  value(id: :ix) { param(index: 1, mark: :plain). return(index: 1). }
+}
+
+fn(id: :idf) {
+  value(id: :fx) { param(index: 1, mark: :plain). return(index: 1). }
+}
+
+fn(id: :f) {
+  value(id: :input) { param(index: 1, mark: :plain). }
+  block(id: :r) { tail(). }
+  call(id: :c_copy) {
+    direct(callee: :copyIn).
+    call_region(region: :r).
+    call_arg(index: 2, value: :input).
+    call_result(index: 1, value: :tmp).
+    within(block: :r).
+  }
+  value(id: :tmp).
+  value(id: :id) { closure(code: :id_code, type: :bb_t). standalone(). within(block: :r). }
+  call(id: :c_id) {
+    direct(callee: :id_code).
+    call_env(value: :id).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :v1).
+    within(block: :r).
+  }
+  value(id: :v1).
+  call(id: :c_len1) { direct(callee: :length). call_arg(index: 1, value: :v1). within(block: :r). }
+  call(id: :c_h) {
+    direct(callee: :idf).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :v2).
+    within(block: :r).
+  }
+  value(id: :v2).
+  call(id: :c_len2) { direct(callee: :length). call_arg(index: 1, value: :v2). within(block: :r). }
+  value(id: :g) { function(type: :bb_t). standalone(). within(block: :r). }
+  call(id: :c_g) {
+    indirect(target: :g).
+    call_arg(index: 1, value: :tmp).
+    call_result(index: 1, value: :v3).
+    within(block: :r).
+  }
+  value(id: :v3).
+  call(id: :c_len3) { direct(callee: :length). call_arg(index: 1, value: :v3). within(block: :r). tail(). }
+}

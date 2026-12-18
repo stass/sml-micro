@@ -1,0 +1,132 @@
+# D5 "Every scoped operation is confined the same way": "rules 1 to 6 keep
+# it inside the callback, alone or inside a flat datatype: `SOME w` and
+# `Err w` have the provenance of `w`." Four callbacks, each rejected.
+#
+#   fun leak (tx, done, cell : writer ref, saved : writer option ref) =
+#     ( Tx.send (tx, done, fn w => (cell := w; Ok ()))
+#     ; Tx.send (tx, done, fn w => (saved := SOME w; Ok ()))
+#     ; Tx.send (tx, done, fn w =>
+#         let val k = fn () => Buffer.written w in k (); Ok () end)
+#     ; Tx.send (tx, done, fn w => Err (fn () => Buffer.written w)) )
+#
+# 1. `cell := w`: rule 6. 2. `saved := SOME w`: rule 6, `SOME w` having the
+# provenance of `w`. 3. A heap closure that captures `w`: rule 2. 4. The
+# same heap closure inside the error, at the callback type `local writer ->
+# (unit, unit -> int) result`: rule 2 (the case gate G9 asks of gate G5). As in accept_writer_used_in_callback, `tx`, `done` and the
+# results of `Tx.send` are data leaves; so is `(unit, unit) result`.
+
+# local writer -> (unit, unit) result
+fntype(id: :cb_t) {
+  scoped().
+  type_param(index: 1, mark: :local).
+}
+
+# unit -> int
+fntype(id: :thunk_t) {}
+
+# local writer -> (unit, unit -> int) result. The result is a flat
+# datatype value, not a function value.
+fntype(id: :cbf_t) {
+  scoped().
+  type_param(index: 1, mark: :local).
+  type_result(index: 1, mark: :plain).
+}
+
+# Tx.send at the two callback types.
+fntype(id: :send_t) {
+  type_param(index: 3, mark: :plain).
+  type_param_function(index: 3, of: :cb_t).
+}
+fn(id: :txSend) { native(type: :send_t). }
+fntype(id: :sendf_t) {
+  type_param(index: 3, mark: :plain).
+  type_param_function(index: 3, of: :cbf_t).
+}
+fn(id: :txSendF) { native(type: :sendf_t). }
+
+# Buffer.written : local writer -> int
+fntype(id: :written_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :written) { native(type: :written_t). }
+
+# 1. Environment slot 1 holds `cell`.
+fn(id: :cb1) {
+  value(id: :w1) { param(index: 1, mark: :local). }
+  value(id: :cell_e) { env(index: 1). }
+  store(id: :s_cell, target: :cell_e, value: :w1).
+}
+
+# 2. Environment slot 1 holds `saved`.
+fn(id: :cb2) {
+  value(id: :w2) { param(index: 1, mark: :local). }
+  value(id: :saved_e) { env(index: 1). }
+  value(id: :some_w) { flow(from: :w2). }
+  store(id: :s_saved, target: :saved_e, value: :some_w).
+}
+
+# The bodies of `fn () => Buffer.written w` in callbacks 3 and 4.
+# Environment slot 1 holds `w`.
+fn(id: :written3_code) {
+  value(id: :we3) { env(index: 1). }
+  call(id: :c_written3) {
+    direct(callee: :written).
+    call_arg(index: 1, value: :we3).
+    tail().
+  }
+}
+fn(id: :written4_code) {
+  value(id: :we4) { env(index: 1). }
+  call(id: :c_written4) {
+    direct(callee: :written).
+    call_arg(index: 1, value: :we4).
+    tail().
+  }
+}
+
+# 3. `k` is a `val`-bound `fn`, a known function: its call is direct.
+fn(id: :cb3) {
+  value(id: :w3) { param(index: 1, mark: :local). }
+  value(id: :k3) {
+    closure(code: :written3_code, type: :thunk_t).
+    heap_alloc().
+    capture(index: 1, value: :w3).
+  }
+  call(id: :c_k3) {
+    direct(callee: :written3_code).
+    call_env(value: :k3).
+  }
+}
+
+# 4.
+fn(id: :cb4) {
+  value(id: :w4) { param(index: 1, mark: :local). }
+  value(id: :k4) {
+    closure(code: :written4_code, type: :thunk_t).
+    heap_alloc().
+    capture(index: 1, value: :w4).
+  }
+  value(id: :err) { flow(from: :k4). return(index: 1). }
+}
+
+# `tx` and `done` are data leaves at positions 1 and 2.
+fn(id: :leak) {
+  value(id: :cell) { param(index: 3, mark: :plain). }
+  value(id: :saved) { param(index: 4, mark: :plain). }
+  value(id: :f1) {
+    closure(code: :cb1, type: :cb_t).
+    heap_alloc().
+    capture(index: 1, value: :cell).
+  }
+  value(id: :f2) {
+    closure(code: :cb2, type: :cb_t).
+    heap_alloc().
+    capture(index: 1, value: :saved).
+  }
+  value(id: :f3) { closure(code: :cb3, type: :cb_t). standalone(). }
+  value(id: :f4) { closure(code: :cb4, type: :cbf_t). standalone(). }
+  call(id: :c_send1) { direct(callee: :txSend). call_arg(index: 3, value: :f1). }
+  call(id: :c_send2) { direct(callee: :txSend). call_arg(index: 3, value: :f2). }
+  call(id: :c_send3) { direct(callee: :txSend). call_arg(index: 3, value: :f3). }
+  call(id: :c_send4) { direct(callee: :txSendF). call_arg(index: 3, value: :f4). tail(). }
+}

@@ -41,18 +41,18 @@ item(id: :locality_spec_lags_g5, title: "spec/locality lags the G5 fact contract
     (source cases, integrity edits in the test plus broken_ cases, type checker cases moved out);
     case sources made programs of the language; README findings N1-N3 closed, G1-G12 recorded,
     A1-A3 open.
-    Remains: (1) the recursive cases per the owner's answer above: drop the self and sibling
-    capture edges and the env_stands_for rule for a call_env that is no closure row where it
-    served self calls; replace reject_recursive_region_closure_returns_itself and
-    reject_recursive_region_closure_retains_env by a val rec group lowered as a fun group with a
-    separate placed closure; README Abstractions and finding N2 follow. (2) The new source
-    cases of the retired note's list (keep and swap, delay and lengthLater, writer cases, pack,
-    through, List.map through its body, later, use and demo, Count, the two-capture closure,
-    a top-level alias), with finding A3 (alias of a val-bound fn) answered first. (3) The
-    remaining integrity edits of the note's table that need those bases (keepP flow removed and
-    flow(a, a), Duplicate on a call_result naming another value, the ascribed row removed,
-    function row of through changed, writer type_result removed, closure row of a writer
-    callback removed, a join with a lost within).
-    Review findings of the aligned spec: locality_spec_review_round1.
+    Also aligned: recursion has one model, lifting (owner's answer above): a capture is an
+    operand like any other and a self capture fails value_defined_by_itself; the two cases that
+    stated self captures are replaced by a placed closure over a lifted recursive function
+    (rejected escape, accepted retention of open captures); README N2 closed, A4 recorded. The
+    new source cases of the retired note's list (keep and swap with a join by component, keepP,
+    lengthLater with delay, the writer cases, pack unmarked and marked, through, List.map with
+    leak, save and bump, later and second, use and demo, Count, the two-capture closure, the
+    top-level aliases) and the integrity edits that need them as bases. Finding A3 is decided
+    for now by the conservative reading (a function value) and is on g5_locality for the
+    consult round; the case reject_call_through_alias_of_val_bound_fn flips if it is decided
+    the other way.
+    Remains: the findings of the review of the aligned spec, locality_spec_review_round1 (H1
+    first), and A3 once decided.
     """).
 }

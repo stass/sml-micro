@@ -128,5 +128,15 @@ item(id: :g5_locality, title: "G5: locality, its fact contract and a soundness a
     older_assertion_in_release on region_exit_check_in_test_vm); (d) both regroupings confirmed.
     (c) stays on combinator_list_enumeration, after 0.1. Remains before the gate closes: aligning
     spec/locality (locality_spec_lags_g5, the recursive cases included), then close.
+    For the consult round (Opus-max and Astra), spec/locality README finding A3: design 5 rule 4
+    names as known functions a fun, a val bound directly to a fn and a top-level alias of a fun;
+    it does not say whether a top-level alias of a val-bound fn (val g = id over val id = fn x =>
+    x) is an alias of known code or a function value, and design 8 (From value to constant)
+    writes back a function value with an empty environment as that function at the type of its
+    position without drawing the direct call for that case. spec/locality takes the conservative
+    reading, a function value called through its type: reject_call_through_alias_of_val_bound_fn
+    rejects g tmp with a local tmp (local_argument_retained); the other reading accepts it.
+    Recommendation of the alignment: the known-code reading, which gives the alias one verdict
+    with its target as section 8 does for a fun; either way design 5 rule 4 should say which.
     """).
 }

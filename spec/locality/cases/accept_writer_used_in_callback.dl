@@ -1,0 +1,52 @@
+# D5 "Every scoped operation is confined the same way": a writer is a
+# capability handed to a callback at a parameter marked `local`, a strict
+# origin. Used inside its callback, through a parameter marked `local`, it
+# is accepted.
+#
+#   fun hello (tx, done) =
+#     Tx.send (tx, done, fn w => Buffer.buildInto (w, <<"hi">>))
+#
+# The handle `tx`, the completion `done`, the bits and the results of
+# `Tx.send` and `Buffer.buildInto` are taken as data leaves (sections 7 and
+# 13 settle their types); the verdicts of the writer cases do not depend on
+# them. The callback captures nothing and is an image constant.
+
+# The scoped callback type: local writer -> (unit, unit) result.
+fntype(id: :cb_t) {
+  scoped().
+  type_param(index: 1, mark: :local).
+}
+
+# Tx.send : tx * done * (local writer -> (unit, unit) result) -> status
+fntype(id: :send_t) {
+  type_param(index: 3, mark: :plain).
+  type_param_function(index: 3, of: :cb_t).
+}
+fn(id: :txSend) { native(type: :send_t). }
+
+# Buffer.buildInto : local writer * bits -> (unit, unit) result
+fntype(id: :buildInto_t) {
+  type_param(index: 1, mark: :local).
+}
+fn(id: :buildInto) { native(type: :buildInto_t). }
+
+fn(id: :cb) {
+  value(id: :w) { param(index: 1, mark: :local). }
+  call(id: :c_build) {
+    direct(callee: :buildInto).
+    call_arg(index: 1, value: :w).
+    tail().
+  }
+}
+
+fn(id: :hello) {
+  value(id: :k) {
+    closure(code: :cb, type: :cb_t).
+    standalone().
+  }
+  call(id: :c_send) {
+    direct(callee: :txSend).
+    call_arg(index: 3, value: :k).
+    tail().
+  }
+}
