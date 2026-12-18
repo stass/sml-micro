@@ -1,0 +1,32 @@
+item(id: :differential_runner_objects, title: "The differential runner has no shape section and no object memory, so no compiled object reaches the evaluator's comparison", severity: :high) {
+  tag(name: :tooling).
+  tag(name: :stopgap).
+  body(text: """
+    Plan M5.3c3 (boxed construction and matching) asks for end-to-end tests against the
+    evaluator, and CLAUDE.md for a differential test with every compiled feature. The
+    differential harness (compiler/test/differential.ml, run_vm) hands the runner
+    (runtime/test/differential_runner.c) only FUNCTIONS CODE ENTRY: it admits code with no
+    shape section and starts the process with objects = NULL. A program whose code names a
+    shape (ALLOC, LDF, TAG) is then refused at admission, which the harness reports as "the
+    runtime refuses the compiled code", a failure: the 28 generated programs now "not
+    compiled: constructing a value of the boxed datatype" would turn from no verdict into
+    failures the moment the compiler emits ALLOC. Without shapes the runner cannot run them;
+    without an object memory ALLOC faults HeapLimit (create_in, runtime/src/steps.h).
+    The runner's boundary (differential_runner_stopgap) says it never grows and that a feature
+    needing more waits for M4.8b (smlm in the harness, after M2.5c). The plan orders M5.3c3
+    to M5.3c5 and M5.4 before M4.8b, so every object item meets this.
+    Options: (a) grow the runner by objects only: an optional fourth argument SHAPES, the
+    shape section smlmc writes, passed to smlm_admit with the code, and an object memory of a
+    fixed heap size made for the admitted code at each start (smlm_objects_for), the harness
+    writing the shape section beside the code; about 40 to 60 lines of runtime/test C and a
+    few of the harness; the stopgap's stated boundary amended to name objects. (b) keep the
+    boundary and move M4.8b before M5.3c3: smlm in the harness needs M2.5c's logical time
+    and parity over the corpus, an L-sized chain ahead of every object item. (c) land M5.3c3
+    on unit tests and smlm-verify admission alone: breaks "every compiled feature arrives w/
+    differential test" and still fails check-differential, so not viable without a harness
+    exclusion, which would be a workaround. Recommendation: (a); objects are steps of the
+    interpreter the runner already drives, not images, processes, grants or output, which
+    are what the boundary keeps out.
+    """).
+  asks(question: "May the differential runner stopgap grow by objects only (an optional SHAPES argument passed to admission and a fixed-size object memory per start), so M5.3c3 to M5.3c5 get differential tests before M4.8b? Options and costs in the body; recommended: yes.").
+}

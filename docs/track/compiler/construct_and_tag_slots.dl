@@ -39,5 +39,19 @@ item(id: :construct_and_tag_slots, title: "Slot assignment places no word for a 
     SOME of a cons cell): safe, and it compiles once boxed constants load. Test: a list
     match against the evaluator, seeded with the payload MOVed from the subject's slots.
     Record: records:reviews/2026-12-17-gpt-6.3-astra-review-nullable-constructors.md@0a63ed2 HIGH.
+    The instructions exist (spec/isa 0x30 TAG, 0x31 LDF, 0x34 RESERVE, 0x35 ALLOC). A shape
+    fitting the existing machinery: an allocation is a selected computation whose parts are
+    the payload placed at the result's place and whose one step is ALLOC with B the result's
+    own first word (A = B is sound: the runtime reads every payload chunk before it writes A,
+    in the last step, runtime/src/steps.h create_in), so Slots' placement and Slots_check's
+    simultaneous and no-clobber checks hold unchanged; Compute gains an optional reservation
+    (RESERVE of payload plus header words before the moves, its root map the reference slots
+    live on entry) and Collect goes. Grouping allocations under one RESERVE is plan M5.5's;
+    one RESERVE per allocation satisfies the verifier's balance until then. Emission needs
+    Layout's shapes (ALLOC's shape, LDF's shape and word index); a boxed case's edge carries
+    field loads beside moves. A nullary constructor after the null one is an image singleton,
+    a constant: M5.1d4 and M5.3c5, not this item. Differential evidence waits on
+    differential_runner_objects.
   """).
+  needs(on: :differential_runner_objects).
 }
