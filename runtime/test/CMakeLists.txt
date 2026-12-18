@@ -383,7 +383,9 @@ endforeach()
 # store into a constructor, admission without the field rule admits a load
 # past its shape's payload, admission summing a field's extent in 16 bits
 # admits index 0xFFFF, admission without the payload's span admits an
-# allocation whose payload runs past the frame, a creation priced by its
+# allocation whose payload runs past the frame, admission that leaves the
+# length slot out of an allocation of computed length's span admits one
+# whose element ends one slot past the frame, a creation priced by its
 # row's cost alone runs a step that the creation price would not fit, an
 # allocation that continues any creation under way faults with no Bounds,
 # a field load without its bound reads past an image
@@ -397,6 +399,7 @@ foreach(seed_case IN ITEMS
     "admission|no_field_rule|test_admission|test_vectors|fields_load_past_payload"
     "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"
     "admission|no_payload_rule|test_admission|test_vectors|allocation_payload_past_frame"
+    "admission|no_length_slot|test_admission|test_vectors|computed_allocation_past_frame"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
     "object|no_load_bound|test_object|test_step_load_past_size|test_object\\.c:[0-9]+"

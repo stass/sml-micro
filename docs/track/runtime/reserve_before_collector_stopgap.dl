@@ -14,5 +14,10 @@ item(id: :reserve_before_collector_stopgap, title: "Before the collector, RESERV
     completion in one step) and M5.7 (the collection in slices in the pending operation).
     Closes when M5.6 lands with a test that allocates past the heap with dead objects and
     succeeds. Source: Astra's review of the M5.1c revision (HIGH, plan order).
+    ALLOCN (M5.1d3a) is the heap allocation of computed length: its first step tests the room
+    through the allocation interface and faults with HeapLimit where it is short. Its test of a
+    creation stopped after every step has the room; the case of a step stopped where a
+    collection runs, and of the creation completing once the collection made room, waits for
+    the collector (M5.6, M5.7).
     """).
 }

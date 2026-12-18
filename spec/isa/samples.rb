@@ -183,7 +183,10 @@ module IsaSamples
     allocation_payload_past_frame: ["allocation", :allocation, [[:recode, 2, 0x3503]]],
     allocation_short_reserve: ["allocation", :allocation, [[:recode, 1, 0x0005]]],
     allocation_unreserved: ["allocation", :allocation, [[:recode, 1, 0x0000]]],
-    allocation_zero_payload_b: ["allocation", :allocation, [[:recode, 6, 0x3501]]]
+    allocation_zero_payload_b: ["allocation", :allocation, [[:recode, 6, 0x3501]]],
+    computed_allocation_bitmap: ["allocation", :computed_allocation, [[:recode, 1, 0x0005]]],
+    computed_allocation_past_frame: ["allocation", :computed_allocation, [[:recode, 0, 0x3601]]],
+    computed_allocation_wide_past_frame: ["allocation", :computed_allocation, [[:recode, 1, 0x3602, 1]]]
   }.freeze
 
   module_function

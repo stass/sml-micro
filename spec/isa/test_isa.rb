@@ -115,19 +115,19 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, *0x30..0x35, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0x30..0x36, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, creation_chunk: 12, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
                    canonical_nan_real_high: 0x7FF80000 },
                  m.rows(:constant).to_h { [_1.name, _1.value] })
     assert_equal ["HALT"], m.rows(:opcode, test_only: 1).map(&:mnemonic)
-    assert_equal ["RESERVE"], m.rows(:opcode, collection_point: 1).map(&:mnemonic)
-    assert_equal ["ALLOC"], m.rows(:opcode, resumes: 1).map(&:mnemonic)
+    assert_equal %w[ALLOCN RESERVE], m.rows(:opcode, collection_point: 1).map(&:mnemonic).sort
+    assert_equal %w[ALLOC ALLOCN], m.rows(:opcode, resumes: 1).map(&:mnemonic).sort
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
     assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x34, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
-    assert_equal [0x35, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
+    assert_equal [0x35, 0x36, 0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
     assert_equal [*0x10..0x1F, *0xC0..0xDD], m.rows(:family_of, family: :integers).map(&:number).sort
@@ -154,7 +154,7 @@ class TestIsa < Minitest::Test
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
-    assert_equal %w[ADDO ADDO64 ALLOC CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
+    assert_equal %w[ADDO ADDO64 ALLOC ALLOCN CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
                     F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDF LEAVE LEN MOD MOD64 MULO
                     MULO64 QUOT QUOT64 REM REM64 REMU REMU64 RESERVE STF SUBO SUBO64 TAG TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
@@ -826,16 +826,44 @@ class TestIsa < Minitest::Test
                    [[0, 1, 6, :unused_field_nonzero]], [0, 6, :unused_field_nonzero])
   end
 
-  # The creation price (design 9 "Prices"): ALLOC alone is priced by it.
+  # The heap allocation of computed length (design 9 "Shape operands", 6
+  # "Reservations"): admitted with its inputs' span ending in the frame's
+  # last slot, with and without the prefix, and with an element of no slot;
+  # it ends a reservation and takes none. Refused: naming a bitmap shape,
+  # and a span one slot past the frame, with and without the prefix. Seeded
+  # failures of the row's rules: ALLOCN also accepting a cell (both forms),
+  # or a vector (no inputs of that kind).
+  def test_computed_allocation
+    m = model("allocation")
+    assert_equal [], refusals(m, :computed_allocation)
+    assert_equal [], verifier_breaches(m, :computed_allocation)
+    assert_equal :ends, m.fetch(:balance_effect, mnemonic: "ALLOCN").effect
+    assert_equal [[0, 0, 4], [0, 2, 1], [1, 5, 4]],
+                 m.rows(:inputs, prog: :computed_allocation).map { [_1.fn, _1.pc, _1.span] }.sort
+    assert_refused(sample(:computed_allocation_bitmap), :computed_allocation,
+                   [[0, 1, 0, :shape_not_accepted]], [0, 0, :shape_not_accepted])
+    assert_refused(sample(:computed_allocation_past_frame), :computed_allocation,
+                   [[0, 1, 0, :slot_out_of_frame]], [0, 0, :slot_out_of_frame])
+    assert_refused(sample(:computed_allocation_wide_past_frame), :computed_allocation,
+                   [[1, 1, 5, :slot_out_of_frame]], [1, 5, :slot_out_of_frame])
+    both = 'accepts(mnemonic: "ALLOCN", kind: :array).'
+    assert_equal [%i[violation creation_of_both_forms]],
+                 kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :cell).")))
+    assert_equal [%i[violation payload_of_unsized_kind]],
+                 kinds(db(rules: patched(both => "#{both} accepts(mnemonic: \"ALLOCN\", kind: :vector).")))
+  end
+
+  # The creation price (design 9 "Prices"): ALLOC and ALLOCN are priced by it.
   # Seeded failures: a chunk one word larger, so a full step costs MAXSTEP
   # plus one; ALLOC priced by the table alone; TAG priced as a creation;
   # ALLOC not resuming.
   def test_creation_price_rules
-    assert_equal ["ALLOC"], model.rows(:opcode, pricing: :creation).map(&:mnemonic)
+    assert_equal %w[ALLOC ALLOCN], model.rows(:opcode, pricing: :creation).map(&:mnemonic).sort
     chunk = "constant(name: :creation_chunk, value: 12)."
-    assert_equal [[:violation, :creation_above_maxstep, { n: 0x35, c: 4, m: 16, k: 13 }]],
+    assert_equal [[:violation, :creation_above_maxstep, { n: 0x35, c: 4, m: 16, k: 13 }],
+                  [:violation, :creation_above_maxstep, { n: 0x36, c: 4, m: 16, k: 13 }]],
                  findings(db(rules: patched(chunk => chunk.sub("12", "13"))))
-    alloc = 'b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation,'
+    alloc = 'mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation,'
     assert_equal [[:violation, :payload_without_its_price, { n: 0x35, k: :table }]],
                  findings(db(rules: patched(alloc => alloc.sub(":creation", ":table"))))
     resumes = 'pricing: :creation, intake: 0, collection_point: 0, resumes: 1,'
@@ -846,15 +874,20 @@ class TestIsa < Minitest::Test
                  findings(db(rules: patched(tag => tag.sub(":table", ":creation").sub("resumes: 0", "resumes: 1"))))
   end
 
-  # Seeded failures: an allocation row accepting the array; a payload
-  # operand, priced as a creation, on a row that names no shape.
+  # Seeded failures: an allocation of fixed payload also accepting the
+  # array (both forms) or the vector (no inputs of that kind); a payload
+  # operand, priced as a creation, on a row that names no shape, which
+  # accepts no kind and so has neither form and no balance effect either.
   def test_allocation_variants
     row = 'accepts(mnemonic: "ALLOC", kind: :closure).'
-    assert_equal [%i[violation payload_of_unsized_kind]],
+    assert_equal [%i[violation creation_of_both_forms]],
                  kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :array).")))
+    assert_equal [%i[violation payload_of_unsized_kind]],
+                 kinds(db("allocation", rules: patched(row => "#{row} accepts(mnemonic: \"ALLOC\", kind: :vector).")))
     tag = 'mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, resumes: 0,'
     payload = tag.sub("b: :read", "b: :payload").sub(":table", ":creation").sub("resumes: 0", "resumes: 1")
-    assert_equal [%i[violation payload_without_shape]], kinds(db("allocation", rules: patched(tag => payload)))
+    assert_equal [%i[missing balance_effect], %i[violation payload_without_shape]],
+                 kinds(db("allocation", rules: patched(tag => payload)))
   end
 
   # Seeded failures, each breaking one constraint on the rows or the table:
@@ -874,7 +907,7 @@ class TestIsa < Minitest::Test
     {
       "shape(prog: :fields, id: 3, kind: :cell, words: 1)." => :shape_id_builtin,
       "shape(prog: :fields, id: 11, kind: :cell, words: 1)." => :shape_gap,
-      "shape(prog: :fields, id: 10, kind: :array, words: 1)." => :shape_words_without_bitmap
+      "shape(prog: :fields, id: 10, kind: :vector, words: 1)." => :shape_words_without_bitmap
     }.each do |fact, rule|
       assert_equal [[:violation, rule]], kinds(db("fields").with(text: fact)), fact
     end

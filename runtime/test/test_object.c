@@ -40,6 +40,7 @@ enum {
 	UNITS,					/* array of elements of no slot */
 	HALVES,					/* array of two-byte elements */
 	BIG,					/* a cell of BIG_WORDS words, word 1 a reference */
+	FIVE,					/* array: five slots, the second a reference */
 	SHAPES_END
 };
 
@@ -78,7 +79,7 @@ struct fixture {
 	const smlm_code_t	*code;
 	smlm_objects_t		*objects;
 	uint8_t			*scratch;
-	uint8_t			 shapes[88];
+	uint8_t			 shapes[96];
 	uint8_t			 constants[8 * 4];
 	/*
 	 * The storage of the process run_steps starts, whose copy of the code
@@ -139,6 +140,7 @@ shape_section(uint8_t *s)
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 0, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 2, 0, 0);
 	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_CELL, 0, BIG_WORDS, 0);
+	put_entry(s + (at += 8), SMLM_IMAGE_SHAPE_KIND_ARRAY, 0, 5, 0);
 	put_le(s + (at += 8), 1u << 1);
 	return (at + 4);
 }
@@ -1187,6 +1189,14 @@ emit_alloc(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
 	emit_unit(p, shape);
 }
 
+/* ALLOCN A,B,s. */
+static void
+emit_allocn(program_t *p, uint32_t a, uint32_t b, uint32_t shape)
+{
+	emit_word(p, SMLM_ISA_OPCODE_ALLOCN, a, b);
+	emit_unit(p, shape);
+}
+
 static bool
 faulted(smlm_call_t call, smlm_isa_fault_t fault)
 {
@@ -1420,6 +1430,219 @@ test_step_alloc_price(smlm_unit_t *unit)
 }
 
 /*
+ * ALLOCN of 20 elements of RUN, two slots each, 41 words over four steps:
+ * its A is its length slot B, written only in the last step, so every step
+ * reads the length and the element the compiler placed, and every element
+ * is the initial value (design section 9, "Shape operands").
+ */
+static void
+test_step_allocn_run(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(RUN) };
+	smlm_call_t call;
+	fixture_t *f;
+	bool every = true;
+
+	emit_li(&p, 1, 20);
+	emit_li(&p, 2, 0x1234);
+	emit_allocn(&p, 1, 1, RUN);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 1, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 41);
+	for (uint32_t i = 0; i < 40; i++)
+		every = every && smlm_object_load(f->objects, FIRST_REF,
+		    &access, i, &value) && value == (i % 2 == 0 ? 0x1234 : 0);
+	SMLM_CHECK(unit, every);
+	release(f);
+}
+
+/*
+ * A packed initial value with high bits set: every byte element of a
+ * BYTES array of 5 is the slot's low byte, and the tail of the last word
+ * is zero (design section 6, "An allocation").  An array of elements of no
+ * slot of the largest LI length is two words, created in one step, and
+ * reads no slot past its length.
+ */
+static void
+test_step_allocn_packed_and_empty(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	program_t u = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, 5);
+	emit_li(&p, 2, 0x0141);
+	emit_allocn(&p, 0, 1, BYTES);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, f->block[HEAP_AT + 1] == 5 &&
+	    f->block[HEAP_AT + 2] == 0x41414141 &&
+	    f->block[HEAP_AT + 3] == 0x41);
+	release(f);
+
+	emit_li(&u, 15, 0xFFFF);
+	emit_allocn(&u, 0, 15, UNITS);
+	emit_word(&u, SMLM_ISA_OPCODE_HALT, 0, 0);
+	f = step_fixture(unit, &u);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 2 && f->block[HEAP_AT + 1] == 0xFFFF);
+	release(f);
+}
+
+/*
+ * Every step of ALLOCN pays its row's cost and a whole chunk, whatever the
+ * length (design section 9, "Prices"): an array of one element, one
+ * below that price, runs no step of it and writes nothing.  A negative
+ * length and a length too long for the heap each fault before writing,
+ * with Bounds and HeapLimit, at the same price.
+ */
+static void
+test_step_allocn_price_and_faults(smlm_unit_t *unit)
+{
+	uint32_t price = row_cost(SMLM_ISA_OPCODE_ALLOCN) +
+	    SMLM_ISA_CREATION_CHUNK;
+	uint32_t lead = row_cost(SMLM_ISA_OPCODE_LI);
+	smlm_isa_fault_t expect[] = { 0, SMLM_ISA_FAULT_BOUNDS,
+	    SMLM_ISA_FAULT_HEAP_LIMIT };
+
+	for (size_t c = 0; c < sizeof expect / sizeof expect[0]; c++) {
+		program_t p = { .units = 0 };
+		uint32_t stack[STEP_SLOTS];
+		uint32_t past;
+		smlm_start_t request = { .stack = stack,
+		    .entry = smlm_function_id(0),
+		    .stack_words = smlm_words(STEP_SLOTS) };
+		smlm_process_t *process;
+		smlm_call_t call;
+		fixture_t *f;
+
+		emit_li(&p, 1, c == 2 ? HEAP_WORDS : 1);
+		if (c == 1) {
+			emit_li(&p, 2, 2);
+			emit_word(&p, SMLM_ISA_OPCODE_SUB, 1, 2);
+			lead += row_cost(SMLM_ISA_OPCODE_LI) +
+			    row_cost(SMLM_ISA_OPCODE_SUB);
+		}
+		emit_allocn(&p, 0, 1, RUN);
+		emit_word(&p, SMLM_ISA_OPCODE_HALT, 0, 0);
+		f = step_fixture(unit, &p);
+		request.code = f->code;
+		request.objects = f->objects;
+		past = f->block[HEAP_AT];
+		SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+		    &process).started);
+		call = smlm_interpret(process, smlm_fuel(lead + price - 1));
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price && f->block[HEAP_AT] == past);
+		call = smlm_interpret(process, smlm_fuel(price +
+		    row_cost(SMLM_ISA_OPCODE_HALT)));
+		SMLM_CHECK(unit, c == 0 ?
+		    call.result == SMLM_ISA_RESULT_HALTED &&
+		    call.value == FIRST_REF :
+		    faulted(call, expect[c]) && f->block[HEAP_AT] == past &&
+		    smlm_frontier(f->objects, SMLM_SPACE_HEAP) == HEAP_AT);
+		release(f);
+		lead = row_cost(SMLM_ISA_OPCODE_LI);
+	}
+}
+
+/*
+ * ALLOCN of 6 elements of FIVE, 31 words in three steps of the creation
+ * chunk (12, 12, 7), with A = B + 1, the element's first slot.  Stopped
+ * after every step, with a query of a quantum of zero between them: the PC
+ * stays at the ALLOCN, each step's price is the row's cost and a whole
+ * chunk, the frontier has not moved and the resolver finds no object,
+ * until the last step publishes it and writes A; every element is the
+ * initial value, so no step read A's new value (design section 9, "Shape
+ * operands").  The room is there: a step stopped where a collection runs
+ * waits for the collector (tracker reserve_before_collector_stopgap).
+ */
+static void
+test_step_allocn_stopped_after_every_step(smlm_unit_t *unit)
+{
+	static const uint32_t element[5] = { 0x1111, 0, 0x3333, 0x4444,
+	    0x5555 };
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	uint32_t value, allocn_pc;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(FIVE) };
+	smlm_process_t *process;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+	smlm_start_t request = { .stack = stack,
+	    .entry = smlm_function_id(0),
+	    .stack_words = smlm_words(STEP_SLOTS) };
+	uint32_t price = row_cost(SMLM_ISA_OPCODE_ALLOCN) +
+	    SMLM_ISA_CREATION_CHUNK;
+	uint32_t lead = 0;
+	bool every = true;
+
+	static_assert(1 + 6 * 5 > 2 * SMLM_ISA_CREATION_CHUNK &&
+	    1 + 6 * 5 <= 3 * SMLM_ISA_CREATION_CHUNK, "three chunks");
+	emit_li(&p, 1, 6);
+	lead += row_cost(SMLM_ISA_OPCODE_LI);
+	for (uint32_t s = 0; s < 5; s++) {
+		if (element[s] == 0)
+			continue;
+		emit_li(&p, 2 + s, element[s]);
+		lead += row_cost(SMLM_ISA_OPCODE_LI);
+	}
+	allocn_pc = p.units;
+	emit_allocn(&p, 2, 1, FIVE);
+	emit_word(&p, SMLM_ISA_OPCODE_HALT, 2, 0);
+	f = step_fixture(unit, &p);
+	request.code = f->code;
+	request.objects = f->objects;
+	SMLM_CHECK(unit, smlm_process_start(&request, &f->process,
+	    &process).started);
+	call = smlm_interpret(process, smlm_fuel(lead + price));
+	for (int step = 1; step < 3; step++) {
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price);
+		SMLM_CHECK(unit, smlm_process_pc(process).raw == allocn_pc);
+		SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+		    HEAP_AT);
+		SMLM_CHECK(unit, !smlm_resolve(f->objects, FIRST_REF, &access,
+		    &o));
+		call = smlm_interpret(process, smlm_fuel(0));
+		SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+		    call.needed.raw == price);
+		call = smlm_interpret(process, smlm_fuel(price));
+	}
+	/* The last step published the object; HALT is still to run. */
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_OUT_OF_FUEL &&
+	    smlm_process_pc(process).raw == allocn_pc + 2);
+	SMLM_CHECK(unit, smlm_frontier(f->objects, SMLM_SPACE_HEAP) ==
+	    HEAP_AT + 1 + 6 * 5);
+	call = smlm_interpret(process, smlm_fuel(row_cost(SMLM_ISA_OPCODE_HALT)));
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == FIRST_REF);
+	for (uint32_t i = 0; i < 6 * 5; i++)
+		every = every && smlm_object_load(f->objects, FIRST_REF,
+		    &access, i, &value) && value == element[i % 5];
+	SMLM_CHECK(unit, every);
+	release(f);
+}
+
+/*
  * A creation pending at one ALLOC, reached by another (design section 6,
  * "The pending operation names its owner").  The test begins BIG's
  * creation as the ALLOC at owner_pc, which the JMP passes over, and writes
@@ -1469,6 +1692,10 @@ test_step_alloc_other_owner(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_step_alloc_price),
 	SMLM_UNIT_CASE(test_step_alloc_other_owner),
+	SMLM_UNIT_CASE(test_step_allocn_run),
+	SMLM_UNIT_CASE(test_step_allocn_packed_and_empty),
+	SMLM_UNIT_CASE(test_step_allocn_price_and_faults),
+	SMLM_UNIT_CASE(test_step_allocn_stopped_after_every_step),
 	SMLM_UNIT_CASE(test_step_reserve_and_alloc),
 	SMLM_UNIT_CASE(test_step_alloc_heap_limit),
 	SMLM_UNIT_CASE(test_step_alloc_stopped_after_every_step),

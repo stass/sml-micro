@@ -316,10 +316,11 @@ smlm_branches(const smlm_isa_opcode_info_t *info)
 
 /*
  * The words that one step of the creation of the instruction whose
- * operands are *o writes, in code (design section 9, "Prices"): the words
- * of the object that its shape operand names, header included, up to
- * SMLM_ISA_CREATION_CHUNK.  The shape table is admitted and immutable, so
- * the figure is one per PC.  An ID that names no shape of the table, which
+ * operands are *o is priced for, in code (design section 9, "Prices"): for
+ * a bitmap shape, the words of the object, header included, up to
+ * SMLM_ISA_CREATION_CHUNK; for an array, which only an allocation of
+ * computed length names, the whole chunk, whatever the length.  The shape
+ * table is admitted and immutable, so the figure is one per PC.  An ID that names no shape of the table, which
  * admission refuses, gives a whole chunk, so a price never falls short of
  * the words a step writes.
  */
@@ -329,7 +330,7 @@ uint32_t	smlm_code_creation_words(const smlm_code_t *code,
 /*
  * The price of a step of op whose operands are *o, in code (design section
  * 9, "Prices"): the row's cost; plus B for the kind that includes a count;
- * plus the words one step writes for a creation.  This is the one price
+ * plus smlm_code_creation_words() for a creation.  This is the one price
  * function: admission sums it into the advances, the per-step path charges
  * it and a fault inside a paid run gives back the advance less it, so no
  * two of them can price a step differently.  Every kind of spec/isa is

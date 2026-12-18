@@ -878,7 +878,14 @@ M0 in progress (repo + skeletons). Today:
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
   (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes` makes it not plain
-  (ends its run). Balance = spec/isa `balance_effect` (enum
+  (ends its run). ALLOCN (computed length, array shapes only): same
+  path (`create_in_heap` in steps.h: count from slot B, element from
+  B + 1, a packed element = one slot whose low bits fill it,
+  `packed_fill` in object.c); every step = cost + whole chunk (array =>
+  `smlm_code_creation_words` gives the chunk); collection point =>
+  balance `:ends`; its span in the frame = admission `creation_inputs`
+  (spec/isa `inputs`, 1 + element slots; seed `no_length_slot`).
+  Balance = spec/isa `balance_effect` (enum
   `balance_action`, generated as opcode column `balance_effect` by
   tables.rb's `JoinColumn`) + verifier rule `allocation_exceeds_reservation`
   (`verifier_breach`/`verified`), in C `runtime/src/verifier.{h,c}`

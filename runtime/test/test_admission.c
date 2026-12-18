@@ -179,8 +179,9 @@ release(admission_t *a)
  * The price of a step of op whose B is b and whose trailing unit is imm,
  * from the generated tables and the shape table of code, and whether it is
  * plain: the row's cost, plus b where the price counts it, plus the words
- * of a created object with its header up to the creation chunk (design
- * section 9, "Prices"), computed here apart from smlm_price().  code is
+ * of a created object with its header up to the creation chunk, or the
+ * whole chunk for an array, whose length a slot gives (design section 9,
+ * "Prices"), computed here apart from smlm_price().  code is
  * NULL for a row priced without a shape.
  */
 static uint32_t
@@ -200,7 +201,8 @@ price(const smlm_code_t *code, smlm_isa_opcode_t op, uint32_t b,
 		    smlm_shape_id((uint32_t)imm), &shape))
 			return (UINT32_MAX);
 		words = shape.slots + 1;
-		if (words > SMLM_ISA_CREATION_CHUNK)
+		if (words > SMLM_ISA_CREATION_CHUNK ||
+		    shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
 			words = SMLM_ISA_CREATION_CHUNK;
 		return ((uint32_t)info.cost + words);
 	}

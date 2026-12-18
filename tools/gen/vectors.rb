@@ -198,8 +198,9 @@ module Gen
     # entries take a layout spec/image admits: every bitmap shape reads
     # bitmap word 0, whose bits are clear (no field holds a reference); a
     # constructor's tag is its index in the table; a closure names function
-    # 0; an array is a run of elements of no slot; and a vector names the
-    # first array shape of the table. spec/image's model of that section
+    # 0; an array is a run of elements of its words (spec/isa's element
+    # slots, a packed element's one slot taken as a run of one); and a
+    # vector names the first array shape of the table. spec/image's model of that section
     # must find it well formed, so no vector carries a section C admission
     # would refuse for a reason the program's verdict does not state.
     def isa_shapes(name, model, prog)
@@ -212,7 +213,7 @@ module Gen
         in :constructor then ImageSamples.entry(:constructor, slots: s.words, link: x)
         in :cell then ImageSamples.entry(:cell, slots: s.words)
         in :closure then ImageSamples.entry(:closure, slots: s.words, link: 0)
-        in :array then ImageSamples.entry(:array)
+        in :array then ImageSamples.entry(:array, slots: s.words)
         in :vector if first_array then ImageSamples.entry(:vector, link: first_array.id)
         end
       end

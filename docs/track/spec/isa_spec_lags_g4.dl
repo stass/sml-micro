@@ -143,5 +143,16 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     signed element (design 9 "Shape operands"), with a differential case of 0xFF in an i8 and a
     u8 array. The zero-slot element's cost prose is qualified: an array of such elements is two
     words at any length, and the row still charges it a whole chunk.
+    The heap allocation of computed length (M5.1d3a): ALLOCN A,B,s (0x36, one :shape unit
+    accepting the array kind, B the :payload role read as a creation's inputs, collection point,
+    resumes, every step priced 4 plus the whole chunk, provisional, unmeasured). spec/isa derives
+    fixed_payload and computed_length from the kinds a row accepts (creation_of_both_forms
+    refuses a row of both), the inputs span (the shape's words, or 1 + the element's slots, a
+    packed element one), and ALLOCN's balance effect :ends as a collection point. Samples: the
+    computed_allocation case (with and without WIDE, an element of no slot) and its refusals (a
+    bitmap shape, a span one slot past the frame with and without WIDE); its units are the byte
+    fixture (test_code.ml's computed allocation), the C decoder's check (test_admission over the
+    generated vectors) and the admission fuzz corpus entry (the shaped programs). The region
+    allocation and the element rows remain M5.1d3b's and M5.1d3c's.
     """).
 }

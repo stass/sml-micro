@@ -108,9 +108,12 @@ operand(name: :update_pair,  reads: 2, writes: 2, immediate: 0, counted: 0).  # 
 operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # read; its first slot written
 operand(name: :write_pair,   reads: 0, writes: 2, immediate: 0, counted: 0).  # a 64-bit value written
 operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
-# An allocation's payload: the payload words of the shape its row names,
-# read from the slots from B, so its span is the shape's words and at least
-# its first slot (the payload clause of slot_out_of_frame below).
+# A creation's inputs from B (9 "Shape operands"), the one role of every
+# allocation row: for an allocation of fixed payload, the payload words of
+# the bitmap shape its row names; for an allocation of computed length, the
+# length in slot B and one complete initial value in the array's element
+# slots from B + 1. Its span is derived from the shape (the inputs clause of
+# slot_out_of_frame below); it reads at least its first slot.
 operand(name: :payload,      reads: 1, writes: 0, immediate: 0, counted: 0).
 
 relation trailing(name: symbol, unit: 0..2) lone per name.
@@ -150,9 +153,11 @@ flow(name: :tail,  falls_through: 0, continues: 1).
 # cost plus the count in B, for an instruction that moves B words, with no
 # case on A. :creation: for an allocation of fixed payload, the cost plus
 # the words of the object its shape names, header included, up to the
-# creation chunk; every step of the creation pays it. All three are fixed:
-# the opcode, the operands and the admitted shape table they name give the
-# price, and one function of them prices a step for the advances,
+# creation chunk; for an allocation of computed length, the cost plus the
+# whole chunk, whatever the length; every step of the creation pays it.
+# All three are fixed: the opcode, the operands and the admitted shape
+# table they name give the price, and one function of them prices a step
+# for the advances,
 # the per-step charge and the give-back of a fault. A family whose price the
 # state of the process sets adds its kind here; a step of it belongs to no
 # run.
@@ -273,8 +278,19 @@ opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, l
 # step that writes its last word. Every step of it costs the creation
 # price: 4 and the object's words up to the chunk (a cons cell 7, every
 # step of a larger object 16), the cost provisional until the E8's cycles.
+# The heap allocation of computed length (6 "Reservations", 9 "An
+# allocation of computed length"). ALLOCN A,B,s creates in the heap an
+# array of shape s, of the length in slot B, each element the initial value
+# in the element's slots from B + 1 (a packed element one slot, of which
+# only the element's low bits enter the object), and writes its reference
+# to slot A in the step that writes its last word. It faults with Bounds on
+# a negative length, with ObjectTooLarge above the shape's limit and with
+# HeapLimit where its room is short; it is a collection point, and before
+# the collector collects nothing (tracker reserve_before_collector_stopgap).
+# Every step of it, each fault included, costs 4 and a whole chunk, 16.
 opcode(number: 0x34, mnemonic: "RESERVE", trailing: :k, a: :none, b: :none, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 1, resumes: 0, test_only: 0).
 opcode(number: 0x35, mnemonic: "ALLOC", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 0, resumes: 1, test_only: 0).
+opcode(number: 0x36, mnemonic: "ALLOCN", trailing: :shape, a: :write, b: :payload, low: 0, high: 0, flow: :seq, faults: 1, cost: 4, pricing: :creation, intake: 0, collection_point: 1, resumes: 1, test_only: 0).
 
 # 9 "Shape operands": the kinds of shape that each row naming a shape
 # accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
@@ -286,6 +302,7 @@ accepts(mnemonic: "STF", kind: :cell).
 accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
 accepts(mnemonic: "ALLOC", kind: :constructor). accepts(mnemonic: "ALLOC", kind: :cell).
 accepts(mnemonic: "ALLOC", kind: :closure).
+accepts(mnemonic: "ALLOCN", kind: :array).
 
 relation names_shape(trailing: trailing).
 names_shape(trailing: :shape). names_shape(trailing: :field).
@@ -310,13 +327,22 @@ forbid store_accepts_unwritable if
 relation moves(mnemonic: opcode, words: integer) lone per mnemonic.
 moves(mnemonic: m, words: max(r, w)) if
   opcode(mnemonic: m, trailing: :field, a: o), operand(name: o, reads: r, writes: w).
-# A payload is the fixed payload of a shape described by a reference bitmap,
-# so a row that reads one names a shape and accepts only such kinds.
+# A creation's inputs follow from the shape its row names, so a row that
+# reads them names a shape. The row's kinds give its form: of fixed payload,
+# a bitmap shape's words; of computed length, an array's length and element.
+# A row of both forms, or accepting another kind, would derive no one span.
 forbid payload_without_shape if
   opcode(mnemonic: m, trailing: t, b: :payload), not names_shape(trailing: t).
+relation fixed_payload(mnemonic: opcode).
+fixed_payload(mnemonic: m) if
+  opcode(mnemonic: m, b: :payload), accepts(mnemonic: m, kind: k),
+  shape_kind(name: k, described: :bitmap).
+relation computed_length(mnemonic: opcode).
+computed_length(mnemonic: m) if opcode(mnemonic: m, b: :payload), accepts(mnemonic: m, kind: :array).
 forbid payload_of_unsized_kind if
   opcode(mnemonic: m, b: :payload), accepts(mnemonic: m, kind: k),
-  shape_kind(name: k, described: d), d != :bitmap.
+  shape_kind(name: k, described: d), d != :bitmap, k != :array.
+forbid creation_of_both_forms if fixed_payload(mnemonic: m), computed_length(mnemonic: m).
 
 # 6 "Reservations", "The balance": what each instruction does to the
 # balance of reserved words, the verifier's at build. RESERVE sets it to its
@@ -332,13 +358,13 @@ balance_action(name: :ends). balance_action(name: :passes).
 relation balance_effect(mnemonic: opcode, effect: balance_action) one per mnemonic.
 balance_effect(mnemonic: "RESERVE", effect: :sets).
 balance_effect(mnemonic: m, effect: :takes) if
-  opcode(mnemonic: m, b: :payload, collection_point: 0).
+  fixed_payload(mnemonic: m), opcode(mnemonic: m, collection_point: 0).
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, flow: fl, b: b), b != :payload, flow(name: fl, falls_through: 0).
 balance_effect(mnemonic: m, effect: :ends) if
   opcode(mnemonic: m, flow: :call, b: b), b != :payload.
 balance_effect(mnemonic: m, effect: :ends) if
-  opcode(mnemonic: m, collection_point: 1, b: b), m != "RESERVE", b != :payload.
+  opcode(mnemonic: m, collection_point: 1), m != "RESERVE".
 balance_effect(mnemonic: m, effect: :passes) if
   opcode(mnemonic: m, flow: fl, collection_point: 0), not opcode(mnemonic: m, b: :payload),
   flow(name: fl, falls_through: 1), fl != :call.
@@ -490,7 +516,8 @@ forbid counted_in_b if opcode(number: n, b: r), operand(name: r, counted: 1).
 
 # 9 "Prices": a row that creates from a payload is priced by the creation
 # kind, and only such a row is: each half without the other would write
-# words that no price covers, or price a step by a shape that gives no size.
+# words that no price covers, or price a step by the creation's inputs where
+# it reads none.
 forbid payload_without_its_price if opcode(number: n, b: :payload, pricing: k), k != :creation.
 forbid creation_without_payload if opcode(number: n, pricing: :creation, b: r), r != :payload.
 # 6 "One pending operation": a creation larger than a chunk stays pending at
@@ -672,8 +699,9 @@ relation code(prog: program, fn: integer, at: 0..16777215, value: 0..65535)
 
 # The shape table of a program, as admission reads it from the shape
 # section (spec/image): each shape by its ID, its kind and, for a kind
-# described by a reference bitmap, its fixed payload in words (0 for every
-# other kind). The IDs follow the built-in shapes (spec/layout), which no
+# described by a reference bitmap, its fixed payload in words; for an
+# array, the slots of its element, a packed element one (0 for every other
+# kind). The IDs follow the built-in shapes (spec/layout), which no
 # table holds, with no gap.
 relation shape(prog: program, id: 0..65535, kind: shape_kind, words: 0..65535)
   lone per (prog, id), in program(prog).
@@ -683,7 +711,8 @@ forbid shape_gap if
   shape(prog: p, id: i), bound(id: :builtin_shapes, n: b), i > b, j = i - 1,
   not shape(prog: p, id: j).
 forbid shape_words_without_bitmap if
-  shape(kind: k, words: w), w > 0, shape_kind(name: k, described: d), d != :bitmap.
+  shape(kind: k, words: w), w > 0, shape_kind(name: k, described: d), d != :bitmap,
+  k != :array.
 
 # Functions and units are numbered from zero with no gap.
 forbid function_gap if
@@ -899,18 +928,26 @@ breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
 breach(prog: p, fn: f, pc: pc, reason: :field_outside_shape) if
   accepted(prog: p, fn: f, pc: pc, words: w), field_index(prog: p, fn: f, pc: pc, index: i),
   head(prog: p, fn: f, pc: pc, mnemonic: m), moves(mnemonic: m, words: n), i + n > w.
-# A payload operand spans the words of the accepted shape it names: a slot
-# of them lies past the function's last slot (its first slot is judged as
-# any read's above).
+# A creation's inputs span the accepted shape's payload words, for a fixed
+# payload, or the length slot and the element's slots, for a computed
+# length: a slot of them lies past the function's last slot (its first slot
+# is judged as any read's above), even where the length it finds is zero.
+relation inputs(prog: program, fn: integer, pc: integer, span: integer).
+inputs(prog: p, fn: f, pc: pc, span: w) if
+  accepted(prog: p, fn: f, pc: pc, words: w), head(prog: p, fn: f, pc: pc, mnemonic: m),
+  fixed_payload(mnemonic: m).
+inputs(prog: p, fn: f, pc: pc, span: w + 1) if
+  accepted(prog: p, fn: f, pc: pc, words: w), head(prog: p, fn: f, pc: pc, mnemonic: m),
+  computed_length(mnemonic: m).
 breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload),
-  accepted(prog: p, fn: f, pc: pc, words: w), w > 0,
+  inputs(prog: p, fn: f, pc: pc, span: w), w > 0,
   function(prog: p, id: f, last_slot: l), v + w - 1 > l.
-# 9 "Shape operands": a payload of no words names no slot, so its B is not
-# used and must be zero, as a counted A of count 0.
+# 9 "Shape operands": inputs of no words name no slot, so B is not used and
+# must be zero, as a counted A of count 0.
 breach(prog: p, fn: f, pc: pc, reason: :unused_field_nonzero) if
   operand_at(prog: p, fn: f, pc: pc, field: :b, value: v, operand: :payload), v != 0,
-  accepted(prog: p, fn: f, pc: pc, words: 0).
+  inputs(prog: p, fn: f, pc: pc, span: 0).
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),

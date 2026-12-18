@@ -199,7 +199,13 @@ let wide_programs () =
        RESERVE 65535\nALLOC r0,r1,65535\nALLOC r17,r33,4\nHALT r0\n"
     ~units:
       [ 0x3400; 0x0006; 0x3501; 0x0004; 0x3523; 0x0005; 0x3500; 0x0006;
-        0x3400; 0xFFFF; 0x3501; 0xFFFF; 0xFF12; 0x3511; 0x0004; 0x0700 ]
+        0x3400; 0xFFFF; 0x3501; 0xFFFF; 0xFF12; 0x3511; 0x0004; 0x0700 ];
+  (* The heap allocation of computed length, as spec/isa's
+     computed_allocation case writes it: two units, the word and an array
+     shape ID; three under a prefix. *)
+  check_program ~name:"computed allocation"
+    ~text:"ALLOCN r0,r0,4\nALLOCN r3,r3,6\nALLOCN r16,r17,4\nHALT r0\n"
+    ~units:[ 0x3600; 0x0004; 0x3633; 0x0006; 0xFF11; 0x3601; 0x0004; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

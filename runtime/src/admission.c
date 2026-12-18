@@ -305,9 +305,12 @@ smlm_code_shape(const smlm_code_t *code, smlm_shape_id_t id,
 }
 
 /*
- * A bitmap shape's payload is at most the header's size field, so the sum
- * with the header does not wrap.  Its trailing unit, the shape ID, lies in
- * the code: decode() admitted the instruction whole.
+ * An array is created by an allocation of computed length, whose length is
+ * a slot's value, so every step of it pays for a whole chunk (design
+ * section 9, "Prices").  A bitmap shape's payload is at most the header's
+ * size field, so the sum with the header does not wrap.  Its trailing
+ * unit, the shape ID, lies in the code: decode() admitted the instruction
+ * whole.
  */
 uint32_t
 smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
@@ -317,7 +320,7 @@ smlm_code_creation_words(const smlm_code_t *code, const smlm_operands_t *o)
 
 	if (!smlm_code_shape(code,
 	    smlm_shape_id(smlm_code_unit_at(code->code, o->word_at + 1)),
-	    &shape))
+	    &shape) || shape.kind == SMLM_IMAGE_SHAPE_KIND_ARRAY)
 		return (SMLM_ISA_CREATION_CHUNK);
 	words = shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS;
 	return (words < SMLM_ISA_CREATION_CHUNK ? words :
@@ -713,25 +716,46 @@ operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
  * built-in shape and an ID past the table being of none; then, for a field,
  * the words the row moves, the span of its value operand A, lie from the
  * field's word index inside the shape's payload (field_outside_shape); and
- * an allocation's payload operand B spans the shape's payload words, each a
- * slot of the frame (slot_out_of_frame; its first slot field_breach judges
- * as any read's), so the step reads no word past the frame; a payload of no
- * words names no slot, so its B is zero (unused_field_nonzero).  A
- * row names a shape exactly when it accepts a kind, which spec/isa checks
- * both ways, so the generated mask of accepted kinds decides it.  The mask
+ * an allocation's inputs from B (creation_inputs()) lie in the frame
+ * (slot_out_of_frame; its first slot field_breach judges as any read's), so
+ * no step reads a word past the frame; inputs of no words name no slot, so
+ * their B is zero (unused_field_nonzero).  A row names a shape exactly
+ * when it accepts a kind, which spec/isa checks both ways, so the generated
+ * mask of accepted kinds decides it.  The mask
  * has bit n for the kind numbered n in a shape entry, as the decoded kind
  * is.  The index is below 2^16 and a span at most 2, so their sum is exact.
  * The seeded faults of the admission tests (test/CMakeLists.txt) drop one
  * rule each: SMLM_ADMISSION_SEED_ANY_KIND skips the row's kinds,
  * SMLM_ADMISSION_SEED_NO_FIELD_RULE the field's extent, and
  * SMLM_ADMISSION_SEED_NARROW_SUM sums the extent in 16 bits, and
- * SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE drops the payload's span.  B is below
- * SMLM_ISA_B_VALUES and a payload at most the header's size field, so the
- * sum is exact.
+ * SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE drops the inputs' span, and
+ * SMLM_ADMISSION_SEED_NO_LENGTH_SLOT leaves the length slot out of an
+ * allocation of computed length's span.  B is below
+ * SMLM_ISA_B_VALUES and a span at most one more than the 16-bit slots
+ * field, so the sum is exact.
  */
 static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
     8 * sizeof(((smlm_isa_opcode_info_t *)0)->accepts),
     "the mask of accepted kinds has no bit for some kind");
+
+/*
+ * The span of an allocation's inputs from B (design section 9, "Shape
+ * operands"), from the shape the row accepted: a bitmap shape's payload
+ * words, for an allocation of fixed payload; for an array, which only an
+ * allocation of computed length accepts, the length slot and one element,
+ * a packed element one slot, so one more than the element's slots.
+ */
+static uint32_t
+creation_inputs(const smlm_shape_t *shape)
+{
+	if (shape->kind != SMLM_IMAGE_SHAPE_KIND_ARRAY)
+		return (shape->slots);
+#ifdef SMLM_ADMISSION_SEED_NO_LENGTH_SLOT
+	return (shape->width > 0 ? 1 : shape->slots);
+#else
+	return (1 + (shape->width > 0 ? 1 : shape->slots));
+#endif
+}
 
 static void
 shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
@@ -739,6 +763,7 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 {
 	smlm_isa_operand_info_t value = { .reads = 0 };
 	smlm_shape_t shape;
+	uint32_t inputs;
 	bool accepted;
 
 	if (decoded->opcode.accepts == 0)
@@ -752,12 +777,13 @@ shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
 		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
 		return;
 	}
-	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && shape.slots == 0 &&
+	inputs = creation_inputs(&shape);
+	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && inputs == 0 &&
 	    decoded->b != 0)
 		breach(least, SMLM_ISA_REASON_UNUSED_FIELD_NONZERO);
 #ifndef SMLM_ADMISSION_SEED_NO_PAYLOAD_RULE
-	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && shape.slots > 0 &&
-	    decoded->b + shape.slots - 1 > last_slot)
+	if (decoded->opcode.b == SMLM_ISA_OPERAND_PAYLOAD && inputs > 0 &&
+	    decoded->b + inputs - 1 > last_slot)
 		breach(least, SMLM_ISA_REASON_SLOT_OUT_OF_FRAME);
 #else
 	(void)last_slot;

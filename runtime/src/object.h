@@ -253,9 +253,10 @@ typedef enum smlm_create_outcome {
  * with its payload taken from a source of source_words words in every
  * step: none, for an object of zeros and nulls; the shape's payload words,
  * for a bitmap shape; one element's slots, for a run of slots; or one word
- * that fills the payload, for a packed object.  The size is derived from
- * the count, and the room tested in one checked addition, before anything
- * is written; the outcomes are tested in the order of the enumeration.
+ * whose low element bits every packed element takes, for a packed object.
+ * The size is derived from the count, and the room tested in one checked
+ * addition, before anything is written; the outcomes are tested in the
+ * order of the enumeration.
  * The creation records owner, the instruction that began it.
  */
 smlm_create_outcome_t smlm_create_begin(smlm_objects_t *objects,

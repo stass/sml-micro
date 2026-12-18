@@ -56,3 +56,29 @@ program(id: :reservation_branch, role: :test) {
     code(at: 8, value: 0x0700).  # HALT r0
   }
 }
+
+# The heap allocation of computed length (design 9 "Shape operands"):
+# ALLOCN's inputs are the length in slot B and one element from B + 1, a
+# span of one more than the element's slots. Function 0 names an array of
+# a three-slot element whose span, slots 0 to 3, ends in its last slot,
+# and an array of an element of no slot, whose span is its length slot
+# alone; function 1, under the prefix, a span of slots 17 to 20, its last.
+# ALLOCN takes no reservation, so the verifier finds nothing to refuse.
+program(id: :computed_allocation, role: :test) {
+  shape(id: 4, kind: :array, words: 3).
+  shape(id: 5, kind: :cell, words: 1).
+  shape(id: 6, kind: :array, words: 0).
+  function(id: 0, last_slot: 3) {
+    code(at: 0, value: 0x3600).  # ALLOCN r0,r0,4
+    code(at: 1, value: 0x0004).
+    code(at: 2, value: 0x3633).  # ALLOCN r3,r3,6
+    code(at: 3, value: 0x0006).
+    code(at: 4, value: 0x0700).  # HALT r0
+  }
+  function(id: 1, last_slot: 20) {
+    code(at: 0, value: 0xFF11).  # WIDE: A and B from 16
+    code(at: 1, value: 0x3601).  # ALLOCN r16,r17,4
+    code(at: 2, value: 0x0004).
+    code(at: 3, value: 0x0700).  # HALT r0
+  }
+}

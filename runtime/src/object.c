@@ -50,8 +50,9 @@ struct space {
  * The creation under way, if any: the instruction that began it (owner),
  * its space, its header's word, its shape
  * and the header made from it, the payload size and count it validated
- * before writing, its source's words, the bits of its last word that hold
- * elements (tail_mask), and the words of the object (header included)
+ * before writing, its source's words, a packed element's bits (0 for any
+ * other source), the bits of its last word that hold elements (tail_mask),
+ * and the words of the object (header included)
  * written so far.
  */
 typedef struct creation creation_t;
@@ -67,6 +68,7 @@ struct creation {
 	uint32_t		size;
 	uint32_t		count;
 	uint32_t		source_words;
+	uint32_t		element_bits;
 	uint32_t		tail_mask;
 	uint32_t		written;
 };
@@ -126,6 +128,7 @@ static bool	element_size(const description_t *d, uint32_t count,
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
+static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
 static uint32_t	payload_word(const smlm_objects_t *objects,
     const smlm_object_t *object, uint32_t index);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
@@ -291,6 +294,7 @@ smlm_create_begin(smlm_objects_t *objects, smlm_owner_t owner,
 		.size = size,
 		.count = d.element ? (uint32_t)count : 0,
 		.source_words = source_words,
+		.element_bits = d.element ? d.element_bits : 0,
 		.tail_mask = d.element && d.element_bits > 0 ?
 		    packed_tail_mask((uint32_t)count, d.element_bits) :
 		    UINT32_MAX,
@@ -334,6 +338,8 @@ smlm_create_step(smlm_objects_t *objects, smlm_owner_t owner,
 			p = w - SMLM_IMAGE_OBJECT_HEADER_WORDS -
 			    (c->count_word ? 1 : 0);
 			value = source == NULL || c->source_words == 0 ? 0 :
+			    c->element_bits > 0 ?
+			    packed_fill(source[0], c->element_bits) :
 			    source[p % c->source_words];
 			/* Padding is zero, whatever the source holds there. */
 			if (w + 1 == total)
@@ -610,6 +616,23 @@ element_size(const description_t *d, uint32_t count, uint32_t *size)
 		return (false);
 	*size = (uint32_t)words;
 	return (true);
+}
+
+/*
+ * A payload word of packed elements each equal to the low element_bits
+ * bits of value (design section 6, "An allocation"): the high bits of a
+ * hand-built slot reach no element.  element_bits divides 32.
+ */
+static uint32_t
+packed_fill(uint32_t value, uint32_t element_bits)
+{
+	uint32_t fill, bits;
+
+	fill = element_bits >= 32 ? value :
+	    value & ((UINT32_C(1) << element_bits) - 1);
+	for (bits = element_bits; bits < 32; bits *= 2)
+		fill |= fill << bits;
+	return (fill);
 }
 
 /*
