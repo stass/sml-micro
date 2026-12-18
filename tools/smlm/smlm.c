@@ -38,9 +38,9 @@
  * quiet, at the first SIGINT or SIGTERM, so the shell that started smlm
  * sees how it ended.  This build's loader starts no process (loader.c), so
  * an image that loads runs nothing and the engine is idle from its first
- * run; the statuses that need how each process ended, the exit route, the
- * orderly end and the logical time of a schedule come later (plan M9c.7,
- * M2.5c).
+ * run.  smlm offers no status from how each process ended, no exit route,
+ * no orderly end and no logical time (plan M9c.7 and M2.5c; tracker
+ * smlm_idle_end_stands_in).
  *
  * Every diagnostic starts "smlm: ".  A path is the user's text and reaches
  * standard error only through put_untrusted(), the host tools' one escaping
@@ -84,6 +84,17 @@ typedef struct image {
 	const char	*path;
 } image_t;
 
+/*
+ * What smlm never frees, since the end of its process does (design section
+ * 21, "Ending"): the images, whose bytes the engine borrows, the arena and
+ * the port.  Held here so that a leak checker sees them reachable.
+ */
+static struct {
+	image_t		*images;
+	void		*arena;
+	smlm_posix_t	*port;
+} kept;
+
 static bool		 add_room(uint32_t *share, size_t bytes);
 static int		 end(smlm_posix_t *p, host_step_t step);
 static bool		 hold_console(void);
@@ -92,6 +103,9 @@ static bool		 read_images(image_t images[], size_t count);
 static bool		 size_engine(const image_t images[], size_t count,
 			    smlm_config_t *cfg);
 static void		 say(const char *path, const char *what);
+static void		 say_prefix(const char *path);
+static void		 say_verdict(const char *path,
+			    const image_verdict_t *v);
 static void		 usage(void);
 
 static void
@@ -100,16 +114,32 @@ usage(void)
 	fputs("usage: smlm IMAGE...\n", stderr);
 }
 
-/* "smlm: PATH: what", or "smlm: what" without a path, and a newline. */
+/* "smlm: PATH: ", or "smlm: " without a path. */
 static void
-say(const char *path, const char *what)
+say_prefix(const char *path)
 {
 	fputs(TOOL ": ", stderr);
 	if (path != NULL) {
 		put_untrusted(stderr, (untrusted_text_t){ path });
 		fputs(": ", stderr);
 	}
+}
+
+/* "smlm: PATH: what", or "smlm: what" without a path, and a newline. */
+static void
+say(const char *path, const char *what)
+{
+	say_prefix(path);
 	fputs(what, stderr);
+	fputc('\n', stderr);
+}
+
+/* "smlm: PATH: " and the verifier's words on the image. */
+static void
+say_verdict(const char *path, const image_verdict_t *v)
+{
+	say_prefix(path);
+	image_verdict_put(stderr, v);
 	fputc('\n', stderr);
 }
 
@@ -169,11 +199,7 @@ read_images(image_t images[], size_t count)
 		verdict = image_judge(SMLM_ISA_ROLE_APP, image->file.bytes,
 		    image->file.size);
 		if (verdict.kind != IMAGE_ADMITTED) {
-			fputs(TOOL ": ", stderr);
-			put_untrusted(stderr, (untrusted_text_t){ image->path });
-			fputs(": ", stderr);
-			image_verdict_put(stderr, &verdict);
-			fputc('\n', stderr);
+			say_verdict(image->path, &verdict);
 			return (false);
 		}
 		image->code_bytes = verdict.code_bytes;
@@ -202,14 +228,16 @@ add_room(uint32_t *share, size_t bytes)
 
 /*
  * The configuration of one engine with an app slot for each image and
- * shares that hold what each load keeps and, beside it, the working memory
- * of its admission, which the load gives back: a share that holds every
- * image's working memory at once holds any one of them.
+ * shares that hold what each load keeps and, past it, the largest working
+ * memory of one admission: a load gives its working memory back, so the
+ * loads that follow find the same room for theirs (design section 14,
+ * "Reservation").
  */
 static bool
 size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 {
 	smlm_demand_t demand;
+	size_t scratch = 0;
 
 	if (count > UINT32_MAX)
 		return (false);
@@ -218,11 +246,12 @@ size_engine(const image_t images[], size_t count, smlm_config_t *cfg)
 		demand = smlm_load_demand(images[i].code_bytes,
 		    (cfg->options & SMLM_OPTION_NO_BLOCK_CHARGING) == 0);
 		if (!add_room(&cfg->fast_bytes, demand.fast) ||
-		    !add_room(&cfg->normal_bytes, demand.normal) ||
-		    !add_room(&cfg->normal_bytes, demand.scratch))
+		    !add_room(&cfg->normal_bytes, demand.normal))
 			return (false);
+		if (demand.scratch > scratch)
+			scratch = demand.scratch;
 	}
-	return (true);
+	return (add_room(&cfg->normal_bytes, scratch));
 }
 
 /* Why smlm_load() refused an image the verifier admitted. */
@@ -241,7 +270,9 @@ load_refusal(smlm_err err)
 	case SMLM_ERR_APPS:
 		return ("not loaded: every app slot holds an app");
 	case SMLM_ERR_MEMORY:
-		return ("not loaded: the engine has no room left for it");
+		/* smlm sized the engine for every image: a bug of smlm's. */
+		return ("not loaded: the engine has no room left for it, "
+		    "which smlm sized for every image (a bug)");
 	default:
 		return ("not loaded: the loader gave an error of no known "
 		    "kind");
@@ -257,15 +288,16 @@ load_refusal(smlm_err err)
 static int
 end(smlm_posix_t *p, host_step_t step)
 {
-	struct sigaction dfl = { .sa_handler = SIG_DFL };
 	int signo;
 
 	smlm_posix_quiet(p);
-	/* A signal caught after the loop's last look still ends smlm. */
+	/*
+	 * From here a signal takes its default action, and one caught before
+	 * is raised again: none is lost between the loop's end and the exit.
+	 */
+	host_release_signals();
 	signo = host_signal();
 	if (signo != 0) {
-		sigemptyset(&dfl.sa_mask);
-		(void)sigaction(signo, &dfl, NULL);
 		(void)raise(signo);
 		return (128 + signo);
 	}
@@ -284,8 +316,11 @@ main(int argc, char *argv[])
 	smlm_err err;
 	int rc;
 
-	if (!hold_console())
+	if (!hold_console()) {
+		/* Heard only if standard error is open. */
+		say(NULL, "cannot hold a closed standard descriptor");
 		return (HOST_EXIT_REFUSED);
+	}
 	if (argc < 2) {
 		usage();
 		return (HOST_EXIT_REFUSED);
@@ -300,7 +335,7 @@ main(int argc, char *argv[])
 	}
 
 	count = (size_t)argc - 1;
-	images = calloc(count, sizeof(images[0]));
+	images = kept.images = calloc(count, sizeof(images[0]));
 	if (images == NULL) {
 		say(NULL, "out of memory");
 		return (HOST_EXIT_REFUSED);
@@ -323,13 +358,14 @@ main(int argc, char *argv[])
 		return (HOST_EXIT_REFUSED);
 	}
 	arena.memory_class = SMLM_MEMORY_NORMAL;
-	arena.base = aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
+	arena.base = kept.arena = aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
 	if (arena.base == NULL) {
 		say(NULL, "out of memory");
 		return (HOST_EXIT_REFUSED);
 	}
 
-	rc = smlm_posix_create_real(&p);
+	rc = smlm_posix_create_real(&kept.port);
+	p = kept.port;
 	if (rc != 0) {
 		fprintf(stderr, TOOL ": cannot create the port: %s\n",
 		    strerror(rc));
@@ -362,15 +398,17 @@ main(int argc, char *argv[])
 		}
 	}
 	err = smlm_start(e);
-	rc = err == SMLM_OK ? host_catch_signals(e, p) : 0;
-	if (err != SMLM_OK || rc != 0) {
+	if (err != SMLM_OK) {
 		smlm_posix_quiet(p);
-		if (err != SMLM_OK)
-			fprintf(stderr, TOOL ": the engine did not start "
-			    "(error %lu)\n", (unsigned long)err);
-		else
-			fprintf(stderr, TOOL ": cannot catch signals: %s\n",
-			    strerror(rc));
+		fprintf(stderr, TOOL ": the engine did not start (error %lu)\n",
+		    (unsigned long)err);
+		return (HOST_EXIT_REFUSED);
+	}
+	rc = host_catch_signals(e, p);
+	if (rc != 0) {
+		smlm_posix_quiet(p);
+		fprintf(stderr, TOOL ": cannot catch signals: %s\n",
+		    strerror(rc));
 		return (HOST_EXIT_REFUSED);
 	}
 

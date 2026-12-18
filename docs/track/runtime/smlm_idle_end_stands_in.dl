@@ -1,0 +1,24 @@
+item(id: :smlm_idle_end_stands_in, title: "smlm ends with success on an idle engine, which stands in for no live process", severity: :high) {
+  tag(name: :residual).
+  body(text: """
+    Design 21 ends smlm with success when no app has a live process or a pending restart and
+    every process last ended by returning. smlm (tools/smlm/host_loop.c, host_loop_next) ends
+    with success on a run that is idle with no wake time. The two agree while the loader
+    starts no process and the port has no transfers, so every image that loads runs nothing.
+    Once processes run, processes all waiting in receive with no timer give the same idle
+    result, and smlm would report success with live processes. Replace with the health
+    report's facts when M9c.7 builds the statuses; blocks release until then. Found by the
+    deep review of M2.5b.
+
+    Also from that review, not fixed in M2.5b: the bound on the images together
+    (read_images, total_binds) and end()'s re-raise of a caught signal have no test of their
+    own (a pure cap function with cases for left 0, exactly left and left + 1; a spawned
+    smlm signaled while asleep once a timer exists); hold_console() keeps no record of which
+    standard descriptors were closed, which design 21's console grants need; smlm-verify's
+    no-verdict text no longer carries admission's outcome number (verdict.c). smlm sizes its
+    engine from the private smlm_load_demand() (runtime/src/engine.h) and repeats the
+    block-charging predicate of smlm_engine_charges_blocks(), so an embedding program, which
+    design 21 says uses smlmicro.h unchanged, cannot size an engine for its images: a public
+    sizing query is G8a's to decide, with policy.
+    """).
+}

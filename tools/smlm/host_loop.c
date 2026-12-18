@@ -38,6 +38,11 @@ static void	on_signal(int signo);
 /* The first signal caught, or 0; written by the handler alone. */
 static volatile sig_atomic_t	 caught;
 
+/* The signals caught, and which of them were not ignored on entry. */
+static const int	 signals[] = { SIGINT, SIGTERM };
+#define	SIGNALS		(sizeof(signals) / sizeof(signals[0]))
+static bool		 handled[SIGNALS];
+
 /* What the handler reaches, set once before it is installed. */
 static smlm_engine_t		*host_engine;
 static smlm_posix_t		*host_port;
@@ -85,19 +90,35 @@ host_loop_next(smlm_result_t result, bool signaled)
 int
 host_catch_signals(smlm_engine_t *e, smlm_posix_t *p)
 {
-	static const int signals[] = { SIGINT, SIGTERM };
-	struct sigaction sa = { .sa_handler = on_signal };
+	struct sigaction sa = { .sa_handler = on_signal }, old;
 
 	host_engine = e;
 	host_port = p;
 	/* Neither signal interrupts the handler of the other. */
 	sigemptyset(&sa.sa_mask);
-	for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+	for (size_t i = 0; i < SIGNALS; i++)
 		sigaddset(&sa.sa_mask, signals[i]);
-	for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
+	for (size_t i = 0; i < SIGNALS; i++) {
+		if (sigaction(signals[i], NULL, &old) != 0)
+			return (errno);
+		if (old.sa_handler == SIG_IGN)
+			continue;
 		if (sigaction(signals[i], &sa, NULL) != 0)
 			return (errno);
+		handled[i] = true;
+	}
 	return (0);
+}
+
+void
+host_release_signals(void)
+{
+	struct sigaction dfl = { .sa_handler = SIG_DFL };
+
+	sigemptyset(&dfl.sa_mask);
+	for (size_t i = 0; i < SIGNALS; i++)
+		if (handled[i])
+			(void)sigaction(signals[i], &dfl, NULL);
 }
 
 int

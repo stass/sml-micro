@@ -55,18 +55,25 @@ typedef enum host_step {
 /*
  * The decision after a run that returned result, signaled saying whether a
  * signal has been caught.  A caught signal ends the loop whatever the run
- * returned.  An idle run with no wake time ends it: the port of this build
- * has no transfers, so nothing is outstanding once nothing is runnable and
- * no timer waits.
+ * returned.  An idle run with no wake time ends it.  That stands in for
+ * design 21's end, no app with a live process or a pending restart, which
+ * the health report gives (plan M9c.7): it is the same while the loader
+ * starts no process and the port has no transfers, and it is not once a
+ * process can wait in receive with no timer (tracker
+ * smlm_idle_end_stands_in).
  */
 host_step_t	host_loop_next(smlm_result_t result, bool signaled);
 
 /*
  * Catches SIGINT and SIGTERM for engine e on port p, which must stay valid
- * until the process ends.  Called once, after smlm_posix_attach().  Returns
- * 0 or the errno value of sigaction().
+ * until the process ends; a signal ignored on entry stays ignored, as the
+ * shell that started a background job asked.  Called once, after
+ * smlm_posix_attach().  Returns 0 or the errno value of sigaction().
  */
 int		host_catch_signals(smlm_engine_t *e, smlm_posix_t *p);
+
+/* Gives each signal caught back its default action. */
+void		host_release_signals(void);
 
 /* The first signal caught, or 0. */
 int		host_signal(void);

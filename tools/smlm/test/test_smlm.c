@@ -426,8 +426,7 @@ signal_ends_loop(smlm_unit_t *unit)
 	SMLM_CHECK_EQ(unit, host_signal(), SIGTERM);
 	SMLM_CHECK_EQ(unit, host_loop(e, p), HOST_END_SIGNALED);
 	/* The handler must not reach the engine once it is gone. */
-	signal(SIGINT, SIG_DFL);
-	signal(SIGTERM, SIG_DFL);
+	host_release_signals();
 	smlm_posix_destroy(p);
 	free(arena);
 }
