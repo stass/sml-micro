@@ -13,6 +13,7 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 | `telemetry.txt` | The five wire vectors of the telemetry frame as `fdda6c8:docs/design/07-binary-data.md` states them in "Worked example · telemetry frame", with their `parse` results, and the split points of the first. | The parse rules of section 7, "Parsing a prefix", read for this one layout (`parse` in the test). |
 | `empty_image.hex` | The 116-byte container of image `empty` in `spec/image/cases/valid_empty.dl`: the header and seven empty sections at offset 116. | `spec/image` evaluated by Strata: field offsets, sizes and types, the header values it models and the directory records. CRC-32 by Ruby's Zlib. |
 | `trace_base.hex` | The replay trace of `spec/trace/cases/base.dl`, 20 records, 588 bytes: each record's 16-byte header, then its payload, the fields the case does not state zero. Written once by `tools/gen/trace_vectors.rb`'s encoder; the runtime's trace reader reads it (`runtime/test/test_trace_reader.c`). | A decoder in `test_bytes.rb` written from design section 17's header (kind, zero, length, sequence, fuel, little-endian) and `spec/trace`'s kind codes and field types alone, summing the offsets itself: every record and every value the case states. |
+| `constants_every.hex` | The 120-byte constant section of sample `every_constant` in `spec/image/samples.rb`: ten objects, one of every shape a constant may have, each its header word and then its payload. | `spec/image` evaluated by Strata over the sample: the section's size, every word the sample states (the rest zero), the starts and the objects (offset, size, shape), and that admission admits it. A decoder in `test_bytes.rb` written from the object header alone (size in the low 16 bits, shape in the 15 above, top bit clear) walks the headers from word 0 and must end at the end of the section. |
 
 ### telemetry.txt
 
@@ -27,6 +28,10 @@ Values and their sources. From `spec/image` (case `valid_empty`): header bytes 3
 ### trace_base.hex
 
 The bytes of every field the case states come from `spec/trace/cases/base.dl`; the event bytes of its `record` records and the fields it does not state are zero, which the reader does not check.
+
+### constants_every.hex
+
+Written once from the sample's facts (`constant_word`, `constant_object`) with the objects as comment lines; the test checks it against the same facts, so a change of the sample shows as a failing test, not a silent drift. The runtime admits sections of this form (`runtime/test/test_admission.c`, `runtime/test/test_object.c`), but no runtime test reads this file.
 
 ## Findings
 

@@ -79,11 +79,22 @@ fast_kept(size_t units)
 	return (round_up(units * sizeof(smlm_advance_t)));
 }
 
-/* The NORMAL share one load keeps: its admitted code, whatever its size. */
+/*
+ * The NORMAL share one load keeps: its admitted code, whatever its size,
+ * and after it the start map of a constant section of constants_bytes.
+ */
+static size_t
+normal_kept_with(size_t constants_bytes)
+{
+	return (round_up(round_up(sizeof(smlm_code_storage_t)) +
+	    smlm_admission_start_words(constants_bytes) * sizeof(uint32_t)));
+}
+
+/* The NORMAL share of a load with no constant. */
 static size_t
 normal_kept(void)
 {
-	return (round_up(sizeof(smlm_code_storage_t)));
+	return (normal_kept_with(0));
 }
 
 /* Admission's working memory for a program of units code units. */
@@ -167,6 +178,30 @@ program(size_t units, bool ends)
 	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
 	image.size = smlm_sample_program(code, units *
 	    SMLM_ISA_CODE_UNIT_BYTES, table, word.bytes, image.bytes);
+	return (image);
+}
+
+/*
+ * An image of the program of SMALL units that ends, with the constant
+ * section of constant_words words.
+ */
+static image_t
+with_constants(const uint32_t *constant_words, size_t count)
+{
+	smlm_image_word_info_t word = { .bytes = 0 };
+	uint8_t code[SMALL * SMLM_ISA_CODE_UNIT_BYTES] = { 0 };
+	uint8_t table[16] = { 0 }, constants[16];
+	smlm_sample_t sample;
+	image_t image;
+
+	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
+	put_unit(code, SMALL - 1, SMLM_ISA_OPCODE_FAULT, 1);
+	for (size_t i = 0; i < 4 * count; i++)
+		constants[i] = (uint8_t)(constant_words[i / 4] >> 8 * (i % 4));
+	sample = smlm_sample_image(code, sizeof(code), table, word.bytes,
+	    NULL, 0, constants, (uint32_t)(4 * count));
+	image.bytes = smlm_unit_alloc(SMLM_SAMPLE_MAX);
+	image.size = smlm_sample_encode(&sample, image.bytes);
 	return (image);
 }
 
@@ -361,6 +396,49 @@ test_load_share_is_exact(smlm_unit_t *unit)
 }
 
 /*
+ * A load of an image with constants keeps the section's start map in its
+ * NORMAL share, right after the admitted code: the exact share admits it,
+ * with the map's bit at the one object's header, and a share one byte short
+ * refuses it.  An image whose constant admission refuses (a byte string
+ * whose payload runs past the section) is refused as an image, and keeps
+ * nothing: the exact share then admits the good image.
+ */
+static void
+test_load_constants(smlm_unit_t *unit)
+{
+	const uint32_t abc[3] = { SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING <<
+	    SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | 2, 3, 0x00636261 };
+	uint32_t past[3] = { abc[0] + 1, abc[1], abc[2] };
+	image_t good = with_constants(abc, 3), bad = with_constants(past, 3);
+	smlm_config_t cfg = small_config();
+	const smlm_code_t *code;
+	smlm_constants_t k;
+	fixture_t f;
+
+	cfg.normal_bytes = (uint32_t)(normal_kept_with(sizeof(abc)) +
+	    scratch(SMALL));
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &bad), SMLM_ERR_IMAGE);
+	SMLM_CHECK_EQ(unit, load(&f, &good), SMLM_OK);
+	code = smlm_engine_app(f.e, 0);
+	SMLM_CHECK(unit, code != NULL);
+	if (code != NULL) {
+		k = smlm_code_constants(code);
+		SMLM_CHECK(unit, k.words == 3 && k.starts[0] == 1 &&
+		    (const uint8_t *)k.starts == (const uint8_t *)code +
+		    round_up(sizeof(smlm_code_storage_t)));
+	}
+	fixture_free(&f);
+
+	cfg.normal_bytes--;
+	fixture_init(unit, &f, cfg);
+	SMLM_CHECK_EQ(unit, load(&f, &good), SMLM_ERR_MEMORY);
+	fixture_free(&f);
+	free(good.bytes);
+	free(bad.bytes);
+}
+
+/*
  * The checks on the host's arguments: a null image, a policy this build
  * does not offer, and an image that shares a byte with an arena or wraps
  * the address space, refused before any byte of it is read.
@@ -404,6 +482,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_load_copies_nothing),
 	SMLM_UNIT_CASE(test_load_failures_leave_nothing),
 	SMLM_UNIT_CASE(test_load_share_is_exact),
+	SMLM_UNIT_CASE(test_load_constants),
 	SMLM_UNIT_CASE(test_load_refuses_arguments),
 };
 

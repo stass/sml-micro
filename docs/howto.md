@@ -891,9 +891,9 @@ M0 in progress (repo + skeletons). Today:
   `object.{h,c}` = M5.1d1 object memory of a process: `smlm_objects_t`
   (complete only in `object.c`; negative compile seed
   `frontier_moved`) over a caller-lent block (`smlm_block_layout_t`:
-  heap, scratch, a start map each, none holding word 0) + constants
-  (`smlm_constants_t`, caller's until M5.1d4b; admitted ones =
-  `smlm_code_constants(code)`); headers
+  heap, scratch, a start map each, none holding word 0) + the constants
+  of the code it is made for (`smlm_code_constants(code)`, read-only;
+  `smlm_objects_init` takes no table beside the code); headers
   `smlm_header_make/_size/_shape`; the one allocation interface
   `smlm_create_begin/_step/_abandon` (size from count, room in one
   checked add, `SMLM_ISA_CREATION_CHUNK` (spec/isa `creation_chunk`) words a
@@ -904,7 +904,12 @@ M0 in progress (repo + skeletons). Today:
   `smlm_freeze` each take
   the reference word + resolve it in the same call (`smlm_object_t` =
   report only; nothing reads/writes through one: seed
-  `store_through_report`); bitmap bits `smlm_code_shape_bitmap(code, id,
+  `store_through_report`). Every object write (store, element store,
+  freeze) inside object.c = `put_word` on a file-local `writable_t`, made
+  only by `writable_of` from `resolve_block` (heap + scratch), so no
+  write reaches a constant (compile seed `write_through_report` includes
+  object.c; seeded fault `write_image`); image path = `smlm_resolve` only,
+  for the reading accesses (`reaches_image`); bitmap bits `smlm_code_shape_bitmap(code, id,
   index)` (admission.h, total). Object-header bounds = `object_header_*`
   (`SMLM_IMAGE_OBJECT_HEADER_*`), never `SMLM_IMAGE_HEADER_*`, which
   `container_chokepoint` reserves for container.c. Tests
@@ -942,9 +947,10 @@ M0 in progress (repo + skeletons). Today:
   Element width = ONE function, `smlm_element_slots` (admission.h: a
   packed element 1, else the run); every span, price + step reads it.
   LDE/STE (A = element, B = ref, B + 1 = index): `smlm_object_element_load`
-  / `_store` in object.c (one funnel `element_of`: resolve exact shape,
-  then index < count from `element_count`, which LEN shares; seed
-  `no_element_bound`); a vector's element = its array's
+  / `_store` in object.c (resolve exact shape, store via `writable_of`,
+  then `element_at`: index < count from `element_count`, which LEN
+  shares; seed `no_element_bound`; every size = its count's, so no size
+  test); a vector's element = its array's
   (admission.c `code_element_shape`; layout of any shape = admission.c
   `smlm_code_describe` + size from count `smlm_element_size`, the one copy
   admission, verifier + object.c read); price kind `:element` = cost +
@@ -1348,7 +1354,9 @@ M0 in progress (repo + skeletons). Today:
   of design 7, empty 116-byte container, `trace_base.hex` = trace of
   `spec/trace/cases/base.dl`, decoded in `test_bytes.rb` from design 17's
   header words + spec/trace's kind codes and field types, never via
-  tools/gen); hex text, form in its README;
+  tools/gen; `constants_every.hex` = constant section of spec/image
+  sample `every_constant`, decoded by header walk vs its facts); hex
+  text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
   pair module (README "The scheduler model"); `export_trace.rb` writes

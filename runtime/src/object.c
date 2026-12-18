@@ -26,6 +26,12 @@
  * count) is read from the shape table of the code, which admission judged,
  * and from the generated tables of spec/image; the built-in byte and bit
  * strings are packed a byte wide with a count of bytes or bits.
+ *
+ * The constant section is the code's, read-only: admission found every
+ * object of it complete, of a shape no write accepts, and of the size its
+ * count gives, and derived its start map.  Every write to an object goes
+ * through a writable_t, which only writable_of() makes and only from an
+ * object of the heap or the scratch, so no write reaches the section.
  */
 
 #include <stdbool.h>
@@ -96,13 +102,28 @@ struct creation {
 struct smlm_objects {
 	uint32_t		*block;
 	const smlm_code_t	*code;
-	smlm_constants_t	 constants;
 	space_t			 heap;
 	space_t			 scratch;
 	uint32_t		 heap_frontier;
 	/* The scratch's frontier and room; NULL until bound. */
 	smlm_regions_t		*regions;
 	creation_t		 creation;
+};
+
+/*
+ * An object a write may change: one the resolver found below the frontier
+ * of the heap or the scratch, for a writing access, as the words of the
+ * block from its header on, and the report of it.  Only writable_of()
+ * makes one, and only from the block's spaces; an object of the constant
+ * section, which is the code's read-only bytes and not words of the block,
+ * has no writable_t.  Every write to a published object, its header
+ * included, passes through put_word() with one.
+ */
+typedef struct writable writable_t;
+
+struct writable {
+	uint32_t	*words;
+	smlm_object_t	 object;
 };
 
 static_assert(sizeof(smlm_objects_t) <= sizeof(smlm_objects_storage_t),
@@ -126,9 +147,8 @@ static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
     uint32_t b_words);
 static bool	element_count(const smlm_objects_t *objects,
     const smlm_object_t *object, const smlm_description_t *d, uint32_t *count);
-static bool	element_of(const smlm_objects_t *objects, uint32_t word,
-    const smlm_access_t *access, uint32_t index, smlm_object_t *object,
-    smlm_description_t *d);
+static bool	element_at(const smlm_objects_t *objects,
+    const smlm_object_t *object, uint32_t index, smlm_description_t *d);
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
@@ -136,7 +156,10 @@ static uint32_t	packed_fill(uint32_t value, uint32_t element_bits);
 static uint32_t	payload_word(const smlm_objects_t *objects,
     const smlm_object_t *object, uint32_t index);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
+static void	put_word(writable_t object, uint32_t at, uint32_t value);
 static bool	reaches_image(const smlm_access_t *access);
+static bool	resolve_block(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, smlm_object_t *object);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	frontier(const smlm_objects_t *objects, smlm_space_kind_t space);
 static uint32_t	room_end(const smlm_objects_t *objects, smlm_space_kind_t space);
@@ -144,6 +167,8 @@ static void	publish(smlm_objects_t *objects, smlm_space_kind_t space,
     uint32_t end);
 static bool	same_description(const smlm_objects_t *objects,
     const smlm_description_t *d, const smlm_access_t *access);
+static bool	writable_of(smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, writable_t *object);
 
 bool
 smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
@@ -242,9 +267,15 @@ smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy,
 bool
 smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
     uint32_t block_words, const smlm_block_layout_t *layout,
-    const smlm_code_t *code, const smlm_constants_t *constants,
-    smlm_objects_t **objects)
+    const smlm_code_t *code, smlm_objects_t **objects)
 {
+	/*
+	 * Admission bounds the section, so every word offset of it is an image
+	 * reference's.
+	 */
+	static_assert(SMLM_IMAGE_MAX_CONSTANT_BYTES <=
+	    UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT,
+	    "an image reference reaches every word of the constant section");
 	smlm_block_layout_t l;
 	uint32_t at[4], words[4];
 	smlm_objects_t *o;
@@ -260,11 +291,7 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 	at[3] = l.scratch_map_at;
 	words[3] = smlm_start_map_words(l.scratch_words);
 	/* Every offset of a block smaller than 2^31 bytes is a word. */
-	if (block_words > (UINT32_C(1) << 31) / SMLM_IMAGE_WORD_BYTES - 1 ||
-	    constants->words > SMLM_IMAGE_MAX_CONSTANT_BYTES /
-	    SMLM_IMAGE_WORD_BYTES ||
-	    (constants->words > 0 &&
-	    (constants->bytes == NULL || constants->starts == NULL)))
+	if (block_words > (UINT32_C(1) << 31) / SMLM_IMAGE_WORD_BYTES - 1)
 		return (false);
 	for (int i = 0; i < 4; i++) {
 		if (!inside(at[i], words[i], block_words))
@@ -278,7 +305,6 @@ smlm_objects_init(smlm_objects_storage_t *storage, uint32_t *block,
 	*o = (smlm_objects_t){
 		.block = block,
 		.code = code,
-		.constants = *constants,
 		.heap = { .at = l.heap_at, .words = l.heap_words,
 		    .map_at = l.heap_map_at },
 		.scratch = { .at = l.scratch_at, .words = l.scratch_words,
@@ -304,7 +330,7 @@ uint32_t
 smlm_frontier(const smlm_objects_t *objects, smlm_space_kind_t space)
 {
 	if (space == SMLM_SPACE_IMAGE)
-		return (objects->constants.words);
+		return (smlm_code_constants(objects->code).words);
 	return (frontier(objects, space));
 }
 
@@ -444,7 +470,40 @@ bool
 smlm_resolve(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, smlm_object_t *object)
 {
-	const smlm_constants_t *k;
+	const smlm_constants_t k = smlm_code_constants(objects->code);
+	smlm_header_t header;
+	smlm_object_t found;
+	uint32_t w;
+
+	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT == 0)
+		return (resolve_block(objects, word, access, object));
+	if (word % SMLM_IMAGE_WORD_BYTES != 0 || !reaches_image(access))
+		return (false);
+	w = (word & ~(UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT)) /
+	    SMLM_IMAGE_WORD_BYTES;
+	if (w >= k.words || !map_has(k.starts, w))
+		return (false);
+	/* Admission found the object at a start bit whole in the section. */
+	header.raw = smlm_load_le(k.bytes + (size_t)w * SMLM_IMAGE_WORD_BYTES,
+	    SMLM_IMAGE_WORD_BYTES);
+	found = (smlm_object_t){ .space = SMLM_SPACE_IMAGE, .at = w,
+	    .shape = smlm_header_shape(header),
+	    .size = smlm_header_size(header) };
+	if (!accepts(objects, access, &found))
+		return (false);
+	*object = found;
+	return (true);
+}
+
+/*
+ * The resolver for the heap and the scratch: an object below the frontier
+ * of either, by the rule smlm_resolve() states, or false.  A word with the
+ * image bit names none.
+ */
+static bool
+resolve_block(const smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, smlm_object_t *object)
+{
 	const space_t *s;
 	smlm_header_t header;
 	smlm_object_t found;
@@ -452,45 +511,30 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 
 	if (word == 0 || word % SMLM_IMAGE_WORD_BYTES != 0)
 		return (false);
-	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0) {
-		k = &objects->constants;
-		w = (word & ~(UINT32_C(1) << SMLM_IMAGE_IMAGE_REFERENCE_BIT)) /
-		    SMLM_IMAGE_WORD_BYTES;
-		if (!reaches_image(access) || w >= k->words ||
-		    !map_has(k->starts, w))
-			return (false);
-		header.raw = smlm_load_le(k->bytes +
-		    (size_t)w * SMLM_IMAGE_WORD_BYTES, SMLM_IMAGE_WORD_BYTES);
-		/*
-		 * No admission judges the section's objects (tracker item
-		 * constants_bound_to_code): test the extent.
-		 */
-		if (smlm_header_size(header) > k->words - w - 1)
-			return (false);
-		found.space = SMLM_SPACE_IMAGE;
-	} else {
-		w = word / SMLM_IMAGE_WORD_BYTES;
-		if (w >= objects->heap.at &&
-		    w < frontier(objects, SMLM_SPACE_HEAP)) {
-			s = &objects->heap;
-			found.space = SMLM_SPACE_HEAP;
-		} else if (w >= objects->scratch.at &&
-		    w < frontier(objects, SMLM_SPACE_SCRATCH)) {
-			s = &objects->scratch;
-			found.space = SMLM_SPACE_SCRATCH;
-		} else
-			return (false);
-		end = frontier(objects, found.space);
-		if (!map_has(objects->block + s->map_at, w - s->at))
-			return (false);
-		header.raw = objects->block[w];
-		/*
-		 * A payload ends below the frontier whatever the start map
-		 * holds, so no word of the block outside the space is reached.
-		 */
-		if (smlm_header_size(header) > end - w - 1)
-			return (false);
-	}
+	/*
+	 * A word with the image bit is past every space: the block is smaller
+	 * than 2^31 bytes.
+	 */
+	w = word / SMLM_IMAGE_WORD_BYTES;
+	if (w >= objects->heap.at && w < frontier(objects, SMLM_SPACE_HEAP)) {
+		s = &objects->heap;
+		found.space = SMLM_SPACE_HEAP;
+	} else if (w >= objects->scratch.at &&
+	    w < frontier(objects, SMLM_SPACE_SCRATCH)) {
+		s = &objects->scratch;
+		found.space = SMLM_SPACE_SCRATCH;
+	} else
+		return (false);
+	end = frontier(objects, found.space);
+	if (!map_has(objects->block + s->map_at, w - s->at))
+		return (false);
+	header.raw = objects->block[w];
+	/*
+	 * A payload ends below the frontier whatever the start map holds, so
+	 * no word of the block outside the space is reached.
+	 */
+	if (smlm_header_size(header) > end - w - 1)
+		return (false);
 	found.at = w;
 	found.shape = smlm_header_shape(header);
 	found.size = smlm_header_size(header);
@@ -498,6 +542,43 @@ smlm_resolve(const smlm_objects_t *objects, uint32_t word,
 		return (false);
 	*object = found;
 	return (true);
+}
+
+/*
+ * Resolves word for the writing access and fills *object with the words of
+ * the object found, or returns false: only an object of the heap or the
+ * scratch passes.  The seeded fault SMLM_OBJECT_SEED_WRITE_IMAGE takes an
+ * object of the constant section as the collector would, its word offset
+ * in the section read as one in the block.
+ */
+static bool
+writable_of(smlm_objects_t *objects, uint32_t word,
+    const smlm_access_t *access, writable_t *object)
+{
+	smlm_object_t found;
+
+#ifdef SMLM_OBJECT_SEED_WRITE_IMAGE
+	smlm_access_t any = { .kind = SMLM_ACCESS_COLLECTOR };
+
+	if (word >> SMLM_IMAGE_IMAGE_REFERENCE_BIT != 0 &&
+	    smlm_resolve(objects, word, &any, &found)) {
+		*object = (writable_t){ .words = objects->block + found.at,
+		    .object = found };
+		return (true);
+	}
+#endif
+	if (!resolve_block(objects, word, access, &found))
+		return (false);
+	*object = (writable_t){ .words = objects->block + found.at,
+	    .object = found };
+	return (true);
+}
+
+/* Writes value to word at of the object, its header word 0. */
+static void
+put_word(writable_t object, uint32_t at, uint32_t value)
+{
+	object.words[at] = value;
 }
 
 bool
@@ -566,7 +647,8 @@ smlm_object_element_load(const smlm_objects_t *objects, uint32_t word,
 	smlm_object_t o;
 	uint32_t bit, i, slots;
 
-	if (!element_of(objects, word, &access, index, &o, &d))
+	if (!smlm_resolve(objects, word, &access, &o) ||
+	    !element_at(objects, &o, index, &d))
 		return (false);
 	if (d.element_bits > 0) {
 		/* The element's bits, zero-extended; element 0 at the low end. */
@@ -587,24 +669,25 @@ smlm_object_element_store(smlm_objects_t *objects, uint32_t word,
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
 	smlm_description_t d;
-	smlm_object_t o;
-	uint32_t bit, i, mask, slots, *payload;
+	writable_t w;
+	uint32_t at, bit, i, mask, slots;
 
-	/* The resolver passes a writable shape outside the image only. */
-	if (!element_of(objects, word, &access, index, &o, &d))
+	if (!writable_of(objects, word, &access, &w) ||
+	    !element_at(objects, &w.object, index, &d))
 		return (false);
-	payload = &objects->block[o.at + 1];
 	if (d.element_bits > 0) {
 		/* Only the element's low bits enter the object. */
 		bit = index * d.element_bits;
 		mask = ((UINT32_C(1) << d.element_bits) - 1) << bit % 32;
-		payload[1 + bit / 32] = (payload[1 + bit / 32] & ~mask) |
-		    ((value[0] << (bit % 32)) & mask);
+		at = SMLM_IMAGE_OBJECT_HEADER_WORDS + 1 + bit / 32;
+		put_word(w, at, (w.words[at] & ~mask) |
+		    ((value[0] << (bit % 32)) & mask));
 		return (true);
 	}
 	slots = smlm_element_slots(&d.shape);
 	for (i = 0; i < slots; i++)
-		payload[index * slots + i] = value[i];
+		put_word(w, SMLM_IMAGE_OBJECT_HEADER_WORDS + index * slots + i,
+		    value[i]);
 	return (true);
 }
 
@@ -614,14 +697,13 @@ smlm_object_store(smlm_objects_t *objects, uint32_t word, smlm_shape_id_t shape,
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_STORE, .shape = shape };
 	smlm_description_t d;
-	smlm_object_t o;
+	writable_t w;
 
-	/* The resolver passes a writable shape outside the image only. */
-	if (!smlm_resolve(objects, word, &access, &o) || index >= o.size ||
-	    !smlm_code_describe(objects->code, o.shape, &d) ||
+	if (!writable_of(objects, word, &access, &w) || index >= w.object.size ||
+	    !smlm_code_describe(objects->code, w.object.shape, &d) ||
 	    (d.count_word && index == SMLM_IMAGE_COUNT_WORD))
 		return (false);
-	objects->block[o.at + 1 + index] = value;
+	put_word(w, SMLM_IMAGE_OBJECT_HEADER_WORDS + index, value);
 	return (true);
 }
 
@@ -630,12 +712,12 @@ smlm_freeze(smlm_objects_t *objects, uint32_t word, smlm_shape_id_t vector)
 {
 	smlm_access_t access = { .kind = SMLM_ACCESS_FREEZE, .shape = vector };
 	smlm_header_t header;
-	smlm_object_t array;
+	writable_t array;
 
-	if (!smlm_resolve(objects, word, &access, &array) ||
-	    !smlm_header_make(vector, array.size, &header))
+	if (!writable_of(objects, word, &access, &array) ||
+	    !smlm_header_make(vector, array.object.size, &header))
 		return (false);
-	objects->block[array.at] = header.raw;
+	put_word(array, 0, header.raw);
 	return (true);
 }
 
@@ -694,14 +776,15 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 
 /*
  * Payload word index of an object the resolver found, below its size: the
- * resolver kept the payload inside its space or section.
+ * resolver kept a payload of the block below its space's frontier, and
+ * admission found each object of the section whole in it.
  */
 static uint32_t
 payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
     uint32_t index)
 {
 	if (object->space == SMLM_SPACE_IMAGE)
-		return (smlm_load_le(objects->constants.bytes +
+		return (smlm_load_le(smlm_code_constants(objects->code).bytes +
 		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
 		    SMLM_IMAGE_WORD_BYTES));
 	return (objects->block[object->at + 1 + index]);
@@ -711,55 +794,42 @@ payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
  * The count of elements of an object of the element description d that
  * the resolver found: of a run of slots, its size over its slots
  * (count_word is clear only when slots > 0); else its count word, if it
- * has one.  False, giving nothing, where the object has no count word or
- * its size is not the one its count gives.  A creation gives an object
- * that size, but an image object's size is not judged (tracker item
- * constants_bound_to_code), so the count is the object's only where its
- * size is.  The seeded fault SMLM_OBJECT_SEED_NO_LENGTH_SIZE
- * (test/CMakeLists.txt) drops the size test.
+ * has one.  False, giving nothing, where the object has no count word.
+ * Every object's size is the one its count gives: a creation derives the
+ * size from the count, admission refuses a constant whose size is another,
+ * no store writes a count word and the freeze keeps the size.
  */
 static bool
 element_count(const smlm_objects_t *objects, const smlm_object_t *object,
     const smlm_description_t *d, uint32_t *count)
 {
-	uint32_t n;
-	[[maybe_unused]] uint32_t size;	/* unused under the seeded fault */
-
 	if (!d->count_word)
-		n = object->size / d->slots;
+		*count = object->size / d->slots;
 	else if (object->size > SMLM_IMAGE_COUNT_WORD)
-		n = payload_word(objects, object, SMLM_IMAGE_COUNT_WORD);
+		*count = payload_word(objects, object, SMLM_IMAGE_COUNT_WORD);
 	else
 		return (false);
-#ifndef SMLM_OBJECT_SEED_NO_LENGTH_SIZE
-	if (!smlm_element_size(d, n, &size) || size != object->size)
-		return (false);
-#endif
-	*count = n;
 	return (true);
 }
 
 /*
- * Resolves word for the element access of an element row (design section
- * 9, "Element loads and stores") and fills *object and *d, or returns
- * false when the resolver refuses the word or index, read unsigned, is
- * not below the object's count.  Below the count the element lies inside
- * the payload: a run's index times its slots plus its slots is at most
- * the size, and a packed element's bit lies below the count's bits, which
- * smlm_element_size() keeps inside the payload, so neither product wraps.  The
- * seeded fault SMLM_OBJECT_SEED_NO_ELEMENT_BOUND (test/CMakeLists.txt)
- * drops the index test.
+ * Fills *d with the description of the object the resolver found for an
+ * element access, or returns false when its shape has no element
+ * description or index, read unsigned, is not below the object's count.
+ * Below the count the element lies inside the payload, since the size is
+ * the one the count gives: a run's index times its slots plus its slots
+ * is at most the size, and a packed element's bit lies below the count's
+ * bits, which fit the payload, so neither product wraps.  The seeded fault
+ * SMLM_OBJECT_SEED_NO_ELEMENT_BOUND drops the index test.
  */
 static bool
-element_of(const smlm_objects_t *objects, uint32_t word,
-    const smlm_access_t *access, uint32_t index, smlm_object_t *object,
-    smlm_description_t *d)
+element_at(const smlm_objects_t *objects, const smlm_object_t *object,
+    uint32_t index, smlm_description_t *d)
 {
 	uint32_t count;
 
-	if (!smlm_resolve(objects, word, access, object) ||
-	    !smlm_code_describe(objects->code, object->shape, d) || !d->element ||
-	    !element_count(objects, object, d, &count))
+	if (!smlm_code_describe(objects->code, object->shape, d) ||
+	    !d->element || !element_count(objects, object, d, &count))
 		return (false);
 #ifndef SMLM_OBJECT_SEED_NO_ELEMENT_BOUND
 	if (index >= count)

@@ -1,5 +1,6 @@
 item(id: :constants_bound_to_code, title: "The object memory takes the constant section and its start map from its caller", severity: :medium) {
   tag(name: :stopgap).
+  closed(as: :done, note: "M5.1d4b: smlm_objects_init takes no constants; the object memory reads the section and its start map from the code it is made for (smlm_code_constants), and a copy of the code shares them. The resolver's extent test on image objects and element_count's size test are gone: admission's constant_incomplete and constant_size_mismatch rules, and creation deriving the size from the count, make both derived.").
   body(text: """
     Design 6 ("What admission binds") has admitted code hold the constant section with the start
     map admission derives, and no interface take a table beside the code it was admitted with.

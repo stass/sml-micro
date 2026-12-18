@@ -1,0 +1,12 @@
+item(id: :object_freeze_test_gaps, title: "Freeze tests miss a pending creation and the scratch; the vector check is stated twice", severity: :low) {
+  body(text: """
+    From the review of FREEZE (M5.1d3e), left open when object_writes_image_by_construction
+    closed. test_step_freeze_faults' frontier case is storage at the frontier with a clear start
+    bit, so the start map test alone refuses it; a pending creation (one step of a creation run,
+    its header and start bit at the frontier) would test the resolver's frontier bound for the
+    freeze. No step or resolver test freezes an array in the scratch, which the resolver allows.
+    One fact twice: FREEZE accepting only a vector shape is spec/isa's accepts row and also
+    accepts() in runtime/src/object.c (named.kind == SMLM_IMAGE_SHAPE_KIND_VECTOR); admission
+    already guarantees it, so the C test is a backstop the spec does not generate.
+    """).
+}

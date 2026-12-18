@@ -1,0 +1,14 @@
+item(id: :object_write_funnel_rest, title: "Writing funnel takes any access kind; the start map's lifetime text predates copies", severity: :low) {
+  body(text: """
+    Review of M5.1d4b (deep reviewer, L1, L2, L6).
+    writable_of (runtime/src/object.c) takes any access; a caller in the file passing LOAD or
+    COLLECTOR would get a writable_t for an immutable heap object. Take only the writing kinds
+    (STORE, FREEZE, a writing KERNEL), building the access inside.
+    reaches_image's refusals of STORE, FREEZE and a writing KERNEL now guard only smlm_resolve's
+    outside callers, which cannot write; keep them as the resolver's table or drop them (simplify).
+    admission.h says the start map is lent as the admitted code's storage is, but smlm_code_copy
+    lets that storage go after a start while the copy (and the object memory's resolver) keeps
+    reading the map: state that the map is lent as the sections are, until the last copy is
+    discarded. The loader and the tests keep it alive today.
+    """).
+}

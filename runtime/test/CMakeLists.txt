@@ -60,12 +60,16 @@ add_test(NAME hosted_finds_libc_header COMMAND ${CMAKE_C_COMPILER}
 # one fails for the one reason that the type is incomplete.  A store takes
 # the reference word, never a report of an object the resolver gave
 # (design section 6 "One resolver"): passing a report fails as no word.
+# Every write to an object takes a writable_t, which only the heap and
+# the scratch give: passing a report, which an object of the
+# constant section is, fails as no writable_t.
 # test_admission.c, test_process.c and test_object.c hold the calls that
 # compile.
 foreach(seed_expect IN ITEMS "code_declared|incomplete type"
     "frontier_moved|incomplete definition of type"
     "process_declared|incomplete type"
     "store_through_report|incompatible pointer to integer conversion"
+    "write_through_report|incompatible type 'writable_t'"
     "steps_outside_interpreter|interpreter's own header")
 	string(REPLACE "|" ";" seed_expect "${seed_expect}")
 	list(GET seed_expect 0 seed)
@@ -390,10 +394,11 @@ endforeach()
 # a creation priced by its
 # row's cost alone runs a step that the creation price would not fit, an
 # allocation that continues any creation under way faults with no Bounds,
-# a field load without its bound reads past an image
-# constant's payload, a tag load of any kind reads a closure's, and a
-# length without the size test gives an image array a count its payload
-# does not hold, an element row without the index test reads past an
+# a field load without its bound reads past a pair's payload, a tag load
+# of any kind reads a closure's, a writing funnel that takes an object of
+# the constant section writes into the block from a store, an element
+# store and a freeze naming a constant, an element row without the index
+# test reads past an
 # array's count, a freeze that accepts any object of the table changes an
 # array of another shape, a region allocation whose room ends at the end
 # of the scratch passes its region's ceiling, and a verifier that carries
@@ -414,9 +419,9 @@ foreach(seed_case IN ITEMS
     "admission|no_element_rule|test_admission|test_vectors|elements_value_past_frame"
     "admission|row_price|test_object|test_step_alloc_price|test_object\.c:[0-9]+"
     "object|any_owner|test_object|test_step_alloc_other_owner|test_object\.c:[0-9]+"
-    "object|no_load_bound|test_object|test_step_load_past_size|test_object\\.c:[0-9]+"
+    "object|no_load_bound|test_object|test_load_past_size|test_object\.c:[0-9]+"
     "object|tag_any_kind|test_object|test_step_tag_faults|test_object\\.c:[0-9]+"
-    "object|no_length_size|test_object|test_image_array_length|test_object\\.c:[0-9]+"
+    "object|write_image|test_object|test_step_constant_writes_fault|test_object\.c:[0-9]+"
     "object|no_element_bound|test_object|test_step_element_faults|test_object\\.c:[0-9]+"
     "object|freeze_any_object|test_object|test_step_freeze_faults|test_object\.c:[0-9]+"
     "object|scratch_end|test_object|test_step_region_ceiling|test_object\.c:[0-9]+")

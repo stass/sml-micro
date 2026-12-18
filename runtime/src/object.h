@@ -23,9 +23,10 @@
  * memory is used and leaves alone; the maps lie outside every space, so no
  * reference reaches them.
  *
- * The constant section and its start map come from the caller here: the
- * admission of the constant section, which derives the map, binds both to
- * admitted code (tracker item constants_bound_to_code).
+ * The constant section and its start map are those of the admitted code
+ * the object memory is made for, read-only: a reference with the image bit
+ * reaches them for reading alone, and no store, element store or freeze
+ * writes there.
  */
 
 #ifndef SMLM_OBJECT_H
@@ -215,16 +216,14 @@ struct smlm_objects_storage {
 
 /*
  * Makes the object memory of a block of block_words words at block, laid
- * out as layout says, with the shapes of code and the constants, into
- * *storage, and returns true with both spaces empty; or returns false,
- * writing nothing, when the layout breaks its rule, the block is not
- * smaller than 2^31 bytes, or the constant section is larger than an image
- * reference reaches.
+ * out as layout says, with the shapes and the constant section of code,
+ * into *storage, and returns true with both spaces empty; or returns false,
+ * writing nothing, when the layout breaks its rule or the block is not
+ * smaller than 2^31 bytes.
  */
 bool		smlm_objects_init(smlm_objects_storage_t *storage,
     uint32_t *block, uint32_t block_words, const smlm_block_layout_t *layout,
-    const smlm_code_t *code, const smlm_constants_t *constants,
-    smlm_objects_t **objects);
+    const smlm_code_t *code, smlm_objects_t **objects);
 
 /*
  * True when objects was made for code, the very admitted code (the same

@@ -1,0 +1,15 @@
+item(id: :object_count_size_by_construction, title: "Element bounds rest on every writer keeping an object's count and size in step", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    Review of M5.1d4b (deep reviewer, M1). element_count (runtime/src/object.c) gives the count
+    word of an object with one, and element loads and stores trust index < count to stay inside
+    the payload; nothing tests that the size is the one the count gives. Today it holds: a
+    creation derives the size from the count, admission refuses a constant whose size is another
+    (constant_size_mismatch), a store refuses the count word, an element store writes elements
+    only, the freeze keeps the size. The next writer (a writing kernel) could break it, and then
+    put_word and payload_word would reach past the object. Fix by construction before a writing
+    kernel lands: a bound in the funnels (put_word and payload_word take index < the object's
+    size from the writable_t / report), or the size test back in element_count, with a seeded
+    fault a test catches.
+    """).
+}

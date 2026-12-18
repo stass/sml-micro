@@ -1,5 +1,6 @@
 item(id: :load_constants_untested, title: "No test loads an image with a constant section", severity: :medium) {
   tag(name: :security).
+  closed(as: :done, note: "M5.1d4b: test_load_constants loads a byte-string constant: the exact NORMAL share admits it with the start map right after the rounded code storage and its bit at the header, one byte less is refused with SMLM_ERR_MEMORY, an image whose constant runs past the section is refused with SMLM_ERR_IMAGE and keeps nothing; normal_kept counts the map. A loader demand without the map's words fails it.").
   body(text: """
     The loader places the constant section's start map after the admitted code in the NORMAL
     block (runtime/src/loader.c admit_into) and smlm_load_demand adds its words to the NORMAL

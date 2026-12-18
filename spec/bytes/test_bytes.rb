@@ -123,8 +123,6 @@ class TestBytes < Minitest::Test
     end
   end
 
-  private
-
   # ---- trace_base.hex -----------------------------------------------------
 
   # The decoder of a trace, written here from design section 17's words and
@@ -159,6 +157,38 @@ class TestBytes < Minitest::Test
     end
     assert_equal bytes.bytesize, at
   end
+
+  # ---- constants_every.hex ------------------------------------------------
+
+  # The constant section of sample every_constant, read by a decoder that
+  # knows only the object header: the payload size in the low 16 bits, the
+  # shape in the 15 above, the top bit clear, the payload right after it.
+  # Walking the headers from word 0 must end exactly at the end of the
+  # section, and give back the model's words, starts and objects.
+  def test_constants_every
+    model = ImageSamples.form_database(**ImageSamples.constant_samples.fetch(:every_constant)).check!
+    bytes = hex_bytes(lines("constants_every.hex").flat_map(&:split))
+    assert_equal model.rows(:constant_section, image: :f).first.bytes, bytes.size
+    assert_equal 0, bytes.size % 4
+    words = bytes.each_slice(4).map { little_endian(_1) }
+    stated = model.rows(:constant_word, image: :f).to_h { [_1.index, _1.value] }
+    assert_equal words.each_index.map { stated.fetch(_1, 0) }, words
+
+    objects = []
+    at = 0
+    while at < words.size
+      header = words[at]
+      assert_equal 0, header >> 31, "header at word #{at}"
+      objects << [4 * at, header & 0xffff, (header >> 16) & 0x7fff]
+      at += 1 + (header & 0xffff)
+    end
+    assert_equal words.size, at
+    assert_equal model.rows(:constant_start, image: :f).map(&:offset).sort, objects.map(&:first)
+    assert_equal model.rows(:constant_object, image: :f).map { [_1.offset, _1.size, _1.shape] }.sort, objects
+    assert_equal 1, model.rows(:constants_admitted, image: :f).count
+  end
+
+  private
 
   # The lines of a fixture with comments ('#' to the end of the line) and
   # blank lines removed.

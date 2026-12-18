@@ -391,7 +391,6 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 		.stack_words = smlm_words(STACK_WORDS),
 		.scratch_bytes = SCRATCH_BYTES,
 	};
-	const smlm_constants_t no_constants = { .words = 0 };
 	smlm_objects_storage_t objects_storage;
 	smlm_process_storage_t storage;
 	smlm_process_t *process;
@@ -405,7 +404,7 @@ run(const lent_t *lent, smlm_function_id_t entry, size_t schedule,
 
 	/* An object memory binds to one start: a fresh one for each. */
 	if (!smlm_objects_init(&objects_storage, lent->block, BLOCK_WORDS,
-	    &block_layout, lent->code, &no_constants, &request.objects)) {
+	    &block_layout, lent->code, &request.objects)) {
 		fputs(TOOL ": the object memory's layout was refused\n",
 		    stderr);
 		exit(STATUS_USAGE);

@@ -1,7 +1,8 @@
 item(id: :object_writes_image_by_construction, title: "Object writes keep off the image only by reaches_image's list", severity: :medium) {
   tag(name: :security).
+  closed(as: :done, note: "M5.1d4b: the writing funnel above, with its compile seed and seeded fault. Admission also refuses a constant of a writable shape, so no constant passes a store's or a freeze's shape test either. The test gaps and the fact stated twice moved to object_freeze_test_gaps.").
   idea(name: :writable_object_handle, claim: "A resolver result for a writing access (store, element store, freeze, writing kernel) as a distinct type that only the heap or scratch can produce, with smlm_freeze, smlm_object_store and smlm_object_element_store writing through one helper mapping that handle's space to its block range, makes an image write impossible to write; a negative compile test passing an image smlm_object_t to the helper settles it",
-       verdict: :untested, evidence: "").
+       verdict: :implemented, evidence: "M5.1d4b: writable_t in object.c, made only by writable_of from resolve_block (heap and scratch), written only through put_word; compile seed write_through_report (an image object's report passed to put_word) refused with incompatible type writable_t; seeded fault SMLM_OBJECT_SEED_WRITE_IMAGE (funnel taking a constant as the collector would) caught by test_step_constant_writes_fault (STF, STE, FREEZE on constants fault with Bounds, section and block unchanged).").
   body(text: """
     Findings of the review of FREEZE (M5.1d3e); none critical or high.
     Image writes: smlm_freeze, smlm_object_store and smlm_object_element_store (object.c) write

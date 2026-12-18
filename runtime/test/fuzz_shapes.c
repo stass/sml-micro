@@ -249,7 +249,6 @@ exercise_objects(const smlm_code_t *code)
 {
 	const smlm_block_layout_t layout = { .heap_at = 2,
 	    .heap_words = HEAP_WORDS, .heap_map_at = 2 + HEAP_WORDS };
-	const smlm_constants_t none = { .words = 0 };
 	const uint32_t source[1] = { 0x01020304 };
 	uint32_t block[2 + HEAP_WORDS + HEAP_WORDS / 32 + 1];
 	smlm_objects_storage_t storage;
@@ -264,7 +263,7 @@ exercise_objects(const smlm_code_t *code)
 	for (size_t i = 0; i < sizeof(block) / sizeof(block[0]); i++)
 		block[i] = GUARD;
 	require(smlm_objects_init(&storage, block,
-	    sizeof(block) / sizeof(block[0]), &layout, code, &none, &objects),
+	    sizeof(block) / sizeof(block[0]), &layout, code, &objects),
 	    "the layout was refused");
 	for (id = 0; id < SMLM_IMAGE_BUILTIN_SHAPES ||
 	    smlm_code_shape(code, smlm_shape_id(id), &shape); id++) {
