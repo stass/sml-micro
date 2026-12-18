@@ -1194,13 +1194,22 @@ M0 in progress (repo + skeletons). Today:
   (`SMLM_RUN_IDLE`, wake `SMLM_NEVER`; this loader starts no process, so
   every image ends idle at once), 1 `SMLM_RUN_ENDED`, 2 refused (usage,
   file, verifier, load, setup; one `smlm: PATH: why` line), first signal ->
-  port quiet, default action, re-raised; second signal -> dies at once.
+  default action, everything released, re-raised; second signal -> dies at
+  once. `run()` acquires into a `held_t`, returns the status; `main()` then
+  calls `release()` once (signals, port, arena, images = reverse of
+  acquisition) on every path; nothing held in statics,
+  so LSan (Linux only; no Linux route here: tracker
+  `linux_leak_check_run`) sees no leak.
   Loop = `tools/smlm/host_loop.{h,c}` (lib `smlm_host_loop`): pure
   `host_loop_next(result, signaled)` + applying loop; handler state is
   smlm's statics (host program, not RT). Test
   `tools/smlm/test/test_smlm.c` (built in `runtime/CMakeLists.txt`, not
   TSan): decision table, in-process signal end, forked second signal,
-  spawned smlm on images from `smlm_sample_image()`.
+  spawned smlm on images from `smlm_sample_image()` + a sparse file one
+  byte past `image_cap()`. Seeds `test_smlm_seed_{no_image_bound,raw_path,
+  idle_wake_ends}` (`SMLM_SMLM_SEED_*` in smlm.c / host_loop.c; each builds
+  its own `smlm_seed_*` + test from source, `SMLM_BINARY` = the seeded
+  smlm) pass only on their case's FAIL line.
 * `tools/smlm-verify/smlm-verify.c`: verifier host tool, hosted C, built
   by the RT CMake (not when cross-compiling) as
   `$BUILD/runtime/<plain|sanitize>/smlm-verify`. `smlm-verify ROLE

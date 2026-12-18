@@ -258,14 +258,58 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	target_compile_definitions(test_smlm PRIVATE
 	    SMLM_BINARY="$<TARGET_FILE:smlm>")
 	target_link_libraries(test_smlm PRIVATE smlm_host_loop
-	    smlm_container_samples smlm_unit smlm_tables smlm_vectors
-	    smlm_posix smlmicro)
+	    smlm_section_file smlm_container_samples smlm_unit smlm_tables
+	    smlm_vectors smlm_posix smlmicro)
 	add_dependencies(test_smlm smlm)
 	add_test(NAME test_smlm COMMAND test_smlm)
 	if(SMLM_SANITIZE)
 		set_tests_properties(test_smlm PROPERTIES
 		    ENVIRONMENT "${sanitizer_env}")
 	endif()
+
+	# smlm's seeded faults: an smlm and its tests built with one fault
+	# (SMLM_SMLM_SEED_*), the tests spawning that smlm, which pass only if
+	# the named case fails on the named check of test_smlm.c: no bound on an
+	# image file, a path printed past the escaping funnel, an idle run with
+	# a wake time taken for the end.
+	foreach(seed_case IN ITEMS
+	    "no_image_bound|smlm_refuses_large|strcmp.o.err, want."
+	    "raw_path|smlm_usage|strncmp.o.err, .smlm: -x"
+	    "idle_wake_ends|loop_decides|host_loop_next.timer, false. is 2")
+		string(REPLACE "|" ";" seed_case "${seed_case}")
+		list(GET seed_case 0 seed)
+		list(GET seed_case 1 case)
+		list(GET seed_case 2 check)
+		string(TOUPPER "${seed}" seed_macro)
+		set(seeded smlm_seed_${seed})
+		set(name test_smlm_seed_${seed})
+		add_executable(${seeded} ${smlm_root}/tools/smlm/smlm.c
+		    ${smlm_root}/tools/smlm/host_loop.c)
+		add_executable(${name} ${smlm_root}/tools/smlm/test/test_smlm.c
+		    ${smlm_root}/tools/smlm/host_loop.c)
+		target_include_directories(${seeded} PRIVATE src
+		    ${smlm_root}/tools/smlm)
+		target_include_directories(${name} PRIVATE src test
+		    ${smlm_root}/tools/smlm)
+		target_link_libraries(${seeded} PRIVATE smlm_section_file
+		    smlm_verdict smlm_posix smlmicro smlm_tables)
+		target_link_libraries(${name} PRIVATE smlm_section_file
+		    smlm_container_samples smlm_unit smlm_tables smlm_vectors
+		    smlm_posix smlmicro)
+		target_compile_definitions(${seeded} PRIVATE
+		    SMLM_SMLM_SEED_${seed_macro})
+		target_compile_definitions(${name} PRIVATE
+		    SMLM_SMLM_SEED_${seed_macro}
+		    SMLM_BINARY="$<TARGET_FILE:${seeded}>")
+		add_dependencies(${name} ${seeded})
+		add_test(NAME ${name} COMMAND ${name} ${case})
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "FAIL ${case}: .*test_smlm\\.c:[0-9]+: ${check}")
+		if(SMLM_SANITIZE)
+			set_tests_properties(${name} PROPERTIES
+			    ENVIRONMENT "${sanitizer_env}")
+		endif()
+	endforeach()
 endif()
 
 # A device build: the port SMLM_PORT names (ports/<port>/), configured with

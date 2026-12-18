@@ -1,0 +1,16 @@
+item(id: :linux_leak_check_run, title: "No development route runs the sanitizer build's leak check, which only Linux has", severity: :medium) {
+  tag(name: :gate).
+  tag(name: :tooling).
+  body(text: """
+    The sanitizer build turns on detect_leaks only on Linux (runtime/CMakeLists.txt,
+    asan_options), since LeakSanitizer runs nowhere else: macOS's AddressSanitizer has no leak
+    check, and on the FreeBSD build host standalone LSan does not link. Neither development host
+    is Linux, and neither the Makefile nor docs/howto.md names a Linux machine or container, so
+    the leak check runs on no host. smlm gives back what it acquires on every exit path through
+    one funnel (tools/smlm/smlm.c, release(), called once by main()), and no seeded fault covers
+    it, since a seed that drops one of its frees fails only under the leak check. Settled by:
+    test_smlm and the runtime suite, sanitize build, run on Linux x86-64 with detect_leaks=1
+    (the Linux runner of plan M2.10, or a Linux container the plan adds), with that seed
+    (SMLM_SMLM_SEED_*) failing test_smlm.
+    """).
+}

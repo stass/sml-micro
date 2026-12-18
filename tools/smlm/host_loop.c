@@ -78,7 +78,11 @@ host_loop_next(smlm_result_t result, bool signaled)
 	case SMLM_RUN_ENDED:
 		return (HOST_END_ENDED);
 	case SMLM_RUN_IDLE:
+#ifdef SMLM_SMLM_SEED_IDLE_WAKE_ENDS
+		return (HOST_END_IDLE);
+#else
 		return (result.wake == SMLM_NEVER ? HOST_END_IDLE : HOST_WAIT);
+#endif
 	case SMLM_RUN_STOP:
 	case SMLM_RUN_DEADLINE:
 	case SMLM_RUN_GRANT:

@@ -14,9 +14,16 @@
  * ends a child process at once, by that signal.  smlm itself runs as a
  * child, spawned from argv, on image files written to a fresh directory:
  * an admitted image loads and smlm ends on an idle engine; an image the
- * verifier refuses, one the loader refuses, a file that cannot be read and
- * a command line without images each end smlm with the refusal status and
- * one diagnostic, and a path's bytes reach the diagnostic escaped.
+ * verifier refuses, one the loader refuses, a file that cannot be read, a
+ * file longer than the bound on an image and a command line without images
+ * each end smlm with the refusal status and one diagnostic, and a path's
+ * bytes reach the diagnostic escaped.
+ *
+ * Three seeded faults (runtime/CMakeLists.txt, SMLM_SMLM_SEED_*) prove the
+ * checks bite: with the bound on an image removed, smlm_refuses_large fails;
+ * with a path printed past the escaping funnel, smlm_usage fails; with the
+ * loop's decision ending on an idle run that has a wake time,
+ * loop_decides fails.
  *
  * The admitted image is the process "yield" of spec/isa with its HALT,
  * which an app may not hold, made RET r0,1 (as in test_run.c); the image
@@ -41,6 +48,7 @@
 
 #include "container_samples.h"
 #include "host_loop.h"
+#include "section_file.h"
 #include "smlm_posix.h"
 #include "smlmicro.h"
 #include "unit.h"
@@ -347,7 +355,43 @@ smlm_refuses_unreadable(smlm_unit_t *unit)
 	dir_close(files, 5);
 }
 
-/* No image, or an option this build does not offer: usage. */
+/*
+ * A file one byte longer than the bound on an image: smlm refuses it for its
+ * size, reading no more than the bound and one byte, before the verifier
+ * sees it.  The file is sparse, so it costs no disk.
+ */
+static void
+smlm_refuses_large(smlm_unit_t *unit)
+{
+	char path[128], want[200];
+	size_t cap;
+	outcome_t o;
+	int fd;
+
+	dir_open(unit);
+	if (!image_cap("test_smlm", &cap)) {
+		smlm_unit_fail(unit, __FILE__, __LINE__, "image_cap");
+		return;
+	}
+	path_of(path, "good");
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	SMLM_CHECK(unit, fd >= 0);
+	if (fd >= 0) {
+		SMLM_CHECK_EQ(unit, ftruncate(fd, (off_t)cap), 0);
+		SMLM_CHECK_EQ(unit, close(fd), 0);
+	}
+	o = run_smlm(unit, (const char *const[]){ "smlm", path, NULL }, false);
+	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	snprintf(want, sizeof(want), "smlm: %s: the image is larger than the "
+	    "most smlm reads\n", path);
+	SMLM_CHECK(unit, strcmp(o.err, want) == 0);
+	dir_close(files, 5);
+}
+
+/*
+ * No image, or an option this build does not offer: usage.  The option's
+ * escape byte reaches standard error escaped.
+ */
 static void
 smlm_usage(smlm_unit_t *unit)
 {
@@ -357,8 +401,12 @@ smlm_usage(smlm_unit_t *unit)
 	o = run_smlm(unit, (const char *const[]){ "smlm", NULL }, false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
 	SMLM_CHECK(unit, strncmp(o.err, "usage: smlm ", 12) == 0);
-	o = run_smlm(unit, (const char *const[]){ "smlm", "-x", NULL }, false);
+	o = run_smlm(unit, (const char *const[]){ "smlm", "-x\x1b[2J", NULL },
+	    false);
 	SMLM_CHECK(unit, exited(&o, HOST_EXIT_REFUSED));
+	SMLM_CHECK(unit, strncmp(o.err, "smlm: -x\\x1b[2J: no such option\n",
+	    32) == 0);
+	SMLM_CHECK(unit, strchr(o.err, '\x1b') == NULL);
 	SMLM_CHECK(unit, strstr(o.err, "usage: smlm ") != NULL);
 	dir_close(files, 5);
 }
@@ -474,6 +522,7 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(smlm_refuses_container),
 	SMLM_UNIT_CASE(smlm_refuses_at_load),
 	SMLM_UNIT_CASE(smlm_refuses_unreadable),
+	SMLM_UNIT_CASE(smlm_refuses_large),
 	SMLM_UNIT_CASE(smlm_usage),
 };
 

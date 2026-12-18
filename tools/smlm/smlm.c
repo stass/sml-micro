@@ -20,7 +20,7 @@
  *  2. reads each file once, a regular file only, through the host tools'
  *     one reader of files (section_file.h), under a bound on each image and
  *     on the images together checked before it allocates, into memory that
- *     nothing writes and smlm never frees;
+ *     nothing writes;
  *  3. has the verifier judge each copy whole (verdict.h) and refuses the
  *     first image it does not admit;
  *  4. sizes one engine for the images it admitted, from the loader's own
@@ -28,7 +28,12 @@
  *     the port, initializes and attaches the engine, loads every image and
  *     starts the engine;
  *  5. runs the host loop (host_loop.h) with SIGINT and SIGTERM caught;
- *  6. makes the port quiet and ends.
+ *  6. releases what it holds, in reverse order of acquisition, and ends.
+ *
+ * main() runs everything through run() and then releases once, through
+ * release(), whatever run() acquired (the signals, the port, the arena and
+ * the images), on every path, a refusal's included; a process the second
+ * signal ends by its default action frees nothing, as its end frees all.
  *
  * It ends with HOST_EXIT_REFUSED (2) and one diagnostic, having run
  * nothing, at any refusal of steps 1 to 4; with HOST_EXIT_IDLE (0) when the
@@ -85,21 +90,23 @@ typedef struct image {
 } image_t;
 
 /*
- * What smlm never frees, since the end of its process does (design section
- * 21, "Ending"): the images, whose bytes the engine borrows, the arena and
- * the port.  Held here so that a leak checker sees them reachable.
+ * What smlm acquires, in order: the images, whose bytes the engine borrows,
+ * the arena the engine lives in, and the port.  A member not yet acquired is
+ * NULL; release() gives back the rest, after run() returns.
  */
-static struct {
+typedef struct held {
 	image_t		*images;
+	size_t		 count;
 	void		*arena;
 	smlm_posix_t	*port;
-} kept;
+} held_t;
 
 static bool		 add_room(uint32_t *share, size_t bytes);
-static int		 end(smlm_posix_t *p, host_step_t step);
 static bool		 hold_console(void);
 static const char	*load_refusal(smlm_err err);
 static bool		 read_images(image_t images[], size_t count);
+static void		 release(held_t *h);
+static int		 run(held_t *h, int argc, char *argv[]);
 static bool		 size_engine(const image_t images[], size_t count,
 			    smlm_config_t *cfg);
 static void		 say(const char *path, const char *what);
@@ -120,7 +127,11 @@ say_prefix(const char *path)
 {
 	fputs(TOOL ": ", stderr);
 	if (path != NULL) {
+#ifdef SMLM_SMLM_SEED_RAW_PATH
+		fputs(path, stderr);
+#else
 		put_untrusted(stderr, (untrusted_text_t){ path });
+#endif
 		fputs(": ", stderr);
 	}
 }
@@ -184,6 +195,9 @@ read_images(image_t images[], size_t count)
 		const bool total_binds = left < image_max;
 
 		cap = (total_binds ? left : image_max) + 1;
+#ifdef SMLM_SMLM_SEED_NO_IMAGE_BOUND
+		cap = SIZE_MAX;
+#endif
 		if (!section_read(TOOL, (untrusted_text_t){ image->path }, cap,
 		    &image->file))
 			return (false);
@@ -280,38 +294,38 @@ load_refusal(smlm_err err)
 }
 
 /*
- * Makes the port quiet, so nothing of it reaches the engine again, and
- * returns the exit status of the loop's end; at a signal it ends the
- * process by that signal instead.  The arenas and images are never freed:
- * the end of the process frees them.
+ * The one cleanup funnel: gives back what h holds in reverse order of
+ * acquisition.  The signals go first, since their handler
+ * reaches the port and the engine in the arena; destroying the port makes it
+ * quiet (smlm_posix.h, "Lifetime"), so nothing of it reaches the arena or an
+ * image after; the engine lives in the arena and needs no release of its own.
  */
-static int
-end(smlm_posix_t *p, host_step_t step)
+static void
+release(held_t *h)
 {
-	int signo;
-
-	smlm_posix_quiet(p);
-	/*
-	 * From here a signal takes its default action, and one caught before
-	 * is raised again: none is lost between the loop's end and the exit.
-	 */
 	host_release_signals();
-	signo = host_signal();
-	if (signo != 0) {
-		(void)raise(signo);
-		return (128 + signo);
+	if (h->port != NULL)
+		smlm_posix_destroy(h->port);
+	free(h->arena);
+	if (h->images != NULL) {
+		for (size_t i = h->count; i > 0; i--)
+			free(h->images[i - 1].file.bytes);
+		free(h->images);
 	}
-	return (step == HOST_END_IDLE ? HOST_EXIT_IDLE : HOST_EXIT_ENDED);
+	*h = (held_t){ .images = NULL };
 }
 
-int
-main(int argc, char *argv[])
+/*
+ * Steps 1 to 5: returns the exit status, with what it acquired left in h
+ * for main() to release.
+ */
+static int
+run(held_t *h, int argc, char *argv[])
 {
 	smlm_config_t cfg;
 	smlm_engine_t *e;
 	smlm_posix_t *p;
 	smlm_arena_t arena;
-	image_t *images;
 	size_t count, normal, fast;
 	smlm_err err;
 	int rc;
@@ -335,17 +349,18 @@ main(int argc, char *argv[])
 	}
 
 	count = (size_t)argc - 1;
-	images = kept.images = calloc(count, sizeof(images[0]));
-	if (images == NULL) {
+	h->images = calloc(count, sizeof(h->images[0]));
+	if (h->images == NULL) {
 		say(NULL, "out of memory");
 		return (HOST_EXIT_REFUSED);
 	}
+	h->count = count;
 	for (size_t i = 0; i < count; i++)
-		images[i].path = argv[i + 1];
-	if (!read_images(images, count))
+		h->images[i].path = argv[i + 1];
+	if (!read_images(h->images, count))
 		return (HOST_EXIT_REFUSED);
 
-	if (!size_engine(images, count, &cfg)) {
+	if (!size_engine(h->images, count, &cfg)) {
 		say(NULL, "the images need more memory than one engine holds");
 		return (HOST_EXIT_REFUSED);
 	}
@@ -358,19 +373,19 @@ main(int argc, char *argv[])
 		return (HOST_EXIT_REFUSED);
 	}
 	arena.memory_class = SMLM_MEMORY_NORMAL;
-	arena.base = kept.arena = aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
+	arena.base = h->arena = aligned_alloc(SMLM_ARENA_ALIGN, arena.bytes);
 	if (arena.base == NULL) {
 		say(NULL, "out of memory");
 		return (HOST_EXIT_REFUSED);
 	}
 
-	rc = smlm_posix_create_real(&kept.port);
-	p = kept.port;
+	rc = smlm_posix_create_real(&p);
 	if (rc != 0) {
 		fprintf(stderr, TOOL ": cannot create the port: %s\n",
 		    strerror(rc));
 		return (HOST_EXIT_REFUSED);
 	}
+	h->port = p;
 	err = smlm_init(&e, &arena, 1, &cfg, smlm_posix_port(p));
 	if (err != SMLM_OK) {
 		/* The configuration and arena are smlm's own: a bug. */
@@ -380,37 +395,55 @@ main(int argc, char *argv[])
 	}
 	rc = smlm_posix_attach(p, e);
 	if (rc != 0) {
-		smlm_posix_quiet(p);
 		fprintf(stderr, TOOL ": cannot start the port's thread: %s\n",
 		    strerror(rc));
 		return (HOST_EXIT_REFUSED);
 	}
 
 	for (size_t i = 0; i < count; i++) {
-		const smlm_image_t image = { .bytes = images[i].file.bytes,
-		    .size = images[i].file.size };
+		const smlm_image_t image = { .bytes = h->images[i].file.bytes,
+		    .size = h->images[i].file.size };
 
 		err = smlm_load(e, &image, NULL, NULL);
 		if (err != SMLM_OK) {
-			smlm_posix_quiet(p);
-			say(images[i].path, load_refusal(err));
+			say(h->images[i].path, load_refusal(err));
 			return (HOST_EXIT_REFUSED);
 		}
 	}
 	err = smlm_start(e);
 	if (err != SMLM_OK) {
-		smlm_posix_quiet(p);
 		fprintf(stderr, TOOL ": the engine did not start (error %lu)\n",
 		    (unsigned long)err);
 		return (HOST_EXIT_REFUSED);
 	}
 	rc = host_catch_signals(e, p);
 	if (rc != 0) {
-		smlm_posix_quiet(p);
 		fprintf(stderr, TOOL ": cannot catch signals: %s\n",
 		    strerror(rc));
 		return (HOST_EXIT_REFUSED);
 	}
 
-	return (end(p, host_loop(e, p)));
+	return (host_loop(e, p) == HOST_END_IDLE ? HOST_EXIT_IDLE :
+	    HOST_EXIT_ENDED);
+}
+
+/*
+ * Runs, then releases what the run acquired.  From the release on, a signal
+ * takes its default action, and one caught before is raised again here, so
+ * none is lost between the loop's end and the exit.
+ */
+int
+main(int argc, char *argv[])
+{
+	held_t h = { .images = NULL };
+	const int status = run(&h, argc, argv);
+	int signo;
+
+	release(&h);
+	signo = host_signal();
+	if (signo != 0) {
+		(void)raise(signo);
+		return (128 + signo);
+	}
+	return (status);
 }
