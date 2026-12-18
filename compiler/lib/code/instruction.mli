@@ -1,17 +1,29 @@
 (** An instruction in its one normal form, and its encoding as code units. *)
 
-(** An instruction: its opcode, the operands [a] and [b], and the
-    immediate [imm] of its trailing unit, zero-extended for k and a
-    function ID and signed for s.  Every operand is within its range and every field that the opcode does
-    not use is 0.  Only [make] and [decode] build one, so [encode]
-    is total. *)
-type t = private { opcode : Isa.opcode; a : int; b : int; imm : int }
+(** An instruction: its opcode, the operands [a] and [b], the value [imm]
+    of its first trailing unit, zero-extended for k, a function ID and a
+    shape ID and signed for s, and the value [index] of its second, a
+    field's word index.  Every operand is within its range and every field
+    that the opcode does not use is 0.  Only [make] and [decode] build one,
+    so [encode] is total, and a field has its shape ID and its word index
+    both or is not made. *)
+type t = private {
+  opcode : Isa.opcode;
+  a : int;
+  b : int;
+  imm : int;
+  index : int;
+}
 
 (** The operands an instruction's opcode names: slot A, slot B, an
     immediate in B (a number, its range judged by admission), a trailing
     constant k (zero-extended), a trailing branch delta s (signed, in code
     units from the end of the instruction), a trailing function ID
-    (zero-extended; admission judges it against the function table). *)
+    (zero-extended; admission judges it against the function table), a
+    trailing shape ID (zero-extended; admission judges it against the
+    shape table and the row's kinds) and a field's word index, the unit
+    after its shape ID (zero-extended; admission judges it against the
+    shape's payload). *)
 type operand =
   | Slot_a
   | Slot_b
@@ -19,6 +31,8 @@ type operand =
   | Constant
   | Delta
   | Function
+  | Shape
+  | Word_index
 
 (** [operands opcode] is the operands of the opcode, in the order an
     instruction is written: A, B, then the trailing unit. *)
@@ -37,7 +51,7 @@ val make : Isa.opcode -> (operand -> int) -> (t, operand) result
 
 (** [encode t] is the code units of [t]: a WIDE prefix exactly when an
     operand is above what its field holds, the instruction word, and the
-    trailing unit when the opcode has one. *)
+    trailing units of the opcode's kind. *)
 val encode : t -> int list
 
 (** An instruction read from code, and its length in units, its prefix

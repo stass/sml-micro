@@ -152,6 +152,23 @@ bool		smlm_objects_init(smlm_objects_storage_t *storage,
     smlm_objects_t **objects);
 
 /*
+ * True when objects was made for code, the very admitted code (the same
+ * smlm_code_t), whose shape table its accesses read.
+ */
+bool		smlm_objects_for(const smlm_objects_t *objects,
+    const smlm_code_t *code);
+
+/*
+ * Binds objects, made for some admitted code, to copy, a copy of that code
+ * (smlm_code_copy) that lives as long as objects is used: the process
+ * start's, so the caller's code need not outlive the start, and a second
+ * start with the same object memory, which names the caller's code, is
+ * refused (smlm_objects_for).
+ */
+void		smlm_objects_bind(smlm_objects_t *objects,
+    const smlm_code_t *copy);
+
+/*
  * What the resolver or a creation found: the object's space, the word
  * offset of its header in the block or in the constant section, its shape
  * and its payload size in words.  It is a report, true when given: no
@@ -302,6 +319,24 @@ bool		smlm_resolve(const smlm_objects_t *objects, uint32_t word,
  */
 bool		smlm_object_load(const smlm_objects_t *objects, uint32_t word,
     const smlm_access_t *access, uint32_t index, uint32_t *value);
+
+/*
+ * The tag load: resolves word for SMLM_ACCESS_TAG and sets *tag to the tag
+ * its constructor shape states; returns false, reading nothing, when the
+ * resolver refuses the word (any object not of a constructor shape).
+ */
+bool		smlm_object_tag(const smlm_objects_t *objects, uint32_t word,
+    uint32_t *tag);
+
+/*
+ * The length: resolves word for a load of exactly the array or vector
+ * shape and sets *count to its count of elements, the count word of a
+ * packed object or one whose elements occupy no slot, else its payload
+ * size over the slots of one element; returns false, reading nothing, when
+ * the resolver refuses the word or the shape has no element description.
+ */
+bool		smlm_object_length(const smlm_objects_t *objects,
+    uint32_t word, smlm_shape_id_t shape, uint32_t *count);
 
 /*
  * Resolves word for a store to the shape, which only a writable shape

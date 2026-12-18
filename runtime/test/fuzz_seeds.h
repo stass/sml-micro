@@ -22,14 +22,22 @@
 #include "fuzz_admission.h"
 #include "smlm_admission_vectors.h"
 
-/* The count of vectors, each one seed. */
+/*
+ * The count of seeds: one for each vector without a shape section, then
+ * one for each program of spec/isa with a shape table.  The samples of
+ * spec/image's shape rules are test_admission's.
+ */
 #define	SMLM_FUZZ_SEED_COUNT \
-	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]) + \
+	    sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
+
+/* The vector of seed i, below SMLM_FUZZ_SEED_COUNT. */
+const smlm_vector_t *smlm_fuzz_seed_vector(size_t i);
 
 /*
  * Vector v as an input of the target, in input, with its byte count in
- * *size; or false when its table or its size is beyond what the target
- * takes.
+ * *size; or false when its table, its shape section or its size is beyond
+ * what the target takes.
  */
 bool	smlm_fuzz_seed(const smlm_vector_t *v,
     uint8_t input[SMLM_FUZZ_MAX_INPUT], size_t *size);

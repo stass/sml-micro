@@ -1,13 +1,15 @@
 (* Instruction: an instruction of the bring-up slice in its one normal form,
    and its encoding as code units.
 
-   The normal form is an opcode, operands A and B and the trailing unit's
-   value, with 0 in every field the opcode does not use.  Each field's role
-   is the opcode's row in spec/isa (Isa.operand_info): a slot operand, an
-   immediate (B's number) or unused.  The word is
-   (op << 8) | (A << 4) | B and the WIDE prefix is the unit FF AB, but no
-   position, width or byte is written here: each comes from the generated
-   tables of spec/isa (Isa.word_field_info, Isa.wide_prefix,
+   The normal form is an opcode, operands A and B and the values of the
+   trailing units, with 0 in every field the opcode does not use.  Each
+   field's role is the opcode's row in spec/isa (Isa.operand_info): a slot
+   operand, an immediate (B's number) or unused.  The trailing kind's count
+   of units (Isa.trailing_info) sets the instruction's length; a field's
+   two units are a shape ID, in [imm], then a word index, in [index].  The
+   word is (op << 8) | (A << 4) | B and the WIDE prefix is the unit FF AB,
+   but no position, width or byte is written here: each comes from the
+   generated tables of spec/isa (Isa.word_field_info, Isa.wide_prefix,
    Isa.code_unit_bytes).  A prefix holds the high part of each operand in
    the same field that holds the low part in the word, so an operand of a
    w-bit field ranges over 2w bits: 16a + A for the 4-bit fields.
@@ -19,14 +21,15 @@
    redundant_prefix, unused_field_nonzero.  So decode (encode t) is t, and
    every run of units that decodes is the encoding of what it decodes to.
    The other rules belong to admission: slot_out_of_frame,
-   function_id_out_of_range, test_only_in_app and the second pass need a
-   frame, the function table, a role or the whole function, and
+   function_id_out_of_range, shape_not_accepted, field_outside_shape,
+   test_only_in_app and the second pass need a frame, the function table,
+   the shape table, a role or the whole function, and
    immediate_out_of_range refuses an instruction that has an encoding, so
    a test can write SHR r0,40 to be refused.
 
    Entry points: [make], [encode], [decode].  Callers: Asm, Dis. *)
 
-type t = { opcode : Isa.opcode; a : int; b : int; imm : int }
+type t = { opcode : Isa.opcode; a : int; b : int; imm : int; index : int }
 
 type operand =
   | Slot_a
@@ -35,6 +38,8 @@ type operand =
   | Constant
   | Delta
   | Function
+  | Shape
+  | Word_index
 
 type range = { low : int; high : int }
 
@@ -74,7 +79,9 @@ let is_counted role = (Isa.operand_info role).counted
    zero. *)
 let unused role = span role = 0 && not (is_immediate role) && not (is_counted role)
 
-let has_unit (trailing : Isa.trailing) = (Isa.trailing_info trailing).unit
+(* The units after the word: the kind's count, never an operand's. *)
+let trailing_count (trailing : Isa.trailing) =
+  (Isa.trailing_info trailing).unit
 
 let trailing_operand (trailing : Isa.trailing) =
   match trailing with
@@ -82,6 +89,8 @@ let trailing_operand (trailing : Isa.trailing) =
   | Trailing_k -> [ Constant ]
   | Trailing_s -> [ Delta ]
   | Trailing_fn -> [ Function ]
+  | Trailing_shape -> [ Shape ]
+  | Trailing_field -> [ Shape; Word_index ]
 
 (* Design 9 places an immediate in B only; spec/isa states no row with one
    in A, and one would be refused here rather than encoded wrongly. *)
@@ -103,7 +112,8 @@ let slot_range field = { low = 0; high = (1 lsl (2 * width field)) - 1 }
 let range = function
   | Slot_a -> slot_range A
   | Slot_b | Immediate -> slot_range B
-  | Constant | Function -> { low = 0; high = (1 lsl unit_bits) - 1 }
+  | Constant | Function | Shape | Word_index ->
+    { low = 0; high = (1 lsl unit_bits) - 1 }
   | Delta ->
     let half = 1 lsl (unit_bits - 1) in
     { low = -half; high = half - 1 }
@@ -116,7 +126,8 @@ let with_operand t (operand, value) =
   match operand with
   | Slot_a -> { t with a = value }
   | Slot_b | Immediate -> { t with b = value }
-  | Constant | Delta | Function -> { t with imm = value }
+  | Constant | Delta | Function | Shape -> { t with imm = value }
+  | Word_index -> { t with index = value }
 
 (* Each operand's value is asked once, so the value checked is the value
    kept. *)
@@ -126,7 +137,7 @@ let make opcode value =
   match List.find_opt out_of_range given with
   | Some (operand, _) -> Error operand
   | None ->
-    let unused = { opcode; a = 0; b = 0; imm = 0 } in
+    let unused = { opcode; a = 0; b = 0; imm = 0; index = 0 } in
     let t = List.fold_left with_operand unused given in
     (* A counted A names no slot when its count is 0, so it is 0 then. *)
     if is_counted (Isa.opcode_info opcode).a && t.b = 0 && t.a <> 0 then
@@ -136,11 +147,12 @@ let make opcode value =
 let needs_prefix t =
   t.a > field_max A || t.b > field_max B
 
-let trailing_units (trailing : Isa.trailing) imm =
-  match trailing with
+let trailing_units t =
+  match (Isa.opcode_info t.opcode).trailing with
   | Trailing_none -> []
-  | Trailing_k | Trailing_fn -> [ imm ]
-  | Trailing_s -> [ imm land ((1 lsl unit_bits) - 1) ]
+  | Trailing_k | Trailing_fn | Trailing_shape -> [ t.imm ]
+  | Trailing_s -> [ t.imm land ((1 lsl unit_bits) - 1) ]
+  | Trailing_field -> [ t.imm; t.index ]
 
 let encode t =
   let low field value = value land field_max field in
@@ -159,17 +171,20 @@ let encode t =
           ~b:(high B t.b) ]
     else []
   in
-  prefix @ [ word ] @ trailing_units (Isa.opcode_info t.opcode).trailing t.imm
+  prefix @ [ word ] @ trailing_units t
 
 (* The two's complement reading of a unit. *)
 let signed unit =
   if unit < 1 lsl (unit_bits - 1) then unit else unit - (1 lsl unit_bits)
 
-let read_imm units (trailing : Isa.trailing) ~at =
+(* The values of the trailing units from [at]: [imm] and [index]. *)
+let read_trailing units (trailing : Isa.trailing) ~at =
+  let get offset = Code_units.get units (at + offset) in
   match trailing with
-  | Trailing_none -> 0
-  | Trailing_k | Trailing_fn -> Code_units.get units at
-  | Trailing_s -> signed (Code_units.get units at)
+  | Trailing_none -> (0, 0)
+  | Trailing_k | Trailing_fn | Trailing_shape -> (get 0, 0)
+  | Trailing_s -> (signed (get 0), 0)
+  | Trailing_field -> (get 0, get 1)
 
 let opcode_of_word word =
   match Isa.opcode_of_number (field_of word Op) with
@@ -196,7 +211,7 @@ let decode_at units ~pc =
   let word = Code_units.get units at in
   let opcode = opcode_of_word word in
   let info = Isa.opcode_info opcode in
-  let length = (if has_unit info.trailing then 2 else 1) + (at - pc) in
+  let length = 1 + trailing_count info.trailing + (at - pc) in
   if pc + length > count then raise (Refused Truncated_instruction);
   (* Without a prefix, the high parts of the operands are 0. *)
   let prefix = if prefixed then first else 0 in
@@ -208,8 +223,8 @@ let decode_at units ~pc =
   in
   if names_no_slot info.a a || names_no_slot info.b b then
     raise (Refused Unused_field_nonzero);
-  let imm = read_imm units info.trailing ~at:(at + 1) in
-  { instruction = { opcode; a; b; imm }; length }
+  let imm, index = read_trailing units info.trailing ~at:(at + 1) in
+  { instruction = { opcode; a; b; imm; index }; length }
 
 let decode units ~pc =
   match decode_at units ~pc with

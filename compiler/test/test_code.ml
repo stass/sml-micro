@@ -11,7 +11,8 @@
      and 254, and the ends of each immediate's range, make, encode and
      decode agree, and so do the text and the bytes.
    - Every first unit: the 65,536 values as the first unit, alone and after
-     the prefixes FF11, FF00, FFF0 and FF0F, decode exactly when they begin
+     the prefixes FF11, FF00, FFF0 and FF0F, and followed by as many zero
+     units as the longest trailing kind has, decode exactly when they begin
      the encoding of an instruction, and to that instruction.  The oracle
      is the encoder run over every opcode and every pair of slot operands:
      it checks the decoder's rules and their order against the encoder,
@@ -174,7 +175,20 @@ let wide_programs () =
   (* Named language faults (spec/isa's faults case): the number in B, A
      unused, the ends of the range and Bounds. *)
   check_program ~name:"faults" ~text:"FAULT 1\nFAULT 10\nFAULT 3\n"
-    ~units:[ 0x7001; 0x700A; 0x7003 ]
+    ~units:[ 0x7001; 0x700A; 0x7003 ];
+  (* The object family's first rows, as spec/isa's fields case writes them:
+     a tag load; field loads and a store of three units, the word, a shape
+     ID and a word index; lengths of two units, the word and a shape ID; a
+     field load of four units under a prefix. *)
+  check_program
+    ~name:"objects"
+    ~text:
+      "TAG r0,r1\nLDF r0,r1,4,1\nSTF r0,r1,5,0\nLEN r0,r1,7\nLEN r0,r1,8\n\
+       LDF r0,r1,9,0\nLDF r17,r1,4,1\nHALT r0\n"
+    ~units:
+      [ 0x3001; 0x3101; 0x0004; 0x0001; 0x3201; 0x0005; 0x0000; 0x3301;
+        0x0007; 0x3301; 0x0008; 0x3101; 0x0009; 0x0000; 0xFF10; 0x3111;
+        0x0004; 0x0001; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =
@@ -185,6 +199,8 @@ let sample_values (operand : Instruction.operand) =
   | Constant -> [ 0; 1; 31; 32; 65535 ]
   | Delta -> [ -32768; -1; 0; 1; 32767 ]
   | Function -> [ 0; 1; 65535 ]
+  | Shape -> [ 0; 4; 65535 ]
+  | Word_index -> [ 0; 1; 65535 ]
 
 (* Every assignment of [values o] to each operand o of an opcode that
    [Instruction.make] accepts: a counted A is 0 when its count is. *)
@@ -243,12 +259,17 @@ let one_encoding () =
 let all_slots operand_used =
   if operand_used then List.init 256 Fun.id else [ 0 ]
 
-let has_trailing opcode =
-  (Isa.trailing_info (Isa.opcode_info opcode).trailing).unit
+let trailing_count (trailing : Isa.trailing) = (Isa.trailing_info trailing).unit
 
-(* The units of an encoding before its trailing unit. *)
+(* The units after an instruction word, the most of any kind. *)
+let longest_trailing =
+  List.fold_left (fun most k -> max most (trailing_count k)) 0 Isa.trailing_list
+
+(* The units of an encoding before its trailing units. *)
 let leading_units opcode units =
-  let kept = List.length units - if has_trailing opcode then 1 else 0 in
+  let kept =
+    List.length units - trailing_count (Isa.opcode_info opcode).trailing
+  in
   List.filteri (fun i _ -> i < kept) units
 
 (* Every instruction with an immediate of 0, keyed by its leading units. *)
@@ -257,7 +278,7 @@ let leading_units_table () =
   let add opcode a b =
     let assignment =
       [ (Instruction.Slot_a, a); (Slot_b, b); (Immediate, b); (Constant, 0);
-        (Delta, 0); (Function, 0) ]
+        (Delta, 0); (Function, 0); (Shape, 0); (Word_index, 0) ]
     in
     match Instruction.make opcode (fun operand -> List.assoc operand assignment) with
     | Error _ -> ()
@@ -279,7 +300,7 @@ let leading_units_table () =
   table
 
 let check_first_unit table leading =
-  let code = code_of (leading @ [ 0x0000 ]) in
+  let code = code_of (leading @ List.init longest_trailing (Fun.const 0)) in
   let name = hex leading in
   match (Hashtbl.find_opt table leading, Instruction.decode code ~pc:0) with
   | Some (t, length), Ok decoded ->
@@ -326,6 +347,11 @@ let decoder_refusals () =
   refused ~units:[ 0x0001 ] ~reason:Unused_field_nonzero ~pc:0;
   refused ~units:[ 0xFF01; 0x0700 ] ~reason:Unused_field_nonzero ~pc:0;
   refused ~units:[ 0x0610; 0x0000 ] ~reason:Unused_field_nonzero ~pc:0;
+  (* The code ends inside a field, after its shape ID and before its word
+     index: alone and under a prefix. *)
+  refused ~units:[ 0x3101; 0x0004 ] ~reason:Truncated_instruction ~pc:0;
+  refused ~units:[ 0xFF10; 0x3111; 0x0004 ] ~reason:Truncated_instruction
+    ~pc:0;
   Alcotest.check text_result "no units" (Ok "") (Dis.disassemble "");
   Alcotest.check
     text_result
@@ -413,7 +439,7 @@ let bound_values (operand : Instruction.operand) =
   let { Instruction.low; high } = Instruction.range operand in
   match operand with
   | Slot_a | Slot_b | Immediate -> List.init (high - low + 1) (fun i -> low + i)
-  | Constant | Delta | Function -> [ low; high ]
+  | Constant | Delta | Function | Shape | Word_index -> [ low; high ]
 
 let check_line_fits ~per_unit_limit t =
   let line_bytes = String.length (Dis.line t) + 1 in

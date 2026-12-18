@@ -1,0 +1,36 @@
+# The first rows of the object family over a table of six shapes (IDs from
+# 4, after the built-in shapes): a constructor of two words, a cell of one
+# word, a cell of no words, an array, a vector and a closure of one word.
+# Each instruction names a shape of a kind its row accepts, and each field
+# lies inside its shape's payload: the last word of the constructor, with
+# and without WIDE, the one word of the cell and of the closure. Admitted;
+# the samples of samples.rb break one rule each.
+program(id: :fields, role: :test) {
+  shape(id: 4, kind: :constructor, words: 2).
+  shape(id: 5, kind: :cell, words: 1).
+  shape(id: 6, kind: :cell, words: 0).
+  shape(id: 7, kind: :array, words: 0).
+  shape(id: 8, kind: :vector, words: 0).
+  shape(id: 9, kind: :closure, words: 1).
+  function(id: 0, last_slot: 17) {
+    code(at: 0,  value: 0x3001).  # TAG r0,r1
+    code(at: 1,  value: 0x3101).  # LDF r0,r1,4,1
+    code(at: 2,  value: 0x0004).
+    code(at: 3,  value: 0x0001).
+    code(at: 4,  value: 0x3201).  # STF r0,r1,5,0
+    code(at: 5,  value: 0x0005).
+    code(at: 6,  value: 0x0000).
+    code(at: 7,  value: 0x3301).  # LEN r0,r1,7
+    code(at: 8,  value: 0x0007).
+    code(at: 9,  value: 0x3301).  # LEN r0,r1,8
+    code(at: 10, value: 0x0008).
+    code(at: 11, value: 0x3101).  # LDF r0,r1,9,0
+    code(at: 12, value: 0x0009).
+    code(at: 13, value: 0x0000).
+    code(at: 14, value: 0xFF10).  # WIDE: LDF r17,r1,4,1
+    code(at: 15, value: 0x3111).
+    code(at: 16, value: 0x0004).
+    code(at: 17, value: 0x0001).
+    code(at: 18, value: 0x0700).  # HALT r0
+  }
+}

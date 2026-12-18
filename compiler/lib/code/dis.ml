@@ -12,8 +12,10 @@
      MNEMONIC                        no operand
      MNEMONIC op,op,...              one space, then operands in the order
                                      of Instruction.operands, no blanks
-   A slot is r and its number (r0, r255); a constant k is a decimal number
-   (64); a delta s always has its sign (+0, +1, -4).  Numbers have no
+   A slot is r and its number (r0, r255); a constant k, a function ID, a
+   shape ID and a word index are decimal numbers (64), a field's shape ID
+   then its word index (LDF r0,r1,4,1); a delta s always has its sign (+0,
+   +1, -4).  Numbers have no
    leading zero.  Every name and number comes from the tables and the
    instruction, so the text holds nothing read from the input as text.
 
@@ -27,7 +29,7 @@ type refusal =
 let operand_text (operand : Instruction.operand) value =
   match operand with
   | Slot_a | Slot_b -> "r" ^ Int.to_string value
-  | Immediate | Constant | Function -> Int.to_string value
+  | Immediate | Constant | Function | Shape | Word_index -> Int.to_string value
   | Delta when value < 0 -> Int.to_string value
   | Delta -> "+" ^ Int.to_string value
 
@@ -35,7 +37,8 @@ let operand_value (t : Instruction.t) (operand : Instruction.operand) =
   match operand with
   | Slot_a -> t.a
   | Slot_b | Immediate -> t.b
-  | Constant | Delta | Function -> t.imm
+  | Constant | Delta | Function | Shape -> t.imm
+  | Word_index -> t.index
 
 let line (t : Instruction.t) =
   let mnemonic = (Isa.opcode_info t.opcode).mnemonic in

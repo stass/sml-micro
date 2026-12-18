@@ -75,7 +75,7 @@ main(int argc, char *argv[])
 		return (2);
 	}
 	for (i = 0; i < SMLM_FUZZ_SEED_COUNT; i++)
-		if (!write_seed(argv[1], &smlm_vectors[i]))
+		if (!write_seed(argv[1], smlm_fuzz_seed_vector(i)))
 			return (1);
 	return (0);
 }

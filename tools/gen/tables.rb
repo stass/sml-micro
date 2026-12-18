@@ -94,11 +94,20 @@ module Gen
   # enumerated field in `enum_value`, as spec/trace does), or false. Only
   # :indexed layouts get encoders: ours write them, while the :sized ones
   # of spec/image are only read in C.
-  EnumSource = Data.define(:relation, :name, :key, :of_layouts) do
-    def initialize(relation:, name:, key: nil, of_layouts: false)
+  # sets: columns the members gain from other relations (SetColumn).
+  EnumSource = Data.define(:relation, :name, :key, :of_layouts, :sets) do
+    def initialize(relation:, name:, key: nil, of_layouts: false, sets: [])
       super
     end
   end
+  # A column named after relation whose cell, for each member of an
+  # enumeration, is a set as a bit mask: bit n is set when a row of
+  # relation names the member in its column member and, in its column
+  # element, a row of the relation of whose id is n. So each accepted shape
+  # kind of an opcode (spec/isa `accepts`) is one bit, at the kind's number
+  # in a shape entry (spec/layout `shape_kind`), which a reader tests
+  # without a list of its own.
+  SetColumn = Data.define(:relation, :member, :element, :of)
   Source = Data.define(:spec, :path, :uses, :constants, :enums, :layouts) do
     # The Strata program of the specification in the tree at root: its
     # uses, then the file at path, or text read in place of that file.
@@ -113,14 +122,18 @@ module Gen
 
   SOURCES = [
     Source.new(
-      spec: :isa, path: "spec/isa/isa.dl", uses: [CODE_UNIT],
+      spec: :isa, path: "spec/isa/isa.dl", uses: [CODE_UNIT, OBJECT],
       constants: :constant,
       enums: [EnumSource.new(relation: :word_field, name: :name),
               EnumSource.new(relation: :trailing, name: :name),
               EnumSource.new(relation: :operand, name: :name),
               EnumSource.new(relation: :flow, name: :name),
               EnumSource.new(relation: :pricing, name: :name),
-              EnumSource.new(relation: :opcode, name: :mnemonic, key: :number),
+              EnumSource.new(relation: :opcode, name: :mnemonic, key: :number,
+                             sets: [SetColumn.new(relation: :accepts,
+                                                  member: :mnemonic,
+                                                  element: :kind,
+                                                  of: :shape_kind)]),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
               EnumSource.new(relation: :class_rule, name: :name, key: :rank),
               EnumSource.new(relation: :fault, name: :name, key: :number),
@@ -198,6 +211,12 @@ module Gen
         columns += LAYOUT_COLUMNS
         rows = rows.map { _1.merge(layout_cells(model, _1.fetch(source.name))) }
       end
+      source.sets.each do |set|
+        columns += [set_column(set, program)]
+        rows = rows.map do |row|
+          row.merge(set.relation => set_mask(set, model, row.fetch(source.name)))
+        end
+      end
       members = rows.map do |row|
         origin = "#{source.relation} #{row}"
         Member.new(name: Name.of(row.fetch(source.name)),
@@ -223,6 +242,29 @@ module Gen
       { fixed_bytes: fixed,
         carries: model.rows(:carry, layout:).none? ? 0 : 1,
         open_layout: model.rows(:open_layout, layout:).none? ? 0 : 1 }
+    end
+
+    # A set column's type: a mask with a bit for every id that the
+    # declaration of the id column of `of` allows.
+    def set_column(set, program)
+      id = program[set.of].find_column(:id).type
+      unless (id in Strata::Interval[low: 0, high: 0..63])
+        raise Error, "#{set.of} id has type #{id.inspect}, which gives no " \
+                     "bit of a mask"
+      end
+
+      Column.new(name: Name.of(set.relation),
+                 type: Int.new(low: 0, high: 2**(id.high + 1) - 1, hex: true))
+    end
+
+    # The element's row of `of` is the one whose first column holds it, as
+    # for a Ref cell (Gen.target).
+    def set_mask(set, model, member)
+      first = model.rows(set.of).first&.to_h&.keys&.first
+      model.rows(set.relation, set.member => member).sum do |row|
+        element = row.to_h.fetch(set.element)
+        1 << model.rows(set.of, first => element).first.id
+      end
     end
 
     def type(column, enum_relations)

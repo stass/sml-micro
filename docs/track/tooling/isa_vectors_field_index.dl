@@ -1,0 +1,10 @@
+item(id: :isa_vectors_field_index, title: "Admitted vectors do not compare the spec's field index with the decoder's", severity: :low) {
+  body(text: """
+    The admission vectors of tools/gen/vectors.rb state each admitted instruction's trailing
+    unit, but not the word index of a field (the second unit of the field kind), so
+    test_admission compares the spec's field_index with the C decoder's decoded.field only
+    through the field rule's verdicts. Carry the index in the vector and compare it, as the
+    first trailing unit is compared.
+    """).
+  tag(name: :tooling).
+}

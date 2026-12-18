@@ -118,11 +118,12 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	smlm_refusal_t charged_refusal;
 	smlm_isa_role_t role;
 	const smlm_code_t *charged, *code;
-	const uint8_t *code_at, *schedule_at, *table_at;
+	const uint8_t *code_at, *schedule_at, *shapes_at, *table_at;
 	smlm_advance_t *advances;
-	uint8_t *code_copy, *schedule_copy, *scratch, *table_copy;
-	size_t code_bytes, count, header, i, scratch_bytes, starts_bytes;
-	size_t table_bytes;
+	uint8_t *code_copy, *schedule_copy, *scratch, *shapes_copy;
+	uint8_t *table_copy;
+	size_t code_bytes, count, header, i, scratch_bytes, shapes_bytes;
+	size_t starts_bytes, table_bytes;
 	bool *starts;
 
 	bzero(report, sizeof(*report));
@@ -134,29 +135,37 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	if (table_bytes > SMLM_FUZZ_MAX_TABLE)
 		table_bytes = SMLM_FUZZ_MAX_TABLE;
 	schedule.count = size > 2 ? data[2] : 0;
+	shapes_bytes = size > 3 ? data[3] : 0;
 	header = size < SMLM_FUZZ_HEADER ? size : SMLM_FUZZ_HEADER;
 	if (table_bytes > size - header)
 		table_bytes = size - header;
 	if (schedule.count > size - header - table_bytes)
 		schedule.count = size - header - table_bytes;
+	if (shapes_bytes > size - header - table_bytes - schedule.count)
+		shapes_bytes = size - header - table_bytes - schedule.count;
 
-	code_bytes = size - header - table_bytes - schedule.count;
+	code_bytes = size - header - table_bytes - schedule.count -
+	    shapes_bytes;
 	/*
 	 * data may be NULL when size is 0: no offset is applied to it then,
 	 * and a section of no bytes is not read.
 	 */
 	table_at = size > 0 ? data + header : NULL;
 	schedule_at = size > 0 ? table_at + table_bytes : NULL;
-	code_at = size > 0 ? schedule_at + schedule.count : NULL;
+	shapes_at = size > 0 ? schedule_at + schedule.count : NULL;
+	code_at = size > 0 ? shapes_at + shapes_bytes : NULL;
 	table_copy = copy(table_at, table_bytes);
 	schedule_copy = copy(schedule_at, schedule.count);
 	schedule.bytes = schedule_copy;
+	shapes_copy = copy(shapes_at, shapes_bytes);
 	code_copy = copy(code_at, code_bytes);
 	sections = (smlm_sections_t){
 		.table = table_copy,
 		.table_bytes = table_bytes,
 		.code = code_copy,
 		.code_bytes = code_bytes,
+		.shapes = shapes_copy,
+		.shapes_bytes = shapes_bytes,
 	};
 	scratch_bytes = smlm_admission_scratch_bytes(code_bytes);
 	/* Every bit set before each admission: admission must clear its map. */
@@ -202,11 +211,14 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 	free(advances);
 	require((table_bytes == 0 ||
 	    bcmp(table_copy, table_at, table_bytes) == 0) &&
+	    (shapes_bytes == 0 ||
+	    bcmp(shapes_copy, shapes_at, shapes_bytes) == 0) &&
 	    (code_bytes == 0 || bcmp(code_copy, code_at, code_bytes) == 0),
 	    "a byte of the sections was written");
 
 	free(scratch);
 	free(code_copy);
+	free(shapes_copy);
 	free(schedule_copy);
 	free(table_copy);
 	return (outcome);
@@ -287,6 +299,7 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 {
 	smlm_isa_flow_info_t flow;
 	smlm_test_instr_t instr;
+	smlm_shape_t shape;
 	uint32_t last, pc;
 
 	for (pc = function->entry.raw; pc < function->end.raw;
@@ -300,6 +313,16 @@ instructions_hold(const smlm_code_t *code, const smlm_function_t *function,
 			return (false);
 		if (instr.opcode.trailing == SMLM_ISA_TRAILING_FN &&
 		    (uint32_t)instr.imm >= smlm_code_function_count(code))
+			return (false);
+		/*
+		 * A shape operand names a shape of the table of a kind the row
+		 * accepts, and a field's word lies inside its payload.
+		 */
+		if (instr.opcode.accepts != 0 && (!smlm_code_shape(code,
+		    smlm_shape_id((uint32_t)instr.imm), &shape) ||
+		    (instr.opcode.accepts >> shape.kind & 1) == 0 ||
+		    (instr.opcode.trailing == SMLM_ISA_TRAILING_FIELD &&
+		    instr.field >= shape.slots)))
 			return (false);
 		if (instr.opcode.test_only &&
 		    smlm_code_role(code) != SMLM_ISA_ROLE_TEST)

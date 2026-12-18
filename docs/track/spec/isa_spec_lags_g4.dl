@@ -86,5 +86,11 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     (cell for a field store, array for an element store). Every part that adds rows (M5.1d2a,
     M5.1d2b, M5.1d3) brings the C and OCaml decoders, the encoder and the independent decoder
     check for its rows, with its fixture and fuzz corpus entry.
+    Prices of M5.1d2a's rows: design 9 gives none for TAG, LDF, STF and LEN, and cost profile
+    1 (fdda6c8:docs/design/11-fuel-and-scheduling.md, cost_profile_in_specs) prices other
+    scalar loads and checked operations 1 to 2; each row resolves one reference, a checked
+    load as GET8 is, so spec/isa prices each 2 (:table), unmeasured until the E8's cycles.
+    Their admission samples reach the admission fuzzer's corpus through the shaped programs
+    (smlm_fuzz_seed_vector), the input's byte 3 giving the shape section's length.
     """).
 }

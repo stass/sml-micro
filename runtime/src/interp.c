@@ -111,6 +111,9 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	uint32_t i;
 
 	request = *start;
+	if (request.objects != NULL &&
+	    !smlm_objects_for(request.objects, request.code))
+		return ((smlm_start_outcome_t){ .objects_of_other_code = true });
 	if (!smlm_code_function(request.code, request.entry, &entry))
 		return ((smlm_start_outcome_t){
 			.refused = SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING,
@@ -134,6 +137,10 @@ smlm_process_start(const smlm_start_t *start, smlm_process_storage_t *storage,
 	p->stack_words = request.stack_words;
 	if (request.object != NULL)
 		p->object = *request.object;
+	/* The steps read the shape table through the process's own copy. */
+	p->objects = request.objects;
+	if (p->objects != NULL)
+		smlm_objects_bind(p->objects, p->code);
 	p->region.ceiling = request.scratch_bytes;
 	p->pc = entry.entry;
 	p->status = SMLM_ISA_STATUS_READY;

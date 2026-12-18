@@ -1,0 +1,10 @@
+item(id: :verify_test_shape_section, title: "The smlm-verify test never sees a program with a shape table", severity: :low) {
+  body(text: """
+    tools/gen/vectors.rb keeps the spec/isa programs with a shape table out of the vectors the
+    smlm-verify test reads (smlm_shaped_programs), since that test gives no shape section, so
+    the tool's path over TAG, LDF, STF and LEN and the two shape operand rules is tested only
+    through test_admission. Give the smlm-verify test a shape section and run the shaped
+    programs through the tool.
+    """).
+  tag(name: :tooling).
+}

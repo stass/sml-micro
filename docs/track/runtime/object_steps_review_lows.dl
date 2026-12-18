@@ -1,0 +1,19 @@
+item(id: :object_steps_review_lows, title: "Object family: one description per step, one start outcome, one operand default in emission", severity: :low) {
+  body(text: """
+    Deep review of M5.1d2a, findings L1, L2, L4 and the rest of M1.
+    (L1) smlm_object_tag, smlm_object_length and smlm_object_store (runtime/src/object.c) call
+    describe() again after the resolver's accepts() described the same shape: two reads of the
+    shape table per step where one decides; have smlm_resolve return the description it judged.
+    (L2, M1) smlm_start_outcome_t (runtime/src/interp.h) reports an object memory made for
+    other code in a bool beside the class rule refused, which is then 0, no rule, and
+    differential_runner.c prints class_rule_name(refused) for every outcome that did not
+    start. The start binds the object memory to its own copy of the code, so a second start
+    with it is refused; simpler still, the process storage could hold the object memory and
+    the start initialize it, which removes the check and gives every process empty spaces by
+    construction. (L4) The made callbacks of compiler/lib/emit/emit.ml each match every
+    operand constructor to refuse the ones they do not give, so a new operand kind touches six
+    sites; a helper funnelling the rest to operand_not_given would let each name only what it
+    gives.
+    """).
+  tag(name: :simplify).
+}

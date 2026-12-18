@@ -109,7 +109,9 @@ let operand_not_given operand =
        | Immediate -> "immediate"
        | Constant -> "constant"
        | Delta -> "delta"
-       | Function -> "function"))
+       | Function -> "function"
+       | Shape -> "shape ID"
+       | Word_index -> "word index"))
 
 (* The operands of a function's own instructions lie in its checked
    frame, so only a branch's delta can be out of range (see [code]). *)
@@ -126,7 +128,7 @@ let slot_and_constant opcode slot k =
   made opcode (function
     | Slot_a -> slot
     | Constant -> k
-    | (Slot_b | Immediate | Delta | Function) as operand ->
+    | (Slot_b | Immediate | Delta | Function | Shape | Word_index) as operand ->
         operand_not_given operand)
 
 (* A 32-bit word into [slot]: LI below 2^16, else LI of its low half and
@@ -141,7 +143,8 @@ let slot_pair opcode a b =
   made opcode (function
     | Slot_a -> a
     | Slot_b | Immediate -> b
-    | (Constant | Delta | Function) as operand -> operand_not_given operand)
+    | (Constant | Delta | Function | Shape | Word_index) as operand ->
+        operand_not_given operand)
 
 (* Constants *)
 
@@ -254,7 +257,7 @@ let write_step cx ~at ~result ~(scratch : Slots_ir.scratch option)
     (made step.opcode (function
       | Slot_a -> a
       | Slot_b | Immediate | Constant -> b
-      | (Delta | Function) as operand ->
+      | (Delta | Function | Shape | Word_index) as operand ->
           operand_not_given operand))
 
 let result_slot cx (instruction : Ssa_ir.instruction) =
@@ -292,7 +295,8 @@ let call cx (instruction : Ssa_ir.instruction) ~record placements =
         (made Opcode_call (function
           | Slot_a -> record
           | Function -> id
-          | (Slot_b | Immediate | Constant | Delta) as operand ->
+          | (Slot_b | Immediate | Constant | Delta | Shape | Word_index) as
+            operand ->
               operand_not_given operand))
   | Operation _ | Integer_operation _ | Convert _ | Fault _ | Construct _
   | Match _ | Decide _ ->
@@ -616,7 +620,8 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
         (made Opcode_ret (function
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
-          | (Slot_b | Constant | Delta | Function) as operand ->
+          | (Slot_b | Constant | Delta | Function | Shape | Word_index) as
+            operand ->
               operand_not_given operand))
   | Tail_call { callee; _ }, Tail_call { first; words; moves = placements } ->
       moves cx ~at placements;
@@ -626,13 +631,14 @@ let terminator cx ~label ~parameters (block : Ssa_ir.block)
           | Slot_a -> span_start ~first ~words
           | Immediate -> words
           | Function -> id
-          | (Slot_b | Constant | Delta) as operand ->
+          | (Slot_b | Constant | Delta | Shape | Word_index) as operand ->
               operand_not_given operand))
   | Fault fault, Fault ->
       add cx ~at
         (made Opcode_fault (function
           | Immediate -> (Isa.fault_info fault).number
-          | (Slot_a | Slot_b | Constant | Delta | Function) as operand ->
+          | (Slot_a | Slot_b | Constant | Delta | Function | Shape | Word_index)
+            as operand ->
               operand_not_given operand))
   | ( (Jump _ | Switch _ | Return _ | Tail_call _ | Fault _),
       (Jump _ | Switch _ | Return _ | Tail_call _ | Fault) ) ->
@@ -648,13 +654,16 @@ let branch_instruction ~delta opcode slot =
     match operand with
     | Slot_a -> slot
     | Delta -> delta
-    | (Slot_b | Immediate | Constant | Function) as operand ->
+    | (Slot_b | Immediate | Constant | Function | Shape | Word_index) as
+      operand ->
         operand_not_given operand
   in
   match Instruction.make opcode value with
   | Ok instruction -> Some instruction
   | Error Delta -> None
-  | Error (Slot_a | Slot_b | Immediate | Constant | Function) ->
+  | Error
+      (Slot_a | Slot_b | Immediate | Constant | Function | Shape | Word_index)
+    ->
       Internal_error.unlocated "emission branched on a slot out of range"
 
 (* [item]'s instruction with [delta], if it is a branch. *)

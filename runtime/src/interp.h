@@ -28,7 +28,8 @@
  * scratch size, and the start applies to them the rules that class
  * admission applies where a class table exists.  A process may be given
  * one test byte object, the stopgap that GET8 reads until byte objects
- * exist.
+ * exist, and its object memory (object.h), which the steps of the object
+ * family reach through the one resolver.
  */
 
 #ifndef SMLM_INTERP_H
@@ -38,6 +39,7 @@
 #include <stdint.h>
 
 #include "admission.h"
+#include "object.h"
 #include "smlm_isa.h"
 #include "units.h"
 
@@ -53,7 +55,7 @@ typedef struct smlm_process smlm_process_t;
 typedef struct smlm_process_storage smlm_process_storage_t;
 
 struct smlm_process_storage {
-	_Alignas(uint64_t) unsigned char	interpreter_only[136 +
+	_Alignas(uint64_t) unsigned char	interpreter_only[144 +
 	    8 * SMLM_ISA_REGION_MARKS];
 };
 
@@ -76,15 +78,22 @@ struct smlm_test_object {
  * What a process starts with: admitted code and the ID of its entry
  * function; a stack of stack_words words, which the start clears; the size
  * of its scratch reservation in bytes, a number with no memory behind it
- * while no instruction allocates; and at most one test byte object, or
- * NULL.  None of what the request names lies in the storage or the stack
- * it lends.
+ * while no instruction allocates; at most one test byte object, or NULL;
+ * and the object memory of the process, made for the same admitted code
+ * (smlm_objects_init; the start refuses one made for other code, and binds
+ * it to its own copy of the code, so a second start with it is refused and
+ * it is used only while the process's storage lives),
+ * or NULL, under which no reference names an object.
+ * The object memory is the process's alone, as its stack is, from a
+ * successful start until the caller discards the process.  None of what
+ * the request names lies in the storage or the stack it lends.
  */
 typedef struct smlm_start smlm_start_t;
 
 struct smlm_start {
 	const smlm_code_t		*code;
 	const smlm_test_object_t	*object;
+	smlm_objects_t			*objects;
 	uint32_t			*stack;
 	smlm_function_id_t		 entry;
 	smlm_words_t			 stack_words;
@@ -98,14 +107,22 @@ struct smlm_start {
  * argument words, so the start reports only the first two rules:
  * SMLM_ISA_CLASS_RULE_ENTRY_FUNCTION_MISSING when the code has no function
  * with the entry ID, and SMLM_ISA_CLASS_RULE_ENTRY_FRAME_EXCEEDS_STACK when
- * the entry function's frame has more slots than the stack words.
+ * the entry function's frame has more slots than the stack words.  Before
+ * them the start refuses an object memory made for other code than the
+ * request's (smlm_objects_for), whose shape table the steps would read in
+ * place of the one admission judged them against: objects_of_other_code.
  */
 typedef struct smlm_start_outcome smlm_start_outcome_t;
 
 struct smlm_start_outcome {
 	/* The process is ready at the entry of its entry function. */
 	bool			 started;
-	/* When not started: the first class rule the request breaks. */
+	/* When not started: the object memory is for other code. */
+	bool			 objects_of_other_code;
+	/*
+	 * When not started and the object memory is the code's: the first
+	 * class rule the request breaks.
+	 */
 	smlm_isa_class_rule_t	 refused;
 };
 

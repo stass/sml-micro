@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "interp.h"
 #include "object.h"
 #include "smlm_image.h"
 #include "unit.h"
@@ -68,6 +69,11 @@ struct fixture {
 	uint8_t			*scratch;
 	uint8_t			 shapes[80];
 	uint8_t			 constants[8 * 4];
+	/*
+	 * The storage of the process run_steps starts, whose copy of the code
+	 * the object memory reads from then on, so it lives as the fixture.
+	 */
+	smlm_process_storage_t	 process;
 	uint32_t		 starts[1];
 	uint32_t		 block[BLOCK_WORDS];
 };
@@ -148,10 +154,14 @@ constant_section(fixture_t *f)
 	f->starts[0] = 1u << 0 | 1u << 3 | 1u << 6;
 }
 
+/*
+ * The object memory of code of the role whose function table and code
+ * section are given, admitted with the shape table above.
+ */
 static fixture_t *
-fixture(smlm_unit_t *unit)
+fixture_of(smlm_unit_t *unit, smlm_isa_role_t role, const uint8_t *table,
+    size_t table_bytes, const uint8_t *code, size_t code_bytes)
 {
-	const smlm_vector_t *golden = smlm_vector_named("isa/golden/golden");
 	smlm_sections_t sections;
 	smlm_constants_t constants;
 	fixture_t *f;
@@ -161,14 +171,14 @@ fixture(smlm_unit_t *unit)
 	/* Every word of the block, maps included, starts as noise. */
 	memset(f->block, 0xA5, sizeof(f->block));
 	sections = (smlm_sections_t){
-		.table = golden->table, .table_bytes = golden->table_bytes,
-		.code = golden->code, .code_bytes = golden->code_bytes,
+		.table = table, .table_bytes = table_bytes,
+		.code = code, .code_bytes = code_bytes,
 		.shapes = f->shapes, .shapes_bytes = shape_section(f->shapes),
 	};
 	f->scratch = smlm_unit_alloc(smlm_admission_scratch_bytes(
-	    golden->code_bytes) + 1);
-	if (smlm_admit(golden->role, &sections, f->scratch,
-	    smlm_admission_scratch_bytes(golden->code_bytes), NULL, 0,
+	    code_bytes) + 1);
+	if (smlm_admit(role, &sections, f->scratch,
+	    smlm_admission_scratch_bytes(code_bytes), NULL, 0,
 	    &f->code_storage, &f->code, &f->refusal) != SMLM_ADMITTED)
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture not admitted"), exit(1);
 	constant_section(f);
@@ -178,6 +188,16 @@ fixture(smlm_unit_t *unit)
 	    f->code, &constants, &f->objects))
 		smlm_unit_fail(unit, __FILE__, __LINE__, "fixture refused"), exit(1);
 	return (f);
+}
+
+/* The object memory of the golden program. */
+static fixture_t *
+fixture(smlm_unit_t *unit)
+{
+	const smlm_vector_t *golden = smlm_vector_named("isa/golden/golden");
+
+	return (fixture_of(unit, golden->role, golden->table,
+	    golden->table_bytes, golden->code, golden->code_bytes));
 }
 
 static void
@@ -653,6 +673,411 @@ test_held_object_refused(smlm_unit_t *unit)
 	release(f);
 }
 
+/*
+ * The steps of the object family (design section 9, "Naming a field"),
+ * run by the interpreter on hand-assembled code over objects that the
+ * tests create through the allocation interface.  The code names the
+ * shapes of the table above; it loads each reference with LI, so it
+ * states the reference word of each object, which the heap's frontier
+ * makes known: the first object's header is at word HEAP_AT, and each
+ * test checks that the objects it creates lie where its code says.
+ */
+
+/* The frame of a program: slots 0 to 3. */
+#define	STEP_SLOTS	4
+#define	PROGRAM_UNITS	32
+/* The reference word of the first object of the heap. */
+#define	FIRST_REF	(4 * HEAP_AT)
+
+typedef struct program program_t;
+
+struct program {
+	uint8_t		table[4];
+	uint8_t		code[PROGRAM_UNITS * SMLM_ISA_CODE_UNIT_BYTES];
+	uint32_t	units;
+};
+
+static uint32_t
+isa_field(smlm_isa_word_field_t f, uint32_t value)
+{
+	smlm_isa_word_field_info_t info = { .shift = 0 };
+
+	(void)smlm_isa_word_field_lookup(f, &info);
+	return (value << info.shift);
+}
+
+static void
+emit_unit(program_t *p, uint32_t unit)
+{
+	for (uint32_t b = 0; b < SMLM_ISA_CODE_UNIT_BYTES; b++)
+		p->code[p->units * SMLM_ISA_CODE_UNIT_BYTES + b] =
+		    (uint8_t)(unit >> 8 * b);
+	p->units++;
+}
+
+/* An instruction word of op with operands a and b, each below 16. */
+static void
+emit_word(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b)
+{
+	emit_unit(p, isa_field(SMLM_ISA_WORD_FIELD_OP, op) |
+	    isa_field(SMLM_ISA_WORD_FIELD_A, a) |
+	    isa_field(SMLM_ISA_WORD_FIELD_B, b));
+}
+
+static void
+emit_li(program_t *p, uint32_t a, uint32_t k)
+{
+	emit_word(p, SMLM_ISA_OPCODE_LI, a, 0);
+	emit_unit(p, k);
+}
+
+/* op A,B,s,i: a field load or store of word i of shape s. */
+static void
+emit_field(program_t *p, smlm_isa_opcode_t op, uint32_t a, uint32_t b,
+    uint32_t shape, uint32_t index)
+{
+	emit_word(p, op, a, b);
+	emit_unit(p, shape);
+	emit_unit(p, index);
+}
+
+/*
+ * Makes the object memory of the program, which ends with HALT r0, of one
+ * function whose frame is STEP_SLOTS slots.
+ */
+static fixture_t *
+step_fixture(smlm_unit_t *unit, program_t *p)
+{
+	smlm_image_word_info_t function = { .bytes = 0 };
+
+	emit_word(p, SMLM_ISA_OPCODE_HALT, 0, 0);
+	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &function);
+	if (function.bytes != sizeof(p->table))
+		smlm_unit_fail(unit, __FILE__, __LINE__, "function word"), exit(1);
+	put_le(p->table, field(SMLM_IMAGE_WORD_FIELD_ENTRY, 0) |
+	    field(SMLM_IMAGE_WORD_FIELD_LAST_SLOT, STEP_SLOTS - 1));
+	return (fixture_of(unit, SMLM_ISA_ROLE_TEST, p->table,
+	    sizeof(p->table), p->code, p->units * SMLM_ISA_CODE_UNIT_BYTES));
+}
+
+/*
+ * Runs function 0 of the fixture's code with the object memory objects
+ * (NULL for none) on stack, until it ends.
+ */
+static smlm_call_t
+run_steps(smlm_unit_t *unit, fixture_t *f, smlm_objects_t *objects,
+    uint32_t stack[STEP_SLOTS])
+{
+	smlm_process_t *process;
+	smlm_start_t request = {
+		.code = f->code, .objects = objects, .stack = stack,
+		.entry = smlm_function_id(0),
+		.stack_words = smlm_words(STEP_SLOTS),
+	};
+
+	if (!smlm_process_start(&request, &f->process, &process).started)
+		smlm_unit_fail(unit, __FILE__, __LINE__, "not started"), exit(1);
+	return (smlm_interpret(process, smlm_fuel(1000)));
+}
+
+static bool
+faulted_bounds(smlm_call_t call)
+{
+	return (call.result == SMLM_ISA_RESULT_FAULTED &&
+	    call.fault == SMLM_ISA_FAULT_BOUNDS);
+}
+
+/* TAG of a constructor gives the tag its shape states. */
+static void
+test_step_tag(smlm_unit_t *unit)
+{
+	const uint32_t pair[2] = { 5, 0 };
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_shape_t shape;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, FIRST_REF);
+	emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0 &&
+	    smlm_object_word(&o) == FIRST_REF);
+	SMLM_CHECK(unit, smlm_code_shape(f->code, smlm_shape_id(PAIR), &shape));
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == shape.link && shape.link == 1);
+	release(f);
+}
+
+/*
+ * TAG of a closure, a vector and a byte string faults with Bounds and
+ * writes no slot (design section 6, "One resolver").
+ */
+static void
+test_step_tag_faults(smlm_unit_t *unit)
+{
+	const uint32_t one[1] = { 3 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	for (int kind = 0; kind < 3; kind++) {
+		program_t p = { .units = 0 };
+
+		emit_li(&p, 0, 77);
+		emit_li(&p, 1, FIRST_REF);
+		emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+		f = step_fixture(unit, &p);
+		if (kind == 0)
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CLOSURE, 0,
+			    one, 1, &o) > 0);
+		else if (kind == 1)
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 1,
+			    NULL, 0, &o) > 0 && smlm_freeze(f->objects,
+			    FIRST_REF, smlm_shape_id(FROZEN)));
+		else
+			SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP,
+			    SMLM_IMAGE_BUILTIN_SHAPE_BYTE_STRING, 3, one, 1,
+			    &o) > 0);
+		SMLM_CHECK(unit, smlm_object_word(&o) == FIRST_REF);
+		call = run_steps(unit, f, f->objects, stack);
+		SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
+		release(f);
+	}
+}
+
+/* LDF reads each word of a constructor's payload. */
+static void
+test_step_load_each_word(smlm_unit_t *unit)
+{
+	const uint32_t pair[2] = { 5, FIRST_REF };
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, FIRST_REF);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 0);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 2, 1, PAIR, 1);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 5 && stack[2] == FIRST_REF);
+	release(f);
+}
+
+/*
+ * LDF of a word inside the shape but past the object's payload faults with
+ * Bounds and writes nothing.  Admission judges the index against the shape;
+ * only an image constant, whose size the loader does not judge against its
+ * shape (tracker item constants_bound_to_code), can be smaller, so the
+ * image's pair at word 0 is restated with a payload of one word.
+ */
+static void
+test_step_load_past_size(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_call_t call;
+	fixture_t *f;
+
+	/* The image's pair at word 0: bit 31 alone. */
+	emit_li(&p, 1, 1);
+	emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 15);
+	emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 15);
+	emit_word(&p, SMLM_ISA_OPCODE_SHL, 1, 1);
+	emit_li(&p, 0, 77);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 1);
+	f = step_fixture(unit, &p);
+	put_le(f->constants, header(PAIR, 1));
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[1] == IMAGE(0) &&
+	    stack[0] == 77);
+	release(f);
+}
+
+/* STF into a cell, then LDF of the same word, reads the value back. */
+static void
+test_step_store_then_load(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 3, 42);
+	emit_li(&p, 1, FIRST_REF);
+	emit_field(&p, SMLM_ISA_OPCODE_STF, 3, 1, CELL, 0);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, CELL, 0);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, CELL, 0, NULL, 0, &o) > 0);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 42);
+	release(f);
+}
+
+/*
+ * STF into the image's cell, and STF under the cell shape into a
+ * constructor, fault with Bounds and write nothing.
+ */
+static void
+test_step_store_faults(smlm_unit_t *unit)
+{
+	const uint32_t pair[2] = { 5, 0 };
+	smlm_access_t load = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(PAIR) };
+	program_t image = { .units = 0 }, wrong = { .units = 0 };
+	uint8_t constants[sizeof(((fixture_t *)0)->constants)];
+	uint32_t stack[STEP_SLOTS], word;
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	/* The image's cell at word 6: bit 31 and its byte offset. */
+	emit_li(&image, 1, 1);
+	emit_word(&image, SMLM_ISA_OPCODE_SHL, 1, 15);
+	emit_word(&image, SMLM_ISA_OPCODE_SHL, 1, 15);
+	emit_word(&image, SMLM_ISA_OPCODE_SHL, 1, 1);
+	emit_li(&image, 2, 6 * 4);
+	emit_word(&image, SMLM_ISA_OPCODE_OR, 1, 2);
+	emit_li(&image, 0, 42);
+	emit_field(&image, SMLM_ISA_OPCODE_STF, 0, 1, CELL, 0);
+	f = step_fixture(unit, &image);
+	memcpy(constants, f->constants, sizeof(constants));
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[1] == 0x80000018 &&
+	    memcmp(constants, f->constants, sizeof(constants)) == 0);
+	release(f);
+
+	emit_li(&wrong, 0, 42);
+	emit_li(&wrong, 1, FIRST_REF);
+	emit_field(&wrong, SMLM_ISA_OPCODE_STF, 0, 1, CELL, 0);
+	f = step_fixture(unit, &wrong);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) &&
+	    smlm_object_load(f->objects, FIRST_REF, &load, 0, &word) &&
+	    word == 5);
+	release(f);
+}
+
+/*
+ * LEN of an array of a run of slots, of an array whose elements occupy no
+ * slot (its count word) and of a vector.
+ */
+static void
+test_step_length(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t run, units, frozen;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 1, FIRST_REF);
+	emit_word(&p, SMLM_ISA_OPCODE_LEN, 0, 1);
+	emit_unit(&p, RUN);
+	emit_li(&p, 1, 4 * (HEAP_AT + 7));
+	emit_word(&p, SMLM_ISA_OPCODE_LEN, 2, 1);
+	emit_unit(&p, UNITS);
+	emit_li(&p, 1, 4 * (HEAP_AT + 9));
+	emit_word(&p, SMLM_ISA_OPCODE_LEN, 3, 1);
+	emit_unit(&p, FROZEN);
+	f = step_fixture(unit, &p);
+	/* Six words of payload, then one (the count), then four. */
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, RUN, 3, NULL, 0, &run) > 0 &&
+	    create(f, SMLM_SPACE_HEAP, UNITS, 4, NULL, 0, &units) > 0 &&
+	    create(f, SMLM_SPACE_HEAP, RUN, 2, NULL, 0, &frozen) > 0);
+	SMLM_CHECK(unit, smlm_object_word(&units) == 4 * (HEAP_AT + 7) &&
+	    smlm_object_word(&frozen) == 4 * (HEAP_AT + 9) &&
+	    smlm_freeze(f->objects, smlm_object_word(&frozen),
+	    smlm_shape_id(FROZEN)));
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, call.result == SMLM_ISA_RESULT_HALTED &&
+	    call.value == 3 && stack[2] == 4 && stack[3] == 2);
+	release(f);
+}
+
+/*
+ * A null reference faults with Bounds and writes nothing, and so does a
+ * reference to an object in a process given no object memory.
+ */
+static void
+test_step_null_faults(smlm_unit_t *unit)
+{
+	const uint32_t pair[2] = { 5, 0 };
+	program_t p = { .units = 0 };
+	uint32_t stack[STEP_SLOTS];
+	smlm_object_t o;
+	smlm_call_t call;
+	fixture_t *f;
+
+	emit_li(&p, 0, 77);
+	emit_field(&p, SMLM_ISA_OPCODE_LDF, 0, 1, PAIR, 0);
+	f = step_fixture(unit, &p);
+	call = run_steps(unit, f, f->objects, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
+	release(f);
+
+	p = (program_t){ .units = 0 };
+	emit_li(&p, 0, 77);
+	emit_li(&p, 1, FIRST_REF);
+	emit_word(&p, SMLM_ISA_OPCODE_TAG, 0, 1);
+	f = step_fixture(unit, &p);
+	SMLM_CHECK(unit, create(f, SMLM_SPACE_HEAP, PAIR, 0, pair, 2, &o) > 0);
+	call = run_steps(unit, f, NULL, stack);
+	SMLM_CHECK(unit, faulted_bounds(call) && stack[0] == 77);
+	release(f);
+}
+
+/*
+ * The start refuses an object memory made for other admitted code, even
+ * code of the same bytes, and writes nothing.
+ */
+static void
+test_start_objects_of_other_code(smlm_unit_t *unit)
+{
+	program_t p = { .units = 0 }, q = { .units = 0 };
+	uint32_t stack[STEP_SLOTS] = { 9, 9, 9, 9 };
+	smlm_process_storage_t storage, other;
+	smlm_process_t *process = NULL;
+	smlm_start_outcome_t outcome;
+	smlm_start_t request;
+	fixture_t *f, *g;
+
+	f = step_fixture(unit, &p);
+	g = step_fixture(unit, &q);
+	outcome = smlm_process_start(&(smlm_start_t){
+		.code = f->code, .objects = g->objects, .stack = stack,
+		.entry = smlm_function_id(0),
+		.stack_words = smlm_words(STEP_SLOTS),
+	}, &storage, &process);
+	SMLM_CHECK(unit, !outcome.started && outcome.objects_of_other_code &&
+	    process == NULL && stack[0] == 9);
+
+	/*
+	 * A start binds the object memory to its process's copy of the code,
+	 * so a second start with it is refused.
+	 */
+	request = (smlm_start_t){
+		.code = f->code, .objects = f->objects, .stack = stack,
+		.entry = smlm_function_id(0),
+		.stack_words = smlm_words(STEP_SLOTS),
+	};
+	SMLM_CHECK(unit, smlm_process_start(&request, &storage, &process).started);
+	outcome = smlm_process_start(&request, &other, &process);
+	SMLM_CHECK(unit, !outcome.started && outcome.objects_of_other_code);
+	release(g);
+	release(f);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_held_object_refused),
 	SMLM_UNIT_CASE(test_headers),
@@ -663,6 +1088,15 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_resolver_refusals),
 	SMLM_UNIT_CASE(test_resolver_accesses),
 	SMLM_UNIT_CASE(test_store),
+	SMLM_UNIT_CASE(test_step_tag),
+	SMLM_UNIT_CASE(test_step_tag_faults),
+	SMLM_UNIT_CASE(test_step_load_each_word),
+	SMLM_UNIT_CASE(test_step_load_past_size),
+	SMLM_UNIT_CASE(test_step_store_then_load),
+	SMLM_UNIT_CASE(test_step_store_faults),
+	SMLM_UNIT_CASE(test_step_length),
+	SMLM_UNIT_CASE(test_step_null_faults),
+	SMLM_UNIT_CASE(test_start_objects_of_other_code),
 };
 
 int

@@ -375,6 +375,46 @@ foreach(seed_case IN ITEMS
 	endif()
 endforeach()
 
+# The seeded faults of the shape operands and the field load (design
+# section 6, "Every access names its shape"; section 9, "Shape operands"):
+# a test built over a runtime compiled with one rule dropped, which passes
+# only if the named case fails on the program or check that the rule
+# decides: admission that ignores a row's accepted kinds admits a field
+# store into a constructor, admission without the field rule admits a load
+# past its shape's payload, admission summing a field's extent in 16 bits
+# admits index 0xFFFF, a field load without its bound reads past an image
+# constant's payload, and a tag load of any kind reads a closure's.
+foreach(seed_case IN ITEMS
+    "admission|any_kind|test_admission|test_vectors|fields_store_constructor"
+    "admission|no_field_rule|test_admission|test_vectors|fields_load_past_payload"
+    "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"
+    "object|no_load_bound|test_object|test_step_load_past_size|test_object\\.c:[0-9]+"
+    "object|tag_any_kind|test_object|test_step_tag_faults|test_object\\.c:[0-9]+")
+	string(REPLACE "|" ";" seed_case "${seed_case}")
+	list(GET seed_case 0 module)
+	list(GET seed_case 1 seed)
+	list(GET seed_case 2 test)
+	list(GET seed_case 3 case)
+	list(GET seed_case 4 failure)
+	string(TOUPPER "${module}_seed_${seed}" seed_macro)
+	set(archive smlmicro_seed_${seed})
+	smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_${seed_macro})
+	set(name ${test}_seed_${seed})
+	add_executable(${name} ${test}.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors ${archive})
+	add_test(NAME ${name} COMMAND ${name} ${case})
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL ${case}: .*${failure}")
+	if(SMLM_SANITIZE)
+		target_compile_definitions(${name} PRIVATE SMLM_SANITIZED)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 # The 32-bit x86 build and the x87 (design section 9, "Floating point",
 # "Tests").  steps.h refuses a build whose arithmetic is the x87's, all of it
 # (-mno-sse) or that of reals (-mno-sse2).  test_process runs the float

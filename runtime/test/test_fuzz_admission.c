@@ -66,7 +66,7 @@ test_corpus_is_the_vectors(smlm_unit_t *unit)
 	size_t i, size;
 
 	for (i = 0; i < SMLM_FUZZ_SEED_COUNT; i++) {
-		v = &smlm_vectors[i];
+		v = smlm_fuzz_seed_vector(i);
 		SMLM_CHECK(unit, smlm_fuzz_seed(v, input, &size));
 		outcome = smlm_fuzz_admission(input, size, &report);
 		refusal = &report.refusal;

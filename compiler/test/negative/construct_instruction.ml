@@ -4,4 +4,5 @@
    wrong fields. *)
 
 let wide_nop : Instruction.t =
-  { Instruction.opcode = Isa_types.Nop; a = 300; b = 0; imm = 0 }
+  { Instruction.opcode = Isa_types.Opcode_nop; a = 300; b = 0; imm = 0;
+    index = 0 }

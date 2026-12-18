@@ -122,6 +122,8 @@ static bool	disjoint(uint32_t a, uint32_t a_words, uint32_t b,
 static bool	inside(uint32_t at, uint32_t words, uint32_t block_words);
 static bool	map_has(const uint32_t *map, uint32_t bit);
 static uint32_t	packed_tail_mask(uint32_t count, uint32_t element_bits);
+static uint32_t	payload_word(const smlm_objects_t *objects,
+    const smlm_object_t *object, uint32_t index);
 static void	map_put(uint32_t *map, uint32_t bit, bool set);
 static bool	reaches_image(const smlm_access_t *access);
 static space_t	*space_of(smlm_objects_t *objects, smlm_space_kind_t space);
@@ -136,6 +138,18 @@ smlm_header_make(smlm_shape_id_t shape, uint32_t size, smlm_header_t *header)
 		return (false);
 	header->raw = shape.raw << SMLM_IMAGE_OBJECT_HEADER_SHAPE_SHIFT | size;
 	return (true);
+}
+
+bool
+smlm_objects_for(const smlm_objects_t *objects, const smlm_code_t *code)
+{
+	return (objects->code == code);
+}
+
+void
+smlm_objects_bind(smlm_objects_t *objects, const smlm_code_t *copy)
+{
+	objects->code = copy;
 }
 
 bool
@@ -381,15 +395,59 @@ smlm_object_load(const smlm_objects_t *objects, uint32_t word,
 {
 	smlm_object_t o;
 
-	/* The resolver kept the payload inside its space or section. */
-	if (!smlm_resolve(objects, word, access, &o) || index >= o.size)
+	/*
+	 * The resolver kept the payload inside its space or section.  The
+	 * seeded fault SMLM_OBJECT_SEED_NO_LOAD_BOUND (test/CMakeLists.txt)
+	 * drops the bound on index.
+	 */
+	if (!smlm_resolve(objects, word, access, &o))
 		return (false);
-	if (o.space == SMLM_SPACE_IMAGE)
-		*value = smlm_load_le(objects->constants.bytes +
-		    ((size_t)o.at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
-		    SMLM_IMAGE_WORD_BYTES);
-	else
-		*value = objects->block[o.at + 1 + index];
+#ifndef SMLM_OBJECT_SEED_NO_LOAD_BOUND
+	if (index >= o.size)
+		return (false);
+#endif
+	*value = payload_word(objects, &o, index);
+	return (true);
+}
+
+bool
+smlm_object_tag(const smlm_objects_t *objects, uint32_t word, uint32_t *tag)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_TAG };
+	description_t d;
+	smlm_object_t o;
+
+	/* The resolver passes a constructor shape of the table only. */
+	if (!smlm_resolve(objects, word, &access, &o) ||
+	    !describe(objects, o.shape, &d))
+		return (false);
+	*tag = d.shape.link;
+	return (true);
+}
+
+bool
+smlm_object_length(const smlm_objects_t *objects, uint32_t word,
+    smlm_shape_id_t shape, uint32_t *count)
+{
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD, .shape = shape };
+	description_t d;
+	smlm_object_t o;
+
+	if (!smlm_resolve(objects, word, &access, &o) ||
+	    !describe(objects, o.shape, &d) || !d.element)
+		return (false);
+	if (!d.count_word) {
+		/* A run of slots: count_word is clear only when slots > 0. */
+		*count = o.size / d.slots;
+		return (true);
+	}
+	/*
+	 * A creation writes the count word, but an image object's size is
+	 * not judged (tracker item constants_bound_to_code): test it.
+	 */
+	if (o.size <= SMLM_IMAGE_COUNT_WORD)
+		return (false);
+	*count = payload_word(objects, &o, SMLM_IMAGE_COUNT_WORD);
 	return (true);
 }
 
@@ -441,8 +499,13 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 	case SMLM_ACCESS_LOAD:
 		return (table && object->shape.raw == access->shape.raw);
 	case SMLM_ACCESS_TAG:
+#ifdef SMLM_OBJECT_SEED_TAG_ANY_KIND
+		/* The seeded fault of test/CMakeLists.txt: every kind. */
+		return (table);
+#else
 		return (table &&
 		    d.shape.kind == SMLM_IMAGE_SHAPE_KIND_CONSTRUCTOR);
+#endif
 	case SMLM_ACCESS_STORE:
 		return (table && d.writable &&
 		    object->shape.raw == access->shape.raw);
@@ -464,6 +527,21 @@ accepts(const smlm_objects_t *objects, const smlm_access_t *access,
 		return (true);
 	}
 	return (false);
+}
+
+/*
+ * Payload word index of an object the resolver found, below its size: the
+ * resolver kept the payload inside its space or section.
+ */
+static uint32_t
+payload_word(const smlm_objects_t *objects, const smlm_object_t *object,
+    uint32_t index)
+{
+	if (object->space == SMLM_SPACE_IMAGE)
+		return (smlm_load_le(objects->constants.bytes +
+		    ((size_t)object->at + 1 + index) * SMLM_IMAGE_WORD_BYTES,
+		    SMLM_IMAGE_WORD_BYTES));
+	return (objects->block[object->at + 1 + index]);
 }
 
 /*

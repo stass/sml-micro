@@ -1,0 +1,15 @@
+item(id: :length_of_image_constant, title: "LEN of an image constant returns a count its payload need not hold", severity: :medium) {
+  body(text: """
+    smlm_object_length (runtime/src/object.c) reads an image array's count word after testing
+    only that the payload has one, and for a run of slots returns the payload size over the
+    slots with the remainder dropped. The loader does not judge an image object's size against
+    its shape (constants_bound_to_code), so a constant may state a count of 1,000,000 over one
+    word: memory-safe today, since the resolver bounds every access by the object's extent,
+    but a wrong count returned as right, and a hazard once element steps test their index
+    against it (design 6, Every access names its shape). Derive the size from the count with
+    the one computation creation uses (smlm_create_begin), refuse a count whose size is not
+    the object's, and test an image array of size 0, one whose count is too large, and LEN
+    under the vector shape of an unfrozen array. Deep review of M5.1d2a, finding M2.
+    """).
+  tag(name: :security).
+}

@@ -88,9 +88,11 @@ _Static_assert(SMLM_IMAGE_MAX_CODE_UNITS <= UINT32_MAX &&
  * An instruction as the passes decode it: its row of the opcode table; its
  * normal form, which is the opcode, the
  * operands A and B from 0 to 255 with a prefix's nibbles included, the
- * trailing unit (zero extended for k, signed for s, 0 without one) and the
- * length in code units, which counts the prefix; where it lands when it
- * branches (its trailing unit is a delta); and whether it has a prefix.
+ * first trailing unit (zero extended for k, fn, shape and field, signed for
+ * s, 0 without one), a field's word index (its second unit, 0 for every
+ * other kind) and the length in code units, which counts the prefix; where
+ * it lands when it branches (its trailing unit is a delta); and whether it
+ * has a prefix.
  */
 typedef struct smlm_decoded smlm_decoded_t;
 
@@ -98,6 +100,7 @@ struct smlm_decoded {
 	smlm_isa_opcode_info_t	 opcode;
 	smlm_isa_opcode_t	 op;
 	int32_t			 imm;
+	uint32_t		 field;
 	uint32_t		 a;
 	uint32_t		 b;
 	uint32_t		 units;
@@ -133,8 +136,9 @@ static uint32_t	immediate_high(const smlm_isa_opcode_info_t *opcode);
 static void	map_clear(uint8_t *map, size_t bytes);
 static bool	map_has(const uint8_t *map, uint32_t pc);
 static void	map_set(uint8_t *map, uint32_t pc);
-static smlm_isa_reason_t operand_breach(const smlm_decoded_t *decoded,
-    uint32_t last_slot, uint32_t functions, smlm_isa_role_t role);
+static smlm_isa_reason_t operand_breach(const smlm_code_t *code,
+    const smlm_decoded_t *decoded, uint32_t last_slot);
+static uint32_t	operand_span(const smlm_isa_operand_info_t *info);
 static void	refuse_form(smlm_refusal_t *refusal,
     smlm_image_form_rule_t rule, bool names_function,
     smlm_function_id_t function);
@@ -148,6 +152,8 @@ static void	shape_at(const smlm_code_t *code, uint32_t x,
 static smlm_image_shape_rule_t shape_breach(const smlm_code_t *code,
     uint32_t x);
 static uint32_t	shape_entry_bytes(void);
+static void	shape_operand_breach(smlm_isa_reason_t *least,
+    const smlm_code_t *code, const smlm_decoded_t *decoded);
 static uint32_t	shape_field(uint32_t word, smlm_image_word_field_t field);
 static uint32_t	shape_word_bytes(smlm_image_word_t word);
 static bool	shapes_admitted(const smlm_sections_t *sections,
@@ -417,8 +423,8 @@ first_pass(const smlm_code_t *code, const smlm_function_t *function,
 		*pc = at;
 		if (!decode(code, at, function->end.raw, &decoded, rule))
 			return (false);
-		least = operand_breach(&decoded, function->last_slot.raw,
-		    code->functions, code->role);
+		least = operand_breach(code, &decoded,
+		    function->last_slot.raw);
 		if (least != NO_BREACH) {
 			*rule = least;
 			return (false);
@@ -566,6 +572,7 @@ static bool
 decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
     smlm_decoded_t *decoded, smlm_isa_reason_t *rule)
 {
+	smlm_isa_trailing_info_t kind = { .unit = 0 };
 	smlm_operands_t o;
 	uint32_t at, trailing;
 
@@ -591,8 +598,14 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
 		return (false);
 	}
-	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_NONE &&
-	    end - at < 2) {
+	/*
+	 * The kind of the trailing units states their count; every kind has
+	 * its row.  The instruction word lies below end, so end - at is at
+	 * least 1, and the units after it lie in the code exactly when that
+	 * is above their count.
+	 */
+	(void)smlm_isa_trailing_lookup(decoded->opcode.trailing, &kind);
+	if (end - at <= kind.unit) {
 		*rule = SMLM_ISA_REASON_TRUNCATED_INSTRUCTION;
 		return (false);
 	}
@@ -600,17 +613,21 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 	decoded->op = (smlm_isa_opcode_t)decoded->opcode.number;
 	decoded->a = o.a;
 	decoded->b = o.b;
-	decoded->units = at - pc +
-	    (decoded->opcode.trailing != SMLM_ISA_TRAILING_NONE ? 2 : 1);
+	decoded->units = at - pc + 1 + kind.unit;
 
 	switch (decoded->opcode.trailing) {
 	case SMLM_ISA_TRAILING_NONE:
-		decoded->imm = 0;
 		break;
 	case SMLM_ISA_TRAILING_K:
 	case SMLM_ISA_TRAILING_FN:
+	case SMLM_ISA_TRAILING_SHAPE:
 		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
 		    at + 1);
+		break;
+	case SMLM_ISA_TRAILING_FIELD:
+		decoded->imm = (int32_t)smlm_code_unit_at(code->code,
+		    at + 1);
+		decoded->field = smlm_code_unit_at(code->code, at + 2);
 		break;
 	case SMLM_ISA_TRAILING_S:
 		trailing = smlm_code_unit_at(code->code, at + 1);
@@ -618,23 +635,20 @@ decode(const smlm_code_t *code, uint32_t pc, uint32_t end,
 		decoded->target = smlm_branch_target(pc +
 		    decoded->units, trailing);
 		break;
-	default:
-		*rule = SMLM_ISA_REASON_UNDEFINED_OPCODE;
-		return (false);
 	}
 	return (true);
 }
 
 /*
- * The rules of the first pass that judge a decoded instruction:
+ * The rules of the first pass that judge a decoded instruction of code:
  * redundant_prefix, the three rules on each operand field
- * (field_breach), function_id_out_of_range and test_only_in_app: the one
- * of least rank that it breaks, or NO_BREACH.  The code has functions
- * functions.
+ * (field_breach), function_id_out_of_range, the two rules of a shape
+ * operand (shape_operand_breach) and test_only_in_app: the one of least
+ * rank that it breaks, or NO_BREACH.
  */
 static smlm_isa_reason_t
-operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
-    uint32_t functions, smlm_isa_role_t role)
+operand_breach(const smlm_code_t *code, const smlm_decoded_t *decoded,
+    uint32_t last_slot)
 {
 	smlm_isa_reason_t least;
 
@@ -658,13 +672,74 @@ operand_breach(const smlm_decoded_t *decoded, uint32_t last_slot,
 
 	/* A function ID names a function of the code. */
 	if (decoded->opcode.trailing == SMLM_ISA_TRAILING_FN &&
-	    (uint32_t)decoded->imm >= functions)
+	    (uint32_t)decoded->imm >= code->functions)
 		breach(&least, SMLM_ISA_REASON_FUNCTION_ID_OUT_OF_RANGE);
 
-	if (decoded->opcode.test_only && role != SMLM_ISA_ROLE_TEST)
+	shape_operand_breach(&least, code, decoded);
+
+	if (decoded->opcode.test_only && code->role != SMLM_ISA_ROLE_TEST)
 		breach(&least, SMLM_ISA_REASON_TEST_ONLY_IN_APP);
 
 	return (least);
+}
+
+/*
+ * The two rules of a shape operand (design section 9, "Shape operands"),
+ * judged against the shape table of code, which admission has checked by
+ * the time any function is judged: the shape the instruction names is a
+ * shape of the table of a kind its row accepts (shape_not_accepted), a
+ * built-in shape and an ID past the table being of none; then, for a field,
+ * the words the row moves, the span of its value operand A, lie from the
+ * field's word index inside the shape's payload (field_outside_shape).  A
+ * row names a shape exactly when it accepts a kind, which spec/isa checks
+ * both ways, so the generated mask of accepted kinds decides it.  The mask
+ * has bit n for the kind numbered n in a shape entry, as the decoded kind
+ * is.  The index is below 2^16 and a span at most 2, so their sum is exact.
+ * The seeded faults of the admission tests (test/CMakeLists.txt) drop one
+ * rule each: SMLM_ADMISSION_SEED_ANY_KIND skips the row's kinds,
+ * SMLM_ADMISSION_SEED_NO_FIELD_RULE the field's extent, and
+ * SMLM_ADMISSION_SEED_NARROW_SUM sums the extent in 16 bits.
+ */
+static_assert(SMLM_IMAGE_SHAPE_KIND_COUNT <=
+    8 * sizeof(((smlm_isa_opcode_info_t *)0)->accepts),
+    "the mask of accepted kinds has no bit for some kind");
+
+static void
+shape_operand_breach(smlm_isa_reason_t *least, const smlm_code_t *code,
+    const smlm_decoded_t *decoded)
+{
+	smlm_isa_operand_info_t value = { .reads = 0 };
+	smlm_shape_t shape;
+	bool accepted;
+
+	if (decoded->opcode.accepts == 0)
+		return;
+	accepted = smlm_code_shape(code,
+	    smlm_shape_id((uint32_t)decoded->imm), &shape);
+#ifndef SMLM_ADMISSION_SEED_ANY_KIND
+	accepted = accepted && (decoded->opcode.accepts >> shape.kind & 1) != 0;
+#endif
+	if (!accepted) {
+		breach(least, SMLM_ISA_REASON_SHAPE_NOT_ACCEPTED);
+		return;
+	}
+	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_FIELD)
+		return;
+	(void)smlm_isa_operand_lookup(decoded->opcode.a, &value);
+#if defined(SMLM_ADMISSION_SEED_NARROW_SUM)
+	if ((uint16_t)(decoded->field + operand_span(&value)) > shape.slots)
+		breach(least, SMLM_ISA_REASON_FIELD_OUTSIDE_SHAPE);
+#elif !defined(SMLM_ADMISSION_SEED_NO_FIELD_RULE)
+	if (decoded->field + operand_span(&value) > shape.slots)
+		breach(least, SMLM_ISA_REASON_FIELD_OUTSIDE_SHAPE);
+#endif
+}
+
+/* The slots an operand of this role spans: the more it reads or writes. */
+static uint32_t
+operand_span(const smlm_isa_operand_info_t *info)
+{
+	return (info->reads > info->writes ? info->reads : info->writes);
 }
 
 /* An operand plus a span, in field_breach below. */
@@ -696,7 +771,7 @@ field_breach(smlm_isa_reason_t *least, const smlm_isa_opcode_info_t *opcode,
 
 	/* A use with no row reads as unused, so its field must be zero. */
 	(void)smlm_isa_operand_lookup(use, &info);
-	span = info.reads > info.writes ? info.reads : info.writes;
+	span = operand_span(&info);
 	if (info.counted)
 		span = count;
 	if (span == 0 && !info.immediate && v != 0)

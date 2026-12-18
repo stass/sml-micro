@@ -55,7 +55,12 @@ module Gen
     Run = Data.define(:sched, :calls, :final_calls, :final_spent)
     Call = Data.define(:result, :left, :needed, :spent)
 
-    def vectors = isa_cases + isa_samples + image_forms
+    # The vectors of programs without a shape table, then those of spec/image's
+    # form rules; the programs with one are shaped_programs, since the
+    # smlm-verify test gives no shape section.
+    def vectors = isa_vectors.select { _1.shapes.empty? } + image_forms
+    def shaped_programs = isa_vectors.reject { _1.shapes.empty? }
+    def isa_vectors = @isa_vectors ||= isa_cases + isa_samples
 
     # The start of a process whose class has no argument words: its name,
     # its program's vector, its entry function, the count of words of its
@@ -172,7 +177,40 @@ module Gen
       end
       code = model.rows(:code_byte, prog:).sort_by(&:offset).map(&:value)
       Vector.new(name:, role: model.fetch(:program, id: prog).role, table:, code:,
-                 verdict: isa_verdict(model, prog))
+                 shapes: isa_shapes(name, model, prog), verdict: isa_verdict(model, prog))
+    end
+
+    # The shape section of a program's shape table, empty without one.
+    # spec/isa states each shape's kind and payload words only, so the
+    # entries take a layout spec/image admits: every bitmap shape reads
+    # bitmap word 0, whose bits are clear (no field holds a reference); a
+    # constructor's tag is its index in the table; a closure names function
+    # 0; an array is a run of elements of no slot; and a vector names the
+    # first array shape of the table. spec/image's model of that section
+    # must find it well formed, so no vector carries a section C admission
+    # would refuse for a reason the program's verdict does not state.
+    def isa_shapes(name, model, prog)
+      shapes = model.rows(:shape, prog:).sort_by(&:id)
+      return [] if shapes.empty?
+
+      first_array = shapes.find { _1.kind == :array }
+      entries = shapes.each_with_index.map do |s, x|
+        case s.kind
+        in :constructor then ImageSamples.entry(:constructor, slots: s.words, link: x)
+        in :cell then ImageSamples.entry(:cell, slots: s.words)
+        in :closure then ImageSamples.entry(:closure, slots: s.words, link: 0)
+        in :array then ImageSamples.entry(:array)
+        in :vector if first_array then ImageSamples.entry(:vector, link: first_array.id)
+        end
+      end
+      bitmap_words = shapes.any? { _1.words.positive? } ? 1 : 0
+      image = ImageSamples.shapes(bitmap_words:, entries:)
+      section = ImageSamples.form_database(**image).check!
+      unless shape_verdict(section) == [:well_formed]
+        raise Error, "#{name}: spec/image refuses the shape section laid out for it"
+      end
+
+      shape_bytes(section)
     end
 
     def isa_verdict(model, prog)
@@ -278,18 +316,22 @@ module Gen
     def c_name(type, member) = (Name.of(type) + Name.of(member)).upper
 
     def render(vectors, processes, starts, schedules)
-      { "smlm_admission_vectors.h" => render_admission(vectors, image_shapes),
+      { "smlm_admission_vectors.h" => render_admission(vectors, shaped_programs, image_shapes),
         "smlm_process_vectors.h" => render_processes(vectors, processes, starts, schedules) }
     end
 
-    # The shape samples are an array of their own, after the others and
-    # numbered on from them: only the admission test reads them, since the
-    # admission fuzz target and the smlm-verify test take no shape section.
-    def render_admission(vectors, shape_vectors)
-      all = vectors + shape_vectors
+    # The vectors with a shape section are two arrays of their own, after
+    # the others and numbered on from them: the programs of spec/isa with a
+    # shape table, which the admission test and the admission fuzz target
+    # read, and the samples of spec/image's shape rules, which the admission
+    # test and the shape fuzz target read. The smlm-verify test takes no
+    # shape section.
+    def render_admission(vectors, shaped, shape_vectors)
+      all = vectors + shaped + shape_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
       rows = vectors.each_with_index.map { |v, i| row(v, i) }
-      shape_rows = shape_vectors.each_with_index.map { |v, i| row(v, vectors.size + i) }
+      shaped_rows = shaped.each_with_index.map { |v, i| row(v, vectors.size + i) }
+      shape_rows = shape_vectors.each_with_index.map { |v, i| row(v, vectors.size + shaped.size + i) }
       <<~C
         /*
          * SPDX-License-Identifier: BSD-2-Clause
@@ -350,7 +392,12 @@ module Gen
         static const smlm_vector_t smlm_vectors[] = {
         #{rows.join}};
 
+        /* The programs of spec/isa with a shape table. */
+        static const smlm_vector_t smlm_shaped_programs[] = {
+        #{shaped_rows.join}};
+
         /* The samples of spec/image's shape rules (part 4). */
+
         static const smlm_vector_t smlm_shape_vectors[] = {
         #{shape_rows.join}};
 

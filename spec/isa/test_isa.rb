@@ -48,7 +48,7 @@ class TestIsa < Minitest::Test
 
       t.sub(old) { new }
     end
-    Strata.program(files: [CODE_UNIT], text: text, name: "isa.dl (patched)")
+    Strata.program(files: [CODE_UNIT, IsaSamples::OBJECT], text: text, name: "isa.dl (patched)")
   end
 
   # isa.dl without the one rule whose text begins with start (which holds
@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, *0x30..0x33, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -125,7 +125,7 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, *0x30..0x33, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -148,14 +148,14 @@ class TestIsa < Minitest::Test
                    update_pair: [2, 2, 0, 0], compare_pair: [2, 1, 0, 0], write_pair: [0, 2, 0, 0],
                    moved: [0, 0, 0, 1] },
                  m.rows(:operand).to_h { [_1.name, [_1.reads, _1.writes, _1.immediate, _1.counted]] })
-    assert_equal({ none: 0, k: 1, s: 1, fn: 1 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
+    assert_equal({ none: 0, k: 1, s: 1, fn: 1, shape: 1, field: 2 }, m.rows(:trailing).to_h { [_1.name, _1.unit] })
     get8 = m.fetch(:opcode, mnemonic: "GET8")
     assert_equal [:k, :write, :view], [get8.trailing, get8.a, get8.b]
     shr = m.fetch(:opcode, mnemonic: "SHR")
     assert_equal [:none, :update, :immediate, 0, 31], [shr.trailing, shr.a, shr.b, shr.low, shr.high]
     assert_equal %w[ADDO ADDO64 CALL D2IM D2IN D2IP D2IZ D2LM D2LN D2LP D2LZ DIV DIV64 DIVU DIVU64 ENTER F2IM F2IN
-                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LEAVE MOD MOD64 MULO
-                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 SUBO SUBO64 TAILCALL],
+                    F2IP F2IZ F2LM F2LN F2LP F2LZ FAULT FITS FITS64 FITU FITU64 GET8 LDF LEAVE LEN MOD MOD64 MULO
+                    MULO64 QUOT QUOT64 REM REM64 REMU REMU64 STF SUBO SUBO64 TAG TAILCALL],
                  m.rows(:opcode, faults: 1).map(&:mnemonic).sort
     # Every immediate and its range: shift counts below the width of A,
     # extensions from 1 to 31 bits, fits to 0 bits and up to below the width,
@@ -214,7 +214,7 @@ class TestIsa < Minitest::Test
     m = model
     assert_equal [[:undefined_opcode, 1], [:truncated_instruction, 1], [:redundant_prefix, 1],
                   [:unused_field_nonzero, 1], [:immediate_out_of_range, 1], [:slot_out_of_frame, 1],
-                  [:function_id_out_of_range, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
+                  [:function_id_out_of_range, 1], [:shape_not_accepted, 1], [:field_outside_shape, 1], [:test_only_in_app, 1], [:branch_target_not_start, 2],
                   [:runs_off_end, 2]],
                  m.rows(:reason).sort_by(&:rank).map { [_1.name, _1.pass] }
     assert_equal %i[entry_function_missing entry_frame_exceeds_stack entry_arguments_exceed_frame],
@@ -733,6 +733,68 @@ class TestIsa < Minitest::Test
     assert_equal [[0, "LI", 0, 0, 7, 2], [2, "FAULT", 0, 3, 0, 1], [3, "RET", 0, 1, 0, 1],
                   [4, "FAULT", 0, 1, 0, 1], [5, "FAULT", 0, 10, 0, 1]],
                  m.rows(:instr, prog: :faults).sort_by(&:pc).map { [_1.pc, _1.mnemonic, _1.a, _1.b, _1.imm, _1.units] }
+  end
+
+  # ---- the object family's first rows (design 9 "Shape operands", "Naming a
+  # field"; design 6 "Every access names its shape") ---------------------------
+
+  def test_fields_admitted
+    m = model("fields")
+    assert_equal [], refusals(m, :fields)
+    assert_equal [[:fields]], m.rows(:admitted).map { [_1.prog] }
+    assert_equal [[1, 1], [4, 0], [11, 0], [14, 1]],
+                 m.rows(:field_index, prog: :fields).map { [_1.pc, _1.index] }.sort
+    assert_equal [1, 3, 3, 2, 2, 3], m.rows(:head, prog: :fields).sort_by(&:pc).first(6).map(&:units)
+  end
+
+  # Each sample breaks one rule at one instruction: a shape of a kind the row
+  # does not accept, a built-in shape (the loan descriptor, the byte string),
+  # an ID past the table, a field past its shape's payload (with WIDE, at a
+  # word index whose sum with the width passes 16 bits, a store at word 1 of
+  # a cell of one word and at word 0 of a cell of none), and the code ending
+  # inside the two units of a field.
+  def test_fields_refused
+    {
+      fields_store_constructor: [4, :shape_not_accepted],
+      fields_load_loan_descriptor: [1, :shape_not_accepted],
+      fields_store_loan_descriptor: [4, :shape_not_accepted],
+      fields_load_array: [1, :shape_not_accepted],
+      fields_length_byte_string: [7, :shape_not_accepted],
+      fields_length_past_table: [7, :shape_not_accepted],
+      fields_load_past_payload: [1, :field_outside_shape],
+      fields_wide_load_past_payload: [14, :field_outside_shape],
+      fields_load_index_ffff: [1, :field_outside_shape],
+      fields_store_index_1: [4, :field_outside_shape],
+      fields_store_empty_cell: [4, :field_outside_shape]
+    }.each do |name, (pc, reason)|
+      assert_refused(sample(name), :fields, [[0, 1, pc, reason]], [0, pc, reason])
+    end
+    assert_refused(sample(:fields_cut_in_field), :fields,
+                   [[0, 1, 1, :truncated_instruction], [0, 2, 1, :runs_off_end]],
+                   [0, 1, :truncated_instruction])
+  end
+
+  # Seeded failures, each breaking one constraint on the rows or the table:
+  # a store row accepting the constructor; a field row accepting the array;
+  # LEN accepting nothing; TAG accepting a kind with no shape operand; a
+  # shape at a built-in's ID, after a gap, and an array with payload words.
+  def test_fields_variants
+    store = 'accepts(mnemonic: "STF", kind: :cell).'
+    assert_equal [%i[violation store_accepts_unwritable]],
+                 kinds(db("fields", rules: patched(store => "#{store} accepts(mnemonic: \"STF\", kind: :constructor).")))
+    assert_equal [%i[violation field_of_unsized_kind]],
+                 kinds(db("fields", rules: patched(store => "#{store} accepts(mnemonic: \"LDF\", kind: :array).")))
+    length = 'accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).'
+    assert_equal [%i[violation shape_row_accepts_nothing]], kinds(db("fields", rules: patched(length => "")))
+    assert_equal [%i[violation accepts_without_shape_operand]],
+                 kinds(db("fields", rules: patched(store => "#{store} accepts(mnemonic: \"TAG\", kind: :constructor).")))
+    {
+      "shape(prog: :fields, id: 3, kind: :cell, words: 1)." => :shape_id_builtin,
+      "shape(prog: :fields, id: 11, kind: :cell, words: 1)." => :shape_gap,
+      "shape(prog: :fields, id: 10, kind: :array, words: 1)." => :shape_words_without_bitmap
+    }.each do |fact, rule|
+      assert_equal [[:violation, rule]], kinds(db("fields").with(text: fact)), fact
+    end
   end
 
   # Seeded failures. FAULT's range one past the faults, or starting at 0:

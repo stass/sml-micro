@@ -9,7 +9,7 @@
 # The ASCII-only rule of spec/README.md applies to this file.
 
 # ---------------------------------------------------------------------------
-# Constants (design 9 and 11). Exploration bounds are in `bound`.
+# Constants (design 9 and 11). Exploration bounds are in `explore`.
 # ---------------------------------------------------------------------------
 
 relation constant(name: symbol, value: integer) lone per name.
@@ -26,9 +26,9 @@ constant(name: :record_pc_bits, value: n) if pc(bits: n). # 9: a frame record's 
 
 # Exploration bounds of the run (spec/README.md rule): no run spends more
 # fuel than `fuel`, and no schedule has more quanta than `calls`.
-relation bound(name: symbol, value: integer) lone per name.
-bound(name: :fuel, value: 64).
-bound(name: :calls, value: 64).
+relation explore(name: symbol, value: integer) lone per name.
+explore(name: :fuel, value: 64).
+explore(name: :calls, value: 64).
 
 # 11: the poll quantum and the turn must each hold at least one maximal step.
 forbid poll_below_maxstep if
@@ -83,11 +83,14 @@ forbid record_slot_does_not_fit if
 # B slots, B being the count in its row's B field, that a return or a tail
 # call moves to slot 0; with a count of 0 it names none, and its field is
 # unused. A field whose role reads, writes, counts and carries nothing is
-# unused and must be zero. The trailing unit is :none, :k
+# unused and must be zero. The trailing kind is :none, :k
 # (zero-extended u16), :s (the same unit read signed, a branch delta in
-# code units from the end of the instruction) or :fn (a function ID,
-# zero-extended, which must name a function of the program); `unit` is 1
-# when it is a unit after the instruction word. `operand` and `trailing` are stated here
+# code units from the end of the instruction), :fn (a function ID,
+# zero-extended, which must name a function of the program), :shape (a
+# shape ID, zero-extended) or :field (a shape ID, then the word index of the
+# field's first word in that shape's payload, both zero-extended); `unit` is
+# the count of units after the instruction word, the kind's and never an
+# operand's (9 "Operands"). `operand` and `trailing` are stated here
 # only, so both are closed domains: a rule naming another does not build.
 # ---------------------------------------------------------------------------
 
@@ -105,9 +108,9 @@ operand(name: :compare_pair, reads: 2, writes: 1, immediate: 0, counted: 0).  # 
 operand(name: :write_pair,   reads: 0, writes: 2, immediate: 0, counted: 0).  # a 64-bit value written
 operand(name: :moved,        reads: 0, writes: 0, immediate: 0, counted: 1).  # B words read, moved to slot 0
 
-relation trailing(name: symbol, unit: 0..1) lone per name.
+relation trailing(name: symbol, unit: 0..2) lone per name.
 trailing(name: :none, unit: 0). trailing(name: :k, unit: 1). trailing(name: :s, unit: 1).
-trailing(name: :fn, unit: 1).
+trailing(name: :fn, unit: 1). trailing(name: :shape, unit: 1). trailing(name: :field, unit: 2).
 
 # ---------------------------------------------------------------------------
 # What each instruction does to control (design 9 "Execution contract").
@@ -225,6 +228,58 @@ opcode(number: 0x1F, mnemonic: "SARV",  trailing: :none, a: :update, b: :read, l
 opcode(number: 0x20, mnemonic: "CALL",  trailing: :fn, a: :write, b: :none, low: 0, high: 0, flow: :call, faults: 1, cost: 3, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x21, mnemonic: "TAILCALL", trailing: :fn, a: :moved, b: :immediate, low: 0, high: 0, flow: :tail, faults: 1, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0x22, mnemonic: "RET",   trailing: :none, a: :moved, b: :immediate, low: 0, high: 0, flow: :return, faults: 0, cost: 3, pricing: :table_plus_count, intake: 0, collection_point: 0, test_only: 0).
+# 30-3F, the first rows of the object family (9 "Instruction families",
+# "Shape operands", "Naming a field"; 6 "Every access names its shape",
+# "One resolver"). Every reference is followed through the resolver, and a
+# step faults with Bounds, writing nothing, when it gives no object for the
+# access. TAG A,B writes to slot A the tag of the constructor object that
+# the reference in slot B names; it names no shape, and an object of any
+# other shape gives nothing. LDF A,B,s,i writes to slot A word i of the
+# payload of the object of exactly shape s that slot B names; STF A,B,s,i
+# writes slot A to that word of a cell of shape s, one word, so a value of
+# several words takes one store for each. LEN A,B,s writes to slot A the
+# count of elements of the array or vector of shape s that slot B names.
+# The value operand is A, and the words a field row moves are its span
+# (`moves`). The run below does not model objects: these rows are judged
+# here by admission only, and the runtime's tests run their steps.
+opcode(number: 0x30, mnemonic: "TAG",   trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x31, mnemonic: "LDF",   trailing: :field, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x32, mnemonic: "STF",   trailing: :field, a: :read, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0x33, mnemonic: "LEN",   trailing: :shape, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+
+# 9 "Shape operands": the kinds of shape that each row naming a shape
+# accepts, an allow-list (spec/layout's kinds). The built-in shapes have no
+# kind, so no row accepts one, and no store can name the loan descriptor.
+relation accepts(mnemonic: opcode, kind: shape_kind).
+accepts(mnemonic: "LDF", kind: :constructor). accepts(mnemonic: "LDF", kind: :cell).
+accepts(mnemonic: "LDF", kind: :closure).
+accepts(mnemonic: "STF", kind: :cell).
+accepts(mnemonic: "LEN", kind: :array). accepts(mnemonic: "LEN", kind: :vector).
+
+relation names_shape(trailing: trailing).
+names_shape(trailing: :shape). names_shape(trailing: :field).
+
+# A row accepts kinds exactly when it names a shape.
+forbid shape_row_accepts_nothing if
+  opcode(mnemonic: m, trailing: t), names_shape(trailing: t), not accepts(mnemonic: m).
+forbid accepts_without_shape_operand if
+  accepts(mnemonic: m), opcode(mnemonic: m, trailing: t), not names_shape(trailing: t).
+# 6 "Every access names its shape": a field lies in a fixed payload, so a
+# field row accepts only kinds described by a reference bitmap.
+forbid field_of_unsized_kind if
+  accepts(mnemonic: m, kind: k), opcode(mnemonic: m, trailing: :field),
+  shape_kind(name: k, described: d), d != :bitmap.
+# 6: no store accepts a kind that is not writable.
+relation stores(mnemonic: opcode).
+stores(mnemonic: "STF").
+forbid store_accepts_unwritable if
+  stores(mnemonic: m), accepts(mnemonic: m, kind: k), shape_kind(name: k, writable: 0).
+
+# The words a field row moves: the span of its value operand A.
+relation moves(mnemonic: opcode, words: integer) lone per mnemonic.
+moves(mnemonic: m, words: max(r, w)) if
+  opcode(mnemonic: m, trailing: :field, a: o), operand(name: o, reads: r, writes: w).
+
 # 9 "A named language fault": FAULT n ends the process with the language
 # fault whose number is n (`fault` below) and writes nothing. It is a
 # slow-path operation of 70-7F, admitted in an app, since Basis code ends a
@@ -447,11 +502,13 @@ forbid test_only_outside_70_7f if
 # enumeration, so each name is stated once.
 # ---------------------------------------------------------------------------
 
-# 9 "Admission": the ten instruction rules, each with its pass and its
+# 9 "Admission": the twelve instruction rules, each with its pass and its
 # place in the order at one PC (`rank`). A refusal is reported for the least
 # by function, then pass, then PC, then rank. The call family adds
-# function_id_out_of_range directly after slot_out_of_frame.
-relation reason(name: symbol, pass: 1..2, rank: 1..10) lone per name, lone per rank.
+# function_id_out_of_range directly after slot_out_of_frame, and the object
+# family the two rules of a shape operand after it, the field's place judged
+# only once its shape has passed (9 "Shape operands").
+relation reason(name: symbol, pass: 1..2, rank: 1..12) lone per name, lone per rank.
 reason(name: :undefined_opcode,          pass: 1, rank: 1).
 reason(name: :truncated_instruction,     pass: 1, rank: 2).
 reason(name: :redundant_prefix,          pass: 1, rank: 3).
@@ -459,9 +516,11 @@ reason(name: :unused_field_nonzero,      pass: 1, rank: 4).
 reason(name: :immediate_out_of_range,    pass: 1, rank: 5).
 reason(name: :slot_out_of_frame,         pass: 1, rank: 6).
 reason(name: :function_id_out_of_range,  pass: 1, rank: 7).
-reason(name: :test_only_in_app,          pass: 1, rank: 8).
-reason(name: :branch_target_not_start,   pass: 2, rank: 9).
-reason(name: :runs_off_end,              pass: 2, rank: 10).
+reason(name: :shape_not_accepted,        pass: 1, rank: 8).
+reason(name: :field_outside_shape,       pass: 1, rank: 9).
+reason(name: :test_only_in_app,          pass: 1, rank: 10).
+reason(name: :branch_target_not_start,   pass: 2, rank: 11).
+reason(name: :runs_off_end,              pass: 2, rank: 12).
 
 # 9 "A slot machine": the three rules of a process class, tried in this
 # order (`rank`) once its code is admitted. They are a closed set of their
@@ -531,6 +590,21 @@ relation function(prog: program, id: 0..65535, last_slot: 0..255)
   lone per (prog, id), in program(prog).
 relation code(prog: program, fn: integer, at: 0..16777215, value: 0..65535)
   lone per (prog, fn, at), some per (prog, fn), in function(prog, fn).
+
+# The shape table of a program, as admission reads it from the shape
+# section (spec/image): each shape by its ID, its kind and, for a kind
+# described by a reference bitmap, its fixed payload in words (0 for every
+# other kind). The IDs follow the built-in shapes (spec/layout), which no
+# table holds, with no gap.
+relation shape(prog: program, id: 0..65535, kind: shape_kind, words: 0..65535)
+  lone per (prog, id), in program(prog).
+forbid shape_id_builtin if
+  shape(id: i), bound(id: :builtin_shapes, n: b), i < b.
+forbid shape_gap if
+  shape(prog: p, id: i), bound(id: :builtin_shapes, n: b), i > b, j = i - 1,
+  not shape(prog: p, id: j).
+forbid shape_words_without_bitmap if
+  shape(kind: k, words: w), w > 0, shape_kind(name: k, described: d), d != :bitmap.
 
 # Functions and units are numbered from zero with no gap.
 forbid function_gap if
@@ -612,8 +686,9 @@ head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name,
   unit_field(prog: p, pc: at, field: :b, value: b, width: nb),
   opcode(number: op, mnemonic: name, trailing: t), trailing(name: t, unit: n).
 
-# A decoded instruction; imm is 0 without a trailing unit, k for :k and :fn,
-# and the two's complement reading of the unit for :s.
+# A decoded instruction; imm is 0 without a trailing unit, k for :k, :fn and
+# :shape, the shape ID for :field, and the two's complement reading of the
+# unit for :s. A field's word index is `field_index`.
 relation instr(prog: program, fn: integer, pc: integer, op: integer,
                mnemonic: opcode, a: integer, b: integer, imm: integer,
                units: integer).
@@ -633,6 +708,14 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units:
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
 instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
   head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :shape),
+  q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k).
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
+       units: n, trailing: :field),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, r = at + 1, unit(prog: p, pc: r, value: k).
+instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k, units: n) if
+  head(prog: p, fn: f, pc: pc, at: at, op: op, mnemonic: name, a: a, b: b,
        units: n, trailing: :s),
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k),
   unit_bits(bits: w), k < shl(1, w - 1).
@@ -642,6 +725,11 @@ instr(prog: p, fn: f, pc: pc, op: op, mnemonic: name, a: a, b: b, imm: k - shl(1
        units: n, trailing: :s),
   q = at + 1, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: k),
   unit_bits(bits: w), k >= shl(1, w - 1).
+
+relation field_index(prog: program, fn: integer, pc: integer, index: integer).
+field_index(prog: p, fn: f, pc: pc, index: i) if
+  head(prog: p, fn: f, pc: pc, at: at, trailing: :field),
+  q = at + 2, span(prog: p, fn: f, hi: hi), q < hi, unit(prog: p, pc: q, value: i).
 
 # 9 "Encoding": a branch delta counts from the end of the instruction.
 relation branch(prog: program, fn: integer, pc: integer, target: integer).
@@ -664,12 +752,12 @@ breach(prog: p, fn: f, pc: pc, reason: :undefined_opcode) if
   word(prog: p, fn: f, pc: pc, at: at), unit_field(prog: p, pc: at, field: :op, value: op),
   not opcode(number: op).
 # The code of the function ends inside an instruction: after its prefix, or
-# before its trailing unit.
+# before the last of its trailing units, whose count is its kind's.
 breach(prog: p, fn: f, pc: pc, reason: :truncated_instruction) if
   prefix(prog: p, fn: f, pc: pc), span(prog: p, fn: f, hi: hi), pc + 1 >= hi.
 breach(prog: p, fn: f, pc: pc, reason: :truncated_instruction) if
-  head(prog: p, fn: f, pc: pc, at: at, trailing: t), t != :none,
-  span(prog: p, fn: f, hi: hi), at + 1 >= hi.
+  head(prog: p, fn: f, pc: pc, at: at, trailing: t), trailing(name: t, unit: u), u > 0,
+  span(prog: p, fn: f, hi: hi), at + u >= hi.
 # Both nibbles of a prefix are zero: the instruction would have two encodings.
 breach(prog: p, fn: f, pc: pc, reason: :redundant_prefix) if
   prefix(prog: p, fn: f, pc: pc, pa: 0, pb: 0).
@@ -714,6 +802,24 @@ breach(prog: p, fn: f, pc: pc, reason: :slot_out_of_frame) if
 breach(prog: p, fn: f, pc: pc, reason: :function_id_out_of_range) if
   instr(prog: p, fn: f, pc: pc, op: op, imm: k), opcode(number: op, trailing: :fn),
   not function(prog: p, id: k).
+# 9 "Shape operands": the shape an instruction names is a shape of the
+# table of a kind its row accepts; a built-in shape and an ID past the table
+# are of none. Then the words a field row moves, from the field's word
+# index, lie inside that shape's payload, summed without a bound.
+relation shape_operand(prog: program, fn: integer, pc: integer, mnemonic: opcode,
+                       shape: integer).
+shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k) if
+  instr(prog: p, fn: f, pc: pc, op: op, mnemonic: m, imm: k),
+  opcode(number: op, trailing: t), names_shape(trailing: t).
+relation accepted(prog: program, fn: integer, pc: integer, words: integer).
+accepted(prog: p, fn: f, pc: pc, words: w) if
+  shape_operand(prog: p, fn: f, pc: pc, mnemonic: m, shape: k),
+  shape(prog: p, id: k, kind: c, words: w), accepts(mnemonic: m, kind: c).
+breach(prog: p, fn: f, pc: pc, reason: :shape_not_accepted) if
+  shape_operand(prog: p, fn: f, pc: pc), not accepted(prog: p, fn: f, pc: pc).
+breach(prog: p, fn: f, pc: pc, reason: :field_outside_shape) if
+  accepted(prog: p, fn: f, pc: pc, words: w), field_index(prog: p, fn: f, pc: pc, index: i),
+  head(prog: p, fn: f, pc: pc, mnemonic: m), moves(mnemonic: m, words: n), i + n > w.
 # A test-only instruction in code admitted for an app.
 breach(prog: p, fn: f, pc: pc, reason: :test_only_in_app) if
   program(id: p, role: :app), head(prog: p, fn: f, pc: pc, op: op),
@@ -842,24 +948,24 @@ sched(name: "four_then_one") {
 }
 
 sched(name: "whole").
-quantum(sched: "whole", index: 1, size: m) if bound(name: :fuel, value: m).
+quantum(sched: "whole", index: 1, size: m) if explore(name: :fuel, value: m).
 
 uniform_size(size: 1).
 uniform_size(size: s + 1) if
   uniform_size(size: s), constant(name: :maxstep, value: m), s < m.
 quantum_index(i: 1).
-quantum_index(i: i + 1) if quantum_index(i: i), bound(name: :calls, value: m), i < m.
+quantum_index(i: i + 1) if quantum_index(i: i), explore(name: :calls, value: m), i < m.
 
 sched(name: cat("u", string(g))) if uniform_size(size: g).
 quantum(sched: cat("u", string(g)), index: i, size: g) if
-  uniform_size(size: g), quantum_index(i: i), bound(name: :fuel, value: m), i * g <= m.
+  uniform_size(size: g), quantum_index(i: i), explore(name: :fuel, value: m), i * g <= m.
 
 forbid schedule_above_fuel_bound if
   sched(name: s), t = sum(z) { quantum(sched: s, size: z) },
-  bound(name: :fuel, value: m), t > m.
+  explore(name: :fuel, value: m), t > m.
 forbid schedule_above_call_bound if
   sched(name: s), n = count { quantum(sched: s) },
-  bound(name: :calls, value: m), n > m.
+  explore(name: :calls, value: m), n > m.
 forbid quantum_gap if
   quantum(sched: s, index: i), i > 1, j = i - 1, not quantum(sched: s, index: j).
 
@@ -959,7 +1065,7 @@ step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n,
   opcode(number: op, mnemonic: name, cost: c, pricing: :table_plus_count).
 ex(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k) if
   step(proc: x, spent: sp, pc: pc, mnemonic: name, a: a, b: b, imm: imm, units: n, cost: k),
-  bound(name: :fuel, value: m), sp + k <= m.
+  explore(name: :fuel, value: m), sp + k <= m.
 
 # 9 "Regions and views": ENTER with every mark in use, and LEAVE with none,
 # fault with RegionLimit.

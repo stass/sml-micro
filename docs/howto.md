@@ -21,8 +21,11 @@ M0 in progress (repo + skeletons). Today:
   sandbox scratch dir, copies modules out. `lib/code/` (lib `code`,
   unwrapped, pure) = `Instruction` (normal form, private record; only
   `make` + `decode` build one; `encode`; decode checks the 4 encoding
-  rules in rank order), `Code_units` (code section bytes, little-endian,
-  bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
+  rules in rank order; `imm` = first trailing unit, `index` = a field's
+  word index; length = 1 + kind's unit count (+ prefix); new
+  `Instruction.operand` -> exhaustive matches in `Asm`, `Dis`, `Emit`'s
+  `made` callbacks, `test_code` value lists), `Code_units` (code section
+  bytes, little-endian, bound `Image.max_code_units`), `Asm` (text -> code; syntax in design 8
   "Development loop"), `Dis` (code -> text; spelling in its header),
   `Code_sections` (one writer of code section + function table, the bytes
   `smlm_admit` takes: functions (code + last slot) -> entries tile by
@@ -850,7 +853,8 @@ M0 in progress (repo + skeletons). Today:
   `smlm_create_begin/_step/_abandon` (size from count, room in one
   checked add, `SMLM_CREATION_CHUNK` words a step, frontier moves on the
   last); the one resolver `smlm_resolve` w/ `smlm_access_t` per design 6
-  "One resolver" row; `smlm_object_load`/`_store`, `smlm_freeze` each take
+  "One resolver" row; `smlm_object_load`/`_store`/`_tag`/`_length`,
+  `smlm_freeze` each take
   the reference word + resolve it in the same call (`smlm_object_t` =
   report only; nothing reads/writes through one: seed
   `store_through_report`); bitmap bits `smlm_code_shape_bitmap(code, id,
@@ -859,7 +863,14 @@ M0 in progress (repo + skeletons). Today:
   `container_chokepoint` reserves for container.c. Tests
   `test_object.c`; fuzz target `fuzz_shapes` (shape section + objects;
   seeds = shape vectors, `smlm_shape_vectors[]` of the generated
-  admission vectors, which only test_admission + test_fuzz_shapes read);
+  admission vectors, which only test_admission + test_fuzz_shapes read;
+  spec/isa programs w/ a shape table (`shape` facts) = `smlm_shaped_programs[]`,
+  section laid out by `vectors.rb` `isa_shapes`, read by test_admission +
+  the admission fuzz seeds, never smlm-verify's test). A process reaches
+  its object memory via `smlm_start_t.objects` (NULL = no object: every
+  object-family step faults Bounds); steps TAG/LDF/STF/LEN in `steps.h`
+  call the `smlm_object_*` functions, never the resolver's parts. Step
+  tests over created objects: `test_object.c` `test_step_*`;
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section + shape
   section (`shapes`, may be empty) as bytes ->
@@ -1041,13 +1052,14 @@ M0 in progress (repo + skeletons). Today:
   random tests = seeds 1-2000, failure prints its seed + mode,
   `SMLM_SEED=<n>` reruns one, `SMLM_SEED=<a>-<b>` a range: `make soak`),
   `fuzz_admission.{h,c}` (fuzz target, `LLVMFuzzerTestOneInput`; input
-  format + schedule in header; admits, then runs function 0 under the
+  format (header byte 3 = shape section bytes) + schedule in header; admits, then runs function 0 under the
   input's quanta, one process per strategy side by side (code w/
   advances; compared call by call), then one reference process (code w/o
   advances, reference mode) given their fuel in as few calls as its
   yields allow (cross-mode check);
   promises it aborts on listed atop the `.c`) + `test_fuzz_admission.c`
-  (seed corpus `fuzz_seeds.{h,c}` = vectors w/ one schedule, reaching
+  (seed corpus `fuzz_seeds.{h,c}` = vectors + shaped programs
+  (`smlm_fuzz_seed_vector`) w/ one schedule, reaching
   every call result; `fuzz_admission_seeds.c` writes it out for soak;
   replays `fuzz/admission/` findings), `header_alone.c` (header compiles
   alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +

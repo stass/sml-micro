@@ -36,6 +36,8 @@
 #include "vectors.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+#define	SHAPED_PROGRAM_COUNT \
+	(sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
 #define	SHAPE_VECTOR_COUNT \
 	(sizeof(smlm_shape_vectors) / sizeof(smlm_shape_vectors[0]))
 
@@ -352,6 +354,12 @@ test_vectors(smlm_unit_t *unit)
 		if (!verdict_holds(&smlm_vectors[i], 0))
 			smlm_unit_fail(unit, __FILE__, __LINE__,
 			    smlm_vectors[i].name);
+	/* With a shape section, at an even and at an odd address. */
+	for (i = 0; i < SHAPED_PROGRAM_COUNT; i++)
+		if (!verdict_holds(&smlm_shaped_programs[i], 0) ||
+		    !verdict_holds(&smlm_shaped_programs[i], 1))
+			smlm_unit_fail(unit, __FILE__, __LINE__,
+			    smlm_shaped_programs[i].name);
 	/* Two function words: function 1 is the last. */
 	(void)smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION, &word);
 	SMLM_CHECK(unit, g3->table_bytes == 2 * (size_t)word.bytes);

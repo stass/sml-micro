@@ -82,17 +82,18 @@
 #include "defs.h"
 #include "interp.h"
 #include "load.h"
+#include "object.h"
 #include "smlm_isa.h"
 #include "units.h"
 
 /*
  * A process.  What it started with: its code, a copy of the caller's
  * admitted code in code_storage; its stack; its test byte object (owner 0
- * when it has none).  Its saved state: the PC, the frame base (slot 0 of
- * the running frame is the stack word at the base), the status, the payload of
- * its end (the value of a HALT, the count of a RET that ended it, the fault
- * of a step that could not commit)
- * and the region state, which is the current bump offset and ceiling and
+ * when it has none); its object memory.  Its saved state: the PC, the frame
+ * base (slot 0 of the running frame is the stack word at the base), the
+ * status, the payload of its end (the value of a HALT, the count of a RET
+ * that ended it, the fault of a step that could not commit) and the region
+ * state, which is the current bump offset and ceiling and
  * the marks in use, marks[0] the outermost and marks[depth - 1] the
  * innermost.  The words of the frame are the stack's.
  */
@@ -101,6 +102,7 @@ struct smlm_process {
 	const smlm_code_t	*code;		/* the copy in code_storage */
 	uint32_t		*stack;
 	smlm_test_object_t	 object;
+	smlm_objects_t		*objects;	/* NULL when it has none */
 	smlm_region_state_t	 marks[SMLM_ISA_REGION_MARKS];
 	smlm_region_state_t	 region;
 	smlm_words_t		 stack_words;
@@ -194,6 +196,8 @@ static inline void count_run(smlm_hot_t *r);
 static inline smlm_function_t callee(const smlm_hot_t *r,
     const smlm_operands_t *o);
 static inline smlm_step_next_t fault(smlm_hot_t *r, smlm_isa_fault_t f);
+static inline uint32_t field_index(const smlm_hot_t *r,
+    const smlm_operands_t *o);
 static inline uint32_t length(smlm_isa_opcode_t op);
 static inline void move_down(uint32_t *slots, uint32_t a, uint32_t b);
 static inline uint32_t past(smlm_isa_opcode_t op, const smlm_operands_t *o);
@@ -553,6 +557,82 @@ meaning_get8(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 	if (!view_byte(r->process, &r->slots[o->b], trailing(r, o), &byte))
 		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
 	r->slots[o->a] = byte;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * The object family (design section 9, "Naming a field"; section 6, "Every
+ * access names its shape", "One resolver").  Each step resolves the
+ * reference word in slot B once, through the resolver of the process's
+ * object memory, and faults with Bounds, writing nothing, when it gives no
+ * object for the access; a process with no object memory has no object.
+ * The shape a step names is one of the table of a kind its row accepts,
+ * and a field lies inside that shape's payload (admission's
+ * shape_not_accepted and field_outside_shape).
+ */
+
+/* TAG A,B: A becomes the tag of the constructor object that B names. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_tag(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->process->objects;
+	uint32_t tag;
+
+	if (objects == NULL ||
+	    !smlm_object_tag(objects, r->slots[o->b], &tag))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = tag;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * LDF A,B,s,i: A becomes word i of the payload of the object of exactly
+ * shape s that B names.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_ldf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->process->objects;
+	smlm_access_t access = { .kind = SMLM_ACCESS_LOAD,
+	    .shape = smlm_shape_id(trailing(r, o)) };
+	uint32_t value;
+
+	if (objects == NULL || !smlm_object_load(objects, r->slots[o->b],
+	    &access, field_index(r, o), &value))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = value;
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * STF A,B,s,i: word i of the payload of the cell of exactly shape s that B
+ * names becomes A.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_stf(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	smlm_objects_t *objects = r->process->objects;
+
+	if (objects == NULL || !smlm_object_store(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), field_index(r, o), r->slots[o->a]))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * LEN A,B,s: A becomes the count of elements of the array or vector of
+ * exactly shape s that B names.
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_len(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	const smlm_objects_t *objects = r->process->objects;
+	uint32_t count;
+
+	if (objects == NULL || !smlm_object_length(objects, r->slots[o->b],
+	    smlm_shape_id(trailing(r, o)), &count))
+		return (fault(r, SMLM_ISA_FAULT_BOUNDS));
+	r->slots[o->a] = count;
 	return (SMLM_STEP_GO_ON);
 }
 
@@ -2189,11 +2269,21 @@ callee(const smlm_hot_t *r, const smlm_operands_t *o)
 	return (f);
 }
 
-/* The trailing unit k of the step: the unit after its instruction word. */
+/*
+ * The trailing unit k of the step: the unit after its instruction word; for
+ * a shape or a field, the shape ID.
+ */
 static inline uint32_t
 trailing(const smlm_hot_t *r, const smlm_operands_t *o)
 {
 	return (smlm_code_unit_at(r->code, o->word_at + 1));
+}
+
+/* The word index of a field: the second unit after its instruction word. */
+static inline uint32_t
+field_index(const smlm_hot_t *r, const smlm_operands_t *o)
+{
+	return (smlm_code_unit_at(r->code, o->word_at + 2));
 }
 
 /*
@@ -2220,11 +2310,11 @@ static inline uint32_t
 length(smlm_isa_opcode_t op)
 {
 	smlm_isa_opcode_info_t info = { .cost = 0 };
-	smlm_isa_trailing_info_t trailing = { .unit = false };
+	smlm_isa_trailing_info_t trailing = { .unit = 0 };
 
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &info);
 	(void)smlm_isa_trailing_lookup(info.trailing, &trailing);
-	return (trailing.unit ? 2 : 1);
+	return (1 + (uint32_t)trailing.unit);
 }
 
 /* The PC just past the instruction of op whose operands are *o. */

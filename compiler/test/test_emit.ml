@@ -355,7 +355,7 @@ let decide_words (func : Code_sections.func) words =
     if steps > 1000 then Alcotest.fail "the decision does not end";
     match Instruction.decode func.code ~pc with
     | Error _ -> Alcotest.fail (Printf.sprintf "no instruction at %d" pc)
-    | Ok { instruction = { opcode; a; b; imm }; length } -> (
+    | Ok { instruction = { opcode; a; b; imm; index = _ }; length } -> (
         let next = pc + length in
         let steps = steps + 1 in
         match (Isa.opcode_info opcode).mnemonic with
@@ -923,7 +923,9 @@ let well_formed ~functions (func : Code_sections.func) =
               Some (Printf.sprintf "pc %d branches to no instruction start" pc)
           | Trailing_fn when instruction.imm >= functions ->
               Some (Printf.sprintf "pc %d names no function" pc)
-          | Trailing_s | Trailing_fn | Trailing_k | Trailing_none -> None
+          | Trailing_s | Trailing_fn | Trailing_k | Trailing_shape
+          | Trailing_field | Trailing_none ->
+              None
       in
       let last_falls_through =
         match List.rev instructions with

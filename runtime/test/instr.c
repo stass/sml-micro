@@ -34,12 +34,17 @@ smlm_test_instr_at(const smlm_code_t *code, uint32_t pc,
 		return (false);
 	got.a = o.a;
 	got.b = o.b;
-	got.units = o.word_at - pc + (got.trailing.unit ? 2 : 1);
+	got.units = o.word_at - pc + 1 + got.trailing.unit;
 	if (got.units > units - pc)
 		return (false);
-	/* The trailing unit, where the opcode has one, follows the word. */
-	trailing = !got.trailing.unit ? 0 :
+	/*
+	 * The trailing units, as many as the kind has, follow the word: the
+	 * first is the immediate, and a field's second its word index.
+	 */
+	trailing = got.trailing.unit == 0 ? 0 :
 	    smlm_code_unit_at(bytes, o.word_at + 1);
+	got.field = got.trailing.unit < 2 ? 0 :
+	    smlm_code_unit_at(bytes, o.word_at + 2);
 	got.imm = got.opcode.trailing == SMLM_ISA_TRAILING_S ?
 	    smlm_branch_delta(trailing) : (int32_t)trailing;
 	*instr = got;

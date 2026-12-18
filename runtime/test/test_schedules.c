@@ -242,11 +242,11 @@ opcode_of(uint32_t op)
 	return (opcode);
 }
 
-/* Whether an instruction of op has a trailing unit. */
-static bool
-has_trailing(uint32_t op)
+/* The count of trailing units of an instruction of op. */
+static uint32_t
+trailing_units(uint32_t op)
 {
-	smlm_isa_trailing_info_t trailing = { .unit = false };
+	smlm_isa_trailing_info_t trailing = { .unit = 0 };
 
 	(void)smlm_isa_trailing_lookup(opcode_of(op).trailing, &trailing);
 	return (trailing.unit);
@@ -267,7 +267,7 @@ wide(uint32_t a, uint32_t b)
 static uint32_t
 instr_units(uint32_t op, uint32_t a, uint32_t b)
 {
-	return ((wide(a, b) ? 1 : 0) + (has_trailing(op) ? 2 : 1));
+	return ((wide(a, b) ? 1 : 0) + 1 + trailing_units(op));
 }
 
 static void
@@ -290,12 +290,13 @@ emit_unit(program_t *p, uint32_t unit)
 /*
  * Appends an instruction of op in its normal form: a WIDE prefix holding
  * the high nibbles of a and b when it needs one, the instruction word, and
- * the trailing unit k when its form has one.
+ * the trailing unit k when its form has one, then a zero for each further
+ * unit of its kind.
  */
 static void
 emit(program_t *p, uint32_t op, uint32_t a, uint32_t b, uint32_t k)
 {
-	uint32_t wa, wb;
+	uint32_t i, wa, wb;
 
 	wa = field_width(SMLM_ISA_WORD_FIELD_A);
 	wb = field_width(SMLM_ISA_WORD_FIELD_B);
@@ -305,8 +306,8 @@ emit(program_t *p, uint32_t op, uint32_t a, uint32_t b, uint32_t k)
 		    a >> wa) | field(SMLM_ISA_WORD_FIELD_B, b >> wb));
 	emit_unit(p, field(SMLM_ISA_WORD_FIELD_OP, op) |
 	    field(SMLM_ISA_WORD_FIELD_A, a) | field(SMLM_ISA_WORD_FIELD_B, b));
-	if (has_trailing(op))
-		emit_unit(p, k);
+	for (i = 0; i < trailing_units(op); i++)
+		emit_unit(p, i == 0 ? k : 0);
 }
 
 /* Starts an empty program whose one function has the last slot given. */
@@ -1165,7 +1166,8 @@ calls(uint32_t op)
 /*
  * Whether op ends most random runs that reach it: it ends the process, or
  * it faults in most states a random program is in, GET8 on a view of
- * random words and LEAVE with no region open.  Such an opcode is drawn a
+ * random words, LEAVE with no region open and TAG, which reaches no object
+ * in a process without object memory.  Such an opcode is drawn a
  * quarter as often as the others, so that runs last.
  */
 static bool
@@ -1176,7 +1178,8 @@ mostly_ends(uint32_t op)
 	(void)smlm_isa_opcode_lookup((uint8_t)op, &opcode);
 	return (opcode.flow == SMLM_ISA_FLOW_END ||
 	    opcode.flow == SMLM_ISA_FLOW_RETURN ||
-	    op == SMLM_ISA_OPCODE_GET8 || op == SMLM_ISA_OPCODE_LEAVE);
+	    op == SMLM_ISA_OPCODE_GET8 || op == SMLM_ISA_OPCODE_LEAVE ||
+	    op == SMLM_ISA_OPCODE_TAG);
 }
 
 /*
@@ -1198,7 +1201,9 @@ draw_opcode(rng_t *r, bool loops, bool last)
 		if (n == SMLM_ISA_WIDE_PREFIX ||
 		    !smlm_isa_opcode_lookup((uint8_t)n, &info))
 			continue;
-		if ((!loops && (branches(n) || calls(n))) ||
+		/* A random program has no shape table to name. */
+		if (info.accepts != 0 ||
+		    (!loops && (branches(n) || calls(n))) ||
 		    (last && falls_through(n)) ||
 		    (mostly_ends(n) && draw(r, 4) != 0))
 			continue;

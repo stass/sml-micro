@@ -12,9 +12,11 @@
  *   byte 0, bit 0   the role: set for a test, clear for an app
  *   byte 1          the byte count of the function table, capped at 252
  *   byte 2          the byte count of the schedule
+ *   byte 3          the byte count of the shape section
  *   then            the function table: that many bytes, cut to those present
  *   then            the schedule: that many bytes, cut to those present
- *   then            the code section: every byte after the schedule
+ *   then            the shape section: that many bytes, cut to those present
+ *   then            the code section: every byte after the shape section
  *
  * A header byte the input does not have reads as zero, and an input is cut
  * to its first SMLM_FUZZ_MAX_INPUT bytes.  Each section is copied into an
@@ -41,8 +43,8 @@
 #include "interp.h"
 #include "smlm_isa.h"
 
-/* The header's bytes: bytes 0 to 2 above. */
-#define	SMLM_FUZZ_HEADER	3
+/* The header's bytes: bytes 0 to 3 above. */
+#define	SMLM_FUZZ_HEADER	4
 #define	SMLM_FUZZ_MAX_INPUT	4096
 #define	SMLM_FUZZ_MAX_TABLE	252
 #define	SMLM_FUZZ_MAX_CALLS	256

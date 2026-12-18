@@ -14,12 +14,13 @@ module IsaSamples
   DIR = __dir__
   RULES = File.join(DIR, "isa.dl")
   CODE_UNIT = File.join(DIR, "code_unit.dl")
+  OBJECT = File.join(DIR, "..", "layout", "object.dl")
 
   # The cases that state programs, each a file of cases/ except
   # float_vectors, which FloatVectors lays out (database). The other cases
   # add rows to the opcode table.
   PROGRAM_CASES = %w[
-    alu calls checked classes division division_edges edges enter_first faults get8 golden jump_forward_after_jmp leave_unopened
+    alu calls checked classes division division_edges edges enter_first faults fields get8 golden jump_forward_after_jmp leave_unopened
     float_frame float_vectors immediates pair_edges pair_frame pairs refusals region_marks_full regions ret shifts two wide_frame wide_ok
     widths yield zero_view
   ].freeze
@@ -155,12 +156,34 @@ module IsaSamples
     halt_r16_15_app: ["refusals", :halt_r16_15, [[:rerole, :app]]],
     # The golden program without its HALT and with the JNZ delta -5: at PC 8
     # branch_target_not_start and runs_off_end.
-    golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]]
+    golden_cut_9_into_li: ["golden", :golden, [[:cut, 10], [:recode, 9, 0xFFFB]]],
+    # The object family (design 9 "Shape operands", "Naming a field").
+    # STF names the constructor shape 4: a kind no store accepts.
+    fields_store_constructor: ["fields", :fields, [[:recode, 5, 0x0004]]],
+    # LDF and STF name the loan descriptor, a built-in shape of no kind.
+    fields_load_loan_descriptor: ["fields", :fields, [[:recode, 2, 0x0002]]],
+    fields_store_loan_descriptor: ["fields", :fields, [[:recode, 5, 0x0002]]],
+    # LDF names the array shape 7: a field row accepts no element kind.
+    fields_load_array: ["fields", :fields, [[:recode, 2, 0x0007]]],
+    # LEN names the byte string, and shape 10, past the table.
+    fields_length_byte_string: ["fields", :fields, [[:recode, 8, 0x0000]]],
+    fields_length_past_table: ["fields", :fields, [[:recode, 8, 0x000A]]],
+    # LDF of word 2 of the constructor of two words, without and with WIDE.
+    fields_load_past_payload: ["fields", :fields, [[:recode, 3, 0x0002]]],
+    fields_wide_load_past_payload: ["fields", :fields, [[:recode, 17, 0x0002]]],
+    # LDF of word 0xFFFF: the index plus one word is 2^16, which a 16-bit
+    # sum wraps to 0, inside every payload.
+    fields_load_index_ffff: ["fields", :fields, [[:recode, 3, 0xFFFF]]],
+    # STF at word 1 of the cell of one word, and at word 0 of the cell of none.
+    fields_store_index_1: ["fields", :fields, [[:recode, 6, 0x0001]]],
+    fields_store_empty_cell: ["fields", :fields, [[:recode, 5, 0x0006]]],
+    # The code ends after LDF's shape ID, before its word index.
+    fields_cut_in_field: ["fields", :fields, [[:cut, *3..18]]]
   }.freeze
 
   module_function
 
-  def program = @program ||= Strata.program(files: [CODE_UNIT, RULES])
+  def program = @program ||= Strata.program(files: [CODE_UNIT, OBJECT, RULES])
 
   # The database of the named cases: each a file of cases/, except
   # float_vectors, whose text FloatVectors lays out from the vectors file
