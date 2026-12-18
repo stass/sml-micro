@@ -1303,13 +1303,14 @@ f64_at(const uint32_t *slots, uint32_t i)
 	return ((smlm_f64_t){ .bits = pair_at(slots, i) }.value);
 }
 
-/* Slot i becomes the pattern of x, the canonical NaN if x is a NaN. */
+/*
+ * Slot i becomes the f32 pattern bits, the canonical NaN if bits is a NaN:
+ * the one NaN test of every f32 result, which a step computing with
+ * integers gives as a pattern and set_f32 as a float.
+ */
 [[gnu::always_inline]] static inline void
-set_f32(uint32_t *slots, uint32_t i, float x)
+set_f32_bits(uint32_t *slots, uint32_t i, uint32_t bits)
 {
-	uint32_t bits;
-
-	bits = ((smlm_f32_t){ .value = x }).bits;
 #if defined(SMLM_STEPS_SEED_NAN_TEST)
 	slots[i] = bits;
 #else
@@ -1318,13 +1319,17 @@ set_f32(uint32_t *slots, uint32_t i, float x)
 #endif
 }
 
-/* Slots i and i + 1 become the pattern of x, canonical if x is a NaN. */
+/* Slot i becomes the pattern of x, the canonical NaN if x is a NaN. */
 [[gnu::always_inline]] static inline void
-set_f64(uint32_t *slots, uint32_t i, double x)
+set_f32(uint32_t *slots, uint32_t i, float x)
 {
-	uint64_t bits;
+	set_f32_bits(slots, i, ((smlm_f32_t){ .value = x }).bits);
+}
 
-	bits = ((smlm_f64_t){ .value = x }).bits;
+/* Slots i and i + 1 become the real pattern bits, canonical if a NaN. */
+[[gnu::always_inline]] static inline void
+set_f64_bits(uint32_t *slots, uint32_t i, uint64_t bits)
+{
 #if defined(SMLM_STEPS_SEED_NAN_TEST)
 	set_pair(slots, i, bits);
 #else
@@ -1332,6 +1337,13 @@ set_f64(uint32_t *slots, uint32_t i, double x)
 	    UINT64_C(0x7FF0000000000000) ?
 	    (uint64_t)SMLM_ISA_CANONICAL_NAN_REAL_HIGH << 32 : bits);
 #endif
+}
+
+/* Slots i and i + 1 become the pattern of x, canonical if x is a NaN. */
+[[gnu::always_inline]] static inline void
+set_f64(uint32_t *slots, uint32_t i, double x)
+{
+	set_f64_bits(slots, i, ((smlm_f64_t){ .value = x }).bits);
 }
 
 /* FADD, FSUB, FMUL, FDIV A,B: A becomes A op B, rounded once. */
@@ -1952,6 +1964,137 @@ meaning_d2lz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 meaning_d2ln(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
 	return (i64_of_f64(r, o, SMLM_ROUND_NEAREST));
+}
+
+/*
+ * Rounding to an integral value is the runtime's own integer routine on the
+ * pattern, as the conversions to an i64 are: the runtime links no C math
+ * library, so C's floor and its siblings are not offered (design 9,
+ * "Floating point").
+ *
+ * The float of pattern bits, in the binary format whose significand has p
+ * bits (implicit bit included), whose exponent bias is bias and whose
+ * pattern has width bits, rounded to an integral value of that format.  A
+ * pattern whose exponent field is bias + p - 1 or more holds no fraction
+ * (an infinity and a NaN among them, which the caller's NaN test makes
+ * canonical), and is the result as it is.  Otherwise the magnitude splits
+ * into the pattern of its integer part and the dropped fraction rest, and
+ * unit, the increment of the pattern worth 1 at this exponent, is added
+ * back where the rounding steps the magnitude up, a carry stepping the
+ * exponent.  From 1 up, the fraction is the pattern's bits below unit, and
+ * half the unit is one half.  Below 1 the integer part is 0, which is even,
+ * and rest is the whole magnitude, compared with the pattern of one half,
+ * as patterns order as the values they hold; unit is then the pattern of 1.
+ * The sign bit is kept, so a zero result has the operand's sign.  Whether
+ * the integer part is odd is its units bit; between 1 and 2 that bit is the
+ * exponent field's lowest, which the odd bias sets, as 1 is odd.
+ */
+static_assert((FLT_MAX_EXP - 1) % 2 == 1 && (DBL_MAX_EXP - 1) % 2 == 1,
+    "integral_of_float: the exponent field of 1 must be odd");
+
+[[gnu::always_inline]] static inline uint64_t
+integral_of_float(uint64_t bits, unsigned p, unsigned bias, unsigned width,
+    smlm_rounding_t rounding)
+{
+	uint64_t sign, magnitude, unit, half, rest;
+	unsigned field;
+
+	sign = UINT64_C(1) << (width - 1u);
+	magnitude = bits & (sign - 1u);
+	field = (unsigned)(magnitude >> (p - 1u));
+	if (field >= bias + p - 1u)
+		return (bits);
+	if (field >= bias) {
+		unit = UINT64_C(1) << (bias + p - 1u - field);
+		half = unit >> 1;
+		rest = magnitude & (unit - 1u);
+	} else {
+		unit = (uint64_t)bias << (p - 1u);
+		half = (uint64_t)(bias - 1u) << (p - 1u);
+		rest = magnitude;
+	}
+	magnitude -= rest;
+	if (magnitude_up(rounding, (bits & sign) != 0, rest, half,
+	    (magnitude & unit) != 0))
+		magnitude += unit;
+	return ((bits & sign) | magnitude);
+}
+
+/* An f32 and a real rounded to an integral value, by integral_of_float. */
+[[gnu::always_inline]] static inline smlm_step_next_t
+integral_f32(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	uint64_t bits;
+
+	bits = integral_of_float(r->slots[o->b], FLT_MANT_DIG, FLT_MAX_EXP - 1,
+	    32, rounding);
+	set_f32_bits(r->slots, o->a, (uint32_t)bits);
+	return (SMLM_STEP_GO_ON);
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+integral_f64(smlm_hot_t *r, const smlm_operands_t *o, smlm_rounding_t rounding)
+{
+	uint64_t bits;
+
+	bits = integral_of_float(pair_at(r->slots, o->b), DBL_MANT_DIG,
+	    DBL_MAX_EXP - 1, 64, rounding);
+	set_f64_bits(r->slots, o->a, bits);
+	return (SMLM_STEP_GO_ON);
+}
+
+/*
+ * FRIM, FRIP, FRIZ, FRIN; FRI*64 A,B: A becomes the f32 or real B
+ * rounded to an integral value of its format, toward minus infinity (M),
+ * toward plus infinity (P), toward zero (Z) or to nearest with ties to even
+ * (N).
+ */
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frim(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f32(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frip(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f32(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_friz(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f32(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frin(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f32(r, o, SMLM_ROUND_NEAREST));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frim64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f64(r, o, SMLM_ROUND_FLOOR));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frip64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f64(r, o, SMLM_ROUND_CEILING));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_friz64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f64(r, o, SMLM_ROUND_TRUNCATE));
+}
+
+[[gnu::always_inline]] static inline smlm_step_next_t
+meaning_frin64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
+{
+	return (integral_f64(r, o, SMLM_ROUND_NEAREST));
 }
 
 /*

@@ -8,6 +8,10 @@ item(id: :float_integral_and_copy_sign, title: "Rounding to an integral value an
     Float_rounding, which returns the operand for a NaN or an infinity as SML's REAL says, a
     NaN made canonical; copySign on the pattern), bound in basis/real.sml, with hand vectors.
     From the review of M4.11c.
+    The steps exist: FRIM, FRIP, FRIZ, FRIN and their real forms FRI*64 (spec/isa
+    A8-AF), so each primitive lowers to its step in select.ml, and the FRI vectors of
+    spec/isa/float_vectors.txt then join the evaluator's test (compiler/test/
+    test_float_arithmetic.ml, isa_vector_case, which skips them).
     Design 9's bit-operation vector that copies a negative sign onto `7f800001` (giving
     `ff800001`) waits for copySign: it then joins Float_programs.bit_operations
     (compiler/test/float_programs.ml).

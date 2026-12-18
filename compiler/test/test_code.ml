@@ -143,6 +143,18 @@ let wide_programs () =
       [ 0x9801; 0x9910; 0x9A23; 0x9B32; 0x9C46; 0x9D56; 0x9E78; 0x9F9A;
         0xA0AC; 0xA1CD; 0xA2EF; 0xFF10; 0xA301; 0xA424; 0xA546; 0xA668;
         0xFF1F; 0xA74E; 0x0700 ];
+  (* Rounding to an integral value, each rounding in each format: A and B
+     at the format's width, an f32 in place, a real pair in place at 6 and
+     at 16 under a prefix from a pair at 254. *)
+  check_program
+    ~name:"float roundings to integral values"
+    ~text:
+      "FRIM r0,r1\nFRIP r2,r2\nFRIZ r3,r4\nFRIN r15,r14\n\
+       FRIM64 r4,r6\nFRIP64 r6,r6\nFRIZ64 r8,r10\n\
+       FRIN64 r16,r254\nHALT r0\n"
+    ~units:
+      [ 0xA801; 0xA922; 0xAA34; 0xABFE; 0xAC46; 0xAD66; 0xAE8A; 0xFF1F;
+        0xAF0E; 0x0700 ];
   (* Returns: three words from slot 1, thirteen from slot 16 under a
      prefix, and none, whose A is then 0. *)
   check_program

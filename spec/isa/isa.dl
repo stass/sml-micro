@@ -324,6 +324,18 @@ opcode(number: 0xA4, mnemonic: "D2LM",    trailing: :none, a: :write_pair, b: :r
 opcode(number: 0xA5, mnemonic: "D2LP",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xA6, mnemonic: "D2LZ",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 opcode(number: 0xA7, mnemonic: "D2LN",    trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 1, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+# Rounding to an integral value, A <- B in B's format, named as PowerPC's
+# frim, frip, friz and frin, whose rounding letters are those of the
+# conversions to an integer; a real's with the suffix 64 (integral_rounding
+# below). Every step commits.
+opcode(number: 0xA8, mnemonic: "FRIM",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xA9, mnemonic: "FRIP",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAA, mnemonic: "FRIZ",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAB, mnemonic: "FRIN",    trailing: :none, a: :write, b: :read, low: 0, high: 0, flow: :seq, faults: 0, cost: 1, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAC, mnemonic: "FRIM64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAD, mnemonic: "FRIP64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAE, mnemonic: "FRIZ64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
+opcode(number: 0xAF, mnemonic: "FRIN64",  trailing: :none, a: :write_pair, b: :read_pair, low: 0, high: 0, flow: :seq, faults: 0, cost: 2, pricing: :table, intake: 0, collection_point: 0, test_only: 0).
 
 # 9 "Operands and prices": an immediate is a number written in B, and the
 # destinations of the table are A's slots (the run below keeps every slot
@@ -1946,6 +1958,13 @@ integer_from(proc: x, spent: sp, a: a, from: f, into: t, rounding: r, pattern: v
   conversion_words(mnemonic: name, from: 2), pair(proc: x, spent: sp, slot: b, value: v).
 float_operand(format: f, pattern: v) if integer_from(from: f, pattern: v).
 
+# The float a rounding takes apart: B of a conversion to an integer, or of
+# a rounding to an integral value (integral_from below).
+relation rounded_operand(proc: process, spent: integer, format: float_format, rounding: rounding,
+                         pattern: integer) lone per (proc, spent).
+rounded_operand(proc: x, spent: sp, format: f, rounding: r, pattern: v) if
+  integer_from(proc: x, spent: sp, from: f, rounding: r, pattern: v).
+
 # A finite B, (-1)^s * m * 2^e, split at the units place: t the magnitude
 # of its integer part, rest 1 when a nonzero fraction is dropped, and half
 # the dropped fraction against one half (-1 below, 0 at, 1 above). With
@@ -1957,15 +1976,15 @@ float_operand(format: f, pattern: v) if integer_from(from: f, pattern: v).
 relation integer_part(proc: process, spent: integer, sign: 0..1, t: integer, rest: 0..1,
                       half: -1..1) lone per (proc, spent).
 integer_part(proc: x, spent: sp, sign: s, t: shl(m, e), rest: 0, half: -1) if
-  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  rounded_operand(proc: x, spent: sp, format: f, pattern: v),
   float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
   float_format(name: f, precision: p), e >= 0, e + p <= 64.
 integer_part(proc: x, spent: sp, sign: s, t: t, rest: min(g, 1), half: max(min(g - shl(1, d - 1), 1), -1)) if
-  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  rounded_operand(proc: x, spent: sp, format: f, pattern: v),
   float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
   float_format(name: f, precision: p), e < 0, d = 0 - e, d <= p, t = shr(m, d), g = m - shl(t, d).
 integer_part(proc: x, spent: sp, sign: s, t: 0, rest: min(m, 1), half: -1) if
-  integer_from(proc: x, spent: sp, from: f, pattern: v),
+  rounded_operand(proc: x, spent: sp, format: f, pattern: v),
   float_decoded(format: f, pattern: v, sign: s, kind: :finite, m: m, e: e),
   float_format(name: f, precision: p), e < 0 - p.
 relation integer_too_large(proc: process, spent: integer).
@@ -1980,17 +1999,17 @@ integer_too_large(proc: x, spent: sp) if
 # when t is odd, so a tie goes to the even neighbor.
 relation integer_up(proc: process, spent: integer, up: 0..1) lone per (proc, spent).
 integer_up(proc: x, spent: sp, up: s * g) if
-  integer_from(proc: x, spent: sp, rounding: :floor), integer_part(proc: x, spent: sp, sign: s, rest: g).
+  rounded_operand(proc: x, spent: sp, rounding: :floor), integer_part(proc: x, spent: sp, sign: s, rest: g).
 integer_up(proc: x, spent: sp, up: (1 - s) * g) if
-  integer_from(proc: x, spent: sp, rounding: :ceiling), integer_part(proc: x, spent: sp, sign: s, rest: g).
+  rounded_operand(proc: x, spent: sp, rounding: :ceiling), integer_part(proc: x, spent: sp, sign: s, rest: g).
 integer_up(proc: x, spent: sp, up: 0) if
-  integer_from(proc: x, spent: sp, rounding: :truncate), integer_part(proc: x, spent: sp).
+  rounded_operand(proc: x, spent: sp, rounding: :truncate), integer_part(proc: x, spent: sp).
 integer_up(proc: x, spent: sp, up: 1) if
-  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: 1).
+  rounded_operand(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: 1).
 integer_up(proc: x, spent: sp, up: band(t, 1)) if
-  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, t: t, half: 0).
+  rounded_operand(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, t: t, half: 0).
 integer_up(proc: x, spent: sp, up: 0) if
-  integer_from(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: -1).
+  rounded_operand(proc: x, spent: sp, rounding: :nearest), integer_part(proc: x, spent: sp, half: -1).
 
 # The rounded value n and the range of A's type, from -2^(b-1) to
 # 2^(b-1) - 1 for b bits.
@@ -2022,6 +2041,79 @@ ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
   integer_out(proc: p, spent: sp, a: a, words: 2, value: v), word_bits(modulus: m).
 ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
   integer_out(proc: p, spent: sp, a: a, words: 2, value: v), word_bits(modulus: m).
+
+# Rounding to an integral value (design 9 "Floating point"): A <- B in B's
+# format, an arithmetic step. A finite B of exponent e < 0, which may have
+# a fraction, rounds to the integer a conversion to an integer gives it
+# (integer_part, integer_up), written back as a float: such a B is below
+# 2^(p-1), so that integer is at most 2^(p-1) and exact in the format, and
+# a zero keeps B's sign (float_rounded at n = 0), so -0.5 gives -0 under
+# every rounding but floor. A finite B with e >= 0, which has no fraction,
+# and an infinity are written as they are; a NaN becomes the canonical
+# NaN. Nothing faults. These results are computed here, as the
+# conversions' are.
+relation integral_rounding(mnemonic: opcode, format: float_format, rounding: rounding) lone per mnemonic.
+integral_rounding(mnemonic: "FRIM",   format: :f32, rounding: :floor).
+integral_rounding(mnemonic: "FRIP",   format: :f32, rounding: :ceiling).
+integral_rounding(mnemonic: "FRIZ",   format: :f32, rounding: :truncate).
+integral_rounding(mnemonic: "FRIN",   format: :f32, rounding: :nearest).
+integral_rounding(mnemonic: "FRIM64", format: :f64, rounding: :floor).
+integral_rounding(mnemonic: "FRIP64", format: :f64, rounding: :ceiling).
+integral_rounding(mnemonic: "FRIZ64", format: :f64, rounding: :truncate).
+integral_rounding(mnemonic: "FRIN64", format: :f64, rounding: :nearest).
+
+# The row has the roles of a square root of its format: B read and A
+# written at the format's width.
+float_row(mnemonic: m) if
+  integral_rounding(mnemonic: m, format: f), opcode(mnemonic: m, a: ra, b: rb),
+  float_roles(format: f, unary: 1, compares: 0, a: ra, b: rb).
+
+# The pattern of B, read at its format's width.
+relation integral_from(proc: process, spent: integer, a: integer, format: float_format,
+                       rounding: rounding, pattern: integer) lone per (proc, spent).
+integral_from(proc: x, spent: sp, a: a, format: :f32, rounding: r, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b),
+  integral_rounding(mnemonic: name, format: :f32, rounding: r),
+  read_slot(proc: x, spent: sp, slot: b), slot(proc: x, spent: sp, slot: b, value: v).
+integral_from(proc: x, spent: sp, a: a, format: :f64, rounding: r, pattern: v) if
+  ex(proc: x, spent: sp, mnemonic: name, a: a, b: b),
+  integral_rounding(mnemonic: name, format: :f64, rounding: r),
+  pair(proc: x, spent: sp, slot: b, value: v).
+float_operand(format: f, pattern: v) if integral_from(format: f, pattern: v).
+rounded_operand(proc: x, spent: sp, format: f, rounding: r, pattern: v) if
+  integral_from(proc: x, spent: sp, format: f, rounding: r, pattern: v).
+
+# The rounded magnitude n of a B with e < 0, and its sign, which the
+# one rounding (float_rounded) writes exactly as a pattern.
+relation integral_number(proc: process, spent: integer, format: float_format, sign: 0..1,
+                         n: integer) lone per (proc, spent).
+integral_number(proc: x, spent: sp, format: f, sign: s, n: t + u) if
+  integral_from(proc: x, spent: sp, format: f, pattern: v),
+  float_decoded(format: f, pattern: v, kind: :finite, e: e), e < 0,
+  integer_part(proc: x, spent: sp, sign: s, t: t), integer_up(proc: x, spent: sp, up: u).
+float_rounding(format: f, sign: s, n: n, e: 0) if integral_number(format: f, sign: s, n: n).
+
+# The pattern the step writes, into A's word or pair.
+relation integral_out(proc: process, spent: integer, a: integer, format: float_format,
+                      value: integer) one per (proc, spent), in integral_from(proc, spent).
+integral_out(proc: x, spent: sp, a: a, format: f, value: r) if
+  integral_from(proc: x, spent: sp, a: a, format: f),
+  integral_number(proc: x, spent: sp, format: f, sign: s, n: n),
+  float_rounded(format: f, sign: s, n: n, e: 0, pattern: r).
+integral_out(proc: x, spent: sp, a: a, format: f, value: v) if
+  integral_from(proc: x, spent: sp, a: a, format: f, pattern: v),
+  float_decoded(format: f, pattern: v, kind: :finite, e: e), e >= 0.
+integral_out(proc: x, spent: sp, a: a, format: f, value: v) if
+  integral_from(proc: x, spent: sp, a: a, format: f, pattern: v),
+  float_decoded(format: f, pattern: v, kind: :infinite).
+integral_out(proc: x, spent: sp, a: a, format: f, value: r) if
+  integral_from(proc: x, spent: sp, a: a, format: f, pattern: v),
+  float_decoded(format: f, pattern: v, kind: :nan), float_nan(format: f, pattern: r).
+ex_write(proc: p, spent: sp, slot: a, value: v) if integral_out(proc: p, spent: sp, a: a, format: :f32, value: v).
+ex_write(proc: p, spent: sp, slot: a, value: v mod m) if
+  integral_out(proc: p, spent: sp, a: a, format: :f64, value: v), word_bits(modulus: m).
+ex_write(proc: p, spent: sp, slot: a + 1, value: v / m) if
+  integral_out(proc: p, spent: sp, a: a, format: :f64, value: v), word_bits(modulus: m).
 
 # A committed step writes the words of its destination, slots of the frame
 # it ran in.

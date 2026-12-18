@@ -992,6 +992,10 @@ M0 in progress (repo + skeletons). Today:
   style) have spans from `conversion_words` (A at its format's width, B at
   its source's); conversions to integers (`integer_conversion`; F2I D2I
   F2L D2L + rounding letter M P Z N) through `conversion_words` too;
+  rounding to an integral value (`integral_rounding`; FRI + M P Z N,
+  suffix 64 for real; roles of a square root; shares `integer_part` +
+  `integer_up` with the conversions via `rounded_operand`, writes through
+  `float_rounded` at e = 0, so a zero keeps its sign);
   comparisons and conversions computed in DL (into a float by the one
   rounding `float_rounded`: n * 2^e, n < 2^64, into either format; to an
   integer by `integer_part` + `integer_up`, Overflow a computed fault),
@@ -1006,7 +1010,8 @@ M0 in progress (repo + skeletons). Today:
   fact covers has no outcome (add the vector); C steps: union pun, NaN
   canonical by one integer test (`set_f32`, `set_f64`), conversions from
   i64/u64 = RT's own `float_of_integer`, to i64 = `i64_of_float` (never a
-  C cast), to i32 = range test (NaN fails it) before C's cast, flags
+  C cast), to an integral value = `integral_of_float` on the pattern (no
+  libm), to i32 = range test (NaN fails it) before C's cast, flags
   `-ffp-contract=off -fno-math-errno` in `SMLM_FREESTANDING`; language faults = `fault` (design 4
   list, keyed by `number`: C enum value = FAULT's immediate; OCaml
   `Isa.fault`, design-4 spelling via `Core_print.fault_name`); `FAULT n`

@@ -368,8 +368,9 @@ let oracle name format count =
    "Float vectors"), which spec/isa's test and the runtime's steps also
    run: each line of spec/isa/float_vectors.txt, a mnemonic and three hex
    patterns, through the evaluator's operation of that mnemonic.  The
-   evaluator has no square root (tracker float_square_root_name), so the
-   square root vectors are left to spec/isa and the runtime. *)
+   evaluator has no square root (tracker float_square_root_name) and no
+   rounding to an integral value (tracker float_integral_and_copy_sign),
+   so their vectors are left to spec/isa and the runtime. *)
 let isa_vectors_file = "../../spec/isa/float_vectors.txt"
 
 let isa_vector_case line =
@@ -405,6 +406,7 @@ let isa_vector_case line =
   | "FLE", [ a; b; r ] ->
       ordering (Float_arithmetic.holds format Infix.Less_or_equal) a b r
   | "FSQRT", [ "-"; _; _ ] -> None
+  | ("FRIM" | "FRIP" | "FRIZ" | "FRIN"), [ "-"; _; _ ] -> None
   | _ -> Alcotest.failf "%s: not a vector: %s" isa_vectors_file line
 
 (* The exact integer an i64's bits hold. *)

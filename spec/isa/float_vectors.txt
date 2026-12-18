@@ -1,7 +1,7 @@
 # Design 9 "Floating point", test row "Float vectors": the float
-# arithmetic, comparisons and conversions at their hard cases, one vector per line:
+# arithmetic, comparisons, conversions and roundings to an integral value at their hard cases, one vector per line:
 # mnemonic, the pattern of A, the pattern of B, the expected result, in
-# hex. A square root or a conversion reads B alone and writes A, so its A is "-". A
+# hex. A square root, a conversion or a rounding reads B alone and writes A, so its A is "-". A
 # comparison's result is 0 or 1. A conversion to an integer that faults has
 # the result "overflow": the step faults with Overflow and writes nothing. Each expected pattern is worked by hand
 # from IEEE 754's definition (rounding to nearest, ties to even, subnormals
@@ -501,3 +501,159 @@ D2LN - 7ff8000000000000 overflow
 D2LZ - 7ff0000000000001 overflow
 D2LM - fff0000000000000 overflow
 D2LP - 7fefffffffffffff overflow
+
+# Rounding to an integral value in each rounding: M floor, P ceiling, Z
+# truncation, N to nearest with ties to even. A result keeps B's format and
+# sign, so a zero result of a negative B is -0. f32: 0.5 and -0.5 (to
+# nearest a tie to 0, -0); 2.5 and -2.5 (ties to 2, -2); 1.5 (floor 1, the
+# carry into the exponent under ceiling and to nearest: 2); the least
+# subnormals of both signs (floor 0 and -1, ceiling 1 and -0, the others
+# zeros of their sign); the largest value with a fraction, 2^23 - 0.5
+# 4affffff, and its negative (floor and truncation 2^23 - 1 4afffffe, ceiling
+# 2^23, to nearest a tie to even 2^23); 2^23 - 1.5 4afffffd (to nearest a
+# tie down to even 4afffffc); just below and above one half (3effffff,
+# 3f000001); -0.75; values with no fraction, which stay: 2^23, 2^23 + 1,
+# 2^24 + 2, -2^23 - 1, 2^100, the largest finite; both zeros, both
+# infinities; NaNs, quiet with a payload, signaling, negative: canonical.
+FRIM - 3f000000 00000000
+FRIM - bf000000 bf800000
+FRIM - 40200000 40000000
+FRIM - c0200000 c0400000
+FRIM - 3fc00000 3f800000
+FRIM - 00000001 00000000
+FRIM - 80000001 bf800000
+FRIM - 4affffff 4afffffe
+FRIM - caffffff cb000000
+FRIM - bf400000 bf800000
+FRIM - 4b000001 4b000001
+FRIM - cb000001 cb000001
+FRIM - 00000000 00000000
+FRIM - 80000000 80000000
+FRIM - ff800000 ff800000
+FRIM - 7f800001 7fc00000
+FRIP - 3f000000 3f800000
+FRIP - bf000000 80000000
+FRIP - 40200000 40400000
+FRIP - c0200000 c0000000
+FRIP - 3fc00000 40000000
+FRIP - 00000001 3f800000
+FRIP - 80000001 80000000
+FRIP - 4affffff 4b000000
+FRIP - caffffff cafffffe
+FRIP - 3effffff 3f800000
+FRIP - bf400000 80000000
+FRIP - 4b000000 4b000000
+FRIP - 00000000 00000000
+FRIP - 80000000 80000000
+FRIP - 7f800000 7f800000
+FRIP - ffc00042 7fc00000
+FRIZ - 3f000000 00000000
+FRIZ - bf000000 80000000
+FRIZ - 40200000 40000000
+FRIZ - c0200000 c0000000
+FRIZ - bfc00000 bf800000
+FRIZ - 00000001 00000000
+FRIZ - 80000001 80000000
+FRIZ - 4affffff 4afffffe
+FRIZ - caffffff cafffffe
+FRIZ - 4b800001 4b800001
+FRIZ - 7f7fffff 7f7fffff
+FRIZ - 00000000 00000000
+FRIZ - 80000000 80000000
+FRIZ - ff800000 ff800000
+FRIZ - 7fc00001 7fc00000
+FRIN - 3f000000 00000000
+FRIN - bf000000 80000000
+FRIN - 40200000 40000000
+FRIN - c0200000 c0000000
+FRIN - 3fc00000 40000000
+FRIN - 00000001 00000000
+FRIN - 80000001 80000000
+FRIN - 4affffff 4b000000
+FRIN - caffffff cb000000
+FRIN - 4afffffd 4afffffc
+FRIN - 3effffff 00000000
+FRIN - 3f000001 3f800000
+FRIN - bf400000 bf800000
+FRIN - 4b000000 4b000000
+FRIN - 71800000 71800000
+FRIN - 00000000 00000000
+FRIN - 80000000 80000000
+FRIN - 7f800000 7f800000
+FRIN - ff800000 ff800000
+FRIN - 7fc00001 7fc00000
+FRIN - 7f800001 7fc00000
+FRIN - ffc00000 7fc00000
+
+# real, as for f32: 0.5 and -0.5; 2.5 and -2.5; 1.5 (the carry into the
+# exponent); 3.5 (floor 3, ceiling and to nearest 4); the least
+# subnormals of both signs; the largest value with a fraction, 2^52 - 0.5
+# 432fffffffffffff, and its negative (floor and truncation 2^52 - 1
+# 432ffffffffffffe, ceiling 2^52, to nearest a tie to even 2^52); 2^52 - 1.5 (to nearest a tie down to even); just below and
+# above one half; values with no fraction: 2^52, 2^52 + 1, 2^53 + 2, 2^100
+# (its integer past 2^64), the largest finite; both zeros, both
+# infinities; NaNs, a payload in the low word alone, signaling in the high
+# word, negative: canonical.
+FRIM64 - 3fe0000000000000 0000000000000000
+FRIM64 - bfe0000000000000 bff0000000000000
+FRIM64 - 4004000000000000 4000000000000000
+FRIM64 - c004000000000000 c008000000000000
+FRIM64 - 400c000000000000 4008000000000000
+FRIM64 - 0000000000000001 0000000000000000
+FRIM64 - 8000000000000001 bff0000000000000
+FRIM64 - 432fffffffffffff 432ffffffffffffe
+FRIM64 - c32fffffffffffff c330000000000000
+FRIM64 - 4330000000000001 4330000000000001
+FRIM64 - 4630000000000000 4630000000000000
+FRIM64 - 8000000000000000 8000000000000000
+FRIM64 - fff0000000000000 fff0000000000000
+FRIM64 - 7ff0000000000001 7ff8000000000000
+FRIP64 - 3fe0000000000000 3ff0000000000000
+FRIP64 - bfe0000000000000 8000000000000000
+FRIP64 - 4004000000000000 4008000000000000
+FRIP64 - c004000000000000 c000000000000000
+FRIP64 - 400c000000000000 4010000000000000
+FRIP64 - 3ff8000000000000 4000000000000000
+FRIP64 - 0000000000000001 3ff0000000000000
+FRIP64 - 8000000000000001 8000000000000000
+FRIP64 - 432fffffffffffff 4330000000000000
+FRIP64 - c32fffffffffffff c32ffffffffffffe
+FRIP64 - 3fdfffffffffffff 3ff0000000000000
+FRIP64 - 4340000000000001 4340000000000001
+FRIP64 - 0000000000000000 0000000000000000
+FRIP64 - 7ff0000000000000 7ff0000000000000
+FRIP64 - fff8000000000000 7ff8000000000000
+FRIZ64 - 3fe0000000000000 0000000000000000
+FRIZ64 - bfe0000000000000 8000000000000000
+FRIZ64 - 4004000000000000 4000000000000000
+FRIZ64 - c004000000000000 c000000000000000
+FRIZ64 - 0000000000000001 0000000000000000
+FRIZ64 - 8000000000000001 8000000000000000
+FRIZ64 - 432fffffffffffff 432ffffffffffffe
+FRIZ64 - c32fffffffffffff c32ffffffffffffe
+FRIZ64 - 4330000000000000 4330000000000000
+FRIZ64 - 7fefffffffffffff 7fefffffffffffff
+FRIZ64 - 8000000000000000 8000000000000000
+FRIZ64 - fff0000000000000 fff0000000000000
+FRIZ64 - 7ff4000000000000 7ff8000000000000
+FRIN64 - 3fe0000000000000 0000000000000000
+FRIN64 - bfe0000000000000 8000000000000000
+FRIN64 - 4004000000000000 4000000000000000
+FRIN64 - c004000000000000 c000000000000000
+FRIN64 - 400c000000000000 4010000000000000
+FRIN64 - 3ff8000000000000 4000000000000000
+FRIN64 - 0000000000000001 0000000000000000
+FRIN64 - 8000000000000001 8000000000000000
+FRIN64 - 432fffffffffffff 4330000000000000
+FRIN64 - c32fffffffffffff c330000000000000
+FRIN64 - 432ffffffffffffd 432ffffffffffffc
+FRIN64 - 3fdfffffffffffff 0000000000000000
+FRIN64 - 3fe0000000000001 3ff0000000000000
+FRIN64 - 4330000000000000 4330000000000000
+FRIN64 - 4630000000000000 4630000000000000
+FRIN64 - 0000000000000000 0000000000000000
+FRIN64 - 8000000000000000 8000000000000000
+FRIN64 - 7ff0000000000000 7ff0000000000000
+FRIN64 - 7ff8000000000001 7ff8000000000000
+FRIN64 - 7ff0000000000001 7ff8000000000000
+FRIN64 - fff8000000000000 7ff8000000000000

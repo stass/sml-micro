@@ -36,8 +36,10 @@ item(id: :isa_float_family_spec, title: "spec/isa gains the floating-point famil
     computed by one rounding rule, and frame samples; Float_arithmetic.canonical_nan reads the
     generated table. The conversions to integers (98-A7, M4.12c) have their rows
     (integer_conversion, typed by float_format, integer_type and rounding), results and
-    Overflow computed in the rules, and frame samples. Still to add: rounding to an integral
-    value (M4.12d), and the overlap cases for conversions that change
+    Overflow computed in the rules, and frame samples. Rounding to an integral value (A8-AF,
+    M4.12d) has its rows (integral_rounding, the roles of a square root), results computed
+    through the conversions' integer_part and integer_up, and frame samples. Still to add: the
+    overlap cases for conversions that change
     width (F2D r1,r0 writes the slot after the one it reads; D2F r0,r1 reads the pair it
     writes into), which the C steps (B read into a local) and the run hold by construction. Also missing, found in the review of M4.12a: a case pinning that a pair step reads
     before it writes when A and B overlap in part (FADD64 r1,r0; FSQRT64 r1,r0; FLT64 r1,r0),

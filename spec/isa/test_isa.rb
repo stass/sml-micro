@@ -115,7 +115,7 @@ class TestIsa < Minitest::Test
 
   def test_table_shape
     m = model
-    assert_equal [*0x00..0x22, 0x70, *0x80..0xA7, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
+    assert_equal [*0x00..0x22, 0x70, *0x80..0xAF, *0xC0..0xDD], m.rows(:opcode).map(&:number).sort
     assert_equal({ maxstep: 16, poll: 32, turn_size: 128, code_unit_bytes: 2, slot_bits: 32,
                    region_marks: 16, wide_prefix: 0xFF, call_words: 13, record_pc_bits: 24,
                    a_values: 256, b_values: 256, canonical_nan_f32: 0x7FC00000,
@@ -125,7 +125,7 @@ class TestIsa < Minitest::Test
     assert_equal [], m.rows(:opcode, collection_point: 1).to_a
     assert_equal %w[RET TAILCALL], m.rows(:opcode, pricing: :table_plus_count).map(&:mnemonic).sort
     assert_equal [], m.rows(:opcode, intake: 1).to_a
-    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
+    assert_equal [0x09, 0x0A, 0x0B, *0x14..0x19, 0x83, 0x84, *0x88..0x8A, *0x94..0x97, *0xA0..0xA7, *0xAC..0xAF, 0xC9, 0xCC], m.rows(:opcode).select { _1.cost == 2 }.map(&:number).sort
     assert_equal [0x8B, 0x8C, *0xCD..0xD2], m.rows(:opcode).select { _1.cost == 4 }.map(&:number).sort
     assert_equal 9, m.rows(:family).count
     assert_equal (0..15).to_a, m.rows(:family_of, family: :bringup).map(&:number).sort
@@ -993,6 +993,22 @@ class TestIsa < Minitest::Test
     assert_equal [%i[missing outcome]], kinds(db("float_vectors", rules:))
   end
 
+  # Seeded failures of rounding to an integral value, each caught by the
+  # vectors: a NaN written as it is, its payload kept; and a rounded result
+  # that drops B's sign (-0.5 under ceiling gives +0, under floor +1). The
+  # ties and the steps of each rounding are integer_up's, which the seeds of
+  # the conversions to an integer above break.
+  def test_integral_rounding_seeded
+    nan = "  integral_from(proc: x, spent: sp, a: a, format: f, pattern: v),\n  float_decoded(format: f, pattern: v, kind: :nan)"
+    expected = FloatVectors.functions(model).map { FloatVectors.slots(_1) }
+    [{ "value: r) if\n#{nan}, float_nan(format: f, pattern: r)." => "value: v) if\n#{nan}." },
+     { "format: f, sign: s, n: t + u) if" => "format: f, sign: 0 * s, n: t + u) if" }].each do |seed|
+      m = db("float_vectors", rules: patched(seed)).check!
+      got = FloatVectors.functions(model).each_index.map { last_slots(m, :"float_vectors_#{_1}") }
+      refute_equal expected, got, seed.keys.first
+    end
+  end
+
   # The float rules, each fired by one broken fact: a canonical NaN with a
   # payload, a real square root whose A is read as well as written, a
   # conversion from a real that reads one word of it, and a vector whose
@@ -1021,7 +1037,8 @@ class TestIsa < Minitest::Test
     assert_equal 0, m.fetch(:halt_value, proc: :float_frame).value
     { float_frame_add_255: 0, float_frame_b_255: 0, float_frame_compare_255: 2,
       float_frame_sqrt_255: 4, float_frame_widen_255: 8, float_frame_narrow_255: 10,
-      float_frame_to_pair_255: 12, float_frame_from_pair_255: 14 }.each do |name, pc|
+      float_frame_to_pair_255: 12, float_frame_from_pair_255: 14, float_frame_integral_255: 16,
+      float_frame_integral_b_255: 16 }.each do |name, pc|
       assert_refused(sample(name), :float_frame, [[0, 1, pc, :slot_out_of_frame]], [0, pc, :slot_out_of_frame])
     end
   end

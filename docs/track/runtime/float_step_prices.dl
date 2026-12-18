@@ -1,11 +1,14 @@
 item(id: :float_step_prices, title: "The float steps' prices are provisional", severity: :medium) {
   tag(name: :spec).
   body(text: """
-    The cost column of spec/isa's float rows (80-A7) holds guesses at the cost floor of design
+    The cost column of spec/isa's float rows (80-AF) holds guesses at the cost floor of design
     11 on a core with both formats in hardware, higher for a real step than for its f32 step
     and highest for division and square root; a conversion between the formats or from an i32
     costs 1, and one from a 64-bit integer, the runtime's integer routine, 2; a conversion to an
-    i32 costs 1, and one to an i64, the runtime's integer routine, 2. A core without double
+    i32 costs 1, and one to an i64, the runtime's integer routine, 2; rounding to an integral
+    value, the runtime's integer routine, 1 for an f32, as a conversion of one to an i32, and
+    2 for a real, though the routine computes in 64-bit integers for both, two registers a
+    word on the M55. A core without double
     precision computes the real steps with helper routines (D2I* call __aeabi_dcmp*, d2iz, i2d
     and dsub on an M55 built +nofp.dp),
     whose worst operands cost far more cycles. The prices follow a board measurement of each

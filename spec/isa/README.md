@@ -146,6 +146,10 @@ Rows that `isa.dl` itself states cannot be removed by an edit, so broken variant
 
 35. **A float's integer part can pass Strata's integers.** Design 9 makes a conversion to an integer fault when the rounded value is outside the type, but a float's value m * 2^e reaches 2^1024, and Strata's integers stay below 2^64. No rule computes a magnitude of 2^64 or more: with e + p above 64 the magnitude is at least 2^64, outside every target type, so `integer_too_large` faults it from the exponent alone; below that, `integer_part` shifts m left by e. A right shift past the precision leaves the whole significand as fraction, below one half, so no half of the dropped part is built past 2^p. The rounding (`integer_up`) and the range test then work on values below 2^64, and the pattern of a negative result is built as 2^(b-1) + (2^(b-1) + n), each sum below 2^64.
 
+### Found in rounding to an integral value (M4.12d)
+
+36. **Design 9 named rounding to an integral value but not its roundings.** The family listed the operation, but no rounding beside the result rounding of the arithmetic, which is always to nearest with ties to even and does not decide which integer a fraction goes to. The plan gives it the four of the conversions to an integer. Closed by design change: design 9 names the same four roundings, and states that the runtime computes the step with integers on the pattern, as it has no C math library. The rows reuse the conversions' split of a float at its units place (`integer_part`, `integer_up`, through `rounded_operand`), and the rounded integer, at most 2^(p-1), is written back by `float_rounded` exactly, a zero with the operand's sign.
+
 ### Open
 
 1. **Three kinds of point (section 11).** Only the collection point can be an opcode column; a step boundary lies between any two instructions and a stop poll is not per instruction. Choice: `collection_point` only, and since the slice has no RESERVE every value is 0 and the column is never exercised. A "resumable" flag is needed when bulk or resumable instructions get steps.

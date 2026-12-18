@@ -56,6 +56,8 @@ let commutative (opcode : Isa.opcode) =
   | Opcode_ul2f | Opcode_ul2d | Opcode_f2im | Opcode_f2ip | Opcode_f2iz | Opcode_f2in
   | Opcode_d2im | Opcode_d2ip | Opcode_d2iz | Opcode_d2in | Opcode_f2lm | Opcode_f2lp
   | Opcode_f2lz | Opcode_f2ln | Opcode_d2lm | Opcode_d2lp | Opcode_d2lz | Opcode_d2ln
+  | Opcode_frim | Opcode_frip | Opcode_friz | Opcode_frin | Opcode_frim64
+  | Opcode_frip64 | Opcode_friz64 | Opcode_frin64
   | Opcode_nop | Opcode_li | Opcode_mov | Opcode_sub | Opcode_jnz | Opcode_jmp
   | Opcode_halt | Opcode_yield | Opcode_enter | Opcode_leave | Opcode_get8
   | Opcode_shr | Opcode_subo | Opcode_quot | Opcode_rem | Opcode_div | Opcode_mod
