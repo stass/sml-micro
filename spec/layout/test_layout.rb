@@ -37,7 +37,8 @@ class TestLayout < Minitest::Test
     "presence" => %w[recursive_option],
     "option_flat" => %w[left_right data_retry],
     "bad_object_too_large" => %w[bitmap_words],
-    "requests" => %w[arrays_vectors]
+    "requests" => %w[arrays_vectors],
+    "token_product" => %w[single_nullary]
   }.freeze
 
   # Well-formed cases: the rows of RESULTS and the scalar_only rows of the
@@ -473,6 +474,10 @@ class TestLayout < Minitest::Test
       repr(datatype: :token_option, representation: :scalar) { layout(tag: 1, width: 0, kinds: ""). scalar_only(). }
       expansion(ctor: :NONE, slots: "") { tag(datatype: :token_option, value: 0, role: :value). }
       expansion(ctor: :SOME, slots: "") { tag(datatype: :token_option, value: 1, role: :value). }
+    DL
+    "token_product" => <<~DL,
+      scalar_only(type: :u8_token).
+      shape(id: :u8_token_array, kind: :array) { element_slots(slots: 1). run(slots: "s"). capacity(count: 65535). }
     DL
     "reference_wrappers" => <<~DL,
       shape(id: :u32_ref, kind: :cell) { box(words: 1, bytes: 8). bitmap(index: 0, bits: 0). }

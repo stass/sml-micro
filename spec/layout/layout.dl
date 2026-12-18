@@ -106,7 +106,8 @@ object_kind(id: :vector).
 # The scalar types packed at those widths: the integers of 8 and 16 bits
 # and `char`, an 8-bit type represented as a `u8` (section 4). Every other
 # element is a run of its slots (README, Open 6): object.dl's packed width
-# 0, which `run` states here, so a packing is one or two bytes.
+# 0, which `run` states here, so a packing is one or two bytes. A product
+# whose only leaf packs packs as that leaf (`packing` below).
 relation packed_scalar(type: type, bytes: 1..2) lone per type.
 
 packed_scalar(type: :char, bytes: 1).
@@ -116,18 +117,28 @@ packed_scalar(type: :u16, bytes: 2).
 packed_scalar(type: :i16, bytes: 2).
 
 # An element's packing follows its leaves: a tuple or record is spread into
-# its leaves (section 8, "Lower"), so a product whose only slotted component
-# is packed is represented as that component and packs as it does. `unit`
-# has no slot, so `(u8 * unit)` and `{a : u8}` pack as `u8` (README, Open 6).
-# The product's own expansion is one slot exactly when the packed component
-# is its only slotted one. A datatype is a leaf and does not pack, whatever
-# its payload.
+# its leaves (section 8, "Lower"), so a product with one leaf is represented
+# as that leaf and packs as it does. A leaf is any type but a product, and
+# `unit` is a product without a component, so `(u8 * unit)` and `{a : u8}`
+# pack as `u8` (README, Open 6). A datatype is a leaf even when it occupies
+# no slot, so `(u8 * token)` of a payloadless one-constructor `token` has two
+# leaves and is a run; and a datatype does not pack, whatever its payload.
 relation packing(type: type, bytes: 1..2) lone per type.
+relation has_leaf(type: type).
+relation other_leaf(product: symbol, ord: integer).
+
+has_leaf(type: t) if type(id: t, form: f), f != :product.
+has_leaf(type: t) if type(id: t, form: :product), part(owner: t, type: c), has_leaf(type: c).
+
+# A component of the product other than component k has a leaf.
+other_leaf(product: p, ord: k) if
+  type(id: p, form: :product), part(owner: p, ord: k),
+  part(owner: p, ord: j, type: d), j != k, has_leaf(type: d).
 
 packing(type: t, bytes: b) if packed_scalar(type: t, bytes: b).
 packing(type: t, bytes: b) if
-  type(id: t, form: :product), part(owner: t, type: c), packing(type: c, bytes: b),
-  expand(type: t, slots: "s").
+  type(id: t, form: :product), part(owner: t, ord: k, type: c), packing(type: c, bytes: b),
+  not other_leaf(product: t, ord: k).
 
 # Types every program has. Step 2 gives `unit` no slot ("`unit` none"; Slots:
 # "`unit` occupies no slot"): here it is the product without a component.

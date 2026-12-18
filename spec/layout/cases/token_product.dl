@@ -1,0 +1,9 @@
+# (u8 * token) array, with token = Token from single_nullary (no slot).
+# An element's packing follows its leaves (README, Resolved 16): a datatype
+# is a leaf even when it occupies no slot, so the element has two leaves,
+# u8 and token, and is a run of its one slot, s, not packed as u8 array is.
+# The product's expansion is one slot all the same.
+
+product(id: :u8_token) { field(ord: 0, type: :u8). field(ord: 1, type: :token). }
+
+object_type(id: :u8_token_array, kind: :array, element: :u8_token).

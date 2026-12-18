@@ -474,7 +474,7 @@ let singleton t datatype number =
   | Some { description = Element _ | Named_array _; _ } | None -> false
 
 (* "Object layout": an element is packed at one or two bytes when it is an
-   8- or 16-bit integer or a [char] (spec/layout's [packing]); any other is
+   8- or 16-bit integer or a [char], its one leaf (spec/layout's [packing]); any other is
    a run of its words, none for an element of no slot. *)
 let element t leaves =
   match (leaves : Core_type.leaf list) with
