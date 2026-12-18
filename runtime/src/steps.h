@@ -1253,9 +1253,25 @@ meaning_fitu64(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED
  * moves between a slot and a C float through a union, which keeps every
  * bit; nothing else here holds a float.  Each meaning reads its operands
  * into locals before it writes A, as the integer steps do.
+ *
+ * Seeded faults, compiled only into the 32-bit x86 test build, show that
+ * its float vectors catch the x87 (design section 9, "Tests"):
+ * SMLM_STEPS_SEED_X87 drops the assertions below, so a build for the x87
+ * compiles and rounds a real sum twice, and SMLM_STEPS_SEED_CAST converts
+ * a u64 to an f32 with C's conversion in place of the runtime's routine.
  */
+#if !defined(SMLM_STEPS_SEED_X87)
 static_assert(__FLT_EVAL_METHOD__ == 0,
     "float steps: each operation must be evaluated in its declared type");
+/*
+ * On 32-bit x86 the evaluation method is 0 for a build with SSE but without
+ * SSE2, whose real arithmetic is still the x87's and rounds twice; the
+ * build's flags are -msse2 -mfpmath=sse (runtime/CMakeLists.txt).
+ */
+#if defined(__i386__) && !defined(__SSE2_MATH__)
+#error "float steps: 32-bit x86 must compute both formats with SSE2"
+#endif
+#endif
 static_assert(sizeof(float) == 4 && sizeof(double) == 8,
     "float steps: f32 and real are binary32 and binary64");
 
@@ -1580,7 +1596,12 @@ meaning_l2d(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 [[gnu::always_inline]] static inline smlm_step_next_t
 meaning_ul2f(smlm_hot_t *r, const smlm_operands_t *o, uint32_t end SMLM_UNUSED)
 {
+#if defined(SMLM_STEPS_SEED_CAST)
+	r->slots[o->a] = ((smlm_f32_t){
+	    .value = (float)pair_at(r->slots, o->b) }).bits;
+#else
 	r->slots[o->a] = f32_of_integer(false, pair_at(r->slots, o->b));
+#endif
 	return (SMLM_STEP_GO_ON);
 }
 

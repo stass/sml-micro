@@ -1,12 +1,14 @@
-item(id: :runtime_32bit_host_build, title: "make gate has no 32-bit host build of the runtime on Linux", severity: :medium) {
+item(id: :runtime_32bit_host_build, title: "The 32-bit host build of the runtime has not run on Linux or FreeBSD", severity: :medium) {
   tag(name: :tooling).
   body(text: """
+    The Makefile adds the build host32 (-m32) to RUNTIME_BUILDS on x86-64 Linux and FreeBSD,
+    with SSE2 arithmetic and the x87 seeded failures (runtime/CMakeLists.txt,
+    runtime/test/CMakeLists.txt); macOS runs no 32-bit program, so it was checked there only by
+    cross-compiling the runtime for i386 (refusals, link check). It closes when make check
+    C=runtime passes on a Linux or FreeBSD gate host, its seeds test_process_seed_x87 and
+    test_process_seed_cast among the passes. A 32-bit sanitizer build is not added.
     Plan section 2 puts a 32-bit host build in the gate on Linux, because size_t, pointers and
-    long differ between the 64-bit hosts and the 32-bit Cortex-M55. The runtime's Makefile builds
-    are plain and sanitize, both native. Add a Linux-only third build (-m32, with the 32-bit
-    sanitizer runtime if the distribution has one) to RUNTIME_BUILDS. It could not be written
-    and tested on the macOS host where the skeleton was built; it is due before the first code
-    whose behavior depends on word size (M1.1 decoder). From plan M4.12 the build also computes
+    long differ between the 64-bit hosts and the 32-bit Cortex-M55. From plan M4.12 the build also computes
     floats with SSE, not the x87 unit (docs/c-style.md; design section 9 "Floating point"), and
     runs the float vectors, whose x87 seeded failures need this build. The vectors of M4.12a
     (spec/isa/float_vectors.txt) already run on the 64-bit hosts through the process vectors;

@@ -23,6 +23,16 @@ GATE = spec check-gen check-compiler check-runtime check-end-to-end \
 RUNTIME_BUILDS = plain sanitize
 RUNTIME_FLAGS_plain = -DCMAKE_BUILD_TYPE=RelWithDebInfo
 RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
+# The 32-bit host build (plan section 2): size_t, pointers and long as wide as
+# on the 32-bit device, and floats computed with SSE2 under the x87 seeded
+# faults (runtime/CMakeLists.txt).  On x86-64 Linux and FreeBSD, whose
+# toolchains link -m32 programs; macOS runs no 32-bit program.
+ifneq ($(filter x86_64 amd64,$(shell uname -m)),)
+ifneq ($(shell uname -s),Darwin)
+RUNTIME_BUILDS += host32
+RUNTIME_FLAGS_host32 = -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_FLAGS=-m32
+endif
+endif
 
 .DELETE_ON_ERROR:
 .PHONY: help check spec spec-deep check-gen gate soak board \
@@ -32,6 +42,8 @@ RUNTIME_FLAGS_sanitize = -DCMAKE_BUILD_TYPE=Debug -DSMLM_SANITIZE=ON
 help:
 	@echo 'make check C=<component>  unit tests of one component'
 	@echo '                           (runtime: plain and sanitizer builds,'
+	@echo '                           and a 32-bit one on x86-64 Linux and'
+	@echo '                           FreeBSD),'
 	@echo '                           spec/<name> for one specification,'
 	@echo '                           tla/<filter> for matching models,'
 	@echo '                           gen for the table generator,'

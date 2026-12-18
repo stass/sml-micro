@@ -267,6 +267,63 @@ foreach(seed_case IN ITEMS
 	    "${case}: ${failure}")
 endforeach()
 
+# The 32-bit x86 build and the x87 (design section 9, "Floating point",
+# "Tests").  steps.h refuses a build whose arithmetic is the x87's, all of it
+# (-mno-sse) or that of reals (-mno-sse2).  test_process runs the float
+# vectors with the x87 precision control set (SMLM_TEST_X87_PRECISION), and
+# each seeded build passes only if a float vector fails: one computing with
+# the x87 under 64-bit precision rounds a real sum twice, and one converting
+# a u64 with C's conversion under 53-bit precision rounds through a 53-bit
+# intermediate.
+if(SMLM_X86_32)
+	separate_arguments(c_flags UNIX_COMMAND "${CMAKE_C_FLAGS}")
+	set(x87_check ${CMAKE_C_COMPILER} ${c_flags} ${SMLM_C_STANDARD}
+	    -fsyntax-only ${SMLM_FREESTANDING} -I${PROJECT_SOURCE_DIR}/src
+	    -I${PROJECT_SOURCE_DIR}/include -I${smlm_tables_dir}
+	    -D${SMLM_DISPATCH_DEFINITION})
+	list(JOIN x87_check "|" x87_check)
+	# The x87 for every float (-mno-sse leaves -mfpmath=sse no unit, so the
+	# x87 is named), and SSE without SSE2, which keeps reals on the x87.
+	set(x87_flags -mno-sse -mfpmath=387)
+	list(JOIN x87_flags "|" x87_joined)
+	add_test(NAME float_x87_refused COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${x87_check}|${x87_joined}"
+	    -DSOURCE=${PROJECT_SOURCE_DIR}/src/interp.c
+	    "-DEXPECT=evaluated in its declared type"
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+	add_test(NAME float_sse_without_sse2_refused COMMAND ${CMAKE_COMMAND}
+	    "-DCOMMAND=${x87_check}|-mno-sse2"
+	    -DSOURCE=${PROJECT_SOURCE_DIR}/src/interp.c
+	    "-DEXPECT=compute both formats with SSE2"
+	    -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_compile_error.cmake)
+
+	target_compile_definitions(test_process PRIVATE
+	    SMLM_TEST_X87_PRECISION=53)
+	foreach(seed_precision IN ITEMS "x87|64" "cast|53")
+		string(REPLACE "|" ";" seed_precision "${seed_precision}")
+		list(GET seed_precision 0 seed)
+		list(GET seed_precision 1 precision)
+		string(TOUPPER "${seed}" seed_macro)
+		set(archive smlmicro_seed_${seed})
+		smlm_runtime_archive(${archive} ${SMLM_DISPATCH_DEFINITION}
+		    SMLM_EVERY_DISPATCH SMLM_STEPS_SEED_${seed_macro})
+		if(seed STREQUAL "x87")
+			target_compile_options(${archive} PRIVATE ${x87_flags})
+		endif()
+		set(name test_process_seed_${seed})
+		add_executable(${name} test_process.c support.c modes.c)
+		target_include_directories(${name} PRIVATE
+		    ${PROJECT_SOURCE_DIR}/src)
+		target_link_libraries(${name} PRIVATE smlm_unit ${archive}
+		    smlm_tables smlm_vectors)
+		target_compile_definitions(${name} PRIVATE SMLM_EVERY_DISPATCH
+		    SMLM_TEST_X87_PRECISION=${precision})
+		add_test(NAME ${name} COMMAND ${name} test_runs)
+		set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+		    "test_process: isa/[a-z_/]*float_vectors_[0-9]+ under")
+	endforeach()
+endif()
+
 # test_smlm_verify runs the smlm-verify tool (runtime/CMakeLists.txt) as a
 # program, in directories of its own under this build directory.
 add_dependencies(test_smlm_verify smlm-verify)
@@ -355,7 +412,12 @@ if(NOT SMLM_SANITIZE)
 		message(FATAL_ERROR "the link check needs objdump; CMake found none")
 	endif()
 
-	foreach(seed static_state thread_state unprefixed_global)
+	# What the toolchain references for code with no floating point: the
+	# imports unlisted_import admits (link_imports.c).
+	add_library(link_imports STATIC link_imports.c)
+	target_compile_options(link_imports PRIVATE ${SMLM_FREESTANDING})
+	foreach(seed static_state thread_state unprefixed_global
+	    unlisted_import)
 		add_library(link_seed_${seed} STATIC link_seeds/${seed}.c)
 		target_compile_options(link_seed_${seed} PRIVATE
 		    ${SMLM_FREESTANDING})
@@ -372,6 +434,6 @@ if(NOT SMLM_SANITIZE)
 		add_test(NAME link_check_${strategy} COMMAND ${SMLM_RUBY}
 		    ${CMAKE_CURRENT_SOURCE_DIR}/link_check.rb)
 		set_tests_properties(link_check_${strategy} PROPERTIES
-		    ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:${archive}>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>")
+		    ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP};SMLM_RUNTIME=$<TARGET_FILE:${archive}>;SMLM_IMPORTS=$<TARGET_FILE:link_imports>;SMLM_SEED_STATIC_STATE=$<TARGET_FILE:link_seed_static_state>;SMLM_SEED_THREAD_STATE=$<TARGET_FILE:link_seed_thread_state>;SMLM_SEED_UNPREFIXED_GLOBAL=$<TARGET_FILE:link_seed_unprefixed_global>;SMLM_SEED_UNLISTED_IMPORT=$<TARGET_FILE:link_seed_unlisted_import>")
 	endforeach()
 endif()

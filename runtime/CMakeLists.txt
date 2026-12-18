@@ -85,6 +85,16 @@ set(SMLM_FREESTANDING -ffreestanding -nostdlibinc -fno-strict-aliasing)
 # library (a build without it is qualified per design section 14).  steps.h
 # asserts the evaluation method.
 list(APPEND SMLM_FREESTANDING -ffp-contract=off -fno-math-errno)
+# A 32-bit x86 host build (the Makefile's host32, -m32 on an x86-64 host)
+# computes both formats with SSE2, not with the x87, whose wider format rounds
+# a real result twice; steps.h asserts it.  The 32-bit x86 test build adds the
+# x87 seeded faults (test/CMakeLists.txt).  The compiler's own macro names the
+# target, whatever the flags that chose it.
+include(CheckSymbolExists)
+check_symbol_exists(__i386__ "" SMLM_X86_32)
+if(SMLM_X86_32)
+	list(APPEND SMLM_FREESTANDING -msse2 -mfpmath=sse)
+endif()
 
 # The compiler must accept the C23 the runtime uses, with the runtime's own
 # flags.  This, not the version number, is the check that holds for every

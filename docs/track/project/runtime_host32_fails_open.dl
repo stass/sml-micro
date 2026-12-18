@@ -1,0 +1,15 @@
+item(id: :runtime_host32_fails_open, title: "The 32-bit host build's x87 evidence rests on detection and on test-only macros", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    Review findings on M4.12e. (1) Every x87 test of the host32 build sits under SMLM_X86_32,
+    which check_symbol_exists(__i386__) sets; if the detection is false in that build (target
+    chosen by a toolchain file or CMAKE_C_COMPILER_TARGET, a failed probe link), the refusals,
+    the seeds and the 53-bit run drop out silently, and steps.h still compiles because clang 23's
+    i386 default defines __SSE2_MATH__. The Makefile could state the intent and the configure
+    fail when detection disagrees. (2) The refusal tests rebuild the compile line from
+    CMAKE_C_FLAGS alone, so a target chosen another way compiles them for x86-64 (loud failure).
+    (3) SMLM_STEPS_SEED_X87 and SMLM_STEPS_SEED_CAST in steps.h, like SMLM_SCHED_SEED_* in sched.c,
+    have no guard: an integrator defining one gets an archive with wrong float results; an
+    #error unless a test-only macro is defined would refuse it.
+    """).
+}

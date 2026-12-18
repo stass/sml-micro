@@ -25,6 +25,12 @@
  * switch"): lend() admits the code with advances when the mode has block
  * charging on, and the model's calls are the same in every mode.  The
  * start's rules, which interpret no code, and the seeded failure run once.
+ *
+ * On the 32-bit x86 build the float vectors run with the x87 precision
+ * control set to SMLM_TEST_X87_PRECISION bits (runtime/test/CMakeLists.txt;
+ * design section 9, "Tests"): the runtime computes with SSE2 and its own
+ * conversion routine, so no result depends on it, and each seeded build
+ * that uses the x87 fails at the precision that exposes it.
  */
 
 #include <stdbool.h>
@@ -547,9 +553,34 @@ static const smlm_unit_case_t once[] = {
 	SMLM_UNIT_CASE(test_start_again),
 };
 
+#if defined(SMLM_TEST_X87_PRECISION)
+/*
+ * Sets the precision control of the x87, bits 8 and 9 of its control word:
+ * 10 rounds each result to a 53-bit significand, 11 to a 64-bit one (Intel
+ * SDM volume 1, section 8.1.5.2, from memory, not checked against a pinned
+ * copy; on Linux, whose default is 64 bits, the cast seed fails only if the
+ * setting takes effect).  C has no way to set it.
+ */
+static void
+set_x87_precision(void)
+{
+	static_assert(SMLM_TEST_X87_PRECISION == 53 ||
+	    SMLM_TEST_X87_PRECISION == 64, "x87 precision: 53 or 64 bits");
+	uint16_t control;
+
+	__asm__ volatile ("fnstcw %0" : "=m" (control));
+	control = (uint16_t)((control & ~0x0300u) |
+	    (SMLM_TEST_X87_PRECISION == 53 ? 0x0200u : 0x0300u));
+	__asm__ volatile ("fldcw %0" : : "m" (control));
+}
+#endif
+
 int
 main(int argc, char *argv[])
 {
+#if defined(SMLM_TEST_X87_PRECISION)
+	set_x87_precision();
+#endif
 	return (smlm_modes_main(each_mode, sizeof(each_mode) /
 	    sizeof(each_mode[0]), once, sizeof(once) / sizeof(once[0]), argc,
 	    argv));

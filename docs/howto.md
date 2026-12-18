@@ -897,8 +897,10 @@ M0 in progress (repo + skeletons). Today:
   alone: RT flags as C23; tests `header_c99_*`, `header_c11_*` as C99 +
   C11 `-Wpedantic` w/ clang + first gcc found, for hosts on older
   toolchains),
-  `link_check.rb` (link rules `static_state`, `unprefixed_global` +
-  `link_seeds/` breaking one each; test `link_check_<s>` per offered
+  `link_check.rb` (link rules `static_state`, `unprefixed_global`,
+  `unlisted_import` (imports beyond `link_imports.c`'s: the toolchain's
+  own for float-free code; no float helper/libm/libc) + `link_seeds/`
+  breaking one each; test `link_check_<s>` per offered
   strategy on its shipping archive: `smlmicro` or `smlmicro_<s>`, never
   the counting one), `opcode_names.rb` (build check
   `opcode_named`: opcode enumerator or `meaning_<mnemonic>` outside
@@ -1143,6 +1145,18 @@ Run from repo root.
   `clang -S` w/ `-target thumbv8.1m.main-none-eabihf -mcpu=cortex-m55
   -mfloat-abi=hard` and `-target i386-linux-gnu -msse2 -mfpmath=sse`
   (design 9 "Every implementation gives these results").
+* 32-bit host build `host32` (`-m32`, RelWithDebInfo) joins
+  `RUNTIME_BUILDS` on x86-64 Linux + FreeBSD only (macOS runs no
+  32-bit program; p620 has it). CMake detects `__i386__`
+  (`SMLM_X86_32`) -> `-msse2 -mfpmath=sse` + x87 seeds: refusals
+  `float_x87_refused`, `float_sse_without_sse2_refused`;
+  `test_process_seed_{x87,cast}` (`SMLM_STEPS_SEED_*`, steps.h) pass
+  only on a failing float vector; x87 precision control set by
+  `SMLM_TEST_X87_PRECISION` (53 for the real run). `-mno-sse` needs
+  `-mfpmath=387` beside it, `-mfpmath=387` alone errs w/ SSE on.
+  Cross-check on a Mac: `clang --target=i386-unknown-linux-gnu`
+  compiles RT sources (freestanding); Apple `/usr/bin/ar` drops ELF
+  members silently (use `llvm-ar`).
 * `dune` on PATH w/o opam env = Homebrew's; sees not all opam packages
   (`Library "qcheck-alcotest" not found`). Fix: opam env, not install.
 * `dune` w/o `--build-dir` writes `_build` in tree (ignored, but wrong
