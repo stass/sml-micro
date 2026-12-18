@@ -2,14 +2,15 @@ item(id: :clang_device_toolchain, title: "The pieces of a clang build for the Co
   tag(name: :tooling).
   body(text: """
     The plan's toolchain table (section 2, "Device") builds the runtime and the bare-metal ports
-    with clang 20 or later for thumbv8.1m.main-none-eabi. Unverified: which linker links the
-    bare-metal firmware (lld, or another toolchain's GNU linker); where the Arm run-time ABI
-    helpers (the __aeabi_ functions) come from at the final link (compiler-rt's builtins built
-    for the target, or the linking toolchain's libgcc); where a bare-metal port gets memcpy,
-    memmove, memset and memcmp; the flag that keeps MVE state out of the runtime, which uses
-    scalar floating point in its float steps only (docs/c-style.md, design section 9 "Floating
-    point"); and, for later targets, esp-clang for Xtensa and upstream clang
-    for RISC-V.
+    with clang 20 or later for thumbv8.1m.main-none-eabi. Settled for bare metal by M2.6a's first Arm build (runtime/ports/an547/README.md): the
+    compiler is the build's clang with -mcpu=cortex-m55+nomve -mfloat-abi=hard, +nomve keeping
+    every MVE instruction out and the scalar FPU in; lld links the firmware with -nostdlib; the
+    __aeabi_ helpers come from compiler-rt's builtins and memcpy, memmove, memset and memcmp
+    (with __aeabi_memclr*) from picolibc, both from Arm Toolchain for Embedded 23.1.0's multilib
+    armv8.1m.main_hard_fpdp_nomve_unaligned (plan section 2). The runtime archive as built for
+    the M55 references __aeabi_ldivmod, __aeabi_uldivmod, __aeabi_memclr4, __aeabi_memclr8 and
+    __aeabi_memmove4 and no float helper, and the link check runs on it in make check C=qemu.
+    Open: esp-clang for Xtensa and upstream clang for RISC-V.
     Floating-point helpers (design 9 "Every implementation gives these results", design 14
     "Building the runtime"): every helper a build links must give SMLMicro's numerical results,
     subnormals kept and a NaN recognized from its whole pattern; Arm's run-time ABI permits

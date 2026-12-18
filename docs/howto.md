@@ -1209,6 +1209,18 @@ Run from repo root.
   C=end-to-end`); generated modules
   `$BUILD/compiler/default/compiler/lib/tables/`. Needs opam env: `eval
   $(opam env)` first, or `DUNE='opam exec -- dune'`.
+* AN547 port (`runtime/ports/an547/`, README there = files, toolchain,
+  cited sources): `make check C=qemu BUILD=DIR CC=<clang>
+  ARM_TOOLCHAIN=<ATfE root>` = runtime + port for the M55
+  (`toolchain.cmake`, `-DSMLM_PORT=an547`) under `DIR/runtime/an547`,
+  each `test_*.c` firmware under QEMU (`qemu_run.rb`, log
+  `ports/an547/<name>.log`, status = guest's semihosting exit; 124
+  timeout, 125 QEMU killed), link check on the M55 archive
+  (`runtime/test/link_check.cmake`, shared w/ host tests). One run:
+  `ruby runtime/ports/an547/qemu_run.rb --timeout 30 ELF`. Linked
+  helpers + their archive: `ELF.map`. ATfE ships as a macOS `.dmg`:
+  `hdiutil attach` is refused in the agent sandbox; `7zz x` extracts it
+  (3 symlink errors for clang++ etc. are harmless: only `lib/` used).
 * RT: `make check C=runtime BUILD=DIR` = builds `plain` (RelWithDebInfo
   + link check) + `sanitize` (ASan + UBSan, strict options set in
   `runtime/test/CMakeLists.txt`) under `DIR/runtime/`; one build: `make

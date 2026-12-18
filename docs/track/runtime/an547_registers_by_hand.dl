@@ -1,0 +1,13 @@
+item(id: :an547_registers_by_hand, title: "The AN547 port declares the registers it touches itself instead of through CMSIS-Core and a device header", severity: :low) {
+  tag(name: :tooling).
+  body(text: """
+    docs/c-style.md asks that device registers be reached only in a port, through the vendor's
+    CMSIS headers or generated accessors. runtime/ports/an547/an547.h declares the five it
+    touches (UART0's block, CFSR and HFSR, CPACR) with addresses and fields cited from QEMU
+    v11.1.2 and CMSIS 6.4.0's core_cm55.h, because importing CMSIS-Core (Apache-2.0, about ten
+    headers) and a device header with the CMSDK UART was larger than the first build needed.
+    The E8 port (B1.1) needs CMSIS-Core too, so the import serves both: CMSIS 6 Core under
+    runtime/ports/ with its ORIGIN.md, the AN547 port's SCB and FPU access through it, and the
+    UART through the SSE-300 device header if Arm publishes one, else a generated accessor.
+  """).
+}

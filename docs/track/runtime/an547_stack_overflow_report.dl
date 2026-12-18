@@ -1,0 +1,13 @@
+item(id: :an547_stack_overflow_report, title: "A stack overflow on the AN547 port locks the core up instead of reporting itself", severity: :low) {
+  body(text: """
+    The reset code sets MSPLIM to the bottom of the stack, so an overflow faults before it
+    writes below the stack. The fault handler then runs on the same stack at its limit, and
+    its own pushes fault again; the core locks up, which QEMU does not model: it aborts
+    (hw/intc/armv7m_nvic.c:605), and qemu_run.rb reports the signal instead of the fault. Nothing is corrupted, so the failure is safe, but the report is lost. A fix:
+    keep a reserve below MSPLIM for the fault handlers, which lower the limit on entry (one
+    instruction, in a naked entry or by giving the handlers their own stack through PSP).
+    Settled by a firmware that recurses past its stack and must exit with
+    SMLM_AN547_EXIT_FAULT. The behavior described is from the Armv8-M manual as remembered,
+    unverified until read.
+  """).
+}

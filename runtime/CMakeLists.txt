@@ -233,3 +233,15 @@ endif()
 if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	add_subdirectory(test)
 endif()
+
+# A device build: the port SMLM_PORT names (ports/<port>/), configured with
+# that port's toolchain file, adds its firmware and their tests.
+set(SMLM_PORT "" CACHE STRING "The port whose firmware to build, or none")
+if(SMLM_PORT)
+	if(SMLM_HOST_TESTS)
+		message(FATAL_ERROR "SMLM_PORT builds firmware for a device; the "
+		    "host tests (SMLM_HOST_TESTS) are a separate build")
+	endif()
+	enable_testing()
+	add_subdirectory(ports/${SMLM_PORT})
+endif()

@@ -1,0 +1,66 @@
+# AN547 port
+
+The bare-metal port for QEMU's `mps3-an547` machine: Arm's AN547 FPGA image
+for the MPS3 board, a Cortex-M55 in the Corstone SSE-300 subsystem. QEMU
+checks architecture only: integer and floating-point execution, faults,
+interrupt handoff, reset paths. It establishes no timing (design section 15).
+
+| File | What it holds |
+|---|---|
+| `toolchain.cmake` | The CMake toolchain file of the M55 build: target, `-mcpu=cortex-m55+nomve`, hard-float ABI |
+| `CMakeLists.txt` | The port library, the firmware, their QEMU tests, the link check of the archive as built for the core |
+| `an547.ld` | Memory map, vector table placement, stack, arenas; asserts the runtime's writable sections empty |
+| `startup.c` | Vector table, reset (stack limit, FPU, data), fault handlers, the semihosting exit |
+| `uart.c` | The console on UART0, transmit by polling |
+| `an547.h` | The port's private interface and the device registers it touches |
+| `qemu_run.rb` | Runs one ELF under QEMU with a deadline, relays its output escaped, returns its status |
+| `test_*.c` | One firmware each, a test of its own |
+
+`make check C=qemu` builds and runs everything here. It needs `ARM_TOOLCHAIN`,
+the root of Arm Toolchain for Embedded (plan section 2, "Device").
+
+## Toolchain
+
+* The runtime and the port: the build's clang (20 or later) with
+  `--target=thumbv8.1m.main-none-eabihf -mcpu=cortex-m55+nomve -mfloat-abi=hard`.
+  `+nomve` keeps every MVE instruction out while keeping the scalar FPU.
+* The link: lld, with `-nostdlib` and the script `an547.ld`.
+* Run-time ABI helpers and memory functions: Arm Toolchain for Embedded
+  23.1.0, multilib `armv8.1m.main_hard_fpdp_nomve_unaligned`. Its
+  `libclang_rt.builtins.a` (compiler-rt) gives the `__aeabi_` helpers. Its
+  `libc.a` (picolibc) gives `memcpy`, `memmove`, `memset` and `memcmp`, and
+  `__aeabi_memclr*` beside them. The link check (`runtime/test/link_check.rb`)
+  bounds what the runtime archive references: the M55 build references
+  `__aeabi_ldivmod`, `__aeabi_uldivmod`, `__aeabi_memclr4`, `__aeabi_memclr8`
+  and `__aeabi_memmove4`, and no floating-point helper.
+
+## Sources
+
+Each fact the port relies on, with where it was read. The files are under
+`/Volumes/Optaine/smlmicro-sources/` on the development Mac; each directory's
+`SOURCES.md` gives the URL and SHA-256.
+
+| Fact | Source |
+|---|---|
+| The core starts Secure and privileged on MSP, with CPACR zero (FPU off) | QEMU v11.1.2 (commit 4fc49f46) `target/arm/cpu.c:344`, `:508-509` |
+| With the SAU off every address is Secure | QEMU `target/arm/ptw.c:3176-3177` |
+| Reset reads SP and PC from VTOR_S, which is 0 on QEMU's AN547 | QEMU `hw/arm/mps2-tz.c:1441`, `hw/arm/armsse.c:1015`, `target/arm/cpu.c:553-581` |
+| ITCM 512 KiB at 0, DTCM 512 KiB at 0x20000000 | QEMU `hw/arm/armsse.c:1227-1238`; AN547 (DAI0547 issue C) section 4.1, 4.3 |
+| SSE-300 internal SRAM, 4 MiB at 0x21000000, behind no board MPC | QEMU `hw/arm/armsse.c:1158-1179`, `hw/arm/mps2-tz.c:283-287, 1443` |
+| `-kernel` places each ELF load segment at its physical address; reset uses the vector table, not the ELF entry | QEMU `hw/arm/armv7m.c:613-642` |
+| UART0 at 0x49303000, secure alias 0x59303000, on the first serial port | QEMU `hw/arm/mps2-tz.c:447, 1079`, `hw/arm/armsse.c:1125-1126`; AN547 p. 26 |
+| UART registers DATA, STATE (TXFULL bit 0), CTRL (TX_EN bit 0), INTSTATUS, BAUDDIV | QEMU `hw/char/cmsdk-apb-uart.c:32-51` |
+| A divisor below 16 is invalid (QEMU still transmits, and logs it) | QEMU `hw/char/cmsdk-apb-uart.c:72-79` |
+| CFSR 0xE000ED28, HFSR 0xE000ED2C, CPACR 0xE000ED88 | CMSIS 6.4.0 `core_cm55.h:531-580` |
+| CPACR's CP10 and CP11 are bits 23:20 | QEMU `hw/intc/armv7m_nvic.c:1859-1862` |
+| FPCCR resets with automatic and lazy preservation on (ASPEN, LSPEN) | QEMU `target/arm/cpu.c:543-546`; CMSIS `core_cm55.h:3154-3158` |
+| The order of the 16 system vectors | QEMU `target/arm/cpu.h:70-80`; CMSIS `core_cm55.h:3879` |
+| BKPT 0xAB is the M-profile semihosting trap; SYS_EXIT_EXTENDED (0x20) with {0x20026, status} exits QEMU with status | Arm semihosting specification (abi-aa 2026Q3) `semihosting.rst:318-333, 835-857`; QEMU `semihosting/arm-compat-semi.c:751-772` |
+
+Unverified: FPSCR's field layout (RMode 23:22, FZ 24, FZ16 19) is from the
+Armv8-M Architecture Reference Manual as remembered, not read; design
+section 15 already marks that manual unread. The stack limit's behavior on
+an exception entry that overflows (the handler then runs at the limit, and
+a fault in it locks the core up, which QEMU does not model: it aborts, and
+`qemu_run.rb` reports the signal)
+is from the same manual, unread.

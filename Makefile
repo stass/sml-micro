@@ -18,7 +18,8 @@ CBMC ?= cbmc
 
 # Suites that make gate runs: every suite that exists so far.
 GATE = spec check-gen check-compiler check-runtime check-cbmc \
-	check-end-to-end check-differential check-smlnj check-smlnj-status
+	check-end-to-end check-differential check-smlnj check-smlnj-status \
+	check-qemu
 
 # A gate host whose platform has no SML/NJ release at plan 2's floor sets
 # SMLNJ_NOT_RUN to the reason on make's command line (design 18,
@@ -51,7 +52,7 @@ endif
 .PHONY: help check spec spec-deep check-gen gate soak board \
 	check-compiler check-runtime $(RUNTIME_BUILDS:%=check-runtime-%) \
 	check-end-to-end check-differential check-smlnj check-smlnj-status \
-	check-cbmc
+	check-cbmc check-qemu
 
 help:
 	@echo 'make check C=<component>  unit tests of one component'
@@ -66,7 +67,10 @@ help:
 	@echo '                           the evaluator, smlnj for the Basis against'
 	@echo '                           SML/NJ, which needs sml in PATH or SML=,'
 	@echo '                           cbmc for the bounded checks of the runtime,'
-	@echo '                           which need cbmc in PATH or CBMC=)'
+	@echo '                           which need cbmc in PATH or CBMC=,'
+	@echo '                           qemu for the AN547 firmware under QEMU,'
+	@echo '                           which needs ARM_TOOLCHAIN=, the root of'
+	@echo '                           Arm Toolchain for Embedded)'
 	@echo 'make spec                  every specification and model'
 	@echo 'make spec-deep             the extended explorations'
 	@echo 'make gate                  every suite, once before each commit'
@@ -213,6 +217,24 @@ $(RUNTIME_BUILDS:%=check-runtime-%): check-runtime-%:
 # caught (runtime/test/cbmc/run.rb).  CBMC is cbmc in PATH or $(CBMC).
 check-cbmc:
 	CBMC='$(CBMC)' $(RUBY) runtime/test/cbmc/run.rb '$(BUILD)/cbmc'
+
+# The AN547 port (runtime/ports/an547): the runtime and the port built for the
+# Cortex-M55 by CC, linked by lld with the run-time library of Arm Toolchain
+# for Embedded at ARM_TOOLCHAIN (plan section 2, "Device"), each firmware run
+# under QEMU, and the link check on the archive as built for the core.
+ARM_TOOLCHAIN ?=
+ARM_MULTILIB = lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned
+
+check-qemu:
+	@test -n '$(ARM_TOOLCHAIN)' || { echo 'make check-qemu: set ARM_TOOLCHAIN to the root of Arm Toolchain for Embedded (plan section 2)' >&2; exit 2; }
+	$(CMAKE) -S runtime -B '$(BUILD)/runtime/an547' -G Ninja \
+	    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMLM_PORT=an547 \
+	    '-DCMAKE_TOOLCHAIN_FILE=$(abspath runtime/ports/an547/toolchain.cmake)' \
+	    '-DSMLM_ARM_RUNTIMES=$(ARM_TOOLCHAIN)/$(ARM_MULTILIB)' \
+	    '-DSMLM_RUBY:STRING=$(RUBY)'
+	$(CMAKE) --build '$(BUILD)/runtime/an547'
+	$(CTEST) --test-dir '$(BUILD)/runtime/an547' --output-on-failure \
+	    --no-tests=error --timeout 120
 
 # The long runs, in the runtime's fuzzing build (SMLM_FUZZER, which needs CC
 # set to a clang with libFuzzer): each fuzz target under libFuzzer

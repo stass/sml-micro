@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The bare-metal port for QEMU's mps3-an547 machine (Arm's AN547 image for
+# the MPS3 board, a Cortex-M55 in Corstone SSE-300): its firmware, linked by
+# lld, and its tests, which run each firmware under QEMU (qemu_run.rb) and
+# the link check on the runtime archive as this toolchain builds it.
+# Configured by the top-level Makefile's check-qemu with toolchain.cmake and
+# SMLM_PORT=an547.  QEMU tests architecture, never timing (design section 15).
+
+find_program(SMLM_LLD NAMES ld.lld REQUIRED)
+find_program(SMLM_QEMU NAMES qemu-system-arm REQUIRED)
+set(SMLM_ARM_RUNTIMES "" CACHE PATH
+    "The multilib directory of Arm's toolchain for embedded for this core: \
+lib/clang-runtimes/arm-none-eabi/armv8.1m.main_hard_fpdp_nomve_unaligned")
+foreach(library libclang_rt.builtins.a libc.a)
+	if(NOT EXISTS "${SMLM_ARM_RUNTIMES}/lib/${library}")
+		message(FATAL_ERROR "The AN547 firmware links ${library} from "
+		    "Arm's toolchain for embedded (plan section 2, \"Device\"): set "
+		    "SMLM_ARM_RUNTIMES to its multilib directory for the M55 with "
+		    "a double-precision FPU and no MVE, "
+		    "<toolchain>/lib/clang-runtimes/arm-none-eabi/"
+		    "armv8.1m.main_hard_fpdp_nomve_unaligned; "
+		    "\"${SMLM_ARM_RUNTIMES}/lib/${library}\" does not exist")
+	endif()
+endforeach()
+
+# The port's code: hosted by no C library, with the runtime's warnings.  A
+# port may hold static state (an interrupt handler has no argument to carry
+# a pointer), so the runtime's link rules do not apply to it.
+add_library(smlm_an547 STATIC startup.c uart.c)
+target_compile_options(smlm_an547 PRIVATE ${SMLM_FREESTANDING})
+target_link_libraries(smlm_an547 PUBLIC smlmicro)
+
+# One firmware: a test program over the port and the runtime.  The link
+# takes nothing implicitly: the linker script places every section and
+# asserts the runtime's writable sections empty, the builtins give the
+# run-time ABI helpers, and the C library gives the memory functions alone
+# (the runtime and the port call no other).
+function(smlm_an547_firmware name)
+	add_executable(${name} ${ARGN})
+	target_compile_options(${name} PRIVATE ${SMLM_FREESTANDING})
+	target_link_libraries(${name} PRIVATE smlm_an547
+	    ${SMLM_ARM_RUNTIMES}/lib/libc.a
+	    ${SMLM_ARM_RUNTIMES}/lib/libclang_rt.builtins.a)
+	target_link_options(${name} PRIVATE -nostdlib --ld-path=${SMLM_LLD}
+	    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/an547.ld -Wl,--gc-sections
+	    -Wl,-Map,$<TARGET_FILE:${name}>.map)
+	set_target_properties(${name} PROPERTIES SUFFIX .elf
+	    LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/an547.ld)
+endfunction()
+
+# Each firmware's test: its run under QEMU must end with the status given.
+function(smlm_an547_test name status)
+	add_test(NAME qemu_${name} COMMAND ${SMLM_RUBY}
+	    ${CMAKE_CURRENT_SOURCE_DIR}/qemu_run.rb --qemu ${SMLM_QEMU}
+	    --timeout 60 --expect-status ${status}
+	    --log ${CMAKE_CURRENT_BINARY_DIR}/${name}.log
+	    $<TARGET_FILE:${name}>)
+endfunction()
+
+smlm_an547_firmware(an547_engine test_engine.c)
+smlm_an547_test(an547_engine 0)
+smlm_an547_firmware(an547_fault test_fault.c)
+smlm_an547_test(an547_fault 3)
+
+set(SMLM_SANITIZE OFF)
+include(${PROJECT_SOURCE_DIR}/test/link_check.cmake)

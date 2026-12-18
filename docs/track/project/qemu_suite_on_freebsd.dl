@@ -1,0 +1,15 @@
+item(id: :qemu_suite_on_freebsd, title: "The QEMU suite cannot run on the FreeBSD gate host: Arm Toolchain for Embedded has no FreeBSD build", severity: :medium) {
+  tag(name: :tooling).
+  tag(name: :portability).
+  body(text: """
+    make gate runs check-qemu, which links the AN547 firmware with the compiler-rt builtins and
+    picolibc of Arm Toolchain for Embedded (plan section 2, "Device"). Arm publishes it for
+    macOS, Linux and Windows only, so on the FreeBSD gate host check-qemu stops at its
+    ARM_TOOLCHAIN check and the gate fails there. Options: run the QEMU suite on the macOS and
+    Linux hosts only and say so in the gate's output; use the Linux release's target libraries,
+    which are host-independent archives, from the FreeBSD host (the libraries are the same
+    files in every host package, unverified); or build compiler-rt's builtins and picolibc for
+    the M55 from pinned sources on the gate host. Recommendation: the Linux release's
+    target libraries, checked against the Mac's by SHA-256.
+  """).
+}

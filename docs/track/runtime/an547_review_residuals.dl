@@ -1,0 +1,29 @@
+item(id: :an547_review_residuals, title: "Review findings on the AN547 port's first build not fixed in it", severity: :medium) {
+  tag(name: :security).
+  body(text: """
+    From the review of M2.6a (runtime/ports/an547). Fixed in the commit: QEMU killed on any
+    exit of qemu_run.rb's relay, the backslash escaped, the console set up first in reset, the
+    lockup's report corrected. Open:
+    (1) Medium. an547.ld's ASSERT on the runtime's writable sections matches by section name,
+    so a writable section with a read-only name (a section attribute placing a datum in
+    .rodata.x) passes, and with --gc-sections it sees only the archive members a firmware
+    pulls in. Fix by flags: INPUT_SECTION_FLAGS(SHF_WRITE) *libsmlmicro.a:*(*) before .text,
+    shown by the reviewer to refuse both seeds; and have link_check.rb read the W flag of every
+    member's section headers, which covers the host build too; a seeded test for each.
+    (2) Medium, security residual. -semihosting-config enable=on,target=native serves every
+    semihosting call, SYS_SYSTEM, SYS_OPEN, SYS_REMOVE and SYS_RENAME included (QEMU
+    semihosting/arm-compat-semi.c:559-585), with the harness user's rights. Harmless while the
+    guests are our test firmware; once the QEMU suite runs untrusted images through the
+    runtime, a runtime memory bug becomes command execution on the host. Option: end a run by a
+    fixed status line on the UART that qemu_run.rb parses, then kill QEMU, with semihosting off.
+    Must be settled before the QEMU suite loads images (M2.7).
+    (3) Low. Exit statuses: QEMU exits with the low 8 bits of a 32-bit status, so a main
+    returning 256 passes; guest 124 or 125 looks like the harness's timeout or signal; QEMU's
+    own failure to start is 1, as SMLM_AN547_EXIT_FAIL. Fix: main returns the closed set, exit
+    maps anything else to FAIL, and guest codes avoid 1, 124 and 125.
+    (4) Low. FPSCR: DN (bit 25) and AHP (bit 26) are left as found, and FPDSCR, from which a
+    new floating-point context takes FPSCR, is never written, so an interrupt handler (M2.6b)
+    gets its modes, not the port's. Fix with M2.6b: clear DN and AHP, write FPDSCR_S alike.
+    (5) Low. test_engine.c reports "FAST needs" when NORMAL is the arena short.
+  """).
+}
