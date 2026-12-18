@@ -32,9 +32,12 @@
  * slot, a service source and the mandatory queue.  What a unit does, which
  * account it names, the scopes, deadlines and the engine's clock are the
  * engine's; the scheduler sees only whether a worker is ready and what its
- * calls answer.  A worker becomes ready by a wake function, which the host
- * calls between runs and the engine calls from a unit or an observation
- * that makes work pending; it stops being ready only by its own answer.
+ * calls answer.  A slot or a source becomes ready by a wake function, which
+ * the host calls between runs and the engine calls from a unit or an
+ * observation that makes work pending; it stops being ready only by its own
+ * answer.  The mandatory queue is the engine's, and the scheduler keeps no
+ * copy of whether it has work: each pass asks the environment, so no path
+ * that makes mandatory work can leave it unseen.
  */
 
 #ifndef SMLM_SCHED_H
@@ -152,7 +155,6 @@ struct smlm_sched {
 	uint32_t		 round_first;	/* where the last round began */
 	uint64_t		 period;	/* the period last observed */
 	bool			 unobserved;	/* a unit since observing */
-	bool			 mandatory;	/* the mandatory queue has work */
 	/*
 	 * The kind of the last turn that committed a unit, SMLM_SCHED_SLOT
 	 * for an app's turn or SMLM_SCHED_SOURCE for a service turn; an
@@ -238,7 +240,9 @@ struct smlm_sched_step {
  * cost; a cost it answers is 1 to MAXSTEP; its answer is one its kind
  * gives (smlm_sched_answer_kind_t), and SMLM_SCHED_YIELDED and
  * SMLM_SCHED_ENDED follow a committed unit; a call ends after a unit that
- * makes the mandatory queue ready.  The scheduler relies
+ * gives the mandatory queue work.  mandatory says whether the mandatory
+ * queue has work, and the queue's call commits a tranche whenever it does,
+ * answering SMLM_SCHED_WAITING once it has none.  The scheduler relies
  * on these and does not check them: a worker that spends more breaks the
  * books, and one that answers a cost above the credit of every turn is
  * dispatched again and again, a poll before each.  observe reads the clock and
@@ -252,6 +256,7 @@ struct smlm_sched_env {
 	    smlm_fuel_t quantum);
 	uint64_t	(*observe)(void *ctx);
 	bool		(*poll)(void *ctx);
+	bool		(*mandatory)(void *ctx);
 	void		(*trace)(void *ctx, const smlm_sched_t *s,
 	    smlm_sched_step_t step);
 };
@@ -272,7 +277,7 @@ struct smlm_sched_result {
 /*
  * Sets up s over apps[0, app_count), the ring in that order, and service,
  * with empty books, every allowance its cap, every cursor at 0, no worker
- * ready and the mandatory queue empty.  False, writing nothing, when the
+ * ready.  False, writing nothing, when the
  * configuration breaks a rule of design section 11: 1 <= MAXSTEP <= Q and
  * MAXSTEP <= POLL, a weight of 1 to SMLM_SCHED_WEIGHT_MAX, a cap of 0 or at
  * least MAXSTEP, no app.
@@ -282,21 +287,20 @@ bool		smlm_sched_init(smlm_sched_t *s, const smlm_sched_config_t *cfg,
     smlm_sched_service_t *service);
 
 /*
- * The wake functions: the process in slot of app, the source, or the
- * mandatory queue has a pending unit.  Nothing is replenished (rule 4),
+ * The wake functions: the process in slot of app, or the source, has a
+ * pending unit.  Nothing is replenished (rule 4),
  * no cursor moves, and a turn in flight is not taken over.  False,
  * changing nothing, when app, slot or source is out of range.
  */
 bool		smlm_sched_wake(smlm_sched_t *s, uint32_t app, uint32_t slot);
 bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
-void		smlm_sched_wake_mandatory(smlm_sched_t *s);
 
 /*
- * The next step, from the state, what is left of the grant and whether the
- * pass has polled.
+ * The next step, from the state, what is left of the grant, whether the
+ * pass has polled and whether the mandatory queue has work.
  */
 smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left,
-    bool polled);
+    bool polled, bool mandatory);
 
 /*
  * Runs on a grant until a step returns.  The entry observation comes

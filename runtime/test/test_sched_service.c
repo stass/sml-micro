@@ -179,10 +179,8 @@ end_process(rig_t *g, uint32_t slot)
 
 	p->st = PROC_ENDED;
 	p->clean_left = g->clean_units;
-	if (p->marked) {
+	if (p->marked)
 		g->mq[g->mq_len++] = slot;
-		smlm_sched_wake_mandatory(&g->sched);
-	}
 }
 
 static smlm_sched_answer_t
@@ -307,8 +305,6 @@ observe(void *ctx)
 	rig_t *g = ctx;
 
 	g->observed = g->clock;
-	if (mandatory_work(g))
-		smlm_sched_wake_mandatory(&g->sched);
 	for (uint32_t i = 0; i < SOURCES; i++)
 		if (g->sources[i].records != 0)
 			smlm_sched_wake_source(&g->sched, i);
@@ -320,6 +316,13 @@ poll(void *ctx)
 {
 	((rig_t *)ctx)->polled = true;
 	return (false);
+}
+
+/* The rig makes mandatory work without telling the scheduler. */
+static bool
+mandatory(void *ctx)
+{
+	return (mandatory_work(ctx));
 }
 
 /*
@@ -399,7 +402,8 @@ static smlm_sched_result_t
 run(rig_t *g, uint32_t grant)
 {
 	const smlm_sched_env_t env = { .ctx = g, .call = call,
-	    .observe = observe, .poll = poll, .trace = trace };
+	    .observe = observe, .poll = poll, .mandatory = mandatory,
+	    .trace = trace };
 
 	g->left = grant;
 	g->polled = false;

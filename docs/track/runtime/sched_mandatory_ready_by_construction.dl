@@ -1,5 +1,4 @@
 item(id: :sched_mandatory_ready_by_construction, title: "The scheduler's mandatory flag rests on every engine path that makes mandatory work calling its wake function", severity: :medium) {
-  needs(on: :engine_runs_scheduler).
   body(text: """
     smlm_sched_t's mandatory (runtime/src/sched.h) is a copy of whether the engine's mandatory
     queue has work: smlm_sched_wake_mandatory() sets it and only the queue's WAITING answer
@@ -15,4 +14,5 @@ item(id: :sched_mandatory_ready_by_construction, title: "The scheduler's mandato
     reads a mandatory_pending(ctx) predicate of the environment each pass instead of keeping a
     copy. Found by the review of M2.3.
     """).
+  closed(as: :done, note: "The scheduler keeps no copy: smlm_sched_env_t gives a mandatory(ctx) predicate that the loop reads at every pass and smlm_sched_next() takes as an input, and smlm_sched_wake_mandatory() is gone, so no path that makes mandatory work can leave it unseen. The test rigs make their mandatory work without telling the scheduler.").
 }

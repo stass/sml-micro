@@ -115,7 +115,7 @@ static smlm_sched_rotation_t *owner_of(const smlm_sched_t *s,
 static uint32_t		 refilled(const smlm_sched_t *s,
     const smlm_sched_app_t *a);
 static smlm_sched_step_t running_step(const smlm_sched_t *s,
-    uint32_t left);
+    uint32_t left, bool mandatory);
 static bool		 select_app(const smlm_sched_t *s, dispatch_t *d);
 static bool		 select_dispatch(const smlm_sched_t *s,
     dispatch_t *d);
@@ -431,12 +431,6 @@ smlm_sched_wake_source(smlm_sched_t *s, uint32_t source)
 	return (true);
 			}
 
-void
-smlm_sched_wake_mandatory(smlm_sched_t *s)
-{
-	s->mandatory = true;
-			}
-
 /*
  * The mandatory queue's next tranche, paid from what is left of the grant
  * alone: no credit limits its hand-out.  In the ordinary mode a hand-out
@@ -514,13 +508,13 @@ turn_step(const smlm_sched_t *s, uint32_t left)
  * the tranches leave.
  */
 static smlm_sched_step_t
-running_step(const smlm_sched_t *s, uint32_t left)
+running_step(const smlm_sched_t *s, uint32_t left, bool mandatory)
 {
 #ifdef SMLM_SCHED_SEED_TURN_FIRST
 	if (is_ready(owner_of(s, s->turn.worker), s->turn.worker.index))
 		return (turn_step(s, left));
 #endif
-	if (s->mandatory)
+	if (mandatory)
 		return (mandatory_step(s, left));
 	return (turn_step(s, left));
 			}
@@ -530,7 +524,7 @@ running_step(const smlm_sched_t *s, uint32_t left)
  * queue's tranche, or the selection.
  */
 static smlm_sched_step_t
-decide(const smlm_sched_t *s, uint32_t left)
+decide(const smlm_sched_t *s, uint32_t left, bool mandatory)
 {
 	dispatch_t d;
 
@@ -539,11 +533,11 @@ decide(const smlm_sched_t *s, uint32_t left)
 		/* A yield ends the turn with the call ("Polls"). */
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_END });
 	case SMLM_SCHED_RUNNING:
-		return (running_step(s, left));
+		return (running_step(s, left, mandatory));
 	case SMLM_SCHED_NONE:
 		break;
 	}
-	if (s->mandatory)
+	if (mandatory)
 		return (mandatory_step(s, left));
 	if (!select_dispatch(s, &d))
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_IDLE });
@@ -598,9 +592,10 @@ judges_turn(const smlm_sched_t *s, smlm_sched_step_t step)
 			}
 
 smlm_sched_step_t
-smlm_sched_next(const smlm_sched_t *s, uint32_t left, bool polled)
+smlm_sched_next(const smlm_sched_t *s, uint32_t left, bool polled,
+    bool mandatory)
 {
-	smlm_sched_step_t step = decide(s, left);
+	smlm_sched_step_t step = decide(s, left, mandatory);
 
 	if (!polled && !judges_turn(s, step))
 		return ((smlm_sched_step_t){ .kind = SMLM_SCHED_POLL });
@@ -700,9 +695,8 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 
 /*
  * The mandatory queue's answer.  Its tranches were paid from the grant
- * alone; they move no book, no credit and no cursor.  It stays ready until
- * it answers that it has no work: an answer it does not give (sched.h)
- * leaves it ready, so no work is ever skipped.
+ * alone; they move no book, no credit and no cursor.  Whether it still has
+ * work is the environment's to say, at the next pass (sched.h).
  */
 static void
 apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
@@ -723,8 +717,6 @@ apply_mandatory(smlm_sched_t *s, smlm_sched_answer_t answer)
 		s->cost_known = true;
 		break;
 	case SMLM_SCHED_WAITING:
-		s->mandatory = false;
-		break;
 	case SMLM_SCHED_YIELDED:
 	case SMLM_SCHED_ENDED:
 		break;
@@ -881,7 +873,7 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 	/* A cost holds for the state it was asked in: a host call came. */
 	s->cost_known = false;
 	for (;;) {
-		step = smlm_sched_next(s, left, polled);
+		step = smlm_sched_next(s, left, polled, env->mandatory(env->ctx));
 		if (env->trace != NULL)
 			env->trace(env->ctx, s, step);
 		switch (step.kind) {

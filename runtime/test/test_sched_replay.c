@@ -242,11 +242,10 @@ mandatory_ahead(const replay_t *r)
 	return (false);
 }
 
-static void
-wake_mandatory(replay_t *r)
+static bool
+mandatory(void *ctx)
 {
-	if (!r->sched.mandatory && mandatory_ahead(r))
-		smlm_sched_wake_mandatory(&r->sched);
+	return (mandatory_ahead(ctx));
 }
 
 /* The cost of the mandatory queue's next tranche in the trace. */
@@ -334,7 +333,6 @@ call(void *ctx, smlm_sched_worker_t worker, smlm_fuel_t quantum)
 		last = l->effect;
 		r->at++;
 		take_pend(r, l, w);
-		wake_mandatory(r);
 		if (last == SMLM_TRACE_YIELD)
 			return ((smlm_sched_answer_t){
 			    .kind = SMLM_SCHED_YIELDED,
@@ -378,7 +376,6 @@ observe(void *ctx)
 	r->phase = r->obs->phase;
 	take_pend(r, r->obs, 0);
 	r->obs = NULL;
-	wake_mandatory(r);
 	return (r->period);
 }
 
@@ -411,7 +408,7 @@ static void
 poll_step(replay_t *r, const smlm_trace_line_t *l)
 {
 	const smlm_sched_t *s = &r->sched;
-	bool none = s->phase == SMLM_SCHED_NONE || s->mandatory;
+	bool none = s->phase == SMLM_SCHED_NONE || mandatory_ahead(r);
 
 	if (l != NULL && (l->act == SMLM_TRACE_NO_SETTLE ||
 	    l->act == SMLM_TRACE_SETTLE)) {
@@ -562,7 +559,8 @@ static void
 replay(replay_t *r, const smlm_trace_t *t)
 {
 	const smlm_sched_env_t env = { .ctx = r, .call = call,
-	    .observe = observe, .poll = poll, .trace = trace };
+	    .observe = observe, .poll = poll, .mandatory = mandatory,
+	    .trace = trace };
 	const smlm_trace_line_t *l;
 	smlm_sched_result_t res;
 	static const smlm_trace_act_t reasons[] = {

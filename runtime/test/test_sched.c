@@ -431,6 +431,13 @@ play_poll(void *ctx)
 	return (poll(ctx));
 }
 
+/* These examples make no mandatory work. */
+static bool
+no_mandatory(void *ctx SMLM_UNUSED)
+{
+	return (false);
+}
+
 /* One run on grant: the entry observation is the next one. */
 static smlm_sched_result_t
 run(harness_t *h, const smlm_sched_env_t *env, uint32_t grant)
@@ -503,7 +510,7 @@ play(harness_t *h)
 {
 	const smlm_sched_case_t *c = h->example;
 	smlm_sched_env_t env = { .ctx = h, .call = call, .observe = observe,
-	    .poll = play_poll, .trace = trace };
+	    .poll = play_poll, .mandatory = no_mandatory, .trace = trace };
 	smlm_sched_result_t r;
 	uint32_t grant;
 
@@ -679,7 +686,7 @@ test_busy_app_cannot_starve(smlm_unit_t *unit)
 
 	setup(&h, &c, false, 1, NULL);
 	env = (smlm_sched_env_t){ .ctx = &h, .call = call,
-	    .observe = observe, .poll = poll };
+	    .observe = observe, .poll = poll, .mandatory = no_mandatory };
 	for (int i = 0; i < 300; i++) {
 		r = run(&h, &env, 1000);
 		SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
@@ -716,7 +723,7 @@ test_cutoff_resumes_turn(smlm_unit_t *unit)
 	setup(&uncut, &copy, false, 7, NULL);
 	setup(&cut, &copy, false, 7, NULL);
 	env = (smlm_sched_env_t){ .ctx = &uncut, .call = call,
-	    .observe = observe, .poll = poll };
+	    .observe = observe, .poll = poll, .mandatory = no_mandatory };
 	r = run(&uncut, &env, whole);
 	SMLM_CHECK_EQ(unit, r.reason, SMLM_SCHED_RETURN_GRANT);
 	SMLM_CHECK_EQ(unit, r.spent.raw, whole);
@@ -819,7 +826,8 @@ static smlm_sched_result_t
 script_run(script_t *sc, uint32_t grant)
 {
 	const smlm_sched_env_t env = { .ctx = sc, .call = script_call,
-	    .observe = script_observe, .poll = script_poll };
+	    .observe = script_observe, .poll = script_poll,
+	    .mandatory = no_mandatory };
 
 	return (smlm_sched_run(&sc->sched, &env, smlm_fuel(grant)));
 }
@@ -968,7 +976,7 @@ test_stop_before_grant_or_idle(smlm_unit_t *unit)
 	counted_t c;
 	const smlm_sched_env_t env = { .ctx = &c, .call = counted_call,
 	    .observe = counted_observe, .poll = counted_poll,
-	    .trace = counted_trace };
+	    .mandatory = no_mandatory, .trace = counted_trace };
 
 	for (int mode = 0; mode < 4; mode++) {
 		c = (counted_t){ 0 };
