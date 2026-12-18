@@ -6,4 +6,5 @@ item(id: :image_pair_not_atomic, title: "The function table and code files are r
     when smlmc writes the image container, one file (tracker smlm_verify_reads_sections, M2.4).
     """).
   tag(name: :residual).
+  closed(as: :done, note: "smlmc build writes one image file (Container.write: header, directory, sections, CRC) and smlm-verify judges that file whole, so no unjudged pair can be left; the listing beside it is text no tool reads back.").
 }

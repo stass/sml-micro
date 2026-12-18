@@ -26,18 +26,23 @@ M0 in progress (repo + skeletons). Today:
   "Development loop"), `Dis` (code -> text; spelling in its header),
   `Code_sections` (one writer of code section + function table, the bytes
   `smlm_admit` takes: functions (code + last slot) -> entries tile by
-  construction; container around them = M2.4).
+  construction; `Code_sections.t` private, made only by `write`), `Container`
+  (one writer of header + directory + CRC around them: version 1
+  values + layouts from `Image`; kinds 1-7 in ID order, sections packed
+  4-aligned after the directory, kinds 3-7 empty, no debug section, 0
+  process classes; empty image = `spec/bytes/empty_image.hex`, checked by
+  `test/test_container.ml`; `Driver.image` = bytes `smlmc build` writes).
   `bin/cli.ml` = argv -> answer (`output` = `Nothing` | `File` |
-  `Image {functions; code; listing}`, stdout, stderr, exit status; reads
+  `Image {source; image; listing}`, stdout, stderr, exit status; reads
   only via the `read` it is handed), its table = every `smlmc` subcommand:
-  `build [--listing LISTING] SOURCE FUNCTIONS CODE` (option anywhere,
+  `build [--listing LISTING] SOURCE IMAGE` (option anywhere,
   once), `asm SOURCE CODE`, `dis CODE`, stubs naming
   their plan item (exit 2); exit 0 done, 1 input refused, 2 cannot carry
   out (usage, no verdict), 3 internal error (incl. the verifier refusing
   smlmc's output); `bin/smlmc.ml` = executable edge, the only file I/O
   (Unix read w/ limit; output via `PATH.partial`, created w/ `O_EXCL`,
-  renamed when closed; an `Image`'s partials (+ the listing's) written,
-  its two section partials judged by
+  renamed when closed; an `Image`'s partial (+ the listing's) written,
+  the image partial judged by
   `smlm-verify` found beside the executable, links resolved
   (`Verifier.beside`), before
   any is renamed, all removed on refusal / no verdict / a failed rename;
@@ -72,8 +77,9 @@ M0 in progress (repo + skeletons). Today:
   copied as a refusing `smlm-verify` by the cram test).
   End-to-end: `make check C=end-to-end` stages `$BUILD/bin/{smlmc,
   smlm-verify}` (dune + the `plain` CMake build) and runs
-  `compiler/test/end_to_end/run.rb`: each `*.sml` there built twice,
-  admitted, byte-identical. Dune tests can't reach the CMake build, so
+  `compiler/test/end_to_end/run.rb`: each `*.sml` there built twice
+  to `.smlb` images (+ listing), admitted (the RT container reader reads
+  each, admission takes its code + functions), byte-identical. Dune tests can't reach the CMake build, so
   admission is tested only there.
   Differential (M4.8a): `make check C=differential` builds
   `test/differential.exe` (dune, not `@runtest`) + the RT plain build's
@@ -614,7 +620,7 @@ M0 in progress (repo + skeletons). Today:
   `ssa_testing`) = source -> validated SSA, shared w/ `test_slots`.
   Trap: the generator test can't see a dropped move (no semantics until
   M4.8); listings catch it. Admission of emitted code: `smlmc build
-  [--listing P.lst] P.sml P.fn P.code` w/ `smlm-verify` beside it (`make check
+  [--listing P.lst] P.sml P.smlb` w/ `smlm-verify` beside it (`make check
   C=end-to-end` stages both in `$BUILD/bin`).
   `lib/lower/` (lib `lower`, unwrapped, pure; M4.3b) = design 8
   "Monomorphization": `Mono.program names written entries` (entries =
@@ -1094,19 +1100,26 @@ M0 in progress (repo + skeletons). Today:
 * `tools/smlm-verify/smlm-verify.c`: verifier host tool, hosted C, built
   by the RT CMake (not when cross-compiling) as
   `$BUILD/runtime/<plain|sanitize>/smlm-verify`. `smlm-verify ROLE
-  FUNCTIONS CODE` (ROLE `app`|`test`; two section files, not an image:
-  tracker `smlm_verify_reads_sections`); judges by `smlm_admit` only,
-  no rule of its own: reads a file only up to one unit/word past its
-  section's bound, so admission's size rule still refuses it; exit 0
-  `admitted`, 1 `refused: RULE[, function F][, pc P]` (spec names), 2
-  diagnostic on stderr, no verdict. Files read by
+  IMAGE` (ROLE `app`|`test`); judges by `smlm_container_read` (container
+  rule -> `refused: NAME`, NAME = `SMLM_CONTAINER_*` lower-cased, written
+  in the tool's one exhaustive switch: the reader exports no names) then
+  `smlm_admit` on the code + function sections, no rule of its own; other
+  sections unjudged (tracker `smlm_verify_reads_sections`). Reads the file
+  only up to `image_cap()` (both section caps, one unit/word past each
+  bound, plus 64 KiB for header, directory, padding, reader-less sections;
+  aligned, plus 1 byte): a longer file is refused by the reader's total
+  rule, an over-long section by admission's size rule; exit 0 `admitted`,
+  1 `refused: RULE[, function F][, pc P]` (spec names), 2 diagnostic on
+  stderr, no verdict. Files read by
   `tools/smlm-verify/section_file.{h,c}` (lib `smlm_section_file`), the
-  host tools' one section-file reader, shared w/ the differential
-  runner. Paths reach stderr only via `put_untrusted()` (escapes all but
-  printable ASCII). Parses no image
-  bytes itself, so no fuzz target of its own: `fuzz_admission` covers
-  what it reads. Test `runtime/test/test_smlm_verify.c` spawns it on
-  every vector + bad files. smlmc runs it on every image it writes
+  host tools' one file reader, shared w/ the differential runner (which
+  still reads section files). Paths reach stderr only via
+  `put_untrusted()` (escapes all but printable ASCII). Parses no image
+  bytes itself, so no fuzz target of its own: `fuzz_container` +
+  `fuzz_admission` cover what it reads. Test
+  `runtime/test/test_smlm_verify.c` spawns it on every vector written as
+  an image (`smlm_sample_image()`, `container_samples.h`) + bad files.
+  smlmc runs it on every image it writes
   (`compiler/host/verifier.ml`).
 
 ## Commands

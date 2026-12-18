@@ -9,9 +9,9 @@ type input =
 
 (** Which output a file is, named by [role_word] in a message in place of
     its path. *)
-type role = Functions | Code | Listing
+type role = Image | Code | Listing
 
-(** [role_word role] is the usage's word for [role]: FUNCTIONS, CODE or
+(** [role_word role] is the usage's word for [role]: IMAGE, CODE or
     LISTING. *)
 val role_word : role -> string
 
@@ -19,9 +19,9 @@ val role_word : role -> string
     bytes. *)
 type file = { role : role; path : string; contents : string }
 
-(** What to write.  An image's two sections, and its listing when one was
-    asked for, are written, then the sections are judged by the verifier
-    (Verifier), and all are kept only if it admits them.  An image carries
+(** What to write.  An image, and its listing when one was asked for, are
+    written, then the image is judged by the verifier (Verifier), and both
+    are kept only if it admits it.  An image carries
     the path of the [source] it was compiled from, so that no output is
     written over it. *)
 type output =
@@ -29,8 +29,7 @@ type output =
   | File of file
   | Image of {
       source : string;
-      functions : file;
-      code : file;
+      image : file;
       listing : file option;
     }
 

@@ -44,25 +44,38 @@ crc32(const uint8_t *p, size_t count)
 size_t
 smlm_sample_encode(const smlm_sample_t *s, uint8_t out[SMLM_SAMPLE_MAX])
 {
+	return (smlm_sample_encode_into(s, out, SMLM_SAMPLE_MAX));
+}
+
+size_t
+smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out, size_t room)
+{
 	const size_t size = s->size != 0 ? s->size : s->total;
 	size_t i;
 
-	memset(out, 0, SMLM_SAMPLE_MAX);
+	if (size > room || room < SMLM_IMAGE_HEADER_SIZE)
+		return (0);
+	memset(out, 0, room);
 	/* Sections first, so that a record placed over the header loses. */
 	for (i = 0; i < s->section_count && i < SMLM_SAMPLE_RECORDS; i++) {
 		const smlm_sample_record_t *r = &s->records[i];
 
-		if (r->offset <= SMLM_SAMPLE_MAX &&
-		    r->bytes <= SMLM_SAMPLE_MAX - r->offset)
+		if (r->offset > room || r->bytes > room - r->offset)
+			continue;
+		if (r->contents != NULL)
+			memcpy(out + r->offset, r->contents, r->bytes);
+		else
 			memset(out + r->offset, 0xA0 + (int)i, r->bytes);
 	}
 	for (i = 0; i < s->section_count && i < SMLM_SAMPLE_RECORDS; i++) {
 		const smlm_sample_record_t *r = &s->records[i];
-		uint8_t *p = out + s->directory +
-		    i * SMLM_IMAGE_DIRECTORY_RECORD_SIZE;
+		const size_t at = i * SMLM_IMAGE_DIRECTORY_RECORD_SIZE;
+		uint8_t *p;
 
-		if (p + SMLM_IMAGE_DIRECTORY_RECORD_SIZE > out + SMLM_SAMPLE_MAX)
+		if (s->directory > room ||
+		    at + SMLM_IMAGE_DIRECTORY_RECORD_SIZE > room - s->directory)
 			break;
+		p = out + s->directory + at;
 		put16(p + SMLM_IMAGE_DIRECTORY_RECORD_KIND_OFFSET, r->kind);
 		put16(p + SMLM_IMAGE_DIRECTORY_RECORD_FLAGS_OFFSET, r->flags);
 		put32(p + SMLM_IMAGE_DIRECTORY_RECORD_OFFSET_OFFSET, r->offset);
@@ -81,7 +94,7 @@ smlm_sample_encode(const smlm_sample_t *s, uint8_t out[SMLM_SAMPLE_MAX])
 	    s->process_classes);
 	put16(out + SMLM_IMAGE_HEADER_IMPORT_ABI_OFFSET, s->import_abi);
 	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET, 0);
-	if (s->poke_at != 0 && s->poke_at < SMLM_SAMPLE_MAX)
+	if (s->poke_at != 0 && s->poke_at < room)
 		out[s->poke_at] = s->poke;
 	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET,
 	    crc32(out, size) + s->crc_delta);
@@ -144,6 +157,33 @@ with_debug(void)
 		s.records[k].offset += 12;
 	s.records[7] = (smlm_sample_record_t){ .kind = 8, .offset = 140,
 	    .bytes = 2 };
+	return (s);
+}
+
+/* The offset rounded up to the alignment. */
+static uint32_t
+aligned(uint32_t offset)
+{
+	return ((offset + SMLM_IMAGE_ALIGNMENT - 1) / SMLM_IMAGE_ALIGNMENT *
+	    SMLM_IMAGE_ALIGNMENT);
+}
+
+smlm_sample_t
+smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
+    const uint8_t *table, uint32_t table_bytes)
+{
+	smlm_sample_t s = full_base();
+	const uint32_t code_at = s.records[0].offset;
+	const uint32_t table_at = aligned(code_at + code_bytes);
+	const uint32_t end = aligned(table_at + table_bytes);
+
+	s.total = end;
+	s.records[0] = (smlm_sample_record_t){ .kind = 1, .offset = code_at,
+	    .bytes = code_bytes, .contents = code };
+	s.records[1] = (smlm_sample_record_t){ .kind = 2, .offset = table_at,
+	    .bytes = table_bytes, .contents = table };
+	for (int k = 2; k < 7; k++)
+		s.records[k].offset = end;
 	return (s);
 }
 

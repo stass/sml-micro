@@ -171,11 +171,13 @@ endfunction()
 smlm_runtime_archive(smlmicro ${SMLM_DISPATCH_DEFINITION})
 
 # The host tools over the runtime, hosted C built for the machine the build
-# runs on, so a build for a device has none: smlm-verify judges code by the
-# runtime's admission (tools/smlm-verify/smlm-verify.c), and reaches it
-# through its interface in src/ as the tests do.
-# The tools' one reader of section files (section_file.h) is a library of its
-# own, which the differential test runner (test/differential_runner.c) shares.
+# runs on, so a build for a device has none: smlm-verify judges an image file
+# by the runtime's container reader and admission
+# (tools/smlm-verify/smlm-verify.c), and reaches them through their
+# interfaces in src/ as the tests do.
+# The tools' one reader of files (section_file.h: images, and the section
+# files of the differential test runner, test/differential_runner.c) is a
+# library of its own.
 if(NOT CMAKE_CROSSCOMPILING)
 	add_library(smlm_section_file STATIC
 	    ${smlm_root}/tools/smlm-verify/section_file.c)

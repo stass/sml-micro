@@ -14,7 +14,9 @@
  * reader expects, so that an edit breaks one rule and no other.  The empty
  * base is the empty container of M0.6 (spec/bytes/empty_image.hex), which
  * test_container compares byte for byte; the other base has code, a
- * function table and padding.
+ * function table and padding.  smlm_sample_image() describes an accepted
+ * image around a given code section and function table, for the tests of
+ * the tools that read images.
  */
 
 #ifndef SMLM_CONTAINER_SAMPLES_H
@@ -36,14 +38,15 @@ struct smlm_sample_record {
 	uint16_t	flags;
 	uint32_t	offset;
 	uint32_t	bytes;
+	const uint8_t	*contents;	/* bytes, or NULL for the pattern */
 };
 
 /*
  * An image as header values and records.  The encoder fills each section
- * with a nonzero pattern and leaves every other byte after the directory
- * zero, then sets poke_at to poke (when poke_at is not zero), computes the
- * CRC and adds crc_delta to it.  size is the count of bytes encoded, which
- * may differ from total.
+ * with its contents, or a nonzero pattern when it has none, and leaves
+ * every other byte after the directory zero, then sets poke_at to poke
+ * (when poke_at is not zero), computes the CRC and adds crc_delta to it.
+ * size is the count of bytes encoded, which may differ from total.
  */
 typedef struct smlm_sample smlm_sample_t;
 
@@ -84,5 +87,20 @@ const smlm_named_sample_t *smlm_samples(size_t *count);
 /* Lays sample s out in out and returns its size, at most SMLM_SAMPLE_MAX. */
 size_t	smlm_sample_encode(const smlm_sample_t *s,
     uint8_t out[SMLM_SAMPLE_MAX]);
+
+/*
+ * Lays sample s out in the room bytes at out and returns its size, or 0
+ * when it does not fit.
+ */
+size_t	smlm_sample_encode_into(const smlm_sample_t *s, uint8_t *out,
+    size_t room);
+
+/*
+ * An accepted image holding code and table as its code section and function
+ * table, laid out as the full base is, with kinds 3 to 7 empty; the
+ * sample points at code and table, which must outlive it.
+ */
+smlm_sample_t	smlm_sample_image(const uint8_t *code, uint32_t code_bytes,
+    const uint8_t *table, uint32_t table_bytes);
 
 #endif

@@ -1,0 +1,22 @@
+item(id: :container_writer_review_polish, title: "Polish left by the review of the compiler's container writer and smlm-verify's image input", severity: :low) {
+  tag(name: :tooling).
+  tag(name: :simplify).
+  body(text: """
+    Low findings of the deep review of the container writer (compiler/lib/code/container.ml) and
+    smlm-verify reading an image, not fixed in that commit:
+    (1) smlm-verify.c container_rule_name spells the 24 container rule names by hand and the test
+    checks one (crc_mismatch); an X-macro list in container.h giving the enum and the names would
+    remove the second list (also tracker image_spec_container_refusals).
+    (2) runtime/test/container_samples.c smlm_sample_image writes kinds 1 and 2 and the count 7
+    as literals, as full_base does; use SMLM_IMAGE_SECTION_KIND_CODE, _FUNCTIONS and _COUNT.
+    (3) Container.crc32 is public only for test_container; the CRC field could be checked
+    against a fixed byte golden instead and the function kept private.
+    (4) Names: section_file.{c,h} (section_read, section_file_t) now read whole images; the
+    Cli role constructor Image, the output constructor Image and the generated module Image
+    share one name.
+    (5) smlm-verify's image cap carries a fixed 64 KiB allowance for the header, the directory
+    and the sections with no reader yet (tracker smlm_verify_reads_sections); a file past the
+    cap gets no verdict (exit 2). Its bound belongs in spec/image once those sections have
+    bounds.
+    """).
+}

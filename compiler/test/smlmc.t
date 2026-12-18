@@ -114,19 +114,19 @@ build refuses a program with the diagnostic of the stage that refused it,
 the source path escaped, status 1, and writes nothing.
 
   $ printf %s 'fun main () = 1 + true' > 'bad'"$(printf '\033')"'.sml'
-  $ ../bin/smlmc.exe build bad*.sml bad.fn bad.code
+  $ ../bin/smlmc.exe build bad*.sml bad.smlb
   smlmc build: bad\027.sml:1:15: type mismatch in the argument of an application: expected int * int, found int * bool
   [1]
-  $ test -e bad.fn -o -e bad.code -o -e bad.fn.partial -o -e bad.code.partial
+  $ test -e bad.smlb -o -e bad.smlb.partial
   [1]
 
 With no smlm-verify beside smlmc, build says so with status 2 and leaves
-neither file, nor a partial one.
+no image, nor a partial one.
 
-  $ ../bin/smlmc.exe build end_to_end/sum_loop.sml sum.fn sum.code
+  $ ../bin/smlmc.exe build end_to_end/sum_loop.sml sum.smlb
   smlmc build: cannot run smlm-verify from smlmc's directory: No such file or directory
   [2]
-  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  $ test -e sum.smlb -o -e sum.smlb.partial
   [1]
 
 A verifier that refuses what smlmc wrote (spawn_stub.exe, copied beside a
@@ -136,30 +136,30 @@ removed.
   $ mkdir tools
   $ cp ../bin/smlmc.exe tools/smlmc
   $ cp spawn_stub.exe tools/smlm-verify
-  $ tools/smlmc build end_to_end/sum_loop.sml sum.fn sum.code
+  $ tools/smlmc build end_to_end/sum_loop.sml sum.smlb
   smlmc build: internal error: the verifier refused the image: branch_target, function 0, pc 2
   [3]
-  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  $ test -e sum.smlb -o -e sum.smlb.partial
   [1]
 
 A listing is left only beside an image the verifier admitted: when it
 refuses, the listing goes too.
 
-  $ tools/smlmc build --listing sum.lst end_to_end/sum_loop.sml sum.fn sum.code
+  $ tools/smlmc build --listing sum.lst end_to_end/sum_loop.sml sum.smlb
   smlmc build: internal error: the verifier refused the image: branch_target, function 0, pc 2
   [3]
-  $ test -e sum.lst -o -e sum.lst.partial -o -e sum.fn -o -e sum.fn.partial
+  $ test -e sum.lst -o -e sum.lst.partial -o -e sum.smlb -o -e sum.smlb.partial
   [1]
 
 A listing whose partial file exists stops the build before the verifier
-runs, names the output by its role, and leaves neither section nor their
-partials; the partial file that was there stays.
+runs, names the output by its role, and leaves neither the image nor its
+partial; the partial file that was there stays.
 
   $ touch sum.lst.partial
-  $ tools/smlmc build end_to_end/sum_loop.sml sum.fn sum.code --listing sum.lst
+  $ tools/smlmc build end_to_end/sum_loop.sml sum.smlb --listing sum.lst
   smlmc: cannot write LISTING: its .partial file exists: remove it
   [1]
-  $ test -e sum.fn -o -e sum.code -o -e sum.fn.partial -o -e sum.code.partial
+  $ test -e sum.smlb -o -e sum.smlb.partial
   [1]
   $ rm sum.lst.partial
 
@@ -167,18 +167,15 @@ Outputs that are one file spelled two ways, or one output that is
 another's partial file, are refused before the verifier runs (status 2),
 and nothing is left behind.
 
-  $ tools/smlmc build end_to_end/sum_loop.sml ./k k
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build --listing ./k end_to_end/sum_loop.sml k
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ mkdir b
-  $ tools/smlmc build end_to_end/sum_loop.sml b/x.partial b/x
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build --listing b/x end_to_end/sum_loop.sml b/x.partial
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
-  $ tools/smlmc build --listing ./b/y end_to_end/sum_loop.sml b/x b/y
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
-  [2]
-  $ tools/smlmc build --listing b/x.partial end_to_end/sum_loop.sml b/z b/x
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build --listing b/y.partial end_to_end/sum_loop.sml b/y
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ls b
   $ test -e k -o -e k.partial
@@ -191,23 +188,23 @@ before anything is written (status 2): the source stays as it was.
 
   $ cp end_to_end/sum_loop.sml s.sml
   $ cp s.sml s.orig
-  $ tools/smlmc build s.sml s.fn s.sml
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build s.sml s.sml
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
-  $ tools/smlmc build --listing ./s.sml s.sml s.fn s.code
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build --listing ./s.sml s.sml s.smlb
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ln s.sml s.link
-  $ tools/smlmc build s.sml s.link s.code
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build s.sml s.link
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ ln -s s.sml s.symlink
-  $ tools/smlmc build s.symlink s.fn s.sml
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build s.symlink s.sml
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ cp s.sml x.partial
-  $ tools/smlmc build x.partial s.fn x
-  smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same file, or one names another's .partial file
+  $ tools/smlmc build x.partial x
+  smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or one names another's .partial file
   [2]
   $ cmp s.sml s.orig
   $ cmp x.partial s.orig

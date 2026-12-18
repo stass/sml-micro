@@ -172,4 +172,6 @@ let program search ~path text =
 
 let sections t = t.sections
 
+let image t = caught (fun () -> Container.write t.sections)
+
 let listing t = caught (fun () -> Listing.text t.assigned t.functions t.sections)

@@ -59,32 +59,42 @@ let sum_loop =
   "fun sum (n : int, acc : int) = if n = 0 then acc else sum (n - 1, acc + n)\n\
    fun main () = sum (3, 0) + sum (4, 0)\n"
 
-let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.fn"; "p.code" ]
+let build_text text = run [ ("p.sml", text) ] [ "build"; "p.sml"; "p.img" ]
 
-(* The two sections of an answer that writes an image. *)
-let sections (outcome : Cli.outcome) =
+(* The image an answer writes. *)
+let image (outcome : Cli.outcome) =
   match outcome.output with
-  | Image { source; functions; code; listing } ->
+  | Image { source; image; listing } ->
     Alcotest.(check string) "source" "p.sml" source;
-    Alcotest.(check (pair string string))
-      "paths" ("p.fn", "p.code") (functions.path, code.path);
-    Alcotest.(check (pair string string))
-      "roles" ("FUNCTIONS", "CODE")
-      (Cli.role_word functions.role, Cli.role_word code.role);
+    Alcotest.(check string) "path" "p.img" image.path;
+    Alcotest.(check string) "role" "IMAGE" (Cli.role_word image.role);
     Alcotest.(check bool) "no listing" true (Option.is_none listing);
-    (functions.contents, code.contents)
+    image.contents
   | Nothing | File _ -> Alcotest.fail "no image to write"
+
+(* The function table and the code section of the image smlmc build
+   writes of [text]: the driver's, which that image holds in their
+   container. *)
+let sections text =
+  match Driver.program Search_tree ~path:"p.sml" text with
+  | Error _ -> Alcotest.fail "the driver refused the program"
+  | Ok compiled ->
+    let sections = Driver.sections compiled in
+    Alcotest.(check string)
+      "the image is the sections in their container"
+      (Container.write sections) (image (build_text text));
+    (sections.function_table, sections.code_section)
 
 let build_writes_the_image () =
   let read, last_limit = reader [ ("p.sml", sum_loop) ] in
-  let outcome = Cli.run ~read [ "build"; "p.sml"; "p.fn"; "p.code" ] in
+  let outcome = Cli.run ~read [ "build"; "p.sml"; "p.img" ] in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   Alcotest.(check (option int))
     "read limit" (Some Parse.max_source_bytes) !last_limit;
-  let functions, code = sections outcome in
-  Alcotest.(check (pair string string))
-    "the same source, the same bytes" (functions, code)
-    (sections (build_text sum_loop));
+  Alcotest.(check string)
+    "the same source, the same bytes" (image outcome)
+    (image (build_text sum_loop));
+  let functions, code = sections sum_loop in
   (* main and sum, a word each *)
   Alcotest.(check int) "function table" 8 (String.length functions);
   match Dis.disassemble code with
@@ -101,7 +111,7 @@ let build_computes_top_level_values () =
     \  in sum (100, 0) end\n\
      fun main () = total\n"
   in
-  let _, code = sections (build_text text) in
+  let _, code = sections text in
   match Dis.disassemble code with
   | Error refusal -> Alcotest.fail (Dis.describe refusal)
   | Ok listing ->
@@ -189,32 +199,31 @@ let build_refuses_inputs () =
   let input_refused args stderr =
     check_outcome ~status:1 ~stdout:"" ~stderr (run [] args)
   in
-  input_refused [ "build"; "none.sml"; "p.fn"; "p.code" ]
+  input_refused [ "build"; "none.sml"; "p.img" ]
     "smlmc build: cannot read the source: No such file or directory\n";
   check_outcome ~status:1 ~stdout:""
     ~stderr:
       (Printf.sprintf "smlmc build: the source is larger than %d bytes\n"
          Parse.max_source_bytes)
     (run [ ("p.sml", String.make (Parse.max_source_bytes + 1) ' ') ]
-       [ "build"; "p.sml"; "p.fn"; "p.code" ]);
+       [ "build"; "p.sml"; "p.img" ]);
   let long_path = String.make (Driver.max_path_bytes + 1) 'p' in
   check_outcome ~status:1 ~stdout:""
     ~stderr:
       (Printf.sprintf "smlmc build: the source path is longer than %d bytes\n"
          Driver.max_path_bytes)
-    (run [ (long_path, sum_loop) ] [ "build"; long_path; "p.fn"; "p.code" ]);
+    (run [ (long_path, sum_loop) ] [ "build"; long_path; "p.img" ]);
   let overlap args =
     check_outcome ~status:2 ~stdout:""
       ~stderr:
-        "smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same \
-         file, or one names another's .partial file\n"
+        "smlmc build: two of SOURCE, IMAGE and LISTING name the same file, or \
+         one names another's .partial file\n"
       (run [ ("p.sml", sum_loop) ] ("build" :: args))
   in
-  overlap [ "p.sml"; "p.out"; "p.out" ];
-  overlap [ "p.sml"; "p.sml"; "p.code" ];
-  overlap [ "--listing"; "p.sml"; "p.sml"; "p.fn"; "p.code" ];
-  overlap [ "--listing"; "p.fn"; "p.sml"; "p.fn"; "p.code" ];
-  overlap [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.code" ]
+  overlap [ "p.sml"; "p.sml" ];
+  overlap [ "--listing"; "p.sml"; "p.sml"; "p.img" ];
+  overlap [ "--listing"; "p.img"; "p.sml"; "p.img" ];
+  overlap [ "p.sml"; "p.img"; "--listing"; "p.img" ]
 
 (* The listing of [sum_loop] (design 17, "Build output").  Its size report
    checked by hand against the code part: main.0 is four LIs and two
@@ -281,21 +290,20 @@ let sum_loop_listing =
 (* The listing goes to LISTING, wherever the option stands, and asking
    for it changes no byte of the sections. *)
 let build_writes_a_listing () =
-  let plain = sections (build_text sum_loop) in
+  let plain = image (build_text sum_loop) in
   List.iter
     (fun args ->
       let outcome = run [ ("p.sml", sum_loop) ] ("build" :: args) in
       check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
       match outcome.output with
-      | Image { functions; code; listing = Some listing; _ } ->
-        Alcotest.(check (pair string string))
-          "sections" plain (functions.contents, code.contents);
+      | Image { image; listing = Some listing; _ } ->
+        Alcotest.(check string) "image" plain image.contents;
         Alcotest.(check string) "listing path" "p.lst" listing.path;
         Alcotest.(check string) "listing" sum_loop_listing listing.contents
       | Image { listing = None; _ } | Nothing | File _ ->
         Alcotest.fail "no listing to write")
-    [ [ "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ];
-      [ "p.sml"; "p.fn"; "p.code"; "--listing"; "p.lst" ] ]
+    [ [ "--listing"; "p.lst"; "p.sml"; "p.img" ];
+      [ "p.sml"; "p.img"; "--listing"; "p.lst" ] ]
 
 let switch_stub =
   "datatype t = A of int | B of int\n\
@@ -368,7 +376,7 @@ let switch_stub_listing =
 let listing_of_a_switch_stub () =
   let outcome =
     run [ ("p.sml", switch_stub) ]
-      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ]
+      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.img" ]
   in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   match outcome.output with
@@ -394,7 +402,7 @@ let unreachable_faults_at_the_use () =
   in
   let outcome =
     run [ ("p.sml", program) ]
-      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.fn"; "p.code" ]
+      [ "build"; "--listing"; "p.lst"; "p.sml"; "p.img" ]
   in
   check_outcome ~status:0 ~stdout:"" ~stderr:"" outcome;
   match outcome.output with
@@ -516,14 +524,15 @@ let wrong_argument_counts_get_usage () =
   usage_of [ "dis" ] "usage: smlmc dis CODE\n";
   usage_of [ "dis"; "a"; "b" ] "usage: smlmc dis CODE\n";
   let build_usage =
-    "usage: smlmc build [--listing LISTING] SOURCE FUNCTIONS CODE\n"
+    "usage: smlmc build [--listing LISTING] SOURCE IMAGE\n"
   in
-  usage_of [ "build"; "p.sml"; "p.fn" ] build_usage;
-  usage_of [ "build"; "p.sml"; "p.fn"; "p.code"; "--listing" ] build_usage;
+  usage_of [ "build"; "p.sml" ] build_usage;
+  usage_of [ "build"; "p.sml"; "p.img"; "p.code" ] build_usage;
+  usage_of [ "build"; "p.sml"; "p.img"; "--listing" ] build_usage;
   usage_of
-    [ "build"; "--listing"; "a"; "p.sml"; "p.fn"; "p.code"; "--listing"; "b" ]
+    [ "build"; "--listing"; "a"; "p.sml"; "p.img"; "--listing"; "b" ]
     build_usage;
-  usage_of [ "build"; "--lsting"; "a"; "p.sml"; "p.fn"; "p.code" ] build_usage
+  usage_of [ "build"; "--lsting"; "a"; "p.sml"; "p.img" ] build_usage
 
 let unknown_command_lists =
   QCheck2.Gen.(pair string_small (list_small string_small))

@@ -6,13 +6,15 @@
 
 /*
  * The smlm-verify tool (tools/smlm-verify/smlm-verify.c) run as a program
- * against its oracle: every vector of smlm_admission_vectors.h, written to
- * two files, gives the verdict and exit status of its specification;
- * sections cut short or past the format's bound for their kind, however
- * far, are refused by admission's rule on their size; files no admission
- * can judge (missing, no regular file) and a verdict that cannot be
- * written give a diagnostic and exit status 2, never a crash; and a path
- * in a diagnostic reaches standard error escaped.  The tool is spawned
+ * against its oracles: every vector of smlm_admission_vectors.h, written as
+ * one image, gives the verdict and exit status of its specification;
+ * sections cut short or one unit past the format's bound for their kind are
+ * refused by admission's rule on their size; an image the container reader
+ * refuses gives that rule's name, and an image past the tool's cap, however
+ * far, is refused by the reader's rule on its total; files no reader can
+ * judge (missing, no regular file) and a verdict that cannot be written give
+ * a diagnostic and exit status 2, never a crash; and a path in a diagnostic
+ * reaches standard error escaped.  The tool is spawned
  * from argv with the test's environment, so in the sanitizer build it runs
  * under the same sanitizers.
  *
@@ -34,6 +36,8 @@
 #include <unistd.h>
 
 #include "admission.h"
+#include "container_samples.h"
+#include "section_file.h"
 #include "smlm_admission_vectors.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -52,8 +56,7 @@ typedef struct run {
 /* A directory a case works in, and the paths of its files. */
 typedef struct workdir {
 	char	dir[512];
-	char	table[600];
-	char	code[600];
+	char	image[600];
 	char	out[600];
 	char	err[600];
 } workdir_t;
@@ -64,6 +67,12 @@ static bool	make_workdir(workdir_t *w);
 static void	remove_workdir(const workdir_t *w);
 static bool	write_file(const char *path, const uint8_t *bytes,
 		    size_t size);
+static bool	write_sample(const char *path, const smlm_sample_t *s);
+static bool	write_image(const char *path, const uint8_t *code,
+		    size_t code_bytes, const uint8_t *table,
+		    size_t table_bytes);
+static bool	write_long_image(const char *path, uint32_t code_bytes,
+		    uint32_t total, off_t size);
 static bool	read_text(const char *path, char *text, size_t room);
 static bool	run_tool(const workdir_t *w, const char *const args[],
 		    bool writable, run_t *run);
@@ -124,8 +133,7 @@ make_workdir(workdir_t *w)
 	    SMLM_TEST_DIR);
 	if (n < 0 || (size_t)n >= sizeof(w->dir) || mkdtemp(w->dir) == NULL)
 		return (false);
-	(void)snprintf(w->table, sizeof(w->table), "%s/table", w->dir);
-	(void)snprintf(w->code, sizeof(w->code), "%s/code", w->dir);
+	(void)snprintf(w->image, sizeof(w->image), "%s/image", w->dir);
 	(void)snprintf(w->out, sizeof(w->out), "%s/out", w->dir);
 	(void)snprintf(w->err, sizeof(w->err), "%s/err", w->dir);
 	return (true);
@@ -134,8 +142,7 @@ make_workdir(workdir_t *w)
 static void
 remove_workdir(const workdir_t *w)
 {
-	(void)unlink(w->table);
-	(void)unlink(w->code);
+	(void)unlink(w->image);
 	(void)unlink(w->out);
 	(void)unlink(w->err);
 	(void)rmdir(w->dir);
@@ -152,6 +159,40 @@ write_file(const char *path, const uint8_t *bytes, size_t size)
 		return (false);
 	ok = size == 0 || fwrite(bytes, 1, size, f) == size;
 	return (fclose(f) == 0 && ok);
+}
+
+/* Writes the image sample s describes to path. */
+static bool
+write_sample(const char *path, const smlm_sample_t *s)
+{
+	const size_t size = s->size != 0 ? s->size : s->total;
+	uint8_t *bytes;
+	bool ok;
+
+	bytes = malloc(size);
+	if (bytes == NULL)
+		return (false);
+	ok = smlm_sample_encode_into(s, bytes, size) == size &&
+	    write_file(path, bytes, size);
+	free(bytes);
+	return (ok);
+}
+
+/*
+ * Writes to path an image the container reader accepts, holding code and
+ * table as its code section and function table and no other contents.
+ */
+static bool
+write_image(const char *path, const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes)
+{
+	smlm_sample_t s;
+
+	if (code_bytes > UINT32_MAX / 2 || table_bytes > UINT32_MAX / 2)
+		return (false);
+	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
+	    (uint32_t)table_bytes);
+	return (write_sample(path, &s));
 }
 
 /* The text of the file at path, which must fit room with its NUL. */
@@ -261,14 +302,14 @@ expected_line(const smlm_vector_t *v, char *line, size_t room)
 	return (n >= 0 && (size_t)n < room);
 }
 
-/* Writes v's sections to the work directory and runs the tool on them. */
+/* Writes v's sections to the work directory as an image and runs the tool. */
 static bool
 run_vector(const workdir_t *w, const smlm_vector_t *v, run_t *run)
 {
-	const char *args[] = { role_name(v->role), w->table, w->code, NULL };
+	const char *args[] = { role_name(v->role), w->image, NULL };
 
-	return (write_file(w->table, v->table, v->table_bytes) &&
-	    write_file(w->code, v->code, v->code_bytes) &&
+	return (write_image(w->image, v->code, v->code_bytes, v->table,
+	    v->table_bytes) &&
 	    run_tool(w, args, true, run));
 }
 
@@ -313,7 +354,7 @@ test_vectors(smlm_unit_t *unit)
 
 /*
  * A section cut short by one byte is refused by the rule on its size, as
- * admission refuses it: the tool reads what the file holds and judges no
+ * admission refuses it: the tool judges the section the image holds and no
  * more.
  */
 static void
@@ -322,116 +363,195 @@ test_truncated(smlm_unit_t *unit)
 	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
 	workdir_t w;
 	run_t run;
-	const char *args[] = { "app", w.table, w.code, NULL };
+	const char *args[] = { "app", w.image, NULL };
 
 	SMLM_CHECK(unit, v->verdict == SMLM_VECTOR_ADMITTED &&
 	    v->code_bytes > 0 && v->table_bytes > 0);
 	SMLM_CHECK(unit, make_workdir(&w));
 
-	SMLM_CHECK(unit, write_file(w.table, v->table, v->table_bytes));
-	SMLM_CHECK(unit, write_file(w.code, v->code, v->code_bytes - 1));
+	SMLM_CHECK(unit, write_image(w.image, v->code, v->code_bytes - 1,
+	    v->table, v->table_bytes));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
 
-	SMLM_CHECK(unit, write_file(w.table, v->table, v->table_bytes - 1));
-	SMLM_CHECK(unit, write_file(w.code, v->code, v->code_bytes));
+	SMLM_CHECK(unit, write_image(w.image, v->code, v->code_bytes,
+	    v->table, v->table_bytes - 1));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: function_table_size\n");
 	remove_workdir(&w);
 }
 
 /*
- * A file as large as its section may be is read and judged on its content;
- * one unit longer, or far longer, is refused by admission's own rule on the
- * section's size, with the rule on the code section first when both are
- * too large, as admission ranks them.  The files are sparse, so the bounds
- * cost no disk.
+ * An image the container reader accepts reaches admission, and its code is
+ * admitted; one the reader refuses gives the reader's rule by name.
+ */
+static void
+test_container(smlm_unit_t *unit)
+{
+	const smlm_vector_t *v = smlm_vector_named("isa/golden/golden");
+	const smlm_named_sample_t *samples;
+	const smlm_sample_t *crc = NULL;
+	workdir_t w;
+	run_t run;
+	const char *args[] = { role_name(v->role), w.image, NULL };
+	size_t count, i;
+
+	samples = smlm_samples(&count);
+	for (i = 0; i < count; i++)
+		if (strcmp(samples[i].name, "crc") == 0)
+			crc = &samples[i].sample;
+	SMLM_CHECK(unit, crc != NULL);
+	SMLM_CHECK(unit, make_workdir(&w));
+
+	SMLM_CHECK(unit, write_image(w.image, v->code, v->code_bytes,
+	    v->table, v->table_bytes));
+	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
+	CHECK_VERDICT(unit, run, 0, "admitted\n");
+
+	SMLM_CHECK(unit, write_sample(w.image, crc));
+	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
+	CHECK_VERDICT(unit, run, 1, "refused: crc_mismatch\n");
+	remove_workdir(&w);
+}
+
+/*
+ * Writes to path the start of an image whose header claims total bytes and
+ * a code section of code_bytes, then extends the file to size bytes; the
+ * extension is sparse, so a file far past the cap costs no disk.
+ */
+static bool
+write_long_image(const char *path, uint32_t code_bytes, uint32_t total,
+    off_t size)
+{
+	smlm_sample_t s = smlm_sample_image(NULL, code_bytes, NULL, 0);
+
+	s.total = total;
+	s.size = SMLM_SAMPLE_MAX;
+	return (write_sample(path, &s) && truncate(path, size) == 0);
+}
+
+/*
+ * A section as large as it may be is judged on its content; one unit
+ * longer is refused by admission's own rule on the section's size, with the
+ * rule on the code section first when both are too large, as admission
+ * ranks them.  An image past the tool's cap is read as its first cap bytes,
+ * so however far past, it is refused by the container reader's rule on the
+ * total: for the size, or, when its header claims the cap itself as the
+ * total, for the alignment, which the cap never meets.
  */
 static void
 test_bounds(smlm_unit_t *unit)
 {
 	smlm_image_word_info_t word = { .bytes = 0 };
-	const off_t code_bound = (off_t)SMLM_IMAGE_MAX_CODE_UNITS *
+	const size_t code_bound = (size_t)SMLM_IMAGE_MAX_CODE_UNITS *
 	    SMLM_ISA_CODE_UNIT_BYTES;
-	const off_t far = 1 << 20;
-	off_t table_bound;
+	const size_t far = (size_t)1 << 24;
+	size_t table_bound, cap;
+	uint8_t *zeros;
 	workdir_t w;
 	run_t run;
-	const char *args[] = { "app", w.table, w.code, NULL };
+	const char *args[] = { "app", w.image, NULL };
 
 	SMLM_CHECK(unit, smlm_image_word_lookup(SMLM_IMAGE_WORD_FUNCTION,
 	    &word));
-	table_bound = (off_t)SMLM_IMAGE_MAX_FUNCTIONS * word.bytes;
+	table_bound = (size_t)SMLM_IMAGE_MAX_FUNCTIONS * word.bytes;
+	SMLM_CHECK(unit, table_bound < code_bound);
+	SMLM_CHECK(unit, image_cap("test_smlm_verify", &cap));
+	SMLM_CHECK(unit, cap % SMLM_IMAGE_ALIGNMENT != 0 &&
+	    cap < UINT32_MAX - far - SMLM_SAMPLE_MAX);
+	/* Zeros for the largest section below. */
+	zeros = calloc(code_bound + SMLM_ISA_CODE_UNIT_BYTES, 1);
+	SMLM_CHECK(unit, zeros != NULL);
 	SMLM_CHECK(unit, make_workdir(&w));
-	SMLM_CHECK(unit, write_file(w.table, NULL, 0));
-	SMLM_CHECK(unit, write_file(w.code, NULL, 0));
 
 	/* Code of zeros and no functions: no function tiles it. */
-	SMLM_CHECK(unit, truncate(w.code, code_bound) == 0);
+	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound, NULL, 0));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: functions_do_not_tile\n");
-	SMLM_CHECK(unit, truncate(w.code, code_bound +
-	    SMLM_ISA_CODE_UNIT_BYTES) == 0);
-	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
-	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
-	SMLM_CHECK(unit, truncate(w.code, code_bound + far) == 0);
+	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound +
+	    SMLM_ISA_CODE_UNIT_BYTES, NULL, 0));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
 
 	/* Both too large: the code section's rule ranks first. */
-	SMLM_CHECK(unit, truncate(w.table, table_bound + far) == 0);
+	SMLM_CHECK(unit, write_image(w.image, zeros, code_bound +
+	    SMLM_ISA_CODE_UNIT_BYTES, zeros, table_bound + word.bytes));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: code_section_size\n");
 
-	SMLM_CHECK(unit, truncate(w.code, 0) == 0);
-	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
-	CHECK_VERDICT(unit, run, 1, "refused: function_table_size\n");
-	SMLM_CHECK(unit, truncate(w.table, table_bound + word.bytes) == 0);
+	SMLM_CHECK(unit, write_image(w.image, NULL, 0, zeros,
+	    table_bound + word.bytes));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1, "refused: function_table_size\n");
 
 	/* A table of zero words at its bound: function 0 has no code. */
-	SMLM_CHECK(unit, truncate(w.table, table_bound) == 0);
+	SMLM_CHECK(unit, write_image(w.image, NULL, 0, zeros, table_bound));
 	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
 	CHECK_VERDICT(unit, run, 1,
 	    "refused: functions_do_not_tile, function 0\n");
+
+	/*
+	 * Past the cap, no verdict: the tool reads no more, so it cannot say
+	 * which rule the image breaks, if any.  First an image whose header
+	 * claims its true size.
+	 */
+	SMLM_CHECK(unit, write_long_image(w.image, (uint32_t)(cap + far),
+	    (uint32_t)(cap + far + SMLM_SAMPLE_MAX),
+	    (off_t)(cap + far + SMLM_SAMPLE_MAX)));
+	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
+	SMLM_CHECK_EQ(unit, run.status, 2);
+	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
+	SMLM_CHECK(unit, strstr(run.err, "the most this tool reads") != NULL);
+
+	/* Past the cap, a file whose header claims the cap. */
+	SMLM_CHECK(unit, write_long_image(w.image, 0, (uint32_t)cap,
+	    (off_t)(cap + far)));
+	SMLM_CHECK(unit, run_tool(&w, args, true, &run));
+	SMLM_CHECK_EQ(unit, run.status, 2);
+	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
+	SMLM_CHECK(unit, strstr(run.err, "the most this tool reads") != NULL);
+	free(zeros);
 	remove_workdir(&w);
 }
 
 /*
- * Files no admission can judge: a missing one, a directory and a FIFO,
- * which the tool must not wait on; and empty sections, which are judged
- * (an image of no functions is admitted).
+ * Files no reader can judge: a missing one, a directory and a FIFO, which
+ * the tool must not wait on; an empty file, which the container reader
+ * refuses; and an image of empty sections, which is judged (an image of no
+ * functions is admitted).
  */
 static void
 test_files(smlm_unit_t *unit)
 {
 	workdir_t w;
 	run_t run;
-	const char *missing[] = { "app", w.table, w.code, NULL };
-	const char *directory[] = { "app", w.dir, w.dir, NULL };
+	const char *image[] = { "app", w.image, NULL };
+	const char *directory[] = { "app", w.dir, NULL };
 
 	SMLM_CHECK(unit, make_workdir(&w));
-	SMLM_CHECK(unit, run_tool(&w, missing, true, &run));
+	SMLM_CHECK(unit, run_tool(&w, image, true, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
-	SMLM_CHECK(unit, strstr(run.err, "/table: ") != NULL);
+	SMLM_CHECK(unit, strstr(run.err, "/image: ") != NULL);
 
 	SMLM_CHECK(unit, run_tool(&w, directory, true, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
 	SMLM_CHECK(unit, strstr(run.err, "not a regular file") != NULL);
 
-	SMLM_CHECK(unit, mkfifo(w.table, 0600) == 0);
-	SMLM_CHECK(unit, run_tool(&w, missing, true, &run));
+	SMLM_CHECK(unit, mkfifo(w.image, 0600) == 0);
+	SMLM_CHECK(unit, run_tool(&w, image, true, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
-	SMLM_CHECK(unit, strstr(run.err, "/table: not a regular file") != NULL);
-	SMLM_CHECK(unit, unlink(w.table) == 0);
+	SMLM_CHECK(unit, strstr(run.err, "/image: not a regular file") != NULL);
+	SMLM_CHECK(unit, unlink(w.image) == 0);
 
-	SMLM_CHECK(unit, write_file(w.table, NULL, 0));
-	SMLM_CHECK(unit, write_file(w.code, NULL, 0));
-	SMLM_CHECK(unit, run_tool(&w, missing, true, &run));
+	SMLM_CHECK(unit, write_file(w.image, NULL, 0));
+	SMLM_CHECK(unit, run_tool(&w, image, true, &run));
+	CHECK_VERDICT(unit, run, 1, "refused: header_truncated\n");
+
+	SMLM_CHECK(unit, write_image(w.image, NULL, 0, NULL, 0));
+	SMLM_CHECK(unit, run_tool(&w, image, true, &run));
 	CHECK_VERDICT(unit, run, 0, "admitted\n");
 	remove_workdir(&w);
 }
@@ -442,28 +562,37 @@ test_closed_output(smlm_unit_t *unit)
 {
 	workdir_t w;
 	run_t run;
-	const char *args[] = { "app", w.table, w.code, NULL };
+	const char *args[] = { "app", w.image, NULL };
 
 	SMLM_CHECK(unit, make_workdir(&w));
-	SMLM_CHECK(unit, write_file(w.table, NULL, 0));
-	SMLM_CHECK(unit, write_file(w.code, NULL, 0));
+	SMLM_CHECK(unit, write_image(w.image, NULL, 0, NULL, 0));
 	SMLM_CHECK(unit, run_tool(&w, args, false, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strstr(run.err, "cannot write the verdict") != NULL);
 	remove_workdir(&w);
 }
 
-/* A command line the tool does not take gives the usage and status 2. */
+/*
+ * A command line the tool does not take, the form of two section files
+ * included, gives the usage and status 2.
+ */
 static void
 test_usage(smlm_unit_t *unit)
 {
 	workdir_t w;
 	run_t run;
-	const char *too_few[] = { "app", w.table, NULL };
-	const char *no_role[] = { "firmware", w.table, w.code, NULL };
+	const char *too_few[] = { "app", NULL };
+	const char *too_many[] = { "app", w.image, w.image, NULL };
+	const char *no_role[] = { "firmware", w.image, NULL };
 
 	SMLM_CHECK(unit, make_workdir(&w));
 	SMLM_CHECK(unit, run_tool(&w, too_few, true, &run));
+	SMLM_CHECK_EQ(unit, run.status, 2);
+	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
+	SMLM_CHECK(unit, strstr(run.err, "usage: smlm-verify ROLE IMAGE\n") !=
+	    NULL);
+
+	SMLM_CHECK(unit, run_tool(&w, too_many, true, &run));
 	SMLM_CHECK_EQ(unit, run.status, 2);
 	SMLM_CHECK(unit, strcmp(run.out, "") == 0);
 	SMLM_CHECK(unit, strstr(run.err, "usage: smlm-verify") != NULL);
@@ -488,7 +617,7 @@ test_escaped_path(smlm_unit_t *unit)
 	workdir_t w;
 	run_t run;
 	char path[700];
-	const char *args[] = { "app", path, path, NULL };
+	const char *args[] = { "app", path, NULL };
 	size_t i, length;
 
 	SMLM_CHECK(unit, make_workdir(&w));
@@ -508,6 +637,7 @@ test_escaped_path(smlm_unit_t *unit)
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_vectors),
 	SMLM_UNIT_CASE(test_truncated),
+	SMLM_UNIT_CASE(test_container),
 	SMLM_UNIT_CASE(test_bounds),
 	SMLM_UNIT_CASE(test_files),
 	SMLM_UNIT_CASE(test_closed_output),

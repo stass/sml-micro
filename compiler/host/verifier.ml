@@ -1,4 +1,4 @@
-(* Verifier: smlm-verify run on an app's two sections, and its answer.
+(* Verifier: smlm-verify run on an app's image, and its answer.
 
    [run] hands the tool its argument vector through Spawn, the one way to
    run a program, and [judge] reads the answer: the exit status says which
@@ -19,7 +19,7 @@ let tool = "smlm-verify"
    answer of the tool. *)
 let output_limit = 4096
 
-(* The tool reads two sections of bounded size once; a run this long is
+(* The tool reads an image of bounded size once; a run this long is
    no answer either. *)
 let seconds = 60.0
 
@@ -78,9 +78,9 @@ let judge ({ ending; output; truncated } : Spawn.finished) =
       (Printf.sprintf "the verifier wrote more than %d bytes" output_limit)
   else answer ending output
 
-let run ~verifier ~functions ~code =
+let run ~verifier ~image =
   match
-    Spawn.run ~program:verifier ~arguments:[ "app"; functions; code ]
+    Spawn.run ~program:verifier ~arguments:[ "app"; image ]
       ~environment:[] ~output_limit ~seconds
   with
   | Ok finished -> judge finished

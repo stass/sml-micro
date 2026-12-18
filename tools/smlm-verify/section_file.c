@@ -79,6 +79,40 @@ section_caps(const char *tool, size_t *table_cap, size_t *code_cap)
 	return (true);
 }
 
+/*
+ * The room in an image's cap for all but its function table and code
+ * section: the header, the directory, the padding between sections and the
+ * sections no reader takes yet.  The header and directory layouts are the
+ * container reader's alone (runtime/src/container.h; a build check refuses
+ * their names elsewhere), so their sizes are not summed here; 64 KiB holds a
+ * header, a full directory and its padding many times over.  A section
+ * without a reader has no bound in the generated tables: its bound joins the
+ * cap when it gets one.
+ */
+#define	IMAGE_OTHER_BYTES	((size_t)64 * 1024)
+
+/*
+ * Rounded up to the alignment and then one byte on, the cap is no image's
+ * total: a longer file read as its first cap bytes has a size no header can
+ * claim, and is refused for it.
+ */
+bool
+image_cap(const char *tool, size_t *cap)
+{
+	size_t table_cap, code_cap, most;
+
+	if (!section_caps(tool, &table_cap, &code_cap))
+		return (false);
+	if (ckd_add(&most, table_cap, code_cap) ||
+	    ckd_add(&most, most, IMAGE_OTHER_BYTES) ||
+	    ckd_add(&most, most, (size_t)SMLM_IMAGE_ALIGNMENT - 1) ||
+	    ckd_add(cap, most - most % SMLM_IMAGE_ALIGNMENT, (size_t)1)) {
+		fprintf(stderr, "%s: the bound on an image overflows\n", tool);
+		return (false);
+	}
+	return (true);
+}
+
 bool
 section_read(const char *tool, untrusted_text_t path, size_t cap,
     section_file_t *out)

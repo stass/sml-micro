@@ -25,10 +25,10 @@ type input =
   | Too_large
   | Unreadable of string
 
-type role = Functions | Code | Listing
+type role = Image | Code | Listing
 
 let role_word = function
-  | Functions -> "FUNCTIONS"
+  | Image -> "IMAGE"
   | Code -> "CODE"
   | Listing -> "LISTING"
 
@@ -39,8 +39,7 @@ type output =
   | File of file
   | Image of {
       source : string;
-      functions : file;
-      code : file;
+      image : file;
       listing : file option;
     }
 
@@ -167,38 +166,34 @@ let driver_refused (refusal : Driver.refusal) =
   | Refused messages -> input_refused_each "build" messages
   | Internal message -> internal "build" message
 
-let image ~source ~functions ~code ~listing compiled =
-  let sections = Driver.sections compiled in
-  { (answer ~status:0 ~stdout:"" ~stderr:"") with
-    output =
-      Image
-        { source;
-          functions =
-            { role = Functions;
-              path = functions;
-              contents = sections.function_table };
-          code = { role = Code; path = code; contents = sections.code_section };
-          listing } }
-
-(* The listing is made only when LISTING is given. *)
-let listed ~source ~functions ~code ~listing compiled =
-  match listing with
-  | None -> image ~source ~functions ~code ~listing:None compiled
-  | Some path -> (
-    match Driver.listing compiled with
-    | Ok text ->
-      let listing = { role = Listing; path; contents = text } in
-      image ~source ~functions ~code ~listing:(Some listing) compiled
-    | Error refusal -> driver_refused refusal)
-
-let compiled ~source ~functions ~code ~listing text =
-  match Driver.program Search_tree ~path:source text with
-  | Ok compiled -> listed ~source ~functions ~code ~listing compiled
+let image ~source ~image ~listing compiled =
+  match Driver.image compiled with
+  | Ok contents ->
+    { (answer ~status:0 ~stdout:"" ~stderr:"") with
+      output =
+        Image { source; image = { role = Image; path = image; contents }; listing }
+    }
   | Error refusal -> driver_refused refusal
 
-let build_file ~read ~source ~functions ~code ~listing =
+(* The listing is made only when LISTING is given. *)
+let listed ~source ~image:path ~listing compiled =
+  match listing with
+  | None -> image ~source ~image:path ~listing:None compiled
+  | Some listing -> (
+    match Driver.listing compiled with
+    | Ok text ->
+      let listing = { role = Listing; path = listing; contents = text } in
+      image ~source ~image:path ~listing:(Some listing) compiled
+    | Error refusal -> driver_refused refusal)
+
+let compiled ~source ~image ~listing text =
+  match Driver.program Search_tree ~path:source text with
+  | Ok compiled -> listed ~source ~image ~listing compiled
+  | Error refusal -> driver_refused refusal
+
+let build_file ~read ~source ~image ~listing =
   match read ~path:source ~limit:Parse.max_source_bytes with
-  | Contents text -> compiled ~source ~functions ~code ~listing text
+  | Contents text -> compiled ~source ~image ~listing text
   | Too_large ->
     input_refused
       "build"
@@ -210,8 +205,8 @@ let build_file ~read ~source ~functions ~code ~listing =
 
 let outputs_overlap =
   refuse
-    "smlmc build: two of SOURCE, FUNCTIONS, CODE and LISTING name the same \
-     file, or one names another's .partial file\n"
+    "smlmc build: two of SOURCE, IMAGE and LISTING name the same file, \
+     or one names another's .partial file\n"
 
 (* The words of a build: its one option, [--listing LISTING], at most once
    and anywhere, and the other words in their order; [None] when the
@@ -234,13 +229,12 @@ let rec spelled_twice = function
    and an output that is another's or the source's partial file. *)
 let build ~read arguments =
   match build_words ~listing:None [] arguments with
-  | Some (listing, [ source; functions; code ]) ->
-    if spelled_twice (source :: functions :: code :: Option.to_list listing)
-    then
+  | Some (listing, [ source; image ]) ->
+    if spelled_twice (source :: image :: Option.to_list listing) then
       outputs_overlap
-    else build_file ~read ~source ~functions ~code ~listing
+    else build_file ~read ~source ~image ~listing
   | Some _ | None ->
-    refuse "usage: smlmc build [--listing LISTING] SOURCE FUNCTIONS CODE\n"
+    refuse "usage: smlmc build [--listing LISTING] SOURCE IMAGE\n"
 
 let verifier_refused refusal =
   internal "build" ("the verifier refused the image: " ^ refusal)

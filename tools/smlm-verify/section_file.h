@@ -5,13 +5,13 @@
  */
 
 /*
- * The host tools' one reader of section files: the function table and the
- * code section that smlm-verify judges, and that the differential test
- * runner (runtime/test/differential_runner.c) runs.  A file is untrusted
- * input: it is read once, under a cap, into memory the caller then owns,
- * and nothing of its bytes is ever printed.  A path is the user's text and
- * reaches a stream only through put_untrusted(), the tools' one escaping
- * funnel.  Hosted C; nothing here is part of the runtime.
+ * The host tools' one reader of the files they judge or run: the image
+ * that smlm-verify judges, and the function table and code section that
+ * the differential test runner (runtime/test/differential_runner.c) runs.
+ * A file is untrusted input: it is read once, under a cap, into memory the
+ * caller then owns, and nothing of its bytes is ever printed.  A path is the
+ * user's text and reaches a stream only through put_untrusted(), the tools'
+ * one escaping funnel.  Hosted C; nothing here is part of the runtime.
  */
 
 #ifndef SMLM_SECTION_FILE_H
@@ -30,7 +30,7 @@ typedef struct untrusted_text {
 	const char	*bytes;
 } untrusted_text_t;
 
-/* A section read from its file into memory the caller frees. */
+/* A file's bytes, read into memory the caller frees. */
 typedef struct section_file {
 	uint8_t	*bytes;
 	size_t	 size;
@@ -50,6 +50,16 @@ void	put_untrusted(FILE *stream, untrusted_text_t text);
  * tool on standard error, when the generated tables give no bound.
  */
 bool	section_caps(const char *tool, size_t *table_cap, size_t *code_cap);
+
+/*
+ * The cap section_read() takes for an image: one byte past the largest
+ * image whose function table and code section fit their caps above, so
+ * that a longer file, read as its first cap bytes, still reaches the
+ * container reader, which refuses it by its own rule on the total.  Returns
+ * false, with a diagnostic naming tool on standard error, when the
+ * generated tables give no bound.
+ */
+bool	image_cap(const char *tool, size_t *cap);
 
 /*
  * Reads the regular file at path into memory it allocates, whole or up to

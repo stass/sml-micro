@@ -3,14 +3,15 @@
     (runtime/src/admission.h, [smlm_sections_t]): the one writer of both.
     The function word's fields and every bound are facts of spec/image,
     read through the generated Image module.  The container around them
-    (header, directory, the other sections, CRC) is written elsewhere. *)
+    (header, directory, the other sections, CRC) is Container's. *)
 
 (** A function of the image: its code, and the number of its last slot (its
     frame has that many slots plus one). *)
 type func = { code : Code_units.t; last_slot : int }
 
-(** The two sections' bytes. *)
-type t = { function_table : string; code_section : string }
+(** The two sections' bytes, made only by [write], so that they are
+    within its bounds wherever they are read (Container.write). *)
+type t = private { function_table : string; code_section : string }
 
 (** [entries functions] is the PC at which each function's code starts in
     the code section [write] makes of [functions], in their order: the

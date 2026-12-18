@@ -6,16 +6,20 @@
 
 /*
  * smlm-verify: the verifier as a host tool (design section 10,
- * "Verification").  It judges code by the runtime's admission and by
- * nothing else, so its verdict is the one a load on the device gives:
+ * "Verification").  It judges an image by the runtime's container reader
+ * and admission and by nothing else, so its verdict is the one a load on
+ * the device gives:
  *
- *	smlm-verify ROLE FUNCTIONS CODE
+ *	smlm-verify ROLE IMAGE
  *
  * ROLE is a role of spec/isa (app, or test for the hand-assembled code of
- * the tests, which alone may hold HALT); FUNCTIONS and CODE are files
- * holding the bytes of a function table and of a code section, the two
- * sections the runtime has a reader for; the tool takes no image container
- * (tracker smlm_verify_reads_sections).
+ * the tests, which alone may hold HALT); IMAGE is a file holding an image
+ * (container version 1).  The container reader (container.h) judges its
+ * header and directory; admission then judges its function table and code
+ * section.  The other sections (shapes, constants, message schemas,
+ * imports, quotas and process classes, root maps, debug metadata) have no
+ * reader yet, so nothing judges their contents (tracker
+ * smlm_verify_reads_sections).
  *
  * The verdict is one line on standard output, and the exit status says
  * which it is:
@@ -29,12 +33,17 @@
  *	                    diagnostic on standard error
  *
  * RULE is the rule's name in spec/image (a rule on form) or spec/isa (an
- * instruction rule), from the generated tables.  The files are untrusted
- * input, read by the host tools' one reader of section files
- * (section_file.h): each is read once into memory the tool owns, and
- * nothing of their bytes is ever printed.  A path in a diagnostic is the
- * user's text, not the tool's, and reaches the terminal only through
- * put_untrusted(), the tools' one escaping funnel.
+ * instruction rule), from the generated tables; or, for a rule of the
+ * container reader, its name in container.h in lower case without the
+ * prefix (crc_mismatch for SMLM_CONTAINER_CRC_MISMATCH), since the reader
+ * exports no names and spec/image states only some of its rules (tracker
+ * image_spec_container_refusals).
+ *
+ * The image is untrusted input, read by the host tools' one reader of files
+ * (section_file.h) once into memory the tool owns, and nothing of its bytes
+ * is ever printed.  A path in a diagnostic is the user's text, not the
+ * tool's, and reaches the terminal only through put_untrusted(), the tools'
+ * one escaping funnel.
  */
 
 #include <stdbool.h>
@@ -45,6 +54,7 @@
 #include <string.h>
 
 #include "admission.h"
+#include "container.h"
 #include "section_file.h"
 #include "smlm_image.h"
 #include "smlm_isa.h"
@@ -59,13 +69,76 @@ enum {
 	VERDICT_NONE = 2,
 };
 
+static const char	*container_rule_name(smlm_container_rule_t rule);
 static const char	*form_rule_name(smlm_image_form_rule_t rule);
 static const char	*reason_name(smlm_isa_reason_t reason);
 static bool		 role_named(const char *word, smlm_isa_role_t *role);
 static void		 usage(void);
 static int		 verify(smlm_isa_role_t role,
-			    const section_file_t *table,
-			    const section_file_t *code);
+			    const smlm_container_t *image);
+
+/*
+ * The container reader's rules by name.  The reader exports none, so they
+ * are written here; the switch names every member, so a rule added to the
+ * reader fails the build (-Wswitch) until it has a name.
+ */
+static const char *
+container_rule_name(smlm_container_rule_t rule)
+{
+	switch (rule) {
+	case SMLM_CONTAINER_ACCEPTED:
+		return ("accepted");
+	case SMLM_CONTAINER_HEADER_TRUNCATED:
+		return ("header_truncated");
+	case SMLM_CONTAINER_MAGIC_NOT_SMLM:
+		return ("magic_not_smlm");
+	case SMLM_CONTAINER_VERSION_UNSUPPORTED:
+		return ("version_unsupported");
+	case SMLM_CONTAINER_UNKNOWN_FEATURE:
+		return ("unknown_feature");
+	case SMLM_CONTAINER_HEADER_BYTES_NOT_HEADER_SIZE:
+		return ("header_bytes_not_header_size");
+	case SMLM_CONTAINER_TOTAL_NOT_IMAGE_SIZE:
+		return ("total_not_image_size");
+	case SMLM_CONTAINER_TOTAL_UNALIGNED:
+		return ("total_unaligned");
+	case SMLM_CONTAINER_DIRECTORY_NOT_AFTER_HEADER:
+		return ("directory_not_after_header");
+	case SMLM_CONTAINER_TOO_MANY_SECTIONS:
+		return ("too_many_sections");
+	case SMLM_CONTAINER_DIRECTORY_PAST_END:
+		return ("directory_past_end");
+	case SMLM_CONTAINER_UNKNOWN_KIND:
+		return ("unknown_kind");
+	case SMLM_CONTAINER_NONZERO_FLAGS:
+		return ("nonzero_flags");
+	case SMLM_CONTAINER_MISALIGNED_SECTION:
+		return ("misaligned_section");
+	case SMLM_CONTAINER_SECTION_IN_HEADER_OR_DIRECTORY:
+		return ("section_in_header_or_directory");
+	case SMLM_CONTAINER_SECTIONS_NOT_ASCENDING:
+		return ("sections_not_ascending");
+	case SMLM_CONTAINER_SECTIONS_OVERLAP:
+		return ("sections_overlap");
+	case SMLM_CONTAINER_SECTION_PAST_END:
+		return ("section_past_end");
+	case SMLM_CONTAINER_DUPLICATE_KIND:
+		return ("duplicate_kind");
+	case SMLM_CONTAINER_MISSING_REQUIRED_KIND:
+		return ("missing_required_kind");
+	case SMLM_CONTAINER_TRAILING_DATA:
+		return ("trailing_data");
+	case SMLM_CONTAINER_PADDING_NOT_ZERO:
+		return ("padding_not_zero");
+	case SMLM_CONTAINER_CRC_MISMATCH:
+		return ("crc_mismatch");
+	case SMLM_CONTAINER_COST_PROFILE_UNSUPPORTED:
+		return ("cost_profile_unsupported");
+	case SMLM_CONTAINER_IMPORT_ABI_UNSUPPORTED:
+		return ("import_abi_unsupported");
+	}
+	return ("unknown_container_rule");
+}
 
 /*
  * The name of a member as the specification spells it, from the generated
@@ -107,8 +180,7 @@ role_named(const char *word, smlm_isa_role_t *role)
 static void
 usage(void)
 {
-	fputs("usage: smlm-verify ROLE FUNCTIONS CODE\nROLE is one of:",
-	    stderr);
+	fputs("usage: smlm-verify ROLE IMAGE\nROLE is one of:", stderr);
 #define	ROLE_WORD(enumerator, name)	fputs(" " #name, stderr);
 	SMLM_ISA_ROLE_LIST(ROLE_WORD)
 #undef	ROLE_WORD
@@ -116,19 +188,23 @@ usage(void)
 }
 
 /*
- * Admits the two sections in the role and prints the verdict; returns the
- * exit status.  Admission is the judge: this only lends it the memory it
- * asks for and prints what it found.
+ * Admits the function table and code section of an image the container
+ * reader accepted, in the role, and prints the verdict; returns the exit
+ * status.  Admission is the judge: this only lends it the memory it asks
+ * for and prints what it found.
  */
 static int
-verify(smlm_isa_role_t role, const section_file_t *table,
-    const section_file_t *code)
+verify(smlm_isa_role_t role, const smlm_container_t *image)
 {
+	const smlm_container_section_t table = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_FUNCTIONS);
+	const smlm_container_section_t code = smlm_container_section(image,
+	    SMLM_IMAGE_SECTION_KIND_CODE);
 	smlm_sections_t sections = {
-		.table = table->bytes,
-		.code = code->bytes,
-		.table_bytes = table->size,
-		.code_bytes = code->size,
+		.table = table.bytes,
+		.code = code.bytes,
+		.table_bytes = table.size,
+		.code_bytes = code.size,
 	};
 	smlm_code_storage_t storage;
 	const smlm_code_t *admitted;
@@ -137,7 +213,7 @@ verify(smlm_isa_role_t role, const section_file_t *table,
 	size_t scratch_bytes;
 	void *scratch;
 
-	scratch_bytes = smlm_admission_scratch_bytes(code->size);
+	scratch_bytes = smlm_admission_scratch_bytes(code.size);
 	/* malloc(0) may return NULL; one byte more costs nothing. */
 	scratch = malloc(scratch_bytes + 1);
 	if (scratch == NULL) {
@@ -188,12 +264,14 @@ verify(smlm_isa_role_t role, const section_file_t *table,
 int
 main(int argc, char *argv[])
 {
-	section_file_t table = { .bytes = NULL }, code = { .bytes = NULL };
+	section_file_t file = { .bytes = NULL };
+	smlm_container_t image;
+	smlm_container_rule_t rule;
 	smlm_isa_role_t role;
-	size_t table_cap, code_cap;
+	size_t cap;
 	int status;
 
-	if (argc != 4) {
+	if (argc != 3) {
 		usage();
 		return (VERDICT_NONE);
 	}
@@ -205,16 +283,31 @@ main(int argc, char *argv[])
 		return (VERDICT_NONE);
 	}
 
-	if (!section_caps(TOOL, &table_cap, &code_cap))
+	if (!image_cap(TOOL, &cap) ||
+	    !section_read(TOOL, (untrusted_text_t){ argv[2] }, cap, &file))
 		return (VERDICT_NONE);
 
-	status = VERDICT_NONE;
-	if (section_read(TOOL, (untrusted_text_t){ argv[2] }, table_cap,
-	    &table) &&
-	    section_read(TOOL, (untrusted_text_t){ argv[3] }, code_cap, &code))
-		status = verify(role, &table, &code);
-	free(table.bytes);
-	free(code.bytes);
+	/*
+	 * A file of cap bytes was cut there: no image is cap bytes long, so
+	 * the file is longer than the tool reads, and the reader's verdict on
+	 * its first cap bytes would name a rule the image may not break.
+	 */
+	if (file.size == cap) {
+		fprintf(stderr, "smlm-verify: the image is larger than %zu bytes, "
+		    "the most this tool reads\n", cap - 1);
+		free(file.bytes);
+		return (VERDICT_NONE);
+	}
+
+	/* The image's sections are ranges of file.bytes, freed after them. */
+	rule = smlm_container_read(file.bytes, file.size, &image);
+	if (rule == SMLM_CONTAINER_ACCEPTED) {
+		status = verify(role, &image);
+	} else {
+		printf("refused: %s\n", container_rule_name(rule));
+		status = VERDICT_REFUSED;
+	}
+	free(file.bytes);
 
 	/* A verdict that did not reach its stream is no verdict. */
 	if (fflush(stdout) != 0 || ferror(stdout)) {

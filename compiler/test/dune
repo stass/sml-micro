@@ -13,6 +13,14 @@
  (modules test_code_sections)
  (libraries code tables alcotest))
 
+; Reads the empty container of M0.6, the writer's golden image.
+
+(test
+ (name test_container)
+ (modules test_container)
+ (deps %{project_root}/spec/bytes/empty_image.hex)
+ (libraries code tables alcotest))
+
 (test
  (name fuzz_code)
  (modules fuzz_code)

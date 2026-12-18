@@ -2,7 +2,7 @@
    copied beside smlmc as smlm-verify, for the cram test (smlmc.t).  What
    it does is named by its first argument:
 
-     app F C      answers as a verifier that refuses: "refused:
+     app IMAGE    answers as a verifier that refuses: "refused:
                   branch_target, function 0, pc 2", status 1
      arguments    prints each further argument on a line of its own
      stdin        prints the count of bytes on its standard input
@@ -29,7 +29,7 @@ let () =
     match Array.to_list Sys.argv with [] -> [] | _program :: rest -> rest
   in
   match request with
-  | [ "app"; _; _ ] ->
+  | [ "app"; _ ] ->
       print_string "refused: branch_target, function 0, pc 2\n";
       exit 1
   | "arguments" :: rest -> List.iter print_endline rest

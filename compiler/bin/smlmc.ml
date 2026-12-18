@@ -11,11 +11,10 @@
 
    If smlmc fails, a file is written whole or not at all: its bytes go to
    PATH.partial, created only if no such file exists, which is renamed to
-   PATH once written and closed, and removed on any failure. An image's two
-   sections, and its listing when asked for, are all written so, and
-   smlm-verify, found beside this executable, a link to it resolved
-   (Verifier.beside), judges the two sections' partial files before any
-   file is renamed: a refusal or no verdict removes every partial and
+   PATH once written and closed, and removed on any failure. An image, and
+   its listing when asked for, are both written so, and smlm-verify, found
+   beside this executable, a link to it resolved (Verifier.beside), judges
+   the image's partial file before either file is renamed: a refusal or no verdict removes every partial and
    replaces the answer (Cli.verifier_refused, Cli.no_verdict), so an image
    smlmc leaves is one the verifier admitted, and a listing is left only
    beside its image. Two of an image's files that are one file (its source,
@@ -240,13 +239,10 @@ let verifier () =
   in
   Verifier.beside ~executable
 
-(* The verifier judges the sections' partial files; every output is kept
-   only if it admits them. *)
-let verdict_applied ~(functions : Cli.file) ~(code : Cli.file) pending =
-  match
-    Verifier.run ~verifier:(verifier ()) ~functions:(partial_path functions)
-      ~code:(partial_path code)
-  with
+(* The verifier judges the image's partial file; every output is kept
+   only if it admits it. *)
+let verdict_applied ~(image : Cli.file) pending =
+  match Verifier.run ~verifier:(verifier ()) ~image:(partial_path image) with
   | Admitted ->
     publish pending;
     Written
@@ -264,8 +260,8 @@ let verdict_applied ~(functions : Cli.file) ~(code : Cli.file) pending =
    link made to the source by another program after the last comparison,
    while the verifier runs, is not found: the outputs' directories are
    trusted not to change under smlmc. *)
-let verified_image ~source ~functions ~code ~listing =
-  let files = functions :: code :: Option.to_list listing in
+let verified_image ~source ~image ~listing =
+  let files = image :: Option.to_list listing in
   if named_twice ~source files then Replaced Cli.outputs_overlap
   else
     match write_partials ~source files with
@@ -273,7 +269,7 @@ let verified_image ~source ~functions ~code ~listing =
     | Some pending when named_twice ~source files ->
       remove_pending pending;
       Replaced Cli.outputs_overlap
-    | Some pending -> verdict_applied ~functions ~code pending
+    | Some pending -> verdict_applied ~image pending
 
 let write_output (output : Cli.output) =
   match output with
@@ -281,8 +277,7 @@ let write_output (output : Cli.output) =
   | File file ->
     write_file file;
     Written
-  | Image { source; functions; code; listing } ->
-    verified_image ~source ~functions ~code ~listing
+  | Image { source; image; listing } -> verified_image ~source ~image ~listing
 
 (* A partial file that exists already is named by its output's role, and
    the message says what to remove without naming the path. *)

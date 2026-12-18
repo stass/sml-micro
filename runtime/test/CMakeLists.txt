@@ -460,6 +460,10 @@ target_link_libraries(test_container PRIVATE smlm_container_samples)
 target_compile_definitions(test_container PRIVATE
     "SMLM_FUZZ_CONTAINER_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/container\""
     "SMLM_EMPTY_IMAGE_HEX=\"${smlm_root}/spec/bytes/empty_image.hex\"")
+# test_smlm_verify writes its images with the samples' encoder and asks the
+# tool's file reader for the cap it reads an image under.
+target_link_libraries(test_smlm_verify PRIVATE smlm_container_samples
+    smlm_section_file)
 add_executable(fuzz_container_seeds fuzz_container_seeds.c)
 target_include_directories(fuzz_container_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)

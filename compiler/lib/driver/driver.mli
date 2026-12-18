@@ -1,7 +1,7 @@
 (** Driver: one program from its source text to the function table and
-    the code section of its image (design 8, "Pipeline"), the
-    stages in their one order, each refusal as its diagnostic.  The
-    caller reads the source and writes the sections; the driver does no
+    the code section of its image, and the image around them (design 8,
+    "Pipeline"), the stages in their one order, each refusal as its
+    diagnostic.  The caller reads the source and writes the image; the driver does no
     I/O. *)
 
 (** Why no sections: the program is refused, with the diagnostics of the
@@ -39,6 +39,10 @@ val program :
 
 (** [sections t] is the function table and the code section of [t]. *)
 val sections : t -> Code_sections.t
+
+(** [image t] is the image of [t]: its sections in their container
+    (Container.write), the bytes [smlmc build] writes. *)
+val image : t -> (string, refusal) result
 
 (** [listing t] is the listing of [t] (Listing), its text made only when
     asked for; or [Internal] when a
