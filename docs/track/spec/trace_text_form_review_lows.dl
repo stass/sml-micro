@@ -1,0 +1,19 @@
+item(id: :trace_text_form_review_lows, title: "Low findings of the review of spec/trace's text form", severity: :low) {
+  tag(name: :spec).
+  tag(name: :simplify).
+  body(text: """
+    The review of spec/trace Part 3 (the text form) left these, none changing a reading:
+    1. text_derived states in prose (its from strings) what text_header_mismatch checks; keep
+       one statement, for instance drop the from column.
+    2. test_trace.rb compares TEXT_LINES with the model only by bytes per line; render each
+       line from text_field, field_form and enum_value and compare the strings, so a
+       reordered or misspelled field of equal length fails.
+    3. A binary case may state the line limit with no finding; a constraint would make the
+       case model symmetric with bad_line_in_binary, if anything needs it.
+    4. value_text writes the separator and assign mark as 2 and rec_bytes the newline as 1,
+       where text_mark states them; the five value_text rules differ only in the spelling
+       whose length they take, so derive that length once.
+    5. README Part 3's paragraph is dense: split it into the line grammar, the refusals and
+       the reason a last line without its newline is truncated.
+    """).
+}

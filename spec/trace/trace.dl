@@ -271,35 +271,53 @@ mode(name: :schedule).
 # The reader's limits (17: "the bytes and the records of a trace ... the
 # memory that the configuration of init requires, and the total fuel of the
 # run records"). The trace sets none of them; the tool's defaults and options
-# do. The limit on a line of the text form is the text reader's own.
+# do. The bytes counted are those of the form read. The limit on the bytes
+# of a line before its newline (17: "the length of a line of the text
+# form") is the text reader's alone.
 relation limit_name(name: symbol).
 limit_name(name: :bytes).
 limit_name(name: :records).
 limit_name(name: :memory).
 limit_name(name: :fuel).
+limit_name(name: :line).
+
+# The two forms a trace or schedule is read in (17: the binary form, and
+# smlm's text form, one record a line, Part 3).
+relation form(name: symbol).
+form(name: :binary).
+form(name: :text).
 
 # The rules a reading can break, in the order the reader checks them: for
 # one record, the first that fails is its refusal (17: "the order in which
 # the reader checks them is that of spec/trace").
 relation refusal_rule(name: symbol, rank: integer) lone per name, lone per rank.
 refusal_rule(name: :limit_records, rank: 1).             # more records than the limit
-refusal_rule(name: :limit_bytes, rank: 2).               # more bytes than the limit
-refusal_rule(name: :truncated, rank: 3).                 # ends inside a record
-refusal_rule(name: :unknown_kind, rank: 4).              # a kind with no code here
-refusal_rule(name: :unsupported_version, rank: 5).       # init's format version is not the engine's
-refusal_rule(name: :zero_byte, rank: 6).                 # the header's zero byte is not zero
-refusal_rule(name: :wrong_length, rank: 7).              # a length that is not the kind's
-refusal_rule(name: :sequence_gap, rank: 8).              # not the record's position
-refusal_rule(name: :after_overflow, rank: 9).            # a record after overflow
-refusal_rule(name: :missing_init, rank: 10).             # no record, or the first is not init
-refusal_rule(name: :out_of_configuration, rank: 11).     # a queue or count init's configuration does not hold
-refusal_rule(name: :unsupported_cost_profile, rank: 12).
-refusal_rule(name: :unsupported_event_bytes, rank: 13).
-refusal_rule(name: :limit_memory, rank: 14).             # the configuration needs more memory than the limit
-refusal_rule(name: :out_of_place, rank: 15).             # the grammar allows no such record here
-refusal_rule(name: :admit_short, rank: 16).              # an admit not followed by the records it states
-refusal_rule(name: :limit_fuel, rank: 17).               # more total fuel in run records than the limit
-refusal_rule(name: :unfinished_call, rank: 18).          # a trace that ends inside a call
+refusal_rule(name: :line_too_long, rank: 2).             # text: a line longer than the limit
+refusal_rule(name: :limit_bytes, rank: 3).               # more bytes than the limit
+refusal_rule(name: :truncated, rank: 4).                 # ends inside a record
+refusal_rule(name: :unknown_kind, rank: 5).              # a kind with no code here
+refusal_rule(name: :malformed_line, rank: 6).            # text: a line that is the text of no record of its kind
+refusal_rule(name: :unsupported_version, rank: 7).       # init's format version is not the engine's
+refusal_rule(name: :zero_byte, rank: 8).                 # the header's zero byte is not zero
+refusal_rule(name: :wrong_length, rank: 9).              # a length that is not the kind's
+refusal_rule(name: :sequence_gap, rank: 10).             # not the record's position
+refusal_rule(name: :after_overflow, rank: 11).           # a record after overflow
+refusal_rule(name: :missing_init, rank: 12).             # no record, or the first is not init
+refusal_rule(name: :out_of_configuration, rank: 13).     # a queue or count init's configuration does not hold
+refusal_rule(name: :unsupported_cost_profile, rank: 14).
+refusal_rule(name: :unsupported_event_bytes, rank: 15).
+refusal_rule(name: :limit_memory, rank: 16).             # the configuration needs more memory than the limit
+refusal_rule(name: :out_of_place, rank: 17).             # the grammar allows no such record here
+refusal_rule(name: :admit_short, rank: 18).              # an admit not followed by the records it states
+refusal_rule(name: :limit_fuel, rank: 19).               # more total fuel in run records than the limit
+refusal_rule(name: :unfinished_call, rank: 20).          # a trace that ends inside a call
+
+# The rules only the text reader checks: a binary trace has no lines. The
+# text reader reads a line as the record it is the text of and checks that
+# record by every other rule, as the binary reader does.
+relation text_only(rule: refusal_rule).
+text_only(rule: :line_too_long).
+text_only(rule: :malformed_line).
 
 relation outcome(name: symbol).
 outcome(name: :complete).
@@ -311,6 +329,7 @@ outcome(name: :refused).
 # reader maps the code byte through `kind`, and a name with no kind stands
 # for a code with none.
 relation trace(id: symbol, mode: mode) lone per id.
+relation written_in(trace: trace, form: form) one per trace.
 # What the replaying engine has (17: "that the replaying engine does not
 # have"). Its format version is this specification's.
 relation engine(trace: trace, cost_profile: integer, event_bytes: integer) one per trace.
@@ -323,8 +342,14 @@ relation rec(trace: trace, index: 0..18446744073709551615, kind: symbol, zero: i
   lone per (trace, index).
 relation value(trace: trace, index: integer, field: symbol, value: integer)
   lone per (trace, index, field).
-# Bytes after the last whole record.
+# Bytes after the last whole record: in the text form, a last line without
+# its newline.
 relation trailing(trace: trace, bytes: integer) lone per trace.
+# In the text form, a line of `bytes` bytes before its newline that is the
+# text of no record (Part 3); `word` is its first word, a kind's name or
+# not. It stands where a record would, and the reading stops at it.
+relation bad_line(trace: trace, index: integer, word: symbol, bytes: integer)
+  lone per (trace, index).
 
 # The payload fields the reader's rules read. A case states each of them
 # for every record whose length holds it, and no field its length does not
@@ -364,9 +389,13 @@ read_value(trace: t, index: i, field: f, value: v) if
   value(trace: t, index: i, field: f, value: v), rec(trace: t, index: i, kind: k),
   read_field(layout: k, field: f).
 
-forbid limit_missing if trace(id: t), limit_name(name: n), not limit(trace: t, name: n).
+forbid limit_missing if
+  trace(id: t), limit_name(name: n), n != :line, not limit(trace: t, name: n).
+forbid line_limit_missing if written_in(trace: t, form: :text), not limit(trace: t, name: :line).
 forbid rec_index_gap if
-  rec(trace: t, index: i), i > 0, j = i - 1, not rec(trace: t, index: j).
+  read_at(trace: t, index: i), i > 0, j = i - 1, not read_at(trace: t, index: j).
+forbid bad_line_in_binary if bad_line(trace: t), written_in(trace: t, form: :binary).
+forbid bad_line_and_rec if bad_line(trace: t, index: i), rec(trace: t, index: i).
 forbid value_not_a_field if
   value(trace: t, index: i, field: f), rec(trace: t, index: i, kind: k),
   not field(layout: k, name: f).
@@ -387,8 +416,12 @@ forbid engine_event_too_long if
 
 # -- Derived facts of a trace
 
+# What is read at each index: a record, or in the text form a bad line.
+relation read_at(trace: trace, index: integer).
+read_at(trace: t, index: i) if rec(trace: t, index: i).
+read_at(trace: t, index: i) if bad_line(trace: t, index: i).
 relation records(trace: trace, number: integer) lone per trace.
-records(trace: t, number: n) if trace(id: t), n = count { rec(trace: t) }.
+records(trace: t, number: n) if trace(id: t), n = count { read_at(trace: t) }.
 # Init's fields, from the first record.
 relation init_value(trace: trace, field: symbol, value: integer) lone per (trace, field).
 init_value(trace: t, field: f, value: v) if
@@ -401,13 +434,17 @@ expected_length(trace: t, index: i, bytes: n) if
 expected_length(trace: t, index: i, bytes: n + e) if
   rec(trace: t, index: i, kind: k), carry(layout: k, sized_by: g),
   fixed_bytes(layout: k, bytes: n), init_value(trace: t, field: g, value: e).
-# Bytes of each record, and the sums through it.
+# Bytes of what is read at each index in the form read, and the sums
+# through it: a binary record's header and payload; a line with its newline
+# (line_bytes, Part 3).
 relation rec_bytes(trace: trace, index: integer, bytes: integer) lone per (trace, index).
 rec_bytes(trace: t, index: i, bytes: l + h) if
+  written_in(trace: t, form: :binary),
   rec(trace: t, index: i, length: l), constant(name: :header_bytes, value: h).
+rec_bytes(trace: t, index: i, bytes: b + 1) if line_bytes(trace: t, index: i, bytes: b).
 relation bytes_through(trace: trace, index: integer, bytes: integer) lone per (trace, index).
 bytes_through(trace: t, index: i, bytes: b) if
-  rec(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i }.
+  read_at(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i }.
 relation run_fuel(trace: trace, index: integer, fuel: integer) lone per (trace, index).
 run_fuel(trace: t, index: i, fuel: f) if
   rec(trace: t, index: i, kind: :run), read_value(trace: t, index: i, field: :fuel, value: f).
@@ -571,7 +608,7 @@ stepped(trace: t, index: i) if step(trace: t, index: i).
 relation fault(trace: trace, index: integer, rule: refusal_rule).
 
 fault(trace: t, index: i, rule: :limit_records) if
-  rec(trace: t, index: i), limit(trace: t, name: :records, value: m), i >= m.
+  read_at(trace: t, index: i), limit(trace: t, name: :records, value: m), i >= m.
 fault(trace: t, index: i, rule: :limit_bytes) if
   bytes_through(trace: t, index: i, bytes: b), limit(trace: t, name: :bytes, value: m), b > m.
 fault(trace: t, index: i, rule: :unknown_kind) if
@@ -579,6 +616,22 @@ fault(trace: t, index: i, rule: :unknown_kind) if
 # A reader has no layout for an open kind, so it does not know it.
 fault(trace: t, index: i, rule: :unknown_kind) if
   rec(trace: t, index: i, kind: k), open_layout(layout: k).
+# Part 3: a line is read up to its newline or past the limit, whichever
+# comes first, so its length is judged before anything it holds.
+fault(trace: t, index: i, rule: :line_too_long) if
+  line_bytes(trace: t, index: i, bytes: b), limit(trace: t, name: :line, value: m), b > m.
+# A line whose first word (its bytes up to the first separator or newline)
+# names no kind the reader has a layout for is not a record of a known
+# kind; one whose first word does but which is not the text of a record of
+# that kind is malformed: a field missing, extra, out of order or misnamed,
+# a mark other than text_mark's, or a value outside its field's form (a
+# decimal beyond the width, the decimal of a named code, a hex value of odd
+# length or over max_carry bytes). A refusal names the line by its
+# sequence number and the rule, never the line's text.
+fault(trace: t, index: i, rule: :unknown_kind) if
+  bad_line(trace: t, index: i, word: w), not closed_kind(name: w).
+fault(trace: t, index: i, rule: :malformed_line) if
+  bad_line(trace: t, index: i, word: w), closed_kind(name: w).
 fault(trace: t, index: i, rule: :zero_byte) if rec(trace: t, index: i, zero: z), z != 0.
 fault(trace: t, index: i, rule: :wrong_length) if
   rec(trace: t, index: i, length: l), expected_length(trace: t, index: i, bytes: n), l != n.
@@ -628,6 +681,9 @@ fault(trace: t, index: n, rule: :limit_bytes) if
   s + x > m.
 fault(trace: t, index: n, rule: :truncated) if
   records(trace: t, number: n), trailing(trace: t, bytes: b), b > 0.
+fault(trace: t, index: n, rule: :line_too_long) if
+  records(trace: t, number: n), written_in(trace: t, form: :text), trailing(trace: t, bytes: b),
+  limit(trace: t, name: :line, value: m), b > m.
 fault(trace: t, index: n, rule: :missing_init) if
   records(trace: t, number: n), at(trace: t, index: n, ctx: :start).
 fault(trace: t, index: n, rule: :admit_short) if
@@ -664,3 +720,146 @@ reading(trace: t, outcome: :partial) if
 
 # Every reading ends in exactly one of the three outcomes.
 forbid no_reading if trace(id: t), not reading(trace: t).
+
+# ---------------------------------------------------------------------------
+# Part 3: the text form
+# ---------------------------------------------------------------------------
+# 17: smlm's text form of a schedule and of a trace carries the same fields,
+# one record a line, and gives each record one spelling. A line is the
+# name of its record's kind; then, for each field text_field gives the
+# kind, in its order, the separator, the field's text name, the assign mark
+# and the value in the field's form; then the newline. Nothing else is a
+# line: no comment, no blank line, no other space, no carriage return. A
+# line's position from 0 is its record's sequence number, so a refusal names
+# the line that is one more than its sequence number. The text reader reads
+# a line as the record it is the text of, which the other rules then check
+# as they check a binary record; the printer writes the records a reader
+# accepted, so it writes only closed kinds.
+
+# The marks of a line, one ASCII byte each.
+relation text_mark(name: symbol, code: 1..127) lone per name, lone per code.
+text_mark(name: :separator, code: 32).   # " " before each field
+text_mark(name: :assign, code: 61).      # "=" between a field's name and its value
+text_mark(name: :newline, code: 10).     # ends every line, the last one too
+
+# A kind a reader has a layout for, the only kinds a line can name.
+relation closed_kind(name: layout).
+closed_kind(name: k) if kind(name: k), not open_layout(layout: k).
+
+# The header's fields a line does not write, and where the text reader
+# takes them from.
+relation text_derived(field: symbol, from: string) lone per field.
+text_derived(field: :kind, from: "The code of the kind the first word of the line names.").
+text_derived(field: :zero, from: "Zero.").
+text_derived(field: :length, from: "The bytes of the payload the values of the line give.").
+text_derived(field: :sequence, from: "The position of the line from 0.").
+forbid text_derived_not_header if
+  text_derived(field: f), not field(layout: :header, name: f).
+
+# The name a line writes a header field under where it is not the field's
+# own: run has a field `fuel`, the grant, so the header's fuel count is
+# written as `at`.
+relation header_text_name(field: symbol, name: symbol) lone per field, lone per name.
+header_text_name(field: :fuel, name: :at).
+
+# The header's fields a line writes, by their text names.
+relation header_written(index: integer, field: symbol, name: symbol) lone per index.
+header_written(index: x, field: f, name: n) if
+  field(layout: :header, index: x, name: f), not text_derived(field: f),
+  header_text_name(field: f, name: n).
+header_written(index: x, field: f, name: f) if
+  field(layout: :header, index: x, name: f), not text_derived(field: f),
+  not header_text_name(field: f).
+
+# The fields a line of each kind writes, in order: the header's written
+# fields in theirs, then the payload's. Names are unique on a line, so a
+# reader finds each field by its place and checks its name.
+relation text_field(kind: layout, position: integer, layout: layout, field: symbol, name: symbol)
+  lone per (kind, position), lone per (kind, name).
+text_field(kind: k, position: p, layout: :header, field: f, name: n) if
+  closed_kind(name: k), header_written(index: x, field: f, name: n),
+  p = count { header_written(index: y), y < x }.
+text_field(kind: k, position: h + x, layout: k, field: f, name: f) if
+  closed_kind(name: k), field(layout: k, index: x, name: f), h = count { header_written() }.
+
+# The form of each field's value. Every value has one spelling. A code of an
+# enumerated field that names no value is read, as the binary reader reads
+# it (a replay compares it), and spelled as its decimal, so the text form
+# spells every value the binary form holds.
+relation value_form(name: symbol, meaning: string) lone per name.
+value_form(name: :decimal, meaning: "One or more decimal digits, the first not 0 unless it is the only one, of a value the width of the field holds.").
+value_form(name: :enumerated, meaning: "The name enum_value gives the code; only for a code with no name, its digits as :decimal.").
+value_form(name: :hex, meaning: "Two lowercase hexadecimal digits a byte, in order; none for no byte; at most max_carry bytes of the kind.").
+relation field_form(layout: layout, field: symbol, form: value_form) lone per (layout, field).
+field_form(layout: l, field: f, form: :hex) if field(layout: l, name: f, type: :bytes).
+field_form(layout: l, field: f, form: :enumerated) if enum_value(layout: l, field: f).
+field_form(layout: l, field: f, form: :decimal) if
+  field(layout: l, name: f, type: y), y != :bytes, not enum_value(layout: l, field: f).
+
+# -- The bytes of a text case's lines, derived from its records, so a case
+# never states a line's length. A record of a text case states every field
+# its line writes (text_value_missing), not only the fields the rules read.
+# The bytes of each written field, its separator and assign mark included.
+relation value_text(trace: trace, index: integer, position: integer, bytes: integer)
+  lone per (trace, index, position).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k, fuel: v),
+  text_field(kind: k, position: p, layout: :header, field: :fuel, name: n),
+  b = 2 + length(string(n)) + length(string(v)).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  text_field(kind: k, position: p, layout: k, field: f, name: n),
+  field_form(layout: k, field: f, form: :decimal), value(trace: t, index: i, field: f, value: v),
+  b = 2 + length(string(n)) + length(string(v)).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  text_field(kind: k, position: p, layout: k, field: f, name: n),
+  field_form(layout: k, field: f, form: :enumerated), value(trace: t, index: i, field: f, value: v),
+  enum_value(layout: k, field: f, name: e, code: v),
+  b = 2 + length(string(n)) + length(string(e)).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  text_field(kind: k, position: p, layout: k, field: f, name: n),
+  field_form(layout: k, field: f, form: :enumerated), value(trace: t, index: i, field: f, value: v),
+  not enum_value(layout: k, field: f, code: v),
+  b = 2 + length(string(n)) + length(string(v)).
+value_text(trace: t, index: i, position: p, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k, length: l),
+  text_field(kind: k, position: p, layout: k, field: f, name: n),
+  field_form(layout: k, field: f, form: :hex), fixed_bytes(layout: k, bytes: x),
+  b = 2 + length(string(n)) + 2 * (l - x).
+# The bytes of each line before its newline.
+relation line_bytes(trace: trace, index: integer, bytes: integer) lone per (trace, index).
+line_bytes(trace: t, index: i, bytes: b) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k), closed_kind(name: k),
+  s = sum(x) { value_text(trace: t, index: i, bytes: x) },
+  b = length(string(k)) + s.
+line_bytes(trace: t, index: i, bytes: b) if bad_line(trace: t, index: i, bytes: b).
+
+# A text case's record is one a line can be the text of: of a closed kind,
+# with the header fields a line does not write as the reader derives them,
+# and a value for every field its line writes.
+forbid text_rec_not_closed if
+  written_in(trace: t, form: :text), rec(trace: t, kind: k), not closed_kind(name: k).
+relation text_header_mismatch(trace: trace, index: integer).
+text_header_mismatch(trace: t, index: i) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, zero: z), z != 0.
+text_header_mismatch(trace: t, index: i) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, sequence: s), wrap(modulus: w),
+  s != i mod w.
+text_header_mismatch(trace: t, index: i) if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k, length: l),
+  not carry(layout: k), fixed_bytes(layout: k, bytes: n), l != n.
+forbid text_header_not_derived if text_header_mismatch(trace: t, index: i).
+# A text case's values are ones a line can spell: within the field's width,
+# and carried bytes within max_carry.
+forbid text_value_out_of_form if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  value(trace: t, index: i, field: f, value: v), field(layout: k, name: f, type: y),
+  scalar_max(type: y, value: m), v > m.
+forbid text_carry_out_of_form if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k, length: l),
+  fixed_bytes(layout: k, bytes: n), max_carry(layout: k, bytes: m), l - n > m.
+forbid text_value_missing if
+  written_in(trace: t, form: :text), rec(trace: t, index: i, kind: k),
+  text_field(kind: k, position: p), not value_text(trace: t, index: i, position: p).

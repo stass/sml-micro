@@ -2,6 +2,7 @@
 # of the two records an admit states, so overflow takes the second's place
 # (17: "overflow is valid after any record").
 trace(id: :partial, mode: :trace).
+written_in(trace: :partial, form: :binary).
 engine(trace: :partial, cost_profile: 1, event_bytes: 16).
 limit(trace: :partial, name: :bytes, value: 4096).
 limit(trace: :partial, name: :records, value: 64).

@@ -1222,11 +1222,11 @@ M0 in progress (repo + skeletons). Today:
   :indexed specs get encoders (`Tables.encoders`: a fields struct + put
   function per layout; test_gen checks the bytes vs the model); field meanings must pass
   `Gen.plain` (no apostrophe); `trace_vectors.rb DIR` ->
-  `smlm_trace_vectors.h` (spec/trace cases + edits of each record, cut,
-  limits; model judges each, findings -> edit dropped; fails unless every
-  refusal rule + reading reached; own encoder from `field`/`scalar`, not
-  tables.rb; ~8 s); `vectors.rb DIR` -> `smlm_admission_vectors.h`
-  (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
+  `smlm_trace_vectors.h` (spec/trace cases written_in :binary + edits of each
+  record, cut, limits; model judges each, findings -> edit dropped; fails
+  unless every refusal rule but `text_only` + every reading reached; own
+  encoder from `field`/`scalar`, not tables.rb; ~8 s); `vectors.rb DIR` ->
+  `smlm_admission_vectors.h` (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
   each w/ the verdict its model derives) + `smlm_process_vectors.h`
   (processes of `spec/isa` cases that start, w/ every point of the run,
   the end's payload, the schedules + the `call`/`final` rows of each run;

@@ -3,6 +3,7 @@
 # the input records. Two runs: the first observes one record of queue 0,
 # the second is stopped.
 trace(id: :schedule, mode: :schedule).
+written_in(trace: :schedule, form: :binary).
 engine(trace: :schedule, cost_profile: 1, event_bytes: 16).
 limit(trace: :schedule, name: :bytes, value: 4096).
 limit(trace: :schedule, name: :records, value: 64).

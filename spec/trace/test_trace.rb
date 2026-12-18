@@ -558,4 +558,166 @@ class TestTrace < Minitest::Test
     assert_findings [[:violation, :enum_on_missing_field, { l: :pass, f: :why }]],
                     patch: ->(t) { t + "enum_value(layout: :pass, field: :why, name: :x, code: 0).\n" }
   end
+
+  # ---- part 3: the text form ----------------------------------------------
+
+  # The text of cases/text.dl, one line a record, written here by hand.
+  TEXT_LINES = [
+    "init at=0 format_version=1 cost_profile=1 tick_hz=1000 event_bytes=16 period=1000 fast_bytes=0 " \
+    "normal_bytes=4096 dma_bytes=0 apps=2 queues=1 queue_records=2 service_cap=1 options=0 " \
+    "arena_classes=2 build_id=0",
+    "result at=0 code=0 app=0",
+    "start at=0",
+    "result at=0 code=0 app=0",
+    "run at=0 fuel=100 deadline=500",
+    "observe at=0 clock=3",
+    "admit at=0 queue=0 count=1",
+    "record at=0 queue=0 event=00112233445566778899aabbccddeeff",
+    "dispatch at=0 owner=0 worker=1 credit=40",
+    "turn_end at=40 cause=yield credit=0",
+    "verdict at=40 app=1 verdict=7",
+    "return at=40 reason=0 spent=40 needed=0 wake=0"
+  ].freeze
+
+  def text_fields(model, kind)
+    model.rows(:text_field, kind:).sort_by(&:position).map { [_1.position, _1.name] }
+  end
+
+  def test_text_fields
+    model = db.check!
+    assert_equal [[0, :at], [1, :fuel], [2, :deadline]], text_fields(model, :run)
+    assert_equal [[0, :at]], text_fields(model, :start)
+    assert_equal [], text_fields(model, :load)
+    forms = model.rows(:field_form).to_h { [[_1.layout, _1.field], _1.form] }
+    assert_equal %i[decimal enumerated hex decimal],
+                 [forms[%i[header fuel]], forms[%i[verdict verdict]], forms[%i[record event]], forms[%i[run fuel]]]
+  end
+
+  def test_text_is_complete
+    assert_reading db("text"), :complete
+  end
+
+  # The model's bytes of each line are those of the text written above.
+  def test_text_line_bytes
+    model = db("text").check!
+    assert_equal TEXT_LINES.map(&:bytesize), model.rows(:line_bytes, trace: :text).sort_by(&:index).map(&:bytes)
+  end
+
+  # Without the header's own text name, run's line would write `fuel` twice.
+  def test_text_name_collision
+    assert_findings [[:duplicate, :text_field, { kind: :run, name: :fuel }]],
+                    patch: patched("header_text_name(field: :fuel, name: :at).\n", "")
+  end
+
+  def test_text_derived_not_header
+    assert_findings [[:violation, :text_derived_not_header, { f: :lenght }]],
+                    patch: patched("text_derived(field: :length,", "text_derived(field: :lenght,")
+  end
+
+  def test_line_too_long
+    assert_refused [0, :line_too_long], :long_line, ["name: :line, value: 256", "name: :line, value: #{TEXT_LINES[0].bytesize - 1}"],
+                   from: "text"
+  end
+
+  # A line too long is refused before the bytes it would add are counted.
+  def test_line_before_bytes
+    assert_refused [0, :line_too_long], :long_and_many, ["name: :line, value: 256", "name: :line, value: 10"],
+                   ["name: :bytes, value: 4096", "name: :bytes, value: 10"], from: "text"
+  end
+
+  def test_text_limit_bytes
+    through = TEXT_LINES.take(3).sum { _1.bytesize + 1 }
+    assert_refused [2, :limit_bytes], :text_bytes, ["name: :bytes, value: 4096", "name: :bytes, value: #{through - 1}"],
+                   from: "text"
+  end
+
+  def bad_line(id, index, word, bytes) = "bad_line(trace: :#{id}, index: #{index}, word: :#{word}, bytes: #{bytes}).\n"
+
+  def test_unknown_kind_name
+    assert_refused [5, :unknown_kind], :obsrve, ["rec(trace: :obsrve, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
+                                                 bad_line(:obsrve, 5, :obsrve, 20)], from: "text", drop_values: [5]
+  end
+
+  # load's layout is open, so no line can be its text.
+  def test_open_kind_name
+    assert_refused [5, :unknown_kind], :load_line, ["rec(trace: :load_line, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
+                                                    bad_line(:load_line, 5, :load, 20)], from: "text", drop_values: [5]
+  end
+
+  def test_malformed_line
+    assert_refused [5, :malformed_line], :bad_clock, ["rec(trace: :bad_clock, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
+                                                      bad_line(:bad_clock, 5, :observe, 21)], from: "text", drop_values: [5]
+  end
+
+  # A last line without its newline ends inside a record.
+  def test_text_truncated
+    assert_refused [11, :truncated], :cut_line, from: "text", drop_from: 11, extra: "trailing(trace: :cut_line, bytes: 20).\n"
+  end
+
+  def test_text_truncated_too_long
+    assert_refused [11, :line_too_long], :cut_long, from: "text", drop_from: 11, extra: "trailing(trace: :cut_long, bytes: 257).\n"
+  end
+
+  def test_text_rec_not_closed
+    database = derived(:bogus_line, ["index: 2, kind: :start", "index: 2, kind: :bogus"], from: "text")
+    assert_equal [[:violation, :text_rec_not_closed, { t: :bogus_line, k: :bogus }]], findings_of(database)
+  end
+
+  def test_text_header_not_derived
+    database = derived(:text_zero, ["index: 2, kind: :start, zero: 0", "index: 2, kind: :start, zero: 1"], from: "text")
+    assert_equal [[:violation, :text_header_not_derived, { t: :text_zero, i: 2 }]], findings_of(database)
+  end
+
+  def test_text_value_missing
+    database = derived(:no_deadline, ["value(trace: :no_deadline, index: 4, field: :deadline, value: 500).\n", ""], from: "text")
+    assert_equal [[:violation, :text_value_missing, { t: :no_deadline, i: 4, k: :run, p: 2 }]], findings_of(database)
+  end
+
+  def test_line_limit_missing
+    database = derived(:no_line, ["limit(trace: :no_line, name: :line, value: 256).\n", ""], from: "text")
+    assert_equal [[:violation, :line_limit_missing, { t: :no_line }]], findings_of(database)
+  end
+
+  # A bad line counts against the record limit as a record does.
+  def test_bad_line_at_record_limit
+    assert_refused [5, :limit_records], :bad_at_limit, ["name: :records, value: 64", "name: :records, value: 5"],
+                   ["rec(trace: :bad_at_limit, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).\n",
+                    bad_line(:bad_at_limit, 5, :observe, 21)], from: "text", drop_values: [5]
+  end
+
+  def test_text_sequence_not_derived
+    database = derived(:text_seq, ["index: 2, kind: :start, zero: 0, length: 0, sequence: 2", "index: 2, kind: :start, zero: 0, length: 0, sequence: 9"],
+                       from: "text")
+    assert_equal [[:violation, :text_header_not_derived, { t: :text_seq, i: 2 }]], findings_of(database)
+  end
+
+  def test_text_length_not_derived
+    database = derived(:text_len, ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :start, zero: 0, length: 4"], from: "text")
+    assert_equal [[:violation, :text_header_not_derived, { t: :text_len, i: 2 }]], findings_of(database)
+  end
+
+  def test_text_value_out_of_form
+    database = derived(:wide_credit, ["field: :credit, value: 40", "field: :credit, value: 4294967296"], from: "text")
+    assert_equal [[:violation, :text_value_out_of_form,
+                   { t: :wide_credit, i: 8, k: :dispatch, f: :credit, v: 4_294_967_296, y: :u32, m: 4_294_967_295 }]],
+                 findings_of(database)
+  end
+
+  def test_text_carry_out_of_form
+    database = derived(:long_event, ["index: 7, kind: :record, zero: 0, length: 20", "index: 7, kind: :record, zero: 0, length: 65540"],
+                       ["name: :line, value: 256", "name: :line, value: 200000"], from: "text")
+    assert_equal [[:violation, :text_carry_out_of_form, { t: :long_event, i: 7, k: :record, l: 65_540, n: 4, m: 65_531 }]],
+                 findings_of(database)
+  end
+
+  def test_bad_line_in_binary
+    database = derived(:binary_line, extra: bad_line(:binary_line, 20, :observe, 9))
+    assert_equal [[:violation, :bad_line_in_binary, { t: :binary_line }]], findings_of(database)
+  end
+
+  def test_bad_line_and_rec
+    database = derived(:both, from: "text", extra: bad_line(:both, 3, :result, 9))
+    assert_equal [[:violation, :bad_line_and_rec, { t: :both, i: 3 }],
+                  [:duplicate, :line_bytes, { trace: :both, index: 3 }]], findings_of(database)
+  end
 end

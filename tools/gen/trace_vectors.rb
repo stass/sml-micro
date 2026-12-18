@@ -8,13 +8,14 @@
 #
 # Each vector is a case's records encoded as bytes, with the reading the
 # checked model gives for it: complete, partial, or refused with its
-# sequence number and rule. The cases are spec/trace/cases/*.dl and edits
-# of them made here: every record's zero byte, sequence number, length,
-# kind and read values changed, the trace cut after each record or inside
-# it, and each limit set just below what the case needs. The model judges
-# every edit; an edit the model has findings on is not a well-formed case
-# and is left out, and the vectors must reach every refusal rule and every
-# reading, or the generator fails.
+# sequence number and rule. The cases are those of spec/trace/cases/*.dl
+# written in the binary form, and edits of them made here: every record's
+# zero byte, sequence number, length, kind and read values changed, the
+# trace cut after each record or inside it, and each limit set just below
+# what the case needs. The model judges every edit; an edit the model has
+# findings on is not a well-formed case and is left out, and the vectors
+# must reach every refusal rule but the text reader's own (`text_only`)
+# and every reading, or the generator fails.
 #
 # The encoder reads the layout from spec/trace's `field` and `scalar` rows
 # by its own path, laying fields end to end, and not through tables.rb, so
@@ -145,16 +146,21 @@ module TraceVectors
     end
   end
 
+  # A case of the binary form, the one this reader reads.
+  def binary?(name, text) = PROGRAM.database(text:, name:).check!.rows(:written_in).first.form == :binary
+
   def vectors
     CASES.flat_map do |path|
       base = File.basename(path, ".dl")
       text = File.read(path)
+      next [] unless binary?(base, text)
+
       [vector(base, text), *edits(base, text).map { |n, t| vector("#{base}_#{n}", t) }]
     end.compact
   end
 
   def check_coverage(vectors)
-    rules = FORMAT.rows(:refusal_rule).map(&:name)
+    rules = FORMAT.rows(:refusal_rule).map(&:name) - FORMAT.rows(:text_only).map(&:rule)
     reached = vectors.filter_map { _1.refusal&.first }.uniq
     missing = rules - reached
     readings = %i[complete partial refused] - vectors.map(&:reading).uniq

@@ -34,7 +34,8 @@ item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent de
     pass, turn_end, verdict); it hands port.poll the run's spent figure before each read of
     the stop flag. test_run reads the trace of a scripted run back record for record, with
     two seeded engine faults. init's build_id is written as 0 until G8a defines the build
-    identifier. Left: the text form's reader and its fuzz target, and the port's intakes
+    identifier. Left: the text form's reader and its fuzz target (spec/trace states the text form in its
+    Part 3, with the text reader's refusals ranked among the others), and the port's intakes
     from the reader (M2.5c3c, M2.5c3d); tranche records (trace_tranche_records); the entry
     observation of a run after the end of the engine's time (trace_run_after_end); the OCaml
     encoder and the C reader over its output, with the evaluator (M8.4). The POSIX port sees only include/ (CLAUDE.md, Port neutrality), not the reader's private header, so smlm reads the schedule and hands the port its intakes as smlm_posix_intake_t; the plan's "in place of its decoded intake records" means the schedule becomes their source. A schedule that loads images waits for G8a's load layout, so M2.7's two-app starvation test in logical time does too.

@@ -1,0 +1,62 @@
+# A trace in the text form (Part 3): every field each line writes is
+# stated, so the model derives each line's bytes. One run observes one
+# record of queue 0; its turn ends with a named cause, and a verdict carries
+# a code with no name. test_trace.rb holds the text of each line.
+trace(id: :text, mode: :trace).
+written_in(trace: :text, form: :text).
+engine(trace: :text, cost_profile: 1, event_bytes: 16).
+limit(trace: :text, name: :bytes, value: 4096).
+limit(trace: :text, name: :records, value: 64).
+limit(trace: :text, name: :memory, value: 65536).
+limit(trace: :text, name: :fuel, value: 1000).
+limit(trace: :text, name: :line, value: 256).
+requires(trace: :text, bytes: 4096).
+
+rec(trace: :text, index: 0, kind: :init, zero: 0, length: 64, sequence: 0, fuel: 0).
+value(trace: :text, index: 0, field: :format_version, value: 1).
+value(trace: :text, index: 0, field: :cost_profile, value: 1).
+value(trace: :text, index: 0, field: :tick_hz, value: 1000).
+value(trace: :text, index: 0, field: :event_bytes, value: 16).
+value(trace: :text, index: 0, field: :period, value: 1000).
+value(trace: :text, index: 0, field: :fast_bytes, value: 0).
+value(trace: :text, index: 0, field: :normal_bytes, value: 4096).
+value(trace: :text, index: 0, field: :dma_bytes, value: 0).
+value(trace: :text, index: 0, field: :apps, value: 2).
+value(trace: :text, index: 0, field: :queues, value: 1).
+value(trace: :text, index: 0, field: :queue_records, value: 2).
+value(trace: :text, index: 0, field: :service_cap, value: 1).
+value(trace: :text, index: 0, field: :options, value: 0).
+value(trace: :text, index: 0, field: :arena_classes, value: 2).
+value(trace: :text, index: 0, field: :build_id, value: 0).
+rec(trace: :text, index: 1, kind: :result, zero: 0, length: 8, sequence: 1, fuel: 0).
+value(trace: :text, index: 1, field: :code, value: 0).
+value(trace: :text, index: 1, field: :app, value: 0).
+rec(trace: :text, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
+rec(trace: :text, index: 3, kind: :result, zero: 0, length: 8, sequence: 3, fuel: 0).
+value(trace: :text, index: 3, field: :code, value: 0).
+value(trace: :text, index: 3, field: :app, value: 0).
+rec(trace: :text, index: 4, kind: :run, zero: 0, length: 12, sequence: 4, fuel: 0).
+value(trace: :text, index: 4, field: :fuel, value: 100).
+value(trace: :text, index: 4, field: :deadline, value: 500).
+rec(trace: :text, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).
+value(trace: :text, index: 5, field: :clock, value: 3).
+rec(trace: :text, index: 6, kind: :admit, zero: 0, length: 8, sequence: 6, fuel: 0).
+value(trace: :text, index: 6, field: :queue, value: 0).
+value(trace: :text, index: 6, field: :count, value: 1).
+rec(trace: :text, index: 7, kind: :record, zero: 0, length: 20, sequence: 7, fuel: 0).
+value(trace: :text, index: 7, field: :queue, value: 0).
+rec(trace: :text, index: 8, kind: :dispatch, zero: 0, length: 12, sequence: 8, fuel: 0).
+value(trace: :text, index: 8, field: :owner, value: 0).
+value(trace: :text, index: 8, field: :worker, value: 1).
+value(trace: :text, index: 8, field: :credit, value: 40).
+rec(trace: :text, index: 9, kind: :turn_end, zero: 0, length: 8, sequence: 9, fuel: 40).
+value(trace: :text, index: 9, field: :cause, value: 1).
+value(trace: :text, index: 9, field: :credit, value: 0).
+rec(trace: :text, index: 10, kind: :verdict, zero: 0, length: 8, sequence: 10, fuel: 40).
+value(trace: :text, index: 10, field: :app, value: 1).
+value(trace: :text, index: 10, field: :verdict, value: 7).
+rec(trace: :text, index: 11, kind: :return, zero: 0, length: 20, sequence: 11, fuel: 40).
+value(trace: :text, index: 11, field: :reason, value: 0).
+value(trace: :text, index: 11, field: :spent, value: 40).
+value(trace: :text, index: 11, field: :needed, value: 0).
+value(trace: :text, index: 11, field: :wake, value: 0).

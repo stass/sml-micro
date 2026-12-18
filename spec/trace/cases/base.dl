@@ -3,6 +3,7 @@
 # the second precedes a stop), then stop_app. 20 records, 588 bytes.
 # Records state the payload fields the reader's rules read.
 trace(id: :base, mode: :trace).
+written_in(trace: :base, form: :binary).
 engine(trace: :base, cost_profile: 1, event_bytes: 16).
 limit(trace: :base, name: :bytes, value: 4096).
 limit(trace: :base, name: :records, value: 64).
