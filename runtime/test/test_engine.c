@@ -494,12 +494,14 @@ test_init_writes_only_tables(smlm_unit_t *unit)
 /*
  * A load's work as the funnel tests see it: it records its grant, checks
  * that every block reached it cleared, fills the blocks with a mark, and
- * fails with fail when that is not SMLM_OK.
+ * fails with fail when that is not SMLM_OK; with no_code it succeeds
+ * without naming code.
  */
 typedef struct {
 	smlm_demand_t	demand;
 	smlm_grant_t	grant;
 	smlm_err	fail;
+	bool		no_code;
 	bool		cleared;
 } work_t;
 
@@ -529,7 +531,7 @@ fake_fill(void *ctx, const smlm_grant_t *grant, const smlm_code_t **code)
 	memset(grant->fast, 0xEE, w->demand.fast);
 	memset(grant->normal, 0xEE, w->demand.normal);
 	memset(grant->scratch, 0xEE, w->demand.scratch);
-	if (w->fail != SMLM_OK)
+	if (w->fail != SMLM_OK || w->no_code)
 		return (w->fail);
 	*code = (const smlm_code_t *)(const void *)&fake_code;
 	return (SMLM_OK);
@@ -657,6 +659,13 @@ test_rollback(smlm_unit_t *unit)
 		    layout.tables_end) == 0);
 		SMLM_CHECK(unit, smlm_engine_app(f.out, 1) == NULL);
 		failed = w.grant;
+		/* A fill that names no code fails the load the same way. */
+		w = (work_t){ .demand = { .fast = 8, .normal = 8 },
+		    .no_code = true };
+		SMLM_CHECK_EQ(unit, smlm_engine_load(f.out, &w.demand, fake_fill,
+		    &w), SMLM_ERR_IMAGE);
+		SMLM_CHECK(unit, memcmp(before, f.arenas[0].base,
+		    layout.tables_end) == 0);
 		SMLM_CHECK_EQ(unit, take(f.out, &w, 24, 56, 0, SMLM_OK),
 		    SMLM_OK);
 		SMLM_CHECK(unit, w.grant.fast == failed.fast);

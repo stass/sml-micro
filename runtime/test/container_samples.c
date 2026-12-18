@@ -302,22 +302,23 @@ smlm_sample_program(const uint8_t *code, size_t code_bytes,
 	smlm_sample_t s = empty_base();
 	size_t table_at, end;
 
-	table_at = aligned(116 + code_bytes);
+	table_at = aligned(SMLM_SAMPLE_PROGRAM_CODE_AT + code_bytes);
 	end = aligned(table_at + table_bytes);
 	if (code_bytes > SMLM_SAMPLE_MAX || table_bytes > SMLM_SAMPLE_MAX ||
 	    end > SMLM_SAMPLE_MAX)
 		return (0);
 	s.total = (uint32_t)end;
-	s.records[0] = (smlm_sample_record_t){ .kind = 1, .offset = 116,
-	    .bytes = (uint32_t)code_bytes };
+	s.records[0] = (smlm_sample_record_t){ .kind = 1,
+	    .offset = SMLM_SAMPLE_PROGRAM_CODE_AT, .bytes = (uint32_t)code_bytes };
 	s.records[1] = (smlm_sample_record_t){ .kind = 2,
 	    .offset = (uint32_t)table_at, .bytes = (uint32_t)table_bytes };
 	for (int k = 2; k < 7; k++)
 		s.records[k].offset = (uint32_t)end;
 	(void)smlm_sample_encode(&s, out);
 	/* The encoder fills a section with a pattern and the gaps with zero. */
-	memset(out + 116, 0, end - 116);
-	memcpy(out + 116, code, code_bytes);
+	memset(out + SMLM_SAMPLE_PROGRAM_CODE_AT, 0,
+	    end - SMLM_SAMPLE_PROGRAM_CODE_AT);
+	memcpy(out + SMLM_SAMPLE_PROGRAM_CODE_AT, code, code_bytes);
 	memcpy(out + table_at, table, table_bytes);
 	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET, 0);
 	put32(out + SMLM_IMAGE_HEADER_CRC32_OFFSET, crc32(out, end));

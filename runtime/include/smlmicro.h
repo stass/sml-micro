@@ -57,7 +57,7 @@ enum {
 	SMLM_ERR_ARENA_OVERLAP,
 	/* smlm_init(): an arena is smaller than smlm_required() gives. */
 	SMLM_ERR_ARENA_SIZE,
-	/* smlm_load(): the image is null, or its container or code is refused. */
+	/* smlm_load(): the image is null, or its container or code refused. */
 	SMLM_ERR_IMAGE,
 	/* smlm_load(): every app slot holds an app. */
 	SMLM_ERR_APPS,
@@ -162,6 +162,18 @@ struct smlm_result {
 };
 
 /*
+ * An app's image as the loader receives it: its bytes, which the host owns,
+ * places outside every arena and leaves unchanged until the engine ends,
+ * and their count.  Gate G8a decides what else the loader receives.
+ */
+typedef struct smlm_image smlm_image_t;
+
+struct smlm_image {
+	const void	*bytes;
+	size_t		 size;
+};
+
+/*
  * The layouts above, for the target the header is compiled for, in a form
  * C99 checks: a false condition gives an array of negative size.  A function
  * pointer is assumed as wide as an object pointer, and that is asserted too.
@@ -189,6 +201,8 @@ SMLM_LAYOUT_CHECK(port_size, sizeof(smlm_port_t) ==
 SMLM_LAYOUT_CHECK(result_reason, offsetof(smlm_result_t, reason) == 8);
 SMLM_LAYOUT_CHECK(result_unused, offsetof(smlm_result_t, unused) == 20);
 SMLM_LAYOUT_CHECK(result_size, sizeof(smlm_result_t) == 24);
+SMLM_LAYOUT_CHECK(image_size, offsetof(smlm_image_t, size) == SMLM_PTR);
+SMLM_LAYOUT_CHECK(image, sizeof(smlm_image_t) == 2 * SMLM_PTR);
 
 #undef SMLM_PTR
 #undef SMLM_LAYOUT_CHECK
@@ -198,18 +212,6 @@ typedef struct smlm_engine smlm_engine_t;
 
 /* A fixed-size event record posted from an interrupt handler: gate G8b. */
 typedef struct smlm_event smlm_event_t;
-
-/*
- * An app's image as the loader receives it: its bytes, which the host owns,
- * lie outside every arena and leaves unchanged until the engine ends, and
- * their count.  Gate G8a decides what else the loader receives with them.
- */
-typedef struct smlm_image smlm_image_t;
-
-struct smlm_image {
-	const void	*bytes;
-	size_t		 size;
-};
 
 /* The imports and limits the host grants an app: gate G8a. */
 typedef struct smlm_policy smlm_policy_t;

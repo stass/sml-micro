@@ -18,8 +18,9 @@
  * so nothing wraps on a 32-bit target either.
  *
  * This build loads apps but starts none, so no worker ever becomes ready:
- * smlm_start() is unsupported, a run finds nothing runnable, and a run's grant is never
- * handed out, so the alarm is never armed.  Queues are not offered either.
+ * smlm_start() is unsupported, a run finds nothing runnable, and a run's
+ * grant is never handed out, so the alarm is never armed.  Queues are not
+ * offered either.
  */
 
 #include <stdatomic.h>
@@ -440,7 +441,7 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 {
 	const smlm_code_t *code;
 	smlm_space_t *fast_space, *normal_space;
-	uint64_t fast, kept, normal;
+	uint64_t fast, kept, scratch;
 	size_t fast_mark, normal_mark, slot;
 	smlm_grant_t grant;
 	smlm_err err;
@@ -453,11 +454,12 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 		return (SMLM_ERR_APPS);
 	fast = 0;
 	kept = 0;
+	scratch = 0;
 	if (!grow(&fast, demand->fast, e->room[SMLM_MEMORY_FAST - 1]) ||
 	    !grow(&kept, demand->normal, e->room[SMLM_MEMORY_NORMAL - 1]))
 		return (SMLM_ERR_MEMORY);
-	normal = kept;
-	if (!grow(&normal, demand->scratch, e->room[SMLM_MEMORY_NORMAL - 1]))
+	if (!grow(&scratch, demand->scratch,
+	    e->room[SMLM_MEMORY_NORMAL - 1] - (size_t)kept))
 		return (SMLM_ERR_MEMORY);
 
 	/*
@@ -472,15 +474,18 @@ smlm_engine_load(smlm_engine_t *e, const smlm_demand_t *demand,
 	normal_mark = normal_space->used;
 	grant.normal = take(normal_space, (size_t)kept);
 	grant.fast = take(fast_space, (size_t)fast);
-	grant.scratch = take(normal_space, (size_t)(normal - kept));
+	grant.scratch = take(normal_space, (size_t)scratch);
 	code = NULL;
 	err = fill(ctx, &grant, &code);
+	/* A fill that names no code has loaded nothing: the slot shows it. */
+	if (err == SMLM_OK && code == NULL)
+		err = SMLM_ERR_IMAGE;
 	if (err != SMLM_OK) {
 		fast_space->used = fast_mark;
 		normal_space->used = normal_mark;
 		return (err);
 	}
-	normal_space->used -= (size_t)(normal - kept);
+	normal_space->used -= (size_t)scratch;
 	e->room[SMLM_MEMORY_FAST - 1] -= (size_t)fast;
 	e->room[SMLM_MEMORY_NORMAL - 1] -= (size_t)kept;
 	e->apps[slot].code = code;

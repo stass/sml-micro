@@ -1,0 +1,15 @@
+item(id: :load_writable_image_storage, title: "smlm_load does not refuse an image in writable or replaceable storage", severity: :high) {
+  tag(name: :security).
+  tag(name: :residual).
+  needs(on: :g8a_admission_activation).
+  body(text: """
+    Design 10 "Verification": execute-in-place storage that is writable or replaceable without
+    platform integrity guarantees is rejected. runtime/src/loader.c does not check it, and the
+    tests admit images in writable heap. Admission reads the code more than once and the
+    interpreter runs admitted code unchecked, so admission's soundness rests on the host's
+    promise that the bytes do not change (design 14, "Who owns the memory"): an image in RAM
+    that DMA or another core can write could change between admission's passes or after them.
+    Nothing runs admitted code yet (smlm_start is unsupported); the rule must hold before
+    smlm_start runs an app on a device, with the catalog of G8a, and it blocks release.
+    """).
+}

@@ -42,6 +42,26 @@ typedef struct load {
 
 static smlm_err	admit_into(void *ctx, const smlm_grant_t *grant,
     const smlm_code_t **code);
+static bool	loads_section(smlm_image_section_kind_t kind);
+
+/* The funnel's blocks are aligned enough for what admission writes. */
+static_assert(alignof(smlm_code_storage_t) <= SMLM_ARENA_ALIGN,
+    "the NORMAL block holds the admitted code");
+static_assert(alignof(smlm_advance_t) <= SMLM_ARENA_ALIGN,
+    "the FAST block holds the advances");
+
+/*
+ * The sections this build reads: an image with any other section is not
+ * loaded without the part that reads it.  An allow-list, so a kind added
+ * to spec/image is refused until a reader takes it.
+ */
+static bool
+loads_section(smlm_image_section_kind_t kind)
+{
+	return (kind == SMLM_IMAGE_SECTION_KIND_CODE ||
+	    kind == SMLM_IMAGE_SECTION_KIND_FUNCTIONS ||
+	    kind == SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA);
+}
 
 /*
  * Admits the code into the blocks of the grant: the admitted code in the
@@ -104,9 +124,9 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 		return (SMLM_ERR_IMAGE);
 	if (policy != NULL)
 		return (SMLM_ERR_UNSUPPORTED);
-	for (uint32_t kind = SMLM_IMAGE_SECTION_KIND_FUNCTIONS + 1;
-	    kind < SMLM_IMAGE_SECTION_KIND_DEBUG_METADATA; kind++)
-		if (smlm_container_section(&container,
+	for (uint32_t kind = 1; kind <= SMLM_IMAGE_SECTION_KIND_COUNT; kind++)
+		if (!loads_section((smlm_image_section_kind_t)kind) &&
+		    smlm_container_section(&container,
 		    (smlm_image_section_kind_t)kind).size != 0)
 			return (SMLM_ERR_UNSUPPORTED);
 
@@ -117,8 +137,9 @@ smlm_load(smlm_engine_t *e, const smlm_image_t *image,
 	    .code = code.bytes, .table_bytes = table.size,
 	    .code_bytes = code.size };
 	/*
-	 * Neither count can overflow: each is at most one byte, or one bit,
-	 * for each code unit, and none for a section too large to admit.
+	 * Neither size can overflow: each count is at most one for each code
+	 * unit, below 2^24, and zero for a section too large to admit, and an
+	 * advance entry is a few bytes at most.
 	 */
 	demand = (smlm_demand_t){
 		.normal = sizeof(smlm_code_storage_t),

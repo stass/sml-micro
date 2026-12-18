@@ -12,5 +12,9 @@ item(id: :load_stopgap_residuals, title: "smlm_load loads code alone: no policy,
     A refusal of the container or of admission names a rule and a place, but smlm_load returns
     SMLM_ERR_IMAGE alone; where the host reads the rule (health report, trace, a load result)
     is to be decided with G8b's event record.
+    The rule on writable execute-in-place storage is load_writable_image_storage.
+    The refusals SMLM_ERR_ARENA_OVERLAP, SMLM_ERR_IMAGE, SMLM_ERR_UNSUPPORTED, SMLM_ERR_APPS and
+    SMLM_ERR_MEMORY, and their order, are this stopgap's; G8a names smlm_load's refusals and
+    their order and need not keep these.
     """).
 }

@@ -32,6 +32,9 @@
 #include "smlmicro.h"
 #include "unit.h"
 
+/* The most bytes of engine tables the cases copy. */
+#define TABLES_MAX	4096
+
 /* Units of the program most cases load, and of one that needs more. */
 #define SMALL		8
 #define LARGE		80
@@ -109,7 +112,8 @@ fixture_init(smlm_unit_t *unit, fixture_t *f, smlm_config_t cfg)
 	size_t count;
 
 	*f = (fixture_t){ .cfg = cfg };
-	(void)smlm_engine_layout(&cfg, SIZE_MAX, &f->layout);
+	SMLM_CHECK(unit, smlm_engine_layout(&cfg, SIZE_MAX, &f->layout));
+	SMLM_CHECK(unit, f->layout.tables_end <= TABLES_MAX);
 	f->normal = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_NORMAL));
 	f->fast = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_FAST));
 	arenas[0] = (smlm_arena_t){ .base = f->normal,
@@ -184,7 +188,8 @@ loaded_at(const fixture_t *f, uint32_t slot, const image_t *image,
 {
 	const smlm_code_t *code = smlm_engine_app(f->e, slot);
 
-	return (code != NULL && smlm_code_bytes(code) == image->bytes + 116 &&
+	return (code != NULL && smlm_code_bytes(code) ==
+	    image->bytes + SMLM_SAMPLE_PROGRAM_CODE_AT &&
 	    (const void *)smlm_code_advances(code) == advances);
 }
 
@@ -246,7 +251,7 @@ check_fails(smlm_unit_t *unit, smlm_config_t cfg, int before,
     const image_t *image, smlm_err want)
 {
 	image_t small = program(SMALL, true);
-	uint8_t tables[4096];
+	uint8_t tables[TABLES_MAX];
 	fixture_t f;
 
 	fixture_init(unit, &f, cfg);
@@ -325,7 +330,7 @@ test_load_refuses_arguments(smlm_unit_t *unit)
 	image_t small = program(SMALL, true);
 	smlm_image_t host = { .bytes = small.bytes, .size = small.size };
 	const uint8_t policy = 0;
-	uint8_t tables[4096];
+	uint8_t tables[TABLES_MAX];
 	fixture_t f;
 
 	fixture_init(unit, &f, small_config());

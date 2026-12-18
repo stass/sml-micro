@@ -57,8 +57,8 @@ bool		smlm_engine_layout(const smlm_config_t *cfg, size_t limit,
     smlm_layout_t *out);
 
 /*
- * What one load asks of the arenas, in bytes, each rounded up to
- * SMLM_ARENA_ALIGN: a block it keeps in FAST and one in NORMAL, and
+ * What one load asks of the arenas, in bytes, which the funnel rounds up
+ * to SMLM_ARENA_ALIGN: a block it keeps in FAST and one in NORMAL, and
  * admission's working memory in NORMAL, which it holds for the call alone.
  */
 typedef struct smlm_demand smlm_demand_t;
@@ -95,8 +95,9 @@ typedef smlm_err smlm_fill_t(void *ctx, const smlm_grant_t *grant,
  * app slot holds an app, and with SMLM_ERR_MEMORY when the demand passes
  * what a class has left of its share of the configuration; then takes the
  * whole demand, clears it, and calls fill on it.  When fill fails it gives
- * back everything it took, fills no slot and returns fill's error;
- * otherwise it keeps the two blocks, gives back the working memory and
+ * back everything it took, fills no slot and returns fill's error, and a
+ * fill that succeeds without setting *code fails the same way, as
+ * SMLM_ERR_IMAGE; otherwise it keeps the two blocks, gives back the working memory and
  * puts the code in the first empty slot.  A failed call leaves the engine
  * as it found it.
  */
