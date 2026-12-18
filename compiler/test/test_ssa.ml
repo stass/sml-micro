@@ -1156,7 +1156,7 @@ let generated name self =
     ~rand:(Random.State.make [| 45 |])
     (QCheck2.Test.make ~name ~count:2_000
        ~print:(fun (generated : Program_gen.t) -> Pretty.program generated.program)
-       Program_gen.program (builds_and_counts self))
+       (Program_gen.generate ~floats:true) (builds_and_counts self))
 
 let generator_reaches () =
   Alcotest.(check bool)

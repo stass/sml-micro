@@ -10,4 +10,5 @@ item(id: :stage_tests_draw_floats, title: "The generator-driven tests of lowerin
     (plan M4.13b). Fix: once M4.13b compiles those, give these properties
     generate ~floats:true and drop Program_gen.program if nothing else uses it.
     """).
+  closed(as: :done, note: "The five properties draw float programs (Program_gen.generate ~floats:true) and Program_gen.program is gone. test_match_compile samples a float leaf as positive zero, since no pattern tests a float.").
 }

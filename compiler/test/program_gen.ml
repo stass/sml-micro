@@ -846,5 +846,3 @@ let generate ~floats =
   in
   { program = datatype_decs @ List.map (fun item -> item.dec) items;
     binders = List.map (fun item -> item.binder) items }
-
-let program = generate ~floats:false

@@ -1265,7 +1265,7 @@ let generated =
        ~count:2_000
        ~print:(fun (generated : Program_gen.t) ->
          Pretty.program generated.program)
-       Program_gen.program lowers_and_checks)
+       (Program_gen.generate ~floats:true) lowers_and_checks)
 
 let () =
   Alcotest.run "lower"

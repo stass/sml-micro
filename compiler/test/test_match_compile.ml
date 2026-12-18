@@ -502,8 +502,9 @@ and selects env subject (case : Core_ir.case) =
       None
 
 (* Sample subject values: for each leaf type, 0 and the scalars the match
-   names with their successors, both booleans, and the constructors of a
-   datatype over sampled payloads two levels deep. *)
+   names with their successors, both booleans, positive zero for a float,
+   which no pattern tests (a float is no equality type, design 4), and the
+   constructors of a datatype over sampled payloads two levels deep. *)
 let rec scalars acc (pattern : Core_ir.pattern) =
   match pattern with
   | Pat_wildcard -> acc
@@ -546,7 +547,7 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
              | Char _ -> true
              | Integer _ | Float _ | Bool _ | Constructed _ -> false)
            named
-  | Float _ -> Alcotest.fail "a float leaf in a match program"
+  | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
   | Datatype datatype ->
       let declaration =
         List.find
@@ -777,7 +778,7 @@ let generated name choice =
     (QCheck2.Test.make ~name ~count:2_000
        ~print:(fun (generated : Program_gen.t) ->
          Pretty.program generated.program)
-       Program_gen.program
+       (Program_gen.generate ~floats:true)
        (compiles_and_selects choice))
 
 (* Forbidden samples: one compiled program, each changed to break one
