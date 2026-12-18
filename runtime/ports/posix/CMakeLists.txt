@@ -27,6 +27,11 @@ if(NOT SMLM_HOST_TESTS)
 	return()
 endif()
 
+# The port as its tests build it: with smlm_posix_port() (port_test.h),
+# which hands out the port structure.  The library hosts link has none, so
+# no host can make an engine outside smlm_posix_init().
+smlm_posix_library(smlm_posix_testing SMLM_POSIX_TESTING)
+
 # The unit-test harness of runtime/test, built here too because the
 # ThreadSanitizer build does not add that directory.
 add_library(smlm_posix_unit STATIC ${PROJECT_SOURCE_DIR}/test/unit.c)
@@ -43,7 +48,7 @@ function(smlm_posix_test name port)
 	target_link_libraries(${name} PRIVATE ${port} smlmicro smlm_posix_unit)
 endfunction()
 
-smlm_posix_test(test_posix smlm_posix)
+smlm_posix_test(test_posix smlm_posix_testing)
 add_test(NAME test_posix COMMAND test_posix)
 if(posix_test_env)
 	set_tests_properties(test_posix PROPERTIES
@@ -60,7 +65,7 @@ if(NOT SMLM_SANITIZE AND NOT SMLM_TSAN)
 		list(GET parts 1 case)
 		list(GET parts 2 check)
 		string(TOLOWER ${fault} lower)
-		smlm_posix_library(smlm_posix_seed_${lower}
+		smlm_posix_library(smlm_posix_seed_${lower} SMLM_POSIX_TESTING
 		    SMLM_POSIX_SEED_ALARM_${fault})
 		smlm_posix_test(test_posix_seed_${lower}
 		    smlm_posix_seed_${lower})

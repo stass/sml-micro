@@ -496,11 +496,14 @@ smlm_posix_trace_to(smlm_posix_t *p, const char *path, size_t capacity)
 	return (0);
 }
 
+#ifdef SMLM_POSIX_TESTING
+/* Only the port's test build has it (port_test.h). */
 const smlm_port_t *
 smlm_posix_port(const smlm_posix_t *p)
 {
 	return (&p->port);
 }
+#endif
 
 /*
  * The thread is created with every signal blocked, so it inherits a full

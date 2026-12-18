@@ -193,8 +193,6 @@ function(smlm_runtime_archive name)
 		${PROJECT_SOURCE_DIR}/src/object.c
 		${PROJECT_SOURCE_DIR}/src/ring.c
 		${PROJECT_SOURCE_DIR}/src/sched.c
-		${PROJECT_SOURCE_DIR}/src/trace_reader.c
-		${PROJECT_SOURCE_DIR}/src/trace_text.c
 		${PROJECT_SOURCE_DIR}/src/trace_writer.c
 		${PROJECT_SOURCE_DIR}/src/verifier.c
 	)
@@ -223,6 +221,19 @@ if(NOT CMAKE_CROSSCOMPILING)
 	target_compile_definitions(smlm_section_file PRIVATE
 	    _FILE_OFFSET_BITS=64)
 
+	# The trace's readers, of its binary form (src/trace_reader.h) and its
+	# text form (src/trace_text.h, with the printer): host-only, since replay
+	# runs in smlm on a POSIX host (design section 17), so the archive a
+	# device links keeps only the writer.  Freestanding like the runtime, so
+	# the fuzz targets and tests reach the code smlm runs.
+	add_library(smlm_trace_readers STATIC
+	    ${PROJECT_SOURCE_DIR}/src/trace_reader.c
+	    ${PROJECT_SOURCE_DIR}/src/trace_text.c)
+	target_include_directories(smlm_trace_readers PUBLIC
+	    ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(smlm_trace_readers PRIVATE smlm_tables)
+	target_compile_options(smlm_trace_readers PRIVATE ${SMLM_FREESTANDING})
+
 	# The verdict on an image and its words (verdict.h), which smlm-verify
 	# prints and smlm refuses by.
 	add_library(smlm_verdict STATIC ${smlm_root}/tools/smlm-verify/verdict.c)
@@ -246,7 +257,7 @@ if(NOT CMAKE_CROSSCOMPILING)
 	    ${smlm_root}/tools/smlm/schedule.c)
 	target_include_directories(smlm PRIVATE src)
 	target_link_libraries(smlm PRIVATE smlm_host_loop smlm_section_file
-	    smlm_verdict smlm_posix smlmicro smlm_tables)
+	    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 endif()
 
 if(SMLM_HOST_TESTS)
@@ -264,7 +275,7 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 	target_include_directories(test_smlm PRIVATE src test)
 	target_compile_definitions(test_smlm PRIVATE
 	    SMLM_BINARY="$<TARGET_FILE:smlm>")
-	target_link_libraries(test_smlm PRIVATE smlm_host_loop
+	target_link_libraries(test_smlm PRIVATE smlm_host_loop smlm_trace_readers
 	    smlm_section_file smlm_container_samples smlm_unit smlm_tables
 	    smlm_vectors smlm_posix smlmicro)
 	add_dependencies(test_smlm smlm)
@@ -304,9 +315,9 @@ if(SMLM_HOST_TESTS AND NOT SMLM_TSAN)
 		target_include_directories(${name} PRIVATE src test
 		    ${smlm_root}/tools/smlm)
 		target_link_libraries(${seeded} PRIVATE smlm_section_file
-		    smlm_verdict smlm_posix smlmicro smlm_tables)
+		    smlm_verdict smlm_trace_readers smlm_posix smlmicro smlm_tables)
 		target_link_libraries(${name} PRIVATE smlm_section_file
-		    smlm_container_samples smlm_unit smlm_tables smlm_vectors
+		    smlm_trace_readers smlm_container_samples smlm_unit smlm_tables smlm_vectors
 		    smlm_posix smlmicro)
 		target_compile_definitions(${seeded} PRIVATE
 		    SMLM_SMLM_SEED_${seed_macro})

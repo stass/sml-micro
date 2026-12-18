@@ -37,9 +37,13 @@
  * Lifetime.  create, smlm_posix_trace_to() when tracing, smlm_posix_init(),
  * then the host's smlm_load() and smlm_start() calls and its runs; at the
  * end smlm_posix_flush() when tracing, smlm_posix_quiet() before the arenas
- * are reused or released, then smlm_posix_destroy().  The engine itself
- * is the host's too, so nothing stops a host calling smlm_run() on it
- * directly, which skips the doorbell's clear and the trace's write.
+ * are reused or released, then smlm_posix_destroy().
+ *
+ * Residual (tracker posix_port_funnel_residual).  The engine is the host's
+ * too, so nothing stops a host calling smlm_run() on it directly.  That
+ * skips the doorbell's clear and the trace's write: in real time
+ * smlm_posix_idle() then returns at once and the host's loop spins, and the
+ * trace fills until it overflows and is partial.  Call smlm_posix_run().
  *
  * This header and the port are plain C11 with POSIX threads, so a host's own
  * toolchain compiles them (design section 14, "Building the runtime").

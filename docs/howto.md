@@ -999,8 +999,9 @@ M0 in progress (repo + skeletons). Today:
   `smlm_run` + flush, then `idle`; final `flush`, `quiet`, `destroy`; the
   port owns the order: `trace_to` after init EINVAL, run w/o engine EINVAL,
   run after a schedule departure ECANCELED; `smlm_posix_port` only in
-  `port_test.h`, for the port's tests, so no host makes an engine outside
-  `smlm_posix_init`); one wait
+  `port_test.h` + built only into lib `smlm_posix_testing`
+  (`SMLM_POSIX_TESTING`), for the port's tests, so no host makes an engine
+  outside `smlm_posix_init`; direct `smlm_run` = stated residual); one wait
   primitive = bell (atomic flag + own non-blocking pipe; ring
   signal-safe); real time = boottime-class clock in ns + alarm thread
   (stores armed time, rings; thread CASes it to NEVER, then
@@ -1089,7 +1090,9 @@ M0 in progress (repo + skeletons). Today:
   `spec/bytes/empty_image.hex`, compared byte for byte; replays
   `fuzz/container/`), `fuzz_container.{h,c}` (fuzz target: input = image
   bytes; seeds = the samples, written by `fuzz_container_seeds.c`),
-  `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`: every
+  `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`; both
+  readers + text printer = host-only lib `smlm_trace_readers`, not in the
+  device archive `smlmicro`; a target reading traces links it: every
   vector of `smlm_trace_vectors.h` (type `trace_vectors.h`) gives the
   model's reading + refusal; fixture `spec/bytes/trace_base.hex`; replays
   `fuzz/trace/`), `test_trace_text.c` (text form, spec/trace Part 3:

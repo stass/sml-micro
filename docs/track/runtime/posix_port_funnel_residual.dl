@@ -1,0 +1,13 @@
+item(id: :posix_port_funnel_residual, title: "A host holding the engine can call smlm_run past the POSIX port", severity: :low) {
+  body(text: """
+    smlm_posix_init() hands the host the engine, so nothing stops a host calling smlm_run()
+    on it directly instead of smlm_posix_run(). That skips the doorbell's clear and the
+    trace's write: in real time smlm_posix_idle() returns at once and the host's loop spins,
+    and the trace fills until it overflows and is partial. The residual is stated in
+    runtime/ports/posix/smlm_posix.h ("Residual"). smlm_posix_port(), which hands out the
+    port structure an engine could be made from outside smlm_posix_init(), is built only into
+    the port's test build (SMLM_POSIX_TESTING), so that bypass is closed. Closing this one
+    needs the port to hold the engine behind its own handle (smlm_posix_run() the only way to
+    run it), or the engine to clear the doorbell through the port's interface on every run.
+    """).
+}

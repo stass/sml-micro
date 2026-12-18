@@ -255,7 +255,7 @@ foreach(source IN LISTS unit_tests)
 	add_executable(${name} ${source})
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
-	    smlm_vectors)
+	    smlm_vectors smlm_trace_readers)
 	if(name IN_LIST counting_tests)
 		target_link_libraries(${name} PRIVATE smlm_support
 		    smlmicro_counting)
@@ -633,7 +633,8 @@ foreach(seed IN ITEMS no_verdict period_late)
 	add_executable(${name} test_run.c)
 	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
-	    smlm_vectors smlm_container_samples smlmicro_seed_${seed})
+	    smlm_vectors smlm_container_samples smlm_trace_readers
+	    smlmicro_seed_${seed})
 	add_test(NAME ${name} COMMAND ${name} test_trace_records)
 	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
 	    "FAIL test_trace_records: .*test_run\\.c:[0-9]+")
@@ -691,7 +692,8 @@ if(SMLM_FUZZER)
 	target_link_options(fuzz_container PRIVATE -fsanitize=fuzzer)
 	add_executable(fuzz_trace fuzz_trace.c)
 	target_include_directories(fuzz_trace PRIVATE ${PROJECT_SOURCE_DIR}/src)
-	target_link_libraries(fuzz_trace PRIVATE smlmicro smlm_tables)
+	target_link_libraries(fuzz_trace PRIVATE smlm_trace_readers smlmicro
+	    smlm_tables)
 	target_link_options(fuzz_trace PRIVATE -fsanitize=fuzzer)
 
 	add_custom_target(soak

@@ -47,7 +47,7 @@
  * or is absent changes no decision.  Before each poll of the stop flag the
  * engine hands the port's poll() what the run has spent, so a port can
  * request the stop a trace recorded there.  No load record is written:
- * its payload is G8a's (spec/trace, open_layout).
+ * spec/trace leaves its payload's layout open (open_layout).
  */
 
 #include <stdatomic.h>
@@ -524,8 +524,8 @@ smlm_init(smlm_engine_t **out, const smlm_arena_t arenas[], size_t count,
 	*out = e;
 	/*
 	 * The trace starts here, so a refused init has none (tracker
-	 * trace_failed_init).  No build identifier is defined yet (G8a):
-	 * 0 names none.
+	 * trace_failed_init).  The build identifier is 0, which names no
+	 * build: this runtime defines none.
 	 */
 	smlm_trace_writer_init(&e->trace, ports.trace, ports.ctx);
 	smlm_trace_write_init(&e->trace, e->fuel, SMLM_IMAGE_COST_PROFILE,

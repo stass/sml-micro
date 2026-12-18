@@ -17,10 +17,9 @@ item(id: :trace_text_reader_review_lows, title: "Findings of the review of the t
     3. "Closed kind" is spelled in C twice (lookup && !open_layout, by name in trace_text.c
        and by code in trace_reader.c's decode); spec/trace has closed_kind: generate a closed
        flag or a by-name lookup, or keep one helper.
-    4. The text parser is in the smlmicro archive and smlm_trace_text_next in trace_reader.c,
-       so firmware linking the binary reader pulls trace_text.o unless gc-sections drops it;
-       the text form is smlm's. Move the text reader to its own source, or a host-only
-       library, if a firmware ever links the reader.
+    4. Done: both readers (trace_reader.c, and trace_text.c with the printer) are the
+       host-only library smlm_trace_readers, which smlm, the tests and the fuzz targets link;
+       the archive a device links keeps only the writer.
     5. Names: in trace_text.c field() the pointer `at` collides with cursor_t.at (an offset),
        and `code` means the kind's code in enumerated() and field(); rename to `base` and
        `kind`. trace_vectors.rb's text_edits mixes eight edit families: one helper each.
