@@ -97,7 +97,7 @@ Three properties are claimed about dividing fuel.
 A cost profile gives the charge of every success, failure and resumption path of every instruction and of every kind of engine work, under the cost floor. Its number is stored in the image and identifies all of it. `spec/isa` holds the instruction costs, those of calls and returns stated with their contract in section 9; `spec/sched` holds the costs of engine work. The profile follows six decisions:
 
 - A step that writes a message is priced by the largest message of its type, a step that takes one by the item's bytes, and a receive that waits, times out or removes a canceled marker is charged the least a unit can cost (section 12).
-- A chunk of bulk movement, zero fill or padding scan is one unit whatever the grant, alignment or helper (section 7). What waits for an operation of many chunks waits as for any work of an app; no bound is stated in chunks.
+- A chunk of bulk movement or zero fill is one unit whatever the grant, alignment or helper (section 7). What waits for an operation of many chunks waits as for any work of an app; no bound is stated in chunks.
 - A failed reservation and its retry after collection are charged separately, the retry being the collector's finishing step, which completes the collection point (section 6); collection, the clearing of a frame stack and the cleanup of an ended process are charged per bounded step of the slot.
 - A native import is charged its crossing plus a declared step ("Native imports and time").
 - A floating-point step is priced by its opcode alone, whatever its operands and whether the core computes it in hardware or in software, so an image's fuel counts are the same on every host (section 9, "Floating point").

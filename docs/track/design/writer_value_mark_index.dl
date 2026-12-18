@@ -1,7 +1,7 @@
 item(id: :writer_value_mark_index, title: "A writer value could be its scope's mark index instead of an opening number", severity: :low) {
   tag(name: :simplify).
   body(text: """
-    The simplicity review of G9 (records:reviews/2026-12-18-opus-g9-simplicity.md@d154ff0, C4):
+    The simplicity review of G9 (records:reviews/2026-12-17-opus-g9-simplicity.md@d154ff0, C4):
     resolution per process already keeps other processes out, and an image can forge any opening
     number of its own process, so the number could give way to the mark index: one slot, no
     count, no exhaustion fault.

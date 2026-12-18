@@ -11,7 +11,7 @@ item(id: :remove_unused_builder_and_match_operations, title: "The builder's disc
     extraction and an ordinary comparison; fusing them is a measured choice. Settle with the M7
     instruction families, before their verifier rules exist; removing the discard changes
     section 6's admission rule for a run, which is G4's text.
-    Sources: records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c (the three additional
-    cuts) and records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940.
+    Sources: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (the three additional
+    cuts) and records:reviews/2026-12-17-opus-max-g9-cross.md@e2ee940.
     """).
 }

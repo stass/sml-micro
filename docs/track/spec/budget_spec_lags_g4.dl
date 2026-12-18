@@ -33,5 +33,10 @@ item(id: :budget_spec_lags_g4, title: "spec/budget bounds the largest heap objec
     reports the space less heap_reserve, at most the largest element-described object with its
     header (65,535 payload words), and README rows max_object, heap_object_ledger and finding X26
     follow.
+    Reservation balance at build (design 6, Reservations; design 9, Costs; design 16): admission's
+    working memory is one bit per code unit, the instruction-start map; the edge-target marks are
+    the verifier's, at build, and take nothing on the device. This supersedes the two bits per code
+    unit of the second revision above. spec/budget has no admission line yet; when it gains one,
+    it is one bit per code unit (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda).
     """).
 }

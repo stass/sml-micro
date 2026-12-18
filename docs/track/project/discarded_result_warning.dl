@@ -7,5 +7,5 @@ item(id: :discarded_result_warning, title: "Warn when a result value is discarde
     appends that succeeded. That is defined behavior, but usually a mistake. A warning in the
     style of OCaml's strict sequence would point at it; whether it belongs in 0.1 is open.
     """).
-  closed(as: :dropped, note: "The compiler has no warnings (design section 4), and the G9 revision of 18 December 2026 removed the two that section 7 named. As a build error this would be a new rejection, which is the owner's fork; it is raised anew only if the M7 corpus shows the mistake being made.").
+  closed(as: :dropped, note: "The compiler has no warnings (design section 4), and the G9 revision of 17 December 2026 removed the two that section 7 named. As a build error this would be a new rejection, which is the owner's fork; it is raised anew only if the M7 corpus shows the mistake being made.").
 }

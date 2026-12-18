@@ -16,7 +16,7 @@ item(id: :stream_adapter_loss_ends_run, title: "A stream adapter that drops held
     the partial frame held by the adapter and with it held by the program, and with a second loss
     before the notification. Seeded fault: an adapter that drops its oldest bytes and only counts
     them yields the frame.
-    Sources: records:reviews/2026-12-18-opus-g9-simplicity.md@d154ff0 (H1) and
-    records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940.
+    Sources: records:reviews/2026-12-17-opus-g9-simplicity.md@d154ff0 (H1) and
+    records:reviews/2026-12-17-opus-max-g9-cross.md@e2ee940.
     """).
 }

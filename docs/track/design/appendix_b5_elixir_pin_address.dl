@@ -1,0 +1,9 @@
+item(id: :appendix_b5_elixir_pin_address, title: "Appendix C's entry B5 (Elixir's pin operator) is cited from memory", severity: :low) {
+  tag(name: :design).
+  body(text: """
+    Design appendix C, B5: the address and the description of Elixir's pin operator, cited by
+    section 7 for ^name, were written from memory. Fetch the page from its official source at a
+    pinned release, record the version and SHA-256, and correct the address or the description
+    if they differ. Carried over from G9, which closed with this check still open.
+    """).
+}

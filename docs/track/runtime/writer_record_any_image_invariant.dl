@@ -41,10 +41,21 @@ item(id: :writer_record_any_image_invariant, title: "The writer record must keep
     opens or closes a scope and expiry ends the process. A writer's reserve names its run's end as
     an edge, so a refusal is one step. M7.5 tests: an append of several chunks searches the marks
     once; a stale value after a later scope took the same mark offset still faults with Bounds.
-    G9 revision of 18 December 2026: Buffer.truncate (w, k) lowers the count to k and faults with
+    G9 revision of 17 December 2026: Buffer.truncate (w, k) lowers the count to k and faults with
     Bounds for a k that is negative or above the count (design section 7). M7.5 names its
     operation in section 9 and spec/isa: it resolves the writer value in its own step, as every
     operation naming one does, and can only lower the count. Forbidden samples: a k above the
     count, a negative k, a stale writer value.
+    Astra's review of the G9 revision and of the design 6 and 9 decisions
+    (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda,
+    HIGH): the close keeps the structural fault of every closing instruction. It first tests that
+    the innermost mark is its own scope's and faults with RegionLimit otherwise (a hand-built
+    callback that enters a region and returns without leaving it); only then does it read the
+    disposition, and every word is valid: zero seals, any other word discards (design sections 7,
+    9 and 13). This supersedes the invalid-tag expectation of G3's round-2 fixes and the fourth
+    revision's "0 or 1, else Bounds": a disposition of 2 discards and does not fault. M7.5
+    negative cases: that callback with a zero and with a nonzero disposition, each faulting with
+    RegionLimit, its block abandoned by the teardown, nothing submitted; seeded fault: a close
+    that acts on a zero disposition before the mark test submits the block.
     """).
 }

@@ -5,7 +5,7 @@ item(id: :writer_callback_error_width_tests, title: "A writer callback's error o
     three tests: an error of three slots accepted, datatype error = Invalid of bytes | Full (four
     slots) refused with the diagnostic counting the tag, and the same error wrapped in a
     single-constructor datatype accepted. The plan does not name the tests.
-    G9 revision of 18 December 2026: the limit is dropped (owner, design section 20) and the
+    G9 revision of 17 December 2026: the limit is dropped (owner, design section 20) and the
     closing instruction seals exactly on a zero disposition, so no diagnostic is owed and the
     refusal test goes. M7.5 lands instead, each sealing on Ok () and discarding on Err: an error
     that is a scalar, one of three slots, one of four slots (the result boxed, its Err one heap

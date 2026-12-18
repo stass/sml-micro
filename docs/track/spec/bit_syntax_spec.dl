@@ -8,7 +8,7 @@ item(id: :bit_syntax_spec, title: "Bit syntax has no spec for segment pairs, sta
     main telemetry vectors only. Write them as Strata facts and cases (spec/bytes, or a spec of
     their own) before M7 builds parsers and builders, so the compiler's checks and M7's tests
     derive from one source.
-    Cases the G9 revision of 18 December 2026 adds (design section 7): the match check on bit
+    Cases the G9 revision of 17 December 2026 adds (design section 7): the match check on bit
     patterns (a clause whose dynamic checks can never pass compiles; a repeated dynamic clause is
     redundant; coverage that only arithmetic shows needs a last clause; which segments of two
     clauses count as the same test); pad skipped unread in a pattern and written as zeros in a
@@ -23,5 +23,12 @@ item(id: :bit_syntax_spec, title: "Bit syntax has no spec for segment pairs, sta
     on a bytes field and a pin in a builder (both refused). The binder refusal: an integer binder
     reusing an integer variable's name (refused), the same field pinned (accepted), the binder
     renamed (accepted), a remainder binder that shadows (accepted).
+    Pin diagnostics (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda, LOW; design section 7): a pin on a
+    pad field says to change the format (an integer field of up to 64 bits takes the pin, a wider
+    run is a bits field compared in the body), because pad takes only _; the refusal of an integer
+    binder whose name is an integer variable of another type than the field names both types and
+    says to bind the converted value outside the pattern and pin it, or rename; a pin that names a
+    binder of its own pattern has its own diagnostic. Negative cases: pin_names_own_binder_rejected,
+    pin_on_pad_rejected, binder_reuses_other_integer_type_rejected.
     """).
 }

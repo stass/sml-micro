@@ -1,6 +1,7 @@
 item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the writer interface", severity: :high) {
   serves(criterion: "gates before M7").
   tag(name: :gate).
+  closed(as: :done, note: "G9 closed: the review of its last revision (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda) left one HIGH, answered in design sections 7, 9, 13 and 20; the MEDIUM and LOW findings are answered in the design or carried by the items named in the body.").
   idea(name: :unit_result_and_written, claim: "Buffer.buildInto returns unit on success for every destination and Buffer.written reads the count; the telemetry builder and the Tx.send example typecheck unchanged under it",
        verdict: :confirmed, evidence: "the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md), The two ideas: the telemetry builder and the Tx.send example typecheck as printed").
   idea(name: :count_result_discarded, claim: "Buffer.buildInto keeps its count result and a writer callback discards it explicitly; the same two examples settle which reads better",
@@ -44,9 +45,9 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     records:reviews/2026-12-16-gpt-6.3-astra-consult-writer-error.md@4a4b2b4. Section 7 states
     them. Negative tests owed: byte_string_literal_term_rejected and bytes_field_over_bits_rejected
     (M7.1), writer_callback_error_width_tests (M7.5). The external review findings stay open.
-    Revision after the two simplicity reviews and the two cross-consultations of 18 December 2026
-    (records:reviews/2026-12-18-opus-max-g9-cross.md@e2ee940,
-    records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c), in sections 4, 7, 8, 9, 13, 19
+    Revision after the two simplicity reviews and the two cross-consultations of 17 December 2026
+    (records:reviews/2026-12-17-opus-max-g9-cross.md@e2ee940,
+    records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c), in sections 4, 7, 8, 9, 13, 19
     and 20. Settled by consultation or mainstream precedent: the closing instruction seals exactly
     on a zero disposition and has no fault of its own; the match check reads a check that is not
     static as able to pass and to fail; the prefix cost row counts the presence comparisons of
@@ -60,7 +61,7 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     never raises it; no byte beyond a block's count leaves the process (the driver's part:
     block_tail_never_transmitted); a builder size name that does not fit int raises Overflow; a
     stream adapter's drop is a loss under section 7's rules (stream_adapter_loss_ends_run).
-    The owner answered on 18 December 2026 (design section 20, Decisions recorded): pad skips its
+    The owner answered on 17 December 2026 (design section 20, Decisions recorded): pad skips its
     bits in a pattern and a builder writes zeros (Q1, A); the bits type stays in 0.1 (Q2, B);
     parse e with <<layout>> of Done used => ... | Need k => ... | Bad (reason, offset) => ...
     with every binder named (Q4, A); no width limit on a writer callback's error, replacing
@@ -76,5 +77,22 @@ item(id: :g9_binary_data_writers, title: "G9: binary evaluation order and the wr
     Spec alignment: layout_vector_unit_wrapper_result, bit_syntax_spec, padding_work_cost_rows.
     Appendix C's entry B5 (Elixir's pin) gives its address from memory; it is to be fetched and
     checked with the review of this revision.
+    Review of this revision: records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda. No CRITICAL; one HIGH, answered:
+    the writer close keeps the structural RegionLimit fault of every closing instruction and only
+    then reads the disposition, every word of which is valid (sections 7, 9, 13, 20;
+    writer_record_any_image_invariant). The MEDIUMs are answered in the design: section 13's
+    general transfer contract includes the discard (writer_close_and_discard_in_tx_send); design
+    16 gives admission one bit per code unit (budget_spec_lags_g4, isa_spec_lags_g4); the fault
+    tables of sections 4 and 6 carry the unverified image's HeapLimit and section 6 qualifies its
+    confinement (reservation_balance_placement); no byte beyond a block's count leaves the process,
+    a driver pads from storage independent of the block's tail, and the earlier commitment stays:
+    unpublished blocks and withdrawn bytes are sanitized before another app reuses a block
+    (block_tail_never_transmitted). The LOWs are answered in section 7 and 20 (pin diagnostics in
+    bit_syntax_spec; the same-text claim, truncate's k without provenance, record creation and
+    count updates, the general 256-word limit on a writer callback's error; section 11's padding
+    scan removed). The review confirms the four edges of the pin. All owner answers are in.
+    Negative tests owed at M7.1 besides those above: pin_names_own_binder_rejected,
+    pin_on_pad_rejected, binder_reuses_other_integer_type_rejected. The check of B5's address moves
+    to appendix_b5_elixir_pin_address.
     """).
 }

@@ -9,6 +9,6 @@ item(id: :integer_field_load_cost_contract, title: "The instruction that reads a
     the range of bits it reads under section 7's two bounds, and returns the field with its
     width, signedness and byte order. Counting test: a u64 field at bit 1 costs one step and one
     resolution. Seeded fault: a lowering to nine byte loads fails the count.
-    Source: records:reviews/2026-12-18-gpt-6.3-astra-g9-cross.md@08c905c (A4).
+    Source: records:reviews/2026-12-17-gpt-6.3-astra-g9-cross.md@08c905c (A4).
     """).
 }

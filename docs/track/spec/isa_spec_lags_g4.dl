@@ -50,5 +50,10 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     can hold; a group of static allocations is split where its sum would exceed it, and a single
     static size beyond it is emitted as an allocation of computed size (design 6, Reservations),
     with a case at each boundary.
+    Reservation balance at build (design 6, Reservations; design 9, Costs), superseding "the
+    admission rule allocation_exceeds_reservation" above: it is a check of the verifier at build,
+    not an admission refusal, and admission marks no edge targets. The forbidden samples above
+    are the verifier's; an image that bypasses the verifier faults with HeapLimit at the
+    allocation its reservation does not cover (design 6), with a case for that (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda).
     """).
 }

@@ -5,5 +5,10 @@ item(id: :writer_close_and_discard_in_tx_send, title: "The row of Tx.send and a 
     From the retired G9 note (fdda6c8:docs/gates/g9-binary-data-writers.md): the import row of Tx.send (c = 1, the disposition word); a discard is the abandon
     teardown performs, so G7b states the reserved-to-released transition and a one-request-quota
     test.
+    records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda (MEDIUM): section 13 states the general transfer
+    contract with the discard: the closing instruction submits on Ok () and releases the slot,
+    record and block on an error, and the output states include Writer -> Free for a discard or a
+    process ended before the close. spec/ownership already has the unreserve on Err. What remains
+    for G7b: the row of Tx.send and the one-request-quota test.
     """).
 }

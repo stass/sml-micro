@@ -5,10 +5,21 @@ item(id: :block_tail_never_transmitted, title: "A driver must send nothing beyon
     Design section 7 (Atomic visibility, Security): no byte beyond a block's count leaves the
     process. No program can read stale bytes of a block, so what remains is a driver that sends
     more than the sealed count: the padding of a frame of least length (the Etherleak class) or a
-    transfer of fixed length on SPI or USB. G7b states the driver's obligation in section 13: it
-    sends only up to the sealed count and pads from its own zeroed storage; the alternative is to
-    clear every block returned unsent, whose work must then be bounded and charged. Test: a block
-    that an earlier holder filled with ones, sealed short of a fixed transfer length, sends zeros
-    beyond its count.
+    transfer of fixed length on SPI or USB. G7b states the driver's obligation in section 13: it sends only up to the sealed count, and
+    any bytes it sends beyond the count (least-length or fixed-length padding) come from
+    initialized storage that does not depend on the block's tail. Clearing every block returned
+    unsent is not an alternative (records:reviews/2026-12-17-gpt-6.3-astra-g9-revision-and-m51c-design.md@312ccda, MEDIUM): a block filled
+    to 64 bytes, truncated to 20 and sealed, or a block that served an earlier transfer and is
+    reused for a shorter one, is never returned unsent, yet a fixed-length driver that sends
+    from the block discloses its tail. Kept beside it as a separate security commitment
+    (weakening it is the owner's): a block left unpublished, by a discard or by the end of its
+    process, and the bytes a truncation withdrew from a sealed block, are sanitized before
+    another app reuses the block (design sections 7 and 13); G7b states where that work runs,
+    bounded and charged.
+    Tests: a block that an earlier holder filled with ones, sealed short of a fixed transfer
+    length, sends nothing of those ones beyond its count; a block filled to 64 bytes, truncated
+    to 20 and sealed sends 20 bytes and nothing of the other 44; a block reused after a
+    successful transfer for a shorter one sends nothing of the earlier bytes. Seeded fault: a
+    driver that pads from the block itself fails the truncated case.
     """).
 }

@@ -1,9 +1,9 @@
 item(id: :pattern_pad_skips_content, title: "In a pattern, pad should skip its bits instead of requiring zeros", severity: :medium) {
   tag(name: :simplify).
   body(text: """
-    The simplicity review of G9 (records:reviews/2026-12-18-opus-g9-simplicity.md@d154ff0, C1):
+    The simplicity review of G9 (records:reviews/2026-12-17-opus-g9-simplicity.md@d154ff0, C1):
     pad as a zero check in a pattern makes one text mean zero when sent and refused when
     received, and is the only bulk work in matching, with a Padding reason of its own.
     """).
-  closed(as: :done, note: "The owner chose skip on 18 December 2026 (design section 20, Decisions recorded): a pattern skips a pad field unread, a builder writes zeros, and a strict zero check is written 0:uN. Section 7 states it; matching has no bulk work and Bad has the reasons Literal, Length and Alignment.").
+  closed(as: :done, note: "The owner chose skip on 17 December 2026 (design section 20, Decisions recorded): a pattern skips a pad field unread, a builder writes zeros, and a strict zero check is written 0:uN. Section 7 states it; matching has no bulk work and Bad has the reasons Literal, Length and Alignment.").
 }
