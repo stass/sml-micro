@@ -56,8 +56,7 @@ type form =
           then [fromBits], so every other bit of the pattern, a NaN's
           payload included, is kept *)
   | Object_operation
-      (** an operation on a ref, an array or a vector, which never reaches
-          Lower: Mono refuses every [ref], [array] and [vector] type as an
-          object type not compiled yet (plan M5.3c) *)
+      (** an operation on a ref, an array or a vector, which Lower
+          refuses as not compiled yet (plan M5.3c4) *)
 
 val form : Primitive.t -> form

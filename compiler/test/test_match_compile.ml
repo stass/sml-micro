@@ -548,6 +548,7 @@ let rec samples (program : Core_ir.program) named depth (leaf : Core_type.leaf)
              | Integer _ | Float _ | Bool _ | Constructed _ -> false)
            named
   | Float format -> [ Float (Float_pattern.of_bits format 0L) ]
+  | Ref _ | Array _ | Vector _ -> []
   | Datatype datatype ->
       let declaration =
         List.find

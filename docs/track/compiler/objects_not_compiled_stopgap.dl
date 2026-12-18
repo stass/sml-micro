@@ -1,0 +1,22 @@
+item(id: :objects_not_compiled_stopgap, title: "Refs, arrays and vectors reach the core program but nothing past the element check compiles them", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    M5.3c1 brings ref, array and vector types into the core program (Core_type.Ref, Array,
+    Vector) so that Call_limits judges every element against the element bound, as design 8
+    "Lowering" requires. No stage after it compiles a value of those types yet, so three
+    refusals stand in, each with a "not compiled yet" diagnostic and a test in
+    compiler/test/test_lower.ml: Lower refuses each primitive on an object (Object_operation)
+    and each top-level value holding one (Object_constant), and Objects_not_compiled
+    (compiler/lib/core, run by the driver right after Call_limits) refuses any object type the
+    program still names, such as one a call that never returns gives.
+    Until the operations lower, the element bound's diagnostic is reached only by programs
+    that name the type without operating on it; a program that makes an array of seven reals
+    with Array.array gets Lower's refusal instead.
+    Leaf_uses visits no constant: today a constant names only datatype and scalar types. When
+    M5.3c5 adds vector constants, a constant subject of a match whose patterns are all
+    wildcards would name a vector type nothing visits, so Leaf_uses must then visit
+    constants (review of M5.3c1, M2).
+    Done when M5.3c4 lowers the operations (Object_operation goes, Objects_not_compiled is
+    deleted) and M5.3c5 writes vector constants back (Object_constant goes).
+    """).
+}

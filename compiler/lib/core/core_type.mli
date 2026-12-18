@@ -1,8 +1,10 @@
 (** Core_type: the types of the core IR (design 8, "Core IR").  A value of
     the IR is a leaf, and its type is a leaf type: tuples, records and
     [unit] are sequences of leaves, never a leaf type, and no type
-    variable is representable.  Function and object types join
-    with the features that bring them. *)
+    variable is representable.  A ref, an array and a vector are leaves,
+    each one reference to an object, and carry the leaves of the value
+    they hold: a ref's contents, an array's or a vector's element.
+    Function types join with the feature that brings them. *)
 
 (** A datatype instance: one datatype at one sequence of argument leaves,
     declared once in the program (Core_ir.datatype_declaration).  Its
@@ -37,11 +39,15 @@ type leaf =
   | Bool
   | Char
   | Datatype of datatype
+  | Ref of leaf list  (** a [ref] holding a value of these leaves *)
+  | Array of leaf list  (** an [array] of elements of these leaves *)
+  | Vector of leaf list  (** a [vector] of elements of these leaves *)
 
 val equal : leaf -> leaf -> bool
 
 (** A total order on leaf types that agrees with [equal]. *)
 val compare : leaf -> leaf -> int
 
-(** The leaf type in listings: [u8], [bool], [char], a datatype's text. *)
+(** The leaf type in listings: [u8], [bool], [char], a datatype's
+    text, [real array], [(real * u8) vector], [unit ref]. *)
 val text : leaf -> string

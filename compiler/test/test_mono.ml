@@ -128,7 +128,7 @@ let entry_before_walk () =
   let text = "fun main () = \"s\"\nfun f (x : int) = x\n" in
   Alcotest.(check string)
     "the walk alone"
-    "a string or ref value is not compiled yet; instantiation path: main.0"
+    "a string value is not compiled yet; instantiation path: main.0"
     (Mono.describe_error (Walk (refusal text)));
   Alcotest.(check string)
     "after a refused walk" "the entry nope names no value"
@@ -604,7 +604,7 @@ let unsupported () =
     "a function value is not compiled yet; instantiation path: main.0";
   check_refusal "fun any () = any ()\nfun main () = (any () : string)\n" ~line:2
     ~column:16
-    "a string or ref value is not compiled yet; instantiation path: main.0"
+    "a string value is not compiled yet; instantiation path: main.0"
 
 (* Design 6, "Limits": "A type whose boxed representation would exceed 256
    payload words is rejected at compile time", at the datatype's

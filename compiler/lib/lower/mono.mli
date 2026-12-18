@@ -41,7 +41,7 @@ type entry_error = { entry_name : string; refusal : entry_refusal }
 (** What the core IR cannot hold yet; each joins with its feature. *)
 type unsupported =
   | Function_type  (** a value of a function type: a function value *)
-  | Object_type  (** a [string] or a [ref] *)
+  | String_type  (** a [string] *)
   | Captured_polymorphic_value
       (** a use of a polymorphic local value inside a nested function or
           a [while] loop its [val] does not stand in (tracker

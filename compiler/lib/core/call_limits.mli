@@ -9,7 +9,13 @@
     (design 9), counted in the words of layout (design 6).  A function
     with one continuation (One_continuation) is built as blocks of the
     function its calls return to, so it is no call and has no limits; one
-    that never runs is never built either. *)
+    that never runs is never built either.
+
+    The same check, first, takes the verdict on elements (design 8, "Lowering";
+    design 9, "Elements wider than the bound"): every array or vector type
+    the program names, in any function or payload (Leaf_uses), has an
+    element of at most [Image.element_words] words, the element bound,
+    counted in the words of layout. *)
 
 (** The argument words a call passes at most (design 9, "Call and
     return"). *)
@@ -27,15 +33,21 @@ type reason =
               words, in the order of their binders; none of no words *)
     }
   | Too_many_result_words of { name : string; words : int }
+  | Element_too_wide of { collection : string; words : int }
+      (** [collection], an array or a vector type as listings write it,
+          has an element of [words] words *)
 
-(** A refusal at the declaration of the function, [span]. *)
+(** A refusal at the declaration of the function, [span], or for an
+    element, at a position that names its type (Leaf_uses). *)
 type error = { reason : reason; span : Span.t }
 
 (** [describe_error error] is the refusal as one line, without its span. *)
 val describe_error : error -> string
 
-(** [check layout checked] refuses the first function of [checked], in
-    its order, that is built as a function of its own and is over a
-    limit, its arguments checked before its results; [checked] is the core program of design 5 and
-    [layout] the layout of its datatype instances. *)
+(** [check layout checked] refuses the first array or vector type of
+    [checked], in the order of Leaf_uses, whose element is over the
+    bound; then the first function, in its order, that is built as a
+    function of its own and is over a limit, its arguments checked before
+    its results.  [checked] is the core program of design 5 and [layout]
+    the layout of its datatype instances. *)
 val check : Layout.t -> Core_check.t -> (unit, error) result

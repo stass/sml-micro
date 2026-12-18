@@ -512,6 +512,89 @@ let hidden_value () =
     ~line:1 ~column:42
     "a value of the hidden part of a top-level local is not compiled yet"
 
+(* The element bound (design 8, "Lowering"; design 9, "Elements wider
+   than the bound").  No operation on an object compiles yet, so each
+   program names its array or vector type at a value that [make] never
+   returns. *)
+let make = "fun make () = make ()\n"
+
+let reals n = String.concat " * " (List.init n (fun _ -> "real"))
+
+let element_refused words collection =
+  Printf.sprintf
+    "the element of %s is %d words, more than the 12 an element holds; \
+     declare a datatype of one constructor that carries the element and \
+     store its values, so each element is a one-word reference to an object"
+    collection words
+
+(* [text] lowers, Core_check accepts it and so does the verdict on the
+   limits of a call and on elements; Objects_not_compiled then refuses
+   the object type it names at line [line], column [column]. *)
+let objects_refused ~call text ~line ~column =
+  match lower (checked_exn (with_main call text)) with
+  | Error message -> Alcotest.fail message
+  | Ok (mono, program) -> (
+      match call_limits mono program with
+      | Error error -> Alcotest.fail (Call_limits.describe_error error)
+      | Ok () -> (
+          match Core_check.check program with
+          | Error failure -> Alcotest.fail failure.what
+          | Ok checked -> (
+              match Objects_not_compiled.check checked with
+              | Ok () -> Alcotest.fail "no object type refused"
+              | Error (span : Span.t) ->
+                  Alcotest.(check (pair int int))
+                    "start" (line, column)
+                    (span.start.line, span.start.column))))
+
+(* Line 2 of [named_at ty] binds a value of [ty]; the call of [make]
+   that defines it is the position a refusal names. *)
+let binding_text ty = "fun f () = let val a : " ^ ty ^ " = "
+
+let named_at ty = make ^ binding_text ty ^ "make () in () end\n"
+
+let make_column ty = String.length (binding_text ty) + 1
+
+let wide_elements () =
+  let seven = "(" ^ reals 7 ^ ")" in
+  let refused ty collection =
+    check_refusal ~call:"f ()" (named_at ty) ~line:2 ~column:(make_column ty)
+      (element_refused 14 collection)
+  in
+  refused (seven ^ " array") (seven ^ " array");
+  refused (seven ^ " vector") (seven ^ " vector");
+  (* Nested: the outer elements are one reference word each, and the
+     inner array is judged through the vector and the ref. *)
+  refused (seven ^ " array vector ref") (seven ^ " array");
+  (* A payload is judged at its datatype's declaration. *)
+  check_refusal ~call:"f ()"
+    ("datatype t = T of " ^ seven ^ " vector\n" ^ named_at "t")
+    ~line:1 ~column:1
+    (element_refused 14 (seven ^ " vector"));
+  (* Six reals are 12 words, at the bound: the verdict accepts them, and
+     only Objects_not_compiled refuses the array type. *)
+  let six = "(" ^ reals 6 ^ ") array" in
+  objects_refused ~call:"f ()" (named_at six) ~line:2 ~column:(make_column six)
+
+(* Lowering refuses each operation on an object and each top-level value
+   holding one, which the core program cannot express yet. *)
+let object_operations () =
+  let operation =
+    "an operation on a ref, an array or a vector, or the constructor ref, \
+     is not compiled yet"
+  in
+  check_refusal ~basis:true ~call:"f 3" "fun f (n : int) = Array.array (n, 0)\n"
+    ~line:1 ~column:19 operation;
+  (* [ref] is a constructor, applied or matched. *)
+  check_refusal ~call:"f 3" "fun f (n : int) = ref n\n" ~line:1 ~column:19
+    operation;
+  check_refusal ~call:"f (make ())" (make ^ "fun f (ref (n : int)) = n\n")
+    ~line:2 ~column:8 operation;
+  check_refusal ~basis:true ~call:"f ()"
+    "val v = Vector.fromList [1, 2]\nfun f () = v\n" ~line:2 ~column:12
+    "a top-level value holding a ref, an array or a vector is not compiled \
+     yet"
+
 (* [t<n>] pairs [t<n-1>] with itself: n evaluation steps, a tree of
    2^(n+1) - 1 constants where a function uses it. *)
 let shared_chain n =
@@ -1313,6 +1396,8 @@ let () =
           Alcotest.test_case "constant too large" `Quick constant_too_large;
           Alcotest.test_case "more constructs" `Quick more_constructs;
           Alcotest.test_case "hidden value" `Quick hidden_value;
+          Alcotest.test_case "wide elements" `Quick wide_elements;
+          Alcotest.test_case "object operations" `Quick object_operations;
         ] );
       ( "counting",
         [

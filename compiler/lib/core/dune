@@ -2,8 +2,10 @@
 ; (Core_type), variables and functions (Core_name), the program
 ; (Core_ir, type-only), the checker of its invariants (Core_check) and
 ; its printer (Core_print), the words of every leaf type and the objects of
-; boxed datatypes (Layout), the layouts as spec/layout facts (Layout_facts), and
-; match compilation (Match_compile), the
+; boxed datatypes (Layout), the layouts as spec/layout facts (Layout_facts), the
+; leaf types a program names (Leaf_uses), the verdict on the limits of a call
+; and on elements (Call_limits), the refusal of object types not compiled yet
+; (Objects_not_compiled), and match compilation (Match_compile), the
 ; pass of design 8 step 3 that replaces each match by a decision.  Pure: no I/O.
 
 (library

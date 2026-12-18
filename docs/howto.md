@@ -728,12 +728,22 @@ M0 in progress (repo + skeletons). Today:
   (`lib/core`, driver runs it on the checked core program before any
   pass): per `Own` function at its declaration, own + captured argument
   words <= 12, result words <= 12, in `Layout` words; `In_place` +
-  `Unreached` have no verdict. Refusals (`Refused` -> Error):
-  `Hidden_value` (tracker
+  `Unreached` have no verdict; same walk, first: every array/vector
+  type anywhere (`Leaf_uses`, `lib/core`: payloads at the datatype,
+  results at the function, each var at its definition) has element
+  words <= `Image.element_words`, nested ones through refs/arrays/
+  vectors. Then `Objects_not_compiled` (driver, stopgap: tracker
+  `objects_not_compiled_stopgap`) refuses any ref/array/vector leaf left.
+  `Core_type.Ref`/`Array`/`Vector` carry the held leaves; `Layout` =
+  one `Reference` word; step 1 does not look through them. Tests: no
+  object op compiles, so a test names the type at `make ()` of `fun make
+  () = make ()` (test_lower `wide_elements`). Refusals (`Refused` ->
+  Error): `Hidden_value` (tracker
   `eval_hidden_local_values`), `Constant_too_large` (a use unfolds a
   shared top-level value past 65,536 constants: tracker
-  `lowering_value_constants_stopgap`); anything Mono refused =
-  `Internal_error`. Diagnostic names via `Types.printed_name`.
+  `lowering_value_constants_stopgap`), `Object_operation` (a ref/array/
+  vector primitive), `Object_constant` (a top-level value holding one);
+  anything Mono refused = `Internal_error`. Diagnostic names via `Types.printed_name`.
   Tests: `test/test_lower.ml` (each program + `with_main call` = entry
   `fun main () = call` appended (line numbers kept); goldens per
   construct, refusals at/past bound, counting: Construct count =

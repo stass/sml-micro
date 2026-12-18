@@ -29,14 +29,22 @@ type leaf =
   | Bool
   | Char
   | Datatype of datatype
+  | Ref of leaf list
+  | Array of leaf list
+  | Vector of leaf list
 
-let equal a b =
+let rec equal a b =
   match (a, b) with
   | Integer x, Integer y -> x = y
   | Float x, Float y -> x = y
   | Bool, Bool | Char, Char -> true
   | Datatype x, Datatype y -> same_datatype x y
-  | (Integer _ | Float _ | Bool | Char | Datatype _), _ -> false
+  | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
+      List.equal equal x y
+  | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+      | Vector _ ),
+      _ ) ->
+      false
 
 let integer_rank : Types.integer -> int = function
   | I8 -> 0
@@ -48,28 +56,46 @@ let integer_rank : Types.integer -> int = function
   | U32 -> 6
   | U64 -> 7
 
-(* Every pair of constructors listed, so a new leaf type cannot fall
-   into another's case. *)
-let compare a b =
+(* The order between leaf types of different constructors.  The match
+   names every constructor, so a new leaf type gets a rank of its own. *)
+let rank = function
+  | Integer _ -> 0
+  | Float _ -> 1
+  | Bool -> 2
+  | Char -> 3
+  | Datatype _ -> 4
+  | Ref _ -> 5
+  | Array _ -> 6
+  | Vector _ -> 7
+
+(* Leaf types of one constructor compare by what they carry; any other
+   pair by rank, which differs between different constructors. *)
+let rec compare a b =
   match (a, b) with
   | Integer x, Integer y -> Int.compare (integer_rank x) (integer_rank y)
-  | Integer _, (Float _ | Bool | Char | Datatype _) -> -1
-  | Float _, Integer _ -> 1
   | Float x, Float y -> Int.compare (Float_pattern.width x) (Float_pattern.width y)
-  | Float _, (Bool | Char | Datatype _) -> -1
-  | Bool, (Integer _ | Float _) -> 1
-  | Bool, Bool -> 0
-  | Bool, (Char | Datatype _) -> -1
-  | Char, (Integer _ | Float _ | Bool) -> 1
-  | Char, Char -> 0
-  | Char, Datatype _ -> -1
-  | Datatype _, (Integer _ | Float _ | Bool | Char) -> 1
   | Datatype x, Datatype y -> compare_datatype x y
+  | Ref x, Ref y | Array x, Array y | Vector x, Vector y ->
+      List.compare compare x y
+  | ( ( Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _
+      | Vector _ ),
+      _ ) ->
+      Int.compare (rank a) (rank b)
 
-let text = function
+let rec text = function
   | Integer integer -> Types.integer_name integer
   | Float F32 -> "f32"
   | Float F64 -> "real"
   | Bool -> "bool"
   | Char -> "char"
   | Datatype datatype -> datatype_text datatype
+  | Ref held -> held_text held ^ " ref"
+  | Array element -> held_text element ^ " array"
+  | Vector element -> held_text element ^ " vector"
+
+(* The leaves an object holds, written before [ref], [array] or
+   [vector]: [unit], one leaf, or a parenthesized product. *)
+and held_text = function
+  | [] -> "unit"
+  | [ leaf ] -> text leaf
+  | leaves -> "(" ^ String.concat " * " (List.map text leaves) ^ ")"

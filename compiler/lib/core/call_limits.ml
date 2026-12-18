@@ -12,6 +12,7 @@ type reason =
       captured : (string * int) list;
     }
   | Too_many_result_words of { name : string; words : int }
+  | Element_too_wide of { collection : string; words : int }
 
 type error = { reason : reason; span : Span.t }
 
@@ -55,8 +56,34 @@ let describe_error error =
         "%s returns %d result words, more than the %d a call returns; return \
          some of them in a datatype"
         name words max_result_words
+  | Element_too_wide { collection; words } ->
+      Printf.sprintf
+        "the element of %s is %d words, more than the %d an element holds; \
+         declare a datatype of one constructor that carries the element and \
+         store its values, so each element is a one-word reference to an \
+         object"
+        collection words Image.element_words
 
 exception Refused of error
+
+(* An array or a vector held anywhere in [leaf], through refs, arrays and
+   vectors, has an element of at most the element bound.  A datatype's
+   payload is judged at its own declaration. *)
+let rec check_elements layout span (leaf : Core_type.leaf) =
+  match leaf with
+  | Integer _ | Float _ | Bool | Char | Datatype _ -> ()
+  | Ref held -> List.iter (check_elements layout span) held
+  | Array element | Vector element ->
+      let words = Layout.count layout element in
+      if words > Image.element_words then
+        raise
+          (Refused
+             {
+               reason =
+                 Element_too_wide { collection = Core_type.text leaf; words };
+               span;
+             });
+      List.iter (check_elements layout span) element
 
 (* [split_at count list] is the first [count] elements of [list] and the
    rest. *)
@@ -112,9 +139,10 @@ let check layout checked =
     | Own -> true
     | In_place | Unreached -> false
   in
+  let program = Core_check.program checked in
   match
-    List.iter (check_function layout)
-      (List.filter own (Core_check.program checked).functions)
+    Leaf_uses.iter program (fun leaf span -> check_elements layout span leaf);
+    List.iter (check_function layout) (List.filter own program.functions)
   with
   | () -> Ok ()
   | exception Refused error -> Error error

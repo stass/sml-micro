@@ -93,8 +93,11 @@ let lowered mono =
   | Ok lowered -> (
       let checked = validated_core lowered in
       match Call_limits.check (Mono.layout mono) checked with
-      | Ok () -> checked
-      | Error error -> refuse (at error.span (Call_limits.describe_error error)))
+      | Error error -> refuse (at error.span (Call_limits.describe_error error))
+      | Ok () -> (
+          match Objects_not_compiled.check checked with
+          | Ok () -> checked
+          | Error span -> refuse (at span Objects_not_compiled.message)))
 
 let decided names checked =
   match

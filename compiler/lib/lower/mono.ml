@@ -28,7 +28,7 @@
 
 type unsupported =
   | Function_type
-  | Object_type
+  | String_type
   | Captured_polymorphic_value
 
 type step = { instance : string; reached_at : Span.t option }
@@ -299,7 +299,7 @@ let classify t var = classify_in t.settled_registry var
 
 let unsupported_text = function
   | Function_type -> "a function value is not compiled yet"
-  | Object_type -> "a string or ref value is not compiled yet"
+  | String_type -> "a string value is not compiled yet"
   | Captured_polymorphic_value ->
       "a polymorphic value used inside a nested function or loop its val \
        does not stand in is not compiled yet"
@@ -778,11 +778,22 @@ and spread_constructed maker assignment span tycon args : leaves =
   | Builtin Bool -> [ Bool ]
   | Builtin Char -> [ Char ]
   | Builtin (Float format) -> [ Float format ]
-  | Builtin (String | Ref | Array | Vector) ->
-      refuse maker (Unsupported Object_type) span
+  | Builtin String -> refuse maker (Unsupported String_type) span
+  | Builtin Ref -> [ Ref (held maker assignment span args) ]
+  | Builtin Array -> [ Array (held maker assignment span args) ]
+  | Builtin Vector -> [ Vector (held maker assignment span args) ]
   | Builtin (List | Option | Result) | Datatype _ ->
       let arguments = List.map (spread_counted maker assignment span) args in
       [ Datatype (datatype_instance maker span tycon arguments) ]
+
+(* The leaves a ref holds, or an array's or a vector's element: the one
+   type argument of [ref], [array] and [vector], counted with the type
+   that names it. *)
+and held maker assignment span args : leaves =
+  match args with
+  | [ held ] -> spread_counted maker assignment span held
+  | [] | _ :: _ :: _ ->
+      Internal_error.at span "an object type of another arity than one"
 
 (* The one funnel: count [ty], then spread it. *)
 let spread maker assignment span ty =
@@ -1202,15 +1213,23 @@ let walk_value state value =
    reaches; an explicit stack, as a chain of instances can be as long as
    the cap. *)
 
+(* The datatype instances [leaves] name, through the leaves a ref, an
+   array or a vector holds, so the order places an instance an object in
+   a payload holds before the payload's declaration, as it places one
+   the payload names directly. *)
+let rec reached_by leaves =
+  List.concat_map
+    (fun (leaf : Core_type.leaf) ->
+      match leaf with
+      | Datatype datatype -> [ datatype ]
+      | Ref held | Array held | Vector held -> reached_by held
+      | Integer _ | Float _ | Bool | Char -> [])
+    leaves
+
 let referenced (declaration : Core_ir.datatype_declaration) =
   List.concat_map
     (fun (constructor : Core_ir.constructor_declaration) ->
-      List.filter_map
-        (fun (leaf : Core_type.leaf) ->
-          match leaf with
-          | Datatype datatype -> Some datatype
-          | Integer _ | Float _ | Bool | Char -> None)
-        constructor.payload_types)
+      reached_by constructor.payload_types)
     declaration.constructors
 
 module Core_datatype_map = Map.Make (struct

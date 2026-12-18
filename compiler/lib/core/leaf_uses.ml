@@ -1,0 +1,78 @@
+(* Leaf_uses: one walk over every place a core program names a leaf
+   type.  Every variant is matched with each constructor named and every
+   record destructured with each field named, so a new place, a
+   constructor or a field, does not compile until this walk names it. *)
+
+let var visit v = visit (Core_name.var_type v) (Core_name.var_span v)
+
+let rec pattern visit (p : Core_ir.pattern) =
+  match p with
+  | Pat_wildcard | Pat_constant _ -> ()
+  | Pat_constructor { constructor = _; payload } ->
+      List.iter (pattern visit) payload
+  | Pat_bind { var = bound; pattern = inner } ->
+      var visit bound;
+      pattern visit inner
+
+let rec block visit ({ bindings; result = _ } : Core_ir.block) =
+  List.iter (binding visit) bindings
+
+and binding visit ({ defined; computation = c; span } : Core_ir.binding) =
+  List.iter (var visit) defined;
+  computation visit span c
+
+and computation visit span (c : Core_ir.computation) =
+  match c with
+  | Operation { operation = _; at; left = _; right = _ } -> visit at span
+  | Integer_operation { operation = _; at; left = _; right = _ } ->
+      visit (Integer at) span
+  | Convert { from; into; misfit = _; operand = _ } ->
+      visit from span;
+      visit into span
+  | Fault _ | Call _ | Construct _ -> ()
+  | Match { subjects = _; rules } -> List.iter (rule visit) rules
+  | Decide { joins; tree = decision } ->
+      List.iter (join visit) joins;
+      tree visit decision
+
+and rule visit ({ patterns; body } : Core_ir.rule) =
+  List.iter (pattern visit) patterns;
+  block visit body
+
+and join visit ({ join_parameters; join_body } : Core_ir.join) =
+  List.iter (var visit) join_parameters;
+  block visit join_body
+
+and tree visit (t : Core_ir.tree) =
+  match t with
+  | Jump _ -> ()
+  | Switch { subject = _; cases; default } ->
+      List.iter (case visit) cases;
+      Option.iter (tree visit) default
+
+and case visit (c : Core_ir.case) =
+  match c with
+  | Value_case { value = _; tree = next } -> tree visit next
+  | Constructor_case { constructor = _; fields; tree = next } ->
+      List.iter (Option.iter (var visit)) fields;
+      tree visit next
+
+let datatype visit
+    ({ declared; exempt = _; constructors } : Core_ir.datatype_declaration) =
+  let span = Core_type.datatype_span declared in
+  List.iter
+    (fun ({ constructor_name = _; payload_types } :
+           Core_ir.constructor_declaration) ->
+      List.iter (fun leaf -> visit leaf span) payload_types)
+    constructors
+
+let func visit
+    ({ name; parameters; captured = _; results; body } : Core_ir.func) =
+  let span = Core_name.func_span name in
+  List.iter (fun leaf -> visit leaf span) results;
+  List.iter (var visit) parameters;
+  block visit body
+
+let iter ({ datatypes; functions; entries = _ } : Core_ir.program) visit =
+  List.iter (datatype visit) datatypes;
+  List.iter (func visit) functions

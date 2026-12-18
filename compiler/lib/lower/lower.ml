@@ -24,6 +24,8 @@
 type reason =
   | Hidden_value
   | Constant_too_large
+  | Object_operation
+  | Object_constant
 
 type error = { reason : reason; span : Span.t }
 
@@ -43,6 +45,12 @@ let describe_error error =
          %d constants; values that large, or ones that share their parts, \
          are not compiled yet"
         max_constant_nodes
+  | Object_operation ->
+      "an operation on a ref, an array or a vector, or the constructor ref, \
+       is not compiled yet"
+  | Object_constant ->
+      "a top-level value holding a ref, an array or a vector is not compiled \
+       yet"
 
 module Var_map = Map.Make (Value_var)
 module Var_set = Set.Make (Value_var)
@@ -325,7 +333,10 @@ let is_bool (con : Constructor.t) =
 let constructor_at cx span ty (con : Constructor.t) : Core_ir.constructor =
   match leaves cx span ty with
   | [ Datatype datatype ] -> { datatype; index = con.index }
-  | [] | [ (Integer _ | Float _ | Bool | Char) ] | _ :: _ :: _ ->
+  (* [ref], applied or matched, is the one constructor of an object. *)
+  | [ Ref _ ] -> refuse Object_operation span
+  | [] | [ (Integer _ | Float _ | Bool | Char | Array _ | Vector _) ]
+  | _ :: _ :: _ ->
       Internal_error.at span "a constructor not of a datatype instance"
 
 (* A nullary constructor as a constant: [true] and [false] are scalars. *)
@@ -373,6 +384,7 @@ let rec value_constant state span nodes (leaf : Core_type.leaf)
           constructor = { datatype; index = con.index };
           payload = value_constants state span nodes payload_types payload;
         }
+  | (Ref _ | Array _ | Vector _), _ -> refuse Object_constant span
   (* A function never arrives: Mono refuses every function-typed leaf
      where a top-level value is used, so a value holding one is never
      converted. *)
@@ -800,7 +812,8 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
       | [ (Bool | Datatype _ as at); _ ] ->
           compute builder
             (Operation { operation = Equality equality; at; left; right })
-      | [ (Integer _ | Float _ | Char); _ ] | [] | [ _ ] | _ :: _ :: _ :: _ ->
+      | [ (Integer _ | Float _ | Char | Ref _ | Array _ | Vector _); _ ]
+      | [] | [ _ ] | _ :: _ :: _ :: _ ->
           Internal_error.at exp.span "a constructor equality off an enumeration")
   | Integer_operation { operation; at }, [ left; right ] ->
       compute builder (Integer_operation { operation; at; left; right })
@@ -839,9 +852,7 @@ and lower_primitive ~name cx builder (exp : Typed_tree.exp) result
   | Convert_option { from; into }, [ x ] ->
       lower_convert_option ~name cx builder exp result ~from ~into x
   | Fault fault, _ -> compute builder (Fault fault)
-  | Object_operation, _ ->
-      Internal_error.at exp.span
-        "Lower: an operation on an object past Mono's refusal"
+  | Object_operation, _ -> refuse Object_operation exp.span
   | Float_sign { format; operation; mask }, [ x ] ->
       let bits = Primitive.bits_type format in
       let reinterpret ~from ~into operand =

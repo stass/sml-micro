@@ -108,10 +108,11 @@ let declaration cx span datatype =
         (Printf.sprintf "datatype %s is not declared"
            (Core_type.datatype_text datatype))
 
-let check_leaf cx span leaf =
+let rec check_leaf cx span leaf =
   match (leaf : Core_type.leaf) with
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
+  | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
   let constructors = (declaration cx span datatype).constructors in
@@ -225,7 +226,8 @@ let operation_result ~nullary (operation : Infix.operation)
   | Arithmetic (Floor_divide | Floor_modulo), Float _
   | ( Arithmetic (Add | Subtract | Multiply | Floor_divide | Floor_modulo),
       (Bool | Char | Datatype _) )
-  | Ordering _, (Bool | Datatype _) ->
+  | Ordering _, (Bool | Datatype _)
+  | (Arithmetic _ | Ordering _ | Equality _), (Ref _ | Array _ | Vector _) ->
       None
 
 (* Decisions *)
@@ -261,7 +263,7 @@ let value_count cx span (subject : Core_type.leaf) =
   | Bool -> Some 2
   | Datatype datatype ->
       Some (List.length (declaration cx span datatype).constructors)
-  | Integer _ | Float _ | Char -> None
+  | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ -> None
 
 let check_total cx span ~subject cases default =
   let keys = List.sort_uniq String.compare (List.map case_key cases) in
@@ -309,7 +311,9 @@ let conversion_defined ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | Float _, (Bool | Char | Datatype _)
   | (Bool | Char | Datatype _), Float _
   | Integer _, (Bool | Datatype _)
-  | (Bool | Datatype _), Integer _ ->
+  | (Bool | Datatype _), Integer _
+  | (Ref _ | Array _ | Vector _), _
+  | _, (Ref _ | Array _ | Vector _) ->
       false
 
 (* The type of a shift's count, a [word], and of the other operand of
@@ -451,7 +455,9 @@ and check_case cx scope span ~joins ~subject (case : Core_ir.case) =
       | Float _ ->
           fail Operand_type span "a constant case on a float leaf"
       | Datatype _ ->
-          fail Operand_type span "a constant case on a datatype leaf");
+          fail Operand_type span "a constant case on a datatype leaf"
+      | Ref _ | Array _ | Vector _ ->
+          fail Operand_type span "a constant case on an object leaf");
       expect_type span ~what:"the case" ~expected:subject
         (constant_type cx span value);
       check_tree cx scope span ~joins tree

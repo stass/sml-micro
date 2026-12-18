@@ -205,7 +205,7 @@ let comparison_opcode (leaf : Core_type.leaf) : Isa.opcode =
       | false, false -> Opcode_ltu
       | false, true -> Opcode_ltu64)
   | Char -> Opcode_ltu
-  | Float _ | Bool | Datatype _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ ->
       Internal_error.unlocated "selection met an ordering of no integer"
 
 (* A float operation (design 9, "Floating point"): each operation in each
@@ -247,7 +247,7 @@ let operation scratch (operation : Infix.operation) (at : Core_type.leaf) ~left 
   | Arithmetic arithmetic, Integer integer ->
       binary scratch (arithmetic_opcode arithmetic integer) ~left ~right ~after:(fun _ ->
           width_step integer)
-  | Arithmetic _, (Bool | Char | Datatype _) ->
+  | Arithmetic _, (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) ->
       Internal_error.unlocated "selection met arithmetic on no integer"
   | Equality equality, _ -> (
       let equal = match equality with Equal_to -> true | Not_equal_to -> false in
@@ -419,7 +419,7 @@ let integer_of (leaf : Core_type.leaf) : Types.integer =
   match leaf with
   | Integer integer -> integer
   | Char -> U8
-  | Float _ | Bool | Datatype _ ->
+  | Float _ | Bool | Datatype _ | Ref _ | Array _ | Vector _ ->
       Internal_error.unlocated "selection met a conversion of no integer"
 
 let words_of integer = if wide integer then 2 else 1
@@ -502,7 +502,7 @@ let into_float (source : Core_type.leaf) (target : Types.float_format) : Isa.opc
   | Integer U64, F64 -> Opcode_ul2d
   | (Float F32, F32 | Float F64, F64)
   | Integer (I8 | I16 | U8 | U16 | U32), (F32 | F64)
-  | (Bool | Char | Datatype _), (F32 | F64) ->
+  | (Bool | Char | Datatype _ | Ref _ | Array _ | Vector _), (F32 | F64) ->
       no_float_opcode ()
 
 let into_integer (source : Types.float_format) (target : Types.integer)
@@ -533,8 +533,8 @@ let float_conversion_opcode ~(from : Core_type.leaf) ~(into : Core_type.leaf)
   | Nearest_float, _, Float target -> into_float from target
   | Rounded rounding, Float source, Integer target -> into_integer source target rounding
   | (Nearest_float | Rounded _ | Fault_overflow | Keep_low_bits | Same_bits),
-    (Integer _ | Float _ | Bool | Char | Datatype _),
-    (Integer _ | Float _ | Bool | Char | Datatype _) ->
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _),
+    (Integer _ | Float _ | Bool | Char | Datatype _ | Ref _ | Array _ | Vector _) ->
       no_float_opcode ()
 
 (* Whether [constructor] is its datatype's null constructor, as layout
@@ -674,7 +674,9 @@ let switch layout (subject : Core_ir.operand) cases =
           let equal : Isa.opcode = if wide integer then Opcode_eq64 else Opcode_eq in
           Compare { equal; below = comparison_opcode (Integer integer) }
       | Char -> unsigned_compare
-      | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses")
+      | Float _ -> Internal_error.unlocated "selection met a switch on a float, which typing refuses"
+      | Ref _ | Array _ | Vector _ ->
+          Internal_error.unlocated "selection met a switch on an object, which typing refuses")
 
 let switch_words switch =
   match switch with

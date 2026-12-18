@@ -410,7 +410,7 @@ let known_case cx (switch : switch) =
       match Core_name.var_type var with
       | Datatype datatype when untagged cx datatype ->
           List.nth_opt switch.cases 0
-      | Datatype _ | Integer _ | Float _ | Bool | Char ->
+      | Datatype _ | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ ->
           Internal_error.at switch.span
             "emission met a known case of a subject of several")
   | Constant (Constructed { constructor = subject; _ }) ->

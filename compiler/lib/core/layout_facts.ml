@@ -49,6 +49,10 @@ let leaf_name names (leaf : Core_type.leaf) =
   match leaf with
   | Datatype datatype -> Datatype_map.find datatype names
   | Integer _ | Float _ | Bool | Char -> Core_type.text leaf
+  | Ref _ | Array _ | Vector _ ->
+      Internal_error.unlocated
+        "the layout facts state no object type (tracker \
+         layout_dump_follows_spec_shapes)"
 
 let declarations layout =
   let names = names layout in

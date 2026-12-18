@@ -1,0 +1,11 @@
+item(id: :element_diagnostic_source_type, title: "The wide-element refusal names the core leaf form of the type, not the source type", severity: :medium) {
+  body(text: """
+    Review of M5.3c1 (M1). Design 8 "Lowering" asks the element-bound refusal to name the
+    type. Call_limits prints Core_type.text of the array or vector leaf: a record element
+    {a : real, ..., g : real} array reads as (real * ... * real) array, nested tuples read
+    flattened, a datatype component reads as its instance's listing name (t.3), and nothing
+    bounds the text's length or passes names through Types.printed_name. Fix: carry a bounded,
+    source-facing name for each instance (Mono's instance text through printed_name), or the
+    source type of the position, into the diagnostic.
+    """).
+}

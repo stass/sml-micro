@@ -105,10 +105,11 @@ let declaration cx span datatype =
         (Printf.sprintf "datatype %s is not declared"
            (Core_type.datatype_text datatype))
 
-let check_leaf cx span (leaf : Core_type.leaf) =
+let rec check_leaf cx span (leaf : Core_type.leaf) =
   match leaf with
   | Integer _ | Float _ | Bool | Char -> ()
   | Datatype datatype -> ignore (declaration cx span datatype)
+  | Ref held | Array held | Vector held -> List.iter (check_leaf cx span) held
 
 let constructor_payload cx span ({ datatype; index } : Core_ir.constructor) =
   let constructors = (declaration cx span datatype).constructors in
@@ -313,7 +314,7 @@ let check_total cx span ~(subject : Core_type.leaf) cases default =
     | Bool -> Some 2
     | Datatype datatype ->
         Some (List.length (declaration cx span datatype).constructors)
-    | Integer _ | Float _ | Char -> None
+    | Integer _ | Float _ | Char | Ref _ | Array _ | Vector _ -> None
   in
   match (default, count) with
   | Some _, _ -> ()

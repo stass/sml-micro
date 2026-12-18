@@ -77,6 +77,7 @@ let leaf_words representation_of (leaf : Core_type.leaf) =
   | Integer (I64 | U64) | Float F64 -> [ Scalar; Scalar ]
   | Integer (I8 | I16 | I32 | U8 | U16 | U32) | Float F32 | Bool | Char -> [ Scalar ]
   | Datatype datatype -> representation_words (representation_of datatype)
+  | Ref _ | Array _ | Vector _ -> [ Reference ]
 
 (* Step 1 *)
 
@@ -87,7 +88,10 @@ let payload_instances (declaration : Core_ir.datatype_declaration) =
         (fun (leaf : Core_type.leaf) ->
           match leaf with
           | Datatype datatype -> Some datatype
-          | Integer _ | Float _ | Bool | Char -> None)
+          (* An object holds its leaves in an object of its own, so step 1
+             does not look through it. *)
+          | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ ->
+              None)
         constructor.payload_types)
     declaration.constructors
 
@@ -275,7 +279,8 @@ let represent span payloads =
    decided without expanding the payload (spec/layout's [occupies]): the
    words of a boxed instance depend on whether it has a nullary
    constructor, and its payloads may hold it.  A leaf occupies a word
-   when it is a scalar, an instance step 1 boxes, an instance of two or
+   when it is a scalar, a ref, an array or a vector (one reference
+   word), an instance step 1 boxes, an instance of two or
    more constructors, or one of one constructor with a payload leaf that
    occupies one.  The recursion passes only through instances step 1 did
    not box, which form no cycle; [known] keeps each answer. *)
@@ -283,7 +288,7 @@ let occupancy declared boxed =
   let known = ref Datatype_map.empty in
   let rec occupies (leaf : Core_type.leaf) =
     match leaf with
-    | Integer _ | Float _ | Bool | Char -> true
+    | Integer _ | Float _ | Bool | Char | Ref _ | Array _ | Vector _ -> true
     | Datatype datatype -> (
         match Datatype_map.find_opt datatype !known with
         | Some answer -> answer
