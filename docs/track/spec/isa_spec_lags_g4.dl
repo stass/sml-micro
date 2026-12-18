@@ -72,8 +72,19 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     index), the truncation rule reading the kind's count; each row that names a shape gets a
     column of the shape kinds it accepts, one admission rule over it (a shape of the table of an
     accepted kind, so no built-in shape) and one over a field's words inside the payload, with
-    forbidden samples of a store naming a constructor shape and the loan descriptor's ID. The
-    store into a ref names a cell shape and writes from word 0. The plan lands the rows with
-    their steps: M5.1d2 and M5.1d3 (M5.1c is the design revision).
+    forbidden samples of a store naming a constructor shape and the loan descriptor's ID. The plan lands the rows with their steps:
+    M5.1d2a, M5.1d2b and M5.1d3 (M5.1c is the design revision).
+    Store form (Astra's review of the M5.1c revision, HIGH): a cell holds one value of any width
+    (a ref of a tuple of 17 u32 holds 17 words), so a store from word 0 at a row's width cannot
+    assign every value and gives the extent rule no index to judge. A field store names its field
+    as a field load does, in the field kind (cell shape, word index), moves one word, and meets
+    the same field rule (the words the row moves, from the index, inside the payload, summed wider
+    than 16 bits); a value of several words takes one store per word (design 6, Every access names
+    its shape; design 9, 30-3F, Naming a field). Forbidden samples add a field store at index 1 of
+    a one-word cell and at index 0 of a cell of no words. "Refuses a store that names an immutable
+    shape" above reads as the allow-list: a store row accepts the writable kinds of spec/layout
+    (cell for a field store, array for an element store). Every part that adds rows (M5.1d2a,
+    M5.1d2b, M5.1d3) brings the C and OCaml decoders, the encoder and the independent decoder
+    check for its rows, with its fixture and fuzz corpus entry.
     """).
 }

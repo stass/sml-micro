@@ -17,6 +17,10 @@ item(id: :cost_profile_in_specs, title: "Cost profile 1 has no spec home beyond 
     collector's figures (its phases, their units, one price per phase, the move chunk and the
     payload stretch) are in spec/sched (README "The collector"), unmeasured
     (collector_step_figures_unmeasured).
+    The creation chunk and the construction in the pending operation are first charged by
+    M5.1d2b, the first allocation slice: a static allocation already reaches a 256-word bitmap
+    object, 22 steps with its header (Astra's review of the M5.1c revision), so spec/sched's
+    creation chunk and the price of a construction step enter with it, not with M5.1d3.
     From G2's fourth revision (round-3 H1): spec/sched holds the halt batch (every halt tranche but
     the last visits it) and the price by slots visited; spec/budget's mandatory figure counts as H
     the halts begun in the period under the restart rule, one carried in from the period before,

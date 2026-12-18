@@ -49,6 +49,13 @@ item(id: :constant_operand_steps, title: "Constant operands cost a load step eac
     words, LIH steps among them, and split the loads run more than once per activation. Hoisting
     must give a self tail call a jump target past the hoisted loads, since it jumps to the entry
     block (design 8, "SSA and slots"), or every iteration reloads them.
+
+    Full-word constant load (Astra's review of the M5.1c revision, LOW): LI and LIH take four code
+    units, six with WIDE; a load of a full word in a two-unit constant kind takes three, four
+    with WIDE, saving one step and one or two units per wide constant. It would replace LIH, so
+    it adds no opcode; its new concept is the two-unit constant kind. Design 9 keeps the pair
+    under its rule for instructions a sequence already gives; the same dynamic count (LIH steps
+    by destination width) settles it.
     """).
   idea(name: :immediates_by_value_width, claim: "Over the corpus, the executed constant loads whose value fits 4 bits (or 8 bits with a prefix) are a large enough share of constant loads that an immediate form with that field covers the common cases and the 16-bit and larger loads stay LI; the dynamic count by consuming opcode and value width settles it", verdict: :untested, evidence: "").
   needs(on: :slots_scratch_words).

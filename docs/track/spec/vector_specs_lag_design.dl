@@ -32,6 +32,6 @@ item(id: :vector_specs_lag_design, title: "spec/layout and spec/isa do not know 
     (case reference_cycle, forest), and its shape freezes the array shape of its element, which
     describes it (freezes, described_by, element_slots, forbid shape_without_description), with a case
     per element kind (arrays_vectors: packed, flat product, reference, zero-slot). What remains is
-    spec/isa's freeze and store rows (M5.1d2 for the store into a cell, M5.1d3 for the freeze and the element store).
+    spec/isa's freeze and store rows (M5.1d2a for the field store into a cell, M5.1d3 for the freeze and the element store).
     """).
 }

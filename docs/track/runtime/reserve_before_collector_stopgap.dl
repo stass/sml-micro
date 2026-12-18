@@ -1,0 +1,18 @@
+item(id: :reserve_before_collector_stopgap, title: "Before the collector, RESERVE and a heap allocation of computed length fault with HeapLimit where a collection would make room", severity: :medium) {
+  tag(name: :stopgap).
+  body(text: """
+    Design 6 (Reservations, One pending operation) makes RESERVE and every heap allocation of
+    computed length collection points: when the room is short, the step hands the request to a
+    collection, and the collection point completes once the room is there. Plan M5.1d2b lands
+    RESERVE and M5.1d3 the allocation of computed length before root maps (M5.5) and the
+    collector (M5.6, sliced in M5.7) exist. Until then both collect nothing: where the free
+    room below the heap's end is short they fault with HeapLimit, also where dead objects hold
+    the room that a collection would reclaim. A program that allocates past its heap once in
+    its life therefore ends where the design has it continue. No other result differs: an
+    allocation that fits succeeds, and ObjectTooLarge comes before any room is tested.
+    Replaced by M5.6 (RESERVE and the allocation of computed length start a collection run to
+    completion in one step) and M5.7 (the collection in slices in the pending operation).
+    Closes when M5.6 lands with a test that allocates past the heap with dead objects and
+    succeeds. Source: Astra's review of the M5.1c revision (HIGH, plan order).
+    """).
+}

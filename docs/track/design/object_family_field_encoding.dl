@@ -1,7 +1,7 @@
 item(id: :object_family_field_encoding, title: "A field load names a value, a reference, a shape and a word index, which one trailing unit cannot carry", severity: :high) {
   tag(name: :design).
-  closed(as: :done, note: "Design 9 (Operands and prices: trailing kinds, Shape operands; Encoding; the 30-3F row; Naming a field) and design 6 (Object layout, Every access names its shape, One resolver, Resolution) take option A: a trailing kind has a fixed count of units that the kind states, the field load's kind is two units (shape ID, word index), a store into a ref names a cell shape and writes from word 0, and the shape a row names is checked against an allow-list of the kinds it accepts. The rows wait in isa_spec_lags_g4 (plan M5.1d2, M5.1d3).").
-  idea(name: :field_load_three_units_cost, claim: "Field loads of three code units (option A below) add a small share to the code size of the compiled corpus; the size report of the M5.3c corpus with and without the second unit settles it against a field table (option C)",
+  closed(as: :done, note: "Design 9 (Operands and prices: trailing kinds, Shape operands; Encoding; the 30-3F row; Naming a field) and design 6 (Object layout, Every access names its shape, One resolver, Resolution) take option A: a trailing kind has a fixed count of units that the kind states, the field load's kind is two units (shape ID, word index), a field store names its field as a field load does (cell shape, word index) and moves one word, a value of several words taking one store per word, and the shape a row names is checked against an allow-list of the kinds it accepts. The rows wait in isa_spec_lags_g4 (plan M5.1d2a, M5.1d2b, M5.1d3).").
+  idea(name: :field_load_three_units_cost, claim: "Field loads and stores of three code units (option A below) add a small share to the code size of the compiled corpus, counting with each unit its advance entry where block charging keeps advances and its bit of admission's start map; a field table (option C) would save one whole code unit per access, and seven bits is only how far one unit falls short; the size report of the M5.3c corpus with and without the second unit settles it",
     verdict: :untested, evidence: "").
   body(text: """
     Design 9 (Operands and prices) allows a form at most one trailing unit, and design 6 (Every
@@ -24,6 +24,19 @@ item(id: :object_family_field_encoding, title: "A field load names a value, a re
     two units; and the rule on a named shape must be an allow-list of the kinds each row accepts,
     since a deny-list of immutable kinds would let a store name a built-in shape (the loan
     descriptor, whose words the owner lookup trusts as the bytes lent).
+    Astra's review of the revision (HIGH): the store from word 0 cannot assign a value wider
+    than its row (a ref of a tuple of 17 u32 holds 17 words; even all sixteen opcodes of 30-3F as
+    store widths would not cover every value, and a narrower store repeated writes the cell's start
+    again), and with no word index the extent rule has nothing to judge, so a two-word store into
+    a one-word cell would reach the next object's header. Decided: a field store names its field
+    in the field kind as a load does, with the same extent rule and the cell-only allow-list, and
+    moves one word; a value of w words takes w stores, each one resolution and one instruction
+    (design 6, Every access names its shape, Alternatives considered). The other candidate, a
+    store whose width the shape gives over several steps, needs a pricing kind the rows lack and a
+    resumable phase for an assignment the compiler can split into words. Same review (LOW): the
+    two-unit field kind also costs an advance entry and its share of admission's scratch per
+    unit; the 2k - 1 count holds for a load that writes over its reference, while one that writes
+    beside it adds a placement rule instead (design 9, Naming a field).
     Needs a revision of design 9 (the trailing kinds, the length of an instruction, the family row
     and its alternatives; the reasons that cite a single trailing unit for constants restated on
     their own cost) and of design 6 (Every access names its shape: the word index, the store
