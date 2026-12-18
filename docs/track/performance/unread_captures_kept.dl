@@ -1,0 +1,11 @@
+item(id: :unread_captures_kept, title: "A capture that optimization leaves unread stays a field of its closure", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Design 5 "What the rules are checked on" keeps every capture of the core program as a field
+    of its closure for 0.1, so the locality checker's capture list is the closure's. Chez (Keep,
+    Hearn and Dybvig 2012, section 2.2 cases 1, 3, 4) and Flambda (removal of unused closure
+    variables) drop captures that end up unread. Dropping them after 0.1 would need the checker
+    to accept a subset of the capture list (records:studies/2026-12-18-closure-prior-art.md@199932f).
+    """).
+  idea(name: :unread_captures_matter, claim: "Unread capture leaves are a material share of closure words after M5.4's optimizations; settled by counting, over the bench programs, the capture leaves no path of the optimized closure function reads, against all capture leaves built", verdict: :untested, evidence: "").
+}

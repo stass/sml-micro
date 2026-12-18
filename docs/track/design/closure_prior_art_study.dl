@@ -2,16 +2,21 @@ item(id: :closure_prior_art_study, title: "Study closure techniques of Chez Sche
   tag(name: :design).
   tag(name: :hypothesis).
   body(text: """
-    Before closure conversion (plan M5.4) and its simplicity review, read the pinned sources of
-    Chez Scheme's closure optimization (Keep, Hearn and Dybvig, "Optimizing Closures in O(0)
-    Time", 2012, and its source), MLton's closure conversion and defunctionalization, and OCaml
-    Flambda's closure handling, and compare each technique with designs 5, 6 and 8 (lambda
-    lifting of every nested fun, one flat closure per use as a value, no object for a recursive
-    group, captureless closures as image constants, the 12-word call limit on lifted
-    arguments). Write the study to the records repo; bring a design change to the owner only if
-    it is a fork.
+    Before closure conversion (plan M5.4), compare the closure techniques of Chez Scheme, MLton
+    and OCaml Flambda with designs 5, 6 and 8. The study is
+    records:studies/2026-12-18-closure-prior-art.md@199932f (sources pinned with SHA-256).
+    Our design already has, by construction, what those systems optimize for: no closure for a
+    known function (stronger than Chez's well-known elimination, by lifting), constant closures,
+    no code-pointer word, no self or sibling captures, globals as constants, contification as
+    the one-continuation rule. Recommendation adopted: nothing new in 0.1; M5.4 builds closure
+    counters by kind, which the ideas below need; after 0.1, act only on measurement. Not to be
+    adopted: group sharing, group-wide environments, full defunctionalization. The one
+    conditional owner fork is under lifted_arguments_limit_bites.
     """).
-  idea(name: :lifted_arguments_limit_bites, claim: "Lifting every nested function makes realistic programs exceed the 12 argument words of a call and be refused; settled by counting refusals over the SML/NJ conformance corpus and the bench programs once M5.4's lifting runs", verdict: :untested, evidence: "").
-  idea(name: :closure_sharing_pays, claim: "Sharing one closure record among the members of a recursive group used as values saves allocations worth its space and provenance cost; settled by counting closure allocations and peak heap on the bench programs with and without sharing", verdict: :untested, evidence: "").
-  idea(name: :defunctionalize_known_targets, claim: "Turning a closure call whose possible targets the whole program knows into a tag switch and direct calls (MLton) removes most closure calls in Basis-heavy code; settled by counting closure calls in the differential corpus before and after", verdict: :untested, evidence: "").
+  idea(name: :lifted_arguments_limit_bites, claim: "Lifting every nested function makes realistic programs exceed the 12 argument words of a call and be refused; settled by counting refusals over the SML/NJ conformance corpus and the bench programs once M5.4's lifting runs, together with the distribution of argument words of every lifted function without one continuation, so a near miss shows before it becomes a refusal. If confirmed, the way out is an owner fork: keep the refusal, fall back to an environment object (reverses the G5 decision on nested functions), or widen the call interface (study section 7)", verdict: :untested, evidence: "No system read refuses a program for this: Chez lifts with no bound in its conditions, Flambda stops adding arguments and keeps the closure (augment_specialised_args.ml:316-322, OCaml 5.5.2); records:studies/2026-12-18-closure-prior-art.md@199932f section 6").
+  idea(name: :closure_sharing_pays, claim: "Sharing one closure record among the members of a recursive group used as values saves allocations worth its space and provenance cost; settled by counting closure allocations and peak heap on the bench programs with and without sharing", verdict: :refuted, evidence: "Keep, Hearn and Dybvig 2012 section 4: multiple-code-pointer sharing affects under 0.1% of letrec bindings over 67 R6RS benchmarks and was abandoned; the sharing they built is ours through lifting; sharing conflicts with locality rule 2's exact provenance and is not safe for space; records:studies/2026-12-18-closure-prior-art.md@199932f section 6").
+  idea(name: :defunctionalize_known_targets, claim: "Most closure calls executed by Basis-heavy programs are at sites with a single possible fn, or inside a recursive function whose function argument is invariant, so turning those into direct calls pays (full defunctionalization does not: our closure call already dispatches on the shape in one instruction); settled by the static and dynamic share of single-target closure-call sites over the corpus and bench programs once M5.4's counters run", verdict: :untested, evidence: "").
+  idea(name: :specialize_invariant_function_args, claim: "Specializing a closed recursive function on an invariant function argument, as Flambda does, turns most Basis closure calls into direct calls without whole-program flow analysis; settled by the closure-call count of defunctionalize_known_targets, split by site kind", verdict: :untested, evidence: "").
+  idea(name: :value_wrapper_bounce, claim: "The tail call through a lifted member's value wrapper (design 6 Costs) is a measurable share of closure-call cost; settled by counting wrapper bounces against all closure calls over the bench programs after M5.4", verdict: :untested, evidence: "").
+  closed(as: :done, note: "Study records:studies/2026-12-18-closure-prior-art.md@199932f; sharing refuted, the other ideas wait on M5.4's counters; unread captures filed as unread_captures_kept").
 }
