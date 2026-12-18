@@ -1,0 +1,45 @@
+# A complete trace: init, start, one run with two observations (the first
+# enters a period and admits two records of queue 0 and one of queue 1;
+# the second precedes a stop), then stop_app. 20 records, 588 bytes.
+# Records state the payload fields the reader's rules read.
+trace(id: :base, mode: :trace).
+engine(trace: :base, cost_profile: 1, event_bytes: 16).
+limit(trace: :base, name: :bytes, value: 4096).
+limit(trace: :base, name: :records, value: 64).
+limit(trace: :base, name: :memory, value: 65536).
+limit(trace: :base, name: :fuel, value: 1000).
+requires(trace: :base, bytes: 4096).
+
+rec(trace: :base, index: 0, kind: :init, zero: 0, length: 64, sequence: 0, fuel: 0).
+value(trace: :base, index: 0, field: :format_version, value: 1).
+value(trace: :base, index: 0, field: :cost_profile, value: 1).
+value(trace: :base, index: 0, field: :event_bytes, value: 16).
+value(trace: :base, index: 0, field: :queues, value: 2).
+value(trace: :base, index: 0, field: :queue_records, value: 4).
+rec(trace: :base, index: 1, kind: :result, zero: 0, length: 8, sequence: 1, fuel: 0).
+rec(trace: :base, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
+rec(trace: :base, index: 3, kind: :result, zero: 0, length: 8, sequence: 3, fuel: 0).
+rec(trace: :base, index: 4, kind: :run, zero: 0, length: 12, sequence: 4, fuel: 0).
+value(trace: :base, index: 4, field: :fuel, value: 100).
+rec(trace: :base, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).
+rec(trace: :base, index: 6, kind: :period, zero: 0, length: 8, sequence: 6, fuel: 0).
+rec(trace: :base, index: 7, kind: :admit, zero: 0, length: 8, sequence: 7, fuel: 0).
+value(trace: :base, index: 7, field: :queue, value: 0).
+value(trace: :base, index: 7, field: :count, value: 2).
+rec(trace: :base, index: 8, kind: :record, zero: 0, length: 20, sequence: 8, fuel: 0).
+value(trace: :base, index: 8, field: :queue, value: 0).
+rec(trace: :base, index: 9, kind: :record, zero: 0, length: 20, sequence: 9, fuel: 0).
+value(trace: :base, index: 9, field: :queue, value: 0).
+rec(trace: :base, index: 10, kind: :admit, zero: 0, length: 8, sequence: 10, fuel: 0).
+value(trace: :base, index: 10, field: :queue, value: 1).
+value(trace: :base, index: 10, field: :count, value: 1).
+rec(trace: :base, index: 11, kind: :record, zero: 0, length: 20, sequence: 11, fuel: 0).
+value(trace: :base, index: 11, field: :queue, value: 1).
+rec(trace: :base, index: 12, kind: :dispatch, zero: 0, length: 12, sequence: 12, fuel: 0).
+rec(trace: :base, index: 13, kind: :tranche, zero: 0, length: 20, sequence: 13, fuel: 7).
+rec(trace: :base, index: 14, kind: :turn_end, zero: 0, length: 8, sequence: 14, fuel: 40).
+rec(trace: :base, index: 15, kind: :observe, zero: 0, length: 8, sequence: 15, fuel: 40).
+rec(trace: :base, index: 16, kind: :stop, zero: 0, length: 4, sequence: 16, fuel: 40).
+rec(trace: :base, index: 17, kind: :return, zero: 0, length: 20, sequence: 17, fuel: 40).
+rec(trace: :base, index: 18, kind: :stop_app, zero: 0, length: 4, sequence: 18, fuel: 40).
+rec(trace: :base, index: 19, kind: :result, zero: 0, length: 8, sequence: 19, fuel: 40).

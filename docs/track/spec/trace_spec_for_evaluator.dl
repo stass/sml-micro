@@ -33,4 +33,5 @@ item(id: :trace_spec_for_evaluator, title: "A spec/trace holds the replay trace 
     so a refused admission may be partly posted. The spec and the decoder settle whether the
     port receives admissions whole and checks their size first.
     """).
+  closed(as: :done, note: "spec/trace states the header, the 19 kinds with codes and roles, every payload field at its width, the enumerated codes, derived offsets and lengths, and the reader's grammar, limits, refusals ranked in check order and readings, with cases and broken samples. Section 17 keeps the contract and names the spec; sections 11 and 18 name it. The load payload stays open until G8a, and the generated consumers, C reader, independent decoder and fuzz targets are trace_reader_and_decoder.").
 }

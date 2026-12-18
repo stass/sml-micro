@@ -1,0 +1,433 @@
+# frozen_string_literal: true
+
+# Run from the repository root:
+#   ruby -I tools/strata/lib spec/trace/test_trace.rb
+require "minitest/autorun"
+require "strata"
+
+class TestTrace < Minitest::Test
+  DIR = __dir__
+  RULES = File.join(DIR, "trace.dl")
+  PROGRAM = Strata.program(files: [RULES])
+
+  def case_file(name) = File.join(DIR, "cases", "#{name}.dl")
+
+  # Cases state traces and their records, which trace.dl does not, so they
+  # are loaded as facts sources. A patch edits the rules' text.
+  def db(*names, patch: nil)
+    program = patch ? Strata.program(text: patch.call(File.read(RULES))) : PROGRAM
+    program.database(files: names.map { case_file(_1) })
+  end
+
+  # The text of cases/<from>.dl with its trace renamed to `id`, each
+  # [old, new] edit applied once (an edit that finds nothing fails), the
+  # value lines of the indexes in `drop_values` removed (a record whose kind
+  # an edit changed), and, with `drop_from`, every line about a record at
+  # that index or later removed.
+  def derived(id, *edits, from: "base", drop_from: nil, drop_values: [], extra: "")
+    text = File.read(case_file(from)).gsub(/\b(trace|id): :#{from}\b/, "\\1: :#{id}")
+    edits.each do |old, new|
+      raise "no #{old.inspect} in #{from}.dl" unless text.include?(old)
+
+      text = text.sub(old, new)
+    end
+    text = text.lines.reject do |l|
+      l =~ /^value\(trace: \S+ index: (\d+),/ && drop_values.include?(Regexp.last_match(1).to_i)
+    end.join
+    if drop_from
+      text = text.lines.reject { |l| l =~ /index: (\d+),/ && Regexp.last_match(1).to_i >= drop_from }.join
+    end
+    PROGRAM.database(text: text + extra, name: "#{from}+#{id}")
+  end
+
+  def summary(finding)
+    case finding
+    when Strata::Violation then [:violation, finding.label, finding.bindings]
+    when Strata::Duplicate then [:duplicate, finding.relation, finding.key]
+    when Strata::Missing then [:missing, finding.relation, finding.key]
+    when Strata::Misfit then [:misfit, finding.row.to_h, finding.column]
+    when Strata::Dangling then [:dangling, finding.row.to_h, *finding.columns]
+    else finding
+    end
+  end
+
+  def findings(*names, **opts) = db(*names, **opts).check.findings.map { summary(_1) }
+
+  # Complete list, compared without regard to the order of the findings.
+  def assert_findings(expected, *names, **opts)
+    assert_equal expected.sort_by(&:to_s), findings(*names, **opts).sort_by(&:to_s)
+  end
+
+  # A reading: no finding, then the outcome and the refusal, if any.
+  def assert_reading(database, outcome, refusal = nil)
+    assert_equal [], database.check.findings.map { summary(_1) }
+    model = database.check!
+    assert_equal [outcome], model.rows(:reading).map(&:outcome)
+    assert_equal [refusal].compact, model.rows(:refusal).map { [_1.sequence, _1.rule] }
+  end
+
+  def assert_refused(refusal, id, *edits, **opts)
+    assert_reading derived(id, *edits, **opts), :refused, refusal
+  end
+
+  # ---- part 1: the format -------------------------------------------------
+
+  def test_format_is_clean
+    assert_equal [], findings
+  end
+
+  def layout_fields(model, layout)
+    offsets = model.rows(:offset, layout: layout).to_h { [_1.index, _1.offset] }
+    model.rows(:field, layout: layout).sort_by(&:index).map { [offsets[_1.index], _1.type, _1.name] }
+  end
+
+  def test_header
+    m = db.check!
+    assert_equal [[0, :u8, :kind], [1, :u8, :zero], [2, :u16, :length], [4, :u32, :sequence],
+                  [8, :u64, :fuel]], layout_fields(m, :header)
+    assert_equal [16], m.rows(:fixed_bytes, layout: :header).map(&:bytes)
+  end
+
+  def test_kinds
+    m = db.check!
+    names = %i[init load start stop_app result run observe admit record stop return period
+               round verdict dispatch pass turn_end tranche overflow]
+    assert_equal names, m.rows(:kind).sort_by(&:code).map(&:name)
+    assert_equal (1..19).to_a, m.rows(:kind).map(&:code).sort
+    assert_equal %i[admit init load observe record run start stop stop_app],
+                 m.rows(:kind, role: :input).map(&:name).sort
+    assert_equal [:overflow], m.rows(:kind, role: :end).map(&:name)
+    assert_equal %i[load run start stop_app init].sort, m.rows(:host_call).map(&:kind).sort
+  end
+
+  def test_payload_lengths
+    m = db.check!
+    expected = { admit: 8, dispatch: 12, init: 64, load: 0, observe: 8, overflow: 0, pass: 4,
+                 period: 8, record: 4, result: 8, return: 20, round: 4, run: 12, start: 0,
+                 stop: 4, stop_app: 4, tranche: 20, turn_end: 8, verdict: 8, header: 16 }
+    assert_equal expected, m.rows(:fixed_bytes).to_h { [_1.layout, _1.bytes] }
+    assert_equal [[:record, 65_531]], m.rows(:max_carry).map { [_1.layout, _1.bytes] }
+    assert_equal [:load], m.rows(:open_layout).map(&:layout)
+  end
+
+  def test_offsets
+    m = db.check!
+    assert_equal [[0, :u32, :reason], [4, :u32, :spent], [8, :u32, :needed], [12, :u64, :wake]],
+                 layout_fields(m, :return)
+    init = layout_fields(m, :init)
+    assert_equal [[16, :u64, :period], [24, :u32, :fast_bytes]], init[4, 2]
+    assert_equal [60, :u32, :build_id], init.last
+    assert_equal [[0, :u32, :queue], [4, :bytes, :event]], layout_fields(m, :record)
+  end
+
+  def test_enums
+    m = db.check!
+    codes = ->(l, f) { m.rows(:enum_value, layout: l, field: f).sort_by(&:code).map(&:name) }
+    assert_equal %i[retired asleep no_ready_process], codes.call(:verdict, :verdict)
+    assert_equal %i[credit yield no_worker], codes.call(:turn_end, :cause)
+    assert_equal %i[expiry halt mark_removal ordinary], codes.call(:tranche, :kind)
+  end
+
+  # Each format constraint, broken alone.
+  def patched(old, new) = ->(t) { t.include?(old) ? t.sub(old, new) : raise("no #{old.inspect}") }
+
+  def test_field_index_gap
+    assert_findings [[:violation, :field_index_gap, { l: :return, i: 2, j: 1 }]],
+                    patch: patched(%(  field(index: 1, name: :spent, type: :u32, meaning: "The fuel spent.").\n), "")
+  end
+
+  def test_field_type_unknown
+    assert_findings [[:violation, :field_type_unknown, { l: :observe, f: :clock, y: :u24 }]],
+                    patch: patched(%(name: :clock, type: :u64), %(name: :clock, type: :u24))
+  end
+
+  def test_bytes_field_not_last
+    assert_findings [[:violation, :bytes_field_not_last, { l: :record, i: 1, j: 2 }]],
+                    patch: patched('type: :bytes, meaning: "The bytes of one admitted record.").',
+                                   "type: :bytes, meaning: \"x\").\n  field(index: 2, name: :pad, type: :u32, meaning: \"x\").")
+  end
+
+  def test_bytes_field_unsized
+    assert_findings [[:violation, :bytes_field_unsized, { l: :record, f: :event }]],
+                    patch: patched("carry(layout: :record, field: :event, sized_by: :event_bytes).", "")
+  end
+
+  def test_carry_not_sized_by_init
+    assert_findings [[:violation, :carry_not_sized_by_init, { l: :record, g: :nothing }]],
+                    patch: patched("sized_by: :event_bytes).", "sized_by: :nothing).")
+  end
+
+  def test_header_size_mismatch
+    assert_findings [[:violation, :header_size_mismatch, { n: 16, h: 17 }]],
+                    patch: patched("constant(name: :header_bytes, value: 16).", "constant(name: :header_bytes, value: 17).")
+  end
+
+  # A one-byte length field (the zero byte widened to keep the header at
+  # 16) and a kind of 32 u64 fields: 256 bytes do not fit 255.
+  def test_payload_too_long
+    huge = (0...32).map { %(  field(index: #{_1}, name: :f#{_1}, type: :u64, meaning: "x").) }
+    patch = lambda do |t|
+      t = patched("name: :zero, type: :u8", "name: :zero, type: :u16").call(t)
+      t = patched("name: :length, type: :u16", "name: :length, type: :u8").call(t)
+      t + "kind(name: :huge, code: 20, role: :output).\nlayout(name: :huge) {\n#{huge.join("\n")}\n}\n"
+    end
+    assert_findings [[:violation, :payload_too_long, { l: :huge, n: 256, m: 255 }]], patch: patch
+  end
+
+  def test_kind_code_gap
+    assert_findings [[:violation, :kind_code_gap, { c: 20, d: 19 }]],
+                    patch: patched("kind(name: :overflow, code: 19", "kind(name: :overflow, code: 20")
+  end
+
+  def test_open_layout_with_fields
+    assert_findings [[:violation, :open_layout_with_fields, { l: :load }]],
+                    patch: patched("layout(name: :load).",
+                                   %(layout(name: :load) {\n  field(index: 0, name: :digest, type: :u32, meaning: "x").\n}))
+  end
+
+  def test_enum_code_gap
+    assert_findings [[:violation, :enum_code_gap, { l: :tranche, f: :kind, c: 4, d: 3 }]],
+                    patch: patched("name: :ordinary, code: 3", "name: :ordinary, code: 4")
+  end
+
+  def test_engine_event_too_long
+    database = derived(:big_event, ["event_bytes: 16).", "event_bytes: 65532)."])
+    assert_equal [[:violation, :engine_event_too_long, { t: :big_event, e: 65_532, m: 65_531 }]],
+                 database.check.findings.map { summary(_1) }
+  end
+
+  # Without the rule for a trace that ends inside a call, such a trace has
+  # no reading.
+  def test_no_reading
+    patch = patched("rule: :unfinished_call) if\n", "rule: :unfinished_call) if\n  mode(name: :never),\n")
+    database = Strata.program(text: patch.call(File.read(RULES)))
+                     .database(text: File.read(case_file("base")).lines
+                                         .reject { |l| l =~ /index: (\d+),/ && Regexp.last_match(1).to_i >= 17 }.join)
+    assert_equal [[:violation, :no_reading, { t: :base }]], database.check.findings.map { summary(_1) }
+  end
+
+  # ---- part 2: readings ---------------------------------------------------
+
+  def test_base_is_complete
+    assert_reading db("base"), :complete
+  end
+
+  def test_partial
+    assert_reading db("partial"), :partial
+  end
+
+  # overflow is valid after a record; as the first it is not init.
+  def test_overflow_first_is_refused
+    assert_refused [0, :missing_init], :only_overflow,
+                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :overflow, zero: 0, length: 0"],
+                   drop_from: 1, drop_values: [0]
+  end
+
+  def test_overflow_after_init_is_partial
+    assert_reading derived(:init_overflow,
+                           ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :overflow, zero: 0, length: 0"],
+                           drop_from: 2), :partial
+  end
+
+  def test_schedule_is_complete
+    assert_reading db("schedule"), :complete
+  end
+
+  def test_unknown_kind
+    assert_refused [12, :unknown_kind], :unknown, ["kind: :dispatch", "kind: :bogus"]
+  end
+
+  def test_zero_byte
+    assert_refused [5, :zero_byte], :zero_byte, ["index: 5, kind: :observe, zero: 0", "index: 5, kind: :observe, zero: 1"]
+  end
+
+  # One record that breaks two rules is refused by the first in the order.
+  def test_check_order
+    assert_refused [5, :zero_byte], :two_faults,
+                   ["index: 5, kind: :observe, zero: 0, length: 8", "index: 5, kind: :observe, zero: 1, length: 9"]
+  end
+
+  def test_wrong_length
+    assert_refused [8, :wrong_length], :length, ["index: 8, kind: :record, zero: 0, length: 20", "index: 8, kind: :record, zero: 0, length: 19"]
+  end
+
+  def test_sequence_gap
+    assert_refused [9, :sequence_gap], :sequence, ["sequence: 9,", "sequence: 10,"]
+  end
+
+  def test_after_overflow
+    assert_refused [15, :after_overflow], :after,
+                   ["index: 14, kind: :turn_end, zero: 0, length: 8", "index: 14, kind: :overflow, zero: 0, length: 0"]
+  end
+
+  def test_empty_trace
+    assert_refused [0, :missing_init], :empty, drop_from: 0
+  end
+
+  def test_first_record_not_init
+    assert_refused [0, :missing_init], :no_init,
+                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :tranche, zero: 0, length: 20"], drop_values: [0]
+  end
+
+  def test_queue_outside_configuration
+    assert_refused [10, :out_of_configuration], :queue,
+                   ["index: 10, field: :queue, value: 1", "index: 10, field: :queue, value: 2"]
+  end
+
+  def test_admit_of_nothing
+    assert_refused [7, :out_of_configuration], :count_zero, ["field: :count, value: 2", "field: :count, value: 0"]
+  end
+
+  def test_admit_beyond_ring
+    assert_refused [7, :out_of_configuration], :count_five, ["field: :count, value: 2", "field: :count, value: 5"]
+  end
+
+  def test_unsupported_version
+    assert_refused [0, :unsupported_version], :version, ["field: :format_version, value: 1", "field: :format_version, value: 2"]
+  end
+
+  def test_unsupported_cost_profile
+    assert_refused [0, :unsupported_cost_profile], :profile, ["field: :cost_profile, value: 1", "field: :cost_profile, value: 2"]
+  end
+
+  def test_unsupported_event_bytes
+    assert_refused [0, :unsupported_event_bytes], :event, ["field: :event_bytes, value: 16", "field: :event_bytes, value: 24"]
+  end
+
+  def test_limit_memory
+    assert_refused [0, :limit_memory], :memory, ["requires(trace: :memory, bytes: 4096)", "requires(trace: :memory, bytes: 70000)"]
+  end
+
+  def test_limit_records
+    assert_refused [10, :limit_records], :records, ["name: :records, value: 64", "name: :records, value: 10"]
+  end
+
+  def test_limit_bytes
+    assert_refused [6, :limit_bytes], :bytes, ["name: :bytes, value: 4096", "name: :bytes, value: 200"]
+  end
+
+  def test_limit_fuel
+    assert_refused [4, :limit_fuel], :fuel, ["name: :fuel, value: 1000", "name: :fuel, value: 99"]
+  end
+
+  def test_result_outside_call
+    assert_refused [18, :out_of_place], :stray_result,
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :result, zero: 0, length: 8"]
+  end
+
+  def test_decision_outside_call
+    assert_refused [18, :out_of_place], :stray_round,
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :round, zero: 0, length: 4"]
+  end
+
+  def test_second_init
+    assert_refused [18, :out_of_place], :init_twice,
+                   ["index: 18, kind: :stop_app, zero: 0, length: 4", "index: 18, kind: :init, zero: 0, length: 64"]
+  end
+
+  def test_input_inside_call
+    assert_refused [1, :out_of_place], :observe_in_init,
+                   ["index: 1, kind: :result, zero: 0, length: 8", "index: 1, kind: :observe, zero: 0, length: 8"]
+  end
+
+  def test_admit_out_of_queue_order
+    assert_refused [10, :out_of_place], :order, ["index: 10, field: :queue, value: 1", "index: 10, field: :queue, value: 0"]
+  end
+
+  def test_record_outside_admit
+    assert_refused [12, :out_of_place], :loose_record,
+                   ["index: 12, kind: :dispatch, zero: 0, length: 12", "index: 12, kind: :record, zero: 0, length: 20"]
+  end
+
+  def test_period_outside_observation
+    assert_refused [13, :out_of_place], :late_period,
+                   ["index: 13, kind: :tranche, zero: 0, length: 20", "index: 13, kind: :period, zero: 0, length: 8"]
+  end
+
+  def test_output_in_schedule
+    assert_refused [8, :out_of_place], :schedule_output,
+                   ["index: 8, kind: :stop, zero: 0, length: 4", "index: 8, kind: :result, zero: 0, length: 8"],
+                   from: "schedule"
+  end
+
+  def test_admit_interrupted
+    assert_refused [9, :admit_short], :interrupted,
+                   ["index: 9, kind: :record, zero: 0, length: 20", "index: 9, kind: :observe, zero: 0, length: 8"], drop_values: [9]
+  end
+
+  def test_ends_inside_admit
+    assert_refused [9, :admit_short], :short_end, drop_from: 9
+  end
+
+  def test_schedule_ends_inside_admit
+    assert_refused [5, :admit_short], :schedule_short, from: "schedule", drop_from: 5
+  end
+
+  def test_truncated
+    assert_refused [20, :truncated], :truncated, extra: "trailing(trace: :truncated, bytes: 5).\n"
+  end
+
+  def test_run_without_return
+    assert_refused [17, :unfinished_call], :no_return, drop_from: 17
+  end
+
+  def test_call_without_result
+    assert_refused [19, :unfinished_call], :no_result, drop_from: 19
+  end
+  # A kind whose layout is open has no reader, whatever its length.
+  def test_open_kind_is_unknown
+    assert_refused [2, :unknown_kind], :load,
+                   ["index: 2, kind: :start, zero: 0, length: 0", "index: 2, kind: :load, zero: 0, length: 40"]
+  end
+
+  # Another version is refused as such, though its init has another length.
+  def test_other_version_before_length
+    assert_refused [0, :unsupported_version], :version_length,
+                   ["field: :format_version, value: 1", "field: :format_version, value: 2"],
+                   ["index: 0, kind: :init, zero: 0, length: 64", "index: 0, kind: :init, zero: 0, length: 72"]
+  end
+
+  # Bytes after the last whole record count against the limit.
+  def test_trailing_bytes_over_limit
+    assert_refused [20, :limit_bytes], :trailing_limit, ["name: :bytes, value: 4096", "name: :bytes, value: 590"],
+                   extra: "trailing(trace: :trailing_limit, bytes: 100).\n"
+  end
+
+  def test_value_not_a_field
+    database = derived(:misspelt, ["field: :queues, value: 2", "field: :queus, value: 2"])
+    assert_equal [[:violation, :value_not_a_field, { t: :misspelt, i: 0, f: :queus, k: :init }]],
+                 database.check.findings.map { summary(_1) }
+  end
+
+  def test_rec_index_gap
+    database = derived(:gap, ["index: 19, kind: :result", "index: 20, kind: :result"])
+    assert_equal [[:violation, :rec_index_gap, { t: :gap, i: 20, j: 19 }]],
+                 database.check.findings.map { summary(_1) }
+  end
+
+  def test_limit_missing
+    database = derived(:no_fuel_limit, ["limit(trace: :no_fuel_limit, name: :fuel, value: 1000).", ""])
+    assert_equal [[:violation, :limit_missing, { t: :no_fuel_limit, n: :fuel }]],
+                 database.check.findings.map { summary(_1) }
+  end
+
+  def test_layout_without_kind
+    assert_findings [[:violation, :layout_without_kind, { l: :orphan }]],
+                    patch: ->(t) { t + "layout(name: :orphan).\n" }
+  end
+
+  def test_header_has_bytes
+    patch = ->(t) { t + %(field(layout: :header, index: 5, name: :rest, type: :bytes, meaning: "x").\ncarry(layout: :header, field: :rest, sized_by: :event_bytes).\n) }
+    assert_findings [[:violation, :header_has_bytes, {}]], patch: patch
+  end
+
+  def test_carry_not_bytes_field
+    assert_findings [[:violation, :carry_not_bytes_field, { l: :stop, f: :spent }]],
+                    patch: ->(t) { t + "carry(layout: :stop, field: :spent, sized_by: :event_bytes).\n" }
+  end
+
+  def test_enum_on_missing_field
+    assert_findings [[:violation, :enum_on_missing_field, { l: :pass, f: :why }]],
+                    patch: ->(t) { t + "enum_value(layout: :pass, field: :why, name: :x, code: 0).\n" }
+  end
+end

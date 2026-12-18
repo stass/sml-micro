@@ -1,0 +1,572 @@
+# spec/trace: the replay trace, format version 1.
+# Design section 17, "The recorder and the replay trace" (the record, the
+# kinds and what each holds), "Reading a trace" (the reader's limits,
+# refusals and readings) and "Replaying" (the schedule); section 11 for the
+# meaning of the scheduling records; section 14, "Types", for the members of
+# the configuration and the port's tick_hz.
+# Part 1 is the format: the header, the kinds, the fields of each payload at
+# their widths, the codes of the enumerated fields, and the offsets and
+# lengths derived from them. Part 2 reads one trace or schedule, given as
+# its decoded records: the grammar, the reader's limits, the refusals in the
+# order the reader checks them, and the reading.
+
+# ---------------------------------------------------------------------------
+# Part 1: the format
+# ---------------------------------------------------------------------------
+
+relation constant(name: symbol, value: integer) lone per name.
+constant(name: :format_version, value: 1).   # 17: init's format version
+# 17: "a header followed by its payload". The size is derived from the
+# header's fields; this value is checked against it.
+constant(name: :header_bytes, value: 16).
+
+# Unsigned little-endian integers and their sizes (17: "an unsigned integer
+# of fixed width, written little-endian field by field").
+relation scalar(type: symbol, bytes: integer) lone per type.
+scalar(type: :u8, bytes: 1).
+scalar(type: :u16, bytes: 2).
+scalar(type: :u32, bytes: 4).
+scalar(type: :u64, bytes: 8).
+
+# The largest value of a type, 2^(8 * bytes) - 1, computed without passing
+# 2^64.
+relation scalar_max(type: scalar, value: integer) lone per type.
+scalar_max(type: y, value: (shl(1, 8 * b - 1) - 1) * 2 + 1) if scalar(type: y, bytes: b).
+
+# A layout is the header or the payload of one kind. Its fields are numbered
+# from 0 in the order they are written; a field is a scalar or, last and
+# only for a kind that carries bytes, the type :bytes. Offsets are derived,
+# so a field starts where the one before it ends: no gap and no padding,
+# and every byte of a record belongs to exactly one field (17: "every byte
+# of a record is written").
+relation layout(name: symbol).
+# The sequence number wraps at 2^(8 * the width of its field).
+relation wrap(modulus: integer).
+wrap(modulus: m + 1) if
+  field(layout: :header, name: :sequence, type: y), scalar_max(type: y, value: m).
+relation field(layout: layout, index: 0..255, name: symbol, type: symbol,
+               meaning: string)
+  lone per (layout, index), lone per (layout, name).
+
+layout(name: :header) {
+  field(index: 0, name: :kind, type: :u8, meaning: "The code of the record's kind.").
+  field(index: 1, name: :zero, type: :u8, meaning: "Zero.").
+  field(index: 2, name: :length, type: :u16, meaning: "The length of the payload in bytes.").
+  field(index: 3, name: :sequence, type: :u32, meaning: "The position of the record in the trace from zero, wrapping at the field's width.").
+  field(index: 4, name: :fuel, type: :u64, meaning: "The engine's fuel count when the record was written.").
+}
+
+# Roles (17, the table's second column).
+relation role(name: symbol).
+role(name: :input).    # an intake: what a replay makes or answers
+role(name: :output).   # a decision or a result: what a replay compares
+role(name: :end).      # overflow
+
+# The kinds of section 17's table, coded from 1 in its order. A kind is
+# named by its payload's layout.
+relation kind(name: layout, code: 1..255, role: role) lone per name, lone per code.
+kind(name: :init, code: 1, role: :input).
+kind(name: :load, code: 2, role: :input).
+kind(name: :start, code: 3, role: :input).
+kind(name: :stop_app, code: 4, role: :input).
+kind(name: :result, code: 5, role: :output).
+kind(name: :run, code: 6, role: :input).
+kind(name: :observe, code: 7, role: :input).
+kind(name: :admit, code: 8, role: :input).
+kind(name: :record, code: 9, role: :input).
+kind(name: :stop, code: 10, role: :input).
+kind(name: :return, code: 11, role: :output).
+kind(name: :period, code: 12, role: :output).
+kind(name: :round, code: 13, role: :output).
+kind(name: :verdict, code: 14, role: :output).
+kind(name: :dispatch, code: 15, role: :output).
+kind(name: :pass, code: 16, role: :output).
+kind(name: :turn_end, code: 17, role: :output).
+kind(name: :tranche, code: 18, role: :output).
+kind(name: :overflow, code: 19, role: :end).
+
+# The header, init's code 1 and format_version at init's offset 0 do not
+# change between format versions, so any reader finds the version and
+# refuses another one as unsupported_version.
+# 17: init holds the format version, the cost profile, tick_hz, the size of
+# an event record, the configuration's members in the order of their
+# declaration at their declared widths (14, "Types": struct smlm_config),
+# the set of arena classes the host supplied and the build identifier.
+layout(name: :init) {
+  field(index: 0, name: :format_version, type: :u32, meaning: "The trace format's version.").
+  field(index: 1, name: :cost_profile, type: :u32, meaning: "The engine's cost profile.").
+  field(index: 2, name: :tick_hz, type: :u32, meaning: "The port's tick_hz.").
+  field(index: 3, name: :event_bytes, type: :u32, meaning: "The size of an event record.").
+  field(index: 4, name: :period, type: :u64, meaning: "smlm_config.period.").
+  field(index: 5, name: :fast_bytes, type: :u32, meaning: "smlm_config.fast_bytes.").
+  field(index: 6, name: :normal_bytes, type: :u32, meaning: "smlm_config.normal_bytes.").
+  field(index: 7, name: :dma_bytes, type: :u32, meaning: "smlm_config.dma_bytes.").
+  field(index: 8, name: :apps, type: :u32, meaning: "smlm_config.apps.").
+  field(index: 9, name: :queues, type: :u32, meaning: "smlm_config.queues.").
+  field(index: 10, name: :queue_records, type: :u32, meaning: "smlm_config.queue_records.").
+  field(index: 11, name: :service_cap, type: :u32, meaning: "smlm_config.service_cap.").
+  field(index: 12, name: :options, type: :u32, meaning: "smlm_config.options.").
+  field(index: 13, name: :arena_classes, type: :u32, meaning: "Bit c set when the host supplied an arena of the memory class whose code is c.").
+  field(index: 14, name: :build_id, type: :u32, meaning: "The identifier of the native build that wrote the trace.").
+}
+# 17: load holds the image's digest and the policy, member by member. Both
+# are the admission gate's (G8a), so the layout is open (README, Findings).
+layout(name: :load).
+layout(name: :start).
+layout(name: :stop_app) {
+  field(index: 0, name: :app, type: :u32, meaning: "The app to stop.").
+}
+# 17: the code a call other than smlm_run returned and, for load, the app
+# identifier, zero when the code is not SMLM_OK or the call is not load.
+layout(name: :result) {
+  field(index: 0, name: :code, type: :u32, meaning: "The smlm_err the call returned.").
+  field(index: 1, name: :app, type: :u32, meaning: "The app identifier load wrote; zero otherwise.").
+}
+layout(name: :run) {
+  field(index: 0, name: :fuel, type: :u32, meaning: "The grant.").
+  field(index: 1, name: :deadline, type: :u64, meaning: "The deadline.").
+}
+layout(name: :observe) {
+  field(index: 0, name: :clock, type: :u64, meaning: "The clock reading.").
+}
+layout(name: :admit) {
+  field(index: 0, name: :queue, type: :u32, meaning: "The queue.").
+  field(index: 1, name: :count, type: :u32, meaning: "The number of records newly admitted.").
+}
+layout(name: :record) {
+  field(index: 0, name: :queue, type: :u32, meaning: "The queue.").
+  field(index: 1, name: :event, type: :bytes, meaning: "The bytes of one admitted record.").
+}
+layout(name: :stop) {
+  field(index: 0, name: :spent, type: :u32, meaning: "The fuel the run had spent at the poll that found the flag set.").
+}
+layout(name: :return) {
+  field(index: 0, name: :reason, type: :u32, meaning: "The SMLM_RUN_ reason.").
+  field(index: 1, name: :spent, type: :u32, meaning: "The fuel spent.").
+  field(index: 2, name: :needed, type: :u32, meaning: "The cost of the unit that did not fit; 0 unless the reason is SMLM_RUN_GRANT.").
+  field(index: 3, name: :wake, type: :u64, meaning: "The wake time.").
+}
+layout(name: :period) {
+  field(index: 0, name: :period, type: :u64, meaning: "The period entered.").
+}
+layout(name: :round) {
+  field(index: 0, name: :first, type: :u32, meaning: "The round's first position.").
+}
+layout(name: :verdict) {
+  field(index: 0, name: :app, type: :u32, meaning: "The app.").
+  field(index: 1, name: :verdict, type: :u32, meaning: "Why the app is no longer eligible.").
+}
+layout(name: :dispatch) {
+  field(index: 0, name: :owner, type: :u32, meaning: "The turn's owner.").
+  field(index: 1, name: :worker, type: :u32, meaning: "The worker.").
+  field(index: 2, name: :credit, type: :u32, meaning: "The credit.").
+}
+layout(name: :pass) {
+  field(index: 0, name: :worker, type: :u32, meaning: "The worker.").
+}
+layout(name: :turn_end) {
+  field(index: 0, name: :cause, type: :u32, meaning: "Why the turn ended.").
+  field(index: 1, name: :credit, type: :u32, meaning: "The credit returned.").
+}
+layout(name: :tranche) {
+  field(index: 0, name: :kind, type: :u32, meaning: "Mandatory work by its kind, or ordinary work.").
+  field(index: 1, name: :source, type: :u32, meaning: "The source.").
+  field(index: 2, name: :account, type: :u32, meaning: "The account charged.").
+  field(index: 3, name: :cost, type: :u32, meaning: "The cost.").
+  field(index: 4, name: :subject, type: :u32, meaning: "What the kind names: the scope, the app, the process, or the record or timer registration.").
+}
+layout(name: :overflow).
+
+# A layout whose fields a gate has not yet stated. It has none here, and no
+# reader or writer can be generated for its kind until it does.
+relation open_layout(layout: layout, owner: string) lone per layout.
+open_layout(layout: :load, owner: "G8a: the image's digest and the members of the policy").
+
+# The bytes of a kind that carries them are as many as the named field of
+# the trace's init gives (17: an event record's size is in init).
+relation carry(layout: layout, field: symbol, sized_by: symbol) lone per layout.
+carry(layout: :record, field: :event, sized_by: :event_bytes).
+
+# The codes of the enumerated fields (17: verdict, turn_end, tranche), from 0.
+relation enum_value(layout: layout, field: symbol, name: symbol, code: 0..255)
+  lone per (layout, field, name), lone per (layout, field, code).
+enum_value(layout: :verdict, field: :verdict, name: :retired, code: 0).
+enum_value(layout: :verdict, field: :verdict, name: :asleep, code: 1).
+enum_value(layout: :verdict, field: :verdict, name: :no_ready_process, code: 2).
+enum_value(layout: :turn_end, field: :cause, name: :credit, code: 0).
+enum_value(layout: :turn_end, field: :cause, name: :yield, code: 1).
+enum_value(layout: :turn_end, field: :cause, name: :no_worker, code: 2).
+enum_value(layout: :tranche, field: :kind, name: :expiry, code: 0).
+enum_value(layout: :tranche, field: :kind, name: :halt, code: 1).
+enum_value(layout: :tranche, field: :kind, name: :mark_removal, code: 2).
+enum_value(layout: :tranche, field: :kind, name: :ordinary, code: 3).
+
+# Derived: each field's offset, and each layout's fixed bytes (all fields
+# but a :bytes one).
+relation offset(layout: layout, index: integer, offset: integer) lone per (layout, index).
+offset(layout: l, index: 0, offset: 0) if field(layout: l, index: 0).
+offset(layout: l, index: j, offset: o + s) if
+  offset(layout: l, index: i, offset: o), field(layout: l, index: i, type: y),
+  scalar(type: y, bytes: s), j = i + 1, field(layout: l, index: j).
+
+relation fixed_bytes(layout: layout, bytes: integer) lone per layout.
+fixed_bytes(layout: l, bytes: n) if
+  layout(name: l), n = sum(s) { field(layout: l, type: y), scalar(type: y, bytes: s) }.
+
+# The longest payload the header's length field holds, and the most bytes a
+# kind that carries them can carry within it (17: "the build asserts that
+# the longest payload ... fits the length field of the header").
+relation max_payload(bytes: integer).
+max_payload(bytes: m) if
+  field(layout: :header, name: :length, type: y), scalar_max(type: y, value: m).
+relation max_carry(layout: layout, bytes: integer) lone per layout.
+max_carry(layout: l, bytes: m - n) if
+  carry(layout: l), fixed_bytes(layout: l, bytes: n), max_payload(bytes: m).
+
+# Fields are numbered from 0 with no gap, so offsets reach every field.
+forbid field_index_gap if
+  field(layout: l, index: i), i > 0, j = i - 1, not field(layout: l, index: j).
+forbid field_type_unknown if
+  field(layout: l, name: f, type: y), y != :bytes, not scalar(type: y).
+# A :bytes field is last, and its length comes from init.
+forbid bytes_field_not_last if
+  field(layout: l, index: i, type: :bytes), j = i + 1, field(layout: l, index: j).
+forbid bytes_field_unsized if
+  field(layout: l, name: f, type: :bytes), not carry(layout: l, field: f).
+forbid carry_not_bytes_field if
+  carry(layout: l, field: f), not field(layout: l, name: f, type: :bytes).
+forbid carry_not_sized_by_init if
+  carry(layout: l, sized_by: g), not field(layout: :init, name: g).
+# The header has no bytes field and is the stated size.
+forbid header_has_bytes if field(layout: :header, type: :bytes).
+forbid header_size_mismatch if
+  fixed_bytes(layout: :header, bytes: n), constant(name: :header_bytes, value: h), n != h.
+# Every fixed payload fits the length field.
+forbid payload_too_long if
+  kind(name: l), fixed_bytes(layout: l, bytes: n), max_payload(bytes: m), n > m.
+# Every layout but the header's is a kind's.
+forbid layout_without_kind if layout(name: l), l != :header, not kind(name: l).
+# Kind codes run from 1 with no gap (a gap reaches down to 1).
+forbid kind_code_gap if kind(code: c), c > 1, d = c - 1, not kind(code: d).
+# An open layout states no field.
+forbid open_layout_with_fields if open_layout(layout: l), field(layout: l).
+# Enumerated codes name a field of their layout and run from 0 with no gap
+# (a gap reaches down to 0).
+forbid enum_on_missing_field if
+  enum_value(layout: l, field: f), not field(layout: l, name: f).
+forbid enum_code_gap if
+  enum_value(layout: l, field: f, code: c), c > 0, d = c - 1,
+  not enum_value(layout: l, field: f, code: d).
+
+# ---------------------------------------------------------------------------
+# Part 2: reading one trace or schedule
+# ---------------------------------------------------------------------------
+
+# 17, "Replaying": a schedule is the input records of a trace alone, read by
+# the same reader under the grammar of its input records.
+relation mode(name: symbol).
+mode(name: :trace).
+mode(name: :schedule).
+
+# The reader's limits (17: "the bytes and the records of a trace ... the
+# memory that the configuration of init requires, and the total fuel of the
+# run records"). The trace sets none of them; the tool's defaults and options
+# do. The limit on a line of the text form is the text reader's own.
+relation limit_name(name: symbol).
+limit_name(name: :bytes).
+limit_name(name: :records).
+limit_name(name: :memory).
+limit_name(name: :fuel).
+
+# The rules a reading can break, in the order the reader checks them: for
+# one record, the first that fails is its refusal (17: "the order in which
+# the reader checks them is that of spec/trace").
+relation refusal_rule(name: symbol, rank: integer) lone per name, lone per rank.
+refusal_rule(name: :limit_records, rank: 1).             # more records than the limit
+refusal_rule(name: :limit_bytes, rank: 2).               # more bytes than the limit
+refusal_rule(name: :truncated, rank: 3).                 # ends inside a record
+refusal_rule(name: :unknown_kind, rank: 4).              # a kind with no code here
+refusal_rule(name: :unsupported_version, rank: 5).       # init's format version is not the engine's
+refusal_rule(name: :zero_byte, rank: 6).                 # the header's zero byte is not zero
+refusal_rule(name: :wrong_length, rank: 7).              # a length that is not the kind's
+refusal_rule(name: :sequence_gap, rank: 8).              # not the record's position
+refusal_rule(name: :after_overflow, rank: 9).            # a record after overflow
+refusal_rule(name: :missing_init, rank: 10).             # no record, or the first is not init
+refusal_rule(name: :out_of_configuration, rank: 11).     # a queue or count init's configuration does not hold
+refusal_rule(name: :unsupported_cost_profile, rank: 12).
+refusal_rule(name: :unsupported_event_bytes, rank: 13).
+refusal_rule(name: :limit_memory, rank: 14).             # the configuration needs more memory than the limit
+refusal_rule(name: :out_of_place, rank: 15).             # the grammar allows no such record here
+refusal_rule(name: :admit_short, rank: 16).              # an admit not followed by the records it states
+refusal_rule(name: :limit_fuel, rank: 17).               # more total fuel in run records than the limit
+refusal_rule(name: :unfinished_call, rank: 18).          # a trace that ends inside a call
+
+relation outcome(name: symbol).
+outcome(name: :complete).
+outcome(name: :partial).
+outcome(name: :refused).
+
+# A case states these. A record is given decoded: its header and, of its
+# payload, the fields the reader's rules read. Its kind is given by name; a
+# reader maps the code byte through `kind`, and a name with no kind stands
+# for a code with none.
+relation trace(id: symbol, mode: mode) lone per id.
+# What the replaying engine has (17: "that the replaying engine does not
+# have"). Its format version is this specification's.
+relation engine(trace: trace, cost_profile: integer, event_bytes: integer) one per trace.
+relation limit(trace: trace, name: limit_name, value: integer) lone per (trace, name).
+# The memory the configuration of init requires, which the reading tool
+# computes with smlm_required on its own host.
+relation requires(trace: trace, bytes: integer) lone per trace.
+relation rec(trace: trace, index: 0..18446744073709551615, kind: symbol, zero: integer,
+             length: integer, sequence: integer, fuel: integer)
+  lone per (trace, index).
+relation value(trace: trace, index: integer, field: symbol, value: integer)
+  lone per (trace, index, field).
+# Bytes after the last whole record.
+relation trailing(trace: trace, bytes: integer) lone per trace.
+
+forbid limit_missing if trace(id: t), limit_name(name: n), not limit(trace: t, name: n).
+forbid rec_index_gap if
+  rec(trace: t, index: i), i > 0, j = i - 1, not rec(trace: t, index: j).
+forbid value_not_a_field if
+  value(trace: t, index: i, field: f), rec(trace: t, index: i, kind: k),
+  not field(layout: k, name: f).
+# The build asserts that an event record with its queue fits the length.
+forbid engine_event_too_long if
+  engine(trace: t, event_bytes: e), max_carry(layout: :record, bytes: m), e > m.
+
+# -- Derived facts of a trace
+
+relation records(trace: trace, number: integer) lone per trace.
+records(trace: t, number: n) if trace(id: t), n = count { rec(trace: t) }.
+# Init's fields, from the first record.
+relation init_value(trace: trace, field: symbol, value: integer) lone per (trace, field).
+init_value(trace: t, field: f, value: v) if
+  rec(trace: t, index: 0, kind: :init), value(trace: t, index: 0, field: f, value: v).
+# The length a record of a known, closed kind must have.
+relation expected_length(trace: trace, index: integer, bytes: integer) lone per (trace, index).
+expected_length(trace: t, index: i, bytes: n) if
+  rec(trace: t, index: i, kind: k), kind(name: k), not open_layout(layout: k),
+  not carry(layout: k), fixed_bytes(layout: k, bytes: n).
+expected_length(trace: t, index: i, bytes: n + e) if
+  rec(trace: t, index: i, kind: k), carry(layout: k, sized_by: g),
+  fixed_bytes(layout: k, bytes: n), init_value(trace: t, field: g, value: e).
+# Bytes of each record, and the sums through it.
+relation rec_bytes(trace: trace, index: integer, bytes: integer) lone per (trace, index).
+rec_bytes(trace: t, index: i, bytes: l + h) if
+  rec(trace: t, index: i, length: l), constant(name: :header_bytes, value: h).
+relation bytes_through(trace: trace, index: integer, bytes: integer) lone per (trace, index).
+bytes_through(trace: t, index: i, bytes: b) if
+  rec(trace: t, index: i), b = sum(x) { rec_bytes(trace: t, index: j, bytes: x), j <= i }.
+relation run_fuel(trace: trace, index: integer, fuel: integer) lone per (trace, index).
+run_fuel(trace: t, index: i, fuel: f) if
+  rec(trace: t, index: i, kind: :run), value(trace: t, index: i, field: :fuel, value: f).
+relation fuel_through(trace: trace, index: integer, fuel: integer) lone per (trace, index).
+fuel_through(trace: t, index: i, fuel: f) if
+  run_fuel(trace: t, index: i), f = sum(x) { run_fuel(trace: t, index: j, fuel: x), j <= i }.
+
+# -- The grammar (17: the host calls, the observation, overflow)
+# The reader's state before each record: where it is (ctx), for an admit
+# the records still owed (remain) and their queue, and the lowest queue the
+# observation's next admit may name (low).
+#   start  before the first record
+#   top    between calls
+#   call   inside a host call other than run (a trace only)
+#   run    inside a run, outside an observation
+#   fresh  inside a run, just after observe
+#   obs    inside an observation, after an admit's records
+#   admit  owed `remain` records of `queue`
+#   ended  after overflow
+relation context(name: symbol).
+context(name: :start).
+context(name: :top).
+context(name: :call).
+context(name: :run).
+context(name: :fresh).
+context(name: :obs).
+context(name: :admit).
+context(name: :ended).
+relation at(trace: trace, index: integer, ctx: context, remain: integer,
+            queue: integer, low: integer) lone per (trace, index).
+relation step(trace: trace, index: integer, ctx: context, remain: integer,
+              queue: integer, low: integer) lone per (trace, index).
+at(trace: t, index: 0, ctx: :start, remain: 0, queue: 0, low: 0) if trace(id: t).
+at(trace: t, index: j, ctx: c, remain: r, queue: q, low: w) if
+  step(trace: t, index: i, ctx: c, remain: r, queue: q, low: w), j = i + 1.
+
+# Inputs a run asks for (17: the observation's records and the stop); every
+# other input is a host call.
+relation asked(kind: kind).
+asked(kind: :observe).
+asked(kind: :admit).
+asked(kind: :record).
+asked(kind: :stop).
+relation host_call(kind: kind).
+host_call(kind: k) if kind(name: k, role: :input), not asked(kind: k).
+# Decisions other than the closers and the observation's period.
+relation decision(kind: kind).
+decision(kind: k) if
+  kind(name: k, role: :output), k != :result, k != :return, k != :period.
+relation run_ctx(ctx: context).
+run_ctx(ctx: :run).
+run_ctx(ctx: :fresh).
+run_ctx(ctx: :obs).
+# Where a host call may start, and where it leaves the reader: a trace's
+# call waits for its result; a schedule's has none, and a schedule's run
+# ends at the next call.
+relation call_from(mode: mode, ctx: context).
+call_from(mode: :trace, ctx: :top).
+call_from(mode: :schedule, ctx: :top).
+call_from(mode: :schedule, ctx: :run).
+call_from(mode: :schedule, ctx: :fresh).
+call_from(mode: :schedule, ctx: :obs).
+relation call_to(mode: mode, ctx: context) lone per mode.
+call_to(mode: :trace, ctx: :call).
+call_to(mode: :schedule, ctx: :top).
+
+# init opens every trace and schedule, and only there.
+step(trace: t, index: i, ctx: d, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :start), rec(trace: t, index: i, kind: :init),
+  trace(id: t, mode: m), call_to(mode: m, ctx: d).
+# A host call other than init and run.
+step(trace: t, index: i, ctx: d, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), trace(id: t, mode: m), call_from(mode: m, ctx: c),
+  rec(trace: t, index: i, kind: k), host_call(kind: k), k != :init, k != :run,
+  call_to(mode: m, ctx: d).
+step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), trace(id: t, mode: m), call_from(mode: m, ctx: c),
+  rec(trace: t, index: i, kind: :run).
+# Inside a host call: its decisions, then its result.
+step(trace: t, index: i, ctx: :call, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :call), rec(trace: t, index: i, kind: k), decision(kind: k).
+step(trace: t, index: i, ctx: :top, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :call), rec(trace: t, index: i, kind: :result).
+# Inside a run: decisions and stops leave any observation; return ends it.
+step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), trace(id: t, mode: :trace),
+  rec(trace: t, index: i, kind: k), decision(kind: k).
+step(trace: t, index: i, ctx: :run, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), rec(trace: t, index: i, kind: :stop).
+step(trace: t, index: i, ctx: :top, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), trace(id: t, mode: :trace),
+  rec(trace: t, index: i, kind: :return).
+# An observation: observe; a period, when it enters one; then for each
+# queue with new records, in the order of the queues, its admit and the
+# records it states.
+step(trace: t, index: i, ctx: :fresh, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), run_ctx(ctx: c), rec(trace: t, index: i, kind: :observe).
+step(trace: t, index: i, ctx: :obs, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: :fresh), trace(id: t, mode: :trace),
+  rec(trace: t, index: i, kind: :period).
+step(trace: t, index: i, ctx: :admit, remain: n, queue: q, low: q + 1) if
+  at(trace: t, index: i, ctx: c, low: w), run_ctx(ctx: c), c != :run,
+  rec(trace: t, index: i, kind: :admit),
+  value(trace: t, index: i, field: :queue, value: q), q >= w,
+  value(trace: t, index: i, field: :count, value: n), n > 0.
+step(trace: t, index: i, ctx: :admit, remain: r - 1, queue: q, low: w) if
+  at(trace: t, index: i, ctx: :admit, remain: r, queue: q, low: w), r > 1,
+  rec(trace: t, index: i, kind: :record), value(trace: t, index: i, field: :queue, value: q).
+step(trace: t, index: i, ctx: :obs, remain: 0, queue: 0, low: w) if
+  at(trace: t, index: i, ctx: :admit, remain: 1, queue: q, low: w),
+  rec(trace: t, index: i, kind: :record), value(trace: t, index: i, field: :queue, value: q).
+# 17: overflow is valid after any record of a trace, and ends it; it is
+# not a first record.
+step(trace: t, index: i, ctx: :ended, remain: 0, queue: 0, low: 0) if
+  at(trace: t, index: i, ctx: c), c != :ended, c != :start, trace(id: t, mode: :trace),
+  rec(trace: t, index: i, kind: :overflow).
+
+relation stepped(trace: trace, index: integer).
+stepped(trace: t, index: i) if step(trace: t, index: i).
+
+# -- Faults: each rule a record, or the end of the reading, breaks
+relation fault(trace: trace, index: integer, rule: refusal_rule).
+
+fault(trace: t, index: i, rule: :limit_records) if
+  rec(trace: t, index: i), limit(trace: t, name: :records, value: m), i >= m.
+fault(trace: t, index: i, rule: :limit_bytes) if
+  bytes_through(trace: t, index: i, bytes: b), limit(trace: t, name: :bytes, value: m), b > m.
+fault(trace: t, index: i, rule: :unknown_kind) if
+  rec(trace: t, index: i, kind: k), not kind(name: k).
+# A reader has no layout for an open kind, so it does not know it.
+fault(trace: t, index: i, rule: :unknown_kind) if
+  rec(trace: t, index: i, kind: k), open_layout(layout: k).
+fault(trace: t, index: i, rule: :zero_byte) if rec(trace: t, index: i, zero: z), z != 0.
+fault(trace: t, index: i, rule: :wrong_length) if
+  rec(trace: t, index: i, length: l), expected_length(trace: t, index: i, bytes: n), l != n.
+fault(trace: t, index: i, rule: :sequence_gap) if
+  rec(trace: t, index: i, sequence: s), wrap(modulus: w), s != i mod w.
+fault(trace: t, index: i, rule: :after_overflow) if
+  at(trace: t, index: i, ctx: :ended), rec(trace: t, index: i).
+fault(trace: t, index: i, rule: :missing_init) if
+  at(trace: t, index: i, ctx: :start), rec(trace: t, index: i), not stepped(trace: t, index: i).
+fault(trace: t, index: i, rule: :out_of_configuration) if
+  value(trace: t, index: i, field: :queue, value: q),
+  init_value(trace: t, field: :queues, value: n), q >= n.
+fault(trace: t, index: i, rule: :out_of_configuration) if
+  rec(trace: t, index: i, kind: :admit), value(trace: t, index: i, field: :count, value: n),
+  n < 1.
+fault(trace: t, index: i, rule: :out_of_configuration) if
+  rec(trace: t, index: i, kind: :admit), value(trace: t, index: i, field: :count, value: n),
+  init_value(trace: t, field: :queue_records, value: m), n > m.
+fault(trace: t, index: i, rule: :unsupported_version) if
+  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :format_version, value: v),
+  constant(name: :format_version, value: w), v != w.
+fault(trace: t, index: i, rule: :unsupported_cost_profile) if
+  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :cost_profile, value: v),
+  engine(trace: t, cost_profile: w), v != w.
+fault(trace: t, index: i, rule: :unsupported_event_bytes) if
+  rec(trace: t, index: i, kind: :init), value(trace: t, index: i, field: :event_bytes, value: v),
+  engine(trace: t, event_bytes: w), v != w.
+fault(trace: t, index: i, rule: :limit_memory) if
+  rec(trace: t, index: i, kind: :init), requires(trace: t, bytes: b),
+  limit(trace: t, name: :memory, value: m), b > m.
+fault(trace: t, index: i, rule: :out_of_place) if
+  at(trace: t, index: i, ctx: c), c != :start, c != :admit, c != :ended,
+  rec(trace: t, index: i, kind: k), kind(name: k), not open_layout(layout: k),
+  not stepped(trace: t, index: i).
+fault(trace: t, index: i, rule: :admit_short) if
+  at(trace: t, index: i, ctx: :admit), rec(trace: t, index: i), not stepped(trace: t, index: i).
+fault(trace: t, index: i, rule: :limit_fuel) if
+  fuel_through(trace: t, index: i, fuel: f), limit(trace: t, name: :fuel, value: m), f > m.
+# At the end: the position after the last whole record.
+fault(trace: t, index: n, rule: :limit_bytes) if
+  records(trace: t, number: n), trailing(trace: t, bytes: x), x > 0,
+  s = sum(b) { rec_bytes(trace: t, bytes: b) }, limit(trace: t, name: :bytes, value: m),
+  s + x > m.
+fault(trace: t, index: n, rule: :truncated) if
+  records(trace: t, number: n), trailing(trace: t, bytes: b), b > 0.
+fault(trace: t, index: n, rule: :missing_init) if
+  records(trace: t, number: n), at(trace: t, index: n, ctx: :start).
+fault(trace: t, index: n, rule: :admit_short) if
+  records(trace: t, number: n), at(trace: t, index: n, ctx: :admit).
+fault(trace: t, index: n, rule: :unfinished_call) if
+  records(trace: t, number: n), trace(id: t, mode: :trace), at(trace: t, index: n, ctx: c),
+  c != :top, c != :ended.
+
+# -- The reading
+# A refusal names the first record that breaks a rule, by its sequence
+# number, and the first rule it breaks; at the end, the sequence number the
+# next record would have.
+relation first_fault(trace: trace, index: integer) lone per trace.
+first_fault(trace: t, index: i) if trace(id: t), i = min(j) { fault(trace: t, index: j) }.
+relation refusal(trace: trace, sequence: integer, rule: refusal_rule) lone per trace.
+refusal(trace: t, sequence: i mod w, rule: x) if
+  first_fault(trace: t, index: i), wrap(modulus: w),
+  r = min(y) { fault(trace: t, index: i, rule: z), refusal_rule(name: z, rank: y) },
+  refusal_rule(name: x, rank: r).
+
+relation reading(trace: trace, outcome: outcome) lone per trace.
+reading(trace: t, outcome: :refused) if refusal(trace: t).
+# A trace is complete when it ends between calls, a schedule when it ends
+# outside an admit; a trace that ends with overflow is partial.
+reading(trace: t, outcome: :complete) if
+  records(trace: t, number: n), at(trace: t, index: n, ctx: :top), not refusal(trace: t).
+reading(trace: t, outcome: :complete) if
+  records(trace: t, number: n), trace(id: t, mode: :schedule),
+  at(trace: t, index: n, ctx: c), run_ctx(ctx: c), not refusal(trace: t).
+reading(trace: t, outcome: :partial) if
+  records(trace: t, number: n), at(trace: t, index: n, ctx: :ended), not refusal(trace: t).
+
+# Every reading ends in exactly one of the three outcomes.
+forbid no_reading if trace(id: t), not reading(trace: t).

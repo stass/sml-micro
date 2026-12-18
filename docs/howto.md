@@ -1117,7 +1117,11 @@ M0 in progress (repo + skeletons). Today:
   `image` (container), `layout` (datatype representation), `locality`
   (provenance, verdicts), `mailbox` (stale: sequence numbers; G6 rewrites),
   `ownership` (requests, transfers, loans; state exploration), `sched`
-  (turn/round/period accounting), `budget` (manifests, routes, ledger).
+  (turn/round/period accounting), `budget` (manifests, routes, ledger),
+  `trace` (replay trace: header, kind codes, payload widths, derived
+  offsets/lengths; reader grammar, limits, refusals by rank, readings;
+  `load` payload open until G8a; cases = decoded records, refusal cases
+  derived from `cases/base.dl` by text edits in the test).
   `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames
   of design 7, empty 116-byte container); hex text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.

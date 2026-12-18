@@ -1,0 +1,14 @@
+item(id: :event_record_padding, title: "smlm_event_t must have no padding, or a trace copies uninitialized host bytes", severity: :high) {
+  tag(name: :security).
+  body(text: """
+    A record of kind `record` in the replay trace carries the bytes of one admitted event as the host
+    posted them (design 17; spec/trace, record.event). Every other field of a trace is written
+    field by field, so no padding byte reaches it, but an event is copied whole: a host that
+    builds an event on its stack with padding between members (a u8 then a u32) would send
+    stack residue to host storage or the debug link. Design 14 forbids only padding that
+    depends on the target. Design 17 states that the gate defining smlm_event_t gives it
+    fixed-width members and no padding; that gate states the layout, the header asserts it
+    (size equals the sum of member sizes), and spec/trace's event_bytes follows from it.
+    Found by the spec/trace review (H1).
+    """).
+}

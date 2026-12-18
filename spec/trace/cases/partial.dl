@@ -1,0 +1,29 @@
+# A partial trace: the sink filled inside an observation, after the first
+# of the two records an admit states, so overflow takes the second's place
+# (17: "overflow is valid after any record").
+trace(id: :partial, mode: :trace).
+engine(trace: :partial, cost_profile: 1, event_bytes: 16).
+limit(trace: :partial, name: :bytes, value: 4096).
+limit(trace: :partial, name: :records, value: 64).
+limit(trace: :partial, name: :memory, value: 65536).
+limit(trace: :partial, name: :fuel, value: 1000).
+requires(trace: :partial, bytes: 4096).
+
+rec(trace: :partial, index: 0, kind: :init, zero: 0, length: 64, sequence: 0, fuel: 0).
+value(trace: :partial, index: 0, field: :format_version, value: 1).
+value(trace: :partial, index: 0, field: :cost_profile, value: 1).
+value(trace: :partial, index: 0, field: :event_bytes, value: 16).
+value(trace: :partial, index: 0, field: :queues, value: 1).
+value(trace: :partial, index: 0, field: :queue_records, value: 2).
+rec(trace: :partial, index: 1, kind: :result, zero: 0, length: 8, sequence: 1, fuel: 0).
+rec(trace: :partial, index: 2, kind: :start, zero: 0, length: 0, sequence: 2, fuel: 0).
+rec(trace: :partial, index: 3, kind: :result, zero: 0, length: 8, sequence: 3, fuel: 0).
+rec(trace: :partial, index: 4, kind: :run, zero: 0, length: 12, sequence: 4, fuel: 0).
+value(trace: :partial, index: 4, field: :fuel, value: 100).
+rec(trace: :partial, index: 5, kind: :observe, zero: 0, length: 8, sequence: 5, fuel: 0).
+rec(trace: :partial, index: 6, kind: :admit, zero: 0, length: 8, sequence: 6, fuel: 0).
+value(trace: :partial, index: 6, field: :queue, value: 0).
+value(trace: :partial, index: 6, field: :count, value: 2).
+rec(trace: :partial, index: 7, kind: :record, zero: 0, length: 20, sequence: 7, fuel: 0).
+value(trace: :partial, index: 7, field: :queue, value: 0).
+rec(trace: :partial, index: 8, kind: :overflow, zero: 0, length: 0, sequence: 8, fuel: 0).

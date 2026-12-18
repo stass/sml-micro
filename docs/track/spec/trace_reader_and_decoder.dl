@@ -1,0 +1,21 @@
+item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent decoder and fuzz targets generated from spec/trace", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    spec/trace is the one source of the replay trace format. M2.5b generates from it the C
+    tables of the writer and the reader (kind codes, field widths and offsets, fixed lengths,
+    the bytes bound of record, enumerated codes, the reader's refusals in rank order) and the
+    OCaml module the evaluator reads (M8.4); writes the C reader of untrusted trace bytes
+    against the spec's grammar and limits, with checked arithmetic on every length, count and
+    sum; and lands the independent decoder, byte fixtures, and fuzz targets for the binary and
+    text readers. The generated writer asserts each init member's width against
+    include/smlmicro.h, and the POSIX port's sink reserve takes the overflow record's size from
+    the generated header instead of its own 64.
+    Open: the payload of load (the image's digest and the policy, member by member) is G8a's;
+    spec/trace marks it open_layout and no reader is complete until G8a states both. G8a also
+    decides whether the app identifier stays one 32-bit field (spec/trace README, Findings 1
+    and 2). The gate defining smlm_event_t must give it fixed-width members with no padding
+    (event_record_padding). Only the load slice waits on G8a; the rest can land with M2.5b.
+    The independent decoder reads spec/trace by its own path, not through the generator
+    that emits the writer.
+    """).
+}
