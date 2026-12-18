@@ -12,6 +12,7 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 |---|---|---|
 | `telemetry.txt` | The five wire vectors of the telemetry frame as `fdda6c8:docs/design/07-binary-data.md` states them in "Worked example · telemetry frame", with their `parse` results, and the split points of the first. | The parse rules of section 7, "Parsing a prefix", read for this one layout (`parse` in the test). |
 | `empty_image.hex` | The 116-byte container of image `empty` in `spec/image/cases/valid_empty.dl`: the header and seven empty sections at offset 116. | `spec/image` evaluated by Strata: field offsets, sizes and types, the header values it models and the directory records. CRC-32 by Ruby's Zlib. |
+| `trace_base.hex` | The replay trace of `spec/trace/cases/base.dl`, 20 records, 588 bytes: each record's 16-byte header, then its payload, the fields the case does not state zero. Written once by `tools/gen/trace_vectors.rb`'s encoder; the runtime's trace reader reads it (`runtime/test/test_trace_reader.c`). | A decoder in `test_bytes.rb` written from design section 17's header (kind, zero, length, sequence, fuel, little-endian) and `spec/trace`'s kind codes and field types alone, summing the offsets itself: every record and every value the case states. |
 
 ### telemetry.txt
 
@@ -22,6 +23,10 @@ Text, ASCII, one form per fixture and no binary copy: a binary file with a hex l
 ### empty_image.hex
 
 Values and their sources. From `spec/image` (case `valid_empty`): header bytes 32, total bytes 116, directory offset 32, section count 7, and the records (kinds 1 to 7, flags 0, offset 116, bytes 0). From design section 10: magic `SMLM`, major 1 ("Container version 1"); required features 0 (no feature bit is defined, and an unknown set bit rejects the image); process class count 0 (no process class in an empty quota section). From section 11: cost profile 1. Not stated, chosen (Findings 1): minor 0, import ABI 1. The CRC32 field, stored little-endian, is the IEEE reflected CRC-32 of the 116 bytes with the CRC field zero.
+
+### trace_base.hex
+
+The bytes of every field the case states come from `spec/trace/cases/base.dl`; the event bytes of its `record` records and the fields it does not state are zero, which the reader does not check.
 
 ## Findings
 

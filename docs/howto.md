@@ -1031,6 +1031,12 @@ M0 in progress (repo + skeletons). Today:
   `spec/bytes/empty_image.hex`, compared byte for byte; replays
   `fuzz/container/`), `fuzz_container.{h,c}` (fuzz target: input = image
   bytes; seeds = the samples, written by `fuzz_container_seeds.c`),
+  `test_trace_reader.c` (trace reader `src/trace_reader.{h,c}`: every
+  vector of `smlm_trace_vectors.h` (type `trace_vectors.h`) gives the
+  model's reading + refusal; fixture `spec/bytes/trace_base.hex`; replays
+  `fuzz/trace/`), `fuzz_trace.{h,c}` (fuzz target: input read as trace +
+  as schedule; promises in header; seeds = the vectors, written by
+  `fuzz_trace_seeds.c`; soak name `trace`),
   `chokepoint_check.rb` (build check `container_chokepoint`: any
   `.c`/`.h`/`.inc`/`.def` of the tree outside `runtime/test/`, other than
   `src/container.c` (must exist), naming
@@ -1130,7 +1136,10 @@ M0 in progress (repo + skeletons). Today:
   `load` payload open until G8a; cases = decoded records, refusal cases
   derived from `cases/base.dl` by text edits in the test).
   `spec/bytes/` = byte fixtures for decoders, not a spec (telemetry frames
-  of design 7, empty 116-byte container); hex text, form in its README;
+  of design 7, empty 116-byte container, `trace_base.hex` = trace of
+  `spec/trace/cases/base.dl`, decoded in `test_bytes.rb` from design 17's
+  header words + spec/trace's kind codes and field types, never via
+  tools/gen); hex text, form in its README;
   `test_bytes.rb` runs under `make spec` / `make check C=spec/bytes`.
 * `spec/tla/`: `run.sh` runner; `Sched.tla` scheduler model + `SchedPair.tla`
   pair module (README "The scheduler model"); `export_trace.rb` writes
@@ -1158,7 +1167,15 @@ M0 in progress (repo + skeletons). Today:
   keyword (`mutable`) does not compile. `c.rb` ->
   `smlm_isa.h`, `smlm_image.h`; `ocaml.rb` -> `isa{_types.mli,.mli,.ml}`,
   `image{...}`; `gen.rb` CLI + owned-dir writer; `test_gen.rb` compiles +
-  runs outputs vs model; `vectors.rb DIR` -> `smlm_admission_vectors.h`
+  runs outputs vs model; spec/trace source = `layouts: :indexed`
+  (numbered fields, offsets from the spec's `offset`; open layout `load`
+  gets none) + `kind` `of_layouts:` (info gains fixed_bytes, carries,
+  open_layout) -> `smlm_trace.h`, OCaml `Trace`; field meanings must pass
+  `Gen.plain` (no apostrophe); `trace_vectors.rb DIR` ->
+  `smlm_trace_vectors.h` (spec/trace cases + edits of each record, cut,
+  limits; model judges each, findings -> edit dropped; fails unless every
+  refusal rule + reading reached; own encoder from `field`/`scalar`, not
+  tables.rb; ~8 s); `vectors.rb DIR` -> `smlm_admission_vectors.h`
   (programs of `spec/isa/samples.rb`, images of `spec/image/samples.rb`,
   each w/ the verdict its model derives) + `smlm_process_vectors.h`
   (processes of `spec/isa` cases that start, w/ every point of the run,

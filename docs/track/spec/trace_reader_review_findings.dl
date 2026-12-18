@@ -1,0 +1,31 @@
+item(id: :trace_reader_review_findings, title: "Trace reader: untested branches, fields read twice, public internals, trace facts in the generic generator", severity: :medium) {
+  body(text: """
+    Found by the deep review of M2.5c1 (runtime/src/trace_reader.c, tools/gen); no CRITICAL
+    or HIGH. Fixed in the change: the u32 width of every field the rules read is asserted,
+    smlm_trace_field returns 0 for a field past the record, the vectors depend on spec/trace
+    alone. Open, each MEDIUM unless marked:
+    (1) The vectors miss branches the model has: a record (carrying kind) at index 0, an
+    init shorter than its version field, a round outside apps, the open kind load, a failed
+    init that ends the trace. Seeding these faults in the reader passes every vector. Fix:
+    edits that swap to record, round and load, a short init, a failed-init case, and a
+    coverage check per fault and step clause rather than per rule.
+    (2) Load once per decision: run fuel, init's event_bytes and the admit and record queue
+    and count are read from the caller's bytes more than once (judge, step,
+    outside_configuration, take_init, the fuel sum). Safe while the bytes do not change, as
+    the header requires, but CLAUDE.md asks for one load: decode the read fields once into
+    the candidate (generated from read_field).
+    (3) The reader's struct and its grammar enum are public; the runtime's pattern is
+    opaque storage with a size assert (interp.h interpreter_only, admission.h).
+    (4) tools/gen holds trace-specific knowledge: the kind enum's of_layouts columns name
+    fixed_bytes, carry and open_layout; the indexed layout mode names offset, fixed_bytes,
+    max_carry and scalar; any Domain column outside an enumeration becomes text. Derive the
+    per-kind facts as a spec/trace relation rendered as a plain enumeration, and give
+    layouts one shape.
+    (5) trace_vectors.rb checks 574 Strata databases (about 8 s here, over 120 s in the
+    reviewer's run): judge edits in fewer databases. It drops an edit the model has findings
+    on without counting it.
+    (6) LOW: test_trace_reader.c and fuzz_trace.c copy base.dl's limits, engine and values;
+    le() repeats smlm_trace_field's loop; a mode of 0 reads as a schedule.
+    """).
+  tag(name: :simplify).
+}

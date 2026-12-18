@@ -17,5 +17,12 @@ item(id: :trace_reader_and_decoder, title: "Trace writer, reader, independent de
     (event_record_padding). Only the load slice waits on G8a; the rest can land with M2.5c.
     The independent decoder reads spec/trace by its own path, not through the generator
     that emits the writer.
+    M2.5c1 landed the binary side: smlm_trace.h and the Trace module from tools/gen, the
+    runtime's reader (runtime/src/trace_reader.c) with vectors from spec/trace's cases
+    (tools/gen/trace_vectors.rb), the fixture spec/bytes/trace_base.hex with its own
+    decoder in spec/bytes/test_bytes.rb, and the fuzz target fuzz_trace. Left: the codes
+    of the enumerated fields and the writer (M2.5c2); the text form's reader and its fuzz
+    target, and the port's intakes from the reader (M2.5c3); the OCaml encoder and the C
+    reader over its output, with the evaluator (M8.4).
     """).
 }

@@ -170,6 +170,27 @@ add_custom_command(
 add_library(smlm_vectors INTERFACE ${smlm_vectors_outputs})
 target_include_directories(smlm_vectors INTERFACE ${smlm_vectors_dir})
 
+# The trace reader's vectors (smlm_trace_vectors.h): spec/trace's cases and
+# edits of them, encoded as bytes, with the reading its model gives each.
+# tools/gen/trace_vectors.rb writes them; the header includes
+# trace_vectors.h, so a target that links them also reaches src/.
+set(smlm_trace_vectors_dir ${CMAKE_CURRENT_BINARY_DIR}/gen/trace_vectors)
+file(GLOB_RECURSE smlm_trace_inputs CONFIGURE_DEPENDS
+    ${smlm_root}/spec/trace/*.dl ${smlm_root}/tools/gen/trace_vectors.rb
+    ${smlm_root}/tools/strata/lib/*)
+add_custom_command(
+    OUTPUT ${smlm_trace_vectors_dir}/smlm_trace_vectors.h
+    COMMAND ${SMLM_RUBY} ${smlm_root}/tools/gen/trace_vectors.rb
+        ${smlm_trace_vectors_dir}
+    DEPENDS ${smlm_trace_inputs}
+    COMMENT "Generating the test vectors of spec/trace"
+    VERBATIM)
+add_library(smlm_trace_vectors INTERFACE
+    ${smlm_trace_vectors_dir}/smlm_trace_vectors.h)
+target_include_directories(smlm_trace_vectors INTERFACE
+    ${smlm_trace_vectors_dir} ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/src)
+
 # The scheduler vectors (smlm_sched_vectors.h): the configuration of each
 # case of spec/sched that runs processes and every state its model reaches,
 # which tools/gen/sched_vectors.rb writes into a directory it owns.  Deriving
@@ -480,6 +501,21 @@ target_compile_definitions(test_container PRIVATE
 # tool's file reader for the cap it reads an image under.
 target_link_libraries(test_smlm_verify PRIVATE smlm_container_samples
     smlm_section_file)
+# The trace reader's fuzz target (fuzz_trace.h), for test_trace_reader,
+# which runs the vectors and the committed findings through it, and for
+# fuzz_trace_seeds, which writes the vectors out as its seed corpus.
+add_library(smlm_fuzz_trace STATIC fuzz_trace.c)
+target_include_directories(smlm_fuzz_trace PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(smlm_fuzz_trace PRIVATE smlm_tables)
+target_link_libraries(test_trace_reader PRIVATE smlm_fuzz_trace
+    smlm_trace_vectors)
+target_compile_definitions(test_trace_reader PRIVATE
+    "SMLM_FUZZ_TRACE_FINDINGS=\"${CMAKE_CURRENT_SOURCE_DIR}/fuzz/trace\""
+    "SMLM_TRACE_BASE_HEX=\"${smlm_root}/spec/bytes/trace_base.hex\"")
+add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
+target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
+
 add_executable(fuzz_container_seeds fuzz_container_seeds.c)
 target_include_directories(fuzz_container_seeds PRIVATE
     ${PROJECT_SOURCE_DIR}/src)
@@ -518,17 +554,23 @@ if(SMLM_FUZZER)
 	    ${PROJECT_SOURCE_DIR}/src)
 	target_link_libraries(fuzz_container PRIVATE smlmicro smlm_tables)
 	target_link_options(fuzz_container PRIVATE -fsanitize=fuzzer)
+	add_executable(fuzz_trace fuzz_trace.c)
+	target_include_directories(fuzz_trace PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(fuzz_trace PRIVATE smlmicro smlm_tables)
+	target_link_options(fuzz_trace PRIVATE -fsanitize=fuzzer)
 
 	add_custom_target(soak
 	    COMMAND ${CMAKE_COMMAND} -E env ${sanitizer_env}
 	        ${SMLM_RUBY} ${CMAKE_CURRENT_SOURCE_DIR}/soak.rb
 	        --fuzz admission:$<TARGET_FILE:fuzz_admission>:$<TARGET_FILE:fuzz_admission_seeds>
 	        --fuzz container:$<TARGET_FILE:fuzz_container>:$<TARGET_FILE:fuzz_container_seeds>
+	        --fuzz trace:$<TARGET_FILE:fuzz_trace>:$<TARGET_FILE:fuzz_trace_seeds>
 	        --schedules $<TARGET_FILE:test_schedules>
 	        --dir ${CMAKE_CURRENT_BINARY_DIR}/soak
 	    USES_TERMINAL VERBATIM)
 	add_dependencies(soak fuzz_admission fuzz_admission_seeds
-	    fuzz_container fuzz_container_seeds test_schedules)
+	    fuzz_container fuzz_container_seeds fuzz_trace fuzz_trace_seeds
+	    test_schedules)
 endif()
 
 # interp.h declares smlm_interpret_by and the strategies only with
