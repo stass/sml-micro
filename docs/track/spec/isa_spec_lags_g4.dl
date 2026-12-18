@@ -132,8 +132,8 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     (broken variant: an element row one fuel too dear); spec/image's shape_too_large extends to
     an array's element run, and spec/image README finding 2 ("the run ... no limit of its own")
     changes with it. Forbidden samples: an element row naming a shape one slot over the bound,
-    an allocation whose request span ends one slot past the frame. Only the wide case (rows for
-    elements over the bound, if the owner chooses them) waits on element_width_within_maxstep.
+    an allocation whose request span ends one slot past the frame. An element over the bound has
+    no rows: the compiler refuses it (element_width_within_maxstep).
     M5.1d3 design revision (Astra's review, records:reviews/2026-12-18-gpt-6.3-astra-m51d3-design-revision.md):
     static size is the row's form, not the program's numbers. An array allocation is always of
     computed length, its count in a slot even for Array.array (4, x), so no reservation counts it

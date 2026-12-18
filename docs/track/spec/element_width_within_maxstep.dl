@@ -39,5 +39,5 @@ item(id: :element_width_within_maxstep, title: "What the language does with an a
     bound. Admission samples: an element row naming a shape one slot over the bound
     (shape_too_large); for (b'), a starting index past the element and the widest run.
     """).
-  asks(question: "An array whose element is a tuple or record of more than 12 words (the element bound): (c) refuse it at compile time with the call limit's datatype diagnostic, no new rows (recommended; Opus-max's choice); (b') add a pair of element rows moving up to 14 words from a word index, 3 code units and 1 step per 14 words (Astra's recommendation); or (b) add per-word element rows for wide elements only, 1 step and 2 fuel per word? Costs in the body.").
+  closed(as: :done, note: "The owner chose (c) on 18 December 2026 (design section 20, Decisions recorded): an array or a vector whose element is more than 12 words is refused at compile time, checked with the limits of a call on the validated core program, and the diagnostic proposes a one-constructor datatype for the element. Design 8 Lowering states the rule and its tests, design 9 Elements wider than the bound the reason, with (b') and (b) under Alternatives considered; the compiler check and its negative test land with M5.1d3c.").
 }
