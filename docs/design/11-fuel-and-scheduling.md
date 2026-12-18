@@ -202,7 +202,7 @@ Precise facts that several parties must agree on live in specifications, never h
 
 | Fact | Specification |
 |---|---|
-| `MAXSTEP`, `POLL` and Q; the instruction costs of cost profile 1, and R | `spec/isa` |
+| `MAXSTEP`, `POLL` and Q; the instruction costs of cost profile 1, the creation chunk that bounds an allocation step's price, and R | `spec/isa` |
 | The costs and step sizes of engine work: collection, clearing, cleanup, expiry, mark removal, the halt batch and the price of a halt tranche by the slots it visits | `spec/sched` |
 | Turn, round and period accounting, the books, the rotations | `spec/sched` |
 | Weights, app caps, the service cap and the period of a configuration; the mandatory figure per period and the planning test | `spec/budget` |

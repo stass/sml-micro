@@ -1,15 +1,20 @@
-item(id: :creation_chunk_unstated, title: "spec/sched states no creation chunk, which design 6 says it does", severity: :medium) {
+item(id: :creation_chunk_unstated, title: "spec/isa states no creation chunk or creation pricing kind, which designs 6 and 9 say it does", severity: :medium) {
   tag(name: :spec).
   body(text: """
     Design 6 ("Objects come into existence at the frontier") has an allocation write its object
-    in steps of at most the creation chunk that spec/sched states; spec/sched states move_chunk
-    and payload_stretch for the collector and no creation chunk. G4 fixed the creation chunk at
+    in steps of at most the creation chunk that spec/isa states, and design 9 ("Prices") prices
+    each step by the creation kind: the row's cost plus the object's words with its header, up
+    to the chunk, every step of a larger object paying a whole chunk; a rule of spec/isa refuses
+    a profile whose row cost plus chunk exceeds MAXSTEP (broken variant: chunk one word larger).
+    The chunk bounds an instruction's price, so its home is spec/isa (design 11's table), not
+    spec/sched. spec/isa prices ALLOC by :table at a flat 4 and states no chunk. With cost 4 and
+    a 12-word chunk, a full step costs 16 = MAXSTEP and a cons cell (3 words) 7. G4 fixed the creation chunk at
     12 words, the header counted first, so a 257-word object takes 22 steps, the last writing 5
     (cost_profile_in_specs; plan M5.1d2b). runtime/src/object.h holds SMLM_CREATION_CHUNK = 12
     as a plain constant citing G4, and test_object counts its steps (33 words in 12, 12 and 9).
-    No design or spec ties the creation chunk to the collector's move chunk (8). spec/sched
-    generates no C constants yet. State the fact in spec/sched as a named bound (with the price
-    of a creation step, which the allocation rows of M5.1d2 need), generate it into the C
-    tables, and have object.h read the generated name.
+    No design or spec ties the creation chunk to the collector's move chunk (8). State the
+    chunk in spec/isa as a named bound with the creation pricing kind and its MAXSTEP rule,
+    generate both into the C and OCaml tables, and have object.h and the price function read
+    the generated names (plan M5.1d2b).
     """).
 }

@@ -6,7 +6,10 @@ item(id: :allocation_review_followups, title: "Follow-ups of the static allocati
     runtime caller of smlm_create_begin, the start's bind abandoning a creation, and the PC
     never leaving a pending ALLOC; the M5.1d3 allocations and the builder runs break the first.
     Keep the pending operation as a tagged value with its owner (kind and the PC that began it)
-    and continue only one that names this step. (M2) check_point reads the advance at the PC
+    and continue only one that names this step. M1 is decided in design 6 ("The pending
+    operation names its owner"): a step that finds an operation not naming it writes nothing and
+    faults Bounds; test: a creation pending at one ALLOC reached by another, seeded by removing
+    the comparison; to land in M5.1d2b. (M2) check_point reads the advance at the PC
     even while an operation is pending; right only because a resuming row ends its run, so its
     advance equals its one price. Have check_point take the per-step path whenever an operation
     is pending, before the collector, whose steps are priced apart. (M4) test_object's fixture
