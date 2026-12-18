@@ -1074,6 +1074,16 @@ M0 in progress (repo + skeletons). Today:
   regex; trap: a member of `smlm_config_t`/`smlm_result_t` the writer
   copies goes through `COPY_MEMBER`, whose width assert ties smlmicro.h to
   spec/trace, and a new member fails the sum asserts until copied),
+  engine's trace (`src/engine.c`: the one caller of the writer; host calls
+  init/start/run + result/return, intakes in `observe`/`admit`/`poll`,
+  decisions from `smlm_sched_env_t.decided` (`smlm_sched_decision_t`,
+  reported by `sched.c` after applying); period record from
+  `smlm_sched_enters_period()` inside `observe`, so it precedes admits;
+  `port.poll(ctx, spent)` before each stop-flag read; `env.step` = tests'
+  per-step view, not the trace; tests `test_run.c` `test_trace_*`,
+  `test_poll_requests_stop`; seeds `SMLM_ENGINE_SEED_{NO_VERDICT,
+  PERIOD_LATE}` = `test_run_seed_*` over a seeded archive; trap: a test
+  sink must keep `SMLM_TRACE_SINK_RESERVE` or a cut trace reads refused),
   `chokepoint_check.rb` (build check `container_chokepoint`: any
   `.c`/`.h`/`.inc`/`.def` of the tree outside `runtime/test/`, other than
   `src/container.c` (must exist), naming

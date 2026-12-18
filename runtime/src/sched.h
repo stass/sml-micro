@@ -233,6 +233,55 @@ struct smlm_sched_step {
 };
 
 /*
+ * A decision of the scheduler that a replay trace records (design section
+ * 17, the output kinds; section 11 for what each means), reported once it
+ * is applied:
+ *
+ * - ROUND: a round started at position first of the ring.
+ * - DISPATCH: credit was lent to a turn of worker.
+ * - PASS: the turn's remainder went to worker.
+ * - TURN_END: the turn of worker ended for cause, returning credit.
+ * - VERDICT: the settling of worker.app's books, just after its turn ended,
+ *   left the app no longer eligible, for verdict.
+ *
+ * The entry of a period is not reported here: an observation records it
+ * between its clock reading and its admissions, inside env's observe, which
+ * asks smlm_sched_enters_period().  The mandatory queue's tranches and
+ * service work are not reported yet (tracker trace_tranche_records).
+ */
+typedef enum smlm_sched_decision_kind {
+	SMLM_SCHED_DECIDED_ROUND = 1,
+	SMLM_SCHED_DECIDED_DISPATCH,
+	SMLM_SCHED_DECIDED_PASS,
+	SMLM_SCHED_DECIDED_TURN_END,
+	SMLM_SCHED_DECIDED_VERDICT,
+} smlm_sched_decision_kind_t;
+
+/* Why a turn ended (design section 11, "The turn is judged when it is next"). */
+typedef enum smlm_sched_cause {
+	SMLM_SCHED_CAUSE_CREDIT = 1,	/* the next unit costs more than the credit */
+	SMLM_SCHED_CAUSE_YIELD,		/* its worker yielded */
+	SMLM_SCHED_CAUSE_NO_WORKER,	/* its owner has no ready worker left */
+} smlm_sched_cause_t;
+
+/* Why an app is no longer eligible (design section 11, rule 3). */
+typedef enum smlm_sched_verdict {
+	SMLM_SCHED_VERDICT_RETIRED = 1,	/* a deficit below MAXSTEP */
+	SMLM_SCHED_VERDICT_ASLEEP,	/* an allowance below MAXSTEP */
+	SMLM_SCHED_VERDICT_NO_READY,	/* no ready process */
+} smlm_sched_verdict_t;
+
+typedef struct smlm_sched_decision smlm_sched_decision_t;
+struct smlm_sched_decision {
+	smlm_sched_decision_kind_t kind;
+	smlm_sched_worker_t	 worker;	/* all but ROUND */
+	uint32_t		 first;		/* ROUND */
+	uint32_t		 credit;	/* DISPATCH, TURN_END */
+	smlm_sched_cause_t	 cause;		/* TURN_END */
+	smlm_sched_verdict_t	 verdict;	/* VERDICT */
+};
+
+/*
  * The edge.  call runs a worker on a quantum under the contract of design
  * section 9: it commits units while each fits and spends at most the
  * quantum; a quantum of 0, which the scheduler passes only to a ready
@@ -247,8 +296,10 @@ struct smlm_sched_step {
  * books, and one that answers a cost above the credit of every turn is
  * dispatched again and again, a poll before each.  observe reads the clock and
  * returns its period, which never goes back; it wakes the workers the
- * reading makes ready.  poll reads the stop flag.  trace, if not NULL, is
- * told every step before it is applied.
+ * reading makes ready.  poll reads the stop flag.  decided, if not NULL,
+ * is told each decision once it is applied; it reads nothing back, so what
+ * it does changes no decision.  step, if not NULL, is told every step
+ * before it is applied, for a test to follow the loop.
  */
 struct smlm_sched_env {
 	void		*ctx;
@@ -257,7 +308,8 @@ struct smlm_sched_env {
 	uint64_t	(*observe)(void *ctx);
 	bool		(*poll)(void *ctx);
 	bool		(*mandatory)(void *ctx);
-	void		(*trace)(void *ctx, const smlm_sched_t *s,
+	void		(*decided)(void *ctx, const smlm_sched_decision_t *d);
+	void		(*step)(void *ctx, const smlm_sched_t *s,
 	    smlm_sched_step_t step);
 };
 
@@ -301,6 +353,13 @@ bool		smlm_sched_wake_source(smlm_sched_t *s, uint32_t source);
  */
 smlm_sched_step_t smlm_sched_next(const smlm_sched_t *s, uint32_t left,
     bool polled, bool mandatory);
+
+/*
+ * Whether an observation whose clock value lies in period enters a later
+ * period than the last one observed, which restores every allowance.
+ */
+bool		smlm_sched_enters_period(const smlm_sched_t *s,
+    uint64_t period);
 
 /*
  * Runs on a grant until a step returns.  The entry observation comes

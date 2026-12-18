@@ -114,6 +114,14 @@ bool		smlm_ring_post(smlm_ring_t *ring, uint32_t capacity,
  * outside smlm_ring_admissible().
  */
 uint32_t	smlm_ring_admit(smlm_ring_t *ring, uint32_t capacity);
+/*
+ * The ith, from 0, of the count records the last smlm_ring_admit() added,
+ * i < count, which is what that call returned: an admitted slot, which the
+ * producer does not write until the engine releases it.  For the replay
+ * trace, which records each admitted record whole.
+ */
+const smlm_event_t *smlm_ring_admitted(const smlm_ring_t *ring,
+    uint32_t capacity, uint32_t count, uint32_t i);
 
 /*
  * The engine's side, on the engine thread: copies the oldest admitted

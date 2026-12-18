@@ -28,8 +28,11 @@
 #include "defs.h"
 #include "engine.h"
 #include "interp.h"
+#include "smlm_image.h"
 #include "smlm_isa.h"
+#include "smlm_trace.h"
 #include "smlmicro.h"
+#include "trace_reader.h"
 #include "unit.h"
 #include "vectors.h"
 
@@ -39,19 +42,43 @@
 /* The bytes of each arena: room for a few small apps. */
 #define ARENA_BYTES	65536
 
+/* The bytes a test's trace sink holds. */
+#define SINK_BYTES	4096
+
+/*
+ * A trace sink over cap bytes of a buffer, at least the reserve, as
+ * smlmicro.h states one: it refuses a record that would leave less than
+ * SMLM_TRACE_SINK_RESERVE, takes the one record that follows into the
+ * reserve, and refuses every record after that.
+ */
+typedef struct {
+	uint8_t		 bytes[SINK_BYTES];
+	size_t		 used;
+	size_t		 cap;
+	uint32_t	 refusals;
+} sink_t;
+
 /*
  * A port whose clock gives the readings in order and which, at the read
  * numbered stop_at (from 1), requests a stop as a handler on the engine's
- * core would.  It records the alarm's last setting and how often it was
- * set.
+ * core would, and at the read numbered post_at posts posted to queue 0.
+ * Its poll() requests a stop at the first poll whose spent figure is at
+ * least poll_stop, when that is not 0, as a replay does.  It records the
+ * alarm's last setting and how often it was set, and writes the trace to
+ * sink, if it has one.
  */
 typedef struct {
 	smlm_engine_t	*e;
 	uint64_t	 readings[READINGS];
 	uint32_t	 reads;
 	uint32_t	 stop_at;
+	uint32_t	 post_at;
+	smlm_event_t	 posted;
+	uint32_t	 poll_stop;
+	uint32_t	 polls;
 	uint64_t	 alarm;
 	uint32_t	 alarms;
+	sink_t		*sink;
 } port_t;
 
 typedef struct {
@@ -76,7 +103,40 @@ now(void *ctx)
 	p->reads++;
 	if (p->reads == p->stop_at)
 		smlm_request_stop(p->e);
+	if (p->reads == p->post_at)
+		(void)smlm_post_isr(p->e, 0, &p->posted);
 	return (reading);
+}
+
+static void
+port_poll(void *ctx, uint32_t spent)
+{
+	port_t *p = ctx;
+
+	p->polls++;
+	if (p->poll_stop != 0 && spent >= p->poll_stop) {
+		smlm_request_stop(p->e);
+		p->poll_stop = 0;
+	}
+}
+
+static bool
+take(void *ctx, const void *bytes, size_t count)
+{
+	sink_t *s = ((port_t *)ctx)->sink;
+	size_t room = s->cap - s->used;
+
+	if (s->refusals == 0 && count > room - SMLM_TRACE_SINK_RESERVE) {
+		s->refusals++;
+		return (false);
+	}
+	if (s->refusals > 1 || count > room)
+		return (false);
+	if (s->refusals == 1)
+		s->refusals++;
+	memcpy(s->bytes + s->used, bytes, count);
+	s->used += count;
+	return (true);
 }
 
 static void
@@ -88,17 +148,25 @@ alarm(void *ctx, uint64_t at)
 	p->alarms++;
 }
 
+/*
+ * An engine of two apps over cfg's period, queues and options, whose port
+ * writes the trace to sink, if not NULL.
+ */
 static void
-fixture_init(smlm_unit_t *unit, fixture_t *f, uint32_t options)
+fixture_with(smlm_unit_t *unit, fixture_t *f, smlm_config_t cfg,
+    sink_t *sink)
 {
-	smlm_config_t cfg = { .apps = 2, .fast_bytes = ARENA_BYTES / 2,
-	    .normal_bytes = ARENA_BYTES / 2, .options = options };
 	smlm_port_t port;
 	smlm_arena_t arenas[2];
 
+	cfg.apps = 2;
+	cfg.fast_bytes = ARENA_BYTES / 2;
+	cfg.normal_bytes = ARENA_BYTES / 2;
 	memset(f, 0, sizeof(*f));
 	f->port.alarm = SMLM_NEVER;
+	f->port.sink = sink;
 	port = (smlm_port_t){ .ctx = &f->port, .now = now, .alarm = alarm,
+	    .trace = sink != NULL ? take : NULL, .poll = port_poll,
 	    .tick_hz = 1000000 };
 	f->normal = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_NORMAL));
 	f->fast = smlm_unit_alloc(smlm_required(&cfg, SMLM_MEMORY_FAST));
@@ -111,6 +179,12 @@ fixture_init(smlm_unit_t *unit, fixture_t *f, uint32_t options)
 	SMLM_CHECK_EQ(unit, smlm_init(&f->e, arenas, 2, &cfg, &port),
 	    SMLM_OK);
 	f->port.e = f->e;
+}
+
+static void
+fixture_init(smlm_unit_t *unit, fixture_t *f, uint32_t options)
+{
+	fixture_with(unit, f, (smlm_config_t){ .options = options }, NULL);
 }
 
 static void
@@ -444,6 +518,350 @@ test_body_refused(smlm_unit_t *unit)
 	free(image.bytes);
 }
 
+/*
+ * A stop the port's poll() requests is found by that poll (design section
+ * 14, port.poll): here at the first poll after the YIELD's unit, which
+ * the run returns at, the body not ended.  poll() was handed every poll's
+ * spent figure, 0 first.
+ */
+static void
+test_poll_requests_stop(smlm_unit_t *unit)
+{
+	const smlm_process_vector_t *p = yield_process();
+	smlm_result_t r;
+	fixture_t f;
+	image_t image;
+
+	fixture_init(unit, &f, 0);
+	image = app_image(7);
+	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	f.port.poll_stop = 1;
+	r = smlm_run(f.e, 1000, SMLM_NEVER);
+	SMLM_CHECK_EQ(unit, r.reason, SMLM_RUN_STOP);
+	SMLM_CHECK(unit, r.spent > 0 && r.wake == 0);
+	SMLM_CHECK_EQ(unit, f.port.polls, 2);
+	SMLM_CHECK(unit, !ended(&f, 0));
+	fixture_free(&f);
+	free(image.bytes);
+}
+
+/* A record as the test expects it: its kind, fuel count and fields. */
+typedef struct {
+	smlm_trace_kind_t	 kind;
+	uint64_t		 fuel;
+	uint64_t		 v[4];
+	const smlm_event_t	*event;
+} want_t;
+
+#define FIELD(rec, L, N)	smlm_trace_field((rec),			\
+	SMLM_TRACE_##L##_##N##_OFFSET, SMLM_TRACE_##L##_##N##_SIZE)
+
+/*
+ * The fields of rec the test compares, in its kind's order, into v; of
+ * init, those the fixture sets apart from its constants.
+ */
+static void
+fields(const smlm_trace_record_t *rec, uint64_t v[4])
+{
+	switch (rec->kind) {
+	case SMLM_TRACE_KIND_INIT:
+		v[0] = FIELD(rec, INIT, TICK_HZ);
+		v[1] = FIELD(rec, INIT, PERIOD);
+		v[2] = FIELD(rec, INIT, QUEUES);
+		v[3] = FIELD(rec, INIT, ARENA_CLASSES);
+		break;
+	case SMLM_TRACE_KIND_RESULT:
+		v[0] = FIELD(rec, RESULT, CODE);
+		v[1] = FIELD(rec, RESULT, APP);
+		break;
+	case SMLM_TRACE_KIND_RUN:
+		v[0] = FIELD(rec, RUN, FUEL);
+		v[1] = FIELD(rec, RUN, DEADLINE);
+		break;
+	case SMLM_TRACE_KIND_OBSERVE:
+		v[0] = FIELD(rec, OBSERVE, CLOCK);
+		break;
+	case SMLM_TRACE_KIND_ADMIT:
+		v[0] = FIELD(rec, ADMIT, QUEUE);
+		v[1] = FIELD(rec, ADMIT, COUNT);
+		break;
+	case SMLM_TRACE_KIND_RECORD:
+		v[0] = FIELD(rec, RECORD, QUEUE);
+		break;
+	case SMLM_TRACE_KIND_STOP:
+		v[0] = FIELD(rec, STOP, SPENT);
+		break;
+	case SMLM_TRACE_KIND_RETURN:
+		v[0] = FIELD(rec, RETURN, REASON);
+		v[1] = FIELD(rec, RETURN, SPENT);
+		v[2] = FIELD(rec, RETURN, NEEDED);
+		v[3] = FIELD(rec, RETURN, WAKE);
+		break;
+	case SMLM_TRACE_KIND_PERIOD:
+		v[0] = FIELD(rec, PERIOD, PERIOD);
+		break;
+	case SMLM_TRACE_KIND_ROUND:
+		v[0] = FIELD(rec, ROUND, FIRST);
+		break;
+	case SMLM_TRACE_KIND_VERDICT:
+		v[0] = FIELD(rec, VERDICT, APP);
+		v[1] = FIELD(rec, VERDICT, VERDICT);
+		break;
+	case SMLM_TRACE_KIND_DISPATCH:
+		v[0] = FIELD(rec, DISPATCH, OWNER);
+		v[1] = FIELD(rec, DISPATCH, WORKER);
+		v[2] = FIELD(rec, DISPATCH, CREDIT);
+		break;
+	case SMLM_TRACE_KIND_PASS:
+		v[0] = FIELD(rec, PASS, WORKER);
+		break;
+	case SMLM_TRACE_KIND_TURN_END:
+		v[0] = FIELD(rec, TURN_END, CAUSE);
+		v[1] = FIELD(rec, TURN_END, CREDIT);
+		break;
+	case SMLM_TRACE_KIND_LOAD:
+	case SMLM_TRACE_KIND_START:
+	case SMLM_TRACE_KIND_STOP_APP:
+	case SMLM_TRACE_KIND_TRANCHE:
+	case SMLM_TRACE_KIND_OVERFLOW:
+		break;
+	}
+}
+
+static uint64_t
+required(void *ctx SMLM_UNUSED, const uint8_t *init SMLM_UNUSED)
+{
+	return (0);
+}
+
+/* Starts reading sink's trace as a replaying engine of this build would. */
+static void
+start_reading(smlm_trace_reader_t *r, const sink_t *sink)
+{
+	static const smlm_trace_limits_t limits = { .bytes = UINT64_MAX,
+	    .records = UINT64_MAX, .memory = UINT64_MAX, .fuel = UINT64_MAX };
+	const smlm_trace_engine_t engine = {
+		.cost_profile = SMLM_IMAGE_COST_PROFILE,
+		.event_bytes = sizeof(smlm_event_t), .required = required };
+
+	smlm_trace_reader_init(r, SMLM_TRACE_MODE_TRACE, sink->bytes,
+	    sink->used, &limits, &engine);
+}
+
+/*
+ * Reads sink's trace with the reader of spec/trace's grammar, checking that
+ * it holds exactly the count records of want, in order, and reads as
+ * complete.
+ */
+static void
+check_trace(smlm_unit_t *unit, const sink_t *sink, const want_t *want,
+    size_t count)
+{
+	smlm_trace_reader_t r;
+	smlm_trace_record_t rec;
+	size_t i = 0;
+
+	start_reading(&r, sink);
+	while (smlm_trace_next(&r, &rec) == SMLM_TRACE_STATUS_RECORD) {
+		uint64_t v[4] = { 0 };
+
+		SMLM_CHECK(unit, i < count);
+		fields(&rec, v);
+		SMLM_CHECK_EQ(unit, rec.kind, want[i].kind);
+		SMLM_CHECK(unit, rec.fuel == want[i].fuel);
+		for (size_t j = 0; j < 4; j++)
+			SMLM_CHECK(unit, v[j] == want[i].v[j]);
+		if (want[i].event != NULL)
+			SMLM_CHECK(unit, memcmp(rec.payload +
+			    SMLM_TRACE_RECORD_EVENT_OFFSET, want[i].event,
+			    sizeof(smlm_event_t)) == 0);
+		i++;
+	}
+	SMLM_CHECK_EQ(unit, r.status, SMLM_TRACE_STATUS_COMPLETE);
+	SMLM_CHECK(unit, i == count);
+}
+
+/* An expected record, and an expected record of queue 0 holding event. */
+#define W(kind, fuel, ...)	{ (kind), (fuel), { __VA_ARGS__ }, NULL }
+#define E(fuel, event)		{ SMLM_TRACE_KIND_RECORD, (fuel), { 0 }, (event) }
+
+static const smlm_event_t events[] = {
+	{ .kind = 0x11121314u, .value = 0x15161718u },
+	{ .kind = 0x21222324u, .value = 0x25262728u },
+	{ .kind = 0x31323334u, .value = 0x35363738u },
+};
+
+/*
+ * The traced scenario: the yield body as app 0 of an engine with one queue
+ * and a period of 10 ticks, two records posted before its one run and a
+ * third at its second clock reading, which enters period 2.
+ */
+static void
+traced_run(smlm_unit_t *unit, sink_t *sink, smlm_result_t *r,
+    bool *returned_7)
+{
+	const smlm_process_vector_t *p = yield_process();
+	fixture_t f;
+	image_t image;
+
+	fixture_with(unit, &f, (smlm_config_t){ .period = 10, .queues = 1,
+	    .queue_records = 4 }, sink);
+	f.port.readings[0] = 5;
+	f.port.readings[1] = 25;
+	f.port.readings[2] = 25;
+	f.port.readings[3] = 25;
+	f.port.post_at = 2;
+	f.port.posted = events[2];
+	image = app_image(7);
+	SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry), SMLM_OK);
+	SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+	SMLM_CHECK(unit, smlm_post_isr(f.e, 0, &events[0]));
+	SMLM_CHECK(unit, smlm_post_isr(f.e, 0, &events[1]));
+	*r = smlm_run(f.e, 1000, SMLM_NEVER);
+	*returned_7 = returned(&f, 0, 7);
+	fixture_free(&f);
+	free(image.bytes);
+}
+
+/*
+ * The trace of the traced scenario, whose first unit spent s1 and whose run
+ * spent total: what each record holds and the fuel count it was written at.
+ */
+static void
+check_scenario(smlm_unit_t *unit, const sink_t *sink, uint64_t s1,
+    uint64_t total)
+{
+	const uint64_t q = SMLM_ISA_TURN_SIZE;
+	const want_t want[] = {
+		W(SMLM_TRACE_KIND_INIT, 0, 1000000, 10, 1,
+		    1u << SMLM_MEMORY_FAST | 1u << SMLM_MEMORY_NORMAL),
+		W(SMLM_TRACE_KIND_RESULT, 0, SMLM_OK, 0),
+		W(SMLM_TRACE_KIND_START, 0, 0),
+		W(SMLM_TRACE_KIND_RESULT, 0, SMLM_OK, 0),
+		W(SMLM_TRACE_KIND_RUN, 0, 1000, SMLM_NEVER),
+		W(SMLM_TRACE_KIND_OBSERVE, 0, 5),
+		W(SMLM_TRACE_KIND_ADMIT, 0, 0, 2),
+		E(0, &events[0]),
+		E(0, &events[1]),
+		W(SMLM_TRACE_KIND_ROUND, 0, 0),
+		W(SMLM_TRACE_KIND_DISPATCH, 0, 0, 0, q),
+		W(SMLM_TRACE_KIND_OBSERVE, s1, 25),
+		W(SMLM_TRACE_KIND_PERIOD, s1, 2),
+		W(SMLM_TRACE_KIND_ADMIT, s1, 0, 1),
+		E(s1, &events[2]),
+		W(SMLM_TRACE_KIND_TURN_END, s1,
+		    SMLM_TRACE_TURN_END_CAUSE_YIELD, q - s1),
+		W(SMLM_TRACE_KIND_DISPATCH, s1, 0, 0, q - s1),
+		W(SMLM_TRACE_KIND_OBSERVE, total, 25),
+		W(SMLM_TRACE_KIND_TURN_END, total,
+		    SMLM_TRACE_TURN_END_CAUSE_NO_WORKER, q - total),
+		W(SMLM_TRACE_KIND_VERDICT, total, 0,
+		    SMLM_TRACE_VERDICT_VERDICT_NO_READY_PROCESS),
+		W(SMLM_TRACE_KIND_RETURN, total, SMLM_RUN_IDLE, total, 0,
+		    SMLM_NEVER),
+	};
+
+	check_trace(unit, sink, want, sizeof(want) / sizeof(want[0]));
+}
+
+/*
+ * The engine writes each record of the dispatch trace at its moment
+ * (design section 17): init and start with their results, the run, each
+ * observation's reading, the period it enters and what it admits, and the
+ * scheduler's round, dispatches, turn ends and verdict, then the return.
+ * The first unit, to the YIELD, spends s1 and the run total; both are read
+ * from the trace's fuel counts and checked against what the run returned.
+ */
+static void
+test_trace_records(smlm_unit_t *unit)
+{
+	sink_t *sink = smlm_unit_alloc(sizeof(*sink));
+	smlm_trace_reader_t r;
+	smlm_trace_record_t rec;
+	uint64_t s1 = 0, total;
+	uint32_t observations = 0;
+	smlm_result_t res;
+	bool done;
+
+	*sink = (sink_t){ .cap = SINK_BYTES };
+	traced_run(unit, sink, &res, &done);
+	SMLM_CHECK(unit, done);
+	SMLM_CHECK_EQ(unit, res.reason, SMLM_RUN_IDLE);
+	total = res.spent;
+	/* s1 is the fuel count of the second observation, at the YIELD. */
+	start_reading(&r, sink);
+	while (smlm_trace_next(&r, &rec) == SMLM_TRACE_STATUS_RECORD)
+		if (rec.kind == SMLM_TRACE_KIND_OBSERVE && ++observations == 2)
+			s1 = rec.fuel;
+	SMLM_CHECK(unit, s1 > 0 && s1 < total &&
+	    SMLM_ISA_TURN_SIZE - s1 >= SMLM_ISA_MAXSTEP);
+	check_scenario(unit, sink, s1, total);
+	free(sink);
+}
+
+/*
+ * Writing a trace changes no decision: the traced run returns the same
+ * and leaves the body ended the same with no sink, with one that takes
+ * every record, and with one that fills after a few, whose trace reads as
+ * partial.  A stop requested through poll() is an intake: its spent figure
+ * is in the stop record, which the return follows.
+ */
+static void
+test_trace_changes_nothing(smlm_unit_t *unit)
+{
+	sink_t *sink = smlm_unit_alloc(sizeof(*sink));
+	smlm_result_t bare, full, cut;
+	bool bare_done, full_done, cut_done;
+	smlm_trace_reader_t r;
+	smlm_trace_record_t rec;
+	uint64_t stopped = 0;
+
+	traced_run(unit, NULL, &bare, &bare_done);
+	*sink = (sink_t){ .cap = SINK_BYTES };
+	traced_run(unit, sink, &full, &full_done);
+	*sink = (sink_t){ .cap = 200 };
+	traced_run(unit, sink, &cut, &cut_done);
+	SMLM_CHECK(unit, memcmp(&bare, &full, sizeof(bare)) == 0);
+	SMLM_CHECK(unit, memcmp(&bare, &cut, sizeof(bare)) == 0);
+	SMLM_CHECK(unit, bare_done && full_done && cut_done);
+	start_reading(&r, sink);
+	while (smlm_trace_next(&r, &rec) == SMLM_TRACE_STATUS_RECORD)
+		;
+	SMLM_CHECK_EQ(unit, r.status, SMLM_TRACE_STATUS_PARTIAL);
+
+	/* A stop at the poll after the first unit, from the port's poll(). */
+	{
+		const smlm_process_vector_t *p = yield_process();
+		image_t image = app_image(7);
+		smlm_result_t res;
+		fixture_t f;
+
+		*sink = (sink_t){ .cap = SINK_BYTES };
+		fixture_with(unit, &f, (smlm_config_t){ 0 }, sink);
+		SMLM_CHECK_EQ(unit, load_body(&f, &image, p, p->entry),
+		    SMLM_OK);
+		SMLM_CHECK_EQ(unit, smlm_start(f.e), SMLM_OK);
+		f.port.poll_stop = 1;
+		res = smlm_run(f.e, 1000, SMLM_NEVER);
+		SMLM_CHECK_EQ(unit, res.reason, SMLM_RUN_STOP);
+		start_reading(&r, sink);
+		while (smlm_trace_next(&r, &rec) ==
+		    SMLM_TRACE_STATUS_RECORD) {
+			if (rec.kind == SMLM_TRACE_KIND_STOP)
+				stopped = FIELD(&rec, STOP, SPENT);
+			if (rec.kind == SMLM_TRACE_KIND_RETURN)
+				SMLM_CHECK(unit, FIELD(&rec, RETURN,
+				    REASON) == SMLM_RUN_STOP);
+		}
+		SMLM_CHECK_EQ(unit, r.status, SMLM_TRACE_STATUS_COMPLETE);
+		SMLM_CHECK(unit, stopped == res.spent);
+		fixture_free(&f);
+		free(image.bytes);
+	}
+	free(sink);
+}
+
 static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_runs_after_start),
 	SMLM_UNIT_CASE(test_grants_preempt),
@@ -451,6 +869,9 @@ static const smlm_unit_case_t cases[] = {
 	SMLM_UNIT_CASE(test_deadline),
 	SMLM_UNIT_CASE(test_two_apps),
 	SMLM_UNIT_CASE(test_body_refused),
+	SMLM_UNIT_CASE(test_poll_requests_stop),
+	SMLM_UNIT_CASE(test_trace_records),
+	SMLM_UNIT_CASE(test_trace_changes_nothing),
 };
 
 int

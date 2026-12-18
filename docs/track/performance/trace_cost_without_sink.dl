@@ -1,0 +1,13 @@
+item(id: :trace_cost_without_sink, title: "The engine's trace calls with no sink: cost per intake and decision unmeasured", severity: :low) {
+  tag(name: :hypothesis).
+  body(text: """
+    Every engine build calls the trace writer at each host call, intake and scheduler
+    decision; with no sink the writer encodes the payload on the stack and returns at the
+    sink check, and the scheduler calls env->decided once per round, dispatch, pass and turn
+    end. No step of the interpreter has trace code, so the cost is per turn, not per
+    instruction. bench/ has no runnable workload over the engine yet (no compiler emits its
+    programs), so no before/after was taken with M2.5c3b. Design 17 also has a trace profile
+    with no recorder work outside it, which no build switch states yet.
+    """).
+  idea(name: :per_turn_cost_negligible, claim: "With no sink, the trace calls add under 1% to a run of the two-app starvation workload of M2.7 on the host and on the E8, measured as cycles per turn with the writer calls compiled out against compiled in; if not, the engine checks the sink once per run and skips the calls", verdict: :untested, evidence: "").
+}

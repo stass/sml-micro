@@ -403,7 +403,7 @@ run(rig_t *g, uint32_t grant)
 {
 	const smlm_sched_env_t env = { .ctx = g, .call = call,
 	    .observe = observe, .poll = poll, .mandatory = mandatory,
-	    .trace = trace };
+	    .step = trace };
 
 	g->left = grant;
 	g->polled = false;

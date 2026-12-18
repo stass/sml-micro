@@ -1,0 +1,16 @@
+item(id: :trace_run_after_end, title: "A run after the end of the engine's time writes a trace spec/trace refuses", severity: :medium) {
+  tag(name: :design).
+  body(text: """
+    Design 14 ("The end of the engine's time") says every run after the clock value reaches
+    2^62 - 1 returns SMLM_RUN_ENDED "at its entry observation with nothing spent", and design
+    17 has every run observe when it is entered; spec/trace refuses a run whose next record is
+    not its entry observation. runtime/src/engine.c's smlm_run returns ENDED at once without
+    reading the clock when e->clock is already at the end, so its trace is run, return, which
+    the reader refuses. Either the engine makes the entry observation there too (it reads the
+    clock and admits, which moves only the admitted index; the scheduler then must not enter
+    the period or settle anything), or spec/trace allows run, return after the end of time
+    (the reader cannot know the clock ended without the observation that ended it, so that is
+    the harder option). Settled by a test_run case that drives the clock to the end, runs
+    again with a sink, and reads the trace back complete.
+    """).
+}

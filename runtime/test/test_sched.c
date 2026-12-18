@@ -510,7 +510,7 @@ play(harness_t *h)
 {
 	const smlm_sched_case_t *c = h->example;
 	smlm_sched_env_t env = { .ctx = h, .call = call, .observe = observe,
-	    .poll = play_poll, .mandatory = no_mandatory, .trace = trace };
+	    .poll = play_poll, .mandatory = no_mandatory, .step = trace };
 	smlm_sched_result_t r;
 	uint32_t grant;
 
@@ -976,7 +976,7 @@ test_stop_before_grant_or_idle(smlm_unit_t *unit)
 	counted_t c;
 	const smlm_sched_env_t env = { .ctx = &c, .call = counted_call,
 	    .observe = counted_observe, .poll = counted_poll,
-	    .mandatory = no_mandatory, .trace = counted_trace };
+	    .mandatory = no_mandatory, .step = counted_trace };
 
 	for (int mode = 0; mode < 4; mode++) {
 		c = (counted_t){ 0 };

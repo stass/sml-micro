@@ -1,0 +1,13 @@
+item(id: :trace_tranche_records, title: "The scheduler reports no tranche decision, so no tranche record is written", severity: :low) {
+  tag(name: :spec).
+  body(text: """
+    smlm_sched_decision_t (runtime/src/sched.h) covers round, dispatch, pass, turn_end and
+    verdict. The engine makes no mandatory work and has no service source (engine.c's file
+    comment), so no tranche decision exists to record yet. When mandatory work (scopes,
+    halts, mark removal) or a service source lands, its tranche's kind, source, account, cost
+    and subject must be reported as a decision and written as spec/trace's tranche record;
+    engine.c's decided() traps on a worker that is not a process slot until then. The same
+    change settles how a service turn's owner and worker are written in dispatch and pass,
+    which spec/trace does not state (spec/trace README, Findings 16).
+    """).
+}

@@ -128,7 +128,9 @@ static void		 apply_answer(smlm_sched_t *s,
     smlm_sched_answer_t answer);
 static void		 apply_dispatch(smlm_sched_t *s,
     smlm_sched_step_t step);
-static void		 apply_end(smlm_sched_t *s);
+static void		 apply_end(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_cause_t cause);
+static smlm_sched_cause_t end_cause(const smlm_sched_t *s);
 static void		 apply_mandatory(smlm_sched_t *s,
     smlm_sched_answer_t answer);
 static void		 apply_period(smlm_sched_t *s, uint64_t period);
@@ -138,6 +140,8 @@ static void		 ask(smlm_sched_t *s, const smlm_sched_env_t *env,
 static void		 call_worker(smlm_sched_t *s,
     const smlm_sched_env_t *env, smlm_sched_step_t step, uint32_t *left);
 static void		 observe(smlm_sched_t *s, const smlm_sched_env_t *env);
+static void		 report(const smlm_sched_env_t *env,
+    const smlm_sched_decision_t *d);
 static bool		 apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_step_t step, uint32_t *left, bool *polled,
     smlm_sched_result_t *result);
@@ -694,7 +698,7 @@ call_worker(smlm_sched_t *s, const smlm_sched_env_t *env,
 		if (s->cost > s->turn.credit) {
 			if (s->unobserved)
 				observe(s, env);
-			apply_end(s);
+			apply_end(s, env, SMLM_SCHED_CAUSE_CREDIT);
 		}
 	}
 #endif
@@ -797,14 +801,19 @@ apply_answer(smlm_sched_t *s, smlm_sched_answer_t answer)
  * credit returns to what it was lent from, to an allowance only if the
  * turn was dispatched in this period; then for an app's turn rule 3
  * settles the books, and an app with no ready process or an allowance below
- * MAXSTEP gives up its deficit.
+ * MAXSTEP gives up its deficit.  The end is reported with cause, which the
+ * caller read when it decided the end, before the observation, and a
+ * verdict follows when the settled books leave the app no longer eligible.
  */
 static void
-apply_end(smlm_sched_t *s)
+apply_end(smlm_sched_t *s, const smlm_sched_env_t *env,
+    smlm_sched_cause_t cause)
 {
 	smlm_sched_turn_t *t = &s->turn;
 	smlm_sched_service_t *svc = s->service;
-	smlm_sched_app_t *a;
+	smlm_sched_app_t *a = NULL;
+	smlm_sched_decision_t end = { .kind = SMLM_SCHED_DECIDED_TURN_END,
+	    .worker = t->worker, .credit = t->credit, .cause = cause };
 
 	if (t->worker.kind == SMLM_SCHED_SOURCE) {
 		if (svc->cap != 0 && !t->old)
@@ -829,7 +838,33 @@ apply_end(smlm_sched_t *s)
 	s->turn = (smlm_sched_turn_t){ 0 };
 	/* A cost asked was the turn's; the next unit is another worker's. */
 	s->cost_known = false;
+	report(env, &end);
+	if (a == NULL || eligible(s, a))
+		return;
+	end = (smlm_sched_decision_t){ .kind = SMLM_SCHED_DECIDED_VERDICT,
+	    .worker = end.worker, .verdict = SMLM_SCHED_VERDICT_RETIRED };
+	if (a->slots.ready_count == 0)
+		end.verdict = SMLM_SCHED_VERDICT_NO_READY;
+	else if (allowance_of(s, a) < s->config.maxstep)
+		end.verdict = SMLM_SCHED_VERDICT_ASLEEP;
+	report(env, &end);
 			}
+
+/*
+ * Why the END step decided on the state it was decided in ends the turn
+ * (turn_step and decide): a yield, no ready worker of its owner, or else a
+ * unit above the credit.  The observation that precedes the end may wake a
+ * worker, so this is read before it.
+ */
+static smlm_sched_cause_t
+end_cause(const smlm_sched_t *s)
+{
+	if (s->phase == SMLM_SCHED_OVER)
+		return (SMLM_SCHED_CAUSE_YIELD);
+	if (!is_ready(owner_of(s, s->turn.worker), s->turn.worker.index))
+		return (SMLM_SCHED_CAUSE_NO_WORKER);
+	return (SMLM_SCHED_CAUSE_CREDIT);
+}
 
 /*
  * A later period restores every allowance, the service allowance
@@ -846,7 +881,7 @@ apply_period(smlm_sched_t *s, uint64_t period)
 #ifdef SMLM_SCHED_SEED_NO_PERIOD
 	period = s->period;
 #endif
-	if (period <= s->period)
+	if (!smlm_sched_enters_period(s, period))
 		return;
 	s->period = period;
 	for (uint32_t i = 0; i < s->app_count; i++)
@@ -859,6 +894,20 @@ apply_period(smlm_sched_t *s, uint64_t period)
 			s->turn.old = true;
 	}
 			}
+
+bool
+smlm_sched_enters_period(const smlm_sched_t *s, uint64_t period)
+{
+	return (period > s->period);
+}
+
+/* Tells env a decision just applied, if it asked to be told. */
+static void
+report(const smlm_sched_env_t *env, const smlm_sched_decision_t *d)
+{
+	if (env->decided != NULL)
+		env->decided(env->ctx, d);
+}
 
 static void
 observe(smlm_sched_t *s, const smlm_sched_env_t *env)
@@ -877,6 +926,8 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
     smlm_sched_step_t step, uint32_t *left, bool *polled,
     smlm_sched_result_t *result)
 {
+	smlm_sched_cause_t cause;
+
 	switch (step.kind) {
 	case SMLM_SCHED_POLL:
 		*polled = true;
@@ -892,20 +943,27 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
 		return (false);
 	case SMLM_SCHED_ROUND:
 		apply_round(s);
+		report(env, &(smlm_sched_decision_t){
+		    .kind = SMLM_SCHED_DECIDED_ROUND, .first = s->round_first });
 		return (false);
 	case SMLM_SCHED_DISPATCH:
 #ifdef SMLM_SCHED_SEED_SERVICE_ROUND
 		if (step.worker.kind == SMLM_SCHED_SOURCE) {
-			if (env->trace != NULL)
-				env->trace(env->ctx, s, (smlm_sched_step_t){
+			if (env->step != NULL)
+				env->step(env->ctx, s, (smlm_sched_step_t){
 				    .kind = SMLM_SCHED_ROUND });
 			apply_round(s);
 		}
 #endif
 		apply_dispatch(s, step);
+		report(env, &(smlm_sched_decision_t){
+		    .kind = SMLM_SCHED_DECIDED_DISPATCH, .worker = step.worker,
+		    .credit = s->turn.credit });
 		return (false);
 	case SMLM_SCHED_PASS:
 		s->turn.worker = step.worker;
+		report(env, &(smlm_sched_decision_t){
+		    .kind = SMLM_SCHED_DECIDED_PASS, .worker = step.worker });
 		return (false);
 	case SMLM_SCHED_HAND_OUT:
 		call_worker(s, env, step, left);
@@ -916,9 +974,10 @@ apply_step(smlm_sched_t *s, const smlm_sched_env_t *env,
 		result->needed = smlm_fuel(step.fuel);
 		return (true);
 	case SMLM_SCHED_END:
+		cause = end_cause(s);
 		if (s->unobserved)
 			observe(s, env);
-		apply_end(s);
+		apply_end(s, env, cause);
 		*polled = false;
 		return (false);
 	}
@@ -939,8 +998,8 @@ smlm_sched_run(smlm_sched_t *s, const smlm_sched_env_t *env,
 	s->cost_known = false;
 	do {
 		step = smlm_sched_next(s, left, polled, env->mandatory(env->ctx));
-		if (env->trace != NULL)
-			env->trace(env->ctx, s, step);
+		if (env->step != NULL)
+			env->step(env->ctx, s, step);
 	} while (!apply_step(s, env, step, &left, &polled, &result));
 	result.spent = smlm_fuel(grant.raw - left);
 	return (result);

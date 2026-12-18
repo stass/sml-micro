@@ -560,7 +560,7 @@ replay(replay_t *r, const smlm_trace_t *t)
 {
 	const smlm_sched_env_t env = { .ctx = r, .call = call,
 	    .observe = observe, .poll = poll, .mandatory = mandatory,
-	    .trace = trace };
+	    .step = trace };
 	const smlm_trace_line_t *l;
 	smlm_sched_result_t res;
 	static const smlm_trace_act_t reasons[] = {

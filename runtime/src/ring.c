@@ -100,6 +100,14 @@ smlm_ring_admit(smlm_ring_t *ring, uint32_t capacity)
 	return (count);
 }
 
+const smlm_event_t *
+smlm_ring_admitted(const smlm_ring_t *ring, uint32_t capacity,
+    uint32_t count, uint32_t i)
+{
+	return (&ring->records[smlm_ring_slot(ring->admitted - count + i,
+	    capacity)]);
+}
+
 /*
  * The release store of released comes after the slot's bytes are copied,
  * so the producer, whose acquire load sees it, writes that slot only after

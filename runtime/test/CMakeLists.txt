@@ -565,6 +565,29 @@ foreach(seed_case IN ITEMS "width|test_round_trip" "offset|test_round_trip"
 	endif()
 endforeach()
 
+# The seeded faults of the engine's trace (src/engine.c): test_run's
+# test_trace_records over a runtime archive compiled with one fault, which
+# passes only if that case fails on a check of test_run.c: a kind of
+# decision that never reaches the trace (verdict), and a record written at
+# the wrong moment (the period after the observation's admissions).
+foreach(seed IN ITEMS no_verdict period_late)
+	string(TOUPPER "${seed}" seed_macro)
+	set(name test_run_seed_${seed})
+	smlm_runtime_archive(smlmicro_seed_${seed} ${SMLM_DISPATCH_DEFINITION}
+	    SMLM_ENGINE_SEED_${seed_macro})
+	add_executable(${name} test_run.c)
+	target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+	target_link_libraries(${name} PRIVATE smlm_unit smlm_tables
+	    smlm_vectors smlm_container_samples smlmicro_seed_${seed})
+	add_test(NAME ${name} COMMAND ${name} test_trace_records)
+	set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+	    "FAIL test_trace_records: .*test_run\\.c:[0-9]+")
+	if(SMLM_SANITIZE)
+		set_tests_properties(${name} PROPERTIES
+		    ENVIRONMENT "${sanitizer_env}")
+	endif()
+endforeach()
+
 add_executable(fuzz_trace_seeds fuzz_trace_seeds.c)
 target_link_libraries(fuzz_trace_seeds PRIVATE smlm_trace_vectors smlm_tables)
 
