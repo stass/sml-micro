@@ -6,7 +6,7 @@ item(id: :constant_shape_rules_merge, title: "Two constant rules on shapes could
     allow-list: the built-in strings (builtin_string) and the table shapes of a kind that is not
     writable. One rule over an admissible_constant_shape relation removes a rule and its rank; the
     cost is one diagnostic where there are two (a shape that does not exist, and one that a store
-    or scope writes). Decide when M5.1e writes the runtime's diagnostics.
+    or scope writes). Decide when M5.1d4 writes the runtime's diagnostics.
     Review of M5.1b (deep reviewer, finding L5).
     """).
 }

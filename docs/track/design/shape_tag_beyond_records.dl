@@ -10,7 +10,7 @@ item(id: :shape_tag_beyond_records, title: "Design 6 gives every shape a tag, bu
     field, which a closure and a vector use for other things. Simpler: the tag load names a record
     shape, as every other payload access names its shape, and only a record states a tag; then
     a tag load of anything else faults with Bounds, and no reader has to know that link is a tag
-    for one kind only. Decide in design 6 before M5.1c states the tag load's row.
+    for one kind only. Decide in design 6 before M5.1d2 states the tag load's row.
     Review of M5.1a (deep reviewer, finding M2).
     """).
   closed(as: :done, note: "Design 6 (Object layout, One resolver): only a constructor shape states a tag, and the tag load names no shape, accepts only that kind and faults with Bounds on any other (records:reviews/2026-12-17-gpt-6.3-astra-m51c-balance-tags.md, records:reviews/2026-12-17-opus-max-m51c-balance-tags.md). The shape specs follow under constructor_shape_kind_name.").

@@ -10,7 +10,7 @@ item(id: :verifier_rule_placement, title: "Where the verifier tries its own rule
     constant and by admission at the function. If a differential test compares the two, or one
     refusal per image is meant across both checks, the verifier should try every rule of its own
     after the last admission rule of the image; design 10 then says so and spec/image orders the
-    rules that way. Decide before M5.1e (the runtime admits constants) and smlm-verify's
+    rules that way. Decide before M5.1d4 (the runtime admits constants) and smlm-verify's
     constant check. Review of M5.1b (deep reviewer, finding M1).
     """).
 }

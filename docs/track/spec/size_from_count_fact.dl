@@ -8,7 +8,7 @@ item(id: :size_from_count_fact, title: "The size of an element-described object 
     fact. State it once, as a named derivation beside count_word in object.dl (or spec/layout),
     and have the rule compare against it. Also: the generator emits the checker enumeration but
     no table says which constant rules admission runs, so the runtime would restate it; emit
-    checked_by with constant_rule (or a derived last admission rank) when M5.1e first reads the
+    checked_by with constant_rule (or a derived last admission rank) when M5.1d4 first reads the
     table. Review of M5.1b (deep reviewer, findings L3 and L4).
     """).
 }

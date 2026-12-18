@@ -74,6 +74,6 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     accepted kind, so no built-in shape) and one over a field's words inside the payload, with
     forbidden samples of a store naming a constructor shape and the loan descriptor's ID. The
     store into a ref names a cell shape and writes from word 0. The plan lands the rows with
-    their steps: M5.1d1 to M5.1d3 (M5.1c is the design revision).
+    their steps: M5.1d2 and M5.1d3 (M5.1c is the design revision).
     """).
 }

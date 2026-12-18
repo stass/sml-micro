@@ -13,7 +13,7 @@ item(id: :constant_padding_unchecked, title: "Design 10 does not say whether adm
     section). Either admission refuses such a constant (one more constant rule, with its
     forbidden sample), or design 6 states that no step relies on the padding of any object, as
     for null in a reference field, and the sentence about independently owned bit strings names
-    who relies on it. Decide in design 6 or 10 before M5.1e admits constants on the runtime.
+    who relies on it. Decide in design 6 or 10 before M5.1d4 admits constants on the runtime.
     Found while writing the constant section (M5.1b).
     """).
 }
