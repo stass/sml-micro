@@ -508,7 +508,7 @@ static bool
 branch_lands(const smlm_function_t *function, const uint8_t *map,
     const smlm_decoded_t *decoded)
 {
-	if (decoded->opcode.trailing != SMLM_ISA_TRAILING_S)
+	if (!smlm_branches(&decoded->opcode))
 		return (true);
 	return (decoded->target >= function->entry.raw &&
 	    decoded->target < function->end.raw &&

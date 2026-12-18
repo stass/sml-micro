@@ -8,15 +8,17 @@
  * The verifier's verdict on an image, as the host tools give it (design
  * section 10, "Verification"): the runtime's container reader judges the
  * header and directory, then admission judges the function table, the
- * code section and the shape section in a role, and nothing else judges.
- * smlm-verify prints the verdict; smlm refuses an image by it before
- * smlm_load (design section 21, "Which images run").  Hosted C over the runtime's interfaces in src/;
- * nothing here is part of the runtime.
+ * code section and the shape section in a role, then the verifier's
+ * checks at build judge the admitted code (verifier.h), and nothing else
+ * judges.  smlm-verify prints the verdict; smlm refuses an image by it
+ * before smlm_load (design section 21, "Which images run").  Hosted C over
+ * the runtime's interfaces in src/; nothing here is part of the runtime.
  */
 
 #ifndef SMLM_VERDICT_H
 #define SMLM_VERDICT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,6 +26,7 @@
 #include "admission.h"
 #include "container.h"
 #include "smlm_isa.h"
+#include "verifier.h"
 
 typedef enum image_verdict_kind {
 	IMAGE_ADMITTED,
@@ -34,14 +37,17 @@ typedef enum image_verdict_kind {
 
 /*
  * A verdict.  A refusal is the container reader's rule, when it refused
- * the container, or admission's refusal; an admitted image has the size of
- * its code section, which a host needs to size the load (engine.h,
- * smlm_load_demand).
+ * the container; admission's refusal; or, when unverified, the verifier's
+ * first breach in code that admission admitted.  An admitted image has
+ * passed the verifier too, and has the size of its code section, which a
+ * host needs to size the load (engine.h, smlm_load_demand).
  */
 typedef struct image_verdict {
 	image_verdict_kind_t	 kind;
 	smlm_container_rule_t	 container;
 	smlm_refusal_t		 refusal;
+	bool			 unverified;
+	smlm_breach_t		 breach;
 	size_t			 code_bytes;
 	const char		*unjudged;	/* why, for IMAGE_UNJUDGED */
 } image_verdict_t;

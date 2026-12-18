@@ -1,0 +1,21 @@
+item(id: :verifier_review_lows, title: "Follow-ups of the verifier review: edge facts per row, one object-words and one instruction-end function, a verdict kind", severity: :low) {
+  tag(name: :simplify).
+  body(text: """
+    Deep review of M5.1d2c. (L2) What counts as an edge is inferred from trailing kind :s
+    (spec/isa branch; runtime/src/admission.h smlm_branches, shared by admission's
+    branch_lands and the verifier), while design 6 says each row states its own edges; the
+    coming kinds (a match's jump to a clause, a declined scoped opening's continuation, a
+    writer reserve's end) do not fit one delta. State an edge column or relation per row in
+    spec/isa, generated, with one load.h function giving an instruction's edge targets for
+    admission, the verifier and the interpreter. Correct today: only JNZ and JMP have edges.
+    (L3) The words of an object a shape-naming allocation creates are summed in verifier.c
+    figure, admission.c smlm_code_creation_words (clamped to the chunk) and object.c; one
+    smlm_code_object_words in admission.h. (L4) An instruction's end is computed in
+    verifier.c read_at, admission.c decode and steps.h past(); one smlm_instruction_end beside
+    smlm_operands_at in load.h. (L5) tools/smlm-verify/verdict.h marks a verifier refusal by
+    the flag unverified beside kind IMAGE_REFUSED, right only because image_verdict_put tests
+    it first: a verdict kind of its own (IMAGE_UNVERIFIED) or a tagged union; and the helper
+    verified() returns a verdict, not a predicate. (L6) test_verifier's
+    test_scratch_too_small does not check that the scratch is left unwritten.
+    """).
+}

@@ -124,14 +124,7 @@ yield_image(bool ret, uint32_t shapes, const uint8_t *contents,
 		v = smlm_vector_edited(p->program, code, sizeof(code), &edit,
 		    1);
 	s = smlm_sample_image(v.code, (uint32_t)v.code_bytes, v.table,
-	    (uint32_t)v.table_bytes);
-	if (shapes != 0) {
-		s.records[2].bytes = shapes;
-		s.records[2].contents = contents;
-		for (int k = 3; k < 7; k++)
-			s.records[k].offset = s.total + shapes;
-		s.total += shapes;
-	}
+	    (uint32_t)v.table_bytes, contents, shapes);
 	return (smlm_sample_encode(&s, out));
 }
 

@@ -1,4 +1,5 @@
 item(id: :verify_test_shape_section, title: "The smlm-verify test never sees a program with a shape table", severity: :low) {
+  closed(as: :done, note: "smlm_sample_image takes a shape section (runtime/test/container_samples.h), and test_smlm_verify's test_vectors runs smlm_shaped_programs through the tool, the verifier's forbidden samples among them (M5.1d2c).").
   body(text: """
     tools/gen/vectors.rb keeps the spec/isa programs with a shape table out of the vectors the
     smlm-verify test reads (smlm_shaped_programs), since that test gives no shape section, so

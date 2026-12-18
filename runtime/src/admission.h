@@ -302,6 +302,19 @@ smlm_plain(smlm_isa_opcode_t op)
 }
 
 /*
+ * Whether an instruction of the row info has an edge (design section 6,
+ * "The balance"): a target that its trailing unit names as a delta, where
+ * it continues other than at the next instruction.  Admission checks that
+ * each lands on an instruction start of its function, and the verifier
+ * marks each as a place where no reservation reaches.
+ */
+static inline bool
+smlm_branches(const smlm_isa_opcode_info_t *info)
+{
+	return (info->trailing == SMLM_ISA_TRAILING_S);
+}
+
+/*
  * The words that one step of the creation of the instruction whose
  * operands are *o writes, in code (design section 9, "Prices"): the words
  * of the object that its shape operand names, header included, up to

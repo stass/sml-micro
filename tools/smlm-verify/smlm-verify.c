@@ -6,17 +6,19 @@
 
 /*
  * smlm-verify: the verifier as a host tool (design section 10,
- * "Verification").  It judges an image by the runtime's container reader
- * and admission and by nothing else, so its verdict is the one a load on
- * the device gives:
+ * "Verification").  It judges an image by the runtime's container reader,
+ * admission and the verifier's checks at build and by nothing else, so an
+ * image it admits is one a load on the device admits:
  *
  *	smlm-verify ROLE IMAGE
  *
  * ROLE is a role of spec/isa (app, or test for the hand-assembled code of
  * the tests, which alone may hold HALT); IMAGE is a file holding an image
  * (container version 1).  The container reader (container.h) judges its
- * header and directory; admission then judges its function table and code
- * section.  The other sections (shapes, constants, message schemas,
+ * header and directory; admission then judges its function table, code
+ * section and shape section; the verifier (verifier.h) then judges the
+ * admitted code by allocation_exceeds_reservation, a rule a load does not
+ * run.  The other sections (constants, message schemas,
  * imports, quotas and process classes, root maps, debug metadata) have no
  * reader yet, so nothing judges their contents (tracker
  * smlm_verify_reads_sections).  The judging and the verdict's words are

@@ -13,6 +13,9 @@
  *   code hold what the interpreter relies on (walk_admitted);
  * - admission with the advances of block fuel charging: it gives the same
  *   verdict as without them, and a refusal leaves their storage as it was;
+ * - the verifier (verifier.h): it answers for any admitted code, whatever
+ *   its scratch held, and a breach names an instruction start of a
+ *   function of the code (verify_admitted);
  * - admission and the interpreter: neither writes the bytes of the sections;
  * - the start: it starts function 0 on a stack of exactly its frame, and
  *   refuses code with no function 0 with entry_function_missing;
@@ -53,6 +56,7 @@
 #include "interp.h"
 #include "support.h"
 #include "units.h"
+#include "verifier.h"
 
 /* A process with the stack and the storage the target lends it. */
 typedef struct fuzz_process fuzz_process_t;
@@ -97,6 +101,7 @@ static uint32_t	 run_scheduled(const smlm_code_t *code, const bool *starts,
     smlm_call_t *last);
 static bool	 same_refusal(const smlm_refusal_t *a, const smlm_refusal_t *b);
 static smlm_watch_t scheduled_watch(size_t i, uint32_t call);
+static void	 verify_admitted(const smlm_code_t *code, const bool *starts);
 static bool	 walk_admitted(const smlm_code_t *code, bool *starts);
 
 /* The scratch size of every process, a number with no memory behind it. */
@@ -198,6 +203,7 @@ smlm_fuzz_admission(const uint8_t *data, size_t size,
 		bzero(starts, starts_bytes);
 		require(walk_admitted(code, starts),
 		    "admission admitted what the interpreter cannot run");
+		verify_admitted(code, starts);
 		object = (smlm_test_object_t){
 			.bytes = code_copy,
 			.count = (uint32_t)code_bytes,
@@ -265,6 +271,40 @@ copy(const uint8_t *bytes, size_t n)
 	else if (n > 0)
 		bzero(buffer, n);
 	return (buffer);
+}
+
+/*
+ * The verifier over admitted code, twice: with scratch of exactly its size
+ * holding every bit set and then none, so a map it did not clear changes
+ * the verdict.  It verifies or names a breach at an instruction start
+ * (starts, from walk_admitted) of a function of the code, the same both
+ * times.
+ */
+static void
+verify_admitted(const smlm_code_t *code, const bool *starts)
+{
+	smlm_verifier_outcome_t first, second;
+	smlm_breach_t a = { .pc = { 0 } }, b = { .pc = { 0 } };
+	uint8_t *scratch;
+	size_t bytes;
+
+	bytes = smlm_verifier_scratch_bytes(code);
+	scratch = allocate(bytes);
+	memset(scratch, 0xFF, bytes);
+	first = smlm_verify_code(code, scratch, bytes, &a);
+	memset(scratch, 0, bytes);
+	second = smlm_verify_code(code, scratch, bytes, &b);
+	free(scratch);
+	require(first == SMLM_VERIFIED || first == SMLM_BREACHED,
+	    "the verifier gave no verdict on admitted code");
+	require(second == first && (first == SMLM_VERIFIED ||
+	    (a.rule == b.rule && a.function.raw == b.function.raw &&
+	    a.pc.raw == b.pc.raw)),
+	    "the verifier's verdict depends on its scratch");
+	require(first == SMLM_VERIFIED ||
+	    (a.function.raw < smlm_code_function_count(code) &&
+	    a.pc.raw < smlm_code_length(code).raw && starts[a.pc.raw]),
+	    "the verifier named a place that is no instruction start");
 }
 
 /*

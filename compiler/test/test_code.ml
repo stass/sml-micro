@@ -191,12 +191,15 @@ let wide_programs () =
         0x0004; 0x0001; 0x0700 ];
   (* Static allocation, as spec/isa's allocation case writes it: a reserve
      of two units, the word and a count of words; allocations of two units,
-     the word and a shape ID. *)
+     the word and a shape ID. Then the largest count, the largest shape ID
+     and an allocation of three units under a prefix. *)
   check_program ~name:"allocation"
-    ~text:"RESERVE 6\nALLOC r0,r1,4\nALLOC r2,r3,5\nALLOC r0,r0,6\nHALT r0\n"
+    ~text:
+      "RESERVE 6\nALLOC r0,r1,4\nALLOC r2,r3,5\nALLOC r0,r0,6\n\
+       RESERVE 65535\nALLOC r0,r1,65535\nALLOC r17,r33,4\nHALT r0\n"
     ~units:
       [ 0x3400; 0x0006; 0x3501; 0x0004; 0x3523; 0x0005; 0x3500; 0x0006;
-        0x0700 ]
+        0x3400; 0xFFFF; 0x3501; 0xFFFF; 0xFF12; 0x3511; 0x0004; 0x0700 ]
 
 (* The values each operand takes in the one-encoding test. *)
 let sample_values (operand : Instruction.operand) =

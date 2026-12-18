@@ -102,12 +102,20 @@ module Gen
   # enumerated field in `enum_value`, as spec/trace does), or false. Only
   # :indexed layouts get encoders: ours write them, while the :sized ones
   # of spec/image are only read in C.
-  # sets: columns the members gain from other relations (SetColumn).
-  EnumSource = Data.define(:relation, :name, :key, :of_layouts, :sets) do
-    def initialize(relation:, name:, key: nil, of_layouts: false, sets: [])
+  # sets: columns the members gain from other relations (SetColumn);
+  # joins: columns they gain from a relation of one row per member
+  # (JoinColumn).
+  EnumSource = Data.define(:relation, :name, :key, :of_layouts, :sets, :joins) do
+    def initialize(relation:, name:, key: nil, of_layouts: false, sets: [], joins: [])
       super
     end
   end
+  # A column named after relation whose cell, for each member of an
+  # enumeration, is the column value of relation's one row that names the
+  # member in its column member, of the type that value's declaration
+  # gives. So a fact the spec states once per opcode in a relation of its
+  # own (spec/isa `balance_effect`) is a column of the opcode's row.
+  JoinColumn = Data.define(:relation, :member, :value)
   # A column named after relation whose cell, for each member of an
   # enumeration, is a set as a bit mask: bit n is set when a row of
   # relation names the member in its column member and, in its column
@@ -137,12 +145,17 @@ module Gen
               EnumSource.new(relation: :operand, name: :name),
               EnumSource.new(relation: :flow, name: :name),
               EnumSource.new(relation: :pricing, name: :name),
+              EnumSource.new(relation: :balance_action, name: :name),
               EnumSource.new(relation: :opcode, name: :mnemonic, key: :number,
                              sets: [SetColumn.new(relation: :accepts,
                                                   member: :mnemonic,
                                                   element: :kind,
-                                                  of: :shape_kind)]),
+                                                  of: :shape_kind)],
+                             joins: [JoinColumn.new(relation: :balance_effect,
+                                                    member: :mnemonic,
+                                                    value: :effect)]),
               EnumSource.new(relation: :reason, name: :name, key: :rank),
+              EnumSource.new(relation: :verifier_rule, name: :name),
               EnumSource.new(relation: :class_rule, name: :name, key: :rank),
               EnumSource.new(relation: :fault, name: :name, key: :number),
               EnumSource.new(relation: :result, name: :name),
@@ -247,6 +260,14 @@ module Gen
           row.merge(set.relation => set_mask(set, model, row.fetch(source.name)))
         end
       end
+      source.joins.each do |join|
+        declared_value = program[join.relation].find_column(join.value)
+        columns += [Column.new(name: Name.of(join.relation),
+                               type: type(declared_value, enum_relations))]
+        rows = rows.map do |row|
+          row.merge(join.relation => join_cell(join, model, row.fetch(source.name)))
+        end
+      end
       members = rows.map do |row|
         origin = "#{source.relation} #{row}"
         Member.new(name: Name.of(row.fetch(source.name)),
@@ -272,6 +293,15 @@ module Gen
       { fixed_bytes: fixed,
         carries: model.rows(:carry, layout:).none? ? 0 : 1,
         open_layout: model.rows(:open_layout, layout:).none? ? 0 : 1 }
+    end
+
+    # The value of the one row of join's relation that names member: a
+    # spec stating none or two for a member gives no cell.
+    def join_cell(join, model, member)
+      found = model.rows(join.relation, join.member => member)
+      raise Error, "#{join.relation} has #{found.size} rows for #{member}, not one" unless found.size == 1
+
+      found.first.to_h.fetch(join.value)
     end
 
     # A set column's type: a mask with a bit for every id that the

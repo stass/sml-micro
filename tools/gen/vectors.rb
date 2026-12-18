@@ -29,9 +29,11 @@ module Gen
     # One vector: name, role, the two sections as bytes, and the verdict:
     # [:admitted, instrs], [:refused, refusal initializer text] or
     # [:well_formed] (no rule on form refuses it; spec/image says nothing of
-    # its instructions).
-    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes) do
-      def initialize(shapes: [], **rest) = super
+    # its instructions); and for admitted code of spec/isa, the verifier's
+    # verdict: [:verified], or [:breach, rule, function, pc], the first
+    # verifier_breach by function, then PC (one rule breaks at a PC).
+    Vector = Data.define(:name, :role, :table, :code, :verdict, :shapes, :verifier) do
+      def initialize(shapes: [], verifier: nil, **rest) = super
     end
 
     # One process: name, the name of its program's vector, its entry
@@ -56,8 +58,8 @@ module Gen
     Call = Data.define(:result, :left, :needed, :spent)
 
     # The vectors of programs without a shape table, then those of spec/image's
-    # form rules; the programs with one are shaped_programs, since the
-    # smlm-verify test gives no shape section.
+    # form rules; the programs with one are shaped_programs, which the
+    # readers that need a shape section take apart.
     def vectors = isa_vectors.select { _1.shapes.empty? } + image_forms
     def shaped_programs = isa_vectors.reject { _1.shapes.empty? }
     def isa_vectors = @isa_vectors ||= isa_cases + isa_samples
@@ -176,8 +178,19 @@ module Gen
         le(ImageSamples.function_word(entry, function.last_slot), function_word_bytes)
       end
       code = model.rows(:code_byte, prog:).sort_by(&:offset).map(&:value)
+      verdict = isa_verdict(model, prog)
       Vector.new(name:, role: model.fetch(:program, id: prog).role, table:, code:,
-                 shapes: isa_shapes(name, model, prog), verdict: isa_verdict(model, prog))
+                 shapes: isa_shapes(name, model, prog), verdict:,
+                 verifier: verdict.first == :admitted ? verifier_verdict(model, prog) : nil)
+    end
+
+    # The verifier's verdict on admitted code (6 "The balance"): spec/isa's
+    # `verified`, or its first breach.
+    def verifier_verdict(model, prog)
+      return [:verified] if model.rows(:verified, prog:).any?
+
+      first = model.rows(:verifier_breach, prog:).min_by { [_1.fn, _1.pc] }
+      [:breach, first.rule, first.fn, first.pc]
     end
 
     # The shape section of a program's shape table, empty without one.
@@ -322,10 +335,9 @@ module Gen
 
     # The vectors with a shape section are two arrays of their own, after
     # the others and numbered on from them: the programs of spec/isa with a
-    # shape table, which the admission test and the admission fuzz target
-    # read, and the samples of spec/image's shape rules, which the admission
-    # test and the shape fuzz target read. The smlm-verify test takes no
-    # shape section.
+    # shape table, which the admission, verifier and smlm-verify tests and
+    # the admission fuzz target read, and the samples of spec/image's shape
+    # rules, which the admission test and the shape fuzz target read.
     def render_admission(vectors, shaped, shape_vectors)
       all = vectors + shaped + shape_vectors
       arrays = all.each_with_index.flat_map { |v, i| arrays(v, i) }
@@ -344,10 +356,12 @@ module Gen
         #ifndef SMLM_ADMISSION_VECTORS_H
         #define\tSMLM_ADMISSION_VECTORS_H
 
+        #include <stdbool.h>
         #include <stddef.h>
         #include <stdint.h>
 
         #include "admission.h"
+        #include "verifier.h"
 
         typedef enum smlm_vector_verdict {
         \tSMLM_VECTOR_ADMITTED = 1,
@@ -386,6 +400,12 @@ module Gen
         \tsmlm_refusal_t\t\t\t refusal;
         \tsmlm_isa_role_t\t\t\t role;
         \tsmlm_vector_verdict_t\t\t verdict;
+        \t/*
+        \t * Admitted code only: whether the verifier passes it, and if not
+        \t * its first breach (runtime/src/verifier.h).
+        \t */
+        \tbool\t\t\t\t\t verified;
+        \tsmlm_breach_t\t\t\t breach;
         };
 
         #{arrays.join("\n")}
@@ -640,7 +660,18 @@ module Gen
         "\t\t.instrs = #{instrs}, .instr_count = #{count},\n" \
         "\t\t.refusal = #{refusal},\n" \
         "\t\t.role = #{c_name('smlm_isa_role', vector.role)},\n" \
-        "\t\t.verdict = #{c_name('smlm_vector', kind)},\n\t},\n"
+        "\t\t.verdict = #{c_name('smlm_vector', kind)},\n" \
+        "#{verifier_fields(vector.verifier)}\t},\n"
+    end
+
+    def verifier_fields(verifier)
+      case verifier
+      in nil then ""
+      in [:verified] then "\t\t.verified = true,\n"
+      in [:breach, rule, fn, pc]
+        "\t\t.breach = { .rule = #{c_name('smlm_isa_verifier_rule', rule)},\n" \
+          "\t\t    .function = #{braced(fn)}, .pc = #{braced(pc)} },\n"
+      end
     end
 
     def main(argv, err:)

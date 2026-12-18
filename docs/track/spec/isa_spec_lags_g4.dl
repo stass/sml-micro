@@ -101,8 +101,9 @@ item(id: :isa_spec_lags_g4, title: "spec/isa lacks the object family, its collec
     RESERVE sets, a :payload row takes, a call, a non-falling-through row or another collection
     point ends, every other passes); the verifier rule allocation_exceeds_reservation is a
     verifier_breach over an admitted program, with the loop, branch-target, short and zero
-    samples. The receive sample waits for the receive row; the C pass waits in
-    balance_check_in_verifier. Allocations of element shapes of static count and region
+    samples. The receive sample waits for the receive row; the C pass is
+    runtime/src/verifier.c (M5.1d2c), reading balance_effect as a column of the generated
+    opcode table (enum balance_action). Allocations of element shapes of static count and region
     allocations are not rows yet (M5.1d3).
     Price scope (Astra's review of the M5.1d2b design revision,
     records:reviews/2026-12-18-gpt-6.3-astra-m51d2b-design-revision.md): the creation pricing

@@ -389,8 +389,10 @@ endforeach()
 # a field load without its bound reads past an image
 # constant's payload, a tag load of any kind reads a closure's, and a
 # length without the size test gives an image array a count its payload
-# does not hold.
+# does not hold, and a verifier that carries the balance past every edge
+# target passes the allocation at a conditional branch's target.
 foreach(seed_case IN ITEMS
+    "verifier|skip_target|test_verifier|test_vectors|reservation_branch"
     "admission|any_kind|test_admission|test_vectors|fields_store_constructor"
     "admission|no_field_rule|test_admission|test_vectors|fields_load_past_payload"
     "admission|narrow_sum|test_admission|test_vectors|fields_load_index_ffff"

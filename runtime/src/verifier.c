@@ -4,16 +4,202 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-/* The image verifier.  This build offers none of it. */
+/*
+ * The verifier (verifier.h).  The balance check (design section 6, "The
+ * balance") is two walks over admitted code in code order.  The first marks
+ * in the scratch map every instruction that an edge reaches; the second
+ * carries one number, the balance, through each function from its start:
+ * zero at the start and at every marked instruction, and otherwise what
+ * the instruction before left, as the opcode's row says (spec/isa
+ * `balance_effect`, a column of the generated table).  Since every
+ * instruction that two paths reach is marked, no balance is ever merged.
+ *
+ * The code is admitted, so every read here is of an instruction start that
+ * admission found whole (load.h), every branch lands on a start of its own
+ * function, and every shape an allocation names is of the table.  The
+ * public smlm_verify over a whole image is not offered: the host tools
+ * verify through smlm_verify_code once the container reader and admission
+ * have admitted the image.
+ */
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
+#include "admission.h"
 #include "defs.h"
+#include "load.h"
+#include "smlm_image.h"
+#include "smlm_isa.h"
 #include "smlmicro.h"
+#include "units.h"
+#include "verifier.h"
+
+/*
+ * The seeded fault SMLM_VERIFIER_SEED_SKIP_TARGET (test/CMakeLists.txt):
+ * the balance pass carries the balance past every edge target.
+ */
+#ifdef SMLM_VERIFIER_SEED_SKIP_TARGET
+#define	SEED_SKIP_TARGET	true
+#else
+#define	SEED_SKIP_TARGET	false
+#endif
+
+/*
+ * An instruction of admitted code: its row, its operands, its first
+ * trailing unit (0 without one) and the PC just past it.
+ */
+typedef struct instruction {
+	smlm_isa_opcode_info_t	 row;
+	smlm_operands_t		 o;
+	uint32_t		 unit;
+	uint32_t		 end;
+} instruction_t;
+
+static uint32_t	figure(const smlm_code_t *code, const instruction_t *in);
+static void	mark_edges(const smlm_code_t *code, uint8_t *map);
+static void	read_at(const smlm_code_t *code, uint32_t pc,
+    instruction_t *in);
+static bool	walk_balance(const smlm_code_t *code,
+    const smlm_function_t *function, const uint8_t *map, uint32_t *pc);
 
 smlm_err
 smlm_verify(const void *image SMLM_UNUSED, size_t bytes SMLM_UNUSED,
     void *scratch SMLM_UNUSED, size_t scratch_bytes SMLM_UNUSED)
 {
 	return (SMLM_ERR_UNSUPPORTED);
+}
+
+size_t
+smlm_verifier_scratch_bytes(const smlm_code_t *code)
+{
+	return (((size_t)smlm_code_length(code).raw + 7) / 8);
+}
+
+smlm_verifier_outcome_t
+smlm_verify_code(const smlm_code_t *code, void *scratch, size_t scratch_bytes,
+    smlm_breach_t *breach)
+{
+	smlm_function_t function;
+	uint32_t id, pc;
+	uint8_t *map;
+	size_t i, map_bytes;
+
+	map_bytes = smlm_verifier_scratch_bytes(code);
+	if (scratch_bytes < map_bytes)
+		return (SMLM_VERIFIER_SCRATCH_TOO_SMALL);
+	map = scratch;
+	for (i = 0; i < map_bytes; i++)
+		map[i] = 0;
+
+	mark_edges(code, map);
+	for (id = 0; id < smlm_code_function_count(code); id++) {
+		(void)smlm_code_function(code, smlm_function_id(id), &function);
+		if (!walk_balance(code, &function, map, &pc)) {
+			*breach = (smlm_breach_t){
+				.rule = SMLM_ISA_VERIFIER_RULE_ALLOCATION_EXCEEDS_RESERVATION,
+				.function = smlm_function_id(id),
+				.pc = smlm_code_units(pc),
+			};
+			return (SMLM_BREACHED);
+		}
+	}
+	return (SMLM_VERIFIED);
+}
+
+/*
+ * Reads the instruction that starts at pc, a start admission found whole:
+ * its instruction word and its trailing units lie in the code, and its
+ * opcode has a row.
+ */
+static void
+read_at(const smlm_code_t *code, uint32_t pc, instruction_t *in)
+{
+	smlm_isa_trailing_info_t trailing = { .unit = 0 };
+	const uint8_t *bytes = smlm_code_bytes(code);
+
+	smlm_operands_at(bytes, pc, &in->o);
+	in->row = (smlm_isa_opcode_info_t){ .cost = 0 };
+	(void)smlm_isa_opcode_lookup((uint8_t)in->o.op, &in->row);
+	(void)smlm_isa_trailing_lookup(in->row.trailing, &trailing);
+	in->unit = trailing.unit > 0 ?
+	    smlm_code_unit_at(bytes, in->o.word_at + 1) : 0;
+	in->end = in->o.word_at + 1 + (uint32_t)trailing.unit;
+}
+
+/*
+ * Marks every instruction that an edge reaches (design section 6, "The
+ * balance"): the target of every branch, by the one target calculation
+ * (load.h).  Admission proved each target a start of its own function, so
+ * each lies inside the map.
+ */
+static void
+mark_edges(const smlm_code_t *code, uint8_t *map)
+{
+	instruction_t in;
+	uint32_t at, target;
+
+	for (at = 0; at < smlm_code_length(code).raw; at = in.end) {
+		read_at(code, at, &in);
+		if (!smlm_branches(&in.row))
+			continue;
+		target = smlm_branch_target(in.end, in.unit);
+		map[target / 8] |= (uint8_t)(1u << (target % 8));
+	}
+}
+
+/*
+ * The words an instruction takes from the reservation: those of the object
+ * it creates, with the header (spec/isa `figure`).  A shape operand that
+ * names no shape of the table, which admission refuses, takes more than
+ * any balance holds, so the pass fails closed.
+ */
+static uint32_t
+figure(const smlm_code_t *code, const instruction_t *in)
+{
+	smlm_shape_t shape;
+
+	if (!smlm_code_shape(code, smlm_shape_id(in->unit), &shape))
+		return (UINT32_MAX);
+	return (shape.slots + SMLM_IMAGE_OBJECT_HEADER_WORDS);
+}
+
+/*
+ * The balance through one function in code order.  Returns false with *pc
+ * at the first instruction whose figure exceeds its balance.  A balance is
+ * at most the largest count of RESERVE, a code unit, and a figure is
+ * subtracted only where it fits, so nothing wraps.
+ */
+static bool
+walk_balance(const smlm_code_t *code, const smlm_function_t *function,
+    const uint8_t *map, uint32_t *pc)
+{
+	instruction_t in;
+	uint32_t at, balance, need;
+
+	balance = 0;
+	for (at = function->entry.raw; at < function->end.raw; at = in.end) {
+		if (!SEED_SKIP_TARGET && ((map[at / 8] >> (at % 8)) & 1u))
+			balance = 0;
+		read_at(code, at, &in);
+		switch (in.row.balance_effect) {
+		case SMLM_ISA_BALANCE_ACTION_SETS:
+			balance = in.unit;
+			break;
+		case SMLM_ISA_BALANCE_ACTION_TAKES:
+			need = figure(code, &in);
+			if (need > balance) {
+				*pc = at;
+				return (false);
+			}
+			balance -= need;
+			break;
+		case SMLM_ISA_BALANCE_ACTION_ENDS:
+			balance = 0;
+			break;
+		case SMLM_ISA_BALANCE_ACTION_PASSES:
+			break;
+		}
+	}
+	return (true);
 }

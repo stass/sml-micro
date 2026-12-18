@@ -1,0 +1,18 @@
+item(id: :verifier_oracle_cases, title: "The balance check has no oracle case for calls, several functions, unreachable code, WIDE or the largest figure", severity: :medium) {
+  tag(name: :spec).
+  body(text: """
+    Deep review of M5.1d2c (finding 1). Every spec/isa program holding a RESERVE is in
+    cases/allocation.dl: one function, no call, no WIDE prefix, no unreachable code, no
+    RESERVE 65535. So runtime/src/verifier.c could carry the balance across functions, read
+    :ends as :passes or skip the reset at a function's start and no test would fail (the fuzz
+    check verify_admitted judges only that the verdict is independent of the scratch and names
+    an instruction start). Such a regression passes an image whose allocation follows a call;
+    the allocation then faults HeapLimit (no memory-safety loss, but design 6's "cannot fail in
+    a verified image" and a hidden compiler bug). Wanted, spec first with test_isa.rb
+    assertions: RESERVE; CALL; ALLOC (breach after the call); RESERVE; JMP; ALLOC unreachable
+    (breach); two functions where f0's RESERVE does not cover f1's first ALLOC; RESERVE 65535
+    with the largest bitmap shape (figure 65536, breach); a WIDE-prefixed ALLOC under enough
+    RESERVE (verified); a JNZ back to the entry. A second seed (verifier|carry_across_functions).
+    Also: the fuzz check could require a breach PC inside the named function.
+    """).
+}

@@ -122,6 +122,52 @@ reason_name(smlm_isa_reason_t reason)
 	return ("unknown_reason");
 }
 
+static const char *
+verifier_rule_name(smlm_isa_verifier_rule_t rule)
+{
+	switch (rule) {
+	SMLM_ISA_VERIFIER_RULE_LIST(NAME_CASE)
+	}
+	return ("unknown_verifier_rule");
+}
+
+/*
+ * The verdict on code that admission admitted, of a code section of
+ * code_bytes: the verifier's checks at build (verifier.h), with scratch of
+ * their own.
+ */
+static image_verdict_t
+verified(const smlm_code_t *admitted, size_t code_bytes)
+{
+	image_verdict_t v = { .kind = IMAGE_REFUSED, .unverified = true };
+	size_t scratch_bytes;
+	void *scratch;
+
+	scratch_bytes = smlm_verifier_scratch_bytes(admitted);
+	/* malloc(0) may return NULL; one byte more costs nothing. */
+	scratch = malloc(scratch_bytes + 1);
+	if (scratch == NULL)
+		return ((image_verdict_t){ .kind = IMAGE_UNJUDGED,
+		    .unjudged = "out of memory" });
+	switch (smlm_verify_code(admitted, scratch, scratch_bytes, &v.breach)) {
+	case SMLM_VERIFIED:
+		v = (image_verdict_t){ .kind = IMAGE_ADMITTED,
+		    .code_bytes = code_bytes };
+		break;
+	case SMLM_BREACHED:
+		break;
+	case SMLM_VERIFIER_SCRATCH_TOO_SMALL:
+	default:
+		/* The memory lent is what the verifier asked for: a tool bug. */
+		v = (image_verdict_t){ .kind = IMAGE_UNJUDGED,
+		    .unjudged = "the verifier asked for more memory than it "
+		    "measured" };
+		break;
+	}
+	free(scratch);
+	return (v);
+}
+
 image_verdict_t
 image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 {
@@ -156,9 +202,8 @@ image_judge(smlm_isa_role_t role, const uint8_t *bytes, size_t size)
 	switch (smlm_admit(role, &sections, scratch, scratch_bytes, NULL, 0,
 	    &storage, &admitted, &v.refusal)) {
 	case SMLM_ADMITTED:
-		v.kind = IMAGE_ADMITTED;
-		v.code_bytes = code.size;
-		break;
+		free(scratch);
+		return (verified(admitted, code.size));
 	case SMLM_REFUSED:
 		if (v.refusal.kind != SMLM_REFUSAL_FORM &&
 		    v.refusal.kind != SMLM_REFUSAL_SHAPE &&
@@ -192,6 +237,13 @@ image_verdict_put(FILE *stream, const image_verdict_t *v)
 		return;
 	case IMAGE_REFUSED:
 		break;
+	}
+	if (v->unverified) {
+		fprintf(stream, "refused: %s, function %lu, pc %lu",
+		    verifier_rule_name(v->breach.rule),
+		    (unsigned long)v->breach.function.raw,
+		    (unsigned long)v->breach.pc.raw);
+		return;
 	}
 	if (v->container != SMLM_CONTAINER_ACCEPTED) {
 		fprintf(stream, "refused: %s",

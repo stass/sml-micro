@@ -867,8 +867,9 @@ M0 in progress (repo + skeletons). Today:
   seeds = shape vectors, `smlm_shape_vectors[]` of the generated
   admission vectors, which only test_admission + test_fuzz_shapes read;
   spec/isa programs w/ a shape table (`shape` facts) = `smlm_shaped_programs[]`,
-  section laid out by `vectors.rb` `isa_shapes`, read by test_admission +
-  the admission fuzz seeds, never smlm-verify's test). A process reaches
+  section laid out by `vectors.rb` `isa_shapes`, read by test_admission,
+  test_verifier, test_smlm_verify + the admission fuzz seeds;
+  `smlm_vector_named` finds both arrays). A process reaches
   its object memory via `smlm_start_t.objects` (NULL = no object: RESERVE k>0 + ALLOC fault HeapLimit, every other
   object-family step faults Bounds); steps TAG/LDF/STF/LEN in `steps.h`
   call the `smlm_object_*` functions, never the resolver's parts.
@@ -876,9 +877,16 @@ M0 in progress (repo + skeletons). Today:
   the object memory's one creation (`smlm_creation_pending`), PC stays at the
   ALLOC until the last chunk; each step priced by spec/isa kind `:creation`
   (cost + object words w/ header, up to the chunk: `smlm_code_creation_words`); spec/isa column `resumes` makes it not plain
-  (ends its run). Balance = spec/isa `balance_effect` + verifier rule
-  `allocation_exceeds_reservation` (spec only; tracker
-  `balance_check_in_verifier`). Step tests over created objects:
+  (ends its run). Balance = spec/isa `balance_effect` (enum
+  `balance_action`, generated as opcode column `balance_effect` by
+  tables.rb's `JoinColumn`) + verifier rule `allocation_exceeds_reservation`
+  (`verifier_breach`/`verified`), in C `runtime/src/verifier.{h,c}`
+  `smlm_verify_code` (admitted code + scratch of one bit/unit: edge targets
+  marked first via `smlm_branches`, then one walk per function); vectors
+  carry `.verified`/`.breach` (vectors.rb `verifier_verdict`), checked by
+  test_verifier (seed `verifier|skip_target`) + test_smlm_verify; the
+  admission fuzz target runs it on admitted code. The public
+  `smlm_verify(image)` stays unsupported. Step tests over created objects:
   `test_object.c` `test_step_*` (fixture admits w/ advances);
   `admission.{h,c}` = M1.1
   decoder `smlm_admit`: role + function table + code section + shape
@@ -1336,8 +1344,12 @@ M0 in progress (repo + skeletons). Today:
   `smlm_container_read` (container
   rule -> `refused: NAME`, NAME = `SMLM_CONTAINER_*` lower-cased, written
   in verdict.c's one exhaustive switch: the reader exports no names) then
-  `smlm_admit` on the code + function sections, no rule of its own; other
-  sections unjudged (tracker `smlm_verify_reads_sections`). Reads the file
+  `smlm_admit` on the code, function + shape sections, then
+  `smlm_verify_code` on the admitted code (breach -> `refused:
+  allocation_exceeds_reservation, function F, pc P`; verdict field
+  `unverified`), no rule of its own; other sections unjudged (tracker
+  `smlm_verify_reads_sections`). Test images: `smlm_sample_image(code,
+  table, shapes)` (container_samples.h). Reads the file
   only up to `image_cap()` (both section caps, one unit/word past each
   bound, plus 64 KiB for header, directory, padding, reader-less sections;
   aligned, plus 1 byte): a longer file is refused by the reader's total

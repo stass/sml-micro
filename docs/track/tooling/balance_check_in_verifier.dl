@@ -1,5 +1,6 @@
 item(id: :balance_check_in_verifier, title: "smlm-verify does not run allocation_exceeds_reservation", severity: :medium) {
   tag(name: :tooling).
+  closed(as: :done, note: "M5.1d2c: runtime/src/verifier.c smlm_verify_code (edge targets marked first, one walk per function, balance_effect read from the generated opcode table) run by tools/smlm-verify/verdict.c after admission, so smlm-verify and smlm refuse a breach; spec/isa's verdicts generated into the vectors and checked by test_verifier and test_smlm_verify, seed verifier|skip_target; the admission fuzz target runs it. Review follow-ups: verifier_oracle_cases, verifier_review_lows.").
   body(text: """
     spec/isa states the reservation balance and its verifier rule allocation_exceeds_reservation
     (design 6 "Reservations", "The balance"), with forbidden samples (cases/allocation.dl: the

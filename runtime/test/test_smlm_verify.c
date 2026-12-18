@@ -45,6 +45,8 @@
 #include "vectors.h"
 
 #define	VECTOR_COUNT	(sizeof(smlm_vectors) / sizeof(smlm_vectors[0]))
+#define	SHAPED_PROGRAM_COUNT \
+	(sizeof(smlm_shaped_programs) / sizeof(smlm_shaped_programs[0]))
 
 /* What a run of the tool gave; out and err hold its two streams. */
 typedef struct run {
@@ -71,6 +73,10 @@ static bool	write_sample(const char *path, const smlm_sample_t *s);
 static bool	write_image(const char *path, const uint8_t *code,
 		    size_t code_bytes, const uint8_t *table,
 		    size_t table_bytes);
+static bool	write_sections(const char *path, const uint8_t *code,
+		    size_t code_bytes, const uint8_t *table,
+		    size_t table_bytes, const uint8_t *shapes,
+		    size_t shapes_bytes);
 static bool	write_long_image(const char *path, uint32_t code_bytes,
 		    uint32_t total, off_t size);
 static bool	read_text(const char *path, char *text, size_t room);
@@ -122,6 +128,15 @@ reason_name(smlm_isa_reason_t reason)
 	SMLM_ISA_REASON_LIST(NAME_CASE)
 	}
 	return ("no_reason");
+}
+
+static const char *
+verifier_rule_name(smlm_isa_verifier_rule_t rule)
+{
+	switch (rule) {
+	SMLM_ISA_VERIFIER_RULE_LIST(NAME_CASE)
+	}
+	return ("no_verifier_rule");
 }
 
 static bool
@@ -179,20 +194,32 @@ write_sample(const char *path, const smlm_sample_t *s)
 }
 
 /*
- * Writes to path an image the container reader accepts, holding code and
- * table as its code section and function table and no other contents.
+ * Writes to path an image the container reader accepts, holding code, table
+ * and shapes as its code section, function table and shape section and no
+ * other contents.
  */
+static bool
+write_sections(const char *path, const uint8_t *code, size_t code_bytes,
+    const uint8_t *table, size_t table_bytes, const uint8_t *shapes,
+    size_t shapes_bytes)
+{
+	smlm_sample_t s;
+
+	if (code_bytes > UINT32_MAX / 4 || table_bytes > UINT32_MAX / 4 ||
+	    shapes_bytes > UINT32_MAX / 4)
+		return (false);
+	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
+	    (uint32_t)table_bytes, shapes, (uint32_t)shapes_bytes);
+	return (write_sample(path, &s));
+}
+
+/* write_sections() with an empty shape section. */
 static bool
 write_image(const char *path, const uint8_t *code, size_t code_bytes,
     const uint8_t *table, size_t table_bytes)
 {
-	smlm_sample_t s;
-
-	if (code_bytes > UINT32_MAX / 2 || table_bytes > UINT32_MAX / 2)
-		return (false);
-	s = smlm_sample_image(code, (uint32_t)code_bytes, table,
-	    (uint32_t)table_bytes);
-	return (write_sample(path, &s));
+	return (write_sections(path, code, code_bytes, table, table_bytes,
+	    NULL, 0));
 }
 
 /* The text of the file at path, which must fit room with its NUL. */
@@ -278,7 +305,14 @@ expected_line(const smlm_vector_t *v, char *line, size_t room)
 
 	switch (v->verdict) {
 	case SMLM_VECTOR_ADMITTED:
-		n = snprintf(line, room, "admitted\n");
+		if (v->verified)
+			n = snprintf(line, room, "admitted\n");
+		else
+			n = snprintf(line, room,
+			    "refused: %s, function %lu, pc %lu\n",
+			    verifier_rule_name(v->breach.rule),
+			    (unsigned long)v->breach.function.raw,
+			    (unsigned long)v->breach.pc.raw);
 		break;
 	case SMLM_VECTOR_REFUSED:
 		if (r->kind == SMLM_REFUSAL_INSTRUCTION)
@@ -308,17 +342,20 @@ run_vector(const workdir_t *w, const smlm_vector_t *v, run_t *run)
 {
 	const char *args[] = { role_name(v->role), w->image, NULL };
 
-	return (write_image(w->image, v->code, v->code_bytes, v->table,
-	    v->table_bytes) &&
+	return (write_sections(w->image, v->code, v->code_bytes, v->table,
+	    v->table_bytes, v->shapes, v->shapes_bytes) &&
 	    run_tool(w, args, true, run));
 }
 
 /*
- * Every program and image of the specifications: admitted ones print
- * "admitted" and exit 0, refused ones print exactly their first refusal,
- * by the rule's name in the specification, and exit 1, with nothing on
- * standard error.  A well-formed image, whose specification judges only
- * its form, is admitted or refused by an instruction rule.
+ * Every program and image of the specifications, with a shape section or
+ * without: admitted ones that the verifier passes print "admitted" and
+ * exit 0; refused ones, and admitted ones the verifier refuses
+ * (allocation_exceeds_reservation's forbidden samples), print exactly
+ * their first refusal, by the rule's name in the specification, and exit
+ * 1, with nothing on standard error.  A well-formed image, whose
+ * specification judges only its form, is admitted or refused by an
+ * instruction rule.
  */
 static void
 test_vectors(smlm_unit_t *unit)
@@ -329,8 +366,9 @@ test_vectors(smlm_unit_t *unit)
 	size_t i;
 
 	SMLM_CHECK(unit, make_workdir(&w));
-	for (i = 0; i < VECTOR_COUNT; i++) {
-		const smlm_vector_t *v = &smlm_vectors[i];
+	for (i = 0; i < VECTOR_COUNT + SHAPED_PROGRAM_COUNT; i++) {
+		const smlm_vector_t *v = i < VECTOR_COUNT ? &smlm_vectors[i] :
+		    &smlm_shaped_programs[i - VECTOR_COUNT];
 
 		SMLM_CHECK(unit, run_vector(&w, v, &run));
 		SMLM_CHECK(unit, strcmp(run.err, "") == 0);
@@ -347,7 +385,7 @@ test_vectors(smlm_unit_t *unit)
 			    v->name, run.out, want);
 		SMLM_CHECK(unit, strcmp(run.out, want) == 0);
 		SMLM_CHECK_EQ(unit, run.status,
-		    v->verdict == SMLM_VECTOR_ADMITTED ? 0 : 1);
+		    v->verdict == SMLM_VECTOR_ADMITTED && v->verified ? 0 : 1);
 	}
 	remove_workdir(&w);
 }
@@ -423,7 +461,7 @@ static bool
 write_long_image(const char *path, uint32_t code_bytes, uint32_t total,
     off_t size)
 {
-	smlm_sample_t s = smlm_sample_image(NULL, code_bytes, NULL, 0);
+	smlm_sample_t s = smlm_sample_image(NULL, code_bytes, NULL, 0, NULL, 0);
 
 	s.total = total;
 	s.size = SMLM_SAMPLE_MAX;
