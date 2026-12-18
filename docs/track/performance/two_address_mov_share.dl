@@ -3,9 +3,9 @@ item(id: :two_address_mov_share, title: "Share of MOVs and of comparisons that f
        verdict: :inconclusive, evidence: "records:measurements/2026-12-17-opcode-space-counts.md@9987c4e: static counts only (no smlm, no per-opcode dynamic counts). End-to-end programs (162 instructions): MOV 14.8%, every one of 11 comparisons followed by JNZ on the same register (6.8%); generated programs (1878 compiled of 2000, 25183 instructions, mostly constant results): MOV 1.1%, 401 of 961 comparisons (1.6% of instructions) followed by JNZ, 255 of 689 comparison lets sole-use feeding a switch. Sum loop by hand: 2 of 10 steps per iteration are MOV, 1 is a fusable compare+JNZ. The corpus cannot tell which resembles embedded code; needs dynamic counts over real programs.").
   body(text: """
     From the simplicity review records:reviews/2026-12-16-opus-simplicity-m41-m42.md@cc62a06,
-    Keep: the two-address forms stay for M4. Design 9 adds a fused instruction only after a
-    measured comparison against the unfused form, with the same logical costs, interruption
-    states and fault locations.
+    Keep: the two-address forms stay for M4. A fused instruction follows design 9's rule
+    ("Instructions that a sequence already gives"): added only after a measured comparison
+    against the unfused form.
 
     Audit of 17 December 2026 (records:reviews/2026-12-17-opus-audit-runtime.md@153ee9d,
     finding 4): OCaml's bytecode has BEQ, BNEQ, BLTINT .. BULTINT and OFFSETINT
